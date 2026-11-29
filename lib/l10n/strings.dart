@@ -499,6 +499,7 @@ class S {
       _fill('chatLimitResets', {'limit': limit, 'when': when});
   String get chatLimitLifted => _word('chatLimitLifted');
   String get chatCarriedOn => _word('chatCarriedOn');
+  String get chatCarriedOnCut => _word('chatCarriedOnCut');
   String get chatSendNow => _word('chatSendNow');
   String get chatLaterEdit => _word('chatLaterEdit');
   String get chatToTerminal => _word('chatToTerminal');

@@ -103,7 +103,12 @@ class _Heard implements TalkSink {
   int? code;
 
   @override
-  void exited(int code, String why) => this.code = code;
+  void exited(int code, String why, {Cut? cut}) {
+    this.code = code;
+    this.cut = cut;
+  }
+
+  Cut? cut;
 }
 
 /// Waits, a little at a time, until [done].
@@ -1760,7 +1765,7 @@ void main() {
 
       final again = Kept.find(base, out.lengthSync())!;
       final heard = <String>[];
-      again.listen(heard.add, (_, _) {});
+      again.listen(heard.add, (_, _, _) {});
       again.write('two');
       await _until(() => heard.isNotEmpty);
       expect(heard, ['two']);
@@ -1777,7 +1782,7 @@ void main() {
         r'while read l; do echo "$l"; done',
       ], cwd: dir.path);
       final heard = <String>[];
-      kept.listen(heard.add, (_, _) {});
+      kept.listen(heard.add, (_, _, _) {});
       // Long enough to have slowed to its quietest.
       await Future<void>.delayed(const Duration(seconds: 4));
       kept.write('ping');
@@ -1859,6 +1864,148 @@ void main() {
       expect(heard.answer, 'Done.');
       expect(heard.states.last, 'finished');
       expect(File('$base.out').existsSync(), isFalse);
+    });
+
+    test('ended with its shell, says it was ended from outside', () async {
+      final kept = await Kept.start(base, ['sleep', '60'], cwd: dir.path);
+      final pids = File('$base.pid').readAsStringSync().trim().split(' ');
+      // The program, its shell, and the shell's parent naming its scope.
+      expect(pids, hasLength(3));
+      Cut? cut;
+      int? code;
+      kept.listen((_) {}, (c, _, how) {
+        code = c;
+        cut = how;
+      });
+      Process.killPid(int.parse(pids[1]), ProcessSignal.sigkill);
+      Process.killPid(int.parse(pids[0]), ProcessSignal.sigkill);
+      await _until(() => code != null);
+      expect(code, -1);
+      expect(cut, Cut.outside);
+      expect(cut!.carriesOn, isFalse);
+    });
+
+    test('begun before the computer last started, was cut off by it', () {
+      // As a worker finds it after a restart: its shell long gone.
+      File('$base.pid')
+        ..writeAsStringSync('999999999 999999999 999999999')
+        ..setLastModifiedSync(DateTime(2000));
+      final kept = Kept.find(base, 0)!;
+      expect(kept.hasExited, isTrue);
+      expect(kept.cutOf(), Kept.bootedAt() == null ? Cut.outside : Cut.restart);
+      expect(Cut.restart.carriesOn, isTrue);
+    });
+
+    test("a scope's journal tells an end for memory", () {
+      expect(
+        Cut.saysMemory(
+          'caldo-agent-14537.scope: systemd-oomd killed 70 process(es) in '
+          "this unit.\ncaldo-agent-14537.scope: Failed with result 'oom-kill'.",
+        ),
+        isTrue,
+      );
+      expect(
+        Cut.saysMemory('Consumed 3min CPU time, 2G memory peak.'),
+        isFalse,
+      );
+      expect(Cut.memory.carriesOn, isTrue);
+    });
+  });
+
+  group('a limit', () {
+    final now = DateTime(2026, 11, 29, 14, 30);
+
+    test("is lifted when its own words say", () {
+      expect(
+        liftsFrom("You've hit your limit · resets 11pm (Europe/Berlin)", now),
+        DateTime(2026, 11, 29, 23),
+      );
+      expect(
+        liftsFrom('… or try again at 8:05 PM.', now),
+        DateTime(2026, 11, 29, 20, 5),
+      );
+      // Gone by today: tomorrow's.
+      expect(
+        liftsFrom('try again at 9:15 AM.', now),
+        DateTime(2026, 11, 30, 9, 15),
+      );
+      expect(
+        liftsFrom('try again at 12:10 AM', now),
+        DateTime(2026, 11, 30, 0, 10),
+      );
+      expect(
+        liftsFrom('try again at Dec 2nd, 2026 8:05 PM.', now),
+        DateTime(2026, 12, 2, 20, 5),
+      );
+      expect(
+        liftsFrom('resets Jan 3, 4am', DateTime(2026, 12, 31, 10)),
+        DateTime(2027, 1, 3, 4),
+      );
+      expect(liftsFrom('resets 17:45', now), DateTime(2026, 11, 29, 17, 45));
+      expect(
+        liftsFrom('Claude AI usage limit reached|1795380000', now),
+        DateTime.fromMillisecondsSinceEpoch(1795380000000),
+      );
+      expect(liftsFrom("You've hit your usage limit.", now), isNull);
+      expect(liftsFrom('resets soon', now), isNull);
+    });
+
+    test("is lifted as its account's limits were last read", () {
+      double at(DateTime t) => t.millisecondsSinceEpoch / 1000;
+      final soon = DateTime(2026, 11, 29, 16);
+      final later = DateTime(2026, 12, 2, 9);
+      expect(
+        liftedOf([
+          limitRow('five_hour', 1.0, resets: at(soon)),
+          limitRow('seven_day', 0.4, resets: at(later)),
+        ], now),
+        soon,
+      );
+      // Both used up: the latest, as only then does a turn go through.
+      expect(
+        liftedOf([
+          limitRow('five_hour', 1.0, resets: at(soon)),
+          limitRow('seven_day', 1.0, resets: at(later)),
+        ], now),
+        later,
+      );
+      // None used up, or its reset gone by: not said.
+      expect(
+        liftedOf([limitRow('five_hour', 0.5, resets: at(soon))], now),
+        isNull,
+      );
+      expect(
+        liftedOf([limitRow('five_hour', 1.0, resets: at(now) - 60)], now),
+        isNull,
+      );
+      expect(liftedOf(null, now), isNull);
+    });
+
+    test('carried on and refused again waits longer each time', () {
+      final reset = now.add(const Duration(hours: 2));
+      expect(CarryOn.at(reset, now), reset.add(const Duration(minutes: 1)));
+      expect(CarryOn.at(null, now), now.add(const Duration(minutes: 15)));
+      // Ticked after the reset: at once.
+      final past = now.subtract(const Duration(minutes: 5));
+      expect(CarryOn.at(past, now), now);
+      // Refused even so: never at once again, and slower each time.
+      expect(
+        CarryOn.at(past, now, tries: 1),
+        now.add(const Duration(minutes: 30)),
+      );
+      expect(
+        CarryOn.at(null, now, tries: 2),
+        now.add(const Duration(hours: 1)),
+      );
+      expect(
+        CarryOn.at(null, now, tries: 9),
+        now.add(const Duration(hours: 2)),
+      );
+      // A reset still to come is waited for, however many tries.
+      expect(
+        CarryOn.at(reset, now, tries: 3),
+        reset.add(const Duration(minutes: 1)),
+      );
     });
   });
 
@@ -2151,6 +2298,8 @@ void main() {
       );
       final changed = ChatAsk.fromJson({...ask.row!, 'context': 'All of it.'});
       expect(settingsChanged(ask, changed), 'Settings changed: context.');
+      // Not said in the chat: its project's info and notes change often.
+      expect(settingsChanged(ask, changed, context: false), isNull);
       final noted = ChatAsk.fromJson({...ask.row!, 'notes': 'Kept.'});
       expect(noted.context, contains('<own-notes>\nKept.\n</own-notes>'));
       final ruled = ChatAsk.fromJson({...ask.row!, 'rules': <Object>[]});
@@ -5706,6 +5855,19 @@ void main() {
           expect(find.text(CarryOn.words), findsNothing);
           expect(row, findsNothing);
           expect(find.byType(Switch), findsNothing);
+
+          // Nor those it is told after its program was cut off.
+          await show([
+            ...said,
+            const ChatItem(
+              id: 'u3',
+              seq: 2,
+              kind: 'user',
+              body: {'text': CutOff.words},
+            ),
+          ]);
+          expect(find.text(s.chatCarriedOnCut), findsOneWidget);
+          expect(find.text(CutOff.words), findsNothing);
         },
       );
 

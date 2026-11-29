@@ -663,6 +663,7 @@ const Map<String, Object> uk = {
   'chatLimitResets': "{limit} · скинеться {when}",
   'chatLimitLifted': "Ліміт скинувся",
   'chatCarriedOn': "Продовжено після ліміту",
+  'chatCarriedOnCut': "Продовжено після переривання",
   'chatSendNow': "Надіслати зараз",
   'chatLaterEdit': "Змінити",
   'chatAttachFiles': "Прикріпити",

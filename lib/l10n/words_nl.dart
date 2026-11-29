@@ -636,6 +636,7 @@ const Map<String, Object> nl = {
   'chatLimitResets': "{limit} · reset {when}",
   'chatLimitLifted': "De limiet is gereset",
   'chatCarriedOn': "Doorgegaan na de limiet",
+  'chatCarriedOnCut': "Doorgegaan na een onderbreking",
   'chatSendNow': "Nu versturen",
   'chatLaterEdit': "Bewerken",
   'chatAttachFiles': "Bijvoegen",

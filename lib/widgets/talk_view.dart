@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
-import '../mcp/usage.dart' show CarryOn, ChatUsage;
+import '../mcp/usage.dart' show CarryOn, ChatUsage, CutOff;
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
 import '../utils/dates.dart';
@@ -286,7 +286,9 @@ class _TalkViewState extends State<TalkView> {
 
   Widget _shown(ChatItem item, int i, int live) => switch (item.kind) {
     'user' when _carriedOn(item) => _Note(
-      text: S.of(context).chatCarriedOn,
+      text: item.text.trim() == CutOff.words
+          ? S.of(context).chatCarriedOnCut
+          : S.of(context).chatCarriedOn,
       error: false,
       icon: Icons.play_arrow_rounded,
     ),
@@ -345,12 +347,13 @@ class _TalkViewState extends State<TalkView> {
   static bool _small(ChatItem item) =>
       item.kind == 'tool' || item.kind == 'thinking';
 
-  /// The words a chat is told to carry on with once the limit is lifted:
-  /// the app's doing, not the user's, so not drawn as theirs.
+  /// The words a chat is told to carry on with once the limit is lifted,
+  /// or after its program was cut off: the app's doing, not the user's,
+  /// so not drawn as theirs.
   static bool _carriedOn(ChatItem item) =>
       item.kind == 'user' &&
       item.body['sender'] is! Map &&
-      item.text.trim() == CarryOn.words;
+      (item.text.trim() == CarryOn.words || item.text.trim() == CutOff.words);
 }
 
 class _TalkScrollController extends ScrollController {

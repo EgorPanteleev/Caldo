@@ -621,6 +621,7 @@ const Map<String, Object> tr = {
   'chatLimitResets': "{limit} · sıfırlanma: {when}",
   'chatLimitLifted': "Sınır sıfırlandı",
   'chatCarriedOn': "Sınırdan sonra devam etti",
+  'chatCarriedOnCut': "Kesintiden sonra devam etti",
   'chatSendNow': "Şimdi gönder",
   'chatLaterEdit': "Düzenle",
   'chatAttachFiles': "Ekle",
