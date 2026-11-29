@@ -800,6 +800,10 @@ const Map<String, Object> uk = {
   'contextImport': "Взяти з CLAUDE.md",
   'contextImportNone': "У теках проєкту немає CLAUDE.md.",
   'contextHistory': "Історія",
+  'infoSize': "Рядків: {lines} · токенів: ~{tokens}",
+  'infoLong':
+      "Задовго: кожен чат проєкту читає це повністю під час запуску. Скоротіть, щоб лишити їм більше місця.",
+  'infoBrief': "Скоротити",
   'historyNow': "зараз",
   'historyByApp': "Ви, у Caldo",
   'historyByComputer': "Файл на {computer}",

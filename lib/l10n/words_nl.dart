@@ -773,6 +773,10 @@ const Map<String, Object> nl = {
   'contextImport': "Overnemen uit CLAUDE.md",
   'contextImportNone': "Er staat geen CLAUDE.md in de mappen van het project.",
   'contextHistory': "Geschiedenis",
+  'infoSize': "Regels: {lines} · ~{tokens} tokens",
+  'infoLong':
+      "Lang: elke chat hier leest het bij de start helemaal. Kort het in om ze meer ruimte te laten.",
+  'infoBrief': "Inkorten",
   'historyNow': "nu",
   'historyByApp': "Jij, in Caldo",
   'historyByComputer': "Het bestand op {computer}",

@@ -755,6 +755,10 @@ const Map<String, Object> tr = {
   'contextImport': "CLAUDE.md'den al",
   'contextImportNone': "Projenin klasörlerinde CLAUDE.md yok.",
   'contextHistory': "Geçmiş",
+  'infoSize': "Satır: {lines} · ~{tokens} token",
+  'infoLong':
+      "Uzun: buradaki her sohbet başlarken bunu baştan sona okur. Kısaltın, onlara daha çok yer kalsın.",
+  'infoBrief': "Kısalt",
   'historyNow': "şimdi",
   'historyByApp': "Siz, Caldo'da",
   'historyByComputer': "{computer} üzerindeki dosyası",
