@@ -12,6 +12,7 @@ import 'package:caldo/screens/task_edit_screen.dart';
 import 'package:caldo/services/account.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/look.dart';
+import 'package:caldo/widgets/glass.dart' show GlassGrain;
 import 'package:caldo/theme/tweaks.dart';
 import 'package:caldo/utils/dates.dart';
 import 'package:caldo/widgets/day_sheet.dart';
@@ -251,6 +252,22 @@ void main() {
       listen: false,
     );
     expect(settings.look.blur, 0);
+
+    // The glass has no grain as built; dragged up, it has.
+    expect(GlassGrain.depth, 0);
+    final glassGrain = find.descendant(
+      of: find
+          .ancestor(of: find.text('On glass'), matching: find.byType(Column))
+          .first,
+      matching: find.byType(Slider),
+    );
+    await tester.scrollUntilVisible(glassGrain, 200);
+    await tester.ensureVisible(glassGrain);
+    await tester.pumpAndSettle();
+    await tester.drag(glassGrain, const Offset(600, 0));
+    await tester.pumpAndSettle();
+    expect(settings.look.glassGrain, 4);
+    expect(GlassGrain.depth, greaterThan(0));
 
     // On a small phone, so an overflow on any row fails.
     await tester.scrollUntilVisible(find.text('Back to default'), 200);

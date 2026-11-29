@@ -31,6 +31,11 @@ class Look {
   /// The cards' frost, as a share of what was built.
   final double cardGrain;
 
+  /// The grain on the glass — the head's, the tab bar's, the plus's, the
+  /// chat field's — as a share of a card's. None as built: the glass was
+  /// judged clear, and a grain on it was asked for as a choice.
+  final double glassGrain;
+
   /// How deep a card's colour is, and a done card's, as shares of what was
   /// built.
   final double cardInk;
@@ -47,6 +52,7 @@ class Look {
     this.glassFill = 1,
     this.grainSize = 1,
     this.cardGrain = 1,
+    this.glassGrain = 0,
     this.cardInk = 1,
     this.doneInk = 1,
     this.cardRim = 1,
@@ -71,6 +77,7 @@ class Look {
     'glassFill': glassFill,
     'grainSize': grainSize,
     'cardGrain': cardGrain,
+    'glassGrain': glassGrain,
     'cardInk': cardInk,
     'doneInk': doneInk,
     'cardRim': cardRim,
@@ -100,6 +107,7 @@ class Look {
         glassFill: read('glassFill', d.glassFill, 0, 1.5),
         grainSize: read('grainSize', d.grainSize, 1, 8),
         cardGrain: read('cardGrain', d.cardGrain, 0, 4),
+        glassGrain: read('glassGrain', d.glassGrain, 0, 4),
         cardInk: read('cardInk', d.cardInk, 0, 2.5),
         doneInk: read('doneInk', d.doneInk, 0, 4),
         cardRim: read('cardRim', d.cardRim, 0, 1.75),
@@ -115,6 +123,7 @@ class Look {
     double? glassFill,
     double? grainSize,
     double? cardGrain,
+    double? glassGrain,
     double? cardInk,
     double? doneInk,
     double? cardRim,
@@ -124,6 +133,7 @@ class Look {
     glassFill: glassFill ?? this.glassFill,
     grainSize: grainSize ?? this.grainSize,
     cardGrain: cardGrain ?? this.cardGrain,
+    glassGrain: glassGrain ?? this.glassGrain,
     cardInk: cardInk ?? this.cardInk,
     doneInk: doneInk ?? this.doneInk,
     cardRim: cardRim ?? this.cardRim,

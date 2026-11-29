@@ -681,6 +681,7 @@ class S {
   String get lookGrainSize => _word('lookGrainSize');
   String get lookGroundGrain => _word('lookGroundGrain');
   String get lookCardGrain => _word('lookCardGrain');
+  String get lookGlassGrain => _word('lookGlassGrain');
   String get lookCards => _word('lookCards');
   String get lookCardInk => _word('lookCardInk');
   String get lookDoneInk => _word('lookDoneInk');

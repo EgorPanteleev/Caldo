@@ -90,6 +90,14 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
           most: 4,
           divisions: 40,
         ),
+        slider(
+          icon: Icons.blur_linear_rounded,
+          title: s.lookGlassGrain,
+          read: (l) => l.glassGrain,
+          write: (l, v) => l.copyWith(glassGrain: v),
+          most: 4,
+          divisions: 40,
+        ),
       ],
     ),
     _Group(
@@ -237,16 +245,18 @@ class _SurfacesPreview extends StatelessWidget {
                     ),
                     child: ColoredBox(
                       color: p.bg.withValues(alpha: GlassTop.fill),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            s.schedule,
-                            style: TextStyle(
-                              color: p.text,
-                              fontSize: 20,
-                              fontWeight: FontWeight.w700,
+                      child: GlassGrain(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              s.schedule,
+                              style: TextStyle(
+                                color: p.text,
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ),
