@@ -57,7 +57,10 @@ class _Heard implements TalkSink {
   void delta(String id, String text) => deltas[id] = (deltas[id] ?? '') + text;
 
   @override
-  void stands(String state, {String? note}) => states.add(state);
+  void stands(String state, {String? note}) {
+    states.add(state);
+    notes.add(note);
+  }
 
   @override
   void inSession(String id) => session = id;
@@ -67,14 +70,21 @@ class _Heard implements TalkSink {
   bool limited = false;
   DateTime? resets;
 
+  /// Whether the last turn ended waiting on background work, and the
+  /// notes the states were said with.
+  bool goesOn = false;
+  final notes = <String?>[];
+
   @override
   void turnEnded(
     String answer, {
     bool failed = false,
     bool limited = false,
     DateTime? resets,
+    bool goesOn = false,
   }) {
     this.answer = answer;
+    this.goesOn = goesOn;
     this.limited = limited;
     this.resets = resets;
   }
@@ -754,6 +764,67 @@ void main() {
       expect(used.cost, isNull);
       expect([for (final l in used.limits) l.used], [0.12, 0.03]);
       expect([for (final l in used.limits) l.span], [300, 10080]);
+    });
+
+    test('a turn ended on background work waits on it, not finished', () {
+      final heard = _Heard();
+      final talk = ClaudeTalk(claude, ask, heard, dir: '/tmp');
+      talk.take({
+        'type': 'system',
+        'subtype': 'background_tasks_changed',
+        'tasks': [
+          {'task_id': 'b1', 'description': 'Run the full test suite'},
+        ],
+      });
+      talk.take({
+        'type': 'result',
+        'subtype': 'success',
+        'result': "The tests are still running; I'll be told when they end.",
+      });
+      expect(heard.goesOn, isTrue);
+      expect(heard.states.last, 'running');
+      expect(heard.notes.last, 'Waiting for Run the full test suite');
+
+      // Told its work ended, Claude carries on by itself: the note goes.
+      talk.take({
+        'type': 'system',
+        'subtype': 'background_tasks_changed',
+        'tasks': <Object>[],
+      });
+      talk.take({
+        'type': 'system',
+        'subtype': 'status',
+        'status': 'requesting',
+      });
+      expect(heard.states.last, 'running');
+      expect(heard.notes.last, isNull);
+      talk.take({'type': 'result', 'subtype': 'success', 'result': 'Passed.'});
+      expect(heard.goesOn, isFalse);
+      expect(heard.states.last, 'finished');
+    });
+
+    testWidgets('a background wait that ends unheard finishes the turn', (
+      tester,
+    ) async {
+      final heard = _Heard();
+      final talk = ClaudeTalk(claude, ask, heard, dir: '/tmp');
+      talk.take({
+        'type': 'system',
+        'subtype': 'background_tasks_changed',
+        'tasks': [
+          {'task_id': 'b1', 'description': 'Watch the build'},
+        ],
+      });
+      talk.take({'type': 'result', 'subtype': 'success', 'result': 'Wait.'});
+      talk.take({
+        'type': 'system',
+        'subtype': 'background_tasks_changed',
+        'tasks': <Object>[],
+      });
+      await tester.pump(const Duration(seconds: 29));
+      expect(heard.states.last, 'running');
+      await tester.pump(const Duration(seconds: 2));
+      expect(heard.states.last, 'finished');
     });
 
     test("tells a turn Claude's limit refused, and when it is lifted", () {
