@@ -74,11 +74,6 @@ void main() {
     return provider;
   }
 
-  /// A day number inside the month grid. The Today button carries today's
-  /// number too, so a bare text finder can land on the wrong one.
-  Finder dayInGrid(int day) => find
-      .descendant(of: find.byType(MonthGrid), matching: find.text('$day'))
-      .first;
 
   /// A small phone — the width where rows and headers are most likely to
   /// overflow.
@@ -890,12 +885,10 @@ void main() {
   ) async {
     await pumpScreen(tester, const CalendarScreen());
     final today = dayOf(DateTime.now());
-    // A day in the same week, so the grid has it whichever day today is.
-    final other = today.day > 15
-        ? today.subtract(const Duration(days: 2))
-        : today.add(const Duration(days: 2));
+    // Pick a different date in the displayed month, even near its edges.
+    final other = addDays(today, today.day > 15 ? -2 : 2);
 
-    await tester.tap(dayInGrid(other.day));
+    await tester.tap(find.byKey(ValueKey(other)).hitTestable());
     await tester.pumpAndSettle();
 
     expect(find.text(Dates.weekdayShort(other)), findsOneWidget);
