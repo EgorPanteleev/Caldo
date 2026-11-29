@@ -39,7 +39,10 @@ abstract class TalkSink {
     bool limited = false,
     DateTime? resets,
   });
-  void exited(int code, String why);
+
+  /// Its program ended, with [code] and [why]; [cut] if it went without
+  /// leaving its status, and how.
+  void exited(int code, String why, {Cut? cut});
 }
 
 /// A chat with an agent spoken to in messages, not keys: Claude's
@@ -179,10 +182,10 @@ abstract class Talk {
 
   void _follow(Kept kept) {
     _kept = kept;
-    kept.listen(_line, (code, why) {
+    kept.listen(_line, (code, why, cut) {
       if (_kept == kept) _kept = null;
       Kept.clear(kept.base);
-      _sink.exited(code, why.trim());
+      _sink.exited(code, why.trim(), cut: cut);
     });
   }
 
@@ -234,7 +237,7 @@ class _Replay implements TalkSink {
     DateTime? resets,
   }) {}
   @override
-  void exited(int code, String why) {}
+  void exited(int code, String why, {Cut? cut}) {}
 }
 
 /// Claude Code with `--input-format stream-json --output-format
@@ -490,7 +493,7 @@ class ClaudeTalk extends Talk {
           said.isNotEmpty ? said : _last,
           failed: failed,
           limited: refused,
-          resets: refused ? _lifted() : null,
+          resets: refused ? _lifted() ?? liftsFrom(said, DateTime.now()) : null,
         );
         sink.stands('finished');
     }
@@ -1234,7 +1237,13 @@ class CodexTalk extends Talk {
           _last,
           failed: failed,
           limited: limited,
-          resets: limited ? _lifted() : null,
+          resets: limited
+              ? _lifted() ??
+                    liftsFrom(
+                      '${(turn['error'] as Map?)?['message'] ?? ''}',
+                      DateTime.now(),
+                    )
+              : null,
         );
         sink.stands('finished');
       case 'error' when params['willRetry'] != true:

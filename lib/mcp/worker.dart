@@ -388,15 +388,13 @@ class Worker {
           continue;
         }
         // Its program is gone (or was the last worker's child, and went
-        // with it): its session is taken up again with the next message.
+        // with it) in the middle of a turn: carried on from its session,
+        // as one cut off under a worker is.
         if (!_ready(before)) {
-          await _set(
-            ask.id,
-            'idle',
+          talker.cutOff(
             'Cut off when the worker on $name started again.',
-            recoveredFrom: before,
+            carryOn: true,
           );
-          talker.state = 'idle';
         }
         continue;
       }
@@ -941,6 +939,7 @@ class Worker {
       case 'line' when talker != null:
         final text = row['data'] as String? ?? '';
         if (!_isEvent(row)) _name(talker.ask, text);
+        talker.carrying = key is String && key.startsWith(CarryOn.key);
         notices.heard(chat, row['sender'] is Map ? row['sender'] as Map : null);
         await _inTurn(chat, () async {
           await talker.say(
@@ -1456,13 +1455,35 @@ class Worker {
   final _limitsHeard = <String, Map<String, Object?>>{};
   Timer? _keepingHeard;
 
+  /// The account [ask] runs under: its own, else its agent's main one.
+  String? _accountOf(ChatAsk ask) =>
+      ask.account ??
+      _accounts.values
+          .where((a) => a.main && a.agent == ask.agent)
+          .firstOrNull
+          ?.id;
+
+  /// When [ask]'s account's limits are lifted as last heard or read
+  /// ([liftedOf]), for a turn refused without saying.
+  DateTime? _liftedFor(ChatAsk ask, DateTime now) {
+    final id = _accountOf(ask);
+    if (id == null) return null;
+    return liftedOf([
+      ...?(_accounts[id]?.usage?['limits'] as List?),
+      ...?(_limitsHeard[id]?['limits'] as List?),
+    ], now);
+  }
+
+  static final _random = Random();
+
+  /// A key for input the worker leaves itself, as the app makes them.
+  String _newKey() => [
+    for (var i = 0; i < 12; i++)
+      'abcdefghijklmnopqrstuvwxyz0123456789'[_random.nextInt(36)],
+  ].join();
+
   void _heardLimits(ChatAsk ask, Map<String, Object?> set) {
-    final id =
-        ask.account ??
-        _accounts.values
-            .where((a) => a.main && a.agent == ask.agent)
-            .firstOrNull
-            ?.id;
+    final id = _accountOf(ask);
     if (id == null) return;
     // A chat may hear of one window only: laid over the others known.
     final known =
@@ -2966,6 +2987,9 @@ class _Talker implements TalkSink {
   }) async {
     if (text.trim().isEmpty && files.isEmpty) return;
     lastActivity = DateTime.now();
+    // Said meanwhile, it stands in for carrying on after a cut.
+    _carryAfterCut?.cancel();
+    _carryAfterCut = null;
     await wake();
     talk!.say(text, id: id, files: files, sender: sender, before: before);
     before = null;
@@ -3012,7 +3036,12 @@ class _Talker implements TalkSink {
   void _sayChanged() {
     final before = _before;
     _before = null;
-    final said = before == null ? null : settingsChanged(before, ask);
+    // Not its context: its project's info and its own notes change with
+    // every agent's edit, and each was a note in every chat of the
+    // project. The next program reads them, said or not.
+    final said = before == null
+        ? null
+        : settingsChanged(before, ask, context: false);
     if (said == null) return;
     item('s${DateTime.now().millisecondsSinceEpoch}', 'note', {'text': said});
   }
@@ -3031,7 +3060,17 @@ class _Talker implements TalkSink {
     Map<String, String> answers = const {},
   }) => talk?.answer(item, choice, answers: answers);
 
-  void interrupt() => talk?.interrupt();
+  void interrupt() {
+    // Stopped while waiting to carry on after a cut: it waits for the user.
+    if (_carryAfterCut case final waiting?) {
+      waiting.cancel();
+      _carryAfterCut = null;
+      stands('your_turn', note: 'Stopped before carrying on.');
+      turnEnded('', failed: true);
+      return;
+    }
+    talk?.interrupt();
+  }
 
   /// Asked to clear its context while a turn is under way: done once the
   /// turn ends, so its last words — the agent's own, asking for it — are
@@ -3087,6 +3126,7 @@ class _Talker implements TalkSink {
 
   Future<void> close() async {
     _closing = true;
+    _carryAfterCut?.cancel();
     // Startup may still be opening the transport. Let it finish before
     // closing it so a stopped chat cannot leave a newly spawned agent.
     try {
@@ -3368,9 +3408,20 @@ class _Talker implements TalkSink {
     if (limited) {
       unawaited(worker._guard(() => _atLimit(resets)));
     } else if (!failed) {
+      _cuts = 0;
+      _carries = 0;
       if (_booked ?? true) unawaited(worker._guard(_unbook));
     }
+    carrying = false;
   }
+
+  /// Whether the turn under way was begun by carrying on after the limit
+  /// ([CarryOn]), and how many such in a row the limit refused: one
+  /// refused again is left for later again, not dropped — the switch the
+  /// user turned on stayed on, and the chat sat stopped at a limit long
+  /// lifted.
+  bool carrying = false;
+  int _carries = 0;
 
   /// Whether a carrying on is left for later: not known once the user
   /// may have ticked one in the app, or for a chat taken up by a worker
@@ -3385,6 +3436,8 @@ class _Talker implements TalkSink {
   Future<void> _atLimit(DateTime? resets) async {
     if (forgotten) return;
     final now = DateTime.now();
+    // Not said by the turn: as its account's limits were last read.
+    resets ??= worker._liftedFor(ask, now);
     final told = resets != null && resets.isAfter(now);
     final db = await worker._db;
     final left = await db
@@ -3392,12 +3445,25 @@ class _Talker implements TalkSink {
         .select('id')
         .eq('chat_id', ask.id)
         .like('key', '${CarryOn.key}%');
+    final tries = carrying ? ++_carries : 0;
+    carrying = false;
+    final at = CarryOn.at(told ? resets : null, now, tries: tries);
     if (left.isNotEmpty) {
-      final at = CarryOn.at(told ? resets : null, now);
       await db
           .from('chat_later')
           .update({'send_at': at.toUtc().toIso8601String()})
           .inFilter('id', [for (final row in left) row['id']]);
+    } else if (tries > 0) {
+      await db.from('chat_later').insert({
+        'chat_id': ask.id,
+        'data': CarryOn.words,
+        'send_at': at.toUtc().toIso8601String(),
+        'key': '${CarryOn.key}${worker._newKey()}',
+      });
+      worker.log(
+        '[${_short(ask.id)}] carrying on refused again; '
+        'left for ${at.toIso8601String()}',
+      );
     }
     _booked = null;
     item('l${now.microsecondsSinceEpoch}', 'note', {
@@ -3440,7 +3506,7 @@ class _Talker implements TalkSink {
   }
 
   @override
-  void exited(int code, String why) {
+  void exited(int code, String why, {Cut? cut}) {
     talk = null;
     final owed = _owed;
     _owed = 0;
@@ -3448,27 +3514,100 @@ class _Talker implements TalkSink {
     if (_closing || forgotten) return;
     final recovering = _recoveringExit || code == -1;
     _recoveringExit = false;
-    worker.log('[${_short(ask.id)}] ${spec.label} exited ($code)');
+    worker.log(
+      '[${_short(ask.id)}] ${spec.label} exited '
+      '(${cut == null ? code : cut.name})',
+    );
     // The next message can start a new process. Losing an idle process
     // does not undo the outcome of the last turn.
     if (Worker._ready(state) && owed == 0) {
       if (turn != null) turnEnded('', failed: true);
       return;
     }
-    final failed = code != 0;
     final reason = why.isEmpty ? '${spec.label} exited with $code.' : why;
-    if (failed) {
+    // Ended in an error before it ever began a session: nothing to carry
+    // on, or to write to.
+    if (cut == null && code != 0 && session == null) {
       item('x${DateTime.now().millisecondsSinceEpoch}', 'note', {
         'text': reason,
         'error': true,
       });
+      stands(
+        'failed',
+        note: recovering ? reason : null,
+        recovering: recovering,
+      );
+      turnEnded('', failed: true);
+      return;
     }
-    stands(
-      session == null && failed ? 'failed' : 'idle',
-      note: recovering ? reason : null,
+    cutOff(
+      reason,
+      carryOn: cut?.carriesOn ?? false,
+      after: cut == Cut.memory ? const Duration(minutes: 1) : Duration.zero,
       recovering: recovering,
     );
-    turnEnded('', failed: true);
+  }
+
+  /// How many times in a row it carried on by itself after a cut.
+  int _cuts = 0;
+  Timer? _carryAfterCut;
+
+  /// Its program gone in the middle of a turn, for [reason]. With
+  /// [carryOn] — the computer's doing — and a session to carry on, it is
+  /// told to ([CutOff]) [after] a while, its turn left open: a chat cut
+  /// off by a restart sat Ready, its work half done, and said only "It was
+  /// ended from outside". Otherwise, or cut off too often, it waits for
+  /// the user's word, saying why — not Ready, as if its turn were done.
+  void cutOff(
+    String reason, {
+    required bool carryOn,
+    Duration after = Duration.zero,
+    bool recovering = true,
+  }) {
+    _owed = 0;
+    final again =
+        carryOn &&
+        _cuts < CutOff.most &&
+        resumable(spec, worker.home, dir, session) != null;
+    final later = after > Duration.zero ? ' in a minute' : '';
+    item('x${DateTime.now().millisecondsSinceEpoch}', 'note', {
+      'text': again
+          ? '$reason Carrying on$later.'
+          : '$reason Write to ${session == null ? 'begin again' : 'carry on'}.',
+      'error': true,
+    });
+    if (!again) {
+      // With no session yet, a message begins it afresh.
+      stands(
+        session == null ? 'idle' : 'your_turn',
+        note: reason,
+        recovering: recovering,
+      );
+      turnEnded('', failed: true);
+      return;
+    }
+    _cuts++;
+    worker.log('[${_short(ask.id)}] cut off; carrying on$later');
+    // Still under way: what it was asking went with its program.
+    stands('running', note: reason, recovering: recovering);
+    _carryAfterCut?.cancel();
+    _carryAfterCut = Timer(after, () {
+      _carryAfterCut = null;
+      if (_closing || forgotten) return;
+      unawaited(
+        worker._guard(
+          () => worker._inTurn(ask.id, () async {
+            try {
+              await say(CutOff.words);
+            } catch (e) {
+              stands('your_turn', note: '$e');
+              turnEnded('', failed: true);
+              rethrow;
+            }
+          }),
+        ),
+      );
+    });
   }
 }
 

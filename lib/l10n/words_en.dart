@@ -617,6 +617,7 @@ const Map<String, Object> en = {
   'chatLimitResets': "{limit} · resets {when}",
   'chatLimitLifted': "The limit has reset",
   'chatCarriedOn': "Carried on after the limit",
+  'chatCarriedOnCut': "Carried on after being cut off",
   'chatSendNow': "Send now",
   'chatLaterEdit': "Edit",
   'chatAttachFiles': "Attach",

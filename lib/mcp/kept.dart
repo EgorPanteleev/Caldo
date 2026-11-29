@@ -26,19 +26,25 @@ class Kept {
   final int _pid;
   final int _shell;
 
+  /// The pid its scope is named by; null for one started by a worker
+  /// from before this was said.
+  final int? _scope;
+
   /// How far into its output has been handed on.
   int offset;
 
-  Kept._(this.base, this._pid, this._shell, this.offset);
+  Kept._(this.base, this._pid, this._shell, this.offset, [this._scope]);
 
   /// The shell between: holds the pipe open read-write (so the program,
   /// reading it, never sees an end), runs the program, says both pids, and
-  /// leaves its exit status once it ends.
+  /// leaves its exit status once it ends. Its parent's pid names the
+  /// scope it runs in (`caldo-agent-<pid>.scope`, [agentScope]), to ask
+  /// the journal why it went if it went without a word.
   static const _script = r'''
 b=$1; shift
 exec 3<>"$b.in"
 "$@" <&3 >>"$b.out" 2>>"$b.err" 3<&- &
-echo "$! $$" > "$b.pid.next" && mv "$b.pid.next" "$b.pid"
+echo "$! $$ $PPID" > "$b.pid.next" && mv "$b.pid.next" "$b.pid"
 wait $!
 echo $? > "$b.code.next" && mv "$b.code.next" "$b.code"
 ''';
@@ -116,7 +122,13 @@ echo $? > "$b.code.next" && mv "$b.code.next" "$b.code"
   static Kept? _read(String base, int offset) {
     try {
       final pids = File('$base.pid').readAsStringSync().trim().split(' ');
-      return Kept._(base, int.parse(pids[0]), int.parse(pids[1]), offset);
+      return Kept._(
+        base,
+        int.parse(pids[0]),
+        int.parse(pids[1]),
+        offset,
+        pids.length > 2 ? int.tryParse(pids[2]) : null,
+      );
     } catch (_) {
       return null;
     }
@@ -192,14 +204,15 @@ echo $? > "$b.code.next" && mv "$b.code.next" "$b.code"
   final _part = <int>[];
 
   void Function(String line)? _onLine;
-  void Function(int code, String why)? _onExit;
+  void Function(int code, String why, Cut? cut)? _onExit;
 
   /// Reads in a row that found nothing new.
   int _quiet = 0;
   DateTime _looked = DateTime.now();
 
   /// Hands on each whole line of its output as it comes, every few
-  /// milliseconds, and [onExit] once it has ended and all of it is read.
+  /// milliseconds, and [onExit] once it has ended and all of it is read:
+  /// with a [Cut] if it went without leaving its status.
   ///
   /// Read every 30ms while it writes, less often the longer it has been
   /// quiet, down to four times a second: a program waiting between turns
@@ -208,7 +221,7 @@ echo $? > "$b.code.next" && mv "$b.code.next" "$b.code"
   /// read briskly again, as an answer is on its way.
   void listen(
     void Function(String line) onLine,
-    void Function(int code, String why) onExit,
+    void Function(int code, String why, Cut? cut) onExit,
   ) {
     _onLine = onLine;
     _onExit = onExit;
@@ -249,7 +262,57 @@ echo $? > "$b.code.next" && mv "$b.code.next" "$b.code"
       return;
     }
     _stopReading();
-    onExit(code ?? -1, gone ? 'It was ended from outside.' : _why());
+    if (!gone) return onExit(code ?? -1, _why(), null);
+    final cut = cutOf();
+    onExit(-1, cut.why, cut);
+  }
+
+  /// Why a program whose shell is gone went: the computer started again
+  /// since it was begun, or systemd-oomd (or the kernel) ended its scope
+  /// for memory, as the journal says; else someone ended it.
+  Cut cutOf() {
+    try {
+      final begun = File('$base.pid').statSync().modified;
+      final booted = bootedAt();
+      if (booted != null && begun.isBefore(booted)) return Cut.restart;
+    } on FileSystemException {
+      // Its files cleared: told apart no further.
+    }
+    final scope = _scope;
+    if (scope != null &&
+        Platform.environment.containsKey('CALDO_AGENT_SLICE')) {
+      try {
+        final journal = Process.runSync('journalctl', [
+          '--user',
+          '-u',
+          'caldo-agent-$scope.scope',
+          '-o',
+          'cat',
+          '-n',
+          '20',
+          '--no-pager',
+        ]);
+        if (Cut.saysMemory('${journal.stdout}')) return Cut.memory;
+      } on ProcessException {
+        // No journal here.
+      }
+    }
+    return Cut.outside;
+  }
+
+  /// When this computer last started, from `/proc/stat`; null if it
+  /// can't say.
+  static DateTime? bootedAt() {
+    try {
+      for (final line in File('/proc/stat').readAsLinesSync()) {
+        if (!line.startsWith('btime ')) continue;
+        final at = int.tryParse(line.substring(6).trim());
+        if (at != null) return DateTime.fromMillisecondsSinceEpoch(at * 1000);
+      }
+    } on FileSystemException {
+      // Not Linux.
+    }
+    return null;
   }
 
   /// Whether anything was read.
@@ -335,4 +398,29 @@ echo $? > "$b.code.next" && mv "$b.code.next" "$b.code"
     await _writing.whenComplete(() => _in?.close());
     clear(base);
   }
+}
+
+/// How a program went that left no status: its shell went with it.
+enum Cut {
+  /// The computer was started again under it.
+  restart('Cut off when the computer was restarted.'),
+
+  /// Its scope was ended for memory, by systemd-oomd or the kernel.
+  memory('Ended for memory: the computer ran out of it.'),
+
+  /// Ended by someone, or by something not said.
+  outside('It was ended from outside.');
+
+  /// What the chat is told of it.
+  final String why;
+
+  const Cut(this.why);
+
+  /// Whether a carrying on is likely to go through: a restart or a
+  /// shortage is the computer's doing, not the chat's or the user's.
+  bool get carriesOn => this != outside;
+
+  /// Whether [journal], a scope's lines, says it was ended for memory.
+  static bool saysMemory(String journal) =>
+      journal.contains('oom-kill') || journal.contains('systemd-oomd killed');
 }

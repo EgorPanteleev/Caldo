@@ -535,7 +535,7 @@ String? _blank(Object? s) => s is String && s.trim().isNotEmpty ? s : null;
 /// What changed between [was] and [now], a chat's settings, as the note
 /// the chat shows where it changed; null if nothing its program is
 /// started with did.
-String? settingsChanged(ChatAsk was, ChatAsk now) {
+String? settingsChanged(ChatAsk was, ChatAsk now, {bool context = true}) {
   String named(String? v) => v ?? 'default';
   bool same(List<String>? a, List<String>? b) =>
       a == null || b == null ? a == b : a.join('\n') == b.join('\n');
@@ -548,7 +548,7 @@ String? settingsChanged(ChatAsk was, ChatAsk now) {
     if (!same(was.skills, now.skills))
       now.skills.isEmpty ? 'no skills' : 'skills ${now.skills.join(', ')}',
     if (_apart(was) != _apart(now)) _apart(now) == null ? 'no rules' : 'rules',
-    if (was.context != now.context) 'context',
+    if (context && was.context != now.context) 'context',
     if (was.account != now.account) 'account',
   ];
   if (parts.isEmpty) return null;

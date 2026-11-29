@@ -626,6 +626,7 @@ const Map<String, Object> kk = {
   'chatLimitResets': "{limit} · {when} жаңарады",
   'chatLimitLifted': "Лимит жаңарды",
   'chatCarriedOn': "Лимиттен кейін жалғасты",
+  'chatCarriedOnCut': "Үзілістен кейін жалғасты",
   'chatSendNow': "Қазір жіберу",
   'chatLaterEdit': "Өзгерту",
   'chatAttachFiles': "Тіркеу",
