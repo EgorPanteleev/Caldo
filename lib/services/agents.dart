@@ -803,13 +803,17 @@ class Chat {
     },
     muted: json['muted'] == true,
     projectId: json['project_id'] as String?,
+    // The list reads only these two of the project (`_chatColumns`).
     projectName: switch (json['project']) {
       {'name': final String name} when name.isNotEmpty => name,
-      _ => null,
+      _ => switch (json['project_name']) {
+        final String name when name.isNotEmpty => name,
+        _ => null,
+      },
     },
     projectColour: switch (json['project']) {
       {'colour': final String colour} => colour,
-      _ => null,
+      _ => json['project_colour'] as String?,
     },
     parentId: json['parent_id'] as String?,
     context: json['context'] as String? ?? '',
@@ -947,6 +951,13 @@ class Agents extends ChangeNotifier {
   Timer? _every;
   int _watching = 0;
 
+  /// The list read once ahead of being looked at, as the app opens: the
+  /// tab, first opened, then shows it at once rather than a spinner.
+  void readAhead() {
+    if (loaded || _watching > 0 || _client == null) return;
+    unawaited(load());
+  }
+
   /// Kept up to date while anything is looking: the tab, an open chat.
   void watch() {
     if (_watching++ > 0) return;
@@ -981,7 +992,13 @@ class Agents extends ChangeNotifier {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'agent_accounts',
-          callback: (_) => _soon(),
+          callback: (_) {
+            _accountsLater?.cancel();
+            _accountsLater = Timer(
+              const Duration(milliseconds: 250),
+              () => unawaited(_reloadAccounts()),
+            );
+          },
         )
         .subscribe();
     // Whether a worker is there is told by time passing, not by a change:
@@ -1054,12 +1071,17 @@ class Agents extends ChangeNotifier {
       _changed(table == 'chats' ? _chatRows : _workerRows, change);
 
   void _fromRows() {
-    workers = [for (final r in _workerRows.values) AgentWorker.fromJson(r)]
-      ..sort((a, b) => a.name.compareTo(b.name));
-    chats = Chat.listOrder([
-      for (final r in _chatRows.values) Chat.fromJson(r),
-    ]);
+    _workersFromRows();
+    _chatsFromRows();
   }
+
+  void _workersFromRows() =>
+      workers = [for (final r in _workerRows.values) AgentWorker.fromJson(r)]
+        ..sort((a, b) => a.name.compareTo(b.name));
+
+  void _chatsFromRows() => chats = Chat.listOrder([
+    for (final r in _chatRows.values) Chat.fromJson(r),
+  ]);
 
   Timer? _later;
 
@@ -1069,6 +1091,21 @@ class Agents extends ChangeNotifier {
     _later?.cancel();
     _later = Timer(const Duration(milliseconds: 250), load);
   }
+
+  /// The chats' columns the app reads. The project a chat began in is
+  /// kept whole in its row, its info and instructions too — tens of
+  /// kilobytes a chat, nineteen in twenty of what reading every column
+  /// brought, each time the tab was opened — of which the list shows only
+  /// the name and colour.
+  static const _chatColumns =
+      'id, worker_id, agent, title, model, effort, dir, permission, plugins, '
+      'skills, rules, prompt, preface, task_uuid, state, note, cols, rows, '
+      'session, updated_at, mode, usage, account, pinned_at, muted, '
+      'project_id, project_name:project->>name, '
+      'project_colour:project->>colour, parent_id, context, notes';
+
+  /// How many of the latest chats are read.
+  static const _listed = 200;
 
   Future<void> load({bool recheckWorkers = false}) async {
     final revision = ++_loadRevision;
@@ -1089,30 +1126,53 @@ class Agents extends ChangeNotifier {
       });
     }
     bool current() => revision == _loadRevision && identical(client, _client);
-    try {
-      // The latest two hundred, and every one not ended however old:
-      // a chat still running, or the parent of one, left out of the list
-      // could not be reached from it.
-      final (w, recent, open, readAccounts) = await (
-        client.from('workers').select().order('name', ascending: true),
-        client
-            .from('chats')
-            .select()
-            .order('updated_at', ascending: false)
-            .limit(200),
-        client.from('chats').select().not('state', 'in', '(ended,failed)'),
-        _readAccounts(client),
-      ).wait;
+    // The workers are a row or two: whether each chat's computer is there
+    // is said as soon as they are read, not once every chat is.
+    Future<void> readWorkers() async {
+      final rows = await client
+          .from('workers')
+          .select()
+          .order('name', ascending: true);
       if (!current()) return;
       _workerRows
         ..clear()
-        ..addAll({for (final r in w) r['id'] as String: r});
+        ..addAll({for (final r in rows) r['id'] as String: r});
+      _workersFromRows();
+      if (_checkingWorkers) {
+        _checkingWorkers = false;
+        notifyListeners();
+      }
+    }
+
+    // The latest two hundred, and every one not ended however old: a chat
+    // still running, or the parent of one, left out of the list could not
+    // be reached from it. Fewer than two hundred are every chat there is.
+    Future<List<Map<String, dynamic>>> readChats() async {
+      final recent = await client
+          .from('chats')
+          .select(_chatColumns)
+          .order('updated_at', ascending: false)
+          .limit(_listed);
+      if (recent.length < _listed) return recent;
+      final open = await client
+          .from('chats')
+          .select(_chatColumns)
+          .not('state', 'in', '(ended,failed)')
+          .lte('updated_at', recent.last['updated_at'] as String);
+      return [...recent, ...open];
+    }
+
+    try {
+      final (_, rows, readAccounts) = await (
+        readWorkers(),
+        readChats(),
+        _readAccounts(client),
+      ).wait;
+      if (!current()) return;
       _chatRows
         ..clear()
-        ..addAll({
-          for (final r in [...recent, ...open]) r['id'] as String: r,
-        });
-      _fromRows();
+        ..addAll({for (final r in rows) r['id'] as String: r});
+      _chatsFromRows();
       accounts = readAccounts;
       error = null;
     } catch (e) {
@@ -1123,6 +1183,19 @@ class Agents extends ChangeNotifier {
     loaded = true;
     notifyListeners();
   }
+
+  /// The accounts alone read again: one changes as its worker reads its
+  /// limits, every two minutes, which used to read the whole list again.
+  Future<void> _reloadAccounts() async {
+    final client = _client;
+    if (client == null) return;
+    final read = await _readAccounts(client);
+    if (!identical(client, _client)) return;
+    accounts = read;
+    notifyListeners();
+  }
+
+  Timer? _accountsLater;
 
   /// The accounts, the workers' own first, then as they were added; none
   /// from a server without the table.
@@ -2414,6 +2487,9 @@ class TalkFeed extends ChangeNotifier {
   final usage = ValueNotifier<ChatUsage?>(null);
 
   RealtimeChannel? _rows;
+
+  /// Whether realtime is bringing [_rows]' changes as they happen.
+  bool _heard = false;
   final VoidCallback? _release;
   Timer? _poll;
   bool _closed = false;
@@ -2501,7 +2577,9 @@ class TalkFeed extends ChangeNotifier {
             }
           },
         )
-        .subscribe();
+        .subscribe(
+          (status, _) => _heard = status == RealtimeSubscribeStatus.subscribed,
+        );
     line
         .onBroadcast(event: 'delta', callback: _piece)
         .onBroadcast(
@@ -2522,8 +2600,12 @@ class TalkFeed extends ChangeNotifier {
         );
     unawaited(_readHistory());
     // Realtime can drop a change; the last few are read again now and then.
+    // Every six seconds that was half a megabyte a minute of tools' output
+    // read again, with realtime there all along: then only every thirty.
+    var ticks = 0;
     _poll = Timer.periodic(const Duration(seconds: 6), (_) {
       unawaited(_readHistory());
+      if (_heard && ++ticks % 5 != 0) return;
       if (_before != null || _historyComplete) unawaited(_readRecent());
     });
   }
