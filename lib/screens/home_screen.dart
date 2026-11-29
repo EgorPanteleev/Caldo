@@ -10,6 +10,7 @@ import '../db/database.dart';
 import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../services/account.dart';
+import '../services/agents.dart';
 import '../services/backup.dart';
 import '../services/reminders.dart';
 import '../services/sync.dart';
@@ -148,9 +149,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _checkFullScreen();
     _waitForMidnight();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => Backup.autoIfDue(context.read<SettingsProvider>()),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final settings = context.read<SettingsProvider>();
+      Backup.autoIfDue(settings);
+      if (!settings.hiddenScreens.contains(AppScreen.agents)) {
+        Agents.instance.readAhead();
+      }
+    });
     DeskActions.instance
       ..newTask = _newTask
       ..search = _search
