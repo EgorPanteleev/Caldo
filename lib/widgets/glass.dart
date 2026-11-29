@@ -4,6 +4,7 @@ import 'dart:ui' show FragmentProgram, ImageFilter;
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../theme/grain.dart';
 import '../theme/look.dart';
 import 'desk.dart';
 
@@ -407,6 +408,26 @@ class _Glass extends StatelessWidget {
                     ),
                   ),
                 ),
+                // Faded out with the fill, so the grain ends where the
+                // glass does rather than in a line. The mask is over the
+                // grain alone: over a blur it would draw nothing.
+                if (GlassGrain.depth > 0)
+                  Positioned.fill(
+                    child: ShaderMask(
+                      blendMode: BlendMode.dstIn,
+                      shaderCallback: (rect) => LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: const [
+                          Colors.white,
+                          Colors.white,
+                          Color(0x00FFFFFF),
+                        ],
+                        stops: [0, height > 0 ? full / height : 0, 1],
+                      ).createShader(rect),
+                      child: const GlassGrain(),
+                    ),
+                  ),
               ],
             ),
           );
@@ -414,4 +435,80 @@ class _Glass extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The grain on the glass, as Settings › Appearance › Surfaces lays it
+/// ([Look.glassGrain]): painted behind [child], over the glass's fill and
+/// under what stands on it, in [radius]'s shape. Nothing at all while it is
+/// none, as built, so the glass costs no more than it did.
+class GlassGrain extends StatelessWidget {
+  final BorderRadius radius;
+  final Widget child;
+
+  const GlassGrain({
+    super.key,
+    this.radius = BorderRadius.zero,
+    this.child = const SizedBox.expand(),
+  });
+
+  /// A card's grain at its full ([TaskCard.frostOf] at 1, as built).
+  static const _cardDepth = 0.0682;
+
+  /// The grain's alpha on the glass; 0 lays none.
+  static double get depth => (_cardDepth * Look.current.glassGrain).clamp(0, 1);
+
+  @override
+  Widget build(BuildContext context) {
+    final opacity = depth;
+    if (opacity <= 0) return child;
+    Grain.load();
+    return CustomPaint(
+      painter: _GlassGrainPainter(
+        radius: radius,
+        opacity: opacity,
+        // White grain is lost on a light ground; there it is dark, as the
+        // ground's own is.
+        darken: Theme.of(context).brightness == Brightness.light,
+        pixelRatio: MediaQuery.devicePixelRatioOf(context),
+        grainSize: Look.current.grainSize,
+      ),
+      child: child,
+    );
+  }
+}
+
+class _GlassGrainPainter extends CustomPainter {
+  final BorderRadius radius;
+  final double opacity;
+  final bool darken;
+  final double pixelRatio;
+
+  /// Not read here ([Grain.draw] reads the look), but a change of it is a
+  /// change of what is painted.
+  final double grainSize;
+
+  _GlassGrainPainter({
+    required this.radius,
+    required this.opacity,
+    required this.darken,
+    required this.pixelRatio,
+    required this.grainSize,
+  }) : super(repaint: Grain.repaint);
+
+  @override
+  void paint(Canvas canvas, Size size) => Grain.draw(
+    canvas,
+    radius.toRRect(Offset.zero & size),
+    pixelRatio,
+    opacity,
+    darken: darken,
+  );
+
+  @override
+  bool shouldRepaint(_GlassGrainPainter old) =>
+      radius != old.radius ||
+      opacity != old.opacity ||
+      darken != old.darken ||
+      pixelRatio != old.pixelRatio ||
+      grainSize != old.grainSize;
 }

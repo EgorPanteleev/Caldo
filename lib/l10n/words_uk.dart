@@ -122,6 +122,7 @@ const Map<String, Object> uk = {
   'lookGrainSize': "Розмір зерна",
   'lookGroundGrain': "На тлі",
   'lookCardGrain': "На картках",
+  'lookGlassGrain': "На склі",
   'lookCards': "Картки",
   'lookCardInk': "Насиченість кольору",
   'lookDoneInk': "Виконані",

@@ -793,42 +793,45 @@ class _TabBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(_height / 2),
         border: Border.all(color: BarRoom.rim(p), width: BarRoom.rimWidth),
       ),
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final width = box.maxWidth / tabs.length;
-          return Stack(
-            children: [
-              if (at >= 0)
-                AnimatedPositioned(
-                  duration: const Duration(milliseconds: 240),
-                  curve: Curves.easeOutCubic,
-                  left: width * at,
-                  top: 0,
-                  bottom: 0,
-                  width: width,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Color.lerp(p.field, p.muted, 0.18),
-                      borderRadius: BorderRadius.circular(_height / 2),
-                    ),
-                  ),
-                ),
-              Row(
-                children: [
-                  for (final (page, item) in tabs)
-                    Expanded(
-                      child: _Tab(
-                        item: item,
-                        selected: lit(page),
-                        dot: overdue && late(page),
-                        onTap: () => onSelected(page),
+      child: GlassGrain(
+        radius: BorderRadius.circular(_height / 2 - inset),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final width = box.maxWidth / tabs.length;
+            return Stack(
+              children: [
+                if (at >= 0)
+                  AnimatedPositioned(
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeOutCubic,
+                    left: width * at,
+                    top: 0,
+                    bottom: 0,
+                    width: width,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Color.lerp(p.field, p.muted, 0.18),
+                        borderRadius: BorderRadius.circular(_height / 2),
                       ),
                     ),
-                ],
-              ),
-            ],
-          );
-        },
+                  ),
+                Row(
+                  children: [
+                    for (final (page, item) in tabs)
+                      Expanded(
+                        child: _Tab(
+                          item: item,
+                          selected: lit(page),
+                          dot: overdue && late(page),
+                          onTap: () => onSelected(page),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
     // A little frosted: what scrolls under the bar shows through it,
@@ -930,9 +933,12 @@ class _AddButton extends StatelessWidget {
                 onLongPress();
               },
               customBorder: const CircleBorder(),
-              child: SizedBox.square(
-                dimension: 56,
-                child: Icon(Icons.add_rounded, color: p.text, size: 28),
+              child: GlassGrain(
+                radius: BorderRadius.circular(28),
+                child: SizedBox.square(
+                  dimension: 56,
+                  child: Icon(Icons.add_rounded, color: p.text, size: 28),
+                ),
               ),
             ),
           ),

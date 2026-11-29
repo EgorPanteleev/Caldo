@@ -123,6 +123,7 @@ const Map<String, Object> pl = {
   'lookGrainSize': "Rozmiar ziarna",
   'lookGroundGrain': "Na tle",
   'lookCardGrain': "Na kartach",
+  'lookGlassGrain': "Na szkle",
   'lookCards': "Karty",
   'lookCardInk': "Nasycenie koloru",
   'lookDoneInk': "Wykonane karty",

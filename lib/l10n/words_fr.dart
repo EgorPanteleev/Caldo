@@ -120,6 +120,7 @@ const Map<String, Object> fr = {
   'lookGrainSize': "Taille du grain",
   'lookGroundGrain': "Sur le fond",
   'lookCardGrain': "Sur les cartes",
+  'lookGlassGrain': "Sur le verre",
   'lookCards': "Cartes",
   'lookCardInk': "Intensité de la couleur",
   'lookDoneInk': "Cartes terminées",

@@ -121,6 +121,7 @@ const Map<String, Object> it = {
   'lookGrainSize': "Dimensione della grana",
   'lookGroundGrain': "Sullo sfondo",
   'lookCardGrain': "Sulle schede",
+  'lookGlassGrain': "Sul vetro",
   'lookCards': "Schede",
   'lookCardInk': "Intensità del colore",
   'lookDoneInk': "Schede completate",

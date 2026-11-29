@@ -122,6 +122,7 @@ const Map<String, Object> be = {
   'lookGrainSize': "Памер зерня",
   'lookGroundGrain': "На фоне",
   'lookCardGrain': "На картках",
+  'lookGlassGrain': "На шкле",
   'lookCards': "Карткі",
   'lookCardInk': "Насычанасць колеру",
   'lookDoneInk': "Выкананыя",

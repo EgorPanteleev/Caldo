@@ -3975,9 +3975,12 @@ class _InputRow extends StatelessWidget {
                       width: BarRoom.rimWidth,
                     ),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(_inset),
-                    child: compact,
+                  child: GlassGrain(
+                    radius: radius,
+                    child: Padding(
+                      padding: const EdgeInsets.all(_inset),
+                      child: compact,
+                    ),
                   ),
                 ),
               ),

@@ -118,6 +118,7 @@ const Map<String, Object> kk = {
   'lookGrainSize': "Түйіршік өлшемі",
   'lookGroundGrain': "Фонда",
   'lookCardGrain': "Карталарда",
+  'lookGlassGrain': "Әйнекте",
   'lookCards': "Карталар",
   'lookCardInk': "Түс қанықтығы",
   'lookDoneInk': "Орындалғандар",

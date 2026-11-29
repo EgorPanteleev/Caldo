@@ -118,6 +118,7 @@ const Map<String, Object> tr = {
   'lookGrainSize': "Gren boyutu",
   'lookGroundGrain': "Arka planda",
   'lookCardGrain': "Kartlarda",
+  'lookGlassGrain': "Camda",
   'lookCards': "Kartlar",
   'lookCardInk': "Renk derinliği",
   'lookDoneInk': "Tamamlanan kartlar",

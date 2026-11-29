@@ -120,6 +120,7 @@ const Map<String, Object> nl = {
   'lookGrainSize': "Korrelgrootte",
   'lookGroundGrain': "Op de achtergrond",
   'lookCardGrain': "Op kaarten",
+  'lookGlassGrain': "Op glas",
   'lookCards': "Kaarten",
   'lookCardInk': "Kleurdiepte",
   'lookDoneInk': "Afgeronde kaarten",
