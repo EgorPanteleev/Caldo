@@ -382,7 +382,8 @@ class Worker {
           continue;
         }
         final talker = _talks[ask.id] = await _Talker.make(this, ask, spec)
-          ..state = before;
+          ..state = before
+          .._note = row['note'] as String?;
         if (talker.takeUp()) {
           log('[${_short(ask.id)}] taken up again (chat)');
           continue;
@@ -3305,9 +3306,12 @@ class _Talker implements TalkSink {
   void stands(String to, {String? note, bool recovering = false}) {
     // A turn ended by the agent, not by the limit: its last words may ask.
     if (to == 'finished' && note == null) to = Worker._ended(_said);
-    if (forgotten || (to == state && note == null)) return;
+    // Said again without its note (a wait for background work over), the
+    // note is taken off.
+    if (forgotten || (to == state && note == _note)) return;
     final before = state;
     state = to;
+    _note = note;
     _broadcast('state', {'state': to, 'note': note});
     final said = _said;
     _standing = _standing.then(
@@ -3322,6 +3326,9 @@ class _Talker implements TalkSink {
       ),
     );
   }
+
+  /// The line [state] was last said with.
+  String? _note;
 
   /// A recovery write checks the previous state, which may still be on
   /// its way to the server while the process finishes exiting.
@@ -3382,11 +3389,12 @@ class _Talker implements TalkSink {
     bool failed = false,
     bool limited = false,
     DateTime? resets,
+    bool goesOn = false,
   }) {
     if (_keeping != null) _keepUsage();
-    // Stopped by the limit, it carries on once lifted: its task is still
-    // under way.
-    if (!limited && !forgotten) {
+    // Stopped by the limit, it carries on once lifted; waiting on its
+    // background work, once that ends: its task is still under way.
+    if (!limited && !goesOn && !forgotten) {
       worker._turnDone(ask.id, answer, spec.label, failed: failed);
     }
     _said = answer;

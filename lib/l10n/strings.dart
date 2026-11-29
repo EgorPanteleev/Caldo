@@ -322,6 +322,10 @@ class S {
   String get contextImport => _word('contextImport');
   String get contextImportNone => _word('contextImportNone');
   String get contextHistory => _word('contextHistory');
+  String infoSize(String lines, String tokens) =>
+      _fill('infoSize', {'lines': lines, 'tokens': tokens});
+  String get infoLong => _word('infoLong');
+  String get infoBrief => _word('infoBrief');
   String get historyNow => _word('historyNow');
   String get historyByApp => _word('historyByApp');
   String historyByComputer(String computer) =>
@@ -339,6 +343,12 @@ class S {
       _fill('projectFolderShared', {'name': name});
   String get contextNoAnswer => _word('contextNoAnswer');
   String get contextNothing => _word('contextNothing');
+  String contextSize(String n) => _fill('contextSize', {'n': n});
+  String get contextBig => _word('contextBig');
+  String get contextShorten => _word('contextShorten');
+  String get contextShortenAsked => _word('contextShortenAsked');
+  String get usageStart => _word('usageStart');
+  String usageStartShort(String n) => _fill('usageStartShort', {'n': n});
   String get chatPermission => _word('chatPermission');
   String get chatPlugins => _word('chatPlugins');
   String get chatSkills => _word('chatSkills');

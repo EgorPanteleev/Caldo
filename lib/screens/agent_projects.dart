@@ -189,6 +189,11 @@ class _ProjectRow extends StatelessWidget {
                         style: TextStyle(color: p.muted, fontSize: 13),
                       ),
                     ],
+                    const SizedBox(height: 4),
+                    _InfoSizeLine(
+                      text: project.context,
+                      onBrief: () => briefProject(context, project),
+                    ),
                   ],
                 ),
               ),
@@ -417,6 +422,22 @@ class _ProjectScreenState extends State<ProjectScreen> {
                       controller: _context,
                       hint: s.projectContextHint,
                       lines: 14,
+                    ),
+                    ListenableBuilder(
+                      listenable: _context,
+                      builder: (context, _) => Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: _InfoSizeLine(
+                          text: _context.text,
+                          // Of what is saved: a chat told to brief it
+                          // reads the saved info, not this form's.
+                          onBrief:
+                              widget.project != null &&
+                                  _context.text == widget.project!.context
+                              ? () => briefProject(context, widget.project!)
+                              : null,
+                        ),
+                      ),
                     ),
                     _Section(s.projectSources),
                     _Field(

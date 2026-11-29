@@ -9,12 +9,22 @@ import 'date_time_pickers.dart';
 
 /// One line under a chat's head: how full its context is, the account's
 /// limits, what the chat has cost. A tap opens the whole of it
-/// ([showChatUsage]).
+/// ([showChatUsage]). The context it is told at every start, [start]
+/// tokens, only past [big]: it is then too much (asked 2026-11-29: "the
+/// app should suggest me to brief it if it's too big").
 class ChatUsageStrip extends StatelessWidget {
   final ChatUsage usage;
   final VoidCallback onTap;
+  final int start;
+  final int big;
 
-  const ChatUsageStrip({super.key, required this.usage, required this.onTap});
+  const ChatUsageStrip({
+    super.key,
+    required this.usage,
+    required this.onTap,
+    this.start = 0,
+    this.big = 0,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +54,9 @@ class ChatUsageStrip extends StatelessWidget {
       );
     }
     if (usage.cost case final cost? when cost > 0) part(_dollars(cost));
+    if (big > 0 && start > big) {
+      part(s.usageStartShort('≈${_tokens(start)}'), colour: p.text);
+    }
     if (parts.isEmpty) part(s.usageTurns(usage.turns));
     return InkWell(
       onTap: onTap,
@@ -124,12 +137,17 @@ class ChatUsageBrief extends StatelessWidget {
 
 /// The whole of a chat's figures in a sheet, kept up while it is open:
 /// [read] is asked again whenever [changes] says so.
-/// [account] names the account the limits are of.
+/// [account] names the account the limits are of. [start] tells how many
+/// tokens it is told at every start; past [big], [onContext] opens what
+/// it is told, to shorten it.
 Future<void> showChatUsage(
   BuildContext context, {
   required Listenable changes,
   required ChatUsage? Function() read,
   String? Function()? account,
+  int Function()? start,
+  int big = 0,
+  VoidCallback? onContext,
 }) => showAppSheet<void>(
   context,
   maxHeight: MediaQuery.sizeOf(context).height * 0.8,
@@ -138,6 +156,9 @@ Future<void> showChatUsage(
     builder: (context, _) => _UsageSheet(
       usage: read() ?? const ChatUsage(),
       account: account?.call(),
+      start: start?.call() ?? 0,
+      big: big,
+      onContext: onContext,
     ),
   ),
 );
@@ -145,8 +166,17 @@ Future<void> showChatUsage(
 class _UsageSheet extends StatelessWidget {
   final ChatUsage usage;
   final String? account;
+  final int start;
+  final int big;
+  final VoidCallback? onContext;
 
-  const _UsageSheet({required this.usage, this.account});
+  const _UsageSheet({
+    required this.usage,
+    this.account,
+    this.start = 0,
+    this.big = 0,
+    this.onContext,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -191,6 +221,33 @@ class _UsageSheet extends StatelessWidget {
               figure: filled == null ? null : _percent(filled),
               share: filled,
             ),
+          ],
+          if (start > 0) ...[
+            if (context_ == null) head(s.usageContext),
+            _Figure(s.usageStart, '≈${_tokens(start)}'),
+            if (big > 0 && start > big) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 2, 24, 0),
+                child: Text(
+                  s.contextBig,
+                  style: TextStyle(color: p.text, fontSize: 13),
+                ),
+              ),
+              if (onContext case final open?)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton(
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        open();
+                      },
+                      child: Text(s.chatContext),
+                    ),
+                  ),
+                ),
+            ],
           ],
           if (usage.limits.isNotEmpty) ...[
             head(s.usageLimits),

@@ -32,12 +32,15 @@ abstract class TalkSink {
 
   /// A turn done: its last words, for a task waiting on them. [limited]
   /// if the account's limit refused it, [resets] when the limit is lifted
-  /// if that was said.
+  /// if that was said. [goesOn] if it ended with work of its own still
+  /// under way in the background, which the agent carries on from by
+  /// itself once that ends: these are not yet its answer.
   void turnEnded(
     String answer, {
     bool failed = false,
     bool limited = false,
     DateTime? resets,
+    bool goesOn = false,
   });
 
   /// Its program ended, with [code] and [why]; [cut] if it went without
@@ -235,6 +238,7 @@ class _Replay implements TalkSink {
     bool failed = false,
     bool limited = false,
     DateTime? resets,
+    bool goesOn = false,
   }) {}
   @override
   void exited(int code, String why, {Cut? cut}) {}
@@ -396,7 +400,10 @@ class ClaudeTalk extends Talk {
   });
 
   @override
-  Future<void> close() => _stop();
+  Future<void> close() {
+    _waited();
+    return _stop();
+  }
 
   /// The message the pieces and blocks are of, and how many text blocks
   /// of it have begun and been said: a text block's id is the message's
@@ -434,7 +441,24 @@ class ClaudeTalk extends Talk {
           }
         } else if (line['subtype'] == 'status' &&
             line['status'] == 'requesting') {
+          // Carrying on by itself, if it waited: the note of what for goes
+          // with the state said again.
+          _waited();
           sink.stands(_asks.isEmpty ? 'running' : 'asking');
+        } else if (line['subtype'] == 'background_tasks_changed') {
+          _background = [
+            for (final task in line['tasks'] as List? ?? const [])
+              if (task is Map) '${task['description'] ?? 'a task'}',
+          ];
+          if (_waiting && _background.isEmpty) {
+            // Told its work ended, it begins a turn of its own at once; one
+            // that doesn't (the work stopped unheard) is done after all.
+            _lapse?.cancel();
+            _lapse = Timer(const Duration(seconds: 30), () {
+              _waited();
+              sink.stands('finished');
+            });
+          }
         }
       case 'stream_event':
         final event = line['event'] as Map? ?? const {};
@@ -489,14 +513,39 @@ class ClaudeTalk extends Talk {
         }
         final refused = _refused;
         _refused = false;
+        // Ended with a command or helper still running in the background
+        // ("I'll be told when the tests end"): not finished, but waiting
+        // on it, and Claude goes on by itself once it ends.
+        final goesOn = !failed && !refused && _background.isNotEmpty;
         sink.turnEnded(
           said.isNotEmpty ? said : _last,
           failed: failed,
           limited: refused,
           resets: refused ? _lifted() ?? liftsFrom(said, DateTime.now()) : null,
+          goesOn: goesOn,
         );
-        sink.stands('finished');
+        if (goesOn) {
+          _waiting = true;
+          sink.stands('running', note: 'Waiting for ${_background.join(', ')}');
+        } else {
+          _waited();
+          sink.stands('finished');
+        }
     }
+  }
+
+  /// What it has under way in the background, as Claude last listed it
+  /// (`background_tasks_changed`): commands, helpers, watches.
+  List<String> _background = const [];
+
+  /// Whether its turn ended on [_background], to be carried on from.
+  bool _waiting = false;
+  Timer? _lapse;
+
+  void _waited() {
+    _waiting = false;
+    _lapse?.cancel();
+    _lapse = null;
   }
 
   /// The turn under way was refused for the account's limit.

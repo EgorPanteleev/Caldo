@@ -801,6 +801,10 @@ const Map<String, Object> uk = {
   'contextImport': "Взяти з CLAUDE.md",
   'contextImportNone': "У теках проєкту немає CLAUDE.md.",
   'contextHistory': "Історія",
+  'infoSize': "Рядків: {lines} · токенів: ~{tokens}",
+  'infoLong':
+      "Задовго: кожен чат проєкту читає це повністю під час запуску. Скоротіть, щоб лишити їм більше місця.",
+  'infoBrief': "Скоротити",
   'historyNow': "зараз",
   'historyByApp': "Ви, у Caldo",
   'historyByComputer': "Файл на {computer}",
@@ -814,4 +818,11 @@ const Map<String, Object> uk = {
   'projectFolderShared':
       "«{name}» теж працює в цій теці: файлом у ній може бути інформація лише одного проєкту — першого за назвою.",
   'contextNothing': "Нічого не написано",
+  'contextSize': "Повідомляється під час кожного запуску: близько {n} токенів",
+  'contextBig':
+      "Це багато: кожен хід читає все цілком, і що більше тексту, то менше агент йому слідує. Скоротіть інформацію проєкту й нотатки.",
+  'contextShorten': "Попросити чат скоротити",
+  'contextShortenAsked': "Попросили: скоротить на наступному ході",
+  'usageStart': "Контекст під час запуску",
+  'usageStartShort': "Старт {n}",
 };

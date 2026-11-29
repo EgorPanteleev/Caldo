@@ -29,6 +29,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -56,7 +57,10 @@ class _Heard implements TalkSink {
   void delta(String id, String text) => deltas[id] = (deltas[id] ?? '') + text;
 
   @override
-  void stands(String state, {String? note}) => states.add(state);
+  void stands(String state, {String? note}) {
+    states.add(state);
+    notes.add(note);
+  }
 
   @override
   void inSession(String id) => session = id;
@@ -66,14 +70,21 @@ class _Heard implements TalkSink {
   bool limited = false;
   DateTime? resets;
 
+  /// Whether the last turn ended waiting on background work, and the
+  /// notes the states were said with.
+  bool goesOn = false;
+  final notes = <String?>[];
+
   @override
   void turnEnded(
     String answer, {
     bool failed = false,
     bool limited = false,
     DateTime? resets,
+    bool goesOn = false,
   }) {
     this.answer = answer;
+    this.goesOn = goesOn;
     this.limited = limited;
     this.resets = resets;
   }
@@ -758,6 +769,67 @@ void main() {
       expect(used.cost, isNull);
       expect([for (final l in used.limits) l.used], [0.12, 0.03]);
       expect([for (final l in used.limits) l.span], [300, 10080]);
+    });
+
+    test('a turn ended on background work waits on it, not finished', () {
+      final heard = _Heard();
+      final talk = ClaudeTalk(claude, ask, heard, dir: '/tmp');
+      talk.take({
+        'type': 'system',
+        'subtype': 'background_tasks_changed',
+        'tasks': [
+          {'task_id': 'b1', 'description': 'Run the full test suite'},
+        ],
+      });
+      talk.take({
+        'type': 'result',
+        'subtype': 'success',
+        'result': "The tests are still running; I'll be told when they end.",
+      });
+      expect(heard.goesOn, isTrue);
+      expect(heard.states.last, 'running');
+      expect(heard.notes.last, 'Waiting for Run the full test suite');
+
+      // Told its work ended, Claude carries on by itself: the note goes.
+      talk.take({
+        'type': 'system',
+        'subtype': 'background_tasks_changed',
+        'tasks': <Object>[],
+      });
+      talk.take({
+        'type': 'system',
+        'subtype': 'status',
+        'status': 'requesting',
+      });
+      expect(heard.states.last, 'running');
+      expect(heard.notes.last, isNull);
+      talk.take({'type': 'result', 'subtype': 'success', 'result': 'Passed.'});
+      expect(heard.goesOn, isFalse);
+      expect(heard.states.last, 'finished');
+    });
+
+    testWidgets('a background wait that ends unheard finishes the turn', (
+      tester,
+    ) async {
+      final heard = _Heard();
+      final talk = ClaudeTalk(claude, ask, heard, dir: '/tmp');
+      talk.take({
+        'type': 'system',
+        'subtype': 'background_tasks_changed',
+        'tasks': [
+          {'task_id': 'b1', 'description': 'Watch the build'},
+        ],
+      });
+      talk.take({'type': 'result', 'subtype': 'success', 'result': 'Wait.'});
+      talk.take({
+        'type': 'system',
+        'subtype': 'background_tasks_changed',
+        'tasks': <Object>[],
+      });
+      await tester.pump(const Duration(seconds: 29));
+      expect(heard.states.last, 'running');
+      await tester.pump(const Duration(seconds: 2));
+      expect(heard.states.last, 'finished');
     });
 
     test("tells a turn Claude's limit refused, and when it is lifted", () {
@@ -2202,6 +2274,10 @@ void main() {
       expect(contextText({'name': ''}, const [], null), isNull);
       // A project with nothing written is still named.
       expect(contextText({'name': 'Notes'}, null, null), contains('Notes'));
+      // Sized roughly: four Latin letters to a token, two of others.
+      expect(roughTokens('abcd' * 100), 100);
+      expect(roughTokens('привет'), 3);
+      expect(roughTokens(''), 0);
 
       final ask = ChatAsk.fromJson({
         'id': 'c',
@@ -4730,8 +4806,25 @@ void main() {
             ..projects = const []
             ..chats = const [];
         });
+        // The app tells the same context the worker does.
+        final told = Agents.instance.startContextOf(sub)!;
+        for (final words in [
+          caldo.instructions,
+          caldo.context,
+          top.context,
+          sub.context,
+          sub.notes,
+        ]) {
+          expect(told, contains(words));
+        }
         await pump(tester, code, ChatContextScreen(chat: sub));
         expect(find.text(s.chatContext), findsOneWidget);
+        expect(
+          find.text(s.contextSize('≈${roughTokens(told)}')),
+          findsOneWidget,
+        );
+        // Small: nothing suggested.
+        expect(find.text(s.contextBig), findsNothing);
         expect(find.text(s.contextParents.toUpperCase()), findsOneWidget);
         expect(find.text(top.context), findsOneWidget);
         expect(find.text(caldo.instructions), findsOneWidget);
@@ -4788,6 +4881,71 @@ void main() {
         Agents.instance.projects = const [];
         await pump(tester, code, ChatContextScreen(chat: top));
         expect(find.text(s.contextNoProject), findsOneWidget);
+      });
+
+      testWidgets('suggests shortening a big context in ${S.names[code]}', (
+        tester,
+      ) async {
+        final s = S.forCode(code);
+        final big = AgentProject(
+          id: 'p',
+          name: 'Caldo',
+          context: 'One more decision kept. ' * 1600,
+        );
+        final chat = Chat(
+          id: 'a',
+          workerId: 'w',
+          agent: 'claude',
+          state: ChatState.idle,
+          updatedAt: DateTime(2026, 11, 29),
+          title: 'Release',
+          projectId: 'p',
+        );
+        Agents.instance
+          ..projects = [big]
+          ..chats = [chat];
+        addTearDown(() {
+          Agents.instance
+            ..projects = const []
+            ..chats = const [];
+        });
+        expect(
+          roughTokens(Agents.instance.startContextOf(chat)!),
+          greaterThan(bigContext),
+        );
+        await pump(tester, code, ChatContextScreen(chat: chat));
+        expect(find.text(s.contextBig), findsOneWidget);
+        expect(find.text(s.contextShorten), findsOneWidget);
+      });
+
+      testWidgets("suggests briefing long project info in ${S.names[code]}", (
+        tester,
+      ) async {
+        final s = S.forCode(code);
+        final long = AgentProject(
+          id: 'p',
+          name: 'Caldo',
+          context: List.filled(300, 'One decision, one line.').join('\n'),
+        );
+        const short = AgentProject(id: 'q', name: 'Notes', context: 'Brief.');
+        Agents.instance.projects = [long, short];
+        addTearDown(() => Agents.instance.projects = const []);
+        await pump(tester, code, const ProjectsScreen());
+        final tokens = NumberFormat.compact().format(
+          InfoSize.of(long.context).tokens,
+        );
+        expect(find.text(s.infoSize('300', tokens)), findsOneWidget);
+        expect(find.text(s.infoSize('1', '2')), findsOneWidget);
+        // Only the long one is said to be long, and offered a brief.
+        expect(find.text(s.infoLong), findsOneWidget);
+        expect(find.text(s.infoBrief), findsOneWidget);
+        await tester.tap(find.text(s.infoBrief));
+        await tester.pumpAndSettle();
+        expect(find.byType(NewChatScreen), findsOneWidget);
+        final form = tester.widget<NewChatScreen>(find.byType(NewChatScreen));
+        expect(form.project, 'p');
+        expect(form.prompt, briefMessage(long));
+        expect(form.prompt, contains('300 lines'));
       });
 
       testWidgets('sends tasks on in ${S.names[code]}', (tester) async {

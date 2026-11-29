@@ -13,6 +13,7 @@ import '../l10n/strings.dart';
 import '../mcp/context_files.dart';
 import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
+import '../mcp/workspace.dart' show bigContext, contextText, roughTokens;
 import '../models/task.dart';
 import '../utils/platform.dart';
 import 'account.dart';
@@ -293,6 +294,45 @@ class AgentProject {
     sources: _strings(json['sources']),
     version: (json['version'] as num?)?.toInt() ?? 1,
   );
+}
+
+/// How big a project's info is (asked 2026-11-29: "how many lines in
+/// file, so it's so big we can brief it"): every chat in the project is
+/// told it whole at each start, so its size is taken from every chat's
+/// context. Tokens as the chat's start context counts them
+/// ([roughTokens]).
+@immutable
+class InfoSize {
+  final int lines;
+  final int tokens;
+
+  const InfoSize(this.lines, this.tokens);
+
+  factory InfoSize.of(String text) {
+    final words = text.trim();
+    if (words.isEmpty) return const InfoSize(0, 0);
+    return InfoSize('\n'.allMatches(words).length + 1, roughTokens(words));
+  }
+
+  /// Past either, the app suggests briefing it: half of [bigContext], as
+  /// the info is one part of what a chat is told.
+  static const longLines = 250;
+  static const longTokens = bigContext ~/ 2;
+
+  bool get isEmpty => lines == 0;
+  bool get long => lines > longLines || tokens > longTokens;
+}
+
+/// The first message of a chat begun to brief [project]'s info: to its
+/// agent, so in English whatever the app's language.
+String briefMessage(AgentProject project) {
+  final size = InfoSize.of(project.context);
+  return "Brief this project's info: the project info every chat in it is "
+      'told at its start, now ${size.lines} lines, about ${size.tokens} '
+      'tokens. Read it whole first. Keep every decision with its code '
+      'names and the reason it stays, a line each; drop stories, history '
+      'and what git or the code already say; merge repeats. Save it with '
+      'update_project_info, then tell me in a few lines what you cut.';
 }
 
 /// One of the last versions of a project's info (`agent_project_versions`),
@@ -1008,10 +1048,11 @@ class Agents extends ChangeNotifier {
       _changed(table == 'chats' ? _chatRows : _workerRows, change);
 
   void _fromRows() {
-    workers = [
-      for (final r in _workerRows.values) AgentWorker.fromJson(r),
-    ]..sort((a, b) => a.name.compareTo(b.name));
-    chats = Chat.listOrder([for (final r in _chatRows.values) Chat.fromJson(r)]);
+    workers = [for (final r in _workerRows.values) AgentWorker.fromJson(r)]
+      ..sort((a, b) => a.name.compareTo(b.name));
+    chats = Chat.listOrder([
+      for (final r in _chatRows.values) Chat.fromJson(r),
+    ]);
   }
 
   Timer? _later;
@@ -1029,7 +1070,9 @@ class Agents extends ChangeNotifier {
     if (client == null) {
       _checkingWorkers = false;
       loaded = true;
-      notifyListeners();
+      // Watching begins while a screen is built, as below: a form opened
+      // from a screen listening already marked that one mid-build.
+      scheduleMicrotask(notifyListeners);
       return;
     }
     if ((recheckWorkers || !loaded) && !_checkingWorkers) {
@@ -1060,7 +1103,9 @@ class Agents extends ChangeNotifier {
         ..addAll({for (final r in w) r['id'] as String: r});
       _chatRows
         ..clear()
-        ..addAll({for (final r in [...recent, ...open]) r['id'] as String: r});
+        ..addAll({
+          for (final r in [...recent, ...open]) r['id'] as String: r,
+        });
       _fromRows();
       accounts = readAccounts;
       error = null;
@@ -1250,6 +1295,32 @@ class Agents extends ChangeNotifier {
         if (s.trim().isNotEmpty) s.trim(),
     }.toList(),
   };
+
+  /// What [chat] is told at each start ([contextText]), as this device
+  /// has it: its project's words, the chats it is part of and its own.
+  /// Only the project file's path is left out, a few words of the
+  /// worker's.
+  String? startContextOf(Chat chat) {
+    final project = this.project(chat.projectId);
+    final parents = <Map<String, Object?>>[];
+    final seen = {chat.id};
+    var up = this.chat(chat.parentId ?? '');
+    while (up != null && seen.add(up.id) && parents.length < 20) {
+      parents.insert(0, {
+        'id': up.id,
+        'title': up.title,
+        'context': up.context,
+        'notes': up.notes,
+      });
+      up = this.chat(up.parentId ?? '');
+    }
+    return contextText(
+      project == null ? null : snapshotOf(project),
+      parents,
+      chat.context,
+      chat.notes,
+    );
+  }
 
   /// [projects] as the list shows them: by name.
   static List<AgentProject> _byName(List<AgentProject> projects) =>

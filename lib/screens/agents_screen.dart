@@ -17,6 +17,7 @@ import '../mcp/agents.dart' show sizeWord;
 import '../mcp/project_files.dart';
 import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
+import '../mcp/workspace.dart' show bigContext, roughTokens;
 import '../models/task.dart';
 import '../models/task_list.dart';
 import '../providers/task_provider.dart';
@@ -1050,7 +1051,9 @@ Future<bool> sendToAgents(BuildContext context, List<Task> tasks) async {
 /// all on the same computer with the same agent, model and effort, each
 /// told its own task as its first message and kept as that task's chat.
 /// Given [parent], it begins a subchat of that chat: on its computer, in
-/// its folder and project, with its choices to start from.
+/// its folder and project, with its choices to start from. Given [project]
+/// and [prompt], it begins in that project with that first message, as
+/// one asked to brief the project's info.
 class NewChatScreen extends StatefulWidget {
   /// Tasks picked out on Schedule or the calendar to be sent on; empty for
   /// a chat of one's own.
@@ -1059,7 +1062,19 @@ class NewChatScreen extends StatefulWidget {
   /// The chat a subchat is begun from, by id; null for a chat of its own.
   final String? parent;
 
-  const NewChatScreen({super.key, this.tasks = const [], this.parent});
+  /// The project to begin in, by id, over the last form's.
+  final String? project;
+
+  /// Its first message, written for it; null to write it in the chat.
+  final String? prompt;
+
+  const NewChatScreen({
+    super.key,
+    this.tasks = const [],
+    this.parent,
+    this.project,
+    this.prompt,
+  });
 
   @override
   State<NewChatScreen> createState() => _NewChatScreenState();
@@ -1104,6 +1119,10 @@ class _NewChatScreenState extends State<NewChatScreen> {
 
   bool get _forTasks => widget.tasks.isNotEmpty;
 
+  /// Whether a chat of its own is given its first message here, as one
+  /// begun to brief a project's info; otherwise it is written in the chat.
+  late bool _writesFirst = widget.prompt != null;
+
   /// The chat a subchat is begun from, while it is listed.
   Chat? get _parent => _agents.chat(widget.parent ?? '');
 
@@ -1145,6 +1164,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
       _seed();
       return;
     }
+    _project = widget.project;
+    if (widget.prompt case final prompt?) _prompt.text = prompt;
     _pickWorker(null);
     _restore();
   }
@@ -1234,7 +1255,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
       _effort = last['effort'] as String?;
       _permission = last['permission'] as String?;
     }
-    if (_agents.project(last['project'] as String?) != null) {
+    if (widget.project == null &&
+        _agents.project(last['project'] as String?) != null) {
       _project = last['project'] as String;
     }
     if (_ready(last['account'] as String?)) {
@@ -1387,7 +1409,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
             : plugins.toList(),
         skills: _skills.toList(),
         rules: rules,
-        prompt: kind.prompt == 'none' ? '' : firstMessage('', rules),
+        prompt: kind.prompt == 'none' ? '' : firstMessage(_prompt.text, rules),
         account: _ready(_account) ? _account : null,
         cols: cols,
         rows: rows,
@@ -1741,6 +1763,22 @@ class _NewChatScreenState extends State<NewChatScreen> {
                           s.chatOwnFolderHint,
                           style: TextStyle(color: p.faint, fontSize: 12.5),
                         ),
+                        // A project whose info has grown long: this chat
+                        // may as well be the one to brief it.
+                        if (_agents.project(_project) case final project?
+                            when !_forTasks &&
+                                kind.prompt != 'none' &&
+                                !_writesFirst)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: _InfoSizeLine(
+                              text: project.context,
+                              onBrief: () => setState(() {
+                                _prompt.text = briefMessage(project);
+                                _writesFirst = true;
+                              }),
+                            ),
+                          ),
                       ],
                       if (kind.plugins.isNotEmpty) ...[
                         _Section(s.chatPlugins),
@@ -1818,6 +1856,12 @@ class _NewChatScreenState extends State<NewChatScreen> {
                       if (!_forTasks) ...[
                         _Section(s.chatTitle),
                         _Field(controller: _title),
+                      ],
+                      if (_writesFirst &&
+                          !_forTasks &&
+                          kind.prompt != 'none') ...[
+                        _Section(s.chatPrompt),
+                        _Field(controller: _prompt, lines: 6),
                       ],
                       if (_forTasks && kind.prompt != 'none') ...[
                         _Section(s.chatForEach),
@@ -2999,10 +3043,18 @@ class _ChatScreenState extends State<ChatScreen> {
       return account == null ? null : accountTitle(account);
     }
 
+    // What it is told at every start, against [bigContext].
+    int start() {
+      final told = _agents.startContextOf(_chat ?? chat);
+      return told == null ? 0 : roughTokens(told);
+    }
+
     Widget strip(ChatUsage? usage) => usage == null || usage.isEmpty
         ? const SizedBox.shrink()
         : ChatUsageStrip(
             usage: usage,
+            start: start(),
+            big: bigContext,
             onTap: () => showChatUsage(
               context,
               changes: talk == null
@@ -3010,6 +3062,10 @@ class _ChatScreenState extends State<ChatScreen> {
                   : Listenable.merge([_agents, talk.usage]),
               read: () => withAccount(talk?.usage.value ?? _chat?.usage),
               account: accountName,
+              start: start,
+              big: bigContext,
+              onContext: () =>
+                  unawaited(openChatContext(context, _chat ?? chat)),
             ),
           );
     if (talk == null) return strip(withAccount(chat.usage));

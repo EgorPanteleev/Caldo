@@ -793,6 +793,10 @@ const Map<String, Object> ru = {
   'contextImport': "Взять из CLAUDE.md",
   'contextImportNone': "В папках проекта нет CLAUDE.md.",
   'contextHistory': "История",
+  'infoSize': "Строк: {lines} · токенов: ~{tokens}",
+  'infoLong':
+      "Длинно: каждый чат проекта читает это целиком при запуске. Сократите, чтобы оставить им больше места.",
+  'infoBrief': "Сократить",
   'historyNow': "сейчас",
   'historyByApp': "Вы, в Caldo",
   'historyByComputer': "Файл на {computer}",
@@ -806,4 +810,11 @@ const Map<String, Object> ru = {
   'projectFolderShared':
       "«{name}» тоже работает в этой папке: файлом в ней может быть информация только одного проекта — первого по имени.",
   'contextNothing': "Ничего не написано",
+  'contextSize': "Сообщается при каждом запуске: около {n} токенов",
+  'contextBig':
+      "Это много: каждый ход читает всё целиком, и чем больше текста, тем меньше агент ему следует. Сократите информацию проекта и заметки.",
+  'contextShorten': "Попросить чат сократить",
+  'contextShortenAsked': "Попросили: сократит на следующем ходе",
+  'usageStart': "Контекст при запуске",
+  'usageStartShort': "Старт {n}",
 };

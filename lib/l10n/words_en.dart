@@ -753,6 +753,10 @@ const Map<String, Object> en = {
   'contextImport': "Take from CLAUDE.md",
   'contextImportNone': "There's no CLAUDE.md in the project's folders.",
   'contextHistory': "History",
+  'infoSize': "Lines: {lines} · ~{tokens} tokens",
+  'infoLong':
+      "Long: every chat here reads it whole when it starts. Brief it to leave them more room.",
+  'infoBrief': "Brief it",
   'historyNow': "now",
   'historyByApp': "You, in Caldo",
   'historyByComputer': "Its file on {computer}",
@@ -766,4 +770,11 @@ const Map<String, Object> en = {
   'projectFolderShared':
       "“{name}” works in this folder too: only one project's info can be its file there, the first by name.",
   'contextNothing': "Nothing written",
+  'contextSize': "Told at every start: about {n} tokens",
+  'contextBig':
+      "That's a lot: every turn reads it all, and the more there is, the less of it the agent heeds. Shorten the project info and the notes.",
+  'contextShorten': "Ask this chat to shorten it",
+  'contextShortenAsked': "Asked: it shortens them on its next turn",
+  'usageStart': "Context at start",
+  'usageStartShort': "Start {n}",
 };

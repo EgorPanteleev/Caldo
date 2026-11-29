@@ -779,6 +779,10 @@ const Map<String, Object> de = {
   'contextImport': "Aus CLAUDE.md übernehmen",
   'contextImportNone': "In den Ordnern des Projekts gibt es keine CLAUDE.md.",
   'contextHistory': "Verlauf",
+  'infoSize': "Zeilen: {lines} · ~{tokens} Tokens",
+  'infoLong':
+      "Lang: Jeder Chat hier liest das beim Start ganz. Kürzen lässt ihnen mehr Platz.",
+  'infoBrief': "Kürzen",
   'historyNow': "jetzt",
   'historyByApp': "Du, in Caldo",
   'historyByComputer': "Die Datei auf {computer}",
@@ -792,4 +796,11 @@ const Map<String, Object> de = {
   'projectFolderShared':
       "„{name}“ arbeitet auch in diesem Ordner: Dort kann nur die Info eines Projekts die Datei sein, des ersten nach Name.",
   'contextNothing': "Nichts geschrieben",
+  'contextSize': "Bei jedem Start mitgegeben: etwa {n} Tokens",
+  'contextBig':
+      "Das ist viel: Jeder Zug liest alles, und je mehr es ist, desto weniger beachtet der Agent davon. Kürze die Projektinfo und die Notizen.",
+  'contextShorten': "Diesen Chat kürzen lassen",
+  'contextShortenAsked': "Gebeten: er kürzt sie im nächsten Zug",
+  'usageStart': "Kontext beim Start",
+  'usageStartShort': "Start {n}",
 };

@@ -777,6 +777,10 @@ const Map<String, Object> fr = {
   'contextImport': "Reprendre de CLAUDE.md",
   'contextImportNone': "Il n'y a pas de CLAUDE.md dans les dossiers du projet.",
   'contextHistory': "Historique",
+  'infoSize': "Lignes : {lines} · ~{tokens} tokens",
+  'infoLong':
+      "Long : chaque chat d'ici le lit en entier au démarrage. Résumez-le pour leur laisser plus de place.",
+  'infoBrief': "Résumer",
   'historyNow': "actuelle",
   'historyByApp': "Vous, dans Caldo",
   'historyByComputer': "Son fichier sur {computer}",
@@ -790,4 +794,11 @@ const Map<String, Object> fr = {
   'projectFolderShared':
       "« {name} » travaille aussi dans ce dossier : seules les infos d'un projet peuvent y être le fichier, le premier par nom.",
   'contextNothing': "Rien d'écrit",
+  'contextSize': "Donné à chaque démarrage : environ {n} jetons",
+  'contextBig':
+      "C'est beaucoup : chaque tour le lit en entier, et plus il y en a, moins l'agent en tient compte. Raccourcissez les infos du projet et les notes.",
+  'contextShorten': "Demander à ce chat de le raccourcir",
+  'contextShortenAsked': "Demandé : il les raccourcit au prochain tour",
+  'usageStart': "Contexte au démarrage",
+  'usageStartShort': "Départ {n}",
 };

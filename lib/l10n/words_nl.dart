@@ -774,6 +774,10 @@ const Map<String, Object> nl = {
   'contextImport': "Overnemen uit CLAUDE.md",
   'contextImportNone': "Er staat geen CLAUDE.md in de mappen van het project.",
   'contextHistory': "Geschiedenis",
+  'infoSize': "Regels: {lines} · ~{tokens} tokens",
+  'infoLong':
+      "Lang: elke chat hier leest het bij de start helemaal. Kort het in om ze meer ruimte te laten.",
+  'infoBrief': "Inkorten",
   'historyNow': "nu",
   'historyByApp': "Jij, in Caldo",
   'historyByComputer': "Het bestand op {computer}",
@@ -787,4 +791,11 @@ const Map<String, Object> nl = {
   'projectFolderShared':
       "‘{name}’ werkt ook in deze map: daar kan maar de info van één project het bestand zijn, het eerste op naam.",
   'contextNothing': "Niets geschreven",
+  'contextSize': "Bij elke start meegegeven: ongeveer {n} tokens",
+  'contextBig':
+      "Dat is veel: elke beurt leest het helemaal, en hoe meer het is, hoe minder de agent ervan opvolgt. Kort de projectinfo en de notities in.",
+  'contextShorten': "Vraag deze chat het in te korten",
+  'contextShortenAsked': "Gevraagd: hij kort ze in bij zijn volgende beurt",
+  'usageStart': "Context bij de start",
+  'usageStartShort': "Start {n}",
 };
