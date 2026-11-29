@@ -76,6 +76,10 @@ class AgentKind {
   /// knowing what was said there.
   final bool subchats;
 
+  /// Whether its worker moves a chat to it from another agent, or from it
+  /// to another, telling the new one what was said.
+  final bool switches;
+
   const AgentKind({
     required this.id,
     required this.label,
@@ -99,6 +103,7 @@ class AgentKind {
     this.tasks = false,
     this.held = false,
     this.subchats = false,
+    this.switches = false,
   });
 
   factory AgentKind.fromJson(Map json) => AgentKind(
@@ -132,6 +137,7 @@ class AgentKind {
     tasks: json['tasks'] == true,
     held: json['held'] == true,
     subchats: json['subchats'] == true,
+    switches: json['switches'] == true,
   );
 }
 
@@ -1858,6 +1864,9 @@ class Agents extends ChangeNotifier {
   /// its worker told to start its program again with them.
   Future<void> change(String chat, Map<String, Object?> fields) async {
     if (fields.isEmpty) return;
+    // Moved to another agent: its worker is told which it was, for a chat
+    // with no program running to be taken up as the new one.
+    final from = fields.containsKey('agent') ? this.chat(chat)?.agent : null;
     final row = await _client!
         .from('chats')
         .update(fields)
@@ -1873,7 +1882,7 @@ class Agents extends ChangeNotifier {
     notifyListeners();
     if (fields.keys.every((k) => k == 'title')) return;
     try {
-      await _in(chat, 'settings');
+      await _in(chat, 'settings', data: from);
     } on PostgrestException catch (e) {
       // A server not yet taking the word (its check refuses it): the row
       // is changed, and the chat starts with it when it starts again.

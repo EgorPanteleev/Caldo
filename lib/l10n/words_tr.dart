@@ -779,4 +779,6 @@ const Map<String, Object> tr = {
   'contextShortenAsked': "İstendi: bir sonraki turunda kısaltacak",
   'usageStart': "Başlangıçtaki bağlam",
   'usageStartShort': "Başlangıç {n}",
+  'chatSwitchHint':
+      "{to}, aynı klasörde kendi oturumuyla {from} yerine devam eder: burada söylenenler ona aktarılır. Süren tur bitince olur.",
 };

@@ -800,4 +800,6 @@ const Map<String, Object> fr = {
   'contextShortenAsked': "Demandé : il les raccourcit au prochain tour",
   'usageStart': "Contexte au démarrage",
   'usageStartShort': "Départ {n}",
+  'chatSwitchHint':
+      "{to} prend le relais de {from} dans le même dossier, avec sa propre session : on lui transmet ce qui a été dit ici. Une fois le tour en cours fini.",
 };

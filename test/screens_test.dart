@@ -74,7 +74,6 @@ void main() {
     return provider;
   }
 
-
   /// A small phone — the width where rows and headers are most likely to
   /// overflow.
   const narrow = Size(960, 1920);

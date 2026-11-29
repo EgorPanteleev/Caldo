@@ -23,6 +23,10 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
   /// The chat as it was opened: what is saved is told against it.
   late final Chat? _was = _agents.chat(widget.chat);
 
+  /// The agent it runs with: another moves the chat to it, begun afresh
+  /// and told what was said (asked 2026-11-29: "I want to switch Claude
+  /// to Codex").
+  String? _agent;
   String? _model;
   String? _effort;
   String? _permission;
@@ -72,12 +76,8 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     _title
       ..text = chat.title
       ..addListener(_changed);
-    _model = chat.model;
-    _effort = chat.effort;
-    _permission = chat.permission;
-    _plugins = chat.plugins?.toSet();
-    _skills.addAll(chat.skills);
-    _account = chat.account;
+    _agent = chat.agent;
+    _setAs(chat);
     _kept.addAll(chat.rules);
     _keep.addAll(chat.rules);
   }
@@ -94,10 +94,53 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     if (mounted) setState(() {});
   }
 
+  /// What it runs with as [chat] has it.
+  void _setAs(Chat chat) {
+    _model = chat.model;
+    _effort = chat.effort;
+    _permission = chat.permission;
+    _plugins = chat.plugins?.toSet();
+    _skills
+      ..clear()
+      ..addAll(chat.skills);
+    _account = chat.account;
+  }
+
+  /// Moved to agent [id]: what the chat ran with is the old agent's, so
+  /// the new one's defaults, and the chat's own again if moved back.
+  void _pickAgent(String id) {
+    final was = _was;
+    if (was == null || id == _agent) return;
+    _agent = id;
+    if (id == was.agent) return _setAs(was);
+    _model = null;
+    _effort = null;
+    _permission = null;
+    _plugins = null;
+    _skills.clear();
+    _account = null;
+  }
+
   AgentWorker? get _w => _agents.worker(_was?.workerId);
 
-  AgentKind? get _kind =>
-      _w?.agents.where((a) => a.id == _was?.agent).firstOrNull;
+  AgentKind? _kindOf(String? id) =>
+      _w?.agents.where((a) => a.id == id).firstOrNull;
+
+  AgentKind? get _kind => _kindOf(_agent ?? _was?.agent);
+
+  /// The agents the chat can be moved to, its own first, if its worker
+  /// moves chats; one spoken to in messages only to one that talks.
+  List<AgentKind> get _movesTo {
+    final was = _was;
+    final own = _kindOf(was?.agent);
+    if (was == null || own == null || !own.switches) return const [];
+    final to = [
+      own,
+      for (final k in _w?.agents ?? const <AgentKind>[])
+        if (k.id != own.id && k.switches && (!was.inChat || k.talks)) k,
+    ];
+    return to.length < 2 ? const [] : to;
+  }
 
   /// The kept rule that is [rule], by its name — or, unnamed, its words.
   ChatRule? _keptAs(AgentRule rule) => _kept
@@ -159,6 +202,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
         : ([...was.plugins!]..sort());
     return {
       if (_title.text.trim() != was.title.trim()) 'title': _title.text.trim(),
+      if (_agent != null && _agent != was.agent) 'agent': _agent,
       if (_model != was.model) 'model': _model,
       if (_effort != was.effort) 'effort': _effort,
       if (_permission != was.permission) 'permission': _permission,
@@ -239,7 +283,8 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                                   ? w.name
                                   : '${w.name} · ${s.chatOffline}',
                             ),
-                            _Fact(s.chatAgent, kind?.label ?? chat.agent),
+                            if (_movesTo.isEmpty)
+                              _Fact(s.chatAgent, kind?.label ?? chat.agent),
                             if (_chatProjectName(chat) case final project?)
                               _Fact(s.chatProject, project),
                             _Fact(
@@ -258,6 +303,39 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                             controller: _title,
                             hint: chat?.prompt.trim().split('\n').first,
                           ),
+                          if (_movesTo case final kinds
+                              when kinds.isNotEmpty && changes) ...[
+                            _Section(s.chatAgent),
+                            _Picks(
+                              children: [
+                                for (final k in kinds)
+                                  _Pick(
+                                    label: k.label,
+                                    selected: k.id == _agent,
+                                    onTap: () =>
+                                        setState(() => _pickAgent(k.id)),
+                                  ),
+                              ],
+                            ),
+                            if (chat != null && _agent != chat.agent)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Text(
+                                  s.chatSwitchHint(
+                                    kinds
+                                            .where((k) => k.id == chat.agent)
+                                            .firstOrNull
+                                            ?.label ??
+                                        chat.agent,
+                                    kind?.label ?? '',
+                                  ),
+                                  style: TextStyle(
+                                    color: p.muted,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                          ],
                           if (kind != null && !changes) ...[
                             const SizedBox(height: 20),
                             Text(

@@ -343,6 +343,8 @@ class S {
       _fill('projectFolderShared', {'name': name});
   String get contextNoAnswer => _word('contextNoAnswer');
   String get contextNothing => _word('contextNothing');
+  String chatSwitchHint(String from, String to) =>
+      _fill('chatSwitchHint', {'from': from, 'to': to});
   String contextSize(String n) => _fill('contextSize', {'n': n});
   String get contextBig => _word('contextBig');
   String get contextShorten => _word('contextShorten');

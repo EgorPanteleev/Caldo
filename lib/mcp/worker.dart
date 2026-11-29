@@ -965,7 +965,7 @@ class Worker {
       case 'mode':
         await _move(chat, row['data'] as String? ?? '');
       case 'settings':
-        await _retune(chat);
+        await _retune(chat, from: row['data'] as String?);
       case 'start' when live == null && talker == null:
         await _restart(chat);
       case 'start' when talker != null && talker.talk == null:
@@ -1590,8 +1590,9 @@ class Worker {
   /// under way and then for the next message; a terminal is started again
   /// at once if idle, Claude's after its turn. A terminal with no session
   /// to carry on (a shell, a Codex begun there) keeps what it has until it
-  /// is started again.
-  Future<void> _retune(String chat) async {
+  /// is started again. Moved [from] another agent, a chat with no program
+  /// is taken up as the new one at once, told what was said.
+  Future<void> _retune(String chat, {String? from}) async {
     final db = await _db;
     final row = await db
         .from('chats')
@@ -1607,7 +1608,41 @@ class Worker {
       return;
     }
     final live = _live[chat];
-    if (live == null) return;
+    if (live == null) {
+      if (from == null || from == ask.agent) return;
+      final to = _specOf(ask.agent);
+      if (to == null) return;
+      final words = await _switched(chat, _specOf(from)?.label ?? from);
+      log('[${_short(chat)}] moved from $from to ${to.label}');
+      final afresh = ask.withRow({'session': null});
+      if (ask.mode == 'chat') {
+        final talker = await _startTalk(afresh, prompt: '');
+        talker?.before = words;
+      } else {
+        await _start(afresh, prompt: to.prompt == 'none' ? '' : words ?? '');
+      }
+      return;
+    }
+    if (live.spec.id != ask.agent) {
+      // Another agent: once Claude's turn is done, started afresh as it,
+      // told what was said, as no session goes from one to the other.
+      if (live.spec.isClaude && !_ready(live.state)) {
+        live.retune = true;
+        return;
+      }
+      final to = _specOf(ask.agent);
+      if (to == null) return;
+      if (_live[chat] != live) return;
+      _live.remove(chat);
+      await _putAway(chat, live);
+      final words = await _switched(chat, live.spec.label);
+      log('[${_short(chat)}] moved from ${live.spec.label} to ${to.label}');
+      await _start(
+        ask.withRow({'session': null}),
+        prompt: to.prompt == 'none' ? '' : words ?? '',
+      );
+      return;
+    }
     final session = live.session ?? ask.session;
     if (session == null || !(live.spec.isClaude || live.spec.id == 'codex')) {
       return;
@@ -1836,6 +1871,22 @@ class Worker {
         .order('seq', ascending: false)
         .limit(400);
     return parentWords(parent, items.reversed.toList());
+  }
+
+  /// [chat] moved in the app from agent [was] to another: its session,
+  /// [was]'s, forgotten, and what the new agent is told of what was said
+  /// ([switchWords]), or null if nothing was.
+  Future<String?> _switched(String chat, String was) async {
+    final db = await _db;
+    await db.from('chats').update({'session': null}).eq('id', chat);
+    final items = await db
+        .from('chat_items')
+        .select('kind, body')
+        .eq('chat_id', chat)
+        .inFilter('kind', ['user', 'text'])
+        .order('seq', ascending: false)
+        .limit(400);
+    return switchWords(was, items.reversed.toList());
   }
 
   /// Starts [ask] spoken to in messages ([Talk]): fresh, or carrying on
@@ -2755,7 +2806,9 @@ class _Talker implements TalkSink {
   /// The chat as last read: changed in the app, the next program is
   /// started with it ([retune]).
   ChatAsk ask;
-  final AgentSpec spec;
+
+  /// Its agent's: another once the chat is moved to it ([_switchIfAsked]).
+  AgentSpec spec;
   final String dir;
   Talk? talk;
   String? session;
@@ -2922,6 +2975,7 @@ class _Talker implements TalkSink {
   Future<void> _wake() async {
     // Wait for the old process to finish before opening the same session.
     await _sleeping;
+    await _switching;
     if (_closing || forgotten) throw StateError('The chat is closed.');
     if (talk != null) return;
     lastActivity = DateTime.now();
@@ -3013,9 +3067,45 @@ class _Talker implements TalkSink {
   void _sayChanged() {
     final before = _before;
     _before = null;
+    _switchIfAsked();
     final said = before == null ? null : settingsChanged(before, ask);
     if (said == null) return;
     item('s${DateTime.now().millisecondsSinceEpoch}', 'note', {'text': said});
+  }
+
+  /// The words for the new agent of a chat just moved to it, being read.
+  Future<void>? _switching;
+
+  /// Moved to another agent in the app, its program now put by: the next
+  /// is the new agent's, begun afresh — no session goes from one to the
+  /// other — and told what was said with the next message.
+  void _switchIfAsked() {
+    if (ask.agent == spec.id) return;
+    final to = worker._specOf(ask.agent);
+    if (to == null || !to.talks) {
+      item('s${DateTime.now().millisecondsSinceEpoch}', 'note', {
+        'text':
+            'There is no ${ask.agent} to chat with on ${worker.name}: '
+            '${spec.label} carries on.',
+      });
+      ask = ask.withRow({'agent': spec.id});
+      return;
+    }
+    final was = spec.label;
+    spec = to;
+    session = null;
+    fork = null;
+    forked = false;
+    _since = null;
+    worker.log('[${_short(ask.id)}] moved from $was to ${to.label}');
+    _switching = worker
+        ._switched(ask.id, was)
+        .then((words) => before = words ?? before)
+        .catchError((Object e) {
+          worker.log('[${_short(ask.id)}] its words not read: $e');
+          return null;
+        })
+        .whenComplete(() => _switching = null);
   }
 
   Future<void> _putBy() {
