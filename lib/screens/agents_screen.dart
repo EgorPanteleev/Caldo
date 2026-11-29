@@ -17,6 +17,7 @@ import '../mcp/agents.dart' show sizeWord;
 import '../mcp/project_files.dart';
 import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
+import '../mcp/workspace.dart' show bigContext, roughTokens;
 import '../models/task.dart';
 import '../models/task_list.dart';
 import '../providers/task_provider.dart';
@@ -2941,10 +2942,18 @@ class _ChatScreenState extends State<ChatScreen> {
       return account == null ? null : accountTitle(account);
     }
 
+    // What it is told at every start, against [bigContext].
+    int start() {
+      final told = _agents.startContextOf(_chat ?? chat);
+      return told == null ? 0 : roughTokens(told);
+    }
+
     Widget strip(ChatUsage? usage) => usage == null || usage.isEmpty
         ? const SizedBox.shrink()
         : ChatUsageStrip(
             usage: usage,
+            start: start(),
+            big: bigContext,
             onTap: () => showChatUsage(
               context,
               changes: talk == null
@@ -2952,6 +2961,10 @@ class _ChatScreenState extends State<ChatScreen> {
                   : Listenable.merge([_agents, talk.usage]),
               read: () => withAccount(talk?.usage.value ?? _chat?.usage),
               account: accountName,
+              start: start,
+              big: bigContext,
+              onContext: () =>
+                  unawaited(openChatContext(context, _chat ?? chat)),
             ),
           );
     if (talk == null) return strip(withAccount(chat.usage));

@@ -124,6 +124,30 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
     }
   }
 
+  /// [_chat]'s agent asked to shorten what it keeps of its start context
+  /// — the project's info and its own notes; the instructions are the
+  /// user's, never its to change. Said to it in English, as the rest of
+  /// what it is told.
+  Future<void> _shorten(int tokens, {required bool inProject}) async {
+    final s = S.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final kept = inProject ? 'the project info and your notes' : 'your notes';
+    try {
+      await _agents.line(
+        _chat.id,
+        'The context you are told at every start is about $tokens tokens, '
+        'which is a lot: every turn reads it whole, and the more there is, '
+        'the less of it you heed. Shorten $kept: keep each decision and what '
+        'every chat must know, in a line each; drop the story of how it came '
+        'to be, what was tried and dropped, and what the code or git '
+        'already says. Leave the instructions as they are: they are mine.',
+      );
+      messenger.showSnackBar(SnackBar(content: Text(s.contextShortenAsked)));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
@@ -132,6 +156,10 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
     final parents = _parents;
     final project = _agents.project(chat.projectId);
     final online = _agents.worker(chat.workerId)?.online == true;
+    final told = _agents.startContextOf(chat);
+    final tokens = told == null ? 0 : roughTokens(told);
+    int? sizeOf(String words) =>
+        words.trim().isEmpty ? null : roughTokens(words);
     Widget hint(String text) => Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(text, style: TextStyle(color: p.faint, fontSize: 12.5)),
@@ -154,6 +182,14 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
                       s.chatContextHint,
                       style: TextStyle(color: p.faint, fontSize: 12.5),
                     ),
+                    if (tokens > 0)
+                      _StartSize(
+                        tokens: tokens,
+                        onShorten: chat.workerId == null
+                            ? null
+                            : () =>
+                                  _shorten(tokens, inProject: project != null),
+                      ),
                     if (parents.isNotEmpty) ...[
                       _Section(s.contextParents),
                       hint(s.contextParentHint),
@@ -168,6 +204,7 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
                             for (final words in [parent.context, parent.notes])
                               if (words.trim().isNotEmpty) words.trim(),
                           ].join('\n\n'),
+                          tokens: sizeOf('${parent.context}${parent.notes}'),
                           empty: s.contextNothing,
                           onTap: () => openChatContext(context, parent),
                         ),
@@ -181,6 +218,7 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
                         title: s.contextInstructions,
                         icon: Icons.person_outline,
                         body: project.instructions,
+                        tokens: sizeOf(project.instructions),
                         empty: s.contextNothing,
                         onTap: () => _edit(
                           title: s.contextInstructions,
@@ -200,6 +238,7 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
                             '${_projectName(s, project)}',
                         dot: _projectColour(project),
                         body: project.context,
+                        tokens: sizeOf(project.context),
                         empty: s.contextNothing,
                         onTap: () => _editProject(project),
                       ),
@@ -242,6 +281,7 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
                       title: s.contextInstructions,
                       icon: Icons.person_outline,
                       body: chat.context,
+                      tokens: sizeOf(chat.context),
                       empty: s.contextNothing,
                       onTap: () => _edit(
                         title: s.contextInstructions,
@@ -256,6 +296,7 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
                       title: s.contextNotes,
                       icon: Icons.edit_note,
                       body: chat.notes,
+                      tokens: sizeOf(chat.notes),
                       empty: s.contextNothing,
                       onTap: () => _edit(
                         title: s.contextNotes,
@@ -563,11 +604,15 @@ class _ContextTile extends StatelessWidget {
   final IconData trailing;
   final VoidCallback onTap;
 
+  /// About how many tokens its words cost each start, if it has any.
+  final int? tokens;
+
   const _ContextTile({
     required this.title,
     required this.body,
     required this.empty,
     required this.onTap,
+    this.tokens,
     this.icon,
     this.dot,
     this.trailing = Icons.edit_outlined,
@@ -611,6 +656,18 @@ class _ContextTile extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (tokens case final n?) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        '≈${_tokenCount(n)}',
+                        style: TextStyle(
+                          color: p.faint,
+                          fontSize: 12,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
                     Icon(trailing, size: 15, color: p.faint),
                   ],
                 ),
@@ -755,6 +812,77 @@ class _ContextEditorState extends State<_ContextEditor> {
                 ),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "6.2K": tokens as the usage strip tells them.
+String _tokenCount(int n) => NumberFormat.compact().format(n);
+
+/// How much a chat is told at every start, all of it together (asked
+/// 2026-11-29: "I need to know how big the start context is, to know when
+/// I should brief it"); past [bigContext], why that is too much and a way
+/// to have it shortened: its own agent, which keeps the info and notes,
+/// asked to.
+class _StartSize extends StatelessWidget {
+  final int tokens;
+
+  /// Null for a chat no computer runs.
+  final VoidCallback? onShorten;
+
+  const _StartSize({required this.tokens, this.onShorten});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final big = tokens > bigContext;
+    final size = Text(
+      s.contextSize('≈${_tokenCount(tokens)}'),
+      style: TextStyle(
+        color: big ? p.text : p.muted,
+        fontSize: 13.5,
+        fontWeight: big ? FontWeight.w600 : null,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    if (!big) {
+      return Padding(padding: const EdgeInsets.only(top: 10), child: size);
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 11, 14, 4),
+        decoration: BoxDecoration(
+          color: p.panel,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: p.muted.withValues(alpha: 0.5)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.info_outline, size: 16, color: p.text),
+                const SizedBox(width: 8),
+                Expanded(child: size),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(s.contextBig, style: TextStyle(color: p.muted, fontSize: 13)),
+            if (onShorten case final shorten?)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton.icon(
+                  onPressed: shorten,
+                  icon: const Icon(Icons.compress, size: 18),
+                  label: Text(s.contextShorten),
+                ),
+              ),
+            if (onShorten == null) const SizedBox(height: 8),
           ],
         ),
       ),

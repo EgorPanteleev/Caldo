@@ -13,6 +13,7 @@ import '../l10n/strings.dart';
 import '../mcp/context_files.dart';
 import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
+import '../mcp/workspace.dart' show contextText;
 import '../models/task.dart';
 import '../utils/platform.dart';
 import 'account.dart';
@@ -1006,10 +1007,11 @@ class Agents extends ChangeNotifier {
       _changed(table == 'chats' ? _chatRows : _workerRows, change);
 
   void _fromRows() {
-    workers = [
-      for (final r in _workerRows.values) AgentWorker.fromJson(r),
-    ]..sort((a, b) => a.name.compareTo(b.name));
-    chats = Chat.listOrder([for (final r in _chatRows.values) Chat.fromJson(r)]);
+    workers = [for (final r in _workerRows.values) AgentWorker.fromJson(r)]
+      ..sort((a, b) => a.name.compareTo(b.name));
+    chats = Chat.listOrder([
+      for (final r in _chatRows.values) Chat.fromJson(r),
+    ]);
   }
 
   Timer? _later;
@@ -1058,7 +1060,9 @@ class Agents extends ChangeNotifier {
         ..addAll({for (final r in w) r['id'] as String: r});
       _chatRows
         ..clear()
-        ..addAll({for (final r in [...recent, ...open]) r['id'] as String: r});
+        ..addAll({
+          for (final r in [...recent, ...open]) r['id'] as String: r,
+        });
       _fromRows();
       accounts = readAccounts;
       error = null;
@@ -1248,6 +1252,32 @@ class Agents extends ChangeNotifier {
         if (s.trim().isNotEmpty) s.trim(),
     }.toList(),
   };
+
+  /// What [chat] is told at each start ([contextText]), as this device
+  /// has it: its project's words, the chats it is part of and its own.
+  /// Only the project file's path is left out, a few words of the
+  /// worker's.
+  String? startContextOf(Chat chat) {
+    final project = this.project(chat.projectId);
+    final parents = <Map<String, Object?>>[];
+    final seen = {chat.id};
+    var up = this.chat(chat.parentId ?? '');
+    while (up != null && seen.add(up.id) && parents.length < 20) {
+      parents.insert(0, {
+        'id': up.id,
+        'title': up.title,
+        'context': up.context,
+        'notes': up.notes,
+      });
+      up = this.chat(up.parentId ?? '');
+    }
+    return contextText(
+      project == null ? null : snapshotOf(project),
+      parents,
+      chat.context,
+      chat.notes,
+    );
+  }
 
   /// [projects] as the list shows them: by name.
   static List<AgentProject> _byName(List<AgentProject> projects) =>

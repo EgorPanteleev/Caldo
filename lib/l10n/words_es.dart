@@ -774,4 +774,11 @@ const Map<String, Object> es = {
   'projectFolderShared':
       "«{name}» también trabaja en esta carpeta: allí solo puede ser el archivo la info de un proyecto, el primero por nombre.",
   'contextNothing': "Nada escrito",
+  'contextSize': "Se le da en cada inicio: unos {n} tokens",
+  'contextBig':
+      "Es mucho: cada turno lo lee entero, y cuanto más hay, menos caso le hace el agente. Acorta la información del proyecto y las notas.",
+  'contextShorten': "Pedir a este chat que lo acorte",
+  'contextShortenAsked': "Pedido: las acorta en su próximo turno",
+  'usageStart': "Contexto al inicio",
+  'usageStartShort': "Inicio {n}",
 };

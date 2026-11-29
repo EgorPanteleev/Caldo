@@ -756,4 +756,11 @@ const Map<String, Object> tr = {
   'projectFolderShared':
       "\"{name}\" da bu klasörde çalışıyor: oradaki dosya yalnızca bir projenin bilgisi olabilir, ada göre ilkinin.",
   'contextNothing': "Hiçbir şey yazılmadı",
+  'contextSize': "Her başlangıçta verilir: yaklaşık {n} token",
+  'contextBig':
+      "Bu çok: her tur hepsini okur ve ne kadar çok olursa ajan o kadar azına uyar. Proje bilgisini ve notları kısaltın.",
+  'contextShorten': "Bu sohbetten kısaltmasını iste",
+  'contextShortenAsked': "İstendi: bir sonraki turunda kısaltacak",
+  'usageStart': "Başlangıçtaki bağlam",
+  'usageStartShort': "Başlangıç {n}",
 };
