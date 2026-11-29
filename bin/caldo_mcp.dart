@@ -246,11 +246,20 @@ Future<int> _watch(SessionFile file, List<String> args) async {
           ).call,
     log: log,
   );
-  try {
-    await remote.ready();
-  } catch (e) {
-    stderr.writeln('$e');
-    return 1;
+  // Signed out, it says so and ends; anything else — started with the
+  // computer, before its network was up — is tried again, not ended to
+  // be started again by systemd every 30s.
+  for (var wait = 5; ; wait = wait < 160 ? wait * 2 : 300) {
+    try {
+      await remote.ready();
+      break;
+    } on SignedOut catch (e) {
+      stderr.writeln('$e');
+      return 1;
+    } catch (e) {
+      stderr.writeln('$e; trying again in ${wait}s');
+      await Future<void>.delayed(Duration(seconds: wait));
+    }
   }
   stdout.writeln(
     'Watching for tasks handed to Claude, for ${remote.name}; Claude '

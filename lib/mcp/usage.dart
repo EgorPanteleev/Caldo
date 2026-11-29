@@ -1,3 +1,5 @@
+import 'dart:math';
+
 /// What a chat has spent and where it stands, in one shape for every
 /// agent: kept by the worker as the chat's `usage` (a JSON object) and said
 /// on its channel as it changes; drawn by the app over the chat.
@@ -275,10 +277,103 @@ abstract final class CarryOn {
       kind == 'note' && body['limit'] == true;
 
   /// When it is said: a minute after the limit is lifted, a quarter hour
-  /// on if that wasn't said, and at once if it is already past.
-  static DateTime at(DateTime? resets, DateTime now) {
-    if (resets == null) return now.add(const Duration(minutes: 15));
-    final at = resets.add(const Duration(minutes: 1));
-    return at.isAfter(now) ? at : now;
+  /// on if that wasn't said, and at once if it is already past. Said
+  /// [tries] times already and refused each time, the wait doubles, up to
+  /// two hours, and a reset gone by is no longer taken at its word: a
+  /// carrying on refused at once was said again at once.
+  static DateTime at(DateTime? resets, DateTime now, {int tries = 0}) {
+    if (resets != null) {
+      final at = resets.add(const Duration(minutes: 1));
+      if (at.isAfter(now)) return at;
+      if (tries == 0) return now;
+    }
+    return now.add(Duration(minutes: min(15 << min(tries, 3), 120)));
   }
+}
+
+/// When the limits an account was last read with ([limitRow]s) are
+/// lifted: the latest reset of the windows used up, if any is to come.
+/// What a turn refused falls back on when it said nothing itself — a
+/// program started after the limit was reached, which had not heard it.
+DateTime? liftedOf(Object? limits, DateTime now) {
+  DateTime? at;
+  for (final row in limits is List ? limits : const []) {
+    if (row case {
+      'used': final num used,
+      'resets': final num resets,
+    } when used >= 0.995) {
+      final when = DateTime.fromMillisecondsSinceEpoch((resets * 1000).round());
+      if (when.isAfter(now) && (at == null || when.isAfter(at))) at = when;
+    }
+  }
+  return at;
+}
+
+/// When a limit's own words say it is lifted, in this computer's time —
+/// Claude's "You've hit your limit · resets 11pm (Europe/Berlin)", an
+/// older "limit reached|1795380000", Codex's "try again at 8:05 PM" or
+/// "… at Nov 30th, 2026 8:05 PM"; null if they don't say. A time with no
+/// day is the next one to come.
+DateTime? liftsFrom(String words, DateTime now) {
+  if (RegExp(r'\|(\d{10})\b').firstMatch(words) case final m?) {
+    return DateTime.fromMillisecondsSinceEpoch(int.parse(m[1]!) * 1000);
+  }
+  final told = RegExp(
+    r'\b(?:resets|again at)\s+(?:on\s+)?(.{0,48})',
+    caseSensitive: false,
+  ).firstMatch(words);
+  if (told == null) return null;
+  final rest = told[1]!;
+  final time = RegExp(
+    r'\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b|\b(\d{1,2}):(\d{2})\b',
+    caseSensitive: false,
+  ).firstMatch(rest);
+  if (time == null) return null;
+  final int hour;
+  final int minute;
+  if (time[3] case final half?) {
+    final h = int.parse(time[1]!);
+    if (h < 1 || h > 12) return null;
+    hour = h % 12 + (half.toLowerCase() == 'p' ? 12 : 0);
+    minute = int.parse(time[2] ?? '0');
+  } else {
+    hour = int.parse(time[4]!);
+    minute = int.parse(time[5]!);
+  }
+  if (hour > 23 || minute > 59) return null;
+  final date = RegExp(
+    r'\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+'
+    r'(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?',
+    caseSensitive: false,
+  ).firstMatch(rest);
+  if (date != null) {
+    const months = 'janfebmaraprmayjunjulaugsepoctnovdec';
+    final month = months.indexOf(date[1]!.toLowerCase()) ~/ 3 + 1;
+    final day = int.parse(date[2]!);
+    final year = int.tryParse(date[3] ?? '');
+    var at = DateTime(year ?? now.year, month, day, hour, minute);
+    // "Jan 2" said on the 31st of December is next year's.
+    if (year == null && at.isBefore(now.subtract(const Duration(days: 1)))) {
+      at = DateTime(now.year + 1, month, day, hour, minute);
+    }
+    return at;
+  }
+  final today = DateTime(now.year, now.month, now.day, hour, minute);
+  return today.isAfter(now)
+      ? today
+      : DateTime(now.year, now.month, now.day + 1, hour, minute);
+}
+
+/// A chat whose program was cut off in the middle of a turn — the
+/// computer restarted, or its memory ran out (`Cut`) — carries on by
+/// itself, told [words]: the worker's doing, not the user's, and drawn as
+/// such. Only so many times before a turn goes through ([most]); then the
+/// user is asked to.
+abstract final class CutOff {
+  static const words =
+      'Your last turn was cut off before it finished. '
+      'Carry on from where you stopped.';
+
+  /// How many times in a row a chat carries on by itself.
+  static const most = 2;
 }

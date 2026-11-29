@@ -656,6 +656,7 @@ const Map<String, Object> ru = {
   'chatLimitResets': "{limit} · сбросится {when}",
   'chatLimitLifted': "Лимит сбросился",
   'chatCarriedOn': "Продолжено после лимита",
+  'chatCarriedOnCut': "Продолжено после обрыва",
   'chatSendNow': "Отправить сейчас",
   'chatLaterEdit': "Изменить",
   'chatAttachFiles': "Прикрепить",

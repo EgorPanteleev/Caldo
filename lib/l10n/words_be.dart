@@ -658,6 +658,7 @@ const Map<String, Object> be = {
   'chatLimitResets': "{limit} · скінецца {when}",
   'chatLimitLifted': "Ліміт скінуўся",
   'chatCarriedOn': "Працягнута пасля ліміту",
+  'chatCarriedOnCut': "Працягнута пасля перапынку",
   'chatSendNow': "Адправіць зараз",
   'chatLaterEdit': "Змяніць",
   'chatAttachFiles': "Прымацаваць",
