@@ -798,4 +798,6 @@ const Map<String, Object> es = {
   'contextShortenAsked': "Pedido: las acorta en su próximo turno",
   'usageStart': "Contexto al inicio",
   'usageStartShort': "Inicio {n}",
+  'chatSwitchHint':
+      "{to} sigue en lugar de {from} en la misma carpeta, con su propia sesión: se le cuenta lo dicho aquí. Ocurre al acabar el turno en curso.",
 };

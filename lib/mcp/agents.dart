@@ -127,6 +127,10 @@ class AgentSpec {
     // knowing what was said there: an app offers it only to an agent
     // told so by its first message, as a shell would run the words.
     'subchats': prompt != 'none' && id != 'shell',
+    // It moves a chat to another agent changed in the app (`chats.agent`
+    // and `settings`), telling the new one what was said: an app offers
+    // only agents told so by their first message.
+    'switches': prompt != 'none' && id != 'shell',
   };
 
   /// The words to run for [blanks]: each `{name}` put in, and each part
@@ -540,6 +544,7 @@ String? settingsChanged(ChatAsk was, ChatAsk now, {bool context = true}) {
   bool same(List<String>? a, List<String>? b) =>
       a == null || b == null ? a == b : a.join('\n') == b.join('\n');
   final parts = [
+    if (was.agent != now.agent) 'agent ${now.agent}',
     if (was.model != now.model) 'model ${named(now.model)}',
     if (was.effort != now.effort) 'effort ${named(now.effort)}',
     if (was.permission != now.permission)
@@ -598,6 +603,36 @@ String parentWords(Map parent, List<Map> items, {int most = 24000}) {
   final short = id.length < 8 ? id : id.substring(0, 8);
   final title = '${parent['title'] ?? ''}'.trim();
   final named = title.isEmpty ? 'chat $short' : 'chat "$title" ($short)';
+  final (said, cut) = _saidIn(items, most);
+  if (said.isEmpty) {
+    final prompt = '${parent['prompt'] ?? ''}'.trim();
+    return '[This chat is a subchat of $named in Caldo. Nothing was said '
+        'there yet${prompt.isEmpty ? '' : '; it was begun with:\n\n$prompt'}'
+        ']';
+  }
+  return '[This chat is a subchat of $named in Caldo, begun to take on a '
+      'part of its work. What was said there up to now'
+      '${cut ? ' (its latest part)' : ''}, for you to '
+      'carry on from:\n\n$said]';
+}
+
+/// What a chat moved from agent [was] to another is told of itself
+/// (asked 2026-11-29: "I want to switch Claude to Codex"): no session
+/// goes from one to the other, so the messages and answers in [items]
+/// (`chat_items`, oldest first), the latest [most] characters of them —
+/// else null, nothing having been said.
+String? switchWords(String was, List<Map> items, {int most = 24000}) {
+  final (said, cut) = _saidIn(items, most);
+  if (said.isEmpty) return null;
+  return '[This chat in Caldo was run by $was until now, and you take it '
+      'over in the same folder. What was said in it up to now'
+      '${cut ? ' (its latest part)' : ''}, for you to carry on from:'
+      '\n\n$said]';
+}
+
+/// The messages and answers in [items], who said each, the latest [most]
+/// characters of them; and whether older ones were left out.
+(String, bool) _saidIn(List<Map> items, int most) {
   final said = <String>[];
   var length = 0;
   var cut = false;
@@ -624,16 +659,7 @@ String parentWords(Map parent, List<Map> items, {int most = 24000}) {
     said.add(line);
     length += line.length;
   }
-  if (said.isEmpty) {
-    final prompt = '${parent['prompt'] ?? ''}'.trim();
-    return '[This chat is a subchat of $named in Caldo. Nothing was said '
-        'there yet${prompt.isEmpty ? '' : '; it was begun with:\n\n$prompt'}'
-        ']';
-  }
-  return '[This chat is a subchat of $named in Caldo, begun to take on a '
-      'part of its work. What was said there up to now'
-      '${cut ? ' (its latest part)' : ''}, for you to '
-      'carry on from:\n\n${said.reversed.join('\n\n')}]';
+  return (said.reversed.join('\n\n'), cut);
 }
 
 /// The words that start [ask] with [spec]. With [resume], Claude and

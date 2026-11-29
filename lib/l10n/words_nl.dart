@@ -798,4 +798,6 @@ const Map<String, Object> nl = {
   'contextShortenAsked': "Gevraagd: hij kort ze in bij zijn volgende beurt",
   'usageStart': "Context bij de start",
   'usageStartShort': "Start {n}",
+  'chatSwitchHint':
+      "{to} neemt het over van {from} in dezelfde map, met een eigen sessie: het hoort wat hier gezegd is. Zodra de lopende beurt klaar is.",
 };

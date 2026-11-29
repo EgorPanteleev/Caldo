@@ -2953,6 +2953,10 @@ void main() {
         ],
       });
       expect(settingsChanged(was, was), isNull);
+      expect(
+        settingsChanged(was, was.withRow({'agent': 'codex', 'model': null})),
+        'Settings changed: agent codex, model default.',
+      );
       // The title and the size are not what it runs with.
       expect(
         settingsChanged(
@@ -5137,6 +5141,74 @@ void main() {
         expect(find.textContaining('${s.chatWaiting} · '), findsOneWidget);
       });
 
+      testWidgets('moves a chat to another agent in ${S.names[code]}', (
+        tester,
+      ) async {
+        final s = S.forCode(code);
+        Agents.instance.workers = [
+          AgentWorker(
+            id: 'w',
+            name: 'desk',
+            home: '/home/someone',
+            seenAt: DateTime.now(),
+            dirs: const ['/home/someone'],
+            agents: const [
+              AgentKind(
+                id: 'claude',
+                label: 'Claude',
+                models: ['opus', 'sonnet'],
+                talks: true,
+                settings: true,
+                switches: true,
+              ),
+              AgentKind(
+                id: 'codex',
+                label: 'Codex',
+                models: ['gpt-5.5'],
+                talks: true,
+                settings: true,
+                switches: true,
+              ),
+              // Not spoken to in messages: no home for a chat.
+              AgentKind(id: 'llama', label: 'Llama', switches: true),
+            ],
+          ),
+        ];
+        Agents.instance.chats = [
+          Chat(
+            id: 'c',
+            workerId: 'w',
+            agent: 'claude',
+            title: 'Tidy the repo',
+            model: 'opus',
+            state: ChatState.idle,
+            updatedAt: DateTime.now(),
+            inChat: true,
+          ),
+        ];
+        addTearDown(() {
+          Agents.instance
+            ..chats = const []
+            ..workers = const [];
+        });
+        await pump(tester, code, const ChatSettingsScreen(chat: 'c'));
+        expect(find.text(s.chatAgent.toUpperCase()), findsOneWidget);
+        expect(find.text('Codex'), findsOneWidget);
+        expect(find.text('Llama'), findsNothing);
+        await tester.tap(find.text('Codex'));
+        await tester.pumpAndSettle();
+        expect(find.text(s.chatSwitchHint('Claude', 'Codex')), findsOneWidget);
+        // The old agent's model goes with it: the new one's default.
+        expect(find.text('opus'), findsNothing);
+        expect(find.text(s.save), findsOneWidget);
+        // Back: the chat's own again, nothing to save.
+        await tester.tap(find.text('Claude'));
+        await tester.pumpAndSettle();
+        expect(find.text(s.chatSwitchHint('Claude', 'Codex')), findsNothing);
+        expect(find.text(s.save), findsNothing);
+        expect(find.text('opus'), findsOneWidget);
+      });
+
       testWidgets("shows a chat's settings in ${S.names[code]}", (
         tester,
       ) async {
@@ -6280,6 +6352,8 @@ void main() {
       expect(json('llama', 'arg')['subchats'], isTrue);
       expect(json('shell', 'type')['subchats'], isFalse);
       expect(json('top', 'none')['subchats'], isFalse);
+      expect(json('codex', 'arg')['switches'], isTrue);
+      expect(json('shell', 'type')['switches'], isFalse);
     });
 
     test("are told their parent's words when its session can't be theirs", () {
@@ -6331,6 +6405,20 @@ void main() {
         parentWords(parent, const []),
         contains('Nothing was said there yet; it was begun with:\n\nShip 2.0'),
       );
+      // Moved to another agent: its own words, told as its own.
+      final moved = switchWords('Claude', [
+        {
+          'kind': 'user',
+          'body': {'text': 'Ship 2.0'},
+        },
+        {
+          'kind': 'text',
+          'body': {'text': 'Built it.'},
+        },
+      ])!;
+      expect(moved, contains('run by Claude until now'));
+      expect(moved, contains('User: Ship 2.0\n\nAgent: Built it.'));
+      expect(switchWords('Claude', const []), isNull);
       expect(withBefore('[Context]', 'Do it.'), '[Context]\n\nDo it.');
       expect(withBefore(null, 'Do it.'), 'Do it.');
     });

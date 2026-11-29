@@ -777,4 +777,6 @@ const Map<String, Object> en = {
   'contextShortenAsked': "Asked: it shortens them on its next turn",
   'usageStart': "Context at start",
   'usageStartShort': "Start {n}",
+  'chatSwitchHint':
+      "{to} takes over from {from} in the same folder, with a session of its own: it's told what was said here. Done once the turn under way ends.",
 };

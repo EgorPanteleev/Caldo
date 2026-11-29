@@ -803,4 +803,6 @@ const Map<String, Object> de = {
   'contextShortenAsked': "Gebeten: er kürzt sie im nächsten Zug",
   'usageStart': "Kontext beim Start",
   'usageStartShort': "Start {n}",
+  'chatSwitchHint':
+      "{to} übernimmt von {from} im selben Ordner, mit eigener Sitzung: Es erfährt, was hier gesagt wurde. Sobald der laufende Zug endet.",
 };
