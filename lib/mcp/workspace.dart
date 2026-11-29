@@ -324,3 +324,22 @@ String? workspaceText(Workspace? workspace, {bool shared = false}) {
   ];
   return lines.join('\n');
 }
+
+/// About how many tokens [text] costs Claude or Codex: a token to four
+/// Latin letters, digits or marks, one to two of any other letters
+/// (Cyrillic costs about twice as much). A guide, not a count: neither
+/// tokenizer can be run here.
+int roughTokens(String text) {
+  var latin = 0;
+  var other = 0;
+  for (final r in text.runes) {
+    r < 0x80 ? latin++ : other++;
+  }
+  return (latin / 4 + other / 2).round();
+}
+
+/// A start context ([contextText]) past this is suggested to be shortened
+/// (asked 2026-11-29: "the app should suggest me to brief it if it's too
+/// big"): every turn reads it whole, and the more there is, the less of
+/// it the agent heeds.
+const bigContext = 8000;

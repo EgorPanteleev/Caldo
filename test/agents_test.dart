@@ -2055,6 +2055,10 @@ void main() {
       expect(contextText({'name': ''}, const [], null), isNull);
       // A project with nothing written is still named.
       expect(contextText({'name': 'Notes'}, null, null), contains('Notes'));
+      // Sized roughly: four Latin letters to a token, two of others.
+      expect(roughTokens('abcd' * 100), 100);
+      expect(roughTokens('привет'), 3);
+      expect(roughTokens(''), 0);
 
       final ask = ChatAsk.fromJson({
         'id': 'c',
@@ -4581,8 +4585,25 @@ void main() {
             ..projects = const []
             ..chats = const [];
         });
+        // The app tells the same context the worker does.
+        final told = Agents.instance.startContextOf(sub)!;
+        for (final words in [
+          caldo.instructions,
+          caldo.context,
+          top.context,
+          sub.context,
+          sub.notes,
+        ]) {
+          expect(told, contains(words));
+        }
         await pump(tester, code, ChatContextScreen(chat: sub));
         expect(find.text(s.chatContext), findsOneWidget);
+        expect(
+          find.text(s.contextSize('≈${roughTokens(told)}')),
+          findsOneWidget,
+        );
+        // Small: nothing suggested.
+        expect(find.text(s.contextBig), findsNothing);
         expect(find.text(s.contextParents.toUpperCase()), findsOneWidget);
         expect(find.text(top.context), findsOneWidget);
         expect(find.text(caldo.instructions), findsOneWidget);
@@ -4639,6 +4660,41 @@ void main() {
         Agents.instance.projects = const [];
         await pump(tester, code, ChatContextScreen(chat: top));
         expect(find.text(s.contextNoProject), findsOneWidget);
+      });
+
+      testWidgets('suggests shortening a big context in ${S.names[code]}', (
+        tester,
+      ) async {
+        final s = S.forCode(code);
+        final big = AgentProject(
+          id: 'p',
+          name: 'Caldo',
+          context: 'One more decision kept. ' * 1600,
+        );
+        final chat = Chat(
+          id: 'a',
+          workerId: 'w',
+          agent: 'claude',
+          state: ChatState.idle,
+          updatedAt: DateTime(2026, 11, 29),
+          title: 'Release',
+          projectId: 'p',
+        );
+        Agents.instance
+          ..projects = [big]
+          ..chats = [chat];
+        addTearDown(() {
+          Agents.instance
+            ..projects = const []
+            ..chats = const [];
+        });
+        expect(
+          roughTokens(Agents.instance.startContextOf(chat)!),
+          greaterThan(bigContext),
+        );
+        await pump(tester, code, ChatContextScreen(chat: chat));
+        expect(find.text(s.contextBig), findsOneWidget);
+        expect(find.text(s.contextShorten), findsOneWidget);
       });
 
       testWidgets('sends tasks on in ${S.names[code]}', (tester) async {

@@ -765,4 +765,11 @@ const Map<String, Object> en = {
   'projectFolderShared':
       "“{name}” works in this folder too: only one project's info can be its file there, the first by name.",
   'contextNothing': "Nothing written",
+  'contextSize': "Told at every start: about {n} tokens",
+  'contextBig':
+      "That's a lot: every turn reads it all, and the more there is, the less of it the agent heeds. Shorten the project info and the notes.",
+  'contextShorten': "Ask this chat to shorten it",
+  'contextShortenAsked': "Asked: it shortens them on its next turn",
+  'usageStart': "Context at start",
+  'usageStartShort': "Start {n}",
 };

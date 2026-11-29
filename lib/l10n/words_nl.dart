@@ -786,4 +786,11 @@ const Map<String, Object> nl = {
   'projectFolderShared':
       "‘{name}’ werkt ook in deze map: daar kan maar de info van één project het bestand zijn, het eerste op naam.",
   'contextNothing': "Niets geschreven",
+  'contextSize': "Bij elke start meegegeven: ongeveer {n} tokens",
+  'contextBig':
+      "Dat is veel: elke beurt leest het helemaal, en hoe meer het is, hoe minder de agent ervan opvolgt. Kort de projectinfo en de notities in.",
+  'contextShorten': "Vraag deze chat het in te korten",
+  'contextShortenAsked': "Gevraagd: hij kort ze in bij zijn volgende beurt",
+  'usageStart': "Context bij de start",
+  'usageStartShort': "Start {n}",
 };
