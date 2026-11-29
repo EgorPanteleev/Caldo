@@ -13,7 +13,7 @@ import '../l10n/strings.dart';
 import '../mcp/context_files.dart';
 import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
-import '../mcp/workspace.dart' show contextText;
+import '../mcp/workspace.dart' show bigContext, contextText, roughTokens;
 import '../models/task.dart';
 import '../utils/platform.dart';
 import 'account.dart';
@@ -294,6 +294,45 @@ class AgentProject {
     sources: _strings(json['sources']),
     version: (json['version'] as num?)?.toInt() ?? 1,
   );
+}
+
+/// How big a project's info is (asked 2026-11-29: "how many lines in
+/// file, so it's so big we can brief it"): every chat in the project is
+/// told it whole at each start, so its size is taken from every chat's
+/// context. Tokens as the chat's start context counts them
+/// ([roughTokens]).
+@immutable
+class InfoSize {
+  final int lines;
+  final int tokens;
+
+  const InfoSize(this.lines, this.tokens);
+
+  factory InfoSize.of(String text) {
+    final words = text.trim();
+    if (words.isEmpty) return const InfoSize(0, 0);
+    return InfoSize('\n'.allMatches(words).length + 1, roughTokens(words));
+  }
+
+  /// Past either, the app suggests briefing it: half of [bigContext], as
+  /// the info is one part of what a chat is told.
+  static const longLines = 250;
+  static const longTokens = bigContext ~/ 2;
+
+  bool get isEmpty => lines == 0;
+  bool get long => lines > longLines || tokens > longTokens;
+}
+
+/// The first message of a chat begun to brief [project]'s info: to its
+/// agent, so in English whatever the app's language.
+String briefMessage(AgentProject project) {
+  final size = InfoSize.of(project.context);
+  return "Brief this project's info: the project info every chat in it is "
+      'told at its start, now ${size.lines} lines, about ${size.tokens} '
+      'tokens. Read it whole first. Keep every decision with its code '
+      'names and the reason it stays, a line each; drop stories, history '
+      'and what git or the code already say; merge repeats. Save it with '
+      'update_project_info, then tell me in a few lines what you cut.';
 }
 
 /// One of the last versions of a project's info (`agent_project_versions`),
@@ -1031,7 +1070,9 @@ class Agents extends ChangeNotifier {
     if (client == null) {
       _checkingWorkers = false;
       loaded = true;
-      notifyListeners();
+      // Watching begins while a screen is built, as below: a form opened
+      // from a screen listening already marked that one mid-build.
+      scheduleMicrotask(notifyListeners);
       return;
     }
     if ((recheckWorkers || !loaded) && !_checkingWorkers) {

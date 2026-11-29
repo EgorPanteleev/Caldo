@@ -778,6 +778,10 @@ const Map<String, Object> de = {
   'contextImport': "Aus CLAUDE.md übernehmen",
   'contextImportNone': "In den Ordnern des Projekts gibt es keine CLAUDE.md.",
   'contextHistory': "Verlauf",
+  'infoSize': "Zeilen: {lines} · ~{tokens} Tokens",
+  'infoLong':
+      "Lang: Jeder Chat hier liest das beim Start ganz. Kürzen lässt ihnen mehr Platz.",
+  'infoBrief': "Kürzen",
   'historyNow': "jetzt",
   'historyByApp': "Du, in Caldo",
   'historyByComputer': "Die Datei auf {computer}",

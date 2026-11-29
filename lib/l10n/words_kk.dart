@@ -759,6 +759,10 @@ const Map<String, Object> kk = {
   'contextImport': "CLAUDE.md-ден алу",
   'contextImportNone': "Жоба қалталарында CLAUDE.md жоқ.",
   'contextHistory': "Тарих",
+  'infoSize': "Жолдар: {lines} · токендер: ~{tokens}",
+  'infoLong':
+      "Ұзын: мұндағы әр чат іске қосылғанда оны толық оқиды. Қысқартсаңыз, оларға көбірек орын қалады.",
+  'infoBrief': "Қысқарту",
   'historyNow': "қазір",
   'historyByApp': "Сіз, Caldo-да",
   'historyByComputer': "{computer} ішіндегі файл",

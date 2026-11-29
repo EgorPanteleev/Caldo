@@ -806,6 +806,10 @@ const Map<String, Object> pl = {
   'contextImport': "Weź z CLAUDE.md",
   'contextImportNone': "W folderach projektu nie ma CLAUDE.md.",
   'contextHistory': "Historia",
+  'infoSize': "Wierszy: {lines} · tokenów: ~{tokens}",
+  'infoLong':
+      "Długie: każdy czat tutaj czyta to w całości na starcie. Skróć, by zostawić im więcej miejsca.",
+  'infoBrief': "Skróć",
   'historyNow': "teraz",
   'historyByApp': "Ty, w Caldo",
   'historyByComputer': "Jego plik na {computer}",

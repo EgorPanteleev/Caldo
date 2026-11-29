@@ -792,6 +792,10 @@ const Map<String, Object> ru = {
   'contextImport': "Взять из CLAUDE.md",
   'contextImportNone': "В папках проекта нет CLAUDE.md.",
   'contextHistory': "История",
+  'infoSize': "Строк: {lines} · токенов: ~{tokens}",
+  'infoLong':
+      "Длинно: каждый чат проекта читает это целиком при запуске. Сократите, чтобы оставить им больше места.",
+  'infoBrief': "Сократить",
   'historyNow': "сейчас",
   'historyByApp': "Вы, в Caldo",
   'historyByComputer': "Файл на {computer}",

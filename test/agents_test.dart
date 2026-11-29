@@ -29,6 +29,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -4695,6 +4696,36 @@ void main() {
         await pump(tester, code, ChatContextScreen(chat: chat));
         expect(find.text(s.contextBig), findsOneWidget);
         expect(find.text(s.contextShorten), findsOneWidget);
+      });
+
+      testWidgets("suggests briefing long project info in ${S.names[code]}", (
+        tester,
+      ) async {
+        final s = S.forCode(code);
+        final long = AgentProject(
+          id: 'p',
+          name: 'Caldo',
+          context: List.filled(300, 'One decision, one line.').join('\n'),
+        );
+        const short = AgentProject(id: 'q', name: 'Notes', context: 'Brief.');
+        Agents.instance.projects = [long, short];
+        addTearDown(() => Agents.instance.projects = const []);
+        await pump(tester, code, const ProjectsScreen());
+        final tokens = NumberFormat.compact().format(
+          InfoSize.of(long.context).tokens,
+        );
+        expect(find.text(s.infoSize('300', tokens)), findsOneWidget);
+        expect(find.text(s.infoSize('1', '2')), findsOneWidget);
+        // Only the long one is said to be long, and offered a brief.
+        expect(find.text(s.infoLong), findsOneWidget);
+        expect(find.text(s.infoBrief), findsOneWidget);
+        await tester.tap(find.text(s.infoBrief));
+        await tester.pumpAndSettle();
+        expect(find.byType(NewChatScreen), findsOneWidget);
+        final form = tester.widget<NewChatScreen>(find.byType(NewChatScreen));
+        expect(form.project, 'p');
+        expect(form.prompt, briefMessage(long));
+        expect(form.prompt, contains('300 lines'));
       });
 
       testWidgets('sends tasks on in ${S.names[code]}', (tester) async {

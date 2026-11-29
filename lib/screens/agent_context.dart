@@ -4,6 +4,70 @@ Future<void> openChatContext(BuildContext context, Chat chat) => Navigator.of(
   context,
 ).push(MaterialPageRoute<void>(builder: (_) => ChatContextScreen(chat: chat)));
 
+/// A new chat in [project], its first message asking its agent to brief
+/// the project's info, the form left to look over before it starts.
+Future<void> briefProject(BuildContext context, AgentProject project) {
+  final now = Agents.instance.project(project.id) ?? project;
+  return Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => NewChatScreen(project: now.id, prompt: briefMessage(now)),
+    ),
+  );
+}
+
+/// How big a project's info is, in lines and tokens; past [InfoSize.long]
+/// a word that every chat reads it whole, and [onBrief] to have it
+/// briefed, where given.
+class _InfoSizeLine extends StatelessWidget {
+  final String text;
+  final VoidCallback? onBrief;
+
+  const _InfoSizeLine({required this.text, this.onBrief});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final size = InfoSize.of(text);
+    if (size.isEmpty) return const SizedBox.shrink();
+    final long = size.long;
+    return Padding(
+      padding: const EdgeInsets.only(top: 2, bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            s.infoSize(
+              '${size.lines}',
+              NumberFormat.compact().format(size.tokens),
+            ),
+            style: TextStyle(
+              color: long ? p.text : p.faint,
+              fontSize: 12.5,
+              fontWeight: long ? FontWeight.w600 : null,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          if (long) ...[
+            const SizedBox(height: 2),
+            Text(s.infoLong, style: TextStyle(color: p.muted, fontSize: 12.5)),
+            if (onBrief case final onBrief?)
+              TextButton.icon(
+                onPressed: onBrief,
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.compress, size: 18),
+                label: Text(s.infoBrief),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// What a chat is told it knows, from the chat itself (asked for
 /// 2026-11-26: "make ability to watch content from chats, not projects
 /// tab"): the context of the chats it is part of, read only — changed in
@@ -63,10 +127,16 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
     required String where,
     required String text,
     required Future<void> Function(String text) save,
+    bool measured = false,
   }) => Navigator.of(context).push<void>(
     MaterialPageRoute(
-      builder: (_) =>
-          _ContextEditor(title: title, where: where, text: text, save: save),
+      builder: (_) => _ContextEditor(
+        title: title,
+        where: where,
+        text: text,
+        save: save,
+        measured: measured,
+      ),
     ),
   );
 
@@ -81,6 +151,7 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
       where: s.contextProjectHint(_projectName(s, now)),
       text: text ?? now.context,
       save: (text) => _agents.setProjectInfo(now, text),
+      measured: true,
     );
   }
 
@@ -699,11 +770,16 @@ class _ContextEditor extends StatefulWidget {
   final String text;
   final Future<void> Function(String text) save;
 
+  /// Whether its size is shown as it is written: a project's info, which
+  /// every chat in it reads whole.
+  final bool measured;
+
   const _ContextEditor({
     required this.title,
     required this.where,
     required this.text,
     required this.save,
+    this.measured = false,
   });
 
   @override
@@ -797,6 +873,10 @@ class _ContextEditorState extends State<_ContextEditor> {
                           ),
                         ),
                       ),
+                      if (widget.measured) ...[
+                        const SizedBox(height: 8),
+                        _InfoSizeLine(text: _text.text),
+                      ],
                       const SizedBox(height: 12),
                       SizedBox(
                         height: 48,

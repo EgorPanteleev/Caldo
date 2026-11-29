@@ -752,6 +752,10 @@ const Map<String, Object> en = {
   'contextImport': "Take from CLAUDE.md",
   'contextImportNone': "There's no CLAUDE.md in the project's folders.",
   'contextHistory': "History",
+  'infoSize': "Lines: {lines} · ~{tokens} tokens",
+  'infoLong':
+      "Long: every chat here reads it whole when it starts. Brief it to leave them more room.",
+  'infoBrief': "Brief it",
   'historyNow': "now",
   'historyByApp': "You, in Caldo",
   'historyByComputer': "Its file on {computer}",
