@@ -8,54 +8,102 @@ import 'package:flutter/painting.dart';
 
 import '../l10n/strings.dart';
 
-/// The parts of the app Settings › Appearance › Surfaces gives a run of
-/// effects, as Blur my Shell has one for each part of the shell: the
-/// ground and the cards, whose effects are drawn over their own painting,
-/// and the glass, whose effects are drawn over what passes under it.
+/// Every part of the app Settings › Appearance › Surfaces sets: its colour,
+/// for the theme in force, and — for those drawn by a painter of ours — a
+/// run of effects, as Blur my Shell has one for each part of the shell.
+/// The ground, the panels and the cards have their effects drawn over
+/// their own painting; the glass over what passes under it. The colour is
+/// never an effect: an opaque surface is filled with it, a glass has it
+/// laid over its effects at the alpha it was built with.
 enum Surface {
-  /// The ground every screen and sheet stands on: its colour and grain.
-  ground(0, glass: false),
+  /// Every screen, sheet and dialog.
+  ground(palette: 'bg'),
 
-  /// The cards: each one's pane, its colour and frost, under its words.
-  cards(0, glass: false),
+  /// The month's grid.
+  calendar(palette: 'calendar'),
+
+  /// The raised grey: Settings' groups, the day under the calendar, the
+  /// day sheet, the board's lanes.
+  panel(palette: 'panel'),
+
+  /// A desktop's menu down the side, and the board's lanes in the light.
+  sidebar(palette: 'sidebar'),
+
+  /// The cards: each one's pane, under its words. Their colour is each
+  /// task's own.
+  cards(),
 
   /// The glass over the top of every screen: the status bar, the header,
-  /// the row of groups.
-  head(17),
+  /// the row of groups. The ground at 65% over its blur, as built.
+  head(built: 17, fill: 0.65, palette: 'bg'),
 
-  /// The floating tab bar.
-  tabBar(17),
+  /// The floating tab bar: the raised grey at 60%.
+  tabBar(built: 17, fill: 0.6, palette: 'panelHi'),
 
   /// The plus above the tab bar's end.
-  plus(17),
+  plus(built: 17, fill: 0.6, palette: 'panelHi'),
 
-  /// The field a message to an agent is written in.
-  chatField(12);
+  /// The field a message to an agent is written in: the field's grey at
+  /// 72%.
+  chatField(built: 12, fill: 0.72, palette: 'field'),
 
-  /// The blur it was built with; none for the ground and the cards.
+  /// Menus, snack bars and what a pointer is over: colour alone, as those
+  /// are the platform's own Material.
+  raised(palette: 'panelHi', effects: false),
+
+  /// The add field, text fields and the group chips.
+  field(palette: 'field', effects: false),
+
+  /// The words, and the quieter words beside them.
+  text(palette: 'text', effects: false),
+  muted(palette: 'muted', effects: false),
+  faint(palette: 'faint', effects: false),
+
+  /// Hairlines and the rims of sheets and dialogs.
+  lines(palette: 'border', effects: false);
+
+  /// The blur it was built with; none for the opaque ones.
   final double built;
+
+  /// For a glass, the alpha its colour is laid over its effects at.
+  final double fill;
+
+  /// The palette's colour (`AppPalette`) it sets, for the opaque ones, or
+  /// is made of, at [fill], for a glass.
+  final String? palette;
+
+  /// Whether it has effects at all.
+  final bool effects;
+
+  const Surface({
+    this.built = 0,
+    this.fill = 0,
+    this.palette,
+    this.effects = true,
+  });
 
   /// Whether its effects are drawn over what passes under it, rather than
   /// over its own painting.
-  final bool glass;
+  bool get glass => built > 0;
 
-  const Surface(this.built, {this.glass = true});
+  /// Whether it has a colour of its own to set: all but the cards.
+  bool get coloured => this != cards;
 
   static Iterable<Surface> get glasses => values.where((s) => s.glass);
 
   String label(S s) => s.fx('surface_$name');
 
   /// What it has out of the box, which is what was built: the ground's
-  /// grain and the cards' frost, and each glass's blur with its tint over.
+  /// grain and the cards' frost, and each glass's blur.
   List<Effect> get stock => switch (this) {
     ground => [Effect(EffectKind.grain)],
     cards => [
       Effect(EffectKind.grain, const {'depth': cardFrost}),
     ],
-    _ => [
+    _ when glass => [
       Effect(EffectKind.blur, {'radius': built}),
-      Effect(EffectKind.tint),
     ],
+    _ => const [],
   };
 
   /// The cards' frost as built, a white of about 3.4% varying by 1.5%:
@@ -167,13 +215,6 @@ const _samplings = ['boxcar', 'triangular', 'dirac'];
 /// a renderer that can run one over the screen: Impeller, which the phone
 /// has and the desktop does not; there they are passed over.
 enum EffectKind {
-  /// The surface's own colour laid over: the ground's over a glass, as it
-  /// was built (65% under the head, 60% in the bar, 72% in the message
-  /// field), a card's own over a card. [Effects.stages] is handed it.
-  tint('tint', null, [
-    Param('depth', ParamType.amount, most: 150, stock: 100.0, unit: '%'),
-  ]),
-
   /// Caldo's own grain (`assets/grain.png`), painted rather than filtered,
   /// so it is drawn everywhere — the desktop too — and costs no copy of
   /// anything. White, dark on a light theme. Its depth is the grain's
@@ -427,14 +468,8 @@ abstract final class Effects {
   );
 
   /// Whether [kind] is laid over evenly rather than run over what is
-  /// under: the tint and the grain, which the head fades out with it.
-  static bool laid(EffectKind kind) =>
-      kind == EffectKind.tint || kind == EffectKind.grain;
-
-  /// The alpha [effects]' tints come to, one over another, each at its
-  /// share of [built].
-  static double tintOf(List<Effect> effects, double built) =>
-      _over(effects, EffectKind.tint, (e) => built * e.number('depth') / 100);
+  /// under: the grain, which the head fades out with its colour.
+  static bool laid(EffectKind kind) => kind == EffectKind.grain;
 
   /// The alpha [effects]' grains come to, one over another.
   static double grainOf(List<Effect> effects) =>
@@ -463,19 +498,18 @@ abstract final class Effects {
   /// Composed after a blur, a shader was handed the blur's own smaller
   /// copy of the screen, and drew grain in blocks the blur's size; run
   /// over what the blur left, it draws at the screen's own pixels. A blur
-  /// alone, or a blur and its tint, is one stage.
+  /// alone, or a blur and the colour over it, is one stage.
   ///
   /// Each blur at [blurShare] of its own, for the head's bands; each grain
-  /// at [grainShare] of its own, for a card that is done. [tint] is the
-  /// surface's own colour at the alpha it was built with; with none, the
-  /// tint draws nothing. [ratio] is the screen's pixels to a point: the
-  /// settings are in points, the shaders draw in pixels.
+  /// at [grainShare] of its own, for a card that is done. [colour] is a
+  /// glass's own, laid over all of them. [ratio] is the screen's pixels to
+  /// a point: the settings are in points, the shaders draw in pixels.
   static List<EffectStage> stages(
     List<Effect> effects, {
     required double ratio,
     double blurShare = 1,
     double grainShare = 1,
-    Color? tint,
+    Color? colour,
     Placing? at,
   }) {
     final all = <EffectStage>[];
@@ -498,7 +532,7 @@ abstract final class Effects {
         all.add(GrainStage(alpha, effect.number('size')));
         continue;
       }
-      final one = _filter(effect, ratio, blurShare, at, tint);
+      final one = _filter(effect, ratio, blurShare, at);
       if (one == null) continue;
       if (stage != null && blurred && effect.kind.shader != null) close();
       stage = switch (stage) {
@@ -506,6 +540,13 @@ abstract final class Effects {
         null => one,
       };
       if (effect.kind == EffectKind.blur) blurred = true;
+    }
+    if (colour != null && colour.a > 0) {
+      final over = ColorFilter.mode(colour, BlendMode.srcOver);
+      stage = switch (stage) {
+        final inner? => ui.ImageFilter.compose(outer: over, inner: inner),
+        null => over,
+      };
     }
     close();
     return all;
@@ -543,17 +584,8 @@ abstract final class Effects {
     double ratio,
     double blurShare,
     Placing? at,
-    Color? tint,
   ) {
     switch (e.kind) {
-      case EffectKind.tint:
-        if (tint == null) return null;
-        final alpha = (tint.a * e.number('depth') / 100).clamp(0.0, 1.0);
-        if (alpha <= 0) return null;
-        return ColorFilter.mode(
-          tint.withValues(alpha: alpha),
-          BlendMode.srcOver,
-        );
       case EffectKind.grain:
         return null;
       case EffectKind.blur:

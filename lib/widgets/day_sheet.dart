@@ -8,6 +8,7 @@ import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../screens/task_edit_screen.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../utils/dates.dart';
 import 'background_surface.dart';
 import 'groups.dart';
@@ -146,6 +147,7 @@ class _DaySheetState extends State<_DaySheet> {
       borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
       clipBehavior: Clip.antiAlias,
       child: BackgroundSurface(
+        surface: Surface.panel,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

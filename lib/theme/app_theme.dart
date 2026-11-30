@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'look.dart';
 import 'tweaks.dart';
 
 /// Obsidian-inspired palette: refined charcoal surfaces, thin borders,
@@ -69,85 +70,6 @@ class AppColors {
   ];
 }
 
-enum BackgroundTint {
-  neutral(null),
-  indigo(Color(0xFF5D618B)),
-  teal(Color(0xFF426D66)),
-  plum(Color(0xFF76526D)),
-  amber(Color(0xFF795C40));
-
-  const BackgroundTint(this.color);
-
-  final Color? color;
-
-  Color shade(Color base, Brightness brightness) => Color.lerp(
-    base,
-    color ?? base,
-    brightness == Brightness.dark ? 0.64 : 0.12,
-  )!;
-}
-
-/// The ground's tint. Its grain is the ground's effects' (Settings ›
-/// Appearance › Surfaces), as every surface's is.
-class PaletteBackground {
-  final BackgroundTint tint;
-
-  const PaletteBackground({this.tint = BackgroundTint.neutral});
-
-  /// Reads what [toStorage] wrote, and what it wrote with the grain after
-  /// the tint ([grainOf]).
-  factory PaletteBackground.fromStorage(Object? value) {
-    if (value case [final String name, ...]) {
-      return PaletteBackground(
-        tint: BackgroundTint.values.firstWhere(
-          (tint) => tint.name == name,
-          orElse: () => BackgroundTint.neutral,
-        ),
-      );
-    }
-    return defaults;
-  }
-
-  /// The grain, 0–100, that a background kept before the grain was the
-  /// ground's effect has after its tint; null for one kept since.
-  static int? grainOf(Object? value) => switch (value) {
-    [String _, final String strength] => int.tryParse(strength),
-    _ => null,
-  };
-
-  static const defaults = PaletteBackground();
-
-  List<String> toStorage() => [tint.name];
-
-  PaletteBackground copyWith({BackgroundTint? tint}) =>
-      PaletteBackground(tint: tint ?? this.tint);
-
-  @override
-  bool operator ==(Object other) =>
-      other is PaletteBackground && other.tint == tint;
-
-  @override
-  int get hashCode => tint.hashCode;
-
-  AppPalette applyTo(AppPalette p, Brightness brightness) {
-    Color shade(Color base) => tint.shade(base, brightness);
-    final tintedDark =
-        brightness == Brightness.dark && tint != BackgroundTint.neutral;
-    return p.copyWith(
-      bg: shade(p.bg),
-      sidebar: shade(p.sidebar),
-      panel: shade(p.panel),
-      panelHi: shade(p.panelHi),
-      field: shade(p.field),
-      border: shade(p.border),
-      muted: tintedDark ? Color.lerp(p.muted, p.text, 0.55) : p.muted,
-      faint: tintedDark ? Color.lerp(p.faint, p.text, 0.38) : p.faint,
-      calendar: shade(p.calendar),
-      background: this,
-    );
-  }
-}
-
 /// Extra semantic colors resolved per-brightness, exposed via [AppTheme.of].
 /// A [ThemeExtension] so the colours lerp smoothly during theme changes.
 class AppPalette extends ThemeExtension<AppPalette> {
@@ -168,7 +90,6 @@ class AppPalette extends ThemeExtension<AppPalette> {
 
   /// The calendar's own ground, set apart from the rest of the app.
   final Color calendar;
-  final PaletteBackground background;
 
   const AppPalette({
     required this.bg,
@@ -181,7 +102,6 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.muted,
     required this.faint,
     required this.calendar,
-    this.background = PaletteBackground.defaults,
   });
 
   static const dark = AppPalette(
@@ -222,7 +142,6 @@ class AppPalette extends ThemeExtension<AppPalette> {
     Color? muted,
     Color? faint,
     Color? calendar,
-    PaletteBackground? background,
   }) => AppPalette(
     bg: bg ?? this.bg,
     sidebar: sidebar ?? this.sidebar,
@@ -234,8 +153,23 @@ class AppPalette extends ThemeExtension<AppPalette> {
     muted: muted ?? this.muted,
     faint: faint ?? this.faint,
     calendar: calendar ?? this.calendar,
-    background: background ?? this.background,
   );
+
+  /// This with the colour named [field], as [Tweaks.palette] names them,
+  /// set to [colour].
+  AppPalette withField(String field, Color colour) => switch (field) {
+    'bg' => copyWith(bg: colour),
+    'sidebar' => copyWith(sidebar: colour),
+    'panel' => copyWith(panel: colour),
+    'panelHi' => copyWith(panelHi: colour),
+    'field' => copyWith(field: colour),
+    'border' => copyWith(border: colour),
+    'text' => copyWith(text: colour),
+    'muted' => copyWith(muted: colour),
+    'faint' => copyWith(faint: colour),
+    'calendar' => copyWith(calendar: colour),
+    _ => throw ArgumentError(field),
+  };
 
   @override
   AppPalette lerp(ThemeExtension<AppPalette>? other, double t) {
@@ -251,7 +185,6 @@ class AppPalette extends ThemeExtension<AppPalette> {
       muted: Color.lerp(muted, other.muted, t)!,
       faint: Color.lerp(faint, other.faint, t)!,
       calendar: Color.lerp(calendar, other.calendar, t)!,
-      background: t < 0.5 ? background : other.background,
     );
   }
 }
@@ -379,33 +312,28 @@ class AppTheme {
       Theme.of(context).extension<AccentColors>() ??
       AccentColors.from(AppAccent.presets.first);
 
-  static ThemeData dark(
-    AppAccent accent, {
-    PaletteBackground background = PaletteBackground.defaults,
-  }) => _build(
-    Brightness.dark,
-    paletteFor(Brightness.dark, background),
-    Tweaks.instance.applyToAccent(accent),
-  );
+  static ThemeData dark(AppAccent accent, {Look look = Look.defaults}) =>
+      _build(
+        Brightness.dark,
+        paletteFor(Brightness.dark, look),
+        Tweaks.instance.applyToAccent(accent),
+      );
 
-  static ThemeData light(
-    AppAccent accent, {
-    PaletteBackground background = PaletteBackground.defaults,
-  }) => _build(
-    Brightness.light,
-    paletteFor(Brightness.light, background),
-    Tweaks.instance.applyToAccent(accent),
-  );
+  static ThemeData light(AppAccent accent, {Look look = Look.defaults}) =>
+      _build(
+        Brightness.light,
+        paletteFor(Brightness.light, look),
+        Tweaks.instance.applyToAccent(accent),
+      );
 
-  static AppPalette paletteFor(
-    Brightness brightness,
-    PaletteBackground background,
-  ) {
+  /// The palette of [brightness] with [look]'s colours, and an admin's
+  /// tried ones over those.
+  static AppPalette paletteFor(Brightness brightness, Look look) {
     final base = brightness == Brightness.dark
         ? AppPalette.dark
         : AppPalette.light;
     return Tweaks.instance.applyTo(
-      background.applyTo(base, brightness),
+      look.applyTo(base, brightness),
       brightness.name,
     );
   }

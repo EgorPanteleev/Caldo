@@ -6,12 +6,15 @@ import '../theme/grain.dart';
 import '../theme/look.dart';
 import 'glass.dart';
 
-/// Paints the ground behind content: a solid colour if supplied, through
-/// the ground's effects ([Surface.ground]) — as built, its grain over it.
-/// The effects are drawn over the ground alone, never over what stands on
-/// it.
+/// Paints a surface behind content: a solid colour if supplied, through
+/// [surface]'s effects — the ground's as built, its grain over it. The
+/// effects are drawn over the surface alone, never over what stands on it.
 class BackgroundSurface extends StatelessWidget {
   final Color? color;
+
+  /// Whose effects it is drawn with: the ground's, a panel's, the
+  /// calendar's, the sidebar's.
+  final Surface surface;
   final BorderRadius radius;
   final Widget child;
 
@@ -21,6 +24,7 @@ class BackgroundSurface extends StatelessWidget {
   const BackgroundSurface({
     super.key,
     this.color,
+    this.surface = Surface.ground,
     this.radius = BorderRadius.zero,
     this.effects,
     required this.child,
@@ -28,7 +32,7 @@ class BackgroundSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final list = effects ?? Look.current.effectsOf(Surface.ground);
+    final list = effects ?? Look.current.effectsOf(surface);
     if (list.isEmpty && color == null) return child;
     if (list.any((e) => e.kind == EffectKind.grain)) Grain.load();
     final ratio = MediaQuery.devicePixelRatioOf(context);
@@ -85,7 +89,6 @@ class _SurfacePainter extends CustomPainter {
       Effects.stages(
         effects,
         ratio: pixelRatio,
-        tint: fill,
         // A layer's shader is handed the layer, not the screen.
         at: (
           rect: Offset.zero & size * pixelRatio,

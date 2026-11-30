@@ -8,6 +8,7 @@ import '../models/task_list.dart';
 import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
@@ -68,6 +69,7 @@ class DeskSidebar extends StatelessWidget {
         border: Border(right: BorderSide(color: p.border)),
       ),
       child: BackgroundSurface(
+        surface: Surface.sidebar,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

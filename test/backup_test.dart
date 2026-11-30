@@ -8,7 +8,7 @@ import 'package:caldo/services/backup.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
-import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/material.dart' show Brightness, Color, ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -100,27 +100,42 @@ void main() {
     expect(provider.hiddenCalendars, {'3'});
   });
 
-  test('background tint survives reopening and backup', () async {
+  test('surface colours survive reopening and backup', () async {
+    addTearDown(() => Look.current = Look.defaults);
     final settings = SettingsProvider();
     await settings.load();
-    expect(settings.background.tint, BackgroundTint.neutral);
-
-    await settings.update(
-      background: const PaletteBackground(tint: BackgroundTint.indigo),
-    );
+    const indigo = Color(0xFF26283A);
+    final look = Look.defaults
+        .withColour(Surface.ground, Brightness.dark, indigo)
+        .withColour(Surface.tabBar, Brightness.light, const Color(0x80FFFFFF));
+    await settings.update(look: look);
     await (await SharedPreferences.getInstance()).reload();
     final reopened = SettingsProvider();
     await reopened.load();
-    expect(reopened.background.tint, BackgroundTint.indigo);
+    expect(reopened.look, look);
+    expect(reopened.look.colourOf(Surface.ground, Brightness.dark), indigo);
+    expect(reopened.look.colourOf(Surface.ground, Brightness.light), isNull);
+    // The ground's colour is the palette's, for its theme alone.
+    expect(
+      AppTheme.dark(
+        AppAccent.presets.first,
+        look: look,
+      ).scaffoldBackgroundColor,
+      indigo,
+    );
+    expect(
+      AppTheme.light(
+        AppAccent.presets.first,
+        look: look,
+      ).scaffoldBackgroundColor,
+      AppPalette.light.bg,
+    );
 
     final backup = Backup.decode((await Backup.take()).encode());
     SharedPreferences.setMockInitialValues({});
     final restored = SettingsProvider();
     await backup.restore(restored, TaskProvider());
-    expect(restored.background.tint, BackgroundTint.indigo);
-
-    await restored.restore({});
-    expect(restored.background.tint, BackgroundTint.neutral);
+    expect(restored.look, look);
   });
 
   test(
@@ -132,12 +147,11 @@ void main() {
       });
       final settings = SettingsProvider();
       await settings.load();
-      expect(settings.background.tint, BackgroundTint.teal);
       expect(settings.look.effectsOf(Surface.ground), isEmpty);
-      // Read in once: the grain is gone from the background's keeping, and
-      // the look keeps it.
+      // Read in once: the background is gone, its tint with it, and the
+      // look keeps its grain.
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getStringList('app_background'), ['teal']);
+      expect(prefs.containsKey('app_background'), isFalse);
       await settings.update(look: Look.defaults);
       final reopened = SettingsProvider();
       await reopened.load();
@@ -180,10 +194,9 @@ void main() {
     final old = Look.fromStorage('{"blur": 34}');
     expect(old.effectsOf(Surface.head).first.number('radius'), 34);
     expect(old.effectsOf(Surface.chatField).first.number('radius'), 24);
-    expect(
-      Look.fromStorage('{"blur": 0}').effectsOf(Surface.tabBar),
-      [Effect(EffectKind.tint)],
-    );
+    final unblurred = Look.fromStorage('{"blur": 0}');
+    expect(unblurred.effectsOf(Surface.tabBar), isEmpty);
+    expect(unblurred.colourOf(Surface.tabBar, Brightness.dark), isNull);
   });
 
   test(

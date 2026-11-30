@@ -1,13 +1,15 @@
 part of 'settings_screen.dart';
 
-/// Settings › Appearance › Surfaces: each surface's effects — the
-/// ground's, the cards', each glass's — on a page of their own
-/// ([_EffectsPage]), and the cards' colour, edge and corners, each on a
-/// slider shown on the app as it moves and kept when let go, under a
-/// little screen drawn with them — the page itself has no glass over it to
-/// judge a blur by.
+/// Settings › Appearance › Surfaces: every part of the app, each on a page
+/// of its own ([_SurfacePage]) — its colour, then its effects, for those
+/// drawn by a painter of ours — and the cards' ink, edge and corners, each
+/// on a slider shown as it moves and kept when let go, under a little
+/// screen drawn with them — the page itself has no glass over it to judge
+/// a blur by.
 List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
-  final look = settings.look;
+  final look = settings.shownLook;
+  final brightness = Theme.of(context).brightness;
+  final p = AppTheme.of(context);
   String share(double v) => '${(v * 100).round()}%';
   String plain(double v) => v.round().toString();
   _LookSlider slider({
@@ -28,30 +30,44 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
     most: most,
     divisions: divisions,
     reads: reads ?? share,
-    onTry: (v) => settings.tryLook(write(settings.look, v)),
-    onKeep: (v) => settings.update(look: write(settings.look, v)),
+    onTry: (v) => settings.tryLook(write(settings.shownLook, v)),
+    onKeep: (v) => settings.update(look: write(settings.shownLook, v)),
   );
-  _Row effects(Surface surface) => _Row(
+  _Row row(Surface surface) => _Row(
     icon: _surfaceIcons[surface],
     title: surface.label(s),
-    value: _effectsLine(s, look.effectsOf(surface)),
+    value: [
+      if (surface.coloured)
+        ListStyle.idOf(look.colourIn(surface, p, brightness)),
+      if (surface.effects) _effectsLine(s, look.effectsOf(surface)),
+    ].join(' · '),
+    trailing: surface.coloured
+        ? _SurfaceSwatch(look.colourIn(surface, p, brightness))
+        : null,
     onTap: () => Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => _EffectsPage(surface: surface)),
+      MaterialPageRoute<void>(builder: (_) => _SurfacePage(surface: surface)),
     ),
   );
   return [
     const _SurfacesPreview(),
     _Group(
-      label: s.fx('effects').toUpperCase(),
+      label: s.fx('surfaces').toUpperCase(),
       children: [
         for (final surface in Surface.values)
-          if (surface != Surface.cards) effects(surface),
+          if (surface.effects && surface != Surface.cards) row(surface),
+      ],
+    ),
+    _Group(
+      label: s.fx('colours').toUpperCase(),
+      children: [
+        for (final surface in Surface.values)
+          if (!surface.effects) row(surface),
       ],
     ),
     _Group(
       label: s.lookCards.toUpperCase(),
       children: [
-        effects(Surface.cards),
+        row(Surface.cards),
         slider(
           icon: Icons.opacity_rounded,
           title: s.lookCardInk,
@@ -101,10 +117,32 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
   ];
 }
 
-/// A screen in small, drawn as the look stands: cards on the ground, one
-/// open, one coming up and one done, passing under [surface]'s glass —
-/// the head's across the top (for the ground and the cards too), else the
-/// bar, the plus or the field at the foot.
+/// A colour in a little round, as a row's trailing.
+class _SurfaceSwatch extends StatelessWidget {
+  final Color colour;
+
+  const _SurfaceSwatch(this.colour);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 8, right: 4),
+    child: Container(
+      width: 22,
+      height: 22,
+      decoration: BoxDecoration(
+        color: colour,
+        shape: BoxShape.circle,
+        border: Border.all(color: AppTheme.of(context).border),
+      ),
+    ),
+  );
+}
+
+/// A screen in small, drawn as the look stands: cards on the ground — or
+/// on [surface], for a panel, the calendar or the sidebar — one open, one
+/// coming up and one done, passing under [surface]'s glass: the head's
+/// across the top (for any but a glass), else the bar, the plus or the
+/// field at the foot.
 class _SurfacesPreview extends StatelessWidget {
   final Surface surface;
 
@@ -149,6 +187,11 @@ class _SurfacesPreview extends StatelessWidget {
     );
     const head = 46.0;
     final glassy = surface.glass ? surface : Surface.head;
+    // What the cards stand on: the surface itself, for one painted with
+    // effects of its own.
+    final ground = surface.effects && !surface.glass && surface.coloured
+        ? surface
+        : Surface.ground;
     final atTop = glassy == Surface.head;
     final rim = Border.all(color: BarRoom.rim(p), width: BarRoom.rimWidth);
     // The glass as it is in the app, its effects under its rim.
@@ -174,7 +217,7 @@ class _SurfacesPreview extends StatelessWidget {
     );
     final bar = BarRoom.tint(p);
     final Widget onGlass = switch (glassy) {
-      Surface.head || Surface.ground || Surface.cards => Positioned(
+      Surface.head => Positioned(
         left: 0,
         right: 0,
         top: 0,
@@ -234,7 +277,8 @@ class _SurfacesPreview extends StatelessWidget {
           child: Icon(Icons.add_rounded, color: p.text, size: 28),
         ),
       ),
-      Surface.chatField => Positioned(
+      // The message field: [glassy] is a glass.
+      _ => Positioned(
         left: 10,
         right: 10,
         bottom: 10,
@@ -266,7 +310,8 @@ class _SurfacesPreview extends StatelessWidget {
             children: [
               Positioned.fill(
                 child: BackgroundSurface(
-                  color: p.bg,
+                  color: Tweaks.stockOf(p, ground.palette!),
+                  surface: ground,
                   child: const SizedBox.expand(),
                 ),
               ),
@@ -296,11 +341,20 @@ class _SurfacesPreview extends StatelessWidget {
 
 const _surfaceIcons = {
   Surface.ground: Icons.texture_rounded,
+  Surface.calendar: Icons.calendar_month_outlined,
+  Surface.panel: Icons.view_day_outlined,
+  Surface.sidebar: Icons.view_sidebar_outlined,
   Surface.cards: Icons.view_agenda_outlined,
   Surface.head: Icons.web_asset_rounded,
   Surface.tabBar: Icons.space_bar_rounded,
   Surface.plus: Icons.add_circle_outline_rounded,
   Surface.chatField: Icons.chat_bubble_outline_rounded,
+  Surface.raised: Icons.layers_outlined,
+  Surface.field: Icons.input_rounded,
+  Surface.text: Icons.text_fields_rounded,
+  Surface.muted: Icons.short_text_rounded,
+  Surface.faint: Icons.notes_rounded,
+  Surface.lines: Icons.horizontal_rule_rounded,
 };
 
 const _effectIcons = {
@@ -326,142 +380,241 @@ String _effectsLine(S s, List<Effect> effects) => effects.isEmpty
     ? s.fx('none')
     : effects.map((e) => e.kind.label(s)).join(' → ');
 
-/// One glass's effects, as Blur my Shell's pipelines are: a run drawn first
-/// to last over what is under the glass, each added from the list of them,
-/// dragged into its place, opened for its settings or taken out. Shown on
-/// the little screen above as they change, as the sliders are.
-class _EffectsPage extends StatefulWidget {
+/// One surface: its colour for the theme in force, picked and — for a
+/// glass, laid over what is under it — at an opacity, then its effects, as
+/// Blur my Shell's pipelines are: a run drawn first to last, each added
+/// from the list of them, dragged into its place, opened for its settings
+/// or taken out. Shown on the little screen above as they change, as the
+/// sliders are.
+class _SurfacePage extends StatefulWidget {
   final Surface surface;
 
-  const _EffectsPage({required this.surface});
+  const _SurfacePage({required this.surface});
 
   @override
-  State<_EffectsPage> createState() => _EffectsPageState();
+  State<_SurfacePage> createState() => _SurfacePageState();
 }
 
-class _EffectsPageState extends State<_EffectsPage> {
+class _SurfacePageState extends State<_SurfacePage> {
   /// The effect open for its settings, by its place in the run.
   int? _open;
 
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
-    final s = S.of(context);
-    final p = AppTheme.of(context);
-    final surface = widget.surface;
-    final effects = settings.look.effectsOf(surface);
-    Look lookWith(List<Effect> list) =>
-        settings.look.withEffects(surface, list);
-    void keep(List<Effect> list) => settings.update(look: lookWith(list));
-    return AppScaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: 24),
-          children: [
-            ScreenHeader(title: surface.label(s), showBack: true),
-            _SurfacesPreview(surface: surface),
-            _Group(
-              label: s.fx('effects').toUpperCase(),
-              footnote: [
-                s.fx(surface.glass ? 'order' : 'orderOwn'),
-                if (!Effects.shaders) s.fx('notHere'),
-              ].join(' '),
-              children: [
-                if (effects.isEmpty)
-                  _Row(icon: Icons.layers_clear_outlined, title: s.fx('none')),
-                if (effects.isNotEmpty)
-                  ReorderableListView(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    buildDefaultDragHandles: false,
-                    onReorder: (from, to) {
-                      final list = [...effects];
-                      final moved = list.removeAt(from);
-                      list.insert(to > from ? to - 1 : to, moved);
-                      setState(() => _open = null);
-                      keep(list);
-                    },
-                    children: [
-                      for (var i = 0; i < effects.length; i++)
-                        _EffectTile(
-                          key: ObjectKey((i, effects[i].kind)),
-                          index: i,
-                          effect: effects[i],
-                          open: _open == i,
-                          onToggle: () =>
-                              setState(() => _open = _open == i ? null : i),
-                          onTry: (e) =>
-                              settings.tryLook(lookWith([...effects]..[i] = e)),
-                          onKeep: (e) => keep([...effects]..[i] = e),
-                          onRemove: () {
-                            setState(() => _open = null);
-                            keep([...effects]..removeAt(i));
-                          },
-                        ),
-                    ],
-                  ),
-                _Row(
-                  icon: Icons.add_rounded,
-                  title: s.fx('add'),
-                  onTap: () async {
-                    final kind = await _pickEffect(context);
-                    if (kind == null) return;
-                    setState(() => _open = effects.length);
-                    keep([...effects, Effect(kind)]);
-                  },
-                ),
-              ],
-            ),
-            _Group(
-              children: [
-                // The ground's and the cards' are drawn over their own
-                // painting, not over what is under: a glass's blur there
-                // would blur the cards themselves.
-                if (surface.glass)
-                  _Row(
-                    icon: Icons.copy_all_rounded,
-                    title: s.fx('everywhere'),
-                    onTap:
-                        Surface.glasses.every(
-                          (other) => listEquals(
-                            settings.look.effectsOf(other),
-                            effects,
-                          ),
-                        )
-                        ? null
-                        : () {
-                            var look = settings.look;
-                            for (final other in Surface.glasses) {
-                              look = look.withEffects(other, effects);
-                            }
-                            settings.update(look: look);
-                          },
-                  ),
-                _Row(
-                  icon: Icons.restart_alt_rounded,
-                  title: s.lookReset,
-                  value: _effectsLine(s, surface.stock),
-                  onTap: listEquals(effects, surface.stock)
-                      ? null
-                      : () {
-                          setState(() => _open = null);
-                          keep(surface.stock);
-                        },
-                ),
-              ],
-            ),
-            if (Effects.flowing(effects))
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-                child: Text(
-                  s.fx('flowCost'),
-                  style: TextStyle(color: p.faint, fontSize: 12.5),
-                ),
+    return ListenableBuilder(
+      // A look being tried is drawn here alone (`tryLook`).
+      listenable: settings.tried,
+      builder: (context, _) => AppScaffold(
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
+              ScreenHeader(
+                title: widget.surface.label(S.of(context)),
+                showBack: true,
               ),
-          ],
+              _SurfacesPreview(surface: widget.surface),
+              if (widget.surface.coloured) ..._colour(context, settings),
+              if (widget.surface.effects) ..._effects(context, settings),
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  /// Its colour: picked, at an opacity for a glass, and back to as built.
+  /// Set for the theme in force, as the palette has one of each.
+  List<Widget> _colour(BuildContext context, SettingsProvider settings) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final surface = widget.surface;
+    final brightness = Theme.of(context).brightness;
+    final look = settings.shownLook;
+    final colour = look.colourIn(surface, p, brightness);
+    final set = look.colourOf(surface, brightness) != null;
+    Look lookWith(Color c) => settings.shownLook.withColour(
+      surface,
+      brightness,
+      c.toARGB32() == Look.stockColour(surface, p).toARGB32() ? null : c,
+    );
+    return [
+      _Group(
+        label: s.fx('colour').toUpperCase(),
+        footnote: s.fx(
+          brightness == Brightness.dark ? 'colourDark' : 'colourLight',
+        ),
+        children: [
+          _Row(
+            leading: Container(
+              width: 22,
+              height: 22,
+              decoration: BoxDecoration(
+                color: colour.withValues(alpha: 1),
+                shape: BoxShape.circle,
+                border: Border.all(color: p.border),
+              ),
+            ),
+            title: s.fx('colour'),
+            value: ListStyle.idOf(colour),
+            onTap: () async {
+              final id = await showCustomColourSheet(
+                context,
+                start: colour.withValues(alpha: 1),
+                sample: surface.label(s),
+              );
+              final rgb = id == null
+                  ? null
+                  : int.tryParse(id.substring(1), radix: 16);
+              if (rgb == null) return;
+              settings.update(
+                look: lookWith(Color((colour.toARGB32() & 0xFF000000) | rgb)),
+              );
+            },
+          ),
+          // Only a glass has something under it to show through.
+          if (surface.glass)
+            _LookSlider(
+              icon: Icons.opacity_rounded,
+              title: s.fx('p_opacity'),
+              value: colour.a,
+              stock: surface.fill,
+              most: 1,
+              divisions: 100,
+              reads: (v) => '${(v * 100).round()}%',
+              onTry: (v) =>
+                  settings.tryLook(lookWith(colour.withValues(alpha: v))),
+              onKeep: (v) =>
+                  settings.update(look: lookWith(colour.withValues(alpha: v))),
+            ),
+          _Row(
+            icon: Icons.restart_alt_rounded,
+            title: s.lookReset,
+            value: ListStyle.idOf(Look.stockColour(surface, p)),
+            onTap: set
+                ? () => settings.update(
+                    look: settings.shownLook.withColour(
+                      surface,
+                      brightness,
+                      null,
+                    ),
+                  )
+                : null,
+          ),
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _effects(BuildContext context, SettingsProvider settings) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final surface = widget.surface;
+    final effects = settings.shownLook.effectsOf(surface);
+    Look lookWith(List<Effect> list) =>
+        settings.shownLook.withEffects(surface, list);
+    void keep(List<Effect> list) => settings.update(look: lookWith(list));
+    return [
+      _Group(
+        label: s.fx('effects').toUpperCase(),
+        footnote: [
+          s.fx(surface.glass ? 'order' : 'orderOwn'),
+          if (!Effects.shaders) s.fx('notHere'),
+        ].join(' '),
+        children: [
+          if (effects.isEmpty)
+            _Row(icon: Icons.layers_clear_outlined, title: s.fx('none')),
+          if (effects.isNotEmpty)
+            ReorderableListView(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              onReorder: (from, to) {
+                final list = [...effects];
+                final moved = list.removeAt(from);
+                list.insert(to > from ? to - 1 : to, moved);
+                setState(() => _open = null);
+                keep(list);
+              },
+              children: [
+                for (var i = 0; i < effects.length; i++)
+                  _EffectTile(
+                    key: ObjectKey((i, effects[i].kind)),
+                    index: i,
+                    effect: effects[i],
+                    open: _open == i,
+                    onToggle: () =>
+                        setState(() => _open = _open == i ? null : i),
+                    onTry: (e) =>
+                        settings.tryLook(lookWith([...effects]..[i] = e)),
+                    onKeep: (e) => keep([...effects]..[i] = e),
+                    onRemove: () {
+                      setState(() => _open = null);
+                      keep([...effects]..removeAt(i));
+                    },
+                  ),
+              ],
+            ),
+          _Row(
+            icon: Icons.add_rounded,
+            title: s.fx('add'),
+            onTap: () async {
+              final kind = await _pickEffect(context);
+              if (kind == null) return;
+              setState(() => _open = effects.length);
+              keep([...effects, Effect(kind)]);
+            },
+          ),
+        ],
+      ),
+      _Group(
+        children: [
+          // The ground's and the cards' are drawn over their own
+          // painting, not over what is under: a glass's blur there
+          // would blur the cards themselves.
+          if (surface.glass)
+            _Row(
+              icon: Icons.copy_all_rounded,
+              title: s.fx('everywhere'),
+              onTap:
+                  Surface.glasses.every(
+                    (other) => listEquals(
+                      settings.shownLook.effectsOf(other),
+                      effects,
+                    ),
+                  )
+                  ? null
+                  : () {
+                      var look = settings.shownLook;
+                      for (final other in Surface.glasses) {
+                        look = look.withEffects(other, effects);
+                      }
+                      settings.update(look: look);
+                    },
+            ),
+          _Row(
+            icon: Icons.restart_alt_rounded,
+            title: s.lookReset,
+            value: _effectsLine(s, surface.stock),
+            onTap: listEquals(effects, surface.stock)
+                ? null
+                : () {
+                    setState(() => _open = null);
+                    keep(surface.stock);
+                  },
+          ),
+        ],
+      ),
+      if (Effects.flowing(effects))
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+          child: Text(
+            s.fx('flowCost'),
+            style: TextStyle(color: p.faint, fontSize: 12.5),
+          ),
+        ),
+    ];
   }
 }
 

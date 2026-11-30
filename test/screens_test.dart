@@ -244,24 +244,41 @@ void main() {
       listen: false,
     );
 
-    // Each surface has its effects on a page of its own: the ground and
-    // the cards their grain, each glass a blur tinted over, as built.
-    expect(find.text('Background'), findsOneWidget);
+    // Each surface has its colour and its effects on a page of its own:
+    // the ground and the cards their grain, each glass a blur with its
+    // colour over, as built. There is no Background any more.
+    expect(find.text('Background'), findsNothing);
+    expect(find.text('Screens'), findsOneWidget);
     expect(find.text('Top of screens'), findsOneWidget);
     expect(find.text('Message field'), findsOneWidget);
-    expect(find.text('Blur → Tint'), findsNWidgets(4));
-    expect(find.text('Grain'), findsNWidgets(2));
+    expect(find.textContaining('· Blur'), findsNWidgets(4));
+    expect(find.textContaining('· Grain'), findsOneWidget);
+    await tester.ensureVisible(find.text('Top of screens'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Top of screens'));
     await tester.pumpAndSettle();
-    expect(find.text('1. Blur'), findsOneWidget);
-    expect(find.text('2. Tint'), findsOneWidget);
+    expect(find.text('Colour'), findsOneWidget);
+
+    // Its colour's opacity, tried on the page alone and kept when let go.
+    await tester.drag(find.byType(Slider).first, const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    expect(settings.tried.value, isNull);
+    expect(settings.look.colourOf(Surface.head, Brightness.dark)!.a, 0);
 
     // Opened, its radius dragged to none while the finger is down, and
     // kept once let go.
+    await tester.scrollUntilVisible(
+      find.text('1. Blur'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('2. Tint'), findsNothing);
+    await tester.ensureVisible(find.text('1. Blur'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('1. Blur'));
     await tester.pumpAndSettle();
     expect(find.text('17'), findsOneWidget);
-    await tester.drag(find.byType(Slider).first, const Offset(-600, 0));
+    await tester.drag(find.byType(Slider).at(1), const Offset(-600, 0));
     await tester.pumpAndSettle();
     expect(Look.current.effectsOf(Surface.head).first.number('radius'), 0);
     expect(settings.look.effectsOf(Surface.head).first.number('radius'), 0);
@@ -282,7 +299,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.look.effectsOf(Surface.head).map((e) => e.kind), [
       EffectKind.blur,
-      EffectKind.tint,
       EffectKind.noise,
     ]);
     expect(Surface.tabBar.stock, settings.look.effectsOf(Surface.tabBar));
@@ -299,12 +315,13 @@ void main() {
       settings.look.effectsOf(Surface.chatField),
       settings.look.effectsOf(Surface.head),
     );
-    await tester.tap(find.text('Back to default'));
+    // The effects' way back, under the colour's.
+    await tester.tap(find.text('Back to default').last);
     await tester.pumpAndSettle();
     expect(settings.look.effectsOf(Surface.head), Surface.head.stock);
     tester.state<NavigatorState>(find.byType(Navigator).last).pop();
     await tester.pumpAndSettle();
-    expect(find.text('Blur → Tint → Noise'), findsNWidgets(3));
+    expect(find.textContaining('· Blur → Noise'), findsNWidgets(3));
 
     // The cards' frost is their grain, and goes with it.
     await tester.scrollUntilVisible(

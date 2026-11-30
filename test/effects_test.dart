@@ -1,8 +1,9 @@
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/l10n/words_en.dart';
+import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
-import 'package:flutter/painting.dart';
+import 'package:flutter/material.dart' show Brightness, Color, ColorFilter;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -10,7 +11,7 @@ void main() {
     for (final surface in Surface.values) {
       expect(Look.defaults.effectsOf(surface), surface.stock);
     }
-    expect(Look.defaults.toStorage(), '{"v":2}');
+    expect(Look.defaults.toStorage(), '{"v":3}');
     final look = Look.defaults.withEffects(Surface.head, [
       Effect(EffectKind.noise),
       Effect(EffectKind.blur, {'radius': 30.0}),
@@ -26,10 +27,75 @@ void main() {
     // Put back as built, it is not kept at all.
     expect(
       look.withEffects(Surface.head, Surface.head.stock).toStorage(),
-      '{"v":2}',
+      '{"v":3}',
     );
     // A setting put back at its stock is as one never set.
-    expect(Effect(EffectKind.tint, {'depth': 100.0}), Effect(EffectKind.tint));
+    expect(
+      Effect(EffectKind.noise, {'amount': 0.15}),
+      Effect(EffectKind.noise),
+    );
+  });
+
+  test('each surface has a colour for each theme, kept apart', () {
+    const red = Color(0xFFCC2222);
+    final look = Look.defaults.withColour(Surface.panel, Brightness.dark, red);
+    expect(look.colourOf(Surface.panel, Brightness.dark), red);
+    expect(look.colourOf(Surface.panel, Brightness.light), isNull);
+    expect(look.applyTo(AppPalette.dark, Brightness.dark).panel, red);
+    expect(
+      look.applyTo(AppPalette.light, Brightness.light).panel,
+      AppPalette.light.panel,
+    );
+    expect(Look.fromStorage(look.toStorage()), look);
+    // A glass's colour is its own, laid over its effects, and as built
+    // follows the colour it is made of.
+    expect(
+      Look.defaults.colourIn(Surface.head, AppPalette.dark, Brightness.dark),
+      AppPalette.dark.bg.withValues(alpha: 0.65),
+    );
+    final glass = Look.defaults.withColour(
+      Surface.head,
+      Brightness.dark,
+      const Color(0x33FFFFFF),
+    );
+    expect(
+      glass.colourIn(Surface.head, AppPalette.dark, Brightness.dark),
+      const Color(0x33FFFFFF),
+    );
+    // Back to its stock, nothing is kept.
+    expect(
+      look.withColour(Surface.panel, Brightness.dark, null).toStorage(),
+      '{"v":3}',
+    );
+    // Only those that are coloured are read.
+    expect(
+      Look.fromStorage('{"v":3,"colours":{"dark.cards":1,"dark.nope":1}}'),
+      Look.defaults,
+    );
+  });
+
+  test('a glass tinted by an effect has the tint read as its colour', () {
+    // As built, the one tint at its full depth: nothing set.
+    final stock = Look.fromStorage(
+      '{"v":2,"effects":{"head":[{"kind":"noise"},{"kind":"tint"}]}}',
+    );
+    expect(stock.effectsOf(Surface.head), [Effect(EffectKind.noise)]);
+    expect(stock.colourOf(Surface.head, Brightness.dark), isNull);
+    // At half its depth, the colour at half its alpha, for either theme.
+    final half = Look.fromStorage(
+      '{"v":2,"effects":{"plus":[{"kind":"blur"},{"kind":"tint","depth":50}]}}',
+    );
+    expect(half.effectsOf(Surface.plus), Surface.plus.stock);
+    expect(half.colourOf(Surface.plus, Brightness.dark)!.a, closeTo(0.3, 0.01));
+    expect(
+      half.colourOf(Surface.plus, Brightness.light)!.toARGB32() & 0xFFFFFF,
+      AppPalette.light.panelHi.toARGB32() & 0xFFFFFF,
+    );
+    // Taken out, none.
+    final none = Look.fromStorage(
+      '{"v":2,"effects":{"tabBar":[{"kind":"blur"}]}}',
+    );
+    expect(none.colourOf(Surface.tabBar, Brightness.dark)!.a, 0);
   });
 
   test('the old sliders are read into effects', () {
@@ -45,13 +111,16 @@ void main() {
     expect(old.corners, 6);
     expect(old.effectsOf(Surface.head), [
       Effect(EffectKind.blur, {'radius': 34.0}),
-      Effect(EffectKind.tint, {'depth': 50.0}),
       Effect(EffectKind.grain, {'depth': Surface.cardFrost * 2, 'size': 3}),
     ]);
+    // The fill at half is the head's colour at half its alpha.
+    expect(
+      old.colourOf(Surface.head, Brightness.dark)!.a,
+      closeTo(0.65 / 2, 0.01),
+    );
     expect(old.effectsOf(Surface.chatField).first.number('radius'), 24);
     expect(old.effectsOf(Surface.plus).map((e) => e.kind), [
       EffectKind.noise,
-      EffectKind.tint,
       EffectKind.grain,
     ]);
     expect(old.effectsOf(Surface.plus).first.number('size'), 3);
@@ -101,10 +170,13 @@ void main() {
       ], ratio: 2),
       hasLength(1),
     );
-    // The liquid glass draws nothing until it knows where it is, and the
-    // tint nothing without a colour to lay.
+    // The liquid glass draws nothing until it knows where it is, and a
+    // clear colour nothing at all.
     expect(Effects.stages([Effect(EffectKind.refraction)], ratio: 2), isEmpty);
-    expect(Effects.stages([Effect(EffectKind.tint)], ratio: 2), isEmpty);
+    expect(
+      Effects.stages(const [], ratio: 2, colour: const Color(0x00000000)),
+      isEmpty,
+    );
   });
 
   test('a grain is painted between the filters it stands between', () {
@@ -112,10 +184,9 @@ void main() {
       [
         Effect(EffectKind.blur),
         Effect(EffectKind.grain, {'depth': 10.0, 'size': 2}),
-        Effect(EffectKind.tint),
       ],
       ratio: 2,
-      tint: const Color(0x99000000),
+      colour: const Color(0x99000000),
       grainShare: 0.5,
     );
     expect(stages, [isA<FilterStage>(), isA<GrainStage>(), isA<FilterStage>()]);
@@ -127,7 +198,6 @@ void main() {
       Effects.stages(Surface.cards.stock, ratio: 2, grainShare: 0),
       isEmpty,
     );
-    expect(Effects.tintOf(Surface.head.stock, 0.65), closeTo(0.65, 1e-9));
     expect(Effects.grainOf(Surface.head.stock), 0);
   });
 
@@ -136,7 +206,7 @@ void main() {
       Effects.stages(
         Surface.head.stock,
         ratio: 2,
-        tint: const Color(0xA6111112),
+        colour: const Color(0xA6111112),
       ),
       hasLength(1),
     );

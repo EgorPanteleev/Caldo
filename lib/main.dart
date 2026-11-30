@@ -131,7 +131,6 @@ class CaldoApp extends StatelessWidget {
               SettingsProvider,
               ({
                 AppAccent accent,
-                PaletteBackground background,
                 Look look,
                 ThemeMode themeMode,
                 Locale? locale,
@@ -140,7 +139,6 @@ class CaldoApp extends StatelessWidget {
             >(
               selector: (_, s) => (
                 accent: s.accent,
-                background: s.background,
                 look: s.look,
                 themeMode: s.themeMode,
                 locale: s.locale,
@@ -150,14 +148,8 @@ class CaldoApp extends StatelessWidget {
                 title: 'Caldo',
                 debugShowCheckedModeBanner: false,
                 showPerformanceOverlay: PerfHud.graphsDrawn,
-                theme: AppTheme.light(
-                  settings.accent,
-                  background: settings.background,
-                ),
-                darkTheme: AppTheme.dark(
-                  settings.accent,
-                  background: settings.background,
-                ),
+                theme: AppTheme.light(settings.accent, look: settings.look),
+                darkTheme: AppTheme.dark(settings.accent, look: settings.look),
                 themeMode: settings.themeMode,
                 locale: settings.locale,
                 supportedLocales: S.supported,

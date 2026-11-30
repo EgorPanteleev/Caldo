@@ -355,7 +355,7 @@ class _UnderHead extends BoxConstraints {
 /// of Schedule's scroll cost to draw.
 ///
 /// The blur is the head's effects ([Surface.head]): as built, one blur
-/// with the ground tinted over it. With more than that each band has them all, its blur graded; with no
+/// with the head's colour — the ground's, at [GlassTop.fill] — over it. With more than that each band has them all, its blur graded; with no
 /// blur among them they can't be faded out, and the glass ends square.
 class _Glass extends StatelessWidget {
   final double? fade;
@@ -376,10 +376,14 @@ class _Glass extends StatelessWidget {
           final lead = math.min(height, fade ?? GlassTop.leadOf(height));
           final full = height - lead;
           final stops = [0.0, height > 0 ? full / height : 0.0, 1.0];
-          // The tint and the grain are laid over the rest, wherever they
-          // stand in the run, and faded out with it: in the bands they
-          // would end in a line.
-          final tint = Effects.tintOf(effects, GlassTop.fill);
+          // The colour and the grain are laid over the rest, the grain
+          // wherever it stands in the run, and faded out with it: in the
+          // bands they would end in a line.
+          final colour = Look.current.colourIn(
+            Surface.head,
+            p,
+            Theme.of(context).brightness,
+          );
           final grain = Effects.grainOf(effects);
           final run = [
             for (final e in effects)
@@ -388,18 +392,14 @@ class _Glass extends StatelessWidget {
           Widget stack(Placing? at) => Stack(
             children: [
               ..._blurs(context, run, at, full, lead),
-              if (tint > 0)
+              if (colour.a > 0)
                 Positioned.fill(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: [
-                          p.bg.withValues(alpha: tint),
-                          p.bg.withValues(alpha: tint),
-                          p.bg.withValues(alpha: 0),
-                        ],
+                        colors: [colour, colour, colour.withValues(alpha: 0)],
                         stops: stops,
                       ),
                     ),
@@ -669,8 +669,8 @@ class EffectGlass extends StatelessWidget {
   final BorderRadius radius;
   final bool oval;
 
-  /// The glass's own colour at the alpha it was built with, which its
-  /// tint lays over at its share.
+  /// The glass's own colour as built, laid over its effects; the look's
+  /// for [surface], when one is set, in its place.
   final Color tint;
   final Widget child;
 
@@ -698,7 +698,9 @@ class EffectGlass extends StatelessWidget {
           stages: Effects.stages(
             list,
             ratio: MediaQuery.devicePixelRatioOf(context),
-            tint: tint,
+            colour:
+                Look.current.colourOf(surface, Theme.of(context).brightness) ??
+                tint,
             at: at,
           ),
           radius: radius,
