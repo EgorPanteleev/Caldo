@@ -513,6 +513,20 @@ const Map<String, Object> de = {
   'noAllows': "Noch nichts erlaubt",
   'noAllowsHint':
       "Lehnt Claudes Auto-Modus einen Befehl ab, tippe darunter auf Erlauben. Dann darf jeder Claude-Chat ihn ohne Nachfrage ausführen.",
+  'permissionSets': "Berechtigungssätze",
+  'newPermissionSet': "Neuer Satz",
+  'editPermissionSet': "Satz bearbeiten",
+  'editPermissionSets': "Sätze bearbeiten",
+  'noPermissionSets': "Noch keine Berechtigungssätze",
+  'noPermissionSetsHint':
+      "Lege Befehle, die Claude ohne Nachfrage ausführen darf, unter einem Namen ab — Flutter, GitHub — und wähle den Satz für einen Chat beim Start oder in seinen Einstellungen.",
+  'permissionSetName': "Name",
+  'permissionSetRules': "Erlaubt",
+  'permissionSetRulesHint':
+      "Eine Regel pro Zeile, wie Claude Code sie schreibt: Bash(flutter test *) erlaubt jedes flutter test. Chats mit diesem Satz erhalten Änderungen beim nächsten Start.",
+  'deletePermissionSetQuestion': "Diesen Satz löschen?",
+  'deletePermissionSetHint':
+      "Chats, die ihn haben, verlieren seine Regeln beim nächsten Start.",
   'newRule': "Neue Regel",
   'editRule': "Regel bearbeiten",
   'noRules': "Noch keine Regeln",

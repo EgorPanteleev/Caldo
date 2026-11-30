@@ -497,6 +497,20 @@ const Map<String, Object> kk = {
   'noAllows': "Әзірге ештеңеге рұқсат жоқ",
   'noAllowsHint':
       "Claude-тың автоматты режимі команданы қабылдамаса, астындағы «Рұқсат беру» түймесін басыңыз. Сонда Claude-пен кез келген чат оны сұрамай орындай алады.",
+  'permissionSets': "Рұқсат жиындары",
+  'newPermissionSet': "Жаңа жиын",
+  'editPermissionSet': "Жиынды өзгерту",
+  'editPermissionSets': "Жиындарды өзгерту",
+  'noPermissionSets': "Рұқсат жиындары әлі жоқ",
+  'noPermissionSetsHint':
+      "Claude сұрамай орындай алатын командаларды атпен сақтаңыз — Flutter, GitHub — және жиынды чатты бастағанда немесе оның баптауларында таңдаңыз.",
+  'permissionSetName': "Атауы",
+  'permissionSetRules': "Рұқсат етілген",
+  'permissionSetRulesHint':
+      "Әр жолға бір ереже, Claude Code жазғандай: Bash(flutter test *) кез келген flutter test-ке рұқсат береді. Осы жиыны бар чаттар өзгерістерді келесі іске қосылғанда алады.",
+  'deletePermissionSetQuestion': "Бұл жиынды жою керек пе?",
+  'deletePermissionSetHint':
+      "Оны бар чаттар келесі іске қосылғанда оның ережелерінен айырылады.",
   'newRule': "Жаңа ереже",
   'editRule': "Ережені өзгерту",
   'noRules': "Әзірге ереже жоқ",

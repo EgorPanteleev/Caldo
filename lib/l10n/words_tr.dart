@@ -495,6 +495,20 @@ const Map<String, Object> tr = {
   'noAllows': "Henüz izin verilen bir şey yok",
   'noAllowsHint':
       "Claude'un otomatik modu bir komutu reddettiğinde altındaki İzin ver'e dokunun. Böylece her Claude sohbeti onu sormadan çalıştırabilir.",
+  'permissionSets': "İzin setleri",
+  'newPermissionSet': "Yeni set",
+  'editPermissionSet': "Seti düzenle",
+  'editPermissionSets': "Setleri düzenle",
+  'noPermissionSets': "Henüz izin seti yok",
+  'noPermissionSetsHint':
+      "Claude'un sormadan çalıştırabileceği komutları bir ad altında saklayın — Flutter, GitHub — ve seti bir sohbet için başlatırken ya da ayarlarında seçin.",
+  'permissionSetName': "Ad",
+  'permissionSetRules': "İzin verilenler",
+  'permissionSetRulesHint':
+      "Her satıra bir kural, Claude Code'un yazdığı gibi: Bash(flutter test *) her flutter test'e izin verir. Bu seti olan sohbetler değişiklikleri bir sonraki başlangıçta alır.",
+  'deletePermissionSetQuestion': "Bu set silinsin mi?",
+  'deletePermissionSetHint':
+      "Ona sahip sohbetler bir sonraki başlangıçta kurallarını kaybeder.",
   'newRule': "Yeni kural",
   'editRule': "Kuralı düzenle",
   'noRules': "Henüz kural yok",

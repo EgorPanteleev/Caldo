@@ -528,6 +528,20 @@ const Map<String, Object> pl = {
   'noAllows': "Na razie nic nie jest dozwolone",
   'noAllowsHint':
       "Gdy tryb automatyczny Claude odmówi polecenia, stuknij Zezwól pod nim. Wtedy każdy czat z Claude będzie mógł je wykonać bez pytania.",
+  'permissionSets': "Zestawy uprawnień",
+  'newPermissionSet': "Nowy zestaw",
+  'editPermissionSet': "Edytuj zestaw",
+  'editPermissionSets': "Edytuj zestawy",
+  'noPermissionSets': "Brak zestawów uprawnień",
+  'noPermissionSetsHint':
+      "Zapisz pod nazwą — Flutter, GitHub — polecenia, które Claude może wykonywać bez pytania, i wybieraj zestaw dla czatu przy starcie lub w jego ustawieniach.",
+  'permissionSetName': "Nazwa",
+  'permissionSetRules': "Dozwolone",
+  'permissionSetRulesHint':
+      "Jedna reguła w wierszu, tak jak zapisuje je Claude Code: Bash(flutter test *) pozwala na każde flutter test. Czaty z tym zestawem dostaną zmiany przy następnym starcie.",
+  'deletePermissionSetQuestion': "Usunąć ten zestaw?",
+  'deletePermissionSetHint':
+      "Czaty, które go mają, stracą jego reguły przy następnym starcie.",
   'newRule': "Nowa zasada",
   'editRule': "Edytuj zasadę",
   'noRules': "Nie ma jeszcze zasad",

@@ -508,6 +508,20 @@ const Map<String, Object> nl = {
   'noAllows': "Nog niets toegestaan",
   'noAllowsHint':
       "Weigert de automodus van Claude een opdracht, tik dan eronder op Toestaan. Dan mag elke Claude-chat hem zonder te vragen uitvoeren.",
+  'permissionSets': "Toestemmingssets",
+  'newPermissionSet': "Nieuwe set",
+  'editPermissionSet': "Set bewerken",
+  'editPermissionSets': "Sets bewerken",
+  'noPermissionSets': "Nog geen toestemmingssets",
+  'noPermissionSetsHint':
+      "Bewaar opdrachten die Claude zonder vragen mag uitvoeren onder een naam — Flutter, GitHub — en kies de set voor een chat bij het starten of in de instellingen.",
+  'permissionSetName': "Naam",
+  'permissionSetRules': "Toegestaan",
+  'permissionSetRulesHint':
+      "Eén regel per lijn, zoals Claude Code ze schrijft: Bash(flutter test *) staat elke flutter test toe. Chats met deze set krijgen wijzigingen bij hun volgende start.",
+  'deletePermissionSetQuestion': "Deze set verwijderen?",
+  'deletePermissionSetHint':
+      "Chats die hem hebben verliezen zijn regels bij hun volgende start.",
   'newRule': "Nieuwe regel",
   'editRule': "Regel bewerken",
   'noRules': "Nog geen regels",

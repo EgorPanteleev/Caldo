@@ -389,7 +389,8 @@ class ChatAsk {
 
   /// What Claude may do without asking, as the user allowed it in the app
   /// (`agent_allows`, Claude Code's own rules such as `Bash(gh pr merge
-  /// *)`), read afresh at each start by its worker.
+  /// *)`) and in the permission sets chosen for it (`agent_allow_sets`),
+  /// read afresh at each start by its worker.
   List<String> get allow => _strings(_row?['allow']);
 
   /// Its own folder, once its worker has made it; then [dir] is where in

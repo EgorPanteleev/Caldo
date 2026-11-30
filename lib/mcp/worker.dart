@@ -1802,6 +1802,28 @@ class Worker {
       // A server without the table yet: allowed nothing more.
       log('[${_short(ask.id)}] its allowed commands not read: $e');
     }
+    // Its permission sets as they are now, after what every chat has:
+    // a rule added to a set reaches it at its next start.
+    final sets = [
+      for (final id in row['allow_sets'] as List? ?? const []) '$id',
+    ];
+    if (sets.isNotEmpty) {
+      try {
+        final rows = await db
+            .from('agent_allow_sets')
+            .select('rules')
+            .inFilter('id', sets)
+            .order('name')
+            .order('id');
+        fields['allow'] = {
+          ...?(fields['allow'] as List<String>?),
+          for (final r in rows)
+            for (final rule in r['rules'] as List? ?? const []) '$rule',
+        }.toList();
+      } catch (e) {
+        log('[${_short(ask.id)}] its permission sets not read: $e');
+      }
+    }
     return fields.isEmpty ? ask : ask.withRow(fields);
   }
 

@@ -42,6 +42,9 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
   final List<ChatRule> _kept = [];
   final Set<ChatRule> _keep = {};
   final Set<String> _added = {};
+
+  /// Its permission sets ([AllowSet]), by id.
+  final Set<String> _sets = {};
   bool _saving = false;
 
   /// It carries on by itself after every limit ([Chat.carryOn]).
@@ -84,6 +87,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     _setAs(chat);
     _kept.addAll(chat.rules);
     _keep.addAll(chat.rules);
+    _sets.addAll(chat.allowSets);
   }
 
   @override
@@ -214,6 +218,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
       if (!setEquals(_skills, was.skills.toSet())) 'skills': _skills.toList(),
       if (_account != was.account) 'account': _account,
       if (_carryOn != was.carryOn) 'carry_on': _carryOn,
+      if (!setEquals(_sets, was.allowSets.toSet())) 'allow_sets': [..._sets],
       if (!listEquals(rules, was.rules))
         'rules': [
           for (final r in rules) {'name': r.name, 'body': r.body},
@@ -509,6 +514,14 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
         ],
       ),
     ],
+    if (kind.id == 'claude')
+      ...allowSetPicks(
+        context,
+        chosen: _sets,
+        onToggle: (id) => setState(() {
+          if (!_sets.remove(id)) _sets.add(id);
+        }),
+      ),
     if (kind.plugins.isNotEmpty) ...[
       _Section(s.chatPlugins),
       for (final plugin in kind.plugins)
