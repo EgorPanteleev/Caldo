@@ -808,6 +808,20 @@ void main() {
       expect(heard.states.last, 'finished');
     });
 
+    test('a turn a permission was refused in waits for the user', () {
+      final heard = _Heard();
+      final talk = ClaudeTalk(claude, ask, heard, dir: '/tmp');
+      talk.take({
+        'type': 'result',
+        'subtype': 'success',
+        'result': 'Merged nothing yet.',
+        'permission_denials': [
+          {'tool_name': 'Bash', 'tool_use_id': 't1'},
+        ],
+      });
+      expect(heard.states.last, 'your_turn');
+    });
+
     testWidgets('a background wait that ends unheard finishes the turn', (
       tester,
     ) async {

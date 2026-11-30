@@ -20,6 +20,19 @@ void main() {
     expect(asksBack('Fertig. Soll ich noch Tests schreiben.'), isTrue);
   });
 
+  test('so does a wait for the user\'s leave', () {
+    expect(
+      asksBack(
+        'What\'s left, once you allow it:\n\n1. Merge #158\n2. Release\n\n'
+        'To go ahead, say so or add a Bash permission rule for gh pr merge. '
+        'If you\'d rather stop after the worker restart, say that.',
+      ),
+      isTrue,
+    );
+    expect(asksBack('Ready to merge once you approve.'), isTrue);
+    expect(asksBack('Всё готово, смержу, если разрешите.'), isTrue);
+  });
+
   test('so do choices listed after the question', () {
     expect(
       asksBack(
