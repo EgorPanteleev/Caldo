@@ -49,17 +49,23 @@ class AppColors {
   static Color get weekend => Tweaks.instance.colour('weekend') ?? _weekend;
   static Color get holiday => Tweaks.instance.colour('holiday') ?? _holiday;
 
+  /// A chat held by the account's usage limit: amber, as nothing else is,
+  /// so it reads as neither at work (green) nor wrong (red).
+  static Color get limit => Tweaks.instance.colour('limit') ?? _limit;
+
   static const _danger = Color(0xFFE5686B);
   static const _overdue = Color(0xFFE05252);
   static const _weekend = Color(0xFFE06C75);
   static const _holiday = Color(0xFF35A06A);
+  static const _limit = Color(0xFFE0A040);
 
-  /// The four as shipped, for the page that sets them.
+  /// The five as shipped, for the page that sets them.
   static const signals = <(String, String, Color)>[
     ('danger', 'Danger', _danger),
     ('overdue', 'Overdue', _overdue),
     ('weekend', 'Sunday', _weekend),
     ('holiday', 'Holiday', _holiday),
+    ('limit', 'Usage limit', _limit),
   ];
 }
 

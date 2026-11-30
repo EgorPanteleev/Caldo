@@ -8,7 +8,8 @@ import '../mcp/usage.dart' show CarryOn, ChatUsage, CutOff;
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
 import '../utils/dates.dart';
-import 'chat_usage.dart' show limitBrief;
+import 'chat_usage.dart' show limitBrief, limitLifts;
+import 'limit_ring.dart';
 import 'markdown_text.dart';
 import 'photo_viewer.dart';
 
@@ -326,6 +327,7 @@ class _TalkViewState extends State<TalkView> {
     ),
     // Only the latest stop is drawn whole; those before are a line.
     _ when CarryOn.stops(item.kind, item.body) && i == live => _Limit(
+      stopped: item.at ?? DateTime.now(),
       resets: item.body['resets'] is num
           ? DateTime.fromMillisecondsSinceEpoch(
               (item.body['resets'] as num).round(),
@@ -1585,6 +1587,7 @@ class _Note extends StatelessWidget {
 /// and when it resets, and a switch to have the chat carry on by itself
 /// once it has — off unless the user turns it on.
 class _Limit extends StatelessWidget {
+  final DateTime stopped;
   final DateTime? resets;
   final ChatUsage? usage;
   final DateTime? carryOnAt;
@@ -1594,6 +1597,7 @@ class _Limit extends StatelessWidget {
   final VoidCallback? onTap;
 
   const _Limit({
+    required this.stopped,
     required this.resets,
     required this.usage,
     required this.carryOnAt,
@@ -1629,12 +1633,12 @@ class _Limit extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
               child: Row(
                 children: [
-                  Icon(
-                    Icons.pause_circle_outline_rounded,
-                    size: 20,
-                    color: p.muted,
+                  LimitRing(
+                    from: stopped,
+                    until: limitLifts(usage, resets: resets),
+                    size: 18,
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 13),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

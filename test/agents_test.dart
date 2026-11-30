@@ -21,6 +21,7 @@ import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/widgets/chat_usage.dart';
+import 'package:caldo/widgets/limit_ring.dart';
 import 'package:caldo/widgets/selection.dart';
 import 'package:caldo/widgets/task_card.dart' show ClaudeMark;
 import 'package:caldo/utils/dates.dart';
@@ -5993,18 +5994,18 @@ void main() {
         // A turn ended asking the user something waits for them, as a
         // question asked does.
         expect(find.textContaining('${s.chatAsking} · '), findsNWidgets(2));
-        for (final (title, icon) in [
-          ('Delta', Icons.flag_rounded),
-          ('Foxtrot', Icons.pause_circle_outline_rounded),
+        for (final (title, mark) in [
+          ('Delta', find.byIcon(Icons.check_circle_rounded)),
+          ('Foxtrot', find.byType(LimitRing)),
         ]) {
           final card = find.ancestor(
             of: find.text(title),
             matching: find.byType(InkWell),
           );
-          final mark = find.descendant(of: card, matching: find.byIcon(icon));
-          expect(mark, findsOneWidget);
+          final found = find.descendant(of: card, matching: mark);
+          expect(found, findsOneWidget);
           expect(
-            tester.getCenter(mark).dy,
+            tester.getCenter(found).dy,
             closeTo(tester.getCenter(card).dy, 0.001),
           );
         }
