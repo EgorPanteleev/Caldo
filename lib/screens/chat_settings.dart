@@ -43,8 +43,12 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
   final Set<ChatRule> _keep = {};
   final Set<String> _added = {};
 
-  /// Its permission sets ([AllowSet]), by id.
+  /// Its permission sets ([AllowSet]), by id, given by hand before roles:
+  /// shown only to be dropped.
   final Set<String> _sets = {};
+
+  /// Its roles ([AgentRole]), by id.
+  final Set<String> _roles = {};
   bool _saving = false;
 
   /// It carries on by itself after every limit ([Chat.carryOn]).
@@ -63,6 +67,11 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
   }
 
   Future<void> _openSub(Subscription? sub) async {
+    // One of a role's is changed with the role's, for every chat.
+    if (_agents.keptSubscription(sub?.fromRole ?? '') case final kept?) {
+      await openKeptSubscription(context, kept);
+      return _readSubs();
+    }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => SubscriptionScreen(chat: widget.chat, sub: sub),
@@ -88,6 +97,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     _kept.addAll(chat.rules);
     _keep.addAll(chat.rules);
     _sets.addAll(chat.allowSets);
+    _roles.addAll(chat.roles);
   }
 
   @override
@@ -219,6 +229,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
       if (_account != was.account) 'account': _account,
       if (_carryOn != was.carryOn) 'carry_on': _carryOn,
       if (!setEquals(_sets, was.allowSets.toSet())) 'allow_sets': [..._sets],
+      if (!setEquals(_roles, was.roles.toSet())) 'roles': [..._roles],
       if (!listEquals(rules, was.rules))
         'rules': [
           for (final r in rules) {'name': r.name, 'body': r.body},
@@ -514,7 +525,15 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
         ],
       ),
     ],
-    if (kind.id == 'claude')
+    if (kind.rules || _roles.isNotEmpty)
+      ...rolePicks(
+        context,
+        chosen: _roles,
+        onToggle: (id) => setState(() {
+          if (!_roles.remove(id)) _roles.add(id);
+        }),
+      ),
+    if (kind.id == 'claude' && (_was?.allowSets.isNotEmpty ?? false))
       ...allowSetPicks(
         context,
         chosen: _sets,
@@ -564,7 +583,8 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
         ],
       ),
     ],
-    if (kind.rules || _kept.isNotEmpty) ...[
+    // Given by hand before roles: shown to be dropped.
+    if (_kept.isNotEmpty) ...[
       _Section(s.agentRules),
       _Picks(
         children: [

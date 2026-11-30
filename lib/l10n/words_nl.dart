@@ -511,6 +511,29 @@ const Map<String, Object> nl = {
   'deletePermissionSetQuestion': "Deze set verwijderen?",
   'deletePermissionSetHint':
       "Chats die hem hebben verliezen zijn regels bij hun volgende start.",
+  'agentRoles': "Rollen",
+  'newRole': "Nieuwe rol",
+  'editRole': "Rol bewerken",
+  'editRoles': "Rollen bewerken",
+  'noRoles': "Nog geen rollen",
+  'noRolesHint':
+      "Een rol is wat een chat krijgt: regels die hij volgt, opdrachten die hij mag uitvoeren en gebeurtenissen waarover hij hoort. Schrijf ze op hun pagina's, bundel ze onder een naam en geef de rol aan chats.",
+  'roleHint':
+      "Bundelt regels, toestemmingssets en abonnementen onder één naam. Chats met deze rol krijgen wijzigingen in regels en sets bij hun volgende start.",
+  'roleSubscriptionsHint':
+      "Een chat met deze rol wordt meteen geabonneerd en hoort alleen wat er daarna gebeurt.",
+  'deleteRoleQuestion': "Deze rol verwijderen?",
+  'deleteRoleHint':
+      "Chats die hem hebben verliezen zijn regels, sets en abonnementen.",
+  'keptSubscriptions': "Abonnementen",
+  'newKeptSubscription': "Nieuw abonnement",
+  'editKeptSubscriptions': "Abonnementen bewerken",
+  'noKeptSubscriptions': "Nog geen abonnementen",
+  'keptSubscriptionHint':
+      "Pull requests waarover een chat hoort, bewaard voor rollen: elke chat met een rol die het heeft is erop geabonneerd, op de repository van zijn map tenzij er een andere is genoemd.",
+  'deleteKeptSubscriptionQuestion': "Dit abonnement verwijderen?",
+  'deleteKeptSubscriptionHint':
+      "Chats die het via een rol hebben horen niets meer.",
   'newRule': "Nieuwe regel",
   'editRule': "Regel bewerken",
   'noRules': "Nog geen regels",

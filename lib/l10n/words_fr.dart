@@ -514,6 +514,29 @@ const Map<String, Object> fr = {
   'deletePermissionSetQuestion': "Supprimer cet ensemble ?",
   'deletePermissionSetHint':
       "Les discussions qui l’ont perdent ses règles au prochain démarrage.",
+  'agentRoles': "Rôles",
+  'newRole': "Nouveau rôle",
+  'editRole': "Modifier le rôle",
+  'editRoles': "Modifier les rôles",
+  'noRoles': "Aucun rôle pour l'instant",
+  'noRolesHint':
+      "Un rôle est ce qu'on donne à un chat : les règles qu'il suit, les commandes qu'il peut lancer et les événements dont il est informé. Écrivez-les sur leurs pages, réunissez-les sous un nom et donnez le rôle aux chats.",
+  'roleHint':
+      "Réunit règles, ensembles de permissions et abonnements sous un nom. Les chats ayant ce rôle reçoivent les changements de ses règles et ensembles à leur prochain démarrage.",
+  'roleSubscriptionsHint':
+      "Un chat ayant ce rôle est abonné aussitôt et n'est informé que de ce qui arrive ensuite.",
+  'deleteRoleQuestion': "Supprimer ce rôle ?",
+  'deleteRoleHint':
+      "Les chats qui l'ont perdent ses règles, ensembles et abonnements.",
+  'keptSubscriptions': "Abonnements",
+  'newKeptSubscription': "Nouvel abonnement",
+  'editKeptSubscriptions': "Modifier les abonnements",
+  'noKeptSubscriptions': "Aucun abonnement pour l'instant",
+  'keptSubscriptionHint':
+      "Pull requests dont un chat est informé, gardées pour les rôles : chaque chat ayant un rôle qui en a une y est abonné, au dépôt de son dossier sauf si un autre est indiqué.",
+  'deleteKeptSubscriptionQuestion': "Supprimer cet abonnement ?",
+  'deleteKeptSubscriptionHint':
+      "Les chats qui l'ont par un rôle ne sont plus informés.",
   'newRule': "Nouvelle règle",
   'editRule': "Modifier la règle",
   'noRules': "Aucune règle pour l’instant",

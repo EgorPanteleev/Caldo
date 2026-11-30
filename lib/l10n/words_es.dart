@@ -512,6 +512,29 @@ const Map<String, Object> es = {
   'deletePermissionSetQuestion': "¿Eliminar este conjunto?",
   'deletePermissionSetHint':
       "Los chats que lo tienen pierden sus reglas en su próximo inicio.",
+  'agentRoles': "Roles",
+  'newRole': "Nuevo rol",
+  'editRole': "Editar rol",
+  'editRoles': "Editar roles",
+  'noRoles': "Aún no hay roles",
+  'noRolesHint':
+      "Un rol es lo que se da a un chat: reglas que sigue, comandos que puede ejecutar y eventos de los que se le avisa. Escríbelos en sus páginas, reúnelos bajo un nombre y da el rol a los chats.",
+  'roleHint':
+      "Reúne reglas, conjuntos de permisos y suscripciones bajo un nombre. Los chats con este rol reciben los cambios de sus reglas y conjuntos en su próximo inicio.",
+  'roleSubscriptionsHint':
+      "Un chat con este rol se suscribe al instante y solo se le avisa de lo que pase desde entonces.",
+  'deleteRoleQuestion': "¿Eliminar este rol?",
+  'deleteRoleHint':
+      "Los chats que lo tienen pierden sus reglas, conjuntos y suscripciones.",
+  'keptSubscriptions': "Suscripciones",
+  'newKeptSubscription': "Nueva suscripción",
+  'editKeptSubscriptions': "Editar suscripciones",
+  'noKeptSubscriptions': "Aún no hay suscripciones",
+  'keptSubscriptionHint':
+      "Pull requests de los que se avisa a un chat, guardadas para roles: cada chat con un rol que la tenga queda suscrito, al repositorio de su carpeta salvo que se indique otro.",
+  'deleteKeptSubscriptionQuestion': "¿Eliminar esta suscripción?",
+  'deleteKeptSubscriptionHint':
+      "Los chats que la tienen por un rol dejan de recibir avisos.",
   'newRule': "Nueva regla",
   'editRule': "Editar regla",
   'noRules': "Aún no hay reglas",

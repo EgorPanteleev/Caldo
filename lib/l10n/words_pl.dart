@@ -531,6 +531,29 @@ const Map<String, Object> pl = {
   'deletePermissionSetQuestion': "Usunąć ten zestaw?",
   'deletePermissionSetHint':
       "Czaty, które go mają, stracą jego reguły przy następnym starcie.",
+  'agentRoles': "Role",
+  'newRole': "Nowa rola",
+  'editRole': "Edytuj rolę",
+  'editRoles': "Edytuj role",
+  'noRoles': "Brak ról",
+  'noRolesHint':
+      "Rola to to, co dostaje czat: zasady, których przestrzega, polecenia, które może uruchamiać, i zdarzenia, o których się dowiaduje. Opisz je na ich stronach, zbierz pod jedną nazwą i daj rolę czatom.",
+  'roleHint':
+      "Zbiera zasady, zestawy uprawnień i subskrypcje pod jedną nazwą. Czaty z tą rolą dostają zmiany jej zasad i zestawów przy następnym uruchomieniu.",
+  'roleSubscriptionsHint':
+      "Czat z tą rolą jest subskrybowany od razu i dowiaduje się tylko o tym, co stanie się potem.",
+  'deleteRoleQuestion': "Usunąć tę rolę?",
+  'deleteRoleHint':
+      "Czaty, które ją mają, stracą jej zasady, zestawy i subskrypcje.",
+  'keptSubscriptions': "Subskrypcje",
+  'newKeptSubscription': "Nowa subskrypcja",
+  'editKeptSubscriptions': "Edytuj subskrypcje",
+  'noKeptSubscriptions': "Brak subskrypcji",
+  'keptSubscriptionHint':
+      "Pull requesty, o których dowiaduje się czat, zachowane dla ról: każdy czat z rolą, która ją ma, jest subskrybowany — repozytorium swojego folderu, chyba że podano inne.",
+  'deleteKeptSubscriptionQuestion': "Usunąć tę subskrypcję?",
+  'deleteKeptSubscriptionHint':
+      "Czaty, które mają ją przez rolę, przestaną dostawać wiadomości.",
   'newRule': "Nowa zasada",
   'editRule': "Edytuj zasadę",
   'noRules': "Nie ma jeszcze zasad",

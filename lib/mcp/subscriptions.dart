@@ -28,6 +28,11 @@ class Subscription {
   final String? error;
   final DateTime created;
 
+  /// The kept subscription of a role it comes from (`from_role`): made and
+  /// taken with the role, changed with it, not alone; null for the
+  /// chat's own.
+  final String? fromRole;
+
   const Subscription({
     required this.id,
     required this.chat,
@@ -38,6 +43,7 @@ class Subscription {
     this.seen,
     this.error,
     required this.created,
+    this.fromRole,
   });
 
   factory Subscription.fromJson(Map json) => Subscription(
@@ -54,6 +60,7 @@ class Subscription {
         : null,
     error: json['error'] as String?,
     created: DateTime.parse(json['created_at'] as String),
+    fromRole: json['from_role'] as String?,
   );
 
   /// The happenings a subscription can tell: opened (or out of draft, or

@@ -376,6 +376,24 @@ class S {
   String get deletePermissionSetQuestion =>
       _word('deletePermissionSetQuestion');
   String get deletePermissionSetHint => _word('deletePermissionSetHint');
+  String get agentRoles => _word('agentRoles');
+  String get newRole => _word('newRole');
+  String get editRole => _word('editRole');
+  String get editRoles => _word('editRoles');
+  String get noRoles => _word('noRoles');
+  String get noRolesHint => _word('noRolesHint');
+  String get roleHint => _word('roleHint');
+  String get roleSubscriptionsHint => _word('roleSubscriptionsHint');
+  String get deleteRoleQuestion => _word('deleteRoleQuestion');
+  String get deleteRoleHint => _word('deleteRoleHint');
+  String get keptSubscriptions => _word('keptSubscriptions');
+  String get newKeptSubscription => _word('newKeptSubscription');
+  String get editKeptSubscriptions => _word('editKeptSubscriptions');
+  String get noKeptSubscriptions => _word('noKeptSubscriptions');
+  String get keptSubscriptionHint => _word('keptSubscriptionHint');
+  String get deleteKeptSubscriptionQuestion =>
+      _word('deleteKeptSubscriptionQuestion');
+  String get deleteKeptSubscriptionHint => _word('deleteKeptSubscriptionHint');
   String get newRule => _word('newRule');
   String get editRule => _word('editRule');
   String get noRules => _word('noRules');

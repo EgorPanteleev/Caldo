@@ -2059,6 +2059,38 @@ void main() {
       );
     });
 
+    test("a chat's roles' rules follow its own, each told once", () {
+      final all = withRoleRules(
+        [
+          {'name': 'Mine', 'body': 'Own words.'},
+          {'name': 'Both', 'body': 'Shared.'},
+        ],
+        [
+          {'name': 'Both', 'body': 'Shared.'},
+          {'name': 'Role', 'body': 'From the role.'},
+        ],
+      );
+      expect([for (final r in all) r['name']], ['Mine', 'Both', 'Role']);
+      expect(
+        withRoleRules(null, [
+          {'name': 'R', 'body': 'b'},
+        ]),
+        [
+          {'name': 'R', 'body': 'b'},
+        ],
+      );
+      expect(
+        Chat.fromJson({
+          'id': 'c',
+          'agent': 'claude',
+          'state': 'running',
+          'updated_at': '2026-12-01T00:00:00Z',
+          'roles': ['r1'],
+        }).roles,
+        ['r1'],
+      );
+    });
+
     test("reach Codex as its developer instructions, a shell's not at all", () {
       const codex = AgentSpec(
         id: 'codex',
@@ -4642,6 +4674,21 @@ void main() {
           body: 'Run `flutter test` and say what failed.',
         );
         Agents.instance.rules = const [rule];
+        const kept = KeptSubscription(
+          id: 'k',
+          name: 'Every new pull request in the repository',
+          events: ['opened', 'pushed'],
+          note: 'Review it.',
+        );
+        const role = AgentRole(
+          id: 'o',
+          name: 'Reviewer of every pull request opened by the other chats',
+          rules: ['r'],
+          subscriptions: ['k'],
+        );
+        Agents.instance
+          ..roles = const [role]
+          ..subscriptions = const [kept];
         const caldo = AgentProject(
           id: 'p',
           name: 'Caldo, the calendar and to-do app',
@@ -4679,8 +4726,26 @@ void main() {
         expect(find.text(s.chatStart), findsOneWidget);
         expect(find.text(s.chatPrompt.toUpperCase()), findsNothing);
         expect(find.byType(TextField), findsOneWidget);
+        expect(find.text(role.name), findsOneWidget);
+        expect(find.text(s.editRoles), findsOneWidget);
+        // Rules are the roles' now, not the chat's.
+        expect(find.text(s.editRules), findsNothing);
+
+        await pump(tester, code, const RolesScreen());
+        expect(find.text(role.name), findsOneWidget);
+        expect(find.textContaining(kept.name), findsOneWidget);
+        await pump(tester, code, const RoleScreen(role: role));
+        expect(find.text(s.keptSubscriptions.toUpperCase()), findsOneWidget);
         expect(find.text(rule.name), findsOneWidget);
-        expect(find.text(s.editRules), findsOneWidget);
+        await pump(tester, code, const KeptSubscriptionsScreen());
+        expect(find.text(kept.name), findsOneWidget);
+        await pump(tester, code, const SubscriptionScreen.kept(kept: kept));
+        expect(find.text(s.keptSubscriptionHint), findsOneWidget);
+        Agents.instance
+          ..roles = const []
+          ..subscriptions = const [];
+        await pump(tester, code, const RolesScreen());
+        expect(find.text(s.noRoles), findsOneWidget);
 
         await pump(tester, code, const RulesScreen());
         expect(find.text(rule.name), findsOneWidget);
@@ -6205,9 +6270,9 @@ void main() {
                 ],
               ),
           ]
-          ..rules = const [
-            AgentRule(id: 'r', name: 'PR', body: 'Open a pull request.'),
-            AgentRule(id: 'q', name: 'Quiet', body: 'Say little.'),
+          ..roles = const [
+            AgentRole(id: 'r', name: 'PR'),
+            AgentRole(id: 'q', name: 'Quiet'),
           ]
           ..chats = [
             Chat(
@@ -6218,7 +6283,7 @@ void main() {
               model: 'sonnet',
               effort: 'high',
               permission: 'plan',
-              rules: const [(name: 'PR', body: 'Open a pull request.')],
+              roles: const ['r'],
               state: ChatState.finished,
               updatedAt: now,
               inChat: true,
@@ -6227,7 +6292,7 @@ void main() {
         addTearDown(() {
           Agents.instance
             ..signedInForTest = null
-            ..rules = const []
+            ..roles = const []
             ..workers = const []
             ..chats = const [];
         });

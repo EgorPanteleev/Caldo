@@ -589,6 +589,21 @@ String? rulesText(Object? rules) {
       '${parts.join('\n\n')}';
 }
 
+/// A chat's own [rules] (`chats.rules`) and then its roles' ([given],
+/// `agent_rules` rows), each once: a rule it was given by hand and has
+/// through a role too is told once.
+List<Map<String, String>> withRoleRules(Object? rules, List<Map> given) {
+  final all = <Map<String, String>>[];
+  final told = <String>{};
+  for (final rule in [...rules is List ? rules : const [], ...given]) {
+    if (rule is! Map) continue;
+    final name = '${rule['name'] ?? ''}';
+    final body = '${rule['body'] ?? ''}';
+    if (told.add('$name\u0000$body')) all.add({'name': name, 'body': body});
+  }
+  return all;
+}
+
 /// What a subchat of chat [parent] is told it is: begun from that chat to
 /// take on a part of its work, knowing what was said there, and how to
 /// reach it, as it goes on apart.

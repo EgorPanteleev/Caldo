@@ -495,6 +495,29 @@ const Map<String, Object> en = {
   'deletePermissionSetQuestion': "Delete this set?",
   'deletePermissionSetHint':
       "Chats that have it lose its rules from their next start.",
+  'agentRoles': "Roles",
+  'newRole': "New role",
+  'editRole': "Edit role",
+  'editRoles': "Edit roles",
+  'noRoles': "No roles yet",
+  'noRolesHint':
+      "A role is what a chat is given: rules it follows, commands it may run, and events it is told of. Write those on their pages, gather them under a name, and give the role to chats.",
+  'roleHint':
+      "Gathers rules, permission sets and subscriptions under one name. Chats with this role get changes to its rules and sets from their next start.",
+  'roleSubscriptionsHint':
+      "A chat given this role is subscribed at once, and is told only of what happens from then on.",
+  'deleteRoleQuestion': "Delete this role?",
+  'deleteRoleHint':
+      "Chats that have it lose its rules, sets and subscriptions.",
+  'keptSubscriptions': "Subscriptions",
+  'newKeptSubscription': "New subscription",
+  'editKeptSubscriptions': "Edit subscriptions",
+  'noKeptSubscriptions': "No subscriptions yet",
+  'keptSubscriptionHint':
+      "Pull requests a chat is told of, kept for roles: each chat given a role with it is subscribed to them, with its own folder's repository unless another is named.",
+  'deleteKeptSubscriptionQuestion': "Delete this subscription?",
+  'deleteKeptSubscriptionHint':
+      "Chats that have it through a role stop being told.",
   'newRule': "New rule",
   'editRule': "Edit rule",
   'noRules': "No rules yet",

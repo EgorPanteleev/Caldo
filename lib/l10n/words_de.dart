@@ -516,6 +516,29 @@ const Map<String, Object> de = {
   'deletePermissionSetQuestion': "Diesen Satz löschen?",
   'deletePermissionSetHint':
       "Chats, die ihn haben, verlieren seine Regeln beim nächsten Start.",
+  'agentRoles': "Rollen",
+  'newRole': "Neue Rolle",
+  'editRole': "Rolle bearbeiten",
+  'editRoles': "Rollen bearbeiten",
+  'noRoles': "Noch keine Rollen",
+  'noRolesHint':
+      "Eine Rolle ist, was ein Chat bekommt: Regeln, denen er folgt, Befehle, die er ausführen darf, und Ereignisse, von denen er erfährt. Schreib sie auf ihren Seiten, fasse sie unter einem Namen zusammen und gib die Rolle Chats.",
+  'roleHint':
+      "Fasst Regeln, Berechtigungssätze und Abos unter einem Namen zusammen. Chats mit dieser Rolle erhalten Änderungen an Regeln und Sätzen beim nächsten Start.",
+  'roleSubscriptionsHint':
+      "Ein Chat mit dieser Rolle wird sofort abonniert und erfährt nur, was ab dann geschieht.",
+  'deleteRoleQuestion': "Diese Rolle löschen?",
+  'deleteRoleHint':
+      "Chats, die sie haben, verlieren ihre Regeln, Sätze und Abos.",
+  'keptSubscriptions': "Abos",
+  'newKeptSubscription': "Neues Abo",
+  'editKeptSubscriptions': "Abos bearbeiten",
+  'noKeptSubscriptions': "Noch keine Abos",
+  'keptSubscriptionHint':
+      "Pull Requests, von denen ein Chat erfährt, für Rollen gespeichert: Jeder Chat mit einer Rolle, die es hat, wird abonniert – auf das Repository seines Ordners, wenn kein anderes genannt ist.",
+  'deleteKeptSubscriptionQuestion': "Dieses Abo löschen?",
+  'deleteKeptSubscriptionHint':
+      "Chats, die es über eine Rolle haben, erfahren nichts mehr.",
   'newRule': "Neue Regel",
   'editRule': "Regel bearbeiten",
   'noRules': "Noch keine Regeln",
