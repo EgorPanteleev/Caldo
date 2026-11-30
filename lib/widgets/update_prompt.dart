@@ -129,6 +129,7 @@ class _UpdateDialog extends StatelessWidget {
           (final double done, _) => s.downloading((done * 100).round()),
           (_, InstallHitch.allow) => s.allowInstall,
           (_, InstallHitch.failed) => s.downloadFailed,
+          (_, InstallHitch.refused) => s.installRefused,
           _ => s.updateReady,
         };
         return AlertDialog(
@@ -222,6 +223,7 @@ class UpdateWall extends StatelessWidget {
                   (final double done, _) => s.downloading((done * 100).round()),
                   (_, InstallHitch.allow) => s.allowInstall,
                   (_, InstallHitch.failed) => s.downloadFailed,
+                  (_, InstallHitch.refused) => s.installRefused,
                   _ => s.updateRequired,
                 };
                 return Column(

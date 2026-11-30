@@ -40,6 +40,7 @@ const Map<String, Object> uk = {
   'allowInstall':
       "Дозвольте Caldo встановлювати застосунки й знову натисніть «Оновити»",
   'downloadFailed': "Не вдалося завантажити — натисніть ще раз",
+  'installRefused': "Android відхилив оновлення",
   'update': "Оновити",
   'updateInstalled': "Caldo {version} встановлена",
   'tapToOpen': "Торкніться, щоб відкрити",

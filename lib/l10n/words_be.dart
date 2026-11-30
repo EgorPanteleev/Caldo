@@ -40,6 +40,7 @@ const Map<String, Object> be = {
   'allowInstall':
       "Дазвольце Caldo ўсталёўваць праграмы і зноў націсніце «Абнавіць»",
   'downloadFailed': "Не ўдалося загрузіць — націсніце яшчэ раз",
+  'installRefused': "Android адхіліў абнаўленне",
   'update': "Абнавіць",
   'updateInstalled': "Caldo {version} усталявана",
   'tapToOpen': "Націсніце, каб адкрыць",
