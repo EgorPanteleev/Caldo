@@ -209,11 +209,9 @@ const blendModes = [
 ];
 
 /// The effects a surface's run is made of: Caldo's grain and those of
-/// Blur my Shell's that read as a look rather than a trick. Its noise
-/// (the grain again, darker, costlier and not on the desktop), pixelize,
-/// edges, the vapour wave and the colour-space and corner effects were
-/// dropped; a look kept with one reads it as a grain, or passes it over
-/// ([Effect.fromJson]). Those drawn by a shader of ours ([shader]) need
+/// Blur my Shell's that read as a look rather than a trick. Its pixelize,
+/// edges, vapour wave and colour-space and corner effects were dropped; a
+/// look kept with one passes it over ([Effect.fromJson]). Those drawn by a shader of ours ([shader]) need
 /// a renderer that can run one over the screen: Impeller, which the phone
 /// has and the desktop does not; there they are passed over.
 enum EffectKind {
@@ -239,6 +237,14 @@ enum EffectKind {
     Param('contrast', ParamType.amount, most: 2, stock: 1.0),
     Param('centre', ParamType.amount, stock: 0.5),
     Param('saturation', ParamType.amount, most: 2, stock: 1.0),
+  ]),
+  /// Blur my Shell's noise, its two settings as it has them: how far each
+  /// pixel strays from its colour, and whether lighter, darker or both.
+  /// Unlike the grain it is random at every pixel and read off what is
+  /// under, so it needs a shader and is not drawn on the desktop.
+  noise('noise', 'shaders/fx_noise.frag', [
+    Param('noise', ParamType.amount, stock: 0.4),
+    Param('lightness', ParamType.amount, most: 2, stock: 1.0),
   ]),
   image('image', 'shaders/fx_image.frag', [
     Param('path', ParamType.file, stock: ''),
@@ -322,11 +328,10 @@ class Effect {
 
   static Effect? fromJson(Object? json) {
     if (json is! Map) return null;
-    // Blur my Shell's noise, dropped, was a grain; kept at its size.
-    if (json['kind'] == 'noise') {
-      return Effect(EffectKind.grain, {
-        if (json['size'] case final Object size) 'size': size,
-      });
+    // The noise's strength was once named its amount, and its lightness
+    // was the grey it was mixed with, which reads as nothing now.
+    if (json case {'kind': 'noise', 'amount': final Object amount}) {
+      return Effect(EffectKind.noise, {'noise': amount});
     }
     final kind = EffectKind.values.asNameMap()[json['kind']];
     if (kind == null) return null;
@@ -672,6 +677,9 @@ abstract final class Effects {
     }
 
     switch (e.kind) {
+      case EffectKind.noise:
+        put(e.number('noise'));
+        put(e.number('lightness'));
       case EffectKind.image:
         final picture = _picture(e['path'] as String);
         if (picture == null) return null;

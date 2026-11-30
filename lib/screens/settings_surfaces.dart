@@ -358,6 +358,7 @@ const _surfaceIcons = {
 };
 
 const _effectIcons = {
+  'noise': Icons.scatter_plot_outlined,
   'blur': Icons.blur_on_rounded,
   'palette': Icons.palette_outlined,
   'brightness': Icons.brightness_6_outlined,
