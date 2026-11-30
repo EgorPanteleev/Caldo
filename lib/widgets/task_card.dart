@@ -1338,7 +1338,6 @@ class _CardPanePainter extends BoxPainter {
         at: (
           rect: Offset.zero & rect.size * ratio,
           radius: pane.radius * ratio,
-          time: 0,
         ),
       ),
       () => canvas.drawRRect(shape, Paint()..color = pane.ink),

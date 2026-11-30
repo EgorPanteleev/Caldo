@@ -44,12 +44,11 @@ class BackgroundSurface extends StatelessWidget {
         effects: list,
         darken: darken,
         pixelRatio: ratio,
-        time: at?.time ?? 0,
       ),
       child: child,
     );
-    // Only effects other than the grain need to know the time, or that a
-    // shader has come in.
+    // Only effects other than the grain need to know that a shader or a
+    // picture has come in.
     if (list.every((e) => e.kind == EffectKind.grain)) return painted(null);
     return EffectPlace(effects: list, builder: (context, at) => painted(at));
   }
@@ -61,7 +60,6 @@ class _SurfacePainter extends CustomPainter {
   final List<Effect> effects;
   final bool darken;
   final double pixelRatio;
-  final double time;
 
   _SurfacePainter({
     required this.color,
@@ -69,7 +67,6 @@ class _SurfacePainter extends CustomPainter {
     required this.effects,
     required this.darken,
     required this.pixelRatio,
-    required this.time,
   }) : super(
          repaint: effects.any((e) => e.kind == EffectKind.grain)
              ? Grain.repaint
@@ -93,7 +90,6 @@ class _SurfacePainter extends CustomPainter {
         at: (
           rect: Offset.zero & size * pixelRatio,
           radius: radius.topLeft.x * pixelRatio,
-          time: time,
         ),
       ),
       () {
@@ -117,8 +113,7 @@ class _SurfacePainter extends CustomPainter {
       radius != oldDelegate.radius ||
       !listEquals(effects, oldDelegate.effects) ||
       darken != oldDelegate.darken ||
-      pixelRatio != oldDelegate.pixelRatio ||
-      time != oldDelegate.time;
+      pixelRatio != oldDelegate.pixelRatio;
 }
 
 /// Gives each Material route its own opaque, textured background as it moves

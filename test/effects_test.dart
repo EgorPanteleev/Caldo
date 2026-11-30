@@ -13,14 +13,14 @@ void main() {
     }
     expect(Look.defaults.toStorage(), '{"v":3}');
     final look = Look.defaults.withEffects(Surface.head, [
-      Effect(EffectKind.noise),
+      Effect(EffectKind.luminosity),
       Effect(EffectKind.blur, {'radius': 30.0}),
     ]);
     expect(look.isDefault, isFalse);
     final back = Look.fromStorage(look.toStorage());
     expect(back, look);
     expect(back.effectsOf(Surface.head).map((e) => e.kind), [
-      EffectKind.noise,
+      EffectKind.luminosity,
       EffectKind.blur,
     ]);
     expect(back.effectsOf(Surface.tabBar), Surface.tabBar.stock);
@@ -31,8 +31,8 @@ void main() {
     );
     // A setting put back at its stock is as one never set.
     expect(
-      Effect(EffectKind.noise, {'amount': 0.15}),
-      Effect(EffectKind.noise),
+      Effect(EffectKind.luminosity, {'contrast': 1.0}),
+      Effect(EffectKind.luminosity),
     );
   });
 
@@ -79,7 +79,8 @@ void main() {
     final stock = Look.fromStorage(
       '{"v":2,"effects":{"head":[{"kind":"noise"},{"kind":"tint"}]}}',
     );
-    expect(stock.effectsOf(Surface.head), [Effect(EffectKind.noise)]);
+    // Blur my Shell's noise, dropped, is read as a grain.
+    expect(stock.effectsOf(Surface.head), [Effect(EffectKind.grain)]);
     expect(stock.colourOf(Surface.head, Brightness.dark), isNull);
     // At half its depth, the colour at half its alpha, for either theme.
     final half = Look.fromStorage(
@@ -120,7 +121,7 @@ void main() {
     );
     expect(old.effectsOf(Surface.chatField).first.number('radius'), 24);
     expect(old.effectsOf(Surface.plus).map((e) => e.kind), [
-      EffectKind.noise,
+      EffectKind.grain,
       EffectKind.grain,
     ]);
     expect(old.effectsOf(Surface.plus).first.number('size'), 3);
@@ -133,16 +134,16 @@ void main() {
   });
 
   test('settings are held within what each takes', () {
-    final e = Effect(EffectKind.pixelize, {
-      'factor': 900,
-      'sampling': 7,
+    final e = Effect(EffectKind.image, {
+      'mix': 9,
+      'blend': 70,
       'nonsense': 1,
     });
-    expect(e['factor'], 50);
-    expect(e['sampling'], 2);
+    expect(e['mix'], 1);
+    expect(e['blend'], blendModes.length - 1);
     expect(e.toJson().containsKey('nonsense'), isFalse);
     // Unset, a setting reads its stock.
-    expect(Effect(EffectKind.noise).number('amount'), 0.15);
+    expect(Effect(EffectKind.luminosity).number('contrast'), 1);
     // Unknown effects are passed over, the rest read.
     expect(
       effectsFromJson([
@@ -215,7 +216,7 @@ void main() {
     expect(
       Effects.stages([
         Effect(EffectKind.blur),
-        Effect(EffectKind.noise),
+        Effect(EffectKind.image, {'path': '/none.png'}),
         Effect(EffectKind.color),
       ], ratio: 2),
       hasLength(1),
@@ -239,19 +240,12 @@ void main() {
     expect(
       Effects.mostBlur([
         Effect(EffectKind.blur, {'radius': 5.0}),
-        Effect(EffectKind.noise),
+        Effect(EffectKind.luminosity),
         Effect(EffectKind.blur, {'radius': 9.0}),
       ]),
       9,
     );
     expect(Effects.placed([Effect(EffectKind.refraction)]), isTrue);
-    expect(Effects.flowing([Effect(EffectKind.wave)]), isFalse);
-    expect(
-      Effects.flowing([
-        Effect(EffectKind.wave, {'flow': 1}),
-      ]),
-      isTrue,
-    );
   });
 
   test('luminosity at its stock changes nothing', () {

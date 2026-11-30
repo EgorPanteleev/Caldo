@@ -3,7 +3,6 @@ import 'dart:ui' show FragmentProgram, ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/scheduler.dart';
 
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
@@ -511,8 +510,8 @@ class _Glass extends StatelessWidget {
 }
 
 /// Builds glass drawn with [effects] knowing what those need to: where on
-/// the screen it is, for the liquid glass to bend round its edge, and the
-/// time, for a flowing wave — and nothing it does not need, so a plain
+/// the screen it is, for the liquid glass to bend round its edge — and
+/// nothing it does not need, so a plain
 /// blur is built once and left. Drawn again when a shader or a picture
 /// comes in ([Effects.ready]).
 class EffectPlace extends StatefulWidget {
@@ -533,11 +532,8 @@ class EffectPlace extends StatefulWidget {
   State<EffectPlace> createState() => _EffectPlaceState();
 }
 
-class _EffectPlaceState extends State<EffectPlace>
-    with SingleTickerProviderStateMixin {
+class _EffectPlaceState extends State<EffectPlace> {
   Rect? _rect;
-  Duration _time = Duration.zero;
-  Ticker? _ticker;
   ScrollPosition? _scroll;
 
   @override
@@ -584,43 +580,22 @@ class _EffectPlaceState extends State<EffectPlace>
     if (rect != _rect) setState(() => _rect = rect);
   }
 
-  /// A flowing wave runs a ticker of its own, which stops with the screen
-  /// ([TickerMode]); all else is drawn only when it changes.
-  void _flow() {
-    final flowing = Effects.flowing(widget.effects);
-    if (flowing && _ticker == null) {
-      _ticker = createTicker((elapsed) => setState(() => _time = elapsed))
-        ..start();
-    } else if (!flowing && _ticker != null) {
-      _ticker!.dispose();
-      _ticker = null;
-      _time = Duration.zero;
-    }
-  }
-
   @override
   void dispose() {
     Effects.ready.removeListener(_redraw);
     _scroll?.removeListener(_moved);
-    _ticker?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    _flow();
     final placed = Effects.placed(widget.effects);
-    final flowing = _ticker != null;
     final rect = _rect;
     final ratio = MediaQuery.devicePixelRatioOf(context);
     final built = widget.builder(
       context,
-      (placed && rect != null) || flowing
-          ? (
-              rect: rect ?? Rect.zero,
-              radius: widget.radius * ratio,
-              time: _time.inMicroseconds / 1e6,
-            )
+      placed && rect != null
+          ? (rect: rect, radius: widget.radius * ratio)
           : null,
     );
     if (!placed) return built;

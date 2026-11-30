@@ -281,8 +281,8 @@ class Look {
           ];
       effects[surface] = [
         for (final e in run)
-          // Its noise's grain was the look's size.
-          if (e.kind == EffectKind.noise && size != 1)
+          // Its noise, read as a grain, had the look's size.
+          if (e.kind == EffectKind.grain && size != 1)
             e.withValue('size', size)
           else
             e,
