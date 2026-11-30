@@ -6,6 +6,7 @@ import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/services/backup.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
@@ -135,7 +136,13 @@ void main() {
     await settings.load();
     expect(settings.look, Look.defaults);
 
-    const look = Look(blur: 4, grainSize: 3, corners: 6, cardInk: 1.5);
+    final look = const Look(grainSize: 3, corners: 6, cardInk: 1.5).withEffects(
+      Surface.plus,
+      [
+        Effect(EffectKind.noise, {'amount': 0.4}),
+        Effect(EffectKind.blur, {'radius': 4.0}),
+      ],
+    );
     await settings.update(look: look);
     expect(Look.current, look);
     await (await SharedPreferences.getInstance()).reload();
@@ -154,7 +161,11 @@ void main() {
     await restored.restore({});
     expect(restored.look, Look.defaults);
     expect(Look.fromStorage('not json'), Look.defaults);
-    expect(Look.fromStorage('{"blur": 900}').blur, 40);
+    // The one blur kept before each glass had its own effects.
+    final old = Look.fromStorage('{"blur": 34}');
+    expect(old.effectsOf(Surface.head).single.number('radius'), 34);
+    expect(old.effectsOf(Surface.chatField).single.number('radius'), 24);
+    expect(Look.fromStorage('{"blur": 0}').effectsOf(Surface.tabBar), isEmpty);
   });
 
   test(

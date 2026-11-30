@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -26,6 +25,7 @@ import '../services/agents.dart';
 import '../services/attachments.dart';
 import '../services/push.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../theme/look.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
@@ -3977,29 +3977,23 @@ class _InputRow extends StatelessWidget {
           ?previews,
           Padding(
             padding: const EdgeInsets.fromLTRB(10, _top, 10, 8),
-            child: ClipRRect(
-              borderRadius: radius,
-              child: BackdropFilter(
-                enabled: Look.current.blur > 0,
-                filter: ImageFilter.blur(
-                  sigmaX: Look.current.blurOf(12),
-                  sigmaY: Look.current.blurOf(12),
-                ),
-                child: Material(
-                  color: p.field.withValues(alpha: Look.current.fillOf(0.72)),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: radius,
-                    side: BorderSide(
-                      color: BarRoom.rim(p),
-                      width: BarRoom.rimWidth,
-                    ),
+            child: EffectGlass(
+              surface: Surface.chatField,
+              radius: radius,
+              child: Material(
+                color: p.field.withValues(alpha: Look.current.fillOf(0.72)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: radius,
+                  side: BorderSide(
+                    color: BarRoom.rim(p),
+                    width: BarRoom.rimWidth,
                   ),
-                  child: GlassGrain(
-                    radius: radius,
-                    child: Padding(
-                      padding: const EdgeInsets.all(_inset),
-                      child: compact,
-                    ),
+                ),
+                child: GlassGrain(
+                  radius: radius,
+                  child: Padding(
+                    padding: const EdgeInsets.all(_inset),
+                    child: compact,
                   ),
                 ),
               ),

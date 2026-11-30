@@ -1,16 +1,19 @@
 import 'dart:io';
-import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as path;
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
+import '../models/task_list.dart' show ListStyle;
 import '../data/holidays.dart';
 import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../providers/vault_provider.dart';
 import '../services/account.dart';
+import '../services/attachments.dart';
 import '../services/backup.dart';
 import '../services/device_calendars.dart';
 import '../services/recording.dart';
@@ -18,12 +21,14 @@ import '../services/reminders.dart';
 import '../services/sync.dart';
 import '../services/updates.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../theme/look.dart';
 import '../theme/tweaks.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/choice_sheet.dart';
+import '../widgets/colour_selector.dart';
 import '../widgets/date_time_pickers.dart';
 import '../widgets/desk.dart';
 import '../widgets/glass.dart';

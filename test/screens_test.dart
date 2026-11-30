@@ -11,6 +11,7 @@ import 'package:caldo/screens/settings_screen.dart';
 import 'package:caldo/screens/task_edit_screen.dart';
 import 'package:caldo/services/account.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/glass.dart' show GlassGrain;
 import 'package:caldo/theme/tweaks.dart';
@@ -239,22 +240,66 @@ void main() {
     await tester.tap(find.text('Surfaces'));
     await tester.pumpAndSettle();
     expect(find.text('Water the plants'), findsOneWidget);
-    expect(find.text('17'), findsOneWidget);
-
-    // Dragged to the start, the blur is none while the finger is down and
-    // kept once let go.
-    final blur = find.byType(Slider).first;
-    await tester.drag(blur, const Offset(-600, 0));
-    await tester.pumpAndSettle();
-    expect(Look.current.blur, 0);
     final settings = Provider.of<SettingsProvider>(
       tester.element(find.byType(SettingsScreen, skipOffstage: false)),
       listen: false,
     );
-    expect(settings.look.blur, 0);
+
+    // Each glass has its effects on a page of its own: a blur as built.
+    expect(find.text('Top of screens'), findsOneWidget);
+    expect(find.text('Message field'), findsOneWidget);
+    await tester.tap(find.text('Top of screens'));
+    await tester.pumpAndSettle();
+    expect(find.text('1. Blur'), findsOneWidget);
+
+    // Opened, its radius dragged to none while the finger is down, and
+    // kept once let go.
+    await tester.tap(find.text('1. Blur'));
+    await tester.pumpAndSettle();
+    expect(find.text('17'), findsOneWidget);
+    await tester.drag(find.byType(Slider).first, const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    expect(Look.current.effectsOf(Surface.head).single.number('radius'), 0);
+    expect(settings.look.effectsOf(Surface.head).single.number('radius'), 0);
+
+    // Noise added after it, from the list of every effect.
+    await tester.scrollUntilVisible(
+      find.text('Add effect'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Add effect'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Noise —'));
+    await tester.pumpAndSettle();
+    expect(settings.look.effectsOf(Surface.head).map((e) => e.kind), [
+      EffectKind.blur,
+      EffectKind.noise,
+    ]);
+    expect(Surface.tabBar.stock, settings.look.effectsOf(Surface.tabBar));
+
+    // Used on every glass, then the head put back as built.
+    await tester.scrollUntilVisible(
+      find.text('Use on every glass'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Use on every glass'));
+    await tester.pumpAndSettle();
+    expect(
+      settings.look.effectsOf(Surface.chatField),
+      settings.look.effectsOf(Surface.head),
+    );
+    await tester.tap(find.text('Back to default'));
+    await tester.pumpAndSettle();
+    expect(settings.look.effectsOf(Surface.head), Surface.head.stock);
+    tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Blur → Noise'), findsNWidgets(3));
 
     // The glass has no grain as built; dragged up, it has.
     expect(GlassGrain.depth, 0);
+    await tester.scrollUntilVisible(find.text('On glass'), 200);
     final glassGrain = find.descendant(
       of: find
           .ancestor(of: find.text('On glass'), matching: find.byType(Column))

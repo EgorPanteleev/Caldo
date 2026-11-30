@@ -2,8 +2,11 @@ import 'dart:math' as math;
 import 'dart:ui' show FragmentProgram, ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../theme/grain.dart';
 import '../theme/look.dart';
 import 'desk.dart';
@@ -37,6 +40,15 @@ class GradedBlur extends StatelessWidget {
   /// How many bands the blur grows in.
   final int steps;
 
+  /// What a band of blur [sigma] lays over what is under it, stage by
+  /// stage ([Effects.stages]); a plain blur if none. A glass with more
+  /// effects than a blur has them in each band, its blur graded.
+  final List<ImageFilter> Function(double sigma)? filterOf;
+
+  /// Whether the bands share one copy of the screen ([BackdropGroup]):
+  /// not for [filterOf]'s with a shader in it ([Effects.shaded]).
+  final bool shared;
+
   const GradedBlur({
     super.key,
     required this.most,
@@ -44,6 +56,8 @@ class GradedBlur extends StatelessWidget {
     this.downwards = true,
     this.hold = 0,
     this.steps = 4,
+    this.filterOf,
+    this.shared = true,
   });
 
   /// The blur of the [i]th band from the light end: from [least], each a
@@ -61,10 +75,17 @@ class GradedBlur extends StatelessWidget {
       top: top,
       height: height,
       child: ClipRect(
-        child: BackdropFilter.grouped(
-          filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-          child: const SizedBox.expand(),
-        ),
+        child: switch (filterOf) {
+          final of? => Staged(
+            filters: of(sigma),
+            shared: shared,
+            child: const SizedBox.expand(),
+          ),
+          null => BackdropFilter.grouped(
+            filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+            child: const SizedBox.expand(),
+          ),
+        },
       ),
     );
     final bands = LayoutBuilder(
@@ -86,9 +107,9 @@ class GradedBlur extends StatelessWidget {
       },
     );
     return IgnorePointer(
-      child: BackdropGroup.of(context) == null
-          ? BackdropGroup(child: bands)
-          : bands,
+      child: !shared || BackdropGroup.of(context) != null
+          ? bands
+          : BackdropGroup(child: bands),
     );
   }
 }
@@ -222,10 +243,6 @@ class GlassTop extends StatelessWidget {
     this.fade,
   });
 
-  /// The tab bar's frost, so the two ends of the screen are one glass: 17
-  /// as built, else as Settings › Appearance › Surfaces says.
-  static double get blur => Look.current.blur;
-
   /// How much of the ground is laid over the blur, so the title reads over
   /// whatever passes under it: 65% as built.
   static double get fill => Look.current.fillOf(0.65);
@@ -335,6 +352,10 @@ class _UnderHead extends BoxConstraints {
 /// — with the ground laid over in step. Bands and the smooth part read one
 /// copy of the screen between them: a copy each was a fifth of what a frame
 /// of Schedule's scroll cost to draw.
+///
+/// The blur is the head's effects ([Surface.head]): as built, one blur.
+/// With more than that each band has them all, its blur graded; with no
+/// blur among them they can't be faded out, and the glass ends square.
 class _Glass extends StatelessWidget {
   final double? fade;
 
@@ -346,94 +367,364 @@ class _Glass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
+    final effects = Look.current.effectsOf(Surface.head);
     return IgnorePointer(
       child: LayoutBuilder(
         builder: (context, box) {
           final height = box.maxHeight;
           final lead = math.min(height, fade ?? GlassTop.leadOf(height));
           final full = height - lead;
-          // Blur set to none: the ground's fill alone, and no copy of the
-          // screen read for it.
-          final blurred = GlassTop.blur > 0;
-          return BackdropGroup(
-            child: Stack(
-              children: [
-                if (blurred)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    top: 0,
-                    height: full + lead / 2,
-                    child: lead > 0
-                        ? GradedBlur(
-                            most: GlassTop.blur,
-                            least: math.min(_light, GlassTop.blur),
-                            downwards: false,
-                            hold: full,
-                          )
-                        : ClipRect(
-                            child: BackdropFilter.grouped(
-                              filter: ImageFilter.blur(
-                                sigmaX: GlassTop.blur,
-                                sigmaY: GlassTop.blur,
-                              ),
-                              child: const SizedBox.expand(),
-                            ),
-                          ),
-                  ),
-                if (blurred && lead > 0)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    top: full + lead / 2,
-                    bottom: 0,
-                    child: FadingBlur(
-                      most: math.min(_light, GlassTop.blur),
-                      downwards: false,
-                    ),
-                  ),
-                Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          p.bg.withValues(alpha: GlassTop.fill),
-                          p.bg.withValues(alpha: GlassTop.fill),
-                          p.bg.withValues(alpha: 0),
-                        ],
-                        stops: [0, height > 0 ? full / height : 0, 1],
-                      ),
+          final stops = [0.0, height > 0 ? full / height : 0.0, 1.0];
+          Widget stack(Placing? at) => Stack(
+            children: [
+              ..._blurs(context, effects, at, full, lead),
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        p.bg.withValues(alpha: GlassTop.fill),
+                        p.bg.withValues(alpha: GlassTop.fill),
+                        p.bg.withValues(alpha: 0),
+                      ],
+                      stops: stops,
                     ),
                   ),
                 ),
-                // Faded out with the fill, so the grain ends where the
-                // glass does rather than in a line. The mask is over the
-                // grain alone: over a blur it would draw nothing.
-                if (GlassGrain.depth > 0)
-                  Positioned.fill(
-                    child: ShaderMask(
-                      blendMode: BlendMode.dstIn,
-                      shaderCallback: (rect) => LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: const [
-                          Colors.white,
-                          Colors.white,
-                          Color(0x00FFFFFF),
-                        ],
-                        stops: [0, height > 0 ? full / height : 0, 1],
-                      ).createShader(rect),
-                      child: const GlassGrain(),
-                    ),
+              ),
+              // Faded out with the fill, so the grain ends where the
+              // glass does rather than in a line. The mask is over the
+              // grain alone: over a blur it would draw nothing.
+              if (GlassGrain.depth > 0)
+                Positioned.fill(
+                  child: ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (rect) => LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: const [
+                        Colors.white,
+                        Colors.white,
+                        Color(0x00FFFFFF),
+                      ],
+                      stops: stops,
+                    ).createShader(rect),
+                    child: const GlassGrain(),
                   ),
-              ],
-            ),
+                ),
+            ],
+          );
+          // Effects drawn by a shader read a copy of the screen each.
+          return EffectPlace(
+            effects: effects,
+            builder: (context, at) => Effects.shaded(effects)
+                ? stack(at)
+                : BackdropGroup(child: stack(at)),
           );
         },
       ),
     );
+  }
+
+  /// What the effects draw: the bands, then the smooth part. None at all
+  /// for effects that draw nothing, so no copy of the screen is read.
+  List<Widget> _blurs(
+    BuildContext context,
+    List<Effect> effects,
+    Placing? at,
+    double full,
+    double lead,
+  ) {
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    final plain = Effects.plainBlur(effects);
+    final most = Effects.mostBlur(effects);
+    final shared = !Effects.shaded(effects);
+    if (Effects.filter(effects, ratio: ratio, at: at) == null) return const [];
+    List<ImageFilter> band(double sigma) => Effects.stages(
+      effects,
+      ratio: ratio,
+      blurShare: most > 0 ? sigma / most : 1,
+      at: at,
+    );
+    // Nothing to fade by: the effects over the whole glass, square.
+    if (most <= 0) {
+      return [
+        Positioned.fill(
+          child: ClipRect(
+            child: Staged(
+              filters: band(0),
+              shared: shared,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      ];
+    }
+    return [
+      Positioned(
+        left: 0,
+        right: 0,
+        top: 0,
+        height: full + lead / 2,
+        child: lead > 0
+            ? GradedBlur(
+                most: most,
+                least: math.min(_light, most),
+                downwards: false,
+                hold: full,
+                filterOf: plain ? null : band,
+                shared: shared,
+              )
+            : ClipRect(
+                child: Staged(
+                  filters: band(most),
+                  shared: shared,
+                  child: const SizedBox.expand(),
+                ),
+              ),
+      ),
+      if (lead > 0)
+        Positioned(
+          left: 0,
+          right: 0,
+          top: full + lead / 2,
+          bottom: 0,
+          child: FadingBlur(most: math.min(_light, most), downwards: false),
+        ),
+    ];
+  }
+}
+
+/// Builds glass drawn with [effects] knowing what those need to: where on
+/// the screen it is, for the liquid glass to bend round its edge, and the
+/// time, for a flowing wave — and nothing it does not need, so a plain
+/// blur is built once and left. Drawn again when a shader or a picture
+/// comes in ([Effects.ready]).
+class EffectPlace extends StatefulWidget {
+  final List<Effect> effects;
+
+  /// The glass's corners, in points.
+  final double radius;
+  final Widget Function(BuildContext context, Placing? at) builder;
+
+  const EffectPlace({
+    super.key,
+    required this.effects,
+    this.radius = 0,
+    required this.builder,
+  });
+
+  @override
+  State<EffectPlace> createState() => _EffectPlaceState();
+}
+
+class _EffectPlaceState extends State<EffectPlace>
+    with SingleTickerProviderStateMixin {
+  Rect? _rect;
+  Duration _time = Duration.zero;
+  Ticker? _ticker;
+  ScrollPosition? _scroll;
+
+  @override
+  void initState() {
+    super.initState();
+    Effects.load();
+    Effects.ready.addListener(_redraw);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // In a scroll the glass moves with no layout or paint of its own: the
+    // scroll is listened to for it.
+    final scroll = Scrollable.maybeOf(context)?.position;
+    if (scroll != _scroll) {
+      _scroll?.removeListener(_moved);
+      _scroll = scroll?..addListener(_moved);
+    }
+  }
+
+  void _redraw() {
+    if (mounted) setState(() {});
+  }
+
+  void _moved() {
+    if (Effects.placed(widget.effects)) _place(Duration.zero);
+  }
+
+  /// Where the glass is, in pixels, read after each frame that drew it or
+  /// moved it.
+  void _place(Duration _) {
+    if (!mounted || !Effects.placed(widget.effects)) return;
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || !box.attached) return;
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    final at = box.localToGlobal(Offset.zero);
+    final rect = Rect.fromLTWH(
+      at.dx * ratio,
+      at.dy * ratio,
+      box.size.width * ratio,
+      box.size.height * ratio,
+    );
+    if (rect != _rect) setState(() => _rect = rect);
+  }
+
+  /// A flowing wave runs a ticker of its own, which stops with the screen
+  /// ([TickerMode]); all else is drawn only when it changes.
+  void _flow() {
+    final flowing = Effects.flowing(widget.effects);
+    if (flowing && _ticker == null) {
+      _ticker = createTicker((elapsed) => setState(() => _time = elapsed))
+        ..start();
+    } else if (!flowing && _ticker != null) {
+      _ticker!.dispose();
+      _ticker = null;
+      _time = Duration.zero;
+    }
+  }
+
+  @override
+  void dispose() {
+    Effects.ready.removeListener(_redraw);
+    _scroll?.removeListener(_moved);
+    _ticker?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _flow();
+    final placed = Effects.placed(widget.effects);
+    final flowing = _ticker != null;
+    final rect = _rect;
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    final built = widget.builder(
+      context,
+      (placed && rect != null) || flowing
+          ? (
+              rect: rect ?? Rect.zero,
+              radius: widget.radius * ratio,
+              time: _time.inMicroseconds / 1e6,
+            )
+          : null,
+    );
+    if (!placed) return built;
+    return _Painted(
+      onPaint: () => WidgetsBinding.instance.addPostFrameCallback(_place),
+      child: built,
+    );
+  }
+}
+
+/// Says when [child] is painted, which is when it may have moved: the
+/// chat's field is carried up with the keys by a transform, not built
+/// again.
+class _Painted extends SingleChildRenderObjectWidget {
+  final VoidCallback onPaint;
+
+  const _Painted({required this.onPaint, required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderPainted(onPaint);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderPainted render) =>
+      render.onPaint = onPaint;
+}
+
+class _RenderPainted extends RenderProxyBox {
+  VoidCallback onPaint;
+
+  _RenderPainted(this.onPaint);
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    onPaint();
+    super.paint(context, offset);
+  }
+}
+
+/// [child] on glass drawn with [surface]'s effects over what is under it,
+/// cut to [radius] (or an oval). Effects that draw nothing read no copy of
+/// the screen. In a [BackdropGroup] it reads the group's copy, as the tab
+/// bar and its plus share one.
+class EffectGlass extends StatelessWidget {
+  final Surface surface;
+  final BorderRadius radius;
+  final bool oval;
+  final Widget child;
+
+  /// The effects to draw in place of [surface]'s, for Surfaces' preview.
+  final List<Effect>? effects;
+
+  const EffectGlass({
+    super.key,
+    required this.surface,
+    this.radius = BorderRadius.zero,
+    this.oval = false,
+    this.effects,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final list = effects ?? Look.current.effectsOf(surface);
+    return EffectPlace(
+      effects: list,
+      radius: radius.topLeft.x,
+      builder: (context, at) {
+        final glass = Staged(
+          filters: Effects.stages(
+            list,
+            ratio: MediaQuery.devicePixelRatioOf(context),
+            at: at,
+          ),
+          // Effects drawn by a shader read a copy of the screen of their
+          // own ([Effects.shaded]).
+          shared: !Effects.shaded(list),
+          child: child,
+        );
+        return oval
+            ? ClipOval(child: glass)
+            : ClipRRect(borderRadius: radius, child: glass);
+      },
+    );
+  }
+}
+
+/// [filters] laid one after another over what is under [child]: each a
+/// backdrop of its own, nested, so each reads what the one before drew.
+/// [shared] reads the [BackdropGroup]'s copy of the screen, for a single
+/// plain stage; [child] alone, for none.
+class Staged extends StatelessWidget {
+  final List<ImageFilter> filters;
+  final bool shared;
+  final Widget child;
+
+  const Staged({
+    super.key,
+    required this.filters,
+    this.shared = true,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final key = shared && filters.length == 1
+        ? BackdropGroup.of(context)?.backdropKey
+        : null;
+    var built = child;
+    for (final filter in filters.reversed) {
+      built = BackdropFilter(
+        filter: filter,
+        backdropGroupKey: key,
+        child: built,
+      );
+    }
+    return built;
   }
 }
 

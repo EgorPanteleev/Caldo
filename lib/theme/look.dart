@@ -2,8 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'effects.dart';
+
 /// How the app's surfaces are drawn, as Settings › Appearance › Surfaces
-/// sets them: the frosted glass over the head and under the tab bar, the
+/// sets them: the effects each glass lays over what is under it, the
 /// grain, and the cards' glass. Out of the box every number is what was
 /// built and judged on the phone, so a user who never opens the page sees
 /// nothing change.
@@ -15,10 +17,10 @@ import 'package:flutter/foundation.dart';
 /// `SettingsProvider`, and carried by a backup.
 @immutable
 class Look {
-  /// The glass's blur, as a sigma: the head's, the tab bar's and the
-  /// plus's. Other blurs (the chat's field) keep their share of it. None
-  /// draws no blur at all, which also costs nothing.
-  final double blur;
+  /// What each glass does to what passes under it, first to last
+  /// ([Surface.stock] for one not set): a blur as built. One with none
+  /// reads no copy of the screen, which costs nothing.
+  final Map<Surface, List<Effect>> _effects;
 
   /// How much of the ground is laid over the blur, as a share of what was
   /// built (65% under the head, 60% in the bar).
@@ -48,7 +50,7 @@ class Look {
   final double corners;
 
   const Look({
-    this.blur = 17,
+    Map<Surface, List<Effect>> effects = const {},
     this.glassFill = 1,
     this.grainSize = 1,
     this.cardGrain = 1,
@@ -57,15 +59,29 @@ class Look {
     this.doneInk = 1,
     this.cardRim = 1,
     this.corners = 14,
-  });
+  }) : _effects = effects;
 
   static const defaults = Look();
 
   /// The look in force. Set by `SettingsProvider`, never elsewhere.
   static Look current = defaults;
 
-  /// What [blur] makes of a blur built at [sigma] beside the glass's 17.
-  double blurOf(double sigma) => sigma * blur / defaults.blur;
+  /// [surface]'s effects, first to last.
+  List<Effect> effectsOf(Surface surface) => _effects[surface] ?? surface.stock;
+
+  /// [surface] with [effects]; its stock is kept as not set, so a later
+  /// stock still reaches a user who has it.
+  Look withEffects(Surface surface, List<Effect> effects) => copyWith(
+    effects: {..._effects, surface: effects}
+      ..removeWhere((s, list) => listEquals(list, s.stock)),
+  );
+
+  /// The effects as kept: only the surfaces not at their stock.
+  Map<String, Object> get _effectsJson => {
+    for (final surface in Surface.values)
+      if (!listEquals(effectsOf(surface), surface.stock))
+        surface.name: [for (final e in effectsOf(surface)) e.toJson()],
+  };
 
   /// What [glassFill] makes of a fill built at [alpha].
   double fillOf(double alpha) => (alpha * glassFill).clamp(0, 1);
@@ -73,7 +89,6 @@ class Look {
   bool get isDefault => this == defaults;
 
   Map<String, double> get _fields => {
-    'blur': blur,
     'glassFill': glassFill,
     'grainSize': grainSize,
     'cardGrain': cardGrain,
@@ -89,6 +104,8 @@ class Look {
   String toStorage() => jsonEncode({
     for (final MapEntry(:key, :value) in _fields.entries)
       if (value != defaults._fields[key]) key: value,
+    if (_effectsJson case final effects when effects.isNotEmpty)
+      'effects': effects,
   });
 
   /// Reads what [toStorage] wrote; anything unreadable is as built.
@@ -102,8 +119,23 @@ class Look {
             _ => stock,
           };
       const d = defaults;
+      final kept = json['effects'];
+      // Before each glass had effects of its own there was one blur for
+      // them all, the chat field's at its share of it.
+      final blur = json['blur'];
       return Look(
-        blur: read('blur', d.blur, 0, 40),
+        effects: {
+          for (final surface in Surface.values)
+            if (kept is Map && kept[surface.name] != null)
+              surface: effectsFromJson(kept[surface.name])
+            else if (blur is num)
+              surface: [
+                if (blur > 0)
+                  Effect(EffectKind.blur, {
+                    'radius': blur.toDouble() * surface.built / 17,
+                  }),
+              ],
+        }..removeWhere((s, list) => listEquals(list, s.stock)),
         glassFill: read('glassFill', d.glassFill, 0, 1.5),
         grainSize: read('grainSize', d.grainSize, 1, 8),
         cardGrain: read('cardGrain', d.cardGrain, 0, 4),
@@ -119,7 +151,7 @@ class Look {
   }
 
   Look copyWith({
-    double? blur,
+    Map<Surface, List<Effect>>? effects,
     double? glassFill,
     double? grainSize,
     double? cardGrain,
@@ -129,7 +161,7 @@ class Look {
     double? cardRim,
     double? corners,
   }) => Look(
-    blur: blur ?? this.blur,
+    effects: effects ?? _effects,
     glassFill: glassFill ?? this.glassFill,
     grainSize: grainSize ?? this.grainSize,
     cardGrain: cardGrain ?? this.cardGrain,
@@ -142,8 +174,11 @@ class Look {
 
   @override
   bool operator ==(Object other) =>
-      other is Look && mapEquals(other._fields, _fields);
+      other is Look &&
+      mapEquals(other._fields, _fields) &&
+      jsonEncode(other._effectsJson) == jsonEncode(_effectsJson);
 
   @override
-  int get hashCode => Object.hashAll(_fields.values);
+  int get hashCode =>
+      Object.hash(Object.hashAll(_fields.values), jsonEncode(_effectsJson));
 }
