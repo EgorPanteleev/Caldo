@@ -347,6 +347,76 @@ void main() {
     expect(Look.current, Look.defaults);
   });
 
+  testWidgets('each surface is shown on its own page, in its own place', (
+    tester,
+  ) async {
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Surfaces'));
+    await tester.pumpAndSettle();
+    // Apart by kind.
+    for (final label in [
+      'BACKGROUNDS',
+      'GLASS',
+      'MENUS AND FIELDS',
+      'TEXT AND LINES',
+    ]) {
+      await tester.scrollUntilVisible(
+        find.text(label),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+    }
+    final s = S.forCode('en');
+    // What each page draws besides its own, on a small phone so an
+    // overflow in any of them fails.
+    final shows = {
+      Surface.calendar: '18',
+      Surface.panel: s.settings,
+      Surface.sidebar: s.agents,
+      Surface.raised: s.moveToDay,
+      Surface.field: s.addTask,
+      Surface.faint: s.searchHint,
+      Surface.tabBar: s.lookSampleTask,
+    };
+    await tester.fling(
+      find.byType(Scrollable).first,
+      const Offset(0, 3000),
+      3000,
+    );
+    await tester.pumpAndSettle();
+    // In the order they are listed, so each is found scrolling down.
+    for (final surface in [
+      Surface.ground,
+      Surface.calendar,
+      Surface.panel,
+      Surface.sidebar,
+      ...Surface.glasses,
+      Surface.raised,
+      Surface.field,
+      Surface.text,
+      Surface.muted,
+      Surface.faint,
+      Surface.lines,
+      Surface.cards,
+    ]) {
+      final row = find.text(surface.label(s));
+      await tester.scrollUntilVisible(
+        row,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      if (shows[surface] case final words?) {
+        expect(find.text(words), findsWidgets, reason: surface.name);
+      }
+      tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+      await tester.pumpAndSettle();
+    }
+  });
+
   testWidgets('a screen switched off in settings leaves the tab bar', (
     tester,
   ) async {
