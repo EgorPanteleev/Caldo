@@ -927,6 +927,10 @@ List<String> claudeChoices(
     if (given != null) '--add-dir=$given',
     // The project's folders outside the one it starts in.
     for (final dir in ask.added) '--add-dir=$dir',
+    // The user's checkouts of them and the worktrees beside those, where
+    // its rules may send it.
+    for (final dir in ask.workspace?.beside ?? const <String>[])
+      '--add-dir=$dir',
     // Its project's info, kept outside them, to edit.
     if (ask.projectFile case final file?) '--add-dir=${File(file).parent.path}',
   ];
