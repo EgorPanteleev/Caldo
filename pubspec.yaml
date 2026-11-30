@@ -104,6 +104,13 @@ flutter:
 
   shaders:
     - shaders/fading_blur.frag
+    - shaders/fx_noise.frag
+    - shaders/fx_scale.frag
+    - shaders/fx_derivative.frag
+    - shaders/fx_hsl.frag
+    - shaders/fx_image.frag
+    - shaders/fx_refraction.frag
+    - shaders/fx_wave.frag
 
   assets:
     - assets/grain.png

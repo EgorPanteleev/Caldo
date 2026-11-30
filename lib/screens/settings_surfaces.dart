@@ -3,7 +3,8 @@ part of 'settings_screen.dart';
 /// Settings › Appearance › Surfaces: the glass, the grain and the cards,
 /// each on a slider shown on the app as it moves and kept when let go,
 /// under a little screen drawn with them — the page itself has no glass
-/// over it to judge a blur by.
+/// over it to judge a blur by. Each glass's effects are a page of their
+/// own ([_EffectsPage]).
 List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
   final look = settings.look;
   final background = settings.background;
@@ -35,15 +36,17 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
     _Group(
       label: s.lookGlass.toUpperCase(),
       children: [
-        slider(
-          icon: Icons.blur_on_rounded,
-          title: s.lookBlur,
-          read: (l) => l.blur,
-          write: (l, v) => l.copyWith(blur: v),
-          most: 40,
-          divisions: 40,
-          reads: plain,
-        ),
+        for (final surface in Surface.values)
+          _Row(
+            icon: _surfaceIcons[surface],
+            title: surface.label(s),
+            value: _effectsLine(s, look.effectsOf(surface)),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => _EffectsPage(surface: surface),
+              ),
+            ),
+          ),
         slider(
           icon: Icons.gradient_rounded,
           title: s.lookGlassFill,
@@ -159,10 +162,14 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
   ];
 }
 
-/// A screen in small, drawn as the look stands: a head on the glass over
-/// the top of two cards, one open and one done, on the ground.
+/// A screen in small, drawn as the look stands: cards on the ground, one
+/// open, one coming up and one done, passing under [surface]'s glass —
+/// the head's across the top, else the bar, the plus or the field at the
+/// foot.
 class _SurfacesPreview extends StatelessWidget {
-  const _SurfacesPreview();
+  final Surface surface;
+
+  const _SurfacesPreview({this.surface = Surface.head});
 
   static const _open = Color(0xFF7B61E8);
   static const _done = Color(0xFF35A06A);
@@ -171,7 +178,6 @@ class _SurfacesPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
-    final look = Look.current;
     Widget card(String title, Color colour, {bool done = false}) => Container(
       margin: const EdgeInsets.fromLTRB(14, 0, 14, 8),
       padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
@@ -203,6 +209,113 @@ class _SurfacesPreview extends StatelessWidget {
       ),
     );
     const head = 46.0;
+    final atTop = surface == Surface.head;
+    final rim = Border.all(color: BarRoom.rim(p), width: BarRoom.rimWidth);
+    // The glass as it is in the app, its fill and grain over the effects.
+    Widget glass({
+      required BorderRadius radius,
+      bool oval = false,
+      required Color fill,
+      BoxBorder? border,
+      required Widget child,
+    }) => EffectGlass(
+      surface: surface,
+      radius: radius,
+      oval: oval,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: oval ? null : radius,
+          shape: oval ? BoxShape.circle : BoxShape.rectangle,
+          border: border,
+        ),
+        child: GlassGrain(radius: radius, child: child),
+      ),
+    );
+    final bar = p.panelHi.withValues(alpha: Look.current.fillOf(0.6));
+    final Widget onGlass = switch (surface) {
+      Surface.head => Positioned(
+        left: 0,
+        right: 0,
+        top: 0,
+        height: head,
+        child: glass(
+          radius: BorderRadius.zero,
+          fill: p.bg.withValues(alpha: GlassTop.fill),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                s.schedule,
+                style: TextStyle(
+                  color: p.text,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      Surface.tabBar => Positioned(
+        left: 28,
+        right: 28,
+        bottom: 12,
+        height: 52,
+        child: glass(
+          radius: BorderRadius.circular(26),
+          fill: bar,
+          border: rim,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              for (final icon in [
+                Icons.check_circle_outline_rounded,
+                Icons.calendar_month_outlined,
+                Icons.smart_toy_outlined,
+                Icons.settings_outlined,
+              ])
+                Icon(icon, color: p.text, size: 22),
+            ],
+          ),
+        ),
+      ),
+      Surface.plus => Positioned(
+        right: 18,
+        bottom: 12,
+        width: 56,
+        height: 56,
+        child: glass(
+          radius: BorderRadius.circular(28),
+          oval: true,
+          fill: bar,
+          border: rim,
+          child: Icon(Icons.add_rounded, color: p.text, size: 28),
+        ),
+      ),
+      Surface.chatField => Positioned(
+        left: 10,
+        right: 10,
+        bottom: 10,
+        height: 50,
+        child: glass(
+          radius: BorderRadius.circular(25),
+          fill: p.field.withValues(alpha: Look.current.fillOf(0.72)),
+          border: rim,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                s.lookSampleTask,
+                style: TextStyle(color: p.muted, fontSize: 15),
+              ),
+            ),
+          ),
+        ),
+      ),
+    };
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
       child: ClipRRect(
@@ -217,11 +330,12 @@ class _SurfacesPreview extends StatelessWidget {
                   child: const SizedBox.expand(),
                 ),
               ),
-              // Under the head's foot, so the blur has something to blur.
+              // Under the glass's edge, so the effects have something to
+              // work on.
               Positioned(
                 left: 0,
                 right: 0,
-                top: head - 26,
+                top: atTop ? head - 26 : 12,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -231,46 +345,425 @@ class _SurfacesPreview extends StatelessWidget {
                   ],
                 ),
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                height: head,
-                child: ClipRect(
-                  child: BackdropFilter(
-                    enabled: look.blur > 0,
-                    filter: ImageFilter.blur(
-                      sigmaX: look.blur,
-                      sigmaY: look.blur,
-                    ),
-                    child: ColoredBox(
-                      color: p.bg.withValues(alpha: GlassTop.fill),
-                      child: GlassGrain(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              s.schedule,
-                              style: TextStyle(
-                                color: p.text,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+              onGlass,
             ],
           ),
         ),
       ),
     );
   }
+}
+
+const _surfaceIcons = {
+  Surface.head: Icons.web_asset_rounded,
+  Surface.tabBar: Icons.space_bar_rounded,
+  Surface.plus: Icons.add_circle_outline_rounded,
+  Surface.chatField: Icons.chat_bubble_outline_rounded,
+};
+
+const _effectIcons = {
+  'blur': Icons.blur_on_rounded,
+  'palette': Icons.palette_outlined,
+  'brightness': Icons.brightness_6_outlined,
+  'grain': Icons.grain_rounded,
+  'pixel': Icons.grid_view_rounded,
+  'edges': Icons.auto_graph_rounded,
+  'image': Icons.image_outlined,
+  'glass': Icons.water_drop_outlined,
+  'wave': Icons.waves_rounded,
+  'downscale': Icons.zoom_in_map_rounded,
+  'upscale': Icons.zoom_out_map_rounded,
+  'toHsl': Icons.invert_colors_rounded,
+  'toRgb': Icons.invert_colors_off_rounded,
+};
+
+/// A glass's effects in a line, in the order they are drawn.
+String _effectsLine(S s, List<Effect> effects) => effects.isEmpty
+    ? s.fx('none')
+    : effects.map((e) => e.kind.label(s)).join(' → ');
+
+/// One glass's effects, as Blur my Shell's pipelines are: a run drawn first
+/// to last over what is under the glass, each added from the list of them,
+/// dragged into its place, opened for its settings or taken out. Shown on
+/// the little screen above as they change, as the sliders are.
+class _EffectsPage extends StatefulWidget {
+  final Surface surface;
+
+  const _EffectsPage({required this.surface});
+
+  @override
+  State<_EffectsPage> createState() => _EffectsPageState();
+}
+
+class _EffectsPageState extends State<_EffectsPage> {
+  /// The effect open for its settings, by its place in the run.
+  int? _open;
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<SettingsProvider>();
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final surface = widget.surface;
+    final effects = settings.look.effectsOf(surface);
+    Look lookWith(List<Effect> list) =>
+        settings.look.withEffects(surface, list);
+    void keep(List<Effect> list) => settings.update(look: lookWith(list));
+    return AppScaffold(
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            ScreenHeader(title: surface.label(s), showBack: true),
+            _SurfacesPreview(surface: surface),
+            _Group(
+              label: s.fx('effects').toUpperCase(),
+              footnote: [
+                s.fx('order'),
+                if (!Effects.shaders) s.fx('notHere'),
+              ].join(' '),
+              children: [
+                if (effects.isEmpty)
+                  _Row(icon: Icons.layers_clear_outlined, title: s.fx('none')),
+                if (effects.isNotEmpty)
+                  ReorderableListView(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    buildDefaultDragHandles: false,
+                    onReorder: (from, to) {
+                      final list = [...effects];
+                      final moved = list.removeAt(from);
+                      list.insert(to > from ? to - 1 : to, moved);
+                      setState(() => _open = null);
+                      keep(list);
+                    },
+                    children: [
+                      for (var i = 0; i < effects.length; i++)
+                        _EffectTile(
+                          key: ObjectKey((i, effects[i].kind)),
+                          index: i,
+                          effect: effects[i],
+                          open: _open == i,
+                          onToggle: () =>
+                              setState(() => _open = _open == i ? null : i),
+                          onTry: (e) =>
+                              settings.tryLook(lookWith([...effects]..[i] = e)),
+                          onKeep: (e) => keep([...effects]..[i] = e),
+                          onRemove: () {
+                            setState(() => _open = null);
+                            keep([...effects]..removeAt(i));
+                          },
+                        ),
+                    ],
+                  ),
+                _Row(
+                  icon: Icons.add_rounded,
+                  title: s.fx('add'),
+                  onTap: () async {
+                    final kind = await _pickEffect(context);
+                    if (kind == null) return;
+                    setState(() => _open = effects.length);
+                    keep([...effects, Effect(kind)]);
+                  },
+                ),
+              ],
+            ),
+            _Group(
+              children: [
+                _Row(
+                  icon: Icons.copy_all_rounded,
+                  title: s.fx('everywhere'),
+                  onTap:
+                      Surface.values.every(
+                        (other) =>
+                            listEquals(settings.look.effectsOf(other), effects),
+                      )
+                      ? null
+                      : () {
+                          var look = settings.look;
+                          for (final other in Surface.values) {
+                            look = look.withEffects(other, effects);
+                          }
+                          settings.update(look: look);
+                        },
+                ),
+                _Row(
+                  icon: Icons.restart_alt_rounded,
+                  title: s.lookReset,
+                  value: _effectsLine(s, surface.stock),
+                  onTap: listEquals(effects, surface.stock)
+                      ? null
+                      : () {
+                          setState(() => _open = null);
+                          keep(surface.stock);
+                        },
+                ),
+              ],
+            ),
+            if (Effects.flowing(effects))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                child: Text(
+                  s.fx('flowCost'),
+                  style: TextStyle(color: p.faint, fontSize: 12.5),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The list of effects to add one from, the advanced ones last.
+Future<EffectKind?> _pickEffect(BuildContext context) {
+  final s = S.of(context);
+  return choose<EffectKind>(
+    context,
+    title: s.fx('add'),
+    selected: null,
+    options: [
+      for (final kind in [
+        ...EffectKind.values.where((k) => !k.advanced),
+        ...EffectKind.values.where((k) => k.advanced),
+      ])
+        Option(
+          kind,
+          kind.drawn
+              ? '${kind.label(s)} — ${kind.hint(s)}'
+              : '${kind.label(s)} — ${s.fx('notDrawn')}',
+          icon: _effectIcons[kind.icon],
+        ),
+    ],
+  );
+}
+
+/// One effect of the run: a handle to drag it by, its name and what it
+/// does, and, opened, its settings.
+class _EffectTile extends StatelessWidget {
+  final int index;
+  final Effect effect;
+  final bool open;
+  final VoidCallback onToggle;
+  final ValueChanged<Effect> onTry, onKeep;
+  final VoidCallback onRemove;
+
+  const _EffectTile({
+    super.key,
+    required this.index,
+    required this.effect,
+    required this.open,
+    required this.onToggle,
+    required this.onTry,
+    required this.onKeep,
+    required this.onRemove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final kind = effect.kind;
+    final params = kind.params;
+    return Material(
+      type: MaterialType.transparency,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (index > 0) const _Hairline(),
+          _Row(
+            leading: ReorderableDragStartListener(
+              index: index,
+              child: Icon(
+                _effectIcons[kind.icon],
+                size: 21,
+                color: kind.drawn ? p.muted : p.faint,
+              ),
+            ),
+            title: '${index + 1}. ${kind.label(s)}',
+            value: kind.drawn ? kind.hint(s) : s.fx('notDrawn'),
+            warn: !kind.drawn,
+            onTap: params.isEmpty ? null : onToggle,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (params.isNotEmpty)
+                  Icon(
+                    open
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    size: 20,
+                    color: p.faint,
+                  ),
+                IconButton(
+                  tooltip: s.remove,
+                  icon: Icon(Icons.close_rounded, size: 20, color: p.muted),
+                  onPressed: onRemove,
+                ),
+                ReorderableDragStartListener(
+                  index: index,
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Icon(
+                      Icons.drag_indicator_rounded,
+                      size: 20,
+                      color: p.faint,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (open)
+            for (final param in params) _param(context, param),
+        ],
+      ),
+    );
+  }
+
+  Widget _param(BuildContext context, Param param) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final title = param.label(s);
+    final value = effect[param.key];
+    String reads(double v) => param.type == ParamType.whole
+        ? '${v.round()}${param.unit}'
+        : param.most - param.least > 4
+        ? '${v.round()}${param.unit}'
+        : v.toStringAsFixed(2);
+    switch (param.type) {
+      case ParamType.amount || ParamType.whole:
+        return _LookSlider(
+          icon: Icons.tune_rounded,
+          title: title,
+          value: (value as num).toDouble(),
+          stock: (param.stock as num).toDouble(),
+          least: param.least,
+          most: param.most,
+          divisions: param.divisions,
+          reads: reads,
+          onTry: (v) => onTry(effect.withValue(param.key, v)),
+          onKeep: (v) => onKeep(effect.withValue(param.key, v)),
+        );
+      case ParamType.choice:
+        final at = value as int;
+        return _Row(
+          icon: Icons.list_rounded,
+          title: title,
+          value: param.choiceLabel(s, at),
+          onTap: () async {
+            final picked = await choose<int>(
+              context,
+              title: title,
+              selected: at,
+              options: [
+                for (var i = 0; i < param.choices.length; i++)
+                  Option(i, param.choiceLabel(s, i)),
+              ],
+            );
+            if (picked != null) onKeep(effect.withValue(param.key, picked));
+          },
+        );
+      case ParamType.toggle:
+        return _SwitchRow(
+          icon: Icons.play_circle_outline_rounded,
+          title: title,
+          value: value == 1,
+          onChanged: (on) => onKeep(effect.withValue(param.key, on ? 1 : 0)),
+        );
+      case ParamType.colour:
+        final colour = Color(value as int);
+        int withAlpha(double a) =>
+            colour.withValues(alpha: a).toARGB32() & 0xFFFFFFFF;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _Row(
+              leading: Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: colour.withValues(alpha: 1),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: p.border),
+                ),
+              ),
+              title: title,
+              value: ListStyle.idOf(colour),
+              onTap: () async {
+                final id = await showCustomColourSheet(
+                  context,
+                  start: colour.withValues(alpha: 1),
+                  sample: title,
+                );
+                final rgb = id == null
+                    ? null
+                    : int.tryParse(id.substring(1), radix: 16);
+                if (rgb == null) return;
+                onKeep(
+                  effect.withValue(
+                    param.key,
+                    (colour.toARGB32() & 0xFF000000) | rgb,
+                  ),
+                );
+              },
+            ),
+            _LookSlider(
+              icon: Icons.opacity_rounded,
+              title: s.fx('p_opacity'),
+              value: colour.a,
+              stock: Color(param.stock as int).a,
+              most: 1,
+              divisions: 100,
+              reads: (v) => '${(v * 100).round()}%',
+              onTry: (v) => onTry(effect.withValue(param.key, withAlpha(v))),
+              onKeep: (v) => onKeep(effect.withValue(param.key, withAlpha(v))),
+            ),
+          ],
+        );
+      case ParamType.file:
+        final file = value as String;
+        return _Row(
+          icon: Icons.image_outlined,
+          title: s.fx('pickImage'),
+          value: file.isEmpty ? s.fx('noImage') : path.basename(file),
+          warn: file.isEmpty,
+          onTap: () async {
+            final picked = await _pickPicture();
+            if (picked != null) onKeep(effect.withValue(param.key, picked));
+          },
+        );
+    }
+  }
+}
+
+/// Has the user pick a picture for the image effect and keeps a copy of
+/// it beside the attachments, in a folder of the look's own, as a task's
+/// attachment is copied rather than linked. Its path, or null if none was
+/// picked.
+Future<String?> _pickPicture() async {
+  final attachments = Attachments.instance;
+  final from = attachments.dir;
+  if (from == null) return null;
+  final picked = await attachments.pick(AttachFrom.photos);
+  if (picked.attached.isEmpty) return null;
+  final copy = attachments.fileOf(picked.attached.first);
+  if (copy == null || !copy.existsSync()) return null;
+  final into = Directory(path.join(path.dirname(from), 'look'));
+  await into.create(recursive: true);
+  final kept = path.join(
+    into.path,
+    '${DateTime.now().millisecondsSinceEpoch}-${path.basename(copy.path)}',
+  );
+  await copy.copy(kept);
+  // The attachment's own copy belongs to no task; the next start's sweep
+  // would take it, and it is taken now.
+  try {
+    path.equals(copy.parent.path, from)
+        ? await copy.delete()
+        : await copy.parent.delete(recursive: true);
+  } catch (_) {}
+  return kept;
 }
 
 /// One number of the look on a slider: put in force as it moves

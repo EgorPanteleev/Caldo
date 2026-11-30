@@ -688,6 +688,10 @@ class S {
   String get lookCardRim => _word('lookCardRim');
   String get lookCorners => _word('lookCorners');
   String get lookReset => _word('lookReset');
+
+  /// A word of the glass's effects (`theme/effects.dart`): a surface, an
+  /// effect, one of its settings or choices.
+  String fx(String key) => _word('fx_$key');
   String get lookSampleTask => _word('lookSampleTask');
   String get lookSampleNext => _word('lookSampleNext');
   String get lookSampleDone => _word('lookSampleDone');
