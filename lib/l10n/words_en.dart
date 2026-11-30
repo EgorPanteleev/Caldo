@@ -492,6 +492,20 @@ const Map<String, Object> en = {
   'noAllows': "Nothing allowed yet",
   'noAllowsHint':
       "When Claude's auto mode refuses a command, tap Allow under it. Every Claude chat may then run it without asking.",
+  'permissionSets': "Permission sets",
+  'newPermissionSet': "New set",
+  'editPermissionSet': "Edit set",
+  'editPermissionSets': "Edit sets",
+  'noPermissionSets': "No permission sets yet",
+  'noPermissionSetsHint':
+      "Keep commands Claude may run without asking under a name — Flutter, GitHub — and choose the set for a chat as you start it or in its settings.",
+  'permissionSetName': "Name",
+  'permissionSetRules': "Allowed",
+  'permissionSetRulesHint':
+      "One rule a line, as Claude Code writes them: Bash(flutter test *) allows every flutter test. Chats with this set get changes from their next start.",
+  'deletePermissionSetQuestion': "Delete this set?",
+  'deletePermissionSetHint':
+      "Chats that have it lose its rules from their next start.",
   'newRule': "New rule",
   'editRule': "Edit rule",
   'noRules': "No rules yet",

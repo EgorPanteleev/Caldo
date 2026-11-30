@@ -527,6 +527,20 @@ const Map<String, Object> be = {
   'noAllows': "Пакуль нічога не дазволена",
   'noAllowsHint':
       "Калі аўтаматычны рэжым Claude адмаўляе ў камандзе, націсніце «Дазволіць» пад ёй. Тады любы чат з Claude зможа выконваць яе без пытанняў.",
+  'permissionSets': "Наборы дазволаў",
+  'newPermissionSet': "Новы набор",
+  'editPermissionSet': "Змяніць набор",
+  'editPermissionSets': "Змяніць наборы",
+  'noPermissionSets': "Набораў дазволаў пакуль няма",
+  'noPermissionSetsHint':
+      "Захавайце пад назвай — Flutter, GitHub — каманды, якія Claude можа выконваць без пытанняў, і выбірайце набор для чата пры запуску або ў яго наладах.",
+  'permissionSetName': "Назва",
+  'permissionSetRules': "Дазволена",
+  'permissionSetRulesHint':
+      "Па правіле ў радку, як іх піша Claude Code: Bash(flutter test *) дазваляе любы flutter test. Чаты з гэтым наборам атрымаюць змены пры наступным запуску.",
+  'deletePermissionSetQuestion': "Выдаліць гэты набор?",
+  'deletePermissionSetHint':
+      "Чаты з ім страцяць яго правілы пры наступным запуску.",
   'newRule': "Новае правіла",
   'editRule': "Змяніць правіла",
   'noRules': "Правілаў пакуль няма",

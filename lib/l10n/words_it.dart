@@ -510,6 +510,20 @@ const Map<String, Object> it = {
   'noAllows': "Ancora niente di consentito",
   'noAllowsHint':
       "Quando la modalità automatica di Claude rifiuta un comando, tocca Consenti sotto di esso. Così ogni chat di Claude potrà eseguirlo senza chiedere.",
+  'permissionSets': "Set di permessi",
+  'newPermissionSet': "Nuovo set",
+  'editPermissionSet': "Modifica set",
+  'editPermissionSets': "Modifica set",
+  'noPermissionSets': "Ancora nessun set di permessi",
+  'noPermissionSetsHint':
+      "Raccogli sotto un nome — Flutter, GitHub — i comandi che Claude può eseguire senza chiedere, e scegli il set per una chat all’avvio o nelle sue impostazioni.",
+  'permissionSetName': "Nome",
+  'permissionSetRules': "Consentito",
+  'permissionSetRulesHint':
+      "Una regola per riga, come le scrive Claude Code: Bash(flutter test *) consente ogni flutter test. Le chat con questo set ricevono le modifiche al prossimo avvio.",
+  'deletePermissionSetQuestion': "Eliminare questo set?",
+  'deletePermissionSetHint':
+      "Le chat che lo hanno perdono le sue regole al prossimo avvio.",
   'newRule': "Nuova regola",
   'editRule': "Modifica regola",
   'noRules': "Ancora nessuna regola",

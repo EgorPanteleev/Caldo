@@ -363,6 +363,18 @@ class S {
   String get allowedCommands => _word('allowedCommands');
   String get noAllows => _word('noAllows');
   String get noAllowsHint => _word('noAllowsHint');
+  String get permissionSets => _word('permissionSets');
+  String get newPermissionSet => _word('newPermissionSet');
+  String get editPermissionSet => _word('editPermissionSet');
+  String get editPermissionSets => _word('editPermissionSets');
+  String get noPermissionSets => _word('noPermissionSets');
+  String get noPermissionSetsHint => _word('noPermissionSetsHint');
+  String get permissionSetName => _word('permissionSetName');
+  String get permissionSetRules => _word('permissionSetRules');
+  String get permissionSetRulesHint => _word('permissionSetRulesHint');
+  String get deletePermissionSetQuestion =>
+      _word('deletePermissionSetQuestion');
+  String get deletePermissionSetHint => _word('deletePermissionSetHint');
   String get newRule => _word('newRule');
   String get editRule => _word('editRule');
   String get noRules => _word('noRules');

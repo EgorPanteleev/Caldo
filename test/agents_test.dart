@@ -5227,6 +5227,71 @@ void main() {
         expect(find.text('opus'), findsOneWidget);
       });
 
+      testWidgets("chooses a chat's permission sets in ${S.names[code]}", (
+        tester,
+      ) async {
+        final s = S.forCode(code);
+        Agents.instance.workers = [
+          AgentWorker(
+            id: 'w',
+            name: 'desk',
+            home: '/home/someone',
+            seenAt: DateTime.now(),
+            dirs: const ['/home/someone'],
+            agents: const [
+              AgentKind(
+                id: 'claude',
+                label: 'Claude',
+                permissions: ['auto', 'default'],
+                talks: true,
+                settings: true,
+              ),
+            ],
+          ),
+        ];
+        Agents.instance.allowSets = const [
+          AllowSet(id: 'f', name: 'Flutter', rules: ['Bash(flutter test *)']),
+          AllowSet(id: 'g', name: 'GitHub', rules: ['Bash(gh pr *)']),
+        ];
+        Agents.instance.chats = [
+          Chat.fromJson({
+            'id': 'c',
+            'worker_id': 'w',
+            'agent': 'claude',
+            'state': 'idle',
+            'mode': 'chat',
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+            'allow_sets': ['f'],
+          }),
+        ];
+        addTearDown(() {
+          Agents.instance
+            ..chats = const []
+            ..workers = const []
+            ..allowSets = const [];
+        });
+        expect(Agents.instance.chats.single.allowSets, ['f']);
+        await pump(tester, code, const ChatSettingsScreen(chat: 'c'));
+        await tester.ensureVisible(find.text('GitHub'));
+        await tester.pumpAndSettle();
+        expect(find.text(s.permissionSets.toUpperCase()), findsOneWidget);
+        expect(find.text('Flutter'), findsOneWidget);
+        expect(find.text(s.save), findsNothing);
+        await tester.tap(find.text('GitHub'));
+        await tester.pumpAndSettle();
+        expect(find.text(s.save), findsOneWidget);
+        // The sets, and one opened as it is written.
+        await tester.ensureVisible(find.text(s.editPermissionSets));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(s.editPermissionSets));
+        await tester.pumpAndSettle();
+        expect(find.text(s.permissionSets), findsOneWidget);
+        await tester.tap(find.text('Flutter'));
+        await tester.pumpAndSettle();
+        expect(find.text(s.editPermissionSet), findsOneWidget);
+        expect(find.text('Bash(flutter test *)'), findsOneWidget);
+      });
+
       testWidgets("shows a chat's settings in ${S.names[code]}", (
         tester,
       ) async {

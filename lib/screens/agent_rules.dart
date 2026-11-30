@@ -53,6 +53,11 @@ class _RulesScreenState extends State<RulesScreen> {
                     onPressed: () => openAllows(context),
                   ),
                   IconButton(
+                    icon: Icon(Icons.shield_outlined, color: p.muted),
+                    tooltip: s.permissionSets,
+                    onPressed: () => openAllowSets(context),
+                  ),
+                  IconButton(
                     icon: Icon(Icons.add, color: p.muted),
                     tooltip: s.newRule,
                     onPressed: () => openRule(context),

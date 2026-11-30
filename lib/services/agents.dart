@@ -242,6 +242,24 @@ class AgentRule {
   );
 }
 
+/// Claude Code allow rules kept under a name (`agent_allow_sets`) and
+/// chosen for a chat, so a chat that will build and test is not asked
+/// about each command. Read afresh by the worker at each start.
+@immutable
+class AllowSet {
+  final String id;
+  final String name;
+  final List<String> rules;
+
+  const AllowSet({required this.id, required this.name, this.rules = const []});
+
+  factory AllowSet.fromJson(Map json) => AllowSet(
+    id: json['id'] as String,
+    name: json['name'] as String? ?? '',
+    rules: _strings(json['rules']),
+  );
+}
+
 /// A new chat's first message: what was [written], else the openings of
 /// the chosen [rules], one after another.
 String firstMessage(String written, Iterable<AgentRule> rules) {
@@ -526,6 +544,9 @@ class Chat {
 
   /// The rules it was told, as it keeps their words.
   final List<ChatRule> rules;
+
+  /// The permission sets it has ([AllowSet]), by id.
+  final List<String> allowSets;
   final String prompt;
 
   /// The opening instructions of a task chat, kept apart from its task.
@@ -592,6 +613,7 @@ class Chat {
     this.plugins,
     this.skills = const [],
     this.rules = const [],
+    this.allowSets = const [],
     this.prompt = '',
     this.preface,
     this.taskUuid,
@@ -668,6 +690,7 @@ class Chat {
         plugins: c.plugins,
         skills: c.skills,
         rules: c.rules,
+        allowSets: c.allowSets,
         prompt: c.prompt,
         preface: c.preface,
         taskUuid: c.taskUuid,
@@ -705,6 +728,7 @@ class Chat {
         plugins: c.plugins,
         skills: c.skills,
         rules: c.rules,
+        allowSets: c.allowSets,
         prompt: c.prompt,
         preface: c.preface,
         taskUuid: c.taskUuid,
@@ -742,6 +766,7 @@ class Chat {
         plugins: c.plugins,
         skills: c.skills,
         rules: c.rules,
+        allowSets: c.allowSets,
         prompt: c.prompt,
         preface: c.preface,
         taskUuid: c.taskUuid,
@@ -793,6 +818,7 @@ class Chat {
       for (final r in json['rules'] as List? ?? const [])
         if (r is Map) (name: '${r['name'] ?? ''}', body: '${r['body'] ?? ''}'),
     ],
+    allowSets: _strings(json['allow_sets']),
     prompt: json['prompt'] as String? ?? '',
     preface: json['preface'] as String?,
     taskUuid: json['task_uuid'] as String?,
@@ -934,6 +960,10 @@ class Agents extends ChangeNotifier {
   /// What Claude may do unasked in every chat (`agent_allows`), oldest
   /// first: Claude Code's own allow rules.
   List<String> allows = const [];
+
+  /// Allow rules kept under a name, chosen for a chat ([AllowSet]), by
+  /// name.
+  List<AllowSet> allowSets = const [];
   List<AgentProject> projects = const [];
   List<AgentAccount> accounts = const [];
   bool loaded = false;
@@ -977,6 +1007,7 @@ class Agents extends ChangeNotifier {
     unawaited(load(recheckWorkers: true));
     unawaited(loadRules());
     unawaited(loadAllows());
+    unawaited(loadAllowSets());
     unawaited(loadProjects());
     final client = _client;
     if (client == null) return;
@@ -1116,7 +1147,8 @@ class Agents extends ChangeNotifier {
       'skills, rules, prompt, preface, task_uuid, state, note, cols, rows, '
       'session, updated_at, mode, usage, account, pinned_at, muted, '
       'carry_on, project_id, project_name:project->>name, '
-      'project_colour:project->>colour, parent_id, context, notes';
+      'project_colour:project->>colour, parent_id, context, notes, '
+      'allow_sets';
 
   /// How many of the latest chats are read.
   static const _listed = 200;
@@ -1572,6 +1604,62 @@ class Agents extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Read as [allows] are.
+  Future<void> loadAllowSets() async {
+    final client = _client;
+    if (client == null) return;
+    try {
+      final r = await client.from('agent_allow_sets').select().order('name');
+      allowSets = _setsByName([for (final row in r) AllowSet.fromJson(row)]);
+      notifyListeners();
+    } catch (_) {
+      // A server without the table yet, or offline: as they were.
+    }
+  }
+
+  AllowSet? allowSet(String id) =>
+      allowSets.where((a) => a.id == id).firstOrNull;
+
+  /// [name] and [rules] as set [id], or as a new set without one. Chats
+  /// that have it are given its rules from their next start.
+  Future<AllowSet> saveAllowSet({
+    String? id,
+    required String name,
+    required List<String> rules,
+  }) async {
+    final fields = {
+      'name': name.trim(),
+      'rules': [
+        for (final r in rules.map((r) => r.trim()).toSet())
+          if (r.isNotEmpty) r,
+      ],
+    };
+    final query = id == null
+        ? _client!.from('agent_allow_sets').insert(fields)
+        : _client!.from('agent_allow_sets').update(fields).eq('id', id);
+    final saved = AllowSet.fromJson(await query.select().single());
+    allowSets = _setsByName([
+      for (final a in allowSets)
+        if (a.id != saved.id) a,
+      saved,
+    ]);
+    notifyListeners();
+    return saved;
+  }
+
+  Future<void> removeAllowSet(String id) async {
+    await _client!.from('agent_allow_sets').delete().eq('id', id);
+    allowSets = [
+      for (final a in allowSets)
+        if (a.id != id) a,
+    ];
+    notifyListeners();
+  }
+
+  static List<AllowSet> _setsByName(List<AllowSet> sets) =>
+      sets
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
   /// [chat]'s notes, its agent's own, written as [text]: told to it, and
   /// to its subchats, from their next start.
   Future<void> setNotes(Chat chat, String text) async {
@@ -1715,6 +1803,7 @@ class Agents extends ChangeNotifier {
     List<String>? plugins,
     List<String> skills = const [],
     List<AgentRule> rules = const [],
+    List<String> allowSets = const [],
     String prompt = '',
     String? task,
     String? account,
@@ -1750,6 +1839,9 @@ class Agents extends ChangeNotifier {
         'rules': [
           for (final r in rules) {'name': r.name, 'body': r.body},
         ],
+      // Its permission sets, read by its worker as it starts: left out
+      // when none, as rules are.
+      if (allowSets.isNotEmpty) 'allow_sets': allowSets,
       'prompt': prompt,
       // A task sent from Schedule or the calendar: the list marks the
       // chat as its task's, and the task's form opens it.

@@ -511,6 +511,20 @@ const Map<String, Object> fr = {
   'noAllows': "Rien d'autorisé pour l'instant",
   'noAllowsHint':
       "Quand le mode auto de Claude refuse une commande, touchez Autoriser en dessous. Chaque chat Claude pourra alors l'exécuter sans demander.",
+  'permissionSets': "Ensembles d’autorisations",
+  'newPermissionSet': "Nouvel ensemble",
+  'editPermissionSet': "Modifier l’ensemble",
+  'editPermissionSets': "Modifier les ensembles",
+  'noPermissionSets': "Aucun ensemble d’autorisations",
+  'noPermissionSetsHint':
+      "Rangez sous un nom — Flutter, GitHub — les commandes que Claude peut lancer sans demander, et choisissez l’ensemble pour une discussion à son lancement ou dans ses réglages.",
+  'permissionSetName': "Nom",
+  'permissionSetRules': "Autorisé",
+  'permissionSetRulesHint':
+      "Une règle par ligne, comme Claude Code les écrit : Bash(flutter test *) autorise tout flutter test. Les discussions qui l’ont reçoivent les changements au prochain démarrage.",
+  'deletePermissionSetQuestion': "Supprimer cet ensemble ?",
+  'deletePermissionSetHint':
+      "Les discussions qui l’ont perdent ses règles au prochain démarrage.",
   'newRule': "Nouvelle règle",
   'editRule': "Modifier la règle",
   'noRules': "Aucune règle pour l’instant",

@@ -525,6 +525,20 @@ const Map<String, Object> ru = {
   'noAllows': "Пока ничего не разрешено",
   'noAllowsHint':
       "Когда автоматический режим Claude отказывает в команде, нажмите «Разрешить» под ней. Тогда любой чат с Claude сможет выполнять её без вопросов.",
+  'permissionSets': "Наборы разрешений",
+  'newPermissionSet': "Новый набор",
+  'editPermissionSet': "Изменить набор",
+  'editPermissionSets': "Изменить наборы",
+  'noPermissionSets': "Наборов разрешений пока нет",
+  'noPermissionSetsHint':
+      "Сохраните под именем — Flutter, GitHub — команды, которые Claude может выполнять без вопросов, и выбирайте набор для чата при запуске или в его настройках.",
+  'permissionSetName': "Название",
+  'permissionSetRules': "Разрешено",
+  'permissionSetRulesHint':
+      "По правилу в строке, как их пишет Claude Code: Bash(flutter test *) разрешает любой flutter test. Чаты с этим набором получат изменения при следующем запуске.",
+  'deletePermissionSetQuestion': "Удалить этот набор?",
+  'deletePermissionSetHint':
+      "Чаты с ним потеряют его правила при следующем запуске.",
   'newRule': "Новое правило",
   'editRule': "Изменить правило",
   'noRules': "Правил пока нет",

@@ -49,6 +49,7 @@ import '../widgets/selection.dart' show Selection;
 import '../widgets/talk_view.dart';
 
 part 'agent_accounts.dart';
+part 'agent_allow_sets.dart';
 part 'agent_allows.dart';
 part 'agent_context.dart';
 part 'agent_projects.dart';
@@ -1127,6 +1128,9 @@ class _NewChatScreenState extends State<NewChatScreen> {
   /// Chosen rules, by id: kept across agents, since a rule is the user's,
   /// not the agent's.
   final Set<String> _rules = {};
+
+  /// Chosen permission sets, by id: Claude's alone.
+  final Set<String> _sets = {};
   bool _starting = false;
 
   /// The last form's choices, until there is a worker to apply them to:
@@ -1238,6 +1242,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
         if (_ready(parent.account)) _account = parent.account;
       }
     }
+    if (_sets.isEmpty) _sets.addAll(parent.allowSets);
     if (!_rulesSeeded && (_agents.rules.isNotEmpty || parent.rules.isEmpty)) {
       _rulesSeeded = true;
       final names = {for (final r in parent.rules) r.name.trim()};
@@ -1285,6 +1290,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
       _account = last['account'] as String;
     }
     _rules.addAll([for (final id in last['rules'] as List? ?? const []) '$id']);
+    _sets.addAll([for (final id in last['sets'] as List? ?? const []) '$id']);
   }
 
   Future<void> _remember() async {
@@ -1302,6 +1308,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
           'project': _project,
           'account': _account,
           'rules': _rules.toList(),
+          'sets': _sets.toList(),
           'agents': _byAgent,
         }),
       );
@@ -1431,6 +1438,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
             : plugins.toList(),
         skills: _skills.toList(),
         rules: rules,
+        allowSets: _pickedSets,
         prompt: kind.prompt == 'none' ? '' : firstMessage(_prompt.text, rules),
         account: _ready(_account) ? _account : null,
         cols: cols,
@@ -1498,6 +1506,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
               : plugins.toList(),
           skills: _skills.toList(),
           rules: rules,
+          allowSets: _pickedSets,
           prompt: taskMessage(task, said, parents: provider.parentsOf(task)),
           task: uuid,
           account: _ready(_account) ? _account : null,
@@ -1543,6 +1552,14 @@ class _NewChatScreenState extends State<NewChatScreen> {
   }
 
   bool _chosen(AgentRule rule) => _rules.contains(rule.id);
+
+  /// The chosen permission sets still kept, if the agent is Claude.
+  List<String> get _pickedSets => _kind?.id == 'claude'
+      ? [
+          for (final a in _agents.allowSets)
+            if (_sets.contains(a.id)) a.id,
+        ]
+      : const [];
 
   /// The chosen rules, if the agent takes rules at all.
   List<AgentRule> get _picked =>
@@ -1748,6 +1765,14 @@ class _NewChatScreenState extends State<NewChatScreen> {
                           ],
                         ),
                       ],
+                      if (kind.id == 'claude')
+                        ...allowSetPicks(
+                          context,
+                          chosen: _sets,
+                          onToggle: (id) => setState(() {
+                            if (!_sets.remove(id)) _sets.add(id);
+                          }),
+                        ),
                       // A subchat's project and folder are its parent's.
                       if (widget.parent == null) ...[
                         _Section(s.chatProject),
