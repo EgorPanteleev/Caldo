@@ -2737,6 +2737,44 @@ void main() {
         expect(Workspace.made(home), [chat]);
       });
 
+      test(
+        'is given the user\'s checkout and the worktrees beside it',
+        () async {
+          await git('$home/src/app', [
+            'worktree',
+            'add',
+            '-q',
+            '../app-review',
+          ]);
+          // A sibling by name that is no worktree of it, and another project.
+          Directory('$home/src/app-copy').createSync();
+          Directory('$home/src/other').createSync();
+          final made = await Workspace.make(home, chat, [
+            '$home/src/app/lib',
+            '$home/notes',
+          ]);
+          expect(made.beside, ['$home/src/app', '$home/src/app-review']);
+          // One made later is given at the next start.
+          await git('$home/src/app', ['worktree', 'add', '-q', '../app-fix']);
+          expect(made.beside, contains('$home/src/app-fix'));
+          final ask = ChatAsk.fromJson({
+            'id': chat,
+            'agent': 'claude',
+            'workspace': made.toJson(),
+          });
+          expect(
+            claudeChoices(
+              const AgentSpec(id: 'claude', label: 'Claude', command: []),
+              ask,
+            ),
+            containsAll([
+              '--add-dir=$home/src/app',
+              '--add-dir=$home/src/app-fix',
+            ]),
+          );
+        },
+      );
+
       test('two repositories: it starts in its own folder', () async {
         Directory('$home/src/other').createSync(recursive: true);
         File('$home/src/other/b.txt').writeAsStringSync('b');

@@ -39,6 +39,63 @@ class Workspace {
       if (!_within(p.path, cwd)) p.path,
   ];
 
+  /// The user's own checkouts of its repositories and their worktrees
+  /// beside them (`../Caldo-review`), as they are now. A chat told to work
+  /// there runs `cd ~/dev/src/Caldo && gh pr merge …`, and Claude matches
+  /// no allow rule to a command that goes into a folder it wasn't given:
+  /// auto mode's classifier refused the merge (2026-11-30). Read at each
+  /// start, as worktrees come and go; Claude takes no patterns here.
+  List<String> get beside {
+    final dirs = <String>{};
+    for (final p in places) {
+      if (p.branch == null) continue;
+      final top = _checkoutOf(p.source);
+      if (top == null) continue;
+      dirs.add(top);
+      final parent = Directory(top).parent;
+      final name = top.substring(parent.path.length + 1);
+      for (final sibling in _listed(parent)) {
+        final base = sibling.path.substring(parent.path.length + 1);
+        if (base.startsWith('$name-') && _isWorktreeOf(sibling.path, top)) {
+          dirs.add(sibling.path);
+        }
+      }
+    }
+    return [
+      for (final d in dirs)
+        if (!_within(d, cwd) && !added.any((a) => _within(d, a))) d,
+    ];
+  }
+
+  static List<Directory> _listed(Directory dir) {
+    try {
+      return dir.listSync().whereType<Directory>().toList();
+    } on FileSystemException {
+      return const [];
+    }
+  }
+
+  /// The checkout [source] is in: the nearest folder up holding `.git`.
+  static String? _checkoutOf(String source) {
+    for (var dir = Directory(source); ; dir = dir.parent) {
+      if (Directory('${dir.path}/.git').existsSync()) return dir.path;
+      if (dir.parent.path == dir.path) return null;
+    }
+  }
+
+  /// Whether [dir] is a worktree of the checkout at [top]: its `.git` is a
+  /// file pointing into `top/.git/worktrees`.
+  static bool _isWorktreeOf(String dir, String top) {
+    final git = File('$dir/.git');
+    if (!git.existsSync()) return false;
+    try {
+      final line = git.readAsLinesSync().firstOrNull ?? '';
+      return line.startsWith('gitdir: $top/.git/worktrees/');
+    } on FileSystemException {
+      return false;
+    }
+  }
+
   Map<String, Object?> toJson() => {
     'root': root,
     'places': [for (final p in places) p.toJson()],
