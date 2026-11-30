@@ -498,6 +498,14 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
               selected: m == _permission,
               onTap: () => setState(() => _permission = m),
             ),
+          // Claude's alone: given to every Claude chat as it starts.
+          if (kind.id == 'claude')
+            _Pick(
+              label: s.allowedCommands,
+              icon: Icons.verified_user_outlined,
+              selected: false,
+              onTap: () => openAllows(context),
+            ),
         ],
       ),
     ],

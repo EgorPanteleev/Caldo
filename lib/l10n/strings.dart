@@ -356,6 +356,13 @@ class S {
   String get chatSkills => _word('chatSkills');
   String get agentRules => _word('agentRules');
   String get editRules => _word('editRules');
+  String get allowCommand => _word('allowCommand');
+  String get allowTitle => _word('allowTitle');
+  String get allowHint => _word('allowHint');
+  String get allowRefusedHint => _word('allowRefusedHint');
+  String get allowedCommands => _word('allowedCommands');
+  String get noAllows => _word('noAllows');
+  String get noAllowsHint => _word('noAllowsHint');
   String get newRule => _word('newRule');
   String get editRule => _word('editRule');
   String get noRules => _word('noRules');

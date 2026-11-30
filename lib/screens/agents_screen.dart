@@ -13,6 +13,7 @@ import 'package:xterm/xterm.dart';
 import '../db/database.dart';
 import '../l10n/strings.dart';
 import '../mcp/agents.dart' show sizeWord;
+import '../mcp/allows.dart';
 import '../mcp/project_files.dart';
 import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
@@ -39,6 +40,7 @@ import '../widgets/desk.dart';
 import '../widgets/form_actions.dart';
 import '../widgets/glass.dart';
 import '../widgets/limit_ring.dart';
+import '../widgets/markdown_text.dart';
 import '../widgets/photo_viewer.dart';
 import '../widgets/quick_add_bar.dart'
     show BarRoom, GroundFade, KeyboardGap, KeyboardLift, KeyboardRoom;
@@ -47,6 +49,7 @@ import '../widgets/selection.dart' show Selection;
 import '../widgets/talk_view.dart';
 
 part 'agent_accounts.dart';
+part 'agent_allows.dart';
 part 'agent_context.dart';
 part 'agent_projects.dart';
 part 'agent_rules.dart';
@@ -2602,6 +2605,28 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _savingCarryOn = false;
 
   /// Schedule or cancel the retry shown on the latest usage-limit card.
+  /// A command Claude's auto mode refused, allowed in every Claude chat
+  /// from now on as the user words the rule; this one is started again
+  /// with it and told to try again.
+  Future<void> _allow(ChatItem item, TalkFeed feed) async {
+    final line = '${item.body['line'] ?? ''}';
+    final rule = await showAllowSheet(
+      context,
+      rule: allowRuleOf('${item.body['name']}', line),
+      refused: line,
+    );
+    if (rule == null) return;
+    try {
+      await _agents.allow(rule, chat: widget.chat, over: feed);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+  }
+
   Future<void> _carry(ChatItem item) async {
     if (_savingCarryOn) return;
     setState(() => _savingCarryOn = true);
@@ -2979,6 +3004,9 @@ class _ChatScreenState extends State<ChatScreen> {
                         savingCarryOn: _savingCarryOn,
                         onCarry: chat.inChat && live && _canLater
                             ? _carry
+                            : null,
+                        onAllow: chat.agent == 'claude' && live
+                            ? (item) => _allow(item, talk)
                             : null,
                         // The chat's own: the account's, newer, would
                         // no longer show the limit spent once it resets.

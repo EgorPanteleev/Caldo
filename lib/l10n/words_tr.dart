@@ -485,6 +485,16 @@ const Map<String, Object> tr = {
   'chatSkills': "Beceriler",
   'agentRules': "Kurallar",
   'editRules': "Kuralları düzenle…",
+  'allowCommand': "İzin ver…",
+  'allowTitle': "Sormadan izin ver",
+  'allowHint':
+      "Her Claude sohbeti bir sonraki başlangıcından itibaren bunu sormadan yapabilir. Bash(gh pr merge *) her gh pr merge'e izin verir.",
+  'allowRefusedHint':
+      "Her Claude sohbeti artık bunu sormadan yapabilir. Bu sohbet izinle yeniden başlar ve tekrar dener.",
+  'allowedCommands': "İzin verilen komutlar",
+  'noAllows': "Henüz izin verilen bir şey yok",
+  'noAllowsHint':
+      "Claude'un otomatik modu bir komutu reddettiğinde altındaki İzin ver'e dokunun. Böylece her Claude sohbeti onu sormadan çalıştırabilir.",
   'newRule': "Yeni kural",
   'editRule': "Kuralı düzenle",
   'noRules': "Henüz kural yok",

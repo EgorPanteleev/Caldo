@@ -48,6 +48,11 @@ class _RulesScreenState extends State<RulesScreen> {
                 showBack: true,
                 actions: [
                   IconButton(
+                    icon: Icon(Icons.verified_user_outlined, color: p.muted),
+                    tooltip: s.allowedCommands,
+                    onPressed: () => openAllows(context),
+                  ),
+                  IconButton(
                     icon: Icon(Icons.add, color: p.muted),
                     tooltip: s.newRule,
                     onPressed: () => openRule(context),
