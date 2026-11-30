@@ -498,6 +498,16 @@ const Map<String, Object> nl = {
   'chatSkills': "Vaardigheden",
   'agentRules': "Regels",
   'editRules': "Regels bewerken…",
+  'allowCommand': "Toestaan…",
+  'allowTitle': "Toestaan zonder te vragen",
+  'allowHint':
+      "Elke Claude-chat mag dit vanaf de volgende start doen zonder te vragen. Bash(gh pr merge *) staat elke gh pr merge toe.",
+  'allowRefusedHint':
+      "Elke Claude-chat mag dit vanaf nu doen zonder te vragen. Deze chat start opnieuw met de toestemming en probeert het nog eens.",
+  'allowedCommands': "Toegestane opdrachten",
+  'noAllows': "Nog niets toegestaan",
+  'noAllowsHint':
+      "Weigert de automodus van Claude een opdracht, tik dan eronder op Toestaan. Dan mag elke Claude-chat hem zonder te vragen uitvoeren.",
   'newRule': "Nieuwe regel",
   'editRule': "Regel bewerken",
   'noRules': "Nog geen regels",

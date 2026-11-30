@@ -1729,9 +1729,9 @@ class Worker {
 
   /// [ask] with its context as it stands now ([contextText]): its
   /// project's info read afresh, as every chat in a project shares it —
-  /// the copy it began with only if the project is gone — and the context
+  /// the copy it began with only if the project is gone — the context
   /// of each chat it is part of, outermost first, since a subchat has all
-  /// its parent has.
+  /// its parent has, and what the user allowed agents to do unasked.
   Future<ChatAsk> _withContext(ChatAsk ask) async {
     final row = ask.row;
     if (row == null) return ask;
@@ -1790,6 +1790,18 @@ class Worker {
       parent = up['parent_id'] as String?;
     }
     if (parents.isNotEmpty) fields['parents'] = parents;
+    try {
+      // In one order, so a list unchanged is not taken for a change.
+      final allows = await db
+          .from('agent_allows')
+          .select('rule')
+          .order('created_at')
+          .order('rule');
+      fields['allow'] = [for (final a in allows) '${a['rule']}'];
+    } catch (e) {
+      // A server without the table yet: allowed nothing more.
+      log('[${_short(ask.id)}] its allowed commands not read: $e');
+    }
     return fields.isEmpty ? ask : ask.withRow(fields);
   }
 

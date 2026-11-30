@@ -501,6 +501,16 @@ const Map<String, Object> fr = {
   'chatSkills': "Compétences",
   'agentRules': "Règles",
   'editRules': "Modifier les règles…",
+  'allowCommand': "Autoriser…",
+  'allowTitle': "Autoriser sans demander",
+  'allowHint':
+      "Chaque chat Claude pourra le faire sans demander dès son prochain démarrage. Bash(gh pr merge *) autorise tout gh pr merge.",
+  'allowRefusedHint':
+      "Chaque chat Claude pourra désormais le faire sans demander. Ce chat redémarre avec l'autorisation et réessaie.",
+  'allowedCommands': "Commandes autorisées",
+  'noAllows': "Rien d'autorisé pour l'instant",
+  'noAllowsHint':
+      "Quand le mode auto de Claude refuse une commande, touchez Autoriser en dessous. Chaque chat Claude pourra alors l'exécuter sans demander.",
   'newRule': "Nouvelle règle",
   'editRule': "Modifier la règle",
   'noRules': "Aucune règle pour l’instant",

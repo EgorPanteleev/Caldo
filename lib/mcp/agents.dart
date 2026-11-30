@@ -387,6 +387,11 @@ class ChatAsk {
     _ => null,
   };
 
+  /// What Claude may do without asking, as the user allowed it in the app
+  /// (`agent_allows`, Claude Code's own rules such as `Bash(gh pr merge
+  /// *)`), read afresh at each start by its worker.
+  List<String> get allow => _strings(_row?['allow']);
+
   /// Its own folder, once its worker has made it; then [dir] is where in
   /// it the program starts. A subchat's is its parent's.
   final Workspace? workspace;
@@ -555,6 +560,7 @@ String? settingsChanged(ChatAsk was, ChatAsk now, {bool context = true}) {
     if (_apart(was) != _apart(now)) _apart(now) == null ? 'no rules' : 'rules',
     if (context && was.context != now.context) 'context',
     if (was.account != now.account) 'account',
+    if (!same(was.allow, now.allow)) 'allowed commands',
   ];
   if (parts.isEmpty) return null;
   return 'Settings changed: ${parts.join(', ')}.';
@@ -891,6 +897,9 @@ List<String> claudeChoices(
   if (toFile) File(promptFile).writeAsStringSync(appended);
   final all = {
     ...settings,
+    // Combined by Claude with the user's own settings.json; narrow rules
+    // hold in auto mode too, where its classifier would refuse unasked.
+    if (ask.allow.isNotEmpty) 'permissions': {'allow': ask.allow},
     if (ask.plugins case final chosen?)
       'enabledPlugins': {for (final p in spec.plugins) p: chosen.contains(p)},
   };

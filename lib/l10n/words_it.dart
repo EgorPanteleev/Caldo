@@ -500,6 +500,16 @@ const Map<String, Object> it = {
   'chatSkills': "Competenze",
   'agentRules': "Regole",
   'editRules': "Modifica regole…",
+  'allowCommand': "Consenti…",
+  'allowTitle': "Consenti senza chiedere",
+  'allowHint':
+      "Ogni chat di Claude potrà farlo senza chiedere dal prossimo avvio. Bash(gh pr merge *) consente ogni gh pr merge.",
+  'allowRefusedHint':
+      "Ogni chat di Claude potrà farlo d'ora in poi senza chiedere. Questa chat riparte con il permesso e riprova.",
+  'allowedCommands': "Comandi consentiti",
+  'noAllows': "Ancora niente di consentito",
+  'noAllowsHint':
+      "Quando la modalità automatica di Claude rifiuta un comando, tocca Consenti sotto di esso. Così ogni chat di Claude potrà eseguirlo senza chiedere.",
   'newRule': "Nuova regola",
   'editRule': "Modifica regola",
   'noRules': "Ancora nessuna regola",

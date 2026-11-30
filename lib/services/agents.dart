@@ -930,6 +930,10 @@ class Agents extends ChangeNotifier {
   List<AgentWorker> workers = const [];
   List<Chat> chats = const [];
   List<AgentRule> rules = const [];
+
+  /// What Claude may do unasked in every chat (`agent_allows`), oldest
+  /// first: Claude Code's own allow rules.
+  List<String> allows = const [];
   List<AgentProject> projects = const [];
   List<AgentAccount> accounts = const [];
   bool loaded = false;
@@ -972,6 +976,7 @@ class Agents extends ChangeNotifier {
     if (_watching++ > 0) return;
     unawaited(load(recheckWorkers: true));
     unawaited(loadRules());
+    unawaited(loadAllows());
     unawaited(loadProjects());
     final client = _client;
     if (client == null) return;
@@ -1517,6 +1522,54 @@ class Agents extends ChangeNotifier {
       for (final c in subchatsOf(chat.id))
         if (c.live) c.id,
     ]);
+  }
+
+  /// Read when watching begins and kept by this device's own edits, as
+  /// [rules] are.
+  Future<void> loadAllows() async {
+    final client = _client;
+    if (client == null) return;
+    try {
+      final r = await client
+          .from('agent_allows')
+          .select('rule')
+          .order('created_at')
+          .order('rule');
+      allows = [for (final row in r) '${row['rule']}'];
+      notifyListeners();
+    } catch (_) {
+      // A server without the table yet, or offline: as they were.
+    }
+  }
+
+  /// [rule] allowed to every Claude chat from its next start. Allowed
+  /// from a command [chat] was refused, that chat is started again with
+  /// it once its turn is done and told to try again.
+  Future<void> allow(String rule, {String? chat, TalkFeed? over}) async {
+    rule = rule.trim();
+    if (rule.isEmpty) return;
+    if (!allows.contains(rule)) {
+      try {
+        await _client!.from('agent_allows').insert({'rule': rule});
+      } on PostgrestException catch (e) {
+        // Allowed already, from another device.
+        if (e.code != '23505') rethrow;
+      }
+      allows = [...allows, rule];
+      notifyListeners();
+    }
+    if (chat == null) return;
+    await _in(chat, 'settings');
+    await line(chat, 'I allowed `$rule` for you. Try it again.', over: over);
+  }
+
+  Future<void> disallow(String rule) async {
+    await _client!.from('agent_allows').delete().eq('rule', rule);
+    allows = [
+      for (final a in allows)
+        if (a != rule) a,
+    ];
+    notifyListeners();
   }
 
   /// [chat]'s notes, its agent's own, written as [text]: told to it, and

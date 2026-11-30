@@ -503,6 +503,16 @@ const Map<String, Object> de = {
   'chatSkills': "Skills",
   'agentRules': "Regeln",
   'editRules': "Regeln bearbeiten…",
+  'allowCommand': "Erlauben…",
+  'allowTitle': "Ohne Nachfrage erlauben",
+  'allowHint':
+      "Jeder Claude-Chat darf das ab seinem nächsten Start ohne Nachfrage tun. Bash(gh pr merge *) erlaubt jedes gh pr merge.",
+  'allowRefusedHint':
+      "Jeder Claude-Chat darf das ab jetzt ohne Nachfrage tun. Dieser Chat startet damit neu und versucht es noch einmal.",
+  'allowedCommands': "Erlaubte Befehle",
+  'noAllows': "Noch nichts erlaubt",
+  'noAllowsHint':
+      "Lehnt Claudes Auto-Modus einen Befehl ab, tippe darunter auf Erlauben. Dann darf jeder Claude-Chat ihn ohne Nachfrage ausführen.",
   'newRule': "Neue Regel",
   'editRule': "Regel bearbeiten",
   'noRules': "Noch keine Regeln",

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
+import '../mcp/allows.dart' show refusedByAuto;
 import '../mcp/usage.dart' show CarryOn, ChatUsage, CutOff;
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
@@ -39,6 +40,10 @@ class TalkView extends StatefulWidget {
   final bool savingCarryOn;
   final ValueChanged<ChatItem>? onCarry;
 
+  /// A tool Claude's auto mode refused, to be allowed from now on; null
+  /// where nothing can be (another agent's chat).
+  final ValueChanged<ChatItem>? onAllow;
+
   /// What the chat has spent, for which limit stopped it.
   final ChatUsage? usage;
 
@@ -57,6 +62,7 @@ class TalkView extends StatefulWidget {
     this.carryOnAt,
     this.savingCarryOn = false,
     this.onCarry,
+    this.onAllow,
     this.usage,
     this.padding = EdgeInsets.zero,
     this.bottomOverlap = 0,
@@ -316,6 +322,9 @@ class _TalkViewState extends State<TalkView> {
       body: item.body,
       open: _open.contains(item.id),
       onTap: () => _toggle(item.id),
+      onAllow: widget.onAllow == null || !refusedByAuto(item.body)
+          ? null
+          : () => widget.onAllow!(item),
     ),
     'ask' when item.body['questions'] is List => _Questions(
       body: item.body,
@@ -944,7 +953,15 @@ class _Tool extends StatelessWidget {
   final bool open;
   final VoidCallback onTap;
 
-  const _Tool({required this.body, required this.open, required this.onTap});
+  /// Under one auto mode refused: let it be done from now on.
+  final VoidCallback? onAllow;
+
+  const _Tool({
+    required this.body,
+    required this.open,
+    required this.onTap,
+    this.onAllow,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -978,6 +995,31 @@ class _Tool extends StatelessWidget {
                 )
               : null,
         ),
+        if (onAllow != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 22, top: 2),
+              child: TextButton.icon(
+                onPressed: onAllow,
+                style: TextButton.styleFrom(
+                  foregroundColor: p.text,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  textStyle: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                icon: Icon(
+                  Icons.verified_user_outlined,
+                  size: 15,
+                  color: p.muted,
+                ),
+                label: Text(S.of(context).allowCommand),
+              ),
+            ),
+          ),
         if (open && (detail.isNotEmpty || output.isNotEmpty))
           Padding(
             padding: const EdgeInsets.fromLTRB(26, 6, 0, 2),

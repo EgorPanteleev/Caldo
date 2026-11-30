@@ -518,6 +518,16 @@ const Map<String, Object> pl = {
   'chatSkills': "Umiejętności",
   'agentRules': "Zasady",
   'editRules': "Edytuj zasady…",
+  'allowCommand': "Zezwól…",
+  'allowTitle': "Zezwól bez pytania",
+  'allowHint':
+      "Każdy czat z Claude będzie mógł to robić bez pytania od następnego uruchomienia. Bash(gh pr merge *) zezwala na każde gh pr merge.",
+  'allowRefusedHint':
+      "Każdy czat z Claude może to teraz robić bez pytania. Ten czat uruchomi się ponownie z pozwoleniem i spróbuje jeszcze raz.",
+  'allowedCommands': "Dozwolone polecenia",
+  'noAllows': "Na razie nic nie jest dozwolone",
+  'noAllowsHint':
+      "Gdy tryb automatyczny Claude odmówi polecenia, stuknij Zezwól pod nim. Wtedy każdy czat z Claude będzie mógł je wykonać bez pytania.",
   'newRule': "Nowa zasada",
   'editRule': "Edytuj zasadę",
   'noRules': "Nie ma jeszcze zasad",

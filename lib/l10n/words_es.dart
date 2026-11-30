@@ -499,6 +499,16 @@ const Map<String, Object> es = {
   'chatSkills': "Habilidades",
   'agentRules': "Reglas",
   'editRules': "Editar reglas…",
+  'allowCommand': "Permitir…",
+  'allowTitle': "Permitir sin preguntar",
+  'allowHint':
+      "Cualquier chat de Claude podrá hacerlo sin preguntar desde su próximo inicio. Bash(gh pr merge *) permite cualquier gh pr merge.",
+  'allowRefusedHint':
+      "Cualquier chat de Claude podrá hacerlo sin preguntar desde ahora. Este chat se reinicia con el permiso y lo vuelve a intentar.",
+  'allowedCommands': "Comandos permitidos",
+  'noAllows': "Aún no hay nada permitido",
+  'noAllowsHint':
+      "Cuando el modo automático de Claude rechace un comando, toca Permitir debajo. Así cualquier chat de Claude podrá ejecutarlo sin preguntar.",
   'newRule': "Nueva regla",
   'editRule': "Editar regla",
   'noRules': "Aún no hay reglas",
