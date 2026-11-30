@@ -529,7 +529,10 @@ class ClaudeTalk extends Talk {
           sink.stands('running', note: 'Waiting for ${_background.join(', ')}');
         } else {
           _waited();
-          sink.stands('finished');
+          // A tool refused its permission on the way: the rest waits for
+          // the user's leave, however the last words put it.
+          final denied = (line['permission_denials'] as List?)?.isNotEmpty;
+          sink.stands(denied == true && !failed ? 'your_turn' : 'finished');
         }
     }
   }
