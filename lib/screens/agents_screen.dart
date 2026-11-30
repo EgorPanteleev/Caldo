@@ -38,6 +38,7 @@ import '../widgets/date_time_pickers.dart';
 import '../widgets/desk.dart';
 import '../widgets/form_actions.dart';
 import '../widgets/glass.dart';
+import '../widgets/limit_ring.dart';
 import '../widgets/photo_viewer.dart';
 import '../widgets/quick_add_bar.dart'
     show BarRoom, GroundFade, KeyboardGap, KeyboardLift, KeyboardRoom;
@@ -468,14 +469,15 @@ Color _stateColour(AppPalette p, ChatState state) => switch (state) {
   ChatState.idle => p.muted,
   ChatState.finished => p.text,
   ChatState.yourTurn => AppColors.overdue,
-  ChatState.limited => p.text,
+  ChatState.limited => AppColors.limit,
   ChatState.ended => p.faint,
   ChatState.failed => AppColors.danger,
 };
 
 /// A chat's state at a glance, [size] across: a dot; a ring while it is
-/// ready and has done nothing yet, a flag once a turn has finished, and
-/// a pause icon when the account has run out of usage.
+/// ready and has done nothing yet, a dot with a tick cut out once a turn
+/// has finished, and an amber ring closing towards the reset while the
+/// account's usage limit holds it.
 class _StateMark extends StatelessWidget {
   final Chat chat;
   final double size;
@@ -495,33 +497,50 @@ class _StateMark extends StatelessWidget {
     final state = chat.state;
     final away = agents.away(chat) != null;
     final colour = away ? p.faint : _stateColour(p, state);
+    // The marks below are drawn larger than the dot, to be read at all;
+    // they overflow its square so the row doesn't move.
+    Widget larger(double by, Widget child) => SizedBox.square(
+      dimension: size,
+      child: OverflowBox(
+        maxWidth: size * by,
+        maxHeight: size * by,
+        child: child,
+      ),
+    );
+    if (away) {
+      return larger(
+        1.8,
+        Icon(Icons.cloud_off_rounded, size: size * 1.8, color: colour),
+      );
+    }
+    if (state == ChatState.limited) {
+      // Stopped when its state last changed: `updated_at` is stamped for
+      // nothing else.
+      return larger(
+        1.45,
+        LimitRing(
+          from: chat.updatedAt,
+          until: limitLifts(chat.usage),
+          size: size * 1.45,
+        ),
+      );
+    }
+    if (state == ChatState.finished) {
+      // The glyph's circle is five sixths of its box.
+      return larger(
+        1.6,
+        Icon(Icons.check_circle_rounded, size: size * 1.6, color: colour),
+      );
+    }
     return SizedBox.square(
       dimension: size,
-      child: away || state == ChatState.finished || state == ChatState.limited
-          // Drawn larger than the dot, as an icon's strokes are thin; it
-          // overflows its square so the row doesn't move.
-          ? OverflowBox(
-              maxWidth: size * 1.8,
-              maxHeight: size * 1.8,
-              child: Icon(
-                away
-                    ? Icons.cloud_off_rounded
-                    : state == ChatState.limited
-                    ? Icons.pause_circle_outline_rounded
-                    : Icons.flag_rounded,
-                size: size * 1.8,
-                color: colour,
-              ),
-            )
-          : DecoratedBox(
-              decoration: BoxDecoration(
-                color: _ring(state) ? null : colour,
-                border: _ring(state)
-                    ? Border.all(color: colour, width: 1.4)
-                    : null,
-                shape: BoxShape.circle,
-              ),
-            ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: _ring(state) ? null : colour,
+          border: _ring(state) ? Border.all(color: colour, width: 1.4) : null,
+          shape: BoxShape.circle,
+        ),
+      ),
     );
   }
 }
