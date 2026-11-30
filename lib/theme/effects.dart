@@ -208,10 +208,12 @@ const blendModes = [
   'luminosity',
 ];
 
-const _samplings = ['boxcar', 'triangular', 'dirac'];
-
-/// Every effect Blur my Shell's pipelines can be made of, with its
-/// settings as it has them. Those drawn by a shader of ours ([shader]) need
+/// The effects a surface's run is made of: Caldo's grain and those of
+/// Blur my Shell's that read as a look rather than a trick. Its noise
+/// (the grain again, darker, costlier and not on the desktop), pixelize,
+/// edges, the vapour wave and the colour-space and corner effects were
+/// dropped; a look kept with one reads it as a grain, or passes it over
+/// ([Effect.fromJson]). Those drawn by a shader of ours ([shader]) need
 /// a renderer that can run one over the screen: Impeller, which the phone
 /// has and the desktop does not; there they are passed over.
 enum EffectKind {
@@ -237,23 +239,6 @@ enum EffectKind {
     Param('contrast', ParamType.amount, most: 2, stock: 1.0),
     Param('centre', ParamType.amount, stock: 0.5),
     Param('saturation', ParamType.amount, most: 2, stock: 1.0),
-  ]),
-  noise('noise', 'shaders/fx_noise.frag', [
-    Param('amount', ParamType.amount, stock: 0.15),
-    Param('lightness', ParamType.amount, most: 2, stock: 0.6),
-    Param('size', ParamType.whole, least: 1, most: 8, stock: 1, unit: '×'),
-  ]),
-  pixelize('pixel', 'shaders/fx_scale.frag', [
-    Param('factor', ParamType.whole, least: 1, most: 50, stock: 8),
-    Param('sampling', ParamType.choice, choices: _samplings, stock: 0),
-  ]),
-  derivative('edges', 'shaders/fx_derivative.frag', [
-    Param(
-      'operation',
-      ParamType.choice,
-      choices: ['step1', 'step2', 'laplacian'],
-      stock: 0,
-    ),
   ]),
   image('image', 'shaders/fx_image.frag', [
     Param('path', ParamType.file, stock: ''),
@@ -288,28 +273,7 @@ enum EffectKind {
     Param('shadow', ParamType.amount, stock: 0.2),
     Param('tint', ParamType.amount, stock: 0.0),
     Param('tintColour', ParamType.colour, stock: 0xFFFFFFFF),
-  ]),
-  wave('wave', 'shaders/fx_wave.frag', [
-    Param('frequency', ParamType.amount, most: 100, stock: 20.0),
-    Param('amplitude', ParamType.amount, most: 100, stock: 15.0),
-    Param('octaves', ParamType.whole, most: 6, stock: 3),
-    Param('dispersion', ParamType.amount, most: 100, stock: 0.0),
-    Param('grain', ParamType.amount, most: 100, stock: 0.0),
-    Param('saturation', ParamType.amount, most: 2, stock: 1.0),
-    Param('brightness', ParamType.amount, most: 2, stock: 1.0),
-    Param('zoom', ParamType.amount, least: 0.5, most: 2, stock: 1.0),
-    Param('flow', ParamType.toggle, stock: 0),
-    Param('speed', ParamType.amount, most: 5, stock: 1.0),
-  ]),
-  downscale('downscale', 'shaders/fx_scale.frag', [
-    Param('factor', ParamType.whole, least: 1, most: 50, stock: 2),
-    Param('sampling', ParamType.choice, choices: _samplings, stock: 0),
-  ], advanced: true),
-  upscale('upscale', 'shaders/fx_scale.frag', [
-    Param('factor', ParamType.whole, least: 1, most: 50, stock: 2),
-  ], advanced: true),
-  rgbToHsl('toHsl', 'shaders/fx_hsl.frag', [], advanced: true),
-  hslToRgb('toRgb', 'shaders/fx_hsl.frag', [], advanced: true);
+  ]);
 
   /// Its icon's name in [effectIcons].
   final String icon;
@@ -319,16 +283,7 @@ enum EffectKind {
   final String? shader;
   final List<Param> params;
 
-  /// Only of use with another (Blur my Shell's "advanced effects"): the
-  /// image in another colour space, or in a corner.
-  final bool advanced;
-
-  const EffectKind(
-    this.icon,
-    this.shader,
-    this.params, {
-    this.advanced = false,
-  });
+  const EffectKind(this.icon, this.shader, this.params);
 
   String label(S s) => s.fx('e_$name');
   String hint(S s) => s.fx('h_$name');
@@ -367,6 +322,12 @@ class Effect {
 
   static Effect? fromJson(Object? json) {
     if (json is! Map) return null;
+    // Blur my Shell's noise, dropped, was a grain; kept at its size.
+    if (json['kind'] == 'noise') {
+      return Effect(EffectKind.grain, {
+        if (json['size'] case final Object size) 'size': size,
+      });
+    }
     final kind = EffectKind.values.asNameMap()[json['kind']];
     if (kind == null) return null;
     return Effect(kind, {
@@ -385,10 +346,9 @@ class Effect {
   int get hashCode => Object.hash(kind, jsonEncode(toJson()));
 }
 
-/// Where a run of effects is drawn, for the few that need to know: the
-/// glass's rectangle on the screen and its corners in physical pixels, and
-/// the time for a flowing wave.
-typedef Placing = ({Rect rect, double radius, double time});
+/// Where a run of effects is drawn, for the liquid glass: the glass's
+/// rectangle on the screen and its corners in physical pixels.
+typedef Placing = ({Rect rect, double radius});
 
 /// Building a surface's effects into the one filter the renderer runs over
 /// what is under it.
@@ -448,10 +408,6 @@ abstract final class Effects {
   /// copy, Impeller drew nothing at all for them.
   static bool shaded(List<Effect> effects) =>
       shaders && effects.any((e) => e.kind.shader != null);
-
-  /// Whether [effects] are drawn afresh every frame.
-  static bool flowing(List<Effect> effects) =>
-      effects.any((e) => e.kind == EffectKind.wave && e['flow'] == 1);
 
   /// Whether [effects] are a plain blur and nothing else, as built: the
   /// head then fades it out in bands.
@@ -716,28 +672,6 @@ abstract final class Effects {
     }
 
     switch (e.kind) {
-      case EffectKind.noise:
-        put(e.number('amount'));
-        put(e.number('lightness'));
-        put(e.number('size'));
-      case EffectKind.pixelize || EffectKind.downscale || EffectKind.upscale:
-        put(switch (e.kind) {
-          EffectKind.pixelize => 0,
-          EffectKind.downscale => 1,
-          _ => 2,
-        });
-        // Pixelize's cells are in points, as on the screen they are seen;
-        // the corner effects' scale is the image's own.
-        put(
-          e.kind == EffectKind.pixelize
-              ? e.number('factor') * ratio
-              : e.number('factor'),
-        );
-        put(e.kind == EffectKind.upscale ? 2 : e.number('sampling'));
-      case EffectKind.derivative:
-        put(e.number('operation'));
-      case EffectKind.rgbToHsl || EffectKind.hslToRgb:
-        put(e.kind == EffectKind.rgbToHsl ? 0 : 1);
       case EffectKind.image:
         final picture = _picture(e['path'] as String);
         if (picture == null) return null;
@@ -769,17 +703,6 @@ abstract final class Effects {
         put(e.number('shadow'));
         put(e.number('tint'));
         colour(e['tintColour'] as int);
-      case EffectKind.wave:
-        put(e.number('frequency'));
-        put(e.number('amplitude') * ratio);
-        put(e.number('octaves'));
-        put(e.number('dispersion') * ratio);
-        put(e.number('grain'));
-        put(e.number('saturation'));
-        put(e.number('brightness'));
-        put(e.number('zoom'));
-        put(e['flow'] == 1 ? (at?.time ?? 0) * e.number('speed') : 0);
-        put(ratio);
       default:
         return null;
     }

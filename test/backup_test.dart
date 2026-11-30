@@ -168,7 +168,7 @@ void main() {
     final look = const Look(corners: 6, cardInk: 1.5).withEffects(
       Surface.plus,
       [
-        Effect(EffectKind.noise, {'amount': 0.4}),
+        Effect(EffectKind.luminosity, {'contrast': 1.4}),
         Effect(EffectKind.blur, {'radius': 4.0}),
       ],
     );

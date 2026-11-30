@@ -266,7 +266,8 @@ void main() {
     expect(settings.look.colourOf(Surface.head, Brightness.dark)!.a, 0);
 
     // Opened, its radius dragged to none while the finger is down, and
-    // kept once let go.
+    // kept once let go: drawn again between the steps, as on a phone,
+    // the tile is kept and the drag with it.
     await tester.scrollUntilVisible(
       find.text('1. Blur'),
       200,
@@ -278,12 +279,20 @@ void main() {
     await tester.tap(find.text('1. Blur'));
     await tester.pumpAndSettle();
     expect(find.text('17'), findsOneWidget);
-    await tester.drag(find.byType(Slider).at(1), const Offset(-600, 0));
+    final radius = await tester.startGesture(
+      tester.getCenter(find.byType(Slider).at(1)),
+    );
+    await radius.moveBy(const Offset(-40, 0));
+    await tester.pump();
+    expect(settings.tried.value, isNotNull);
+    await radius.moveBy(const Offset(-600, 0));
+    await tester.pump();
+    await radius.up();
     await tester.pumpAndSettle();
     expect(Look.current.effectsOf(Surface.head).first.number('radius'), 0);
     expect(settings.look.effectsOf(Surface.head).first.number('radius'), 0);
 
-    // Noise added after it, from the list of every effect.
+    // Luminosity added after it, from the list of every effect.
     await tester.scrollUntilVisible(
       find.text('Add effect'),
       200,
@@ -293,13 +302,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add effect'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.textContaining('Noise —'));
+    await tester.ensureVisible(find.textContaining('Luminosity —'));
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Noise —'));
+    await tester.tap(find.textContaining('Luminosity —'));
     await tester.pumpAndSettle();
     expect(settings.look.effectsOf(Surface.head).map((e) => e.kind), [
       EffectKind.blur,
-      EffectKind.noise,
+      EffectKind.luminosity,
     ]);
     expect(Surface.tabBar.stock, settings.look.effectsOf(Surface.tabBar));
 
@@ -321,7 +330,7 @@ void main() {
     expect(settings.look.effectsOf(Surface.head), Surface.head.stock);
     tester.state<NavigatorState>(find.byType(Navigator).last).pop();
     await tester.pumpAndSettle();
-    expect(find.textContaining('· Blur → Noise'), findsNWidgets(3));
+    expect(find.textContaining('· Blur → Luminosity'), findsNWidgets(3));
 
     // The cards' frost is their grain, and goes with it.
     await tester.scrollUntilVisible(

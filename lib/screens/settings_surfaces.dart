@@ -358,21 +358,12 @@ const _surfaceIcons = {
 };
 
 const _effectIcons = {
-  'tint': Icons.format_color_fill_rounded,
-  'noise': Icons.scatter_plot_outlined,
   'blur': Icons.blur_on_rounded,
   'palette': Icons.palette_outlined,
   'brightness': Icons.brightness_6_outlined,
   'grain': Icons.grain_rounded,
-  'pixel': Icons.grid_view_rounded,
-  'edges': Icons.auto_graph_rounded,
   'image': Icons.image_outlined,
   'glass': Icons.water_drop_outlined,
-  'wave': Icons.waves_rounded,
-  'downscale': Icons.zoom_in_map_rounded,
-  'upscale': Icons.zoom_out_map_rounded,
-  'toHsl': Icons.invert_colors_rounded,
-  'toRgb': Icons.invert_colors_off_rounded,
 };
 
 /// A glass's effects in a line, in the order they are drawn.
@@ -509,7 +500,6 @@ class _SurfacePageState extends State<_SurfacePage> {
 
   List<Widget> _effects(BuildContext context, SettingsProvider settings) {
     final s = S.of(context);
-    final p = AppTheme.of(context);
     final surface = widget.surface;
     final effects = settings.shownLook.effectsOf(surface);
     Look lookWith(List<Effect> list) =>
@@ -540,7 +530,10 @@ class _SurfacePageState extends State<_SurfacePage> {
               children: [
                 for (var i = 0; i < effects.length; i++)
                   _EffectTile(
-                    key: ObjectKey((i, effects[i].kind)),
+                    // By value: an ObjectKey of a record made each build
+                    // was a new key at each slider step, and the tile,
+                    // built afresh, dropped the drag.
+                    key: ValueKey((i, effects[i].kind)),
                     index: i,
                     effect: effects[i],
                     open: _open == i,
@@ -606,19 +599,11 @@ class _SurfacePageState extends State<_SurfacePage> {
           ),
         ],
       ),
-      if (Effects.flowing(effects))
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-          child: Text(
-            s.fx('flowCost'),
-            style: TextStyle(color: p.faint, fontSize: 12.5),
-          ),
-        ),
     ];
   }
 }
 
-/// The list of effects to add one from, the advanced ones last.
+/// The list of effects to add one from.
 Future<EffectKind?> _pickEffect(BuildContext context) {
   final s = S.of(context);
   return choose<EffectKind>(
@@ -626,10 +611,7 @@ Future<EffectKind?> _pickEffect(BuildContext context) {
     title: s.fx('add'),
     selected: null,
     options: [
-      for (final kind in [
-        ...EffectKind.values.where((k) => !k.advanced),
-        ...EffectKind.values.where((k) => k.advanced),
-      ])
+      for (final kind in EffectKind.values)
         Option(
           kind,
           kind.drawn
