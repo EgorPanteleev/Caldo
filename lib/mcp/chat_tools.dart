@@ -83,6 +83,21 @@ abstract class ChatDesk {
   /// [chat]'s notes written as [notes], only if they are still [was];
   /// whether they were.
   Future<bool> setNotes(String chat, String notes, {required String was});
+
+  /// Every permission set (`agent_allow_sets`): id, name, rules; by name.
+  Future<List<Map<String, dynamic>>> allowSets();
+
+  /// [fields] (name, rules) as set [id], or as a new set without one; the
+  /// set as the server keeps it.
+  Future<Map<String, dynamic>> saveAllowSet(
+    String? id,
+    Map<String, Object?> fields,
+  );
+
+  /// The ids of the sets [chat] has (`chats.allow_sets`).
+  Future<List<String>> chatAllowSets(String chat);
+
+  Future<void> setChatAllowSets(String chat, List<String> ids);
 }
 
 /// [ChatDesk] on Supabase, signed in as the MCP server is.
@@ -268,6 +283,38 @@ class SupabaseChatDesk implements ChatDesk {
           .select('id')
           .maybeSingle() !=
       null;
+
+  @override
+  Future<List<Map<String, dynamic>>> allowSets() async => (await _db)
+      .from('agent_allow_sets')
+      .select('id, name, rules')
+      .order('name');
+
+  @override
+  Future<Map<String, dynamic>> saveAllowSet(
+    String? id,
+    Map<String, Object?> fields,
+  ) async {
+    final table = (await _db).from('agent_allow_sets');
+    final query = id == null
+        ? table.insert(fields)
+        : table.update(fields).eq('id', id);
+    return query.select('id, name, rules').single();
+  }
+
+  @override
+  Future<List<String>> chatAllowSets(String chat) async {
+    final row = await (await _db)
+        .from('chats')
+        .select('allow_sets')
+        .eq('id', chat)
+        .single();
+    return [for (final id in row['allow_sets'] as List? ?? const []) '$id'];
+  }
+
+  @override
+  Future<void> setChatAllowSets(String chat, List<String> ids) async =>
+      (await _db).from('chats').update({'allow_sets': ids}).eq('id', chat);
 }
 
 /// Chats talking to each other: tools for an agent in one of Caldo's chats
@@ -910,6 +957,150 @@ class ChatTools {
     return 'Subscription #$id ended.';
   }
 
+  // ---- Permission sets --------------------------------------------------
+
+  /// A rule that would let a chat run anything at all: a set is for
+  /// named commands, and one this wide is the user's to write.
+  static bool _boundless(String rule) =>
+      RegExp(r'^(\*|Bash(\(\s*:?\*\s*\))?)$').hasMatch(rule);
+
+  static List<String> _rulesOf(Object? given) => [
+    if (given is List)
+      for (final r in given.map((r) => '$r'.trim()).toSet())
+        if (r.isNotEmpty) r,
+  ];
+
+  static List<String> _namesOf(Object? given) => [
+    if (given is List)
+      for (final n in given.map((n) => '$n'.trim()).toSet())
+        if (n.isNotEmpty) n,
+  ];
+
+  /// The set named [name], by its name in any case; null if none.
+  static Map<String, dynamic>? _setNamed(
+    List<Map<String, dynamic>> sets,
+    String name,
+  ) => sets
+      .where((s) => '${s['name']}'.toLowerCase() == name.trim().toLowerCase())
+      .firstOrNull;
+
+  static bool _same(List<String> a, List<String> b) =>
+      a.length == b.length &&
+      [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((s) => s);
+
+  static List<String> _rulesIn(Map set) => [
+    for (final r in set['rules'] as List? ?? const []) '$r',
+  ];
+
+  Future<String> permissionSets(Map<String, Object?> args) async {
+    final sets = await desk.allowSets();
+    final named = '${args['chat'] ?? ''}'.trim().isNotEmpty;
+    final chat = named ? await _chat(args['chat']) : null;
+    final has = chat == null
+        ? const <String>{}
+        : (await desk.chatAllowSets(chat['id'] as String)).toSet();
+    if (sets.isEmpty) return 'No permission sets yet.';
+    return [
+      if (chat != null)
+        '"${_titleOf(chat)}" [${_short(chat['id'])}] has '
+            '${has.isEmpty ? 'none of them' : 'those marked ✓'}.',
+      for (final s in sets)
+        [
+          '${has.contains(s['id']) ? '✓ ' : ''}${s['name']} '
+              '(${_rulesIn(s).length} rules):',
+          for (final r in _rulesIn(s)) '  $r',
+        ].join('\n'),
+    ].join('\n\n');
+  }
+
+  Future<String> savePermissionSet(Map<String, Object?> args) async {
+    final name = '${args['name'] ?? ''}'.trim();
+    if (name.isEmpty || name.length > 100) {
+      throw const Refusal("Give the set's name (1–100 characters).");
+    }
+    final whole = args.containsKey('rules') ? _rulesOf(args['rules']) : null;
+    final add = _rulesOf(args['add']);
+    final drop = _rulesOf(args['remove']).toSet();
+    if (whole == null && add.isEmpty && drop.isEmpty) {
+      throw const Refusal('Give rules (the whole set), or add and remove.');
+    }
+    final wide = [...?whole, ...add].where(_boundless);
+    if (wide.isNotEmpty) {
+      throw Refusal(
+        '${wide.join(', ')} would allow any command: name the commands, '
+        'as Bash(gh release create *). The user can add such a rule '
+        'in Caldo themselves.',
+      );
+    }
+    final had = _setNamed(await desk.allowSets(), name);
+    final was = had == null ? const <String>[] : _rulesIn(had);
+    final rules = {
+      ...whole ?? was,
+      ...add,
+    }.where((r) => !drop.contains(r)).toList();
+    if (rules.length > 500) {
+      throw const Refusal('A set holds at most 500 rules.');
+    }
+    if (had != null && _same(rules, was)) return 'Nothing changed.';
+    final saved = await desk.saveAllowSet(had?['id'] as String?, {
+      'name': had?['name'] ?? name,
+      'rules': rules,
+    });
+    return '${had == null ? 'Made' : 'Changed'} the permission set '
+        '"${saved['name']}" (${_rulesIn(saved).length} rules). Chats that '
+        'have it are given its rules from their next start.';
+  }
+
+  Future<String> givePermissionSets(Map<String, Object?> args) async {
+    final chat = await _chat(args['chat']);
+    final id = chat['id'] as String;
+    final name = '"${_titleOf(chat)}" [${_short(id)}]';
+    // What a chat may do without asking is the user's to widen: an agent
+    // may set up another chat's, not its own.
+    if (id == self) {
+      throw const Refusal(
+        "A chat can't give itself permission sets: the user picks them in "
+        "this chat's settings › Permissions.",
+      );
+    }
+    if (chat['agent'] != 'claude') {
+      throw Refusal('$name runs ${chat['agent']}: sets are for Claude chats.');
+    }
+    final give = _namesOf(args['sets']);
+    final take = _namesOf(args['remove']);
+    if (give.isEmpty && take.isEmpty) {
+      throw const Refusal('Give sets to add, or remove (see permission_sets).');
+    }
+    final sets = await desk.allowSets();
+    Map<String, dynamic> found(String n) =>
+        _setNamed(sets, n) ??
+        (throw Refusal('No permission set "$n" (see permission_sets).'));
+    final adding = [for (final n in give) '${found(n)['id']}'];
+    final dropping = {for (final n in take) '${found(n)['id']}'};
+    final was = await desk.chatAllowSets(id);
+    final now = {...was, ...adding}.where((s) => !dropping.contains(s));
+    final ids = now.toList();
+    if (_same(ids, was)) return '$name already has them.';
+    await desk.setChatAllowSets(id, ids);
+    final names = [
+      for (final s in sets)
+        if (ids.contains(s['id'])) '${s['name']}',
+    ];
+    final has = names.isEmpty ? 'no sets' : names.join(', ');
+    if (_gone.contains(chat['state'])) {
+      return '$name now has $has, from when it is started again.';
+    }
+    // Told as the app's settings are: its program started again with
+    // them once the turn under way ends.
+    await desk.send({
+      'chat_id': id,
+      'kind': 'settings',
+      'key': 's${_now().microsecondsSinceEpoch}${Random().nextInt(1 << 20)}',
+    });
+    return '$name now has $has: its program starts again with them once '
+        'the turn it may be on ends.';
+  }
+
   // ---- Pull requests ----------------------------------------------------
 
   /// Which chat opened a pull request: the one to talk to about it. Known
@@ -1225,6 +1416,54 @@ class ChatTools {
       notify,
     ),
     Tool(
+      'permission_sets',
+      "The user's permission sets: named lists of Claude Code allow rules "
+          '(Bash(gh pr merge *)) a Claude chat in Caldo may be given, to '
+          'run those commands without asking. With a chat, marks the sets '
+          'it has.',
+      _shape({
+        'chat': {
+          'type': 'string',
+          'description': 'Mark the sets this chat has ([abcd1234]).',
+        },
+      }),
+      permissionSets,
+      reads: true,
+    ),
+    Tool(
+      'save_permission_set',
+      'Makes a permission set, or changes one, by its name: rules for the '
+          'whole set, or add and remove. Rules are Claude Code allow rules, '
+          'as narrow as will do (Bash(gh release create *)); one allowing '
+          'any command is refused. Chats that have the set get its rules '
+          'from their next start.',
+      _shape(
+        {
+          'name': {'type': 'string'},
+          'rules': _ruleList('Every rule of the set, in place of all.'),
+          'add': _ruleList('Rules to add.'),
+          'remove': _ruleList('Rules to take out.'),
+        },
+        ['name'],
+      ),
+      savePermissionSet,
+    ),
+    Tool(
+      'give_permission_sets',
+      'Gives another Claude chat permission sets, or takes them back, by '
+          'name (see permission_sets); its program starts again with them '
+          'once its turn ends. Not this chat: the user widens its own.',
+      _shape(
+        {
+          'chat': _chatId,
+          'sets': _ruleList('Names of sets to give it.'),
+          'remove': _ruleList('Names of sets to take from it.'),
+        },
+        ['chat'],
+      ),
+      givePermissionSets,
+    ),
+    Tool(
       'pull_chat',
       'Which of the user\'s chats opened a GitHub pull request, so you can '
           'talk to it about it with message_chat. Known for those opened '
@@ -1308,6 +1547,12 @@ class ChatTools {
     ),
   ];
 
+  static Map<String, Object?> _ruleList(String description) => {
+    'type': 'array',
+    'items': {'type': 'string'},
+    'description': description,
+  };
+
   static const _notesChat = {
     'type': 'string',
     'description': 'The chat ([abcd1234]); default this one.',
@@ -1328,6 +1573,9 @@ class ChatTools {
       'as /clear does. project_info and update_project_info read and keep '
       "current a project's info, which its chats read in place of "
       'CLAUDE.md; chat_notes and update_chat_notes a chat\'s notes, kept by '
-      'its agent for itself across restarts and cleared contexts. notify sends the user a notification on their phone. '
+      'its agent for itself across restarts and cleared contexts. '
+      'permission_sets, save_permission_set and give_permission_sets keep '
+      'the named lists of commands a Claude chat may run without asking. '
+      'notify sends the user a notification on their phone. '
       'Use send_image to show a local picture to the user in this chat.';
 }

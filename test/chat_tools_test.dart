@@ -163,6 +163,37 @@ class _Desk implements ChatDesk {
     notes_[chat] = notes;
     return true;
   }
+
+  final sets_ = <Map<String, dynamic>>[];
+
+  /// Chats' permission sets' ids, by chat.
+  final chatSets = <String, List<String>>{};
+
+  @override
+  Future<List<Map<String, dynamic>>> allowSets() async => [
+    for (final s in sets_) {...s},
+  ]..sort((a, b) => '${a['name']}'.compareTo('${b['name']}'));
+
+  @override
+  Future<Map<String, dynamic>> saveAllowSet(
+    String? id,
+    Map<String, Object?> fields,
+  ) async {
+    if (id == null) {
+      final made = {'id': 'set${sets_.length + 1}', ...fields};
+      sets_.add(made);
+      return {...made};
+    }
+    final s = sets_.singleWhere((s) => s['id'] == id)..addAll(fields);
+    return {...s};
+  }
+
+  @override
+  Future<List<String>> chatAllowSets(String chat) async => [...?chatSets[chat]];
+
+  @override
+  Future<void> setChatAllowSets(String chat, List<String> ids) async =>
+      chatSets[chat] = ids;
 }
 
 /// [_Desk] whose project changes between the tool's read and its save.
@@ -517,6 +548,118 @@ void main() {
       await expectLater(run('unsubscribe', {'id': 9}), throwsA(isA<Refusal>()));
       tools = ChatTools(desk, poll: const Duration(milliseconds: 1));
       await refused({'repo': 'a/b'}, 'not in one of Caldo');
+    });
+  });
+
+  group('permission sets', () {
+    Future<void> refused(String tool, Map<String, Object?> args, String why) =>
+        expectLater(
+          run(tool, args),
+          throwsA(
+            isA<Refusal>().having((r) => r.message, 'message', contains(why)),
+          ),
+        );
+
+    test('are made, changed and listed by name', () async {
+      expect(await run('permission_sets', {}), 'No permission sets yet.');
+      await run('save_permission_set', {
+        'name': 'Release',
+        'rules': ['Bash(gh release create *)', ' Bash(gh pr merge *) ', ''],
+      });
+      expect(desk.sets_.single['rules'], [
+        'Bash(gh release create *)',
+        'Bash(gh pr merge *)',
+      ]);
+      await run('save_permission_set', {
+        'name': 'release',
+        'add': ['Bash(gh release view *)'],
+        'remove': ['Bash(gh pr merge *)'],
+      });
+      expect(desk.sets_.single['name'], 'Release');
+      expect(desk.sets_.single['rules'], [
+        'Bash(gh release create *)',
+        'Bash(gh release view *)',
+      ]);
+      expect(
+        await run('save_permission_set', {
+          'name': 'Release',
+          'add': ['Bash(gh release view *)'],
+        }),
+        'Nothing changed.',
+      );
+      expect(
+        await run('permission_sets', {}),
+        'Release (2 rules):\n  Bash(gh release create *)\n'
+        '  Bash(gh release view *)',
+      );
+    });
+
+    test('refuse a rule allowing anything', () async {
+      for (final rule in ['Bash', 'Bash(*)', 'Bash(:*)', '*']) {
+        await refused('save_permission_set', {
+          'name': 'All',
+          'rules': [rule],
+        }, 'any command');
+      }
+      await refused('save_permission_set', {'name': 'X'}, 'Give rules');
+      expect(desk.sets_, isEmpty);
+    });
+
+    test('are given to another chat, which is told to restart', () async {
+      desk.sets_.addAll([
+        {'id': 's1', 'name': 'Release', 'rules': <String>[]},
+        {'id': 's2', 'name': 'Flutter', 'rules': <String>[]},
+      ]);
+      expect(
+        await run('give_permission_sets', {
+          'chat': 'bbbb2222',
+          'sets': ['release', 'Flutter'],
+        }),
+        contains('now has Flutter, Release'),
+      );
+      expect(desk.chatSets['bbbb2222-0000'], ['s1', 's2']);
+      expect(desk.sent.single['kind'], 'settings');
+      expect(desk.sent.single['chat_id'], 'bbbb2222-0000');
+      expect(
+        await run('permission_sets', {'chat': 'bbbb2222'}),
+        contains('✓ Release'),
+      );
+      await run('give_permission_sets', {
+        'chat': 'bbbb2222',
+        'remove': ['Flutter'],
+      });
+      expect(desk.chatSets['bbbb2222-0000'], ['s1']);
+      expect(
+        await run('give_permission_sets', {
+          'chat': 'bbbb2222',
+          'sets': ['Release'],
+        }),
+        contains('already has'),
+      );
+      // Ended: kept for its next start, nothing sent.
+      await run('give_permission_sets', {
+        'chat': 'cccc3333',
+        'sets': ['Release'],
+      });
+      expect(desk.chatSets['cccc3333-0000'], ['s1']);
+      expect(desk.sent, hasLength(2));
+    });
+
+    test('are not given to this chat, a Codex one, or unknown', () async {
+      desk.sets_.add({'id': 's1', 'name': 'Release', 'rules': <String>[]});
+      await refused('give_permission_sets', {
+        'chat': 'aaaa1111',
+        'sets': ['Release'],
+      }, "can't give itself");
+      await refused('give_permission_sets', {
+        'chat': 'dddd4444',
+        'sets': ['Release'],
+      }, 'Claude chats');
+      await refused('give_permission_sets', {
+        'chat': 'bbbb2222',
+        'sets': ['Nope'],
+      }, 'No permission set "Nope"');
+      expect(desk.chatSets, isEmpty);
     });
   });
 
