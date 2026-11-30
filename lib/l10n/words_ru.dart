@@ -653,6 +653,9 @@ const Map<String, Object> ru = {
   'chatCarryOnWaiting': "Ожидание автопродолжения",
   'chatCarryOnFailed':
       "Не удалось изменить автопродолжение. Попробуйте ещё раз.",
+  'chatCarryOnAlways': "Продолжать после лимитов",
+  'chatCarryOnAlwaysHint':
+      "Каждый раз, когда лимит остановит чат, он продолжит сам после сброса лимита.",
   'chatLimitTitle': "Лимит использования исчерпан",
   'chatLimitResets': "{limit} · сбросится {when}",
   'chatLimitLifted': "Лимит сбросился",

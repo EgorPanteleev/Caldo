@@ -635,6 +635,9 @@ const Map<String, Object> it = {
   'chatCarryOnScheduled': "Ripresa automatica prevista per {when}",
   'chatCarryOnWaiting': "In attesa della ripresa automatica",
   'chatCarryOnFailed': "Impossibile modificare la ripresa automatica. Riprova.",
+  'chatCarryOnAlways': "Continua dopo i limiti di utilizzo",
+  'chatCarryOnAlwaysHint':
+      "Ogni volta che un limite lo ferma, riprende da solo quando il limite si azzera.",
   'chatLimitTitle': "Limite di utilizzo raggiunto",
   'chatLimitResets': "{limit} · si azzera {when}",
   'chatLimitLifted': "Il limite si è azzerato",

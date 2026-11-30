@@ -623,6 +623,9 @@ const Map<String, Object> kk = {
   'chatCarryOnWaiting': "Автоматты жалғастыру күтілуде",
   'chatCarryOnFailed':
       "Автоматты жалғастыруды өзгерту мүмкін болмады. Қайталап көріңіз.",
+  'chatCarryOnAlways': "Лимиттен кейін жалғастыру",
+  'chatCarryOnAlwaysHint':
+      "Лимит чатты тоқтатқан сайын, лимит жаңарғанда ол өзі жалғастырады.",
   'chatLimitTitle': "Пайдалану лимиті таусылды",
   'chatLimitResets': "{limit} · {when} жаңарады",
   'chatLimitLifted': "Лимит жаңарды",

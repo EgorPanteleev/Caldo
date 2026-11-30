@@ -44,6 +44,9 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
   final Set<String> _added = {};
   bool _saving = false;
 
+  /// It carries on by itself after every limit ([Chat.carryOn]).
+  bool _carryOn = false;
+
   /// What it is subscribed to, read when shown and after one is opened.
   List<Subscription> _subs = const [];
 
@@ -77,6 +80,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
       ..text = chat.title
       ..addListener(_changed);
     _agent = chat.agent;
+    _carryOn = chat.carryOn;
     _setAs(chat);
     _kept.addAll(chat.rules);
     _keep.addAll(chat.rules);
@@ -209,6 +213,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
       if (!listEquals(pluginsNow, pluginsWas)) 'plugins': pluginsNow,
       if (!setEquals(_skills, was.skills.toSet())) 'skills': _skills.toList(),
       if (_account != was.account) 'account': _account,
+      if (_carryOn != was.carryOn) 'carry_on': _carryOn,
       if (!listEquals(rules, was.rules))
         'rules': [
           for (final r in rules) {'name': r.name, 'body': r.body},
@@ -223,6 +228,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     setState(() => _saving = true);
     try {
       await _agents.change(widget.chat, fields);
+      if (fields['carry_on'] == true) await _carryOnNow();
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         Navigator.of(context).pop();
       } else if (mounted) {
@@ -232,6 +238,34 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  /// Set to carry on while already stopped at the limit: its worker,
+  /// which leaves that as the limit is reached, has done so already, so
+  /// it is left here — when the account's limits last said they lift.
+  Future<void> _carryOnNow() async {
+    final chat = _agents.chat(widget.chat);
+    if (chat == null || chat.state != ChatState.limited) return;
+    try {
+      final left = await _agents.laterOf(chat.id);
+      if (left.any((line) => line.carriesOn)) return;
+      final now = DateTime.now();
+      DateTime? lifts;
+      for (final l in chat.usage?.limits ?? const <UsageLimit>[]) {
+        final at = l.resets;
+        if (l.used >= 0.995 && at != null && at.isAfter(now)) {
+          if (lifts == null || at.isAfter(lifts)) lifts = at;
+        }
+      }
+      await _agents.later(
+        chat.id,
+        CarryOn.words,
+        CarryOn.at(lifts, now),
+        carryOn: true,
+      );
+    } catch (_) {
+      // Saved still: the limit card's switch leaves it by hand.
     }
   }
 
@@ -303,6 +337,27 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                             controller: _title,
                             hint: chat?.prompt.trim().split('\n').first,
                           ),
+                          // Only a chat hears of the limit; a terminal
+                          // is left as it stops.
+                          if (chat != null && chat.talks) ...[
+                            const SizedBox(height: 12),
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(
+                                s.chatCarryOnAlways,
+                                style: TextStyle(color: p.text, fontSize: 15),
+                              ),
+                              subtitle: Text(
+                                s.chatCarryOnAlwaysHint,
+                                style: TextStyle(
+                                  color: p.muted,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                              value: _carryOn,
+                              onChanged: (on) => setState(() => _carryOn = on),
+                            ),
+                          ],
                           if (_movesTo case final kinds
                               when kinds.isNotEmpty && changes) ...[
                             _Section(s.chatAgent),

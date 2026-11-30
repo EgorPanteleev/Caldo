@@ -494,6 +494,8 @@ class S {
       _fill('chatCarryOnScheduled', {'when': when});
   String get chatCarryOnWaiting => _word('chatCarryOnWaiting');
   String get chatCarryOnFailed => _word('chatCarryOnFailed');
+  String get chatCarryOnAlways => _word('chatCarryOnAlways');
+  String get chatCarryOnAlwaysHint => _word('chatCarryOnAlwaysHint');
   String get chatLimitTitle => _word('chatLimitTitle');
   String chatLimitResets(String limit, String when) =>
       _fill('chatLimitResets', {'limit': limit, 'when': when});

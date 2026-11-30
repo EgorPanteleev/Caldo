@@ -614,6 +614,9 @@ const Map<String, Object> en = {
   'chatCarryOnScheduled': "Auto-resume scheduled for {when}",
   'chatCarryOnWaiting': "Waiting to resume automatically",
   'chatCarryOnFailed': "Couldn’t update auto-resume. Try again.",
+  'chatCarryOnAlways': "Carry on after usage limits",
+  'chatCarryOnAlwaysHint':
+      "Each time a limit stops it, it carries on by itself once the limit resets.",
   'chatLimitTitle': "Usage limit reached",
   'chatLimitResets': "{limit} · resets {when}",
   'chatLimitLifted': "The limit has reset",

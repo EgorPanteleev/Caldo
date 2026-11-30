@@ -2908,6 +2908,7 @@ void main() {
         'agent': 'claude',
         'updated_at': '2026-11-22T10:00:00Z',
         'model': 'opus',
+        'carry_on': true,
         'plugins': ['a@b'],
         'skills': ['clean-code'],
         'rules': [
@@ -2916,6 +2917,7 @@ void main() {
         ],
       });
       expect(chat.plugins, ['a@b']);
+      expect(chat.carryOn, isTrue);
       expect(chat.skills, ['clean-code']);
       expect(chat.rules, [(name: 'Brief', body: 'Be brief.')]);
       final plain = Chat.fromJson({
@@ -2924,6 +2926,7 @@ void main() {
         'updated_at': '2026-11-22T10:00:00Z',
       });
       expect(plain.plugins, isNull);
+      expect(plain.carryOn, isFalse);
       expect(plain.rules, isEmpty);
       expect(
         AgentKind.fromJson({'id': 'claude', 'settings': true}).settings,
@@ -5307,6 +5310,18 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(s.save), findsNothing);
         expect(find.text(s.cancel), findsNothing);
+        // Carrying on after every limit, off as it began.
+        final carry = find.widgetWithText(SwitchListTile, s.chatCarryOnAlways);
+        await tester.scrollUntilVisible(carry, 100, scrollable: list);
+        expect(tester.widget<SwitchListTile>(carry).value, isFalse);
+        await tester.tap(carry);
+        await tester.pumpAndSettle();
+        expect(tester.widget<SwitchListTile>(carry).value, isTrue);
+        expect(find.text(s.save), findsOneWidget);
+        await tester.tap(carry);
+        await tester.pumpAndSettle();
+        expect(find.text(s.save), findsNothing);
+        await tester.scrollUntilVisible(title, -300, scrollable: list);
         await tester.enterText(title, 'Discard this title');
         await tester.pumpAndSettle();
         await tester.tap(find.text(s.cancel));

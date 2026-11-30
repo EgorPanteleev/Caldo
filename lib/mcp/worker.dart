@@ -3528,7 +3528,8 @@ class _Talker implements TalkSink {
 
   /// A turn refused for the account's limit: said in the chat, with a box
   /// the user may tick to have it carry on by itself once the limit is
-  /// lifted ([CarryOn]). Never carried on unasked. One asked for already
+  /// lifted ([CarryOn]) — left at once for a chat set to carry on after
+  /// every limit. Never carried on unasked. One asked for already
   /// (the user wrote meanwhile, and was refused too) is moved to the new
   /// end, not doubled.
   Future<void> _atLimit(DateTime? resets) async {
@@ -3551,7 +3552,7 @@ class _Talker implements TalkSink {
           .from('chat_later')
           .update({'send_at': at.toUtc().toIso8601String()})
           .inFilter('id', [for (final row in left) row['id']]);
-    } else if (tries > 0) {
+    } else if (tries > 0 || await _carriesOn(db)) {
       await db.from('chat_later').insert({
         'chat_id': ask.id,
         'data': CarryOn.words,
@@ -3559,7 +3560,8 @@ class _Talker implements TalkSink {
         'key': '${CarryOn.key}${worker._newKey()}',
       });
       worker.log(
-        '[${_short(ask.id)}] carrying on refused again; '
+        '[${_short(ask.id)}] carrying on '
+        '${tries > 0 ? 'refused again' : 'as set'}; '
         'left for ${at.toIso8601String()}',
       );
     }
@@ -3578,6 +3580,22 @@ class _Talker implements TalkSink {
           : 'Out of usage: stopped at the limit.',
     );
     worker.log('[${_short(ask.id)}] at the limit');
+  }
+
+  /// Whether the chat is set to carry on by itself after every limit
+  /// (`carry_on`), as its row says now: the user may have set it since
+  /// it began. False on a server without the column.
+  Future<bool> _carriesOn(SupabaseClient db) async {
+    try {
+      final row = await db
+          .from('chats')
+          .select('carry_on')
+          .eq('id', ask.id)
+          .maybeSingle();
+      return row?['carry_on'] == true;
+    } on PostgrestException {
+      return false;
+    }
   }
 
   /// A turn gone through: a carrying on still left would come after the
