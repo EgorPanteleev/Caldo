@@ -98,6 +98,15 @@ abstract class ChatDesk {
   Future<List<String>> chatAllowSets(String chat);
 
   Future<void> setChatAllowSets(String chat, List<String> ids);
+
+  /// Every role (`agent_roles`), by name: id, name, and the names of its
+  /// `rules`, `allow_sets` and `subscriptions`.
+  Future<List<Map<String, dynamic>>> roles();
+
+  /// The ids of the roles [chat] has (`chats.roles`).
+  Future<List<String>> chatRoles(String chat);
+
+  Future<void> setChatRoles(String chat, List<String> ids);
 }
 
 /// [ChatDesk] on Supabase, signed in as the MCP server is.
@@ -315,6 +324,47 @@ class SupabaseChatDesk implements ChatDesk {
   @override
   Future<void> setChatAllowSets(String chat, List<String> ids) async =>
       (await _db).from('chats').update({'allow_sets': ids}).eq('id', chat);
+
+  @override
+  Future<List<Map<String, dynamic>>> roles() async {
+    final db = await _db;
+    final roles = await db.from('agent_roles').select().order('name');
+    if (roles.isEmpty) return roles;
+    Future<Map<String, String>> names(String table) async => {
+      for (final r in await db.from(table).select('id, name'))
+        '${r['id']}': '${r['name']}',
+    };
+    final of = {
+      'rules': await names('agent_rules'),
+      'allow_sets': await names('agent_allow_sets'),
+      'subscriptions': await names('agent_subscriptions'),
+    };
+    return [
+      for (final role in roles)
+        {
+          'id': role['id'],
+          'name': role['name'],
+          for (final MapEntry(:key, value: named) in of.entries)
+            key: [
+              for (final id in role[key] as List? ?? const []) ?named['$id'],
+            ],
+        },
+    ];
+  }
+
+  @override
+  Future<List<String>> chatRoles(String chat) async {
+    final row = await (await _db)
+        .from('chats')
+        .select('roles')
+        .eq('id', chat)
+        .single();
+    return [for (final id in row['roles'] as List? ?? const []) '$id'];
+  }
+
+  @override
+  Future<void> setChatRoles(String chat, List<String> ids) async =>
+      (await _db).from('chats').update({'roles': ids}).eq('id', chat);
 }
 
 /// Chats talking to each other: tools for an agent in one of Caldo's chats
@@ -868,7 +918,8 @@ class ChatTools {
         '${chat == null ? '' : '${_titleOf(chat)} — '}${s.label}: '
         '${s.events.join(', ')}'
         '${note.isEmpty ? '' : '; then told "${clip(note, 200)}"'}'
-        '${s.error == null ? '' : ' (cannot watch: ${s.error})'}';
+        '${s.error == null ? '' : ' (cannot watch: ${s.error})'}'
+        '${s.fromRole == null ? '' : ' (from a role)'}';
   }
 
   Future<String> subscribe(Map<String, Object?> args) async {
@@ -951,10 +1002,89 @@ class ChatTools {
     if (id == null) {
       throw const Refusal('Give the subscription\'s number (subscriptions).');
     }
+    // A role's is the role's: it would come back as the role is changed.
+    final subs = await desk.subscriptions();
+    if (subs.where((s) => s['id'] == id).firstOrNull?['from_role'] != null) {
+      throw Refusal(
+        'Subscription #$id comes with a role of its chat: take the role '
+        '(give_roles), or the user changes the role in Caldo.',
+      );
+    }
     if (!await desk.unsubscribe(id)) {
       throw Refusal('No subscription #$id (see subscriptions).');
     }
     return 'Subscription #$id ended.';
+  }
+
+  // ---- Roles --------------------------------------------------------------
+
+  Future<String> roles(Map<String, Object?> args) async {
+    final roles = await desk.roles();
+    final named = '${args['chat'] ?? ''}'.trim().isNotEmpty;
+    final chat = named ? await _chat(args['chat']) : null;
+    final has = chat == null
+        ? const <String>{}
+        : (await desk.chatRoles(chat['id'] as String)).toSet();
+    if (roles.isEmpty) return 'No roles yet.';
+    String names(Object? list) =>
+        list is List && list.isNotEmpty ? list.join(', ') : 'none';
+    return [
+      if (chat != null)
+        '"${_titleOf(chat)}" [${_short(chat['id'])}] has '
+            '${has.isEmpty ? 'none of them' : 'those marked ✓'}.',
+      for (final r in roles)
+        [
+          '${has.contains(r['id']) ? '✓ ' : ''}${r['name']}',
+          '  rules: ${names(r['rules'])}',
+          '  permission sets: ${names(r['allow_sets'])}',
+          '  subscriptions: ${names(r['subscriptions'])}',
+        ].join('\n'),
+    ].join('\n\n');
+  }
+
+  Future<String> giveRoles(Map<String, Object?> args) async {
+    final chat = await _chat(args['chat']);
+    final id = chat['id'] as String;
+    final name = '"${_titleOf(chat)}" [${_short(id)}]';
+    // A role may hold permission sets: as those, the user's to widen.
+    if (id == self) {
+      throw const Refusal(
+        "A chat can't give itself roles: the user picks them in this "
+        "chat's settings.",
+      );
+    }
+    final give = _namesOf(args['roles']);
+    final take = _namesOf(args['remove']);
+    if (give.isEmpty && take.isEmpty) {
+      throw const Refusal('Give roles to add, or remove (see roles).');
+    }
+    final roles = await desk.roles();
+    Map<String, dynamic> found(String n) =>
+        _setNamed(roles, n) ?? (throw Refusal('No role "$n" (see roles).'));
+    final adding = [for (final n in give) '${found(n)['id']}'];
+    final dropping = {for (final n in take) '${found(n)['id']}'};
+    final was = await desk.chatRoles(id);
+    final ids = {
+      ...was,
+      ...adding,
+    }.where((r) => !dropping.contains(r)).toList();
+    if (_same(ids, was)) return '$name already has them.';
+    await desk.setChatRoles(id, ids);
+    final names = [
+      for (final r in roles)
+        if (ids.contains(r['id'])) '${r['name']}',
+    ];
+    final has = names.isEmpty ? 'no roles' : names.join(', ');
+    if (_gone.contains(chat['state'])) {
+      return '$name now has $has, from when it is started again.';
+    }
+    await desk.send({
+      'chat_id': id,
+      'kind': 'settings',
+      'key': 's${_now().microsecondsSinceEpoch}${Random().nextInt(1 << 20)}',
+    });
+    return '$name now has $has: its program starts again with them once '
+        'its turn ends; its roles\' subscriptions hold already.';
   }
 
   // ---- Permission sets --------------------------------------------------
@@ -1462,6 +1592,36 @@ class ChatTools {
         ['chat'],
       ),
       givePermissionSets,
+    ),
+    Tool(
+      'roles',
+      "The user's roles: what a chat in Caldo is given, each a name over "
+          'rules it follows, permission sets (commands it may run unasked) '
+          'and subscriptions (events it is told of). With a chat, marks the '
+          'roles it has.',
+      _shape({
+        'chat': {
+          'type': 'string',
+          'description': 'Mark the roles this chat has ([abcd1234]).',
+        },
+      }),
+      roles,
+      reads: true,
+    ),
+    Tool(
+      'give_roles',
+      'Gives another chat roles, or takes them back, by name (see roles); '
+          'its program starts again with them once its turn ends. Not this '
+          'chat: the user picks its own.',
+      _shape(
+        {
+          'chat': _chatId,
+          'roles': _ruleList('Names of roles to give it.'),
+          'remove': _ruleList('Names of roles to take from it.'),
+        },
+        ['chat'],
+      ),
+      giveRoles,
     ),
     Tool(
       'pull_chat',

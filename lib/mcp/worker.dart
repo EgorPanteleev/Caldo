@@ -1802,11 +1802,45 @@ class Worker {
       // A server without the table yet: allowed nothing more.
       log('[${_short(ask.id)}] its allowed commands not read: $e');
     }
-    // Its permission sets as they are now, after what every chat has:
-    // a rule added to a set reaches it at its next start.
+    // Its roles as they are now: their rules after its own, their
+    // permission sets with its own. Their subscriptions are its rows in
+    // `chat_subscriptions`, written by the server.
     final sets = [
       for (final id in row['allow_sets'] as List? ?? const []) '$id',
     ];
+    final roles = [for (final id in row['roles'] as List? ?? const []) '$id'];
+    if (roles.isNotEmpty) {
+      try {
+        final given = await db
+            .from('agent_roles')
+            .select('rules, allow_sets')
+            .inFilter('id', roles)
+            .order('name')
+            .order('id');
+        final ids = <String>{
+          for (final r in given)
+            for (final id in r['rules'] as List? ?? const []) '$id',
+        };
+        for (final r in given) {
+          for (final id in r['allow_sets'] as List? ?? const []) {
+            if (!sets.contains('$id')) sets.add('$id');
+          }
+        }
+        if (ids.isNotEmpty) {
+          final words = await db
+              .from('agent_rules')
+              .select('name, body')
+              .inFilter('id', ids.toList())
+              .order('name')
+              .order('id');
+          fields['rules'] = withRoleRules(row['rules'], words);
+        }
+      } catch (e) {
+        log('[${_short(ask.id)}] its roles not read: $e');
+      }
+    }
+    // Its permission sets as they are now, after what every chat has:
+    // a rule added to a set reaches it at its next start.
     if (sets.isNotEmpty) {
       try {
         final rows = await db

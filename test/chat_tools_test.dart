@@ -194,6 +194,23 @@ class _Desk implements ChatDesk {
   @override
   Future<void> setChatAllowSets(String chat, List<String> ids) async =>
       chatSets[chat] = ids;
+
+  final roles_ = <Map<String, dynamic>>[];
+
+  /// Chats' roles' ids, by chat.
+  final chatRoles_ = <String, List<String>>{};
+
+  @override
+  Future<List<Map<String, dynamic>>> roles() async => [
+    for (final r in roles_) {...r},
+  ]..sort((a, b) => '${a['name']}'.compareTo('${b['name']}'));
+
+  @override
+  Future<List<String>> chatRoles(String chat) async => [...?chatRoles_[chat]];
+
+  @override
+  Future<void> setChatRoles(String chat, List<String> ids) async =>
+      chatRoles_[chat] = ids;
 }
 
 /// [_Desk] whose project changes between the tool's read and its save.
@@ -660,6 +677,75 @@ void main() {
         'sets': ['Nope'],
       }, 'No permission set "Nope"');
       expect(desk.chatSets, isEmpty);
+    });
+  });
+
+  group('roles', () {
+    Future<void> refused(String tool, Map<String, Object?> args, String why) =>
+        expectLater(
+          run(tool, args),
+          throwsA(
+            isA<Refusal>().having((r) => r.message, 'message', contains(why)),
+          ),
+        );
+
+    test('are listed with what they hold, and given to another chat', () async {
+      desk.roles_.addAll([
+        {
+          'id': 'r1',
+          'name': 'Reviewer',
+          'rules': ['Review PRs'],
+          'allow_sets': ['GitHub'],
+          'subscriptions': ['New PRs'],
+        },
+        {'id': 'r2', 'name': 'Builder', 'rules': <String>[]},
+      ]);
+      final listed = await run('roles', {});
+      expect(listed, contains('Reviewer\n  rules: Review PRs'));
+      expect(listed, contains('permission sets: GitHub'));
+      expect(listed, contains('subscriptions: New PRs'));
+      expect(
+        await run('give_roles', {
+          'chat': 'bbbb2222',
+          'roles': ['reviewer'],
+        }),
+        contains('now has Reviewer'),
+      );
+      expect(desk.chatRoles_['bbbb2222-0000'], ['r1']);
+      expect(desk.sent.single['kind'], 'settings');
+      expect(await run('roles', {'chat': 'bbbb2222'}), contains('✓ Reviewer'));
+      await run('give_roles', {
+        'chat': 'bbbb2222',
+        'remove': ['Reviewer'],
+      });
+      expect(desk.chatRoles_['bbbb2222-0000'], isEmpty);
+    });
+
+    test('are not given to this chat, or unknown', () async {
+      desk.roles_.add({'id': 'r1', 'name': 'Reviewer'});
+      await refused('give_roles', {
+        'chat': 'aaaa1111',
+        'roles': ['Reviewer'],
+      }, "can't give itself");
+      await refused('give_roles', {
+        'chat': 'bbbb2222',
+        'roles': ['Nope'],
+      }, 'No role "Nope"');
+      expect(desk.chatRoles_, isEmpty);
+    });
+
+    test("a role's subscription is not ended alone", () async {
+      desk.subs.add({
+        'id': 7,
+        'chat_id': 'bbbb2222-0000',
+        'source': 'github_pulls',
+        'events': ['opened'],
+        'from_role': 'k1',
+        'created_at': '2026-12-01T00:00:00Z',
+      });
+      expect(await run('subscriptions', {}), contains('(from a role)'));
+      await refused('unsubscribe', {'id': 7}, 'comes with a role');
+      expect(desk.subs, hasLength(1));
     });
   });
 

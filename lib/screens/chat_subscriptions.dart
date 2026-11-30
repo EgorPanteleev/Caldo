@@ -43,7 +43,10 @@ class _SubscriptionsList extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              s.chatSubscription,
+                              Agents.instance
+                                      .keptSubscription(sub.fromRole ?? '')
+                                      ?.name ??
+                                  s.chatSubscription,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: p.text, fontSize: 14.5),
@@ -102,26 +105,48 @@ String _eventsLine(S s, List<String> events) => [
 ].join(' · ');
 
 /// One subscription, made or changed: the repository (empty for the one
-/// of the chat's folder), what is told, and what is said after.
+/// of the chat's folder), what is told, and what is said after. A chat's
+/// own, or one kept for roles ([KeptSubscription], [SubscriptionScreen.kept]),
+/// which has a name too and no chat.
 class SubscriptionScreen extends StatefulWidget {
-  final String chat;
+  final String? chat;
 
   /// Null for a new one.
   final Subscription? sub;
 
-  const SubscriptionScreen({super.key, required this.chat, this.sub});
+  /// Whether it is one kept for roles; [kept] is it, null for a new one.
+  final bool forRoles;
+  final KeptSubscription? kept;
+
+  const SubscriptionScreen({super.key, required String this.chat, this.sub})
+    : forRoles = false,
+      kept = null;
+
+  const SubscriptionScreen.kept({super.key, this.kept})
+    : chat = null,
+      sub = null,
+      forRoles = true;
 
   @override
   State<SubscriptionScreen> createState() => _SubscriptionScreenState();
 }
 
 class _SubscriptionScreenState extends State<SubscriptionScreen> {
-  late bool _useChatRepo = widget.sub?.target == null;
-  late final _repo = TextEditingController(text: widget.sub?.target);
-  late final _note = TextEditingController(text: widget.sub?.note);
+  late bool _useChatRepo = (widget.sub?.target ?? widget.kept?.target) == null;
+  late final _repo = TextEditingController(
+    text: widget.sub?.target ?? widget.kept?.target,
+  );
+  late final _note = TextEditingController(
+    text: widget.sub?.note ?? widget.kept?.note,
+  );
+  late final _name = TextEditingController(text: widget.kept?.name)
+    ..addListener(() => setState(() {}));
   late final Set<String> _events = {
-    ...widget.sub?.events ?? ['opened'],
+    ...widget.sub?.events ?? widget.kept?.events ?? ['opened'],
   };
+
+  /// It is there already, to be changed or deleted.
+  bool get _made => widget.sub != null || widget.kept != null;
   final _scroll = ScrollController();
   bool _saving = false;
   bool _badRepo = false;
@@ -131,6 +156,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     _scroll.dispose();
     _repo.dispose();
     _note.dispose();
+    _name.dispose();
     super.dispose();
   }
 
@@ -149,15 +175,27 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
       _badRepo = false;
       _saving = true;
     });
+    final events = [
+      for (final e in Subscription.kinds)
+        if (_events.contains(e)) e,
+    ];
     try {
+      if (widget.forRoles) {
+        final saved = await Agents.instance.saveKeptSubscription(
+          id: widget.kept?.id,
+          name: _name.text,
+          target: repo,
+          events: events,
+          note: _note.text,
+        );
+        if (mounted) Navigator.of(context).pop(saved.id);
+        return;
+      }
       await Agents.instance.subscribe(
-        widget.chat,
+        widget.chat!,
         id: widget.sub?.id,
         repo: repo,
-        events: [
-          for (final e in Subscription.kinds)
-            if (_events.contains(e)) e,
-        ],
+        events: events,
         note: _note.text,
       );
       if (mounted) Navigator.of(context).pop();
@@ -169,9 +207,34 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   }
 
   Future<void> _delete() async {
+    if (widget.forRoles) {
+      final s = S.of(context);
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(s.deleteKeptSubscriptionQuestion),
+          content: Text(s.deleteKeptSubscriptionHint),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(s.delete),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
     setState(() => _saving = true);
     try {
-      await Agents.instance.unsubscribe(widget.sub!.id);
+      if (widget.forRoles) {
+        await Agents.instance.removeKeptSubscription(widget.kept!.id);
+      } else {
+        await Agents.instance.unsubscribe(widget.sub!.id);
+      }
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (!mounted) return;
@@ -193,12 +256,10 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
           children: [
             DeskColumn(
               child: ScreenHeader(
-                title: widget.sub == null
-                    ? s.chatSubscribe
-                    : s.chatSubscription,
+                title: _made ? s.chatSubscription : s.chatSubscribe,
                 showBack: true,
                 actions: [
-                  if (widget.sub != null)
+                  if (_made)
                     IconButton(
                       icon: Icon(Icons.delete_outline, color: p.muted),
                       tooltip: s.delete,
@@ -220,9 +281,13 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                   ),
                   children: [
                     Text(
-                      s.chatSubHint,
+                      widget.forRoles ? s.keptSubscriptionHint : s.chatSubHint,
                       style: TextStyle(color: p.muted, fontSize: 13.5),
                     ),
+                    if (widget.forRoles) ...[
+                      _Section(s.permissionSetName),
+                      _Field(controller: _name),
+                    ],
                     _Section(s.chatSubRepo),
                     Material(
                       color: p.field,
@@ -301,10 +366,13 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                     SizedBox(
                       height: 48,
                       child: FilledButton(
-                        onPressed: _saving || _events.isEmpty ? null : _save,
-                        child: Text(
-                          widget.sub == null ? s.chatSubCreate : s.save,
-                        ),
+                        onPressed:
+                            _saving ||
+                                _events.isEmpty ||
+                                (widget.forRoles && _name.text.trim().isEmpty)
+                            ? null
+                            : _save,
+                        child: Text(_made ? s.save : s.chatSubCreate),
                       ),
                     ),
                   ],

@@ -260,6 +260,68 @@ class AllowSet {
   );
 }
 
+/// A subscription kept for roles (`agent_subscriptions`): a repository's
+/// pull requests, which events of them, and what to do with each. Each
+/// chat given a role that has it is subscribed so, its own row written by
+/// the server (`chat_subscriptions.from_role`).
+@immutable
+class KeptSubscription {
+  final String id;
+  final String name;
+
+  /// "owner/name"; null for the repository of each chat's folder.
+  final String? target;
+
+  /// Of `Subscription.kinds`.
+  final List<String> events;
+  final String note;
+
+  const KeptSubscription({
+    required this.id,
+    required this.name,
+    this.target,
+    this.events = const ['opened'],
+    this.note = '',
+  });
+
+  factory KeptSubscription.fromJson(Map json) => KeptSubscription(
+    id: json['id'] as String,
+    name: json['name'] as String? ?? '',
+    target: json['target'] as String?,
+    events: _strings(json['events']),
+    note: json['note'] as String? ?? '',
+  );
+}
+
+/// What a chat is given (asked 2026-12-01: "precisely role i will attach
+/// on the chats, other 3 entities will be under the hood"): rules, by id,
+/// permission sets and kept subscriptions. Read afresh by the worker at
+/// each start, so a role changed reaches every chat that has it.
+@immutable
+class AgentRole {
+  final String id;
+  final String name;
+  final List<String> rules;
+  final List<String> allowSets;
+  final List<String> subscriptions;
+
+  const AgentRole({
+    required this.id,
+    required this.name,
+    this.rules = const [],
+    this.allowSets = const [],
+    this.subscriptions = const [],
+  });
+
+  factory AgentRole.fromJson(Map json) => AgentRole(
+    id: json['id'] as String,
+    name: json['name'] as String? ?? '',
+    rules: _strings(json['rules']),
+    allowSets: _strings(json['allow_sets']),
+    subscriptions: _strings(json['subscriptions']),
+  );
+}
+
 /// A new chat's first message: what was [written], else the openings of
 /// the chosen [rules], one after another.
 String firstMessage(String written, Iterable<AgentRule> rules) {
@@ -545,8 +607,12 @@ class Chat {
   /// The rules it was told, as it keeps their words.
   final List<ChatRule> rules;
 
-  /// The permission sets it has ([AllowSet]), by id.
+  /// The permission sets it has ([AllowSet]), by id. Given by hand
+  /// before roles were; a chat now has them through its [roles].
   final List<String> allowSets;
+
+  /// Its roles ([AgentRole]), by id.
+  final List<String> roles;
   final String prompt;
 
   /// The opening instructions of a task chat, kept apart from its task.
@@ -614,6 +680,7 @@ class Chat {
     this.skills = const [],
     this.rules = const [],
     this.allowSets = const [],
+    this.roles = const [],
     this.prompt = '',
     this.preface,
     this.taskUuid,
@@ -691,6 +758,7 @@ class Chat {
         skills: c.skills,
         rules: c.rules,
         allowSets: c.allowSets,
+        roles: c.roles,
         prompt: c.prompt,
         preface: c.preface,
         taskUuid: c.taskUuid,
@@ -729,6 +797,7 @@ class Chat {
         skills: c.skills,
         rules: c.rules,
         allowSets: c.allowSets,
+        roles: c.roles,
         prompt: c.prompt,
         preface: c.preface,
         taskUuid: c.taskUuid,
@@ -767,6 +836,7 @@ class Chat {
         skills: c.skills,
         rules: c.rules,
         allowSets: c.allowSets,
+        roles: c.roles,
         prompt: c.prompt,
         preface: c.preface,
         taskUuid: c.taskUuid,
@@ -819,6 +889,7 @@ class Chat {
         if (r is Map) (name: '${r['name'] ?? ''}', body: '${r['body'] ?? ''}'),
     ],
     allowSets: _strings(json['allow_sets']),
+    roles: _strings(json['roles']),
     prompt: json['prompt'] as String? ?? '',
     preface: json['preface'] as String?,
     taskUuid: json['task_uuid'] as String?,
@@ -964,6 +1035,12 @@ class Agents extends ChangeNotifier {
   /// Allow rules kept under a name, chosen for a chat ([AllowSet]), by
   /// name.
   List<AllowSet> allowSets = const [];
+
+  /// What a chat is given ([AgentRole]), by name.
+  List<AgentRole> roles = const [];
+
+  /// Subscriptions kept for roles ([KeptSubscription]), by name.
+  List<KeptSubscription> subscriptions = const [];
   List<AgentProject> projects = const [];
   List<AgentAccount> accounts = const [];
   bool loaded = false;
@@ -1008,6 +1085,7 @@ class Agents extends ChangeNotifier {
     unawaited(loadRules());
     unawaited(loadAllows());
     unawaited(loadAllowSets());
+    unawaited(loadRoles());
     unawaited(loadProjects());
     final client = _client;
     if (client == null) return;
@@ -1148,7 +1226,7 @@ class Agents extends ChangeNotifier {
       'session, updated_at, mode, usage, account, pinned_at, muted, '
       'carry_on, project_id, project_name:project->>name, '
       'project_colour:project->>colour, parent_id, context, notes, '
-      'allow_sets';
+      'allow_sets, roles';
 
   /// How many of the latest chats are read.
   static const _listed = 200;
@@ -1660,6 +1738,112 @@ class Agents extends ChangeNotifier {
       sets
         ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
+  /// Roles and the subscriptions kept for them, read as [allowSets] are.
+  Future<void> loadRoles() async {
+    final client = _client;
+    if (client == null) return;
+    try {
+      final r = await client.from('agent_roles').select().order('name');
+      final k = await client.from('agent_subscriptions').select();
+      roles = [for (final row in r) AgentRole.fromJson(row)];
+      subscriptions = _keptByName([
+        for (final row in k) KeptSubscription.fromJson(row),
+      ]);
+      notifyListeners();
+    } catch (_) {
+      // A server without the tables yet, or offline: as they were.
+    }
+  }
+
+  AgentRole? role(String id) => roles.where((r) => r.id == id).firstOrNull;
+
+  KeptSubscription? keptSubscription(String id) =>
+      subscriptions.where((k) => k.id == id).firstOrNull;
+
+  /// The rules of [ids]' roles, each once, as the worker tells them.
+  List<AgentRule> rulesOfRoles(Iterable<String> ids) => [
+    for (final rule in rules)
+      if (ids.any((id) => role(id)?.rules.contains(rule.id) ?? false)) rule,
+  ];
+
+  /// Role [id] as given, or a new one without one. Chats that have it are
+  /// given its rules and sets from their next start, its subscriptions at
+  /// once (by the server).
+  Future<AgentRole> saveRole({
+    String? id,
+    required String name,
+    required List<String> rules,
+    required List<String> allowSets,
+    required List<String> subscriptions,
+  }) async {
+    final fields = {
+      'name': name.trim(),
+      'rules': rules,
+      'allow_sets': allowSets,
+      'subscriptions': subscriptions,
+    };
+    final query = id == null
+        ? _client!.from('agent_roles').insert(fields)
+        : _client!.from('agent_roles').update(fields).eq('id', id);
+    final saved = AgentRole.fromJson(await query.select().single());
+    roles = [
+      for (final r in roles)
+        if (r.id != saved.id) r,
+      saved,
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    notifyListeners();
+    return saved;
+  }
+
+  Future<void> removeRole(String id) async {
+    await _client!.from('agent_roles').delete().eq('id', id);
+    roles = [
+      for (final r in roles)
+        if (r.id != id) r,
+    ];
+    notifyListeners();
+  }
+
+  /// Kept subscription [id] as given, or a new one without one.
+  Future<KeptSubscription> saveKeptSubscription({
+    String? id,
+    required String name,
+    String? target,
+    required List<String> events,
+    String note = '',
+  }) async {
+    final fields = {
+      'name': name.trim(),
+      'target': target,
+      'events': events,
+      'note': note.trim().isEmpty ? null : note.trim(),
+    };
+    final query = id == null
+        ? _client!.from('agent_subscriptions').insert(fields)
+        : _client!.from('agent_subscriptions').update(fields).eq('id', id);
+    final saved = KeptSubscription.fromJson(await query.select().single());
+    subscriptions = _keptByName([
+      for (final k in subscriptions)
+        if (k.id != saved.id) k,
+      saved,
+    ]);
+    notifyListeners();
+    return saved;
+  }
+
+  Future<void> removeKeptSubscription(String id) async {
+    await _client!.from('agent_subscriptions').delete().eq('id', id);
+    subscriptions = [
+      for (final k in subscriptions)
+        if (k.id != id) k,
+    ];
+    notifyListeners();
+  }
+
+  static List<KeptSubscription> _keptByName(List<KeptSubscription> kept) =>
+      kept
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
   /// [chat]'s notes, its agent's own, written as [text]: told to it, and
   /// to its subchats, from their next start.
   Future<void> setNotes(Chat chat, String text) async {
@@ -1804,6 +1988,7 @@ class Agents extends ChangeNotifier {
     List<String> skills = const [],
     List<AgentRule> rules = const [],
     List<String> allowSets = const [],
+    List<String> roles = const [],
     String prompt = '',
     String? task,
     String? account,
@@ -1842,6 +2027,7 @@ class Agents extends ChangeNotifier {
       // Its permission sets, read by its worker as it starts: left out
       // when none, as rules are.
       if (allowSets.isNotEmpty) 'allow_sets': allowSets,
+      if (roles.isNotEmpty) 'roles': roles,
       'prompt': prompt,
       // A task sent from Schedule or the calendar: the list marks the
       // chat as its task's, and the task's form opens it.

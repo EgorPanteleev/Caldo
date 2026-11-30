@@ -513,6 +513,29 @@ const Map<String, Object> it = {
   'deletePermissionSetQuestion': "Eliminare questo set?",
   'deletePermissionSetHint':
       "Le chat che lo hanno perdono le sue regole al prossimo avvio.",
+  'agentRoles': "Ruoli",
+  'newRole': "Nuovo ruolo",
+  'editRole': "Modifica ruolo",
+  'editRoles': "Modifica ruoli",
+  'noRoles': "Ancora nessun ruolo",
+  'noRolesHint':
+      "Un ruolo è ciò che si dà a una chat: regole che segue, comandi che può eseguire ed eventi di cui viene avvisata. Scrivili nelle loro pagine, raccoglili sotto un nome e dai il ruolo alle chat.",
+  'roleHint':
+      "Raccoglie regole, set di permessi e iscrizioni sotto un nome. Le chat con questo ruolo ricevono le modifiche a regole e set al prossimo avvio.",
+  'roleSubscriptionsHint':
+      "Una chat con questo ruolo viene iscritta subito ed è avvisata solo di ciò che accade da allora.",
+  'deleteRoleQuestion': "Eliminare questo ruolo?",
+  'deleteRoleHint':
+      "Le chat che lo hanno perdono le sue regole, set e iscrizioni.",
+  'keptSubscriptions': "Iscrizioni",
+  'newKeptSubscription': "Nuova iscrizione",
+  'editKeptSubscriptions': "Modifica iscrizioni",
+  'noKeptSubscriptions': "Ancora nessuna iscrizione",
+  'keptSubscriptionHint':
+      "Pull request di cui una chat viene avvisata, conservate per i ruoli: ogni chat con un ruolo che la contiene vi è iscritta, al repository della sua cartella se non se ne indica un altro.",
+  'deleteKeptSubscriptionQuestion': "Eliminare questa iscrizione?",
+  'deleteKeptSubscriptionHint':
+      "Le chat che la hanno tramite un ruolo non vengono più avvisate.",
   'newRule': "Nuova regola",
   'editRule': "Modifica regola",
   'noRules': "Ancora nessuna regola",

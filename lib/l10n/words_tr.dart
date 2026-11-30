@@ -498,6 +498,29 @@ const Map<String, Object> tr = {
   'deletePermissionSetQuestion': "Bu set silinsin mi?",
   'deletePermissionSetHint':
       "Ona sahip sohbetler bir sonraki başlangıçta kurallarını kaybeder.",
+  'agentRoles': "Roller",
+  'newRole': "Yeni rol",
+  'editRole': "Rolü düzenle",
+  'editRoles': "Rolleri düzenle",
+  'noRoles': "Henüz rol yok",
+  'noRolesHint':
+      "Rol, bir sohbete verilendir: uyduğu kurallar, çalıştırabileceği komutlar ve haberdar edildiği olaylar. Bunları kendi sayfalarında yazın, bir ad altında toplayın ve rolü sohbetlere verin.",
+  'roleHint':
+      "Kuralları, izin setlerini ve abonelikleri bir ad altında toplar. Bu role sahip sohbetler kural ve set değişikliklerini bir sonraki başlatmada alır.",
+  'roleSubscriptionsHint':
+      "Bu role sahip bir sohbet hemen abone olur ve yalnızca bundan sonra olanlardan haberdar edilir.",
+  'deleteRoleQuestion': "Bu rol silinsin mi?",
+  'deleteRoleHint':
+      "Ona sahip sohbetler kurallarını, setlerini ve aboneliklerini kaybeder.",
+  'keptSubscriptions': "Abonelikler",
+  'newKeptSubscription': "Yeni abonelik",
+  'editKeptSubscriptions': "Abonelikleri düzenle",
+  'noKeptSubscriptions': "Henüz abonelik yok",
+  'keptSubscriptionHint':
+      "Bir sohbetin haberdar edildiği pull request'ler, roller için saklanır: bunu içeren bir role sahip her sohbet abone olur; başka biri belirtilmedikçe kendi klasörünün deposuna.",
+  'deleteKeptSubscriptionQuestion': "Bu abonelik silinsin mi?",
+  'deleteKeptSubscriptionHint':
+      "Onu bir rol üzerinden alan sohbetler artık haberdar edilmez.",
   'newRule': "Yeni kural",
   'editRule': "Kuralı düzenle",
   'noRules': "Henüz kural yok",

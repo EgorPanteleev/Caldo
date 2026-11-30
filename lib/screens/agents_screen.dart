@@ -52,6 +52,7 @@ part 'agent_allow_sets.dart';
 part 'agent_allows.dart';
 part 'agent_context.dart';
 part 'agent_projects.dart';
+part 'agent_roles.dart';
 part 'agent_rules.dart';
 part 'agent_workers.dart';
 part 'chat_settings.dart';
@@ -421,9 +422,9 @@ class _AgentsScreenState extends State<AgentsScreen> {
                 ),
               if (_agents.signedIn)
                 IconButton(
-                  icon: Icon(Icons.rule_rounded, color: p.muted),
-                  tooltip: s.agentRules,
-                  onPressed: () => openRules(context),
+                  icon: Icon(Icons.badge_outlined, color: p.muted),
+                  tooltip: s.agentRoles,
+                  onPressed: () => openRoles(context),
                 ),
               if (_agents.signedIn && _agents.workers.isNotEmpty)
                 IconButton(
@@ -1124,11 +1125,13 @@ class _NewChatScreenState extends State<NewChatScreen> {
   /// The account it runs under; null for its worker's own.
   String? _account;
 
-  /// Chosen rules, by id: kept across agents, since a rule is the user's,
-  /// not the agent's.
-  final Set<String> _rules = {};
+  /// Chosen roles ([AgentRole]), by id: kept across agents, since a role
+  /// is the user's, not the agent's.
+  final Set<String> _roles = {};
 
-  /// Chosen permission sets, by id: Claude's alone.
+  /// A subchat's parent's rules and permission sets given by hand, from
+  /// before roles, by id: had by the subchat too.
+  final Set<String> _rules = {};
   final Set<String> _sets = {};
   bool _starting = false;
 
@@ -1242,6 +1245,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
       }
     }
     if (_sets.isEmpty) _sets.addAll(parent.allowSets);
+    if (_roles.isEmpty) _roles.addAll(parent.roles);
     if (!_rulesSeeded && (_agents.rules.isNotEmpty || parent.rules.isEmpty)) {
       _rulesSeeded = true;
       final names = {for (final r in parent.rules) r.name.trim()};
@@ -1288,8 +1292,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     if (_ready(last['account'] as String?)) {
       _account = last['account'] as String;
     }
-    _rules.addAll([for (final id in last['rules'] as List? ?? const []) '$id']);
-    _sets.addAll([for (final id in last['sets'] as List? ?? const []) '$id']);
+    _roles.addAll([for (final id in last['roles'] as List? ?? const []) '$id']);
   }
 
   Future<void> _remember() async {
@@ -1306,8 +1309,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
           'permission': _permission,
           'project': _project,
           'account': _account,
-          'rules': _rules.toList(),
-          'sets': _sets.toList(),
+          'roles': _roles.toList(),
           'agents': _byAgent,
         }),
       );
@@ -1412,7 +1414,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     final (cols, rows) = _TermFont.fit(MediaQuery.sizeOf(context), font);
     if (_forTasks) return _startEach(kind, worker, cols, rows);
     final plugins = _plugins;
-    final rules = _picked;
+    final rules = _told;
     final parent = _parent;
     if (widget.parent != null && parent == null) {
       return setState(() => _starting = false);
@@ -1436,8 +1438,9 @@ class _NewChatScreenState extends State<NewChatScreen> {
             ? null
             : plugins.toList(),
         skills: _skills.toList(),
-        rules: rules,
+        rules: _picked,
         allowSets: _pickedSets,
+        roles: _pickedRoles,
         prompt: kind.prompt == 'none' ? '' : firstMessage(_prompt.text, rules),
         account: _ready(_account) ? _account : null,
         cols: cols,
@@ -1475,7 +1478,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final plugins = _plugins;
-    final rules = _picked;
+    final rules = _told;
     final said = firstMessage(_prompt.text, rules);
     final provider = context.read<TaskProvider>();
     final mark = agentMark(kind, _model);
@@ -1504,8 +1507,9 @@ class _NewChatScreenState extends State<NewChatScreen> {
               ? null
               : plugins.toList(),
           skills: _skills.toList(),
-          rules: rules,
+          rules: _picked,
           allowSets: _pickedSets,
+          roles: _pickedRoles,
           prompt: taskMessage(task, said, parents: provider.parentsOf(task)),
           task: uuid,
           account: _ready(_account) ? _account : null,
@@ -1560,9 +1564,25 @@ class _NewChatScreenState extends State<NewChatScreen> {
         ]
       : const [];
 
-  /// The chosen rules, if the agent takes rules at all.
+  /// The rules given by hand, if the agent takes rules at all.
   List<AgentRule> get _picked =>
       _kind?.rules ?? false ? [..._agents.rules.where(_chosen)] : const [];
+
+  /// The chosen roles still kept, if the agent takes rules at all.
+  List<String> get _pickedRoles => _kind?.rules ?? false
+      ? [
+          for (final r in _agents.roles)
+            if (_roles.contains(r.id)) r.id,
+        ]
+      : const [];
+
+  /// Every rule it will be told, its roles' too: what it begins with
+  /// when nothing is written ([firstMessage]).
+  List<AgentRule> get _told => [
+    ..._picked,
+    for (final rule in _agents.rulesOfRoles(_pickedRoles))
+      if (!_chosen(rule)) rule,
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -1764,14 +1784,6 @@ class _NewChatScreenState extends State<NewChatScreen> {
                           ],
                         ),
                       ],
-                      if (kind.id == 'claude')
-                        ...allowSetPicks(
-                          context,
-                          chosen: _sets,
-                          onToggle: (id) => setState(() {
-                            if (!_sets.remove(id)) _sets.add(id);
-                          }),
-                        ),
                       // A subchat's project and folder are its parent's.
                       if (widget.parent == null) ...[
                         _Section(s.chatProject),
@@ -1869,35 +1881,14 @@ class _NewChatScreenState extends State<NewChatScreen> {
                           ],
                         ),
                       ],
-                      if (kind.rules) ...[
-                        _Section(s.agentRules),
-                        _Picks(
-                          children: [
-                            for (final rule in _agents.rules)
-                              _Pick(
-                                label: _ruleName(s, rule),
-                                selected: _chosen(rule),
-                                onTap: () => setState(() {
-                                  _chosen(rule)
-                                      ? _rules.remove(rule.id)
-                                      : _rules.add(rule.id);
-                                }),
-                              ),
-                            _Pick(
-                              label: _agents.rules.isEmpty
-                                  ? s.newRule
-                                  : s.editRules,
-                              icon: _agents.rules.isEmpty
-                                  ? Icons.add
-                                  : Icons.edit_outlined,
-                              selected: false,
-                              onTap: () => _agents.rules.isEmpty
-                                  ? openRule(context)
-                                  : openRules(context),
-                            ),
-                          ],
+                      if (kind.rules)
+                        ...rolePicks(
+                          context,
+                          chosen: _roles,
+                          onToggle: (id) => setState(() {
+                            if (!_roles.remove(id)) _roles.add(id);
+                          }),
                         ),
-                      ],
                       // Each chat is titled by its task.
                       if (!_forTasks) ...[
                         _Section(s.chatTitle),
@@ -1915,8 +1906,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
                         // written here.
                         _Field(
                           controller: _prompt,
-                          hint: firstMessage('', _picked).isNotEmpty
-                              ? firstMessage('', _picked)
+                          hint: firstMessage('', _told).isNotEmpty
+                              ? firstMessage('', _told)
                               : s.chatForEachHint,
                           lines: 6,
                         ),
