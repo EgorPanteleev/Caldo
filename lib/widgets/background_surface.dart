@@ -1,81 +1,121 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../theme/grain.dart';
 import '../theme/look.dart';
+import 'glass.dart';
 
-/// Paints grain behind content, over a solid colour if supplied.
+/// Paints the ground behind content: a solid colour if supplied, through
+/// the ground's effects ([Surface.ground]) — as built, its grain over it.
+/// The effects are drawn over the ground alone, never over what stands on
+/// it.
 class BackgroundSurface extends StatelessWidget {
   final Color? color;
-  final PaletteBackground? appearance;
   final BorderRadius radius;
   final Widget child;
+
+  /// The effects to draw in place of the ground's, for Surfaces' preview.
+  final List<Effect>? effects;
 
   const BackgroundSurface({
     super.key,
     this.color,
-    this.appearance,
     this.radius = BorderRadius.zero,
+    this.effects,
     required this.child,
   });
 
   @override
   Widget build(BuildContext context) {
-    final noise = (appearance ?? AppTheme.of(context).background).noise;
-    if (noise == 0 && color == null) return child;
-    if (noise > 0) Grain.load();
-    return CustomPaint(
+    final list = effects ?? Look.current.effectsOf(Surface.ground);
+    if (list.isEmpty && color == null) return child;
+    if (list.any((e) => e.kind == EffectKind.grain)) Grain.load();
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    final darken = Theme.of(context).brightness == Brightness.light;
+    Widget painted(Placing? at) => CustomPaint(
       painter: _SurfacePainter(
         color: color,
         radius: radius,
-        opacity: noise * 0.0022,
-        darken: Theme.of(context).brightness == Brightness.light,
-        pixelRatio: MediaQuery.devicePixelRatioOf(context),
-        grainSize: Look.current.grainSize,
+        effects: list,
+        darken: darken,
+        pixelRatio: ratio,
+        time: at?.time ?? 0,
       ),
       child: child,
     );
+    // Only effects other than the grain need to know the time, or that a
+    // shader has come in.
+    if (list.every((e) => e.kind == EffectKind.grain)) return painted(null);
+    return EffectPlace(effects: list, builder: (context, at) => painted(at));
   }
 }
 
 class _SurfacePainter extends CustomPainter {
   final Color? color;
   final BorderRadius radius;
-  final double opacity;
+  final List<Effect> effects;
   final bool darken;
   final double pixelRatio;
-
-  /// Not read here ([Grain.draw] reads the look), but a change of it is a
-  /// change of what is painted.
-  final double grainSize;
+  final double time;
 
   _SurfacePainter({
     required this.color,
     required this.radius,
-    required this.opacity,
+    required this.effects,
     required this.darken,
     required this.pixelRatio,
-    required this.grainSize,
-  }) : super(repaint: opacity > 0 ? Grain.repaint : null);
+    required this.time,
+  }) : super(
+         repaint: effects.any((e) => e.kind == EffectKind.grain)
+             ? Grain.repaint
+             : null,
+       );
 
   @override
   void paint(Canvas canvas, Size size) {
-    final shape = radius.toRRect(Offset.zero & size);
+    final rect = Offset.zero & size;
+    final shape = radius.toRRect(rect);
     final fill = color;
-    if (fill != null) canvas.drawRRect(shape, Paint()..color = fill);
-    if (opacity > 0) {
-      Grain.draw(canvas, shape, pixelRatio, opacity, darken: darken);
-    }
+    canvas.save();
+    canvas.clipRRect(shape);
+    Effects.paintThrough(
+      canvas,
+      rect,
+      Effects.stages(
+        effects,
+        ratio: pixelRatio,
+        tint: fill,
+        // A layer's shader is handed the layer, not the screen.
+        at: (
+          rect: Offset.zero & size * pixelRatio,
+          radius: radius.topLeft.x * pixelRatio,
+          time: time,
+        ),
+      ),
+      () {
+        if (fill != null) canvas.drawRRect(shape, Paint()..color = fill);
+      },
+      (grain) => Grain.draw(
+        canvas,
+        shape,
+        pixelRatio,
+        grain.alpha,
+        size: grain.size,
+        darken: darken,
+      ),
+    );
+    canvas.restore();
   }
 
   @override
   bool shouldRepaint(_SurfacePainter oldDelegate) =>
       color != oldDelegate.color ||
       radius != oldDelegate.radius ||
-      opacity != oldDelegate.opacity ||
+      !listEquals(effects, oldDelegate.effects) ||
       darken != oldDelegate.darken ||
       pixelRatio != oldDelegate.pixelRatio ||
-      grainSize != oldDelegate.grainSize;
+      time != oldDelegate.time;
 }
 
 /// Gives each Material route its own opaque, textured background as it moves

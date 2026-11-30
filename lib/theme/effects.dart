@@ -7,13 +7,18 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
 import '../l10n/strings.dart';
-import 'look.dart';
 
-/// The parts of the app drawn on glass, each with its own run of effects
-/// over what passes under it, as Blur my Shell has one for each part of
-/// the shell. Cards stand on the ground, not over anything, so they have
-/// none; their look is Surfaces' sliders.
+/// The parts of the app Settings › Appearance › Surfaces gives a run of
+/// effects, as Blur my Shell has one for each part of the shell: the
+/// ground and the cards, whose effects are drawn over their own painting,
+/// and the glass, whose effects are drawn over what passes under it.
 enum Surface {
+  /// The ground every screen and sheet stands on: its colour and grain.
+  ground(0, glass: false),
+
+  /// The cards: each one's pane, its colour and frost, under its words.
+  cards(0, glass: false),
+
   /// The glass over the top of every screen: the status bar, the header,
   /// the row of groups.
   head(17),
@@ -27,17 +32,37 @@ enum Surface {
   /// The field a message to an agent is written in.
   chatField(12);
 
-  /// The blur it was built with, which is what it has out of the box.
+  /// The blur it was built with; none for the ground and the cards.
   final double built;
 
-  const Surface(this.built);
+  /// Whether its effects are drawn over what passes under it, rather than
+  /// over its own painting.
+  final bool glass;
+
+  const Surface(this.built, {this.glass = true});
+
+  static Iterable<Surface> get glasses => values.where((s) => s.glass);
 
   String label(S s) => s.fx('surface_$name');
 
-  /// What it has out of the box: its blur, and nothing else.
-  List<Effect> get stock => [
-    Effect(EffectKind.blur, {'radius': built}),
-  ];
+  /// What it has out of the box, which is what was built: the ground's
+  /// grain and the cards' frost, and each glass's blur with its tint over.
+  List<Effect> get stock => switch (this) {
+    ground => [Effect(EffectKind.grain)],
+    cards => [
+      Effect(EffectKind.grain, const {'depth': cardFrost}),
+    ],
+    _ => [
+      Effect(EffectKind.blur, {'radius': built}),
+      Effect(EffectKind.tint),
+    ],
+  };
+
+  /// The cards' frost as built, a white of about 3.4% varying by 1.5%:
+  /// the grain laid at 6.82%. Picked from pictures over none, then raised
+  /// from 1.25%; a grain twice as large and softened read as noise
+  /// (2.11.38).
+  static const cardFrost = 6.82;
 }
 
 /// What kind of setting a [Param] is, which is the control it gets.
@@ -142,6 +167,21 @@ const _samplings = ['boxcar', 'triangular', 'dirac'];
 /// a renderer that can run one over the screen: Impeller, which the phone
 /// has and the desktop does not; there they are passed over.
 enum EffectKind {
+  /// The surface's own colour laid over: the ground's over a glass, as it
+  /// was built (65% under the head, 60% in the bar, 72% in the message
+  /// field), a card's own over a card. [Effects.stages] is handed it.
+  tint('tint', null, [
+    Param('depth', ParamType.amount, most: 150, stock: 100.0, unit: '%'),
+  ]),
+
+  /// Caldo's own grain (`assets/grain.png`), painted rather than filtered,
+  /// so it is drawn everywhere — the desktop too — and costs no copy of
+  /// anything. White, dark on a light theme. Its depth is the grain's
+  /// alpha: 6.6% on the ground as built.
+  grain('grain', null, [
+    Param('depth', ParamType.amount, most: 30, stock: 6.6, unit: '%'),
+    Param('size', ParamType.whole, least: 1, most: 8, stock: 1, unit: '×'),
+  ]),
   blur('blur', null, [
     Param('radius', ParamType.amount, most: 100, stock: 17.0),
     Param('brightness', ParamType.amount, most: 1.5, stock: 1.0),
@@ -157,9 +197,10 @@ enum EffectKind {
     Param('centre', ParamType.amount, stock: 0.5),
     Param('saturation', ParamType.amount, most: 2, stock: 1.0),
   ]),
-  noise('grain', 'shaders/fx_noise.frag', [
+  noise('noise', 'shaders/fx_noise.frag', [
     Param('amount', ParamType.amount, stock: 0.15),
     Param('lightness', ParamType.amount, most: 2, stock: 0.6),
+    Param('size', ParamType.whole, least: 1, most: 8, stock: 1, unit: '×'),
   ]),
   pixelize('pixel', 'shaders/fx_scale.frag', [
     Param('factor', ParamType.whole, least: 1, most: 50, stock: 8),
@@ -262,11 +303,15 @@ class Effect {
   final EffectKind kind;
   final Map<String, Object> _values;
 
+  /// Those of [values] at their stock are not kept, so one set back to
+  /// its stock is the same as one never set.
   Effect(this.kind, [Map<String, Object> values = const {}])
     : _values = {
         for (final param in kind.params)
           if (values.containsKey(param.key))
-            param.key: param.tidy(values[param.key]),
+            if (param.tidy(values[param.key]) case final value
+                when value != param.stock)
+              param.key: value,
       };
 
   Object operator [](String key) =>
@@ -381,54 +426,116 @@ abstract final class Effects {
         e.kind == EffectKind.blur ? math.max(most, e.number('radius')) : most,
   );
 
-  /// [effects], first to last, as one filter: null if none of them draws
-  /// anything here. Each blur at [blurShare] of its own, for the head's
-  /// bands. [ratio] is the screen's pixels to a point: the settings are in
-  /// points, the shaders draw in pixels.
-  static ui.ImageFilter? filter(
-    List<Effect> effects, {
-    required double ratio,
-    double blurShare = 1,
-    Placing? at,
-  }) {
-    final all = stages(effects, ratio: ratio, blurShare: blurShare, at: at);
-    return all.isEmpty
-        ? null
-        : all.reduce(
-            (inner, outer) =>
-                ui.ImageFilter.compose(outer: outer, inner: inner),
-          );
-  }
+  /// Whether [kind] is laid over evenly rather than run over what is
+  /// under: the tint and the grain, which the head fades out with it.
+  static bool laid(EffectKind kind) =>
+      kind == EffectKind.tint || kind == EffectKind.grain;
 
-  /// [effects] as filters each drawn over what the last one made: a new
-  /// one at each shader that comes after a blur. Composed after a blur, a
-  /// shader was handed the blur's own smaller copy of the screen, and drew
-  /// grain in blocks the blur's size; run over the screen the blur left,
-  /// it draws at the screen's own pixels. A blur alone is one stage.
-  static List<ui.ImageFilter> stages(
+  /// The alpha [effects]' tints come to, one over another, each at its
+  /// share of [built].
+  static double tintOf(List<Effect> effects, double built) =>
+      _over(effects, EffectKind.tint, (e) => built * e.number('depth') / 100);
+
+  /// The alpha [effects]' grains come to, one over another.
+  static double grainOf(List<Effect> effects) =>
+      _over(effects, EffectKind.grain, (e) => e.number('depth') / 100);
+
+  /// The size of [effects]' last grain, or 1.
+  static double grainSizeOf(List<Effect> effects) => effects
+      .lastWhere(
+        (e) => e.kind == EffectKind.grain,
+        orElse: () => Effect(EffectKind.grain),
+      )
+      .number('size');
+
+  static double _over(
+    List<Effect> effects,
+    EffectKind kind,
+    double Function(Effect) alpha,
+  ) =>
+      1 -
+      effects
+          .where((e) => e.kind == kind)
+          .fold(1.0, (clear, e) => clear * (1 - alpha(e).clamp(0, 1)));
+
+  /// [effects] as they are drawn, first to last: filters, a new one at
+  /// each shader that comes after a blur, and the grains between them.
+  /// Composed after a blur, a shader was handed the blur's own smaller
+  /// copy of the screen, and drew grain in blocks the blur's size; run
+  /// over what the blur left, it draws at the screen's own pixels. A blur
+  /// alone, or a blur and its tint, is one stage.
+  ///
+  /// Each blur at [blurShare] of its own, for the head's bands; each grain
+  /// at [grainShare] of its own, for a card that is done. [tint] is the
+  /// surface's own colour at the alpha it was built with; with none, the
+  /// tint draws nothing. [ratio] is the screen's pixels to a point: the
+  /// settings are in points, the shaders draw in pixels.
+  static List<EffectStage> stages(
     List<Effect> effects, {
     required double ratio,
     double blurShare = 1,
+    double grainShare = 1,
+    Color? tint,
     Placing? at,
   }) {
-    final all = <ui.ImageFilter>[];
+    final all = <EffectStage>[];
     ui.ImageFilter? stage;
     var blurred = false;
+    void close() {
+      if (stage case final filter?) all.add(FilterStage(filter));
+      stage = null;
+      blurred = false;
+    }
+
     for (final effect in effects) {
-      final one = _filter(effect, ratio, blurShare, at);
-      if (one == null) continue;
-      if (stage != null && blurred && effect.kind.shader != null) {
-        all.add(stage);
-        stage = null;
-        blurred = false;
+      if (effect.kind == EffectKind.grain) {
+        final alpha = (effect.number('depth') / 100 * grainShare).clamp(
+          0.0,
+          1.0,
+        );
+        if (alpha <= 0) continue;
+        close();
+        all.add(GrainStage(alpha, effect.number('size')));
+        continue;
       }
-      stage = stage == null
-          ? one
-          : ui.ImageFilter.compose(outer: one, inner: stage);
+      final one = _filter(effect, ratio, blurShare, at, tint);
+      if (one == null) continue;
+      if (stage != null && blurred && effect.kind.shader != null) close();
+      stage = switch (stage) {
+        final inner? => ui.ImageFilter.compose(outer: one, inner: inner),
+        null => one,
+      };
       if (effect.kind == EffectKind.blur) blurred = true;
     }
-    if (stage != null) all.add(stage);
+    close();
     return all;
+  }
+
+  /// Paints [paint] through [stages] on [canvas] within [bounds]: each
+  /// filter a layer over what came before it, each grain painted over
+  /// what it holds ([grain]). For the ground and the cards, whose effects
+  /// are drawn over their own painting.
+  static void paintThrough(
+    Canvas canvas,
+    Rect bounds,
+    List<EffectStage> stages,
+    VoidCallback paint,
+    void Function(GrainStage grain) grain,
+  ) {
+    void upTo(int i) {
+      if (i < 0) return paint();
+      switch (stages[i]) {
+        case FilterStage(:final filter):
+          canvas.saveLayer(bounds, Paint()..imageFilter = filter);
+          upTo(i - 1);
+          canvas.restore();
+        case final GrainStage g:
+          upTo(i - 1);
+          grain(g);
+      }
+    }
+
+    upTo(stages.length - 1);
   }
 
   static ui.ImageFilter? _filter(
@@ -436,8 +543,19 @@ abstract final class Effects {
     double ratio,
     double blurShare,
     Placing? at,
+    Color? tint,
   ) {
     switch (e.kind) {
+      case EffectKind.tint:
+        if (tint == null) return null;
+        final alpha = (tint.a * e.number('depth') / 100).clamp(0.0, 1.0);
+        if (alpha <= 0) return null;
+        return ColorFilter.mode(
+          tint.withValues(alpha: alpha),
+          BlendMode.srcOver,
+        );
+      case EffectKind.grain:
+        return null;
       case EffectKind.blur:
         final sigma = e.number('radius') * blurShare;
         final light = e.number('brightness');
@@ -569,7 +687,7 @@ abstract final class Effects {
       case EffectKind.noise:
         put(e.number('amount'));
         put(e.number('lightness'));
-        put(Look.current.grainSize);
+        put(e.number('size'));
       case EffectKind.pixelize || EffectKind.downscale || EffectKind.upscale:
         put(switch (e.kind) {
           EffectKind.pixelize => 0,
@@ -635,6 +753,26 @@ abstract final class Effects {
     }
     return ui.ImageFilter.shader(shader);
   }
+}
+
+/// One step of a run as drawn ([Effects.stages]).
+sealed class EffectStage {
+  const EffectStage();
+}
+
+/// A filter run over what is under, or over what the steps before drew.
+final class FilterStage extends EffectStage {
+  final ui.ImageFilter filter;
+
+  const FilterStage(this.filter);
+}
+
+/// The grain painted over what the steps before drew, at [alpha], a
+/// texel to [size] of the screen's pixels.
+final class GrainStage extends EffectStage {
+  final double alpha, size;
+
+  const GrainStage(this.alpha, this.size);
 }
 
 /// Reads one surface's run as [Look] keeps it; unreadable effects are

@@ -1,13 +1,13 @@
 part of 'settings_screen.dart';
 
-/// Settings › Appearance › Surfaces: the glass, the grain and the cards,
-/// each on a slider shown on the app as it moves and kept when let go,
-/// under a little screen drawn with them — the page itself has no glass
-/// over it to judge a blur by. Each glass's effects are a page of their
-/// own ([_EffectsPage]).
+/// Settings › Appearance › Surfaces: each surface's effects — the
+/// ground's, the cards', each glass's — on a page of their own
+/// ([_EffectsPage]), and the cards' colour, edge and corners, each on a
+/// slider shown on the app as it moves and kept when let go, under a
+/// little screen drawn with them — the page itself has no glass over it to
+/// judge a blur by.
 List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
   final look = settings.look;
-  final background = settings.background;
   String share(double v) => '${(v * 100).round()}%';
   String plain(double v) => v.round().toString();
   _LookSlider slider({
@@ -31,81 +31,27 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
     onTry: (v) => settings.tryLook(write(settings.look, v)),
     onKeep: (v) => settings.update(look: write(settings.look, v)),
   );
+  _Row effects(Surface surface) => _Row(
+    icon: _surfaceIcons[surface],
+    title: surface.label(s),
+    value: _effectsLine(s, look.effectsOf(surface)),
+    onTap: () => Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => _EffectsPage(surface: surface)),
+    ),
+  );
   return [
     const _SurfacesPreview(),
     _Group(
-      label: s.lookGlass.toUpperCase(),
+      label: s.fx('effects').toUpperCase(),
       children: [
         for (final surface in Surface.values)
-          _Row(
-            icon: _surfaceIcons[surface],
-            title: surface.label(s),
-            value: _effectsLine(s, look.effectsOf(surface)),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => _EffectsPage(surface: surface),
-              ),
-            ),
-          ),
-        slider(
-          icon: Icons.gradient_rounded,
-          title: s.lookGlassFill,
-          read: (l) => l.glassFill,
-          write: (l, v) => l.copyWith(glassFill: v),
-          most: 1.5,
-          divisions: 30,
-        ),
-      ],
-    ),
-    _Group(
-      label: s.backgroundGrain.toUpperCase(),
-      children: [
-        slider(
-          icon: Icons.grain_rounded,
-          title: s.lookGrainSize,
-          read: (l) => l.grainSize,
-          write: (l, v) => l.copyWith(grainSize: v),
-          least: 1,
-          most: 8,
-          divisions: 7,
-          reads: (v) => '${v.round()}×',
-        ),
-        _LookSlider(
-          icon: Icons.texture_rounded,
-          title: s.lookGroundGrain,
-          value: background.noise.toDouble(),
-          stock: PaletteBackground.defaults.noise.toDouble(),
-          most: 100,
-          divisions: 100,
-          reads: (v) => '${v.round()}%',
-          onTry: (v) => settings.tryBackground(
-            settings.background.copyWith(noise: v.round()),
-          ),
-          onKeep: (v) => settings.update(
-            background: settings.background.copyWith(noise: v.round()),
-          ),
-        ),
-        slider(
-          icon: Icons.auto_awesome_outlined,
-          title: s.lookCardGrain,
-          read: (l) => l.cardGrain,
-          write: (l, v) => l.copyWith(cardGrain: v),
-          most: 4,
-          divisions: 40,
-        ),
-        slider(
-          icon: Icons.blur_linear_rounded,
-          title: s.lookGlassGrain,
-          read: (l) => l.glassGrain,
-          write: (l, v) => l.copyWith(glassGrain: v),
-          most: 4,
-          divisions: 40,
-        ),
+          if (surface != Surface.cards) effects(surface),
       ],
     ),
     _Group(
       label: s.lookCards.toUpperCase(),
       children: [
+        effects(Surface.cards),
         slider(
           icon: Icons.opacity_rounded,
           title: s.lookCardInk,
@@ -146,16 +92,9 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
         _Row(
           icon: Icons.restart_alt_rounded,
           title: s.lookReset,
-          onTap:
-              look.isDefault &&
-                  background.noise == PaletteBackground.defaults.noise
+          onTap: look.isDefault
               ? null
-              : () => settings.update(
-                  look: Look.defaults,
-                  background: background.copyWith(
-                    noise: PaletteBackground.defaults.noise,
-                  ),
-                ),
+              : () => settings.update(look: Look.defaults),
         ),
       ],
     ),
@@ -164,8 +103,8 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
 
 /// A screen in small, drawn as the look stands: cards on the ground, one
 /// open, one coming up and one done, passing under [surface]'s glass —
-/// the head's across the top, else the bar, the plus or the field at the
-/// foot.
+/// the head's across the top (for the ground and the cards too), else the
+/// bar, the plus or the field at the foot.
 class _SurfacesPreview extends StatelessWidget {
   final Surface surface;
 
@@ -209,39 +148,40 @@ class _SurfacesPreview extends StatelessWidget {
       ),
     );
     const head = 46.0;
-    final atTop = surface == Surface.head;
+    final glassy = surface.glass ? surface : Surface.head;
+    final atTop = glassy == Surface.head;
     final rim = Border.all(color: BarRoom.rim(p), width: BarRoom.rimWidth);
-    // The glass as it is in the app, its fill and grain over the effects.
+    // The glass as it is in the app, its effects under its rim.
     Widget glass({
       required BorderRadius radius,
       bool oval = false,
-      required Color fill,
+      required Color tint,
       BoxBorder? border,
       required Widget child,
     }) => EffectGlass(
-      surface: surface,
+      surface: glassy,
       radius: radius,
       oval: oval,
+      tint: tint,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: fill,
           borderRadius: oval ? null : radius,
           shape: oval ? BoxShape.circle : BoxShape.rectangle,
           border: border,
         ),
-        child: GlassGrain(radius: radius, child: child),
+        child: child,
       ),
     );
-    final bar = p.panelHi.withValues(alpha: Look.current.fillOf(0.6));
-    final Widget onGlass = switch (surface) {
-      Surface.head => Positioned(
+    final bar = BarRoom.tint(p);
+    final Widget onGlass = switch (glassy) {
+      Surface.head || Surface.ground || Surface.cards => Positioned(
         left: 0,
         right: 0,
         top: 0,
         height: head,
         child: glass(
           radius: BorderRadius.zero,
-          fill: p.bg.withValues(alpha: GlassTop.fill),
+          tint: p.bg.withValues(alpha: GlassTop.fill),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Align(
@@ -265,7 +205,7 @@ class _SurfacesPreview extends StatelessWidget {
         height: 52,
         child: glass(
           radius: BorderRadius.circular(26),
-          fill: bar,
+          tint: bar,
           border: rim,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -289,7 +229,7 @@ class _SurfacesPreview extends StatelessWidget {
         child: glass(
           radius: BorderRadius.circular(28),
           oval: true,
-          fill: bar,
+          tint: bar,
           border: rim,
           child: Icon(Icons.add_rounded, color: p.text, size: 28),
         ),
@@ -301,7 +241,7 @@ class _SurfacesPreview extends StatelessWidget {
         height: 50,
         child: glass(
           radius: BorderRadius.circular(25),
-          fill: p.field.withValues(alpha: Look.current.fillOf(0.72)),
+          tint: p.field.withValues(alpha: 0.72),
           border: rim,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -355,6 +295,8 @@ class _SurfacesPreview extends StatelessWidget {
 }
 
 const _surfaceIcons = {
+  Surface.ground: Icons.texture_rounded,
+  Surface.cards: Icons.view_agenda_outlined,
   Surface.head: Icons.web_asset_rounded,
   Surface.tabBar: Icons.space_bar_rounded,
   Surface.plus: Icons.add_circle_outline_rounded,
@@ -362,6 +304,8 @@ const _surfaceIcons = {
 };
 
 const _effectIcons = {
+  'tint': Icons.format_color_fill_rounded,
+  'noise': Icons.scatter_plot_outlined,
   'blur': Icons.blur_on_rounded,
   'palette': Icons.palette_outlined,
   'brightness': Icons.brightness_6_outlined,
@@ -419,7 +363,7 @@ class _EffectsPageState extends State<_EffectsPage> {
             _Group(
               label: s.fx('effects').toUpperCase(),
               footnote: [
-                s.fx('order'),
+                s.fx(surface.glass ? 'order' : 'orderOwn'),
                 if (!Effects.shaders) s.fx('notHere'),
               ].join(' '),
               children: [
@@ -470,23 +414,29 @@ class _EffectsPageState extends State<_EffectsPage> {
             ),
             _Group(
               children: [
-                _Row(
-                  icon: Icons.copy_all_rounded,
-                  title: s.fx('everywhere'),
-                  onTap:
-                      Surface.values.every(
-                        (other) =>
-                            listEquals(settings.look.effectsOf(other), effects),
-                      )
-                      ? null
-                      : () {
-                          var look = settings.look;
-                          for (final other in Surface.values) {
-                            look = look.withEffects(other, effects);
-                          }
-                          settings.update(look: look);
-                        },
-                ),
+                // The ground's and the cards' are drawn over their own
+                // painting, not over what is under: a glass's blur there
+                // would blur the cards themselves.
+                if (surface.glass)
+                  _Row(
+                    icon: Icons.copy_all_rounded,
+                    title: s.fx('everywhere'),
+                    onTap:
+                        Surface.glasses.every(
+                          (other) => listEquals(
+                            settings.look.effectsOf(other),
+                            effects,
+                          ),
+                        )
+                        ? null
+                        : () {
+                            var look = settings.look;
+                            for (final other in Surface.glasses) {
+                              look = look.withEffects(other, effects);
+                            }
+                            settings.update(look: look);
+                          },
+                  ),
                 _Row(
                   icon: Icons.restart_alt_rounded,
                   title: s.lookReset,

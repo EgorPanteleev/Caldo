@@ -689,7 +689,6 @@ class S {
   String get themeLight => _word('themeLight');
   String get themeSystem => _word('themeSystem');
   String get background => _word('background');
-  String get backgroundGrain => _word('backgroundGrain');
   String get backgroundNeutral => _word('backgroundNeutral');
   String get backgroundIndigo => _word('backgroundIndigo');
   String get backgroundTeal => _word('backgroundTeal');
@@ -699,11 +698,6 @@ class S {
   String get surfacesHint => _word('surfacesHint');
   String get lookGlass => _word('lookGlass');
   String get lookBlur => _word('lookBlur');
-  String get lookGlassFill => _word('lookGlassFill');
-  String get lookGrainSize => _word('lookGrainSize');
-  String get lookGroundGrain => _word('lookGroundGrain');
-  String get lookCardGrain => _word('lookCardGrain');
-  String get lookGlassGrain => _word('lookGlassGrain');
   String get lookCards => _word('lookCards');
   String get lookCardInk => _word('lookCardInk');
   String get lookDoneInk => _word('lookDoneInk');

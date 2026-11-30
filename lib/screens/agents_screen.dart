@@ -27,7 +27,6 @@ import '../services/attachments.dart';
 import '../services/push.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
-import '../theme/look.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
 import '../widgets/background_surface.dart';
@@ -4033,8 +4032,9 @@ class _InputRow extends StatelessWidget {
             child: EffectGlass(
               surface: Surface.chatField,
               radius: radius,
+              tint: p.field.withValues(alpha: 0.72),
               child: Material(
-                color: p.field.withValues(alpha: Look.current.fillOf(0.72)),
+                color: Colors.transparent,
                 shape: RoundedRectangleBorder(
                   borderRadius: radius,
                   side: BorderSide(
@@ -4042,12 +4042,9 @@ class _InputRow extends StatelessWidget {
                     width: BarRoom.rimWidth,
                   ),
                 ),
-                child: GlassGrain(
-                  radius: radius,
-                  child: Padding(
-                    padding: const EdgeInsets.all(_inset),
-                    child: compact,
-                  ),
+                child: Padding(
+                  padding: const EdgeInsets.all(_inset),
+                  child: compact,
                 ),
               ),
             ),

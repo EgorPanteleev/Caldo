@@ -559,14 +559,12 @@ class _BackgroundEditorState extends State<_BackgroundEditor> {
                     flex: 2,
                     child: BackgroundSurface(
                       color: preview.bg,
-                      appearance: _draft,
                       child: const SizedBox.expand(),
                     ),
                   ),
                   Expanded(
                     child: BackgroundSurface(
                       color: preview.panel,
-                      appearance: _draft,
                       child: const SizedBox.expand(),
                     ),
                   ),
@@ -590,20 +588,7 @@ class _BackgroundEditorState extends State<_BackgroundEditor> {
                 ),
             ],
           ),
-          const SizedBox(height: 10),
-          Text('${s.backgroundGrain} · ${_draft.noise}%'),
-          Semantics(
-            label: s.backgroundGrain,
-            child: Slider(
-              value: _draft.noise.toDouble(),
-              max: 100,
-              divisions: 100,
-              label: '${_draft.noise}%',
-              onChanged: (value) => setState(() {
-                _draft = _draft.copyWith(noise: value.round());
-              }),
-            ),
-          ),
+          const SizedBox(height: 12),
           Wrap(
             alignment: WrapAlignment.center,
             children: [
