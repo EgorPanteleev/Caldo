@@ -17,7 +17,6 @@ import '../services/today_widget.dart';
 import '../services/updates.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
-import '../theme/look.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
 import '../widgets/glass.dart';
@@ -789,49 +788,45 @@ class _TabBar extends StatelessWidget {
     final pill = Container(
       padding: const EdgeInsets.all(inset),
       decoration: BoxDecoration(
-        color: p.panelHi.withValues(alpha: Look.current.fillOf(0.6)),
         borderRadius: BorderRadius.circular(_height / 2),
         border: Border.all(color: BarRoom.rim(p), width: BarRoom.rimWidth),
       ),
-      child: GlassGrain(
-        radius: BorderRadius.circular(_height / 2 - inset),
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final width = box.maxWidth / tabs.length;
-            return Stack(
-              children: [
-                if (at >= 0)
-                  AnimatedPositioned(
-                    duration: const Duration(milliseconds: 240),
-                    curve: Curves.easeOutCubic,
-                    left: width * at,
-                    top: 0,
-                    bottom: 0,
-                    width: width,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Color.lerp(p.field, p.muted, 0.18),
-                        borderRadius: BorderRadius.circular(_height / 2),
-                      ),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final width = box.maxWidth / tabs.length;
+          return Stack(
+            children: [
+              if (at >= 0)
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
+                  left: width * at,
+                  top: 0,
+                  bottom: 0,
+                  width: width,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Color.lerp(p.field, p.muted, 0.18),
+                      borderRadius: BorderRadius.circular(_height / 2),
                     ),
                   ),
-                Row(
-                  children: [
-                    for (final (page, item) in tabs)
-                      Expanded(
-                        child: _Tab(
-                          item: item,
-                          selected: lit(page),
-                          dot: overdue && late(page),
-                          onTap: () => onSelected(page),
-                        ),
-                      ),
-                  ],
                 ),
-              ],
-            );
-          },
-        ),
+              Row(
+                children: [
+                  for (final (page, item) in tabs)
+                    Expanded(
+                      child: _Tab(
+                        item: item,
+                        selected: lit(page),
+                        dot: overdue && late(page),
+                        onTap: () => onSelected(page),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
       ),
     );
     // A little frosted: what scrolls under the bar shows through it,
@@ -839,6 +834,7 @@ class _TabBar extends StatelessWidget {
     return EffectGlass(
       surface: Surface.tabBar,
       radius: BorderRadius.circular(_height / 2),
+      tint: BarRoom.tint(p),
       child: pill,
     );
   }
@@ -909,9 +905,10 @@ class _AddButton extends StatelessWidget {
         surface: Surface.plus,
         oval: true,
         radius: BorderRadius.circular(28),
+        tint: BarRoom.tint(p),
         child: Material(
           key: barAddKey,
-          color: p.panelHi.withValues(alpha: Look.current.fillOf(0.6)),
+          color: Colors.transparent,
           shape: CircleBorder(
             side: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
           ),
@@ -926,12 +923,9 @@ class _AddButton extends StatelessWidget {
               onLongPress();
             },
             customBorder: const CircleBorder(),
-            child: GlassGrain(
-              radius: BorderRadius.circular(28),
-              child: SizedBox.square(
-                dimension: 56,
-                child: Icon(Icons.add_rounded, color: p.text, size: 28),
-              ),
+            child: SizedBox.square(
+              dimension: 56,
+              child: Icon(Icons.add_rounded, color: p.text, size: 28),
             ),
           ),
         ),

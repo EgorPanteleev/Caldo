@@ -6,11 +6,11 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('each glass has its blur as built, and keeps only what differs', () {
+  test('each surface is as built, and keeps only what differs', () {
     for (final surface in Surface.values) {
       expect(Look.defaults.effectsOf(surface), surface.stock);
     }
-    expect(Look.defaults.toStorage(), '{}');
+    expect(Look.defaults.toStorage(), '{"v":2}');
     final look = Look.defaults.withEffects(Surface.head, [
       Effect(EffectKind.noise),
       Effect(EffectKind.blur, {'radius': 30.0}),
@@ -26,8 +26,41 @@ void main() {
     // Put back as built, it is not kept at all.
     expect(
       look.withEffects(Surface.head, Surface.head.stock).toStorage(),
-      '{}',
+      '{"v":2}',
     );
+    // A setting put back at its stock is as one never set.
+    expect(Effect(EffectKind.tint, {'depth': 100.0}), Effect(EffectKind.tint));
+  });
+
+  test('the old sliders are read into effects', () {
+    // As built, before they were effects: nothing differs.
+    expect(Look.fromStorage('{}'), Look.defaults);
+    expect(Look.fromStorage(null, groundGrain: 30), Look.defaults);
+    final old = Look.fromStorage(
+      '{"blur":34,"glassFill":0.5,"glassGrain":2,"cardGrain":0,'
+      '"grainSize":3,"corners":6,'
+      '"effects":{"plus":[{"kind":"noise"}]}}',
+      groundGrain: 50,
+    );
+    expect(old.corners, 6);
+    expect(old.effectsOf(Surface.head), [
+      Effect(EffectKind.blur, {'radius': 34.0}),
+      Effect(EffectKind.tint, {'depth': 50.0}),
+      Effect(EffectKind.grain, {'depth': Surface.cardFrost * 2, 'size': 3}),
+    ]);
+    expect(old.effectsOf(Surface.chatField).first.number('radius'), 24);
+    expect(old.effectsOf(Surface.plus).map((e) => e.kind), [
+      EffectKind.noise,
+      EffectKind.tint,
+      EffectKind.grain,
+    ]);
+    expect(old.effectsOf(Surface.plus).first.number('size'), 3);
+    expect(old.effectsOf(Surface.cards), isEmpty);
+    expect(old.effectsOf(Surface.ground), [
+      Effect(EffectKind.grain, {'depth': 11.0, 'size': 3}),
+    ]);
+    // Kept, it is read back as it is.
+    expect(Look.fromStorage(old.toStorage(), groundGrain: 0), old);
   });
 
   test('settings are held within what each takes', () {
@@ -54,26 +87,59 @@ void main() {
   });
 
   test('effects that draw nothing read no copy of the screen', () {
-    expect(Effects.filter(const [], ratio: 2), isNull);
+    expect(Effects.stages(const [], ratio: 2), isEmpty);
     expect(
-      Effects.filter([
+      Effects.stages([
         Effect(EffectKind.blur, {'radius': 0.0}),
       ], ratio: 2),
-      isNull,
+      isEmpty,
     );
     expect(
-      Effects.filter([
+      Effects.stages([
         Effect(EffectKind.blur),
         Effect(EffectKind.color),
       ], ratio: 2),
-      isNotNull,
+      hasLength(1),
     );
-    // The liquid glass draws nothing until it knows where it is.
-    expect(Effects.filter([Effect(EffectKind.refraction)], ratio: 2), isNull);
+    // The liquid glass draws nothing until it knows where it is, and the
+    // tint nothing without a colour to lay.
+    expect(Effects.stages([Effect(EffectKind.refraction)], ratio: 2), isEmpty);
+    expect(Effects.stages([Effect(EffectKind.tint)], ratio: 2), isEmpty);
+  });
+
+  test('a grain is painted between the filters it stands between', () {
+    final stages = Effects.stages(
+      [
+        Effect(EffectKind.blur),
+        Effect(EffectKind.grain, {'depth': 10.0, 'size': 2}),
+        Effect(EffectKind.tint),
+      ],
+      ratio: 2,
+      tint: const Color(0x99000000),
+      grainShare: 0.5,
+    );
+    expect(stages, [isA<FilterStage>(), isA<GrainStage>(), isA<FilterStage>()]);
+    final grain = stages[1] as GrainStage;
+    expect(grain.alpha, closeTo(0.05, 1e-9));
+    expect(grain.size, 2);
+    // A done card's frost is none: its grain is passed over.
+    expect(
+      Effects.stages(Surface.cards.stock, ratio: 2, grainShare: 0),
+      isEmpty,
+    );
+    expect(Effects.tintOf(Surface.head.stock, 0.65), closeTo(0.65, 1e-9));
+    expect(Effects.grainOf(Surface.head.stock), 0);
   });
 
   test('a shader after a blur starts a stage of its own', () {
-    expect(Effects.stages(Surface.head.stock, ratio: 2), hasLength(1));
+    expect(
+      Effects.stages(
+        Surface.head.stock,
+        ratio: 2,
+        tint: const Color(0xA6111112),
+      ),
+      hasLength(1),
+    );
     // Without the shaders (tests, the desktop) they draw nothing, so only
     // the blurs and colour filters stay, in one stage.
     expect(
@@ -87,7 +153,13 @@ void main() {
   });
 
   test('the head fades a plain blur, and grades the rest', () {
-    expect(Effects.plainBlur(Surface.head.stock), isTrue);
+    expect(
+      Effects.plainBlur([
+        for (final e in Surface.head.stock)
+          if (!Effects.laid(e.kind)) e,
+      ]),
+      isTrue,
+    );
     expect(
       Effects.plainBlur([
         Effect(EffectKind.blur, {'brightness': 0.5}),

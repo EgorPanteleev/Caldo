@@ -1443,6 +1443,10 @@ class BarRoom extends InheritedWidget {
 
   static const rimWidth = 1.4;
 
+  /// The tab bar's and its plus's own grey at the alpha it is tinted over
+  /// their blur as built: 60%.
+  static Color tint(AppPalette p) => p.panelHi.withValues(alpha: 0.6);
+
   /// The height the bar takes at the foot of a screen, gaps included.
   static const room = above + pill + below;
 

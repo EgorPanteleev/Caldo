@@ -235,7 +235,7 @@ class SettingsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Likewise for the ground's tint and grain.
+  /// Likewise for the ground's tint.
   void tryBackground(PaletteBackground background) {
     _background = background;
     notifyListeners();
@@ -307,6 +307,7 @@ class SettingsProvider extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     _read(prefs);
     await _taskColourToGroup(prefs);
+    await _lookAsEffects(prefs);
     S.use(languageInForce);
     Dates.use24Hour = use24Hour;
     await _tellReminders();
@@ -334,13 +335,27 @@ class SettingsProvider extends ChangeNotifier {
     await prefs.remove(_kDefaultStyle);
   }
 
+  /// Keeps the look as read with the ground's grain in its effects, once:
+  /// the grain after the background's tint is read in only while it is
+  /// there, or a look set back to as built would have it read in again.
+  Future<void> _lookAsEffects(SharedPreferences prefs) async {
+    if (PaletteBackground.grainOf(prefs.get(_kBackground)) == null) return;
+    await prefs.setStringList(_kBackground, _background.toStorage());
+    _look.isDefault
+        ? await prefs.remove(_kLook)
+        : await prefs.setString(_kLook, _look.toStorage());
+  }
+
   void _read(SharedPreferences prefs) {
     _startScreen = _startScreenFromString(prefs.getString(_kStartScreen));
     _hiddenScreens = _screensFrom(prefs.getStringList(_kHiddenScreens));
     _themeMode = _themeModeFromString(prefs.getString(_kThemeMode));
     _accent = AppAccent.byId(prefs.getString(_kAccent));
     _background = PaletteBackground.fromStorage(prefs.get(_kBackground));
-    _look = Look.current = Look.fromStorage(prefs.get(_kLook));
+    _look = Look.current = Look.fromStorage(
+      prefs.get(_kLook),
+      groundGrain: PaletteBackground.grainOf(prefs.get(_kBackground)),
+    );
     _weekStartsMonday = prefs.getBool(_kWeekStart) ?? _weekStartsMonday;
     _showCompleted = prefs.getBool(_kShowCompleted) ?? _showCompleted;
     _showHolidays = prefs.getBool(_kShowHolidays) ?? _showHolidays;
@@ -410,6 +425,7 @@ class SettingsProvider extends ChangeNotifier {
       }
     }
     _read(prefs);
+    await _lookAsEffects(prefs);
     S.use(languageInForce);
     Dates.use24Hour = use24Hour;
     await _tellReminders();

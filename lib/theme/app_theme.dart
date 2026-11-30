@@ -87,32 +87,47 @@ enum BackgroundTint {
   )!;
 }
 
+/// The ground's tint. Its grain is the ground's effects' (Settings ›
+/// Appearance › Surfaces), as every surface's is.
 class PaletteBackground {
   final BackgroundTint tint;
-  final int noise;
 
-  const PaletteBackground({this.tint = BackgroundTint.neutral, this.noise = 30})
-    : assert(noise >= 0 && noise <= 100);
+  const PaletteBackground({this.tint = BackgroundTint.neutral});
 
+  /// Reads what [toStorage] wrote, and what it wrote with the grain after
+  /// the tint ([grainOf]).
   factory PaletteBackground.fromStorage(Object? value) {
-    if (value case [final String name, final String strength]) {
+    if (value case [final String name, ...]) {
       return PaletteBackground(
         tint: BackgroundTint.values.firstWhere(
           (tint) => tint.name == name,
           orElse: () => BackgroundTint.neutral,
         ),
-        noise: (int.tryParse(strength) ?? defaults.noise).clamp(0, 100),
       );
     }
     return defaults;
   }
 
+  /// The grain, 0–100, that a background kept before the grain was the
+  /// ground's effect has after its tint; null for one kept since.
+  static int? grainOf(Object? value) => switch (value) {
+    [String _, final String strength] => int.tryParse(strength),
+    _ => null,
+  };
+
   static const defaults = PaletteBackground();
 
-  List<String> toStorage() => [tint.name, noise.toString()];
+  List<String> toStorage() => [tint.name];
 
-  PaletteBackground copyWith({BackgroundTint? tint, int? noise}) =>
-      PaletteBackground(tint: tint ?? this.tint, noise: noise ?? this.noise);
+  PaletteBackground copyWith({BackgroundTint? tint}) =>
+      PaletteBackground(tint: tint ?? this.tint);
+
+  @override
+  bool operator ==(Object other) =>
+      other is PaletteBackground && other.tint == tint;
+
+  @override
+  int get hashCode => tint.hashCode;
 
   AppPalette applyTo(AppPalette p, Brightness brightness) {
     Color shade(Color base) => tint.shade(base, brightness);

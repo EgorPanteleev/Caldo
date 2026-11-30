@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -12,6 +13,7 @@ import '../models/task_list.dart';
 import '../providers/task_provider.dart';
 import '../services/device_calendars.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../theme/grain.dart';
 import '../theme/look.dart';
 import '../theme/tweaks.dart';
@@ -63,19 +65,11 @@ class TaskCard extends StatelessWidget {
   /// The grain (`tool/make_grain.py`): white, its alpha around half.
   static const grain = Grain.asset;
 
-  /// Laid at this, the grain is a white of about 3.4% varying by 1.5%:
-  /// the whole of the frost. Picked from pictures over none, then raised
-  /// from 1.25%; a grain twice as large and softened read as noise
-  /// (2.11.38).
-  static const _grainDepth = 0.0682;
-
-  /// How deep the grain is laid on a card [frost] of the way frosted:
-  /// the alpha [CardPane] paints it at.
-  static double frostOf(double frost) =>
-      (_grainDepth * Look.current.cardGrain * Tweaks.cardFrost * frost).clamp(
-        0,
-        1,
-      );
+  /// How much of the cards' grains ([Surface.cards]) is laid on a card
+  /// [frost] of the way frosted, with the Debug sliders': the share
+  /// [CardPane] lays them at. The frost as built is
+  /// [Surface.cardFrost].
+  static double frostOf(double frost) => Tweaks.cardFrost * frost;
 
   /// The rim round a card of [colour]: the colour itself, faint once done.
   /// 56% (18% done), taken down from 70% from the Debug sliders (0.8×).
@@ -1251,23 +1245,24 @@ class CardPane extends Decoration {
   /// The fill, the task's colour at its ink.
   final Color ink;
 
-  /// The grain's alpha ([TaskCard.frostOf]); 0 lays none.
+  /// The share of the cards' grains it is laid with ([TaskCard.frostOf]);
+  /// 0 lays none.
   final double frost;
 
   /// The glow round a picked-out card; transparent for none.
   final Color glow;
 
-  /// The look's corners and grain when it was made, so a change of either
-  /// is a change of the pane.
+  /// The look's corners and the cards' effects when it was made, so a
+  /// change of either is a change of the pane.
   final double radius;
-  final double grainSize;
+  final List<Effect> effects;
 
   CardPane({
     required this.ink,
     required this.frost,
     this.glow = Colors.transparent,
   }) : radius = TaskCard.radius,
-       grainSize = Look.current.grainSize;
+       effects = Look.current.effectsOf(Surface.cards);
 
   static CardPane lerp(CardPane a, CardPane b, double t) => CardPane(
     ink: Color.lerp(a.ink, b.ink, t)!,
@@ -1301,10 +1296,11 @@ class CardPane extends Decoration {
       other.frost == frost &&
       other.glow == glow &&
       other.radius == radius &&
-      other.grainSize == grainSize;
+      listEquals(other.effects, effects);
 
   @override
-  int get hashCode => Object.hash(ink, frost, glow, radius, grainSize);
+  int get hashCode =>
+      Object.hash(ink, frost, glow, radius, Object.hashAll(effects));
 }
 
 class _CardPanePainter extends BoxPainter {
@@ -1327,16 +1323,33 @@ class _CardPanePainter extends BoxPainter {
           ..maskFilter = MaskFilter.blur(BlurStyle.outer, _glowSigma),
       );
     }
-    canvas.drawRRect(shape, Paint()..color = pane.ink);
-    if (pane.frost <= 0) return;
-    if (!Grain.draw(
+    final ratio = configuration.devicePixelRatio ?? 1;
+    canvas.save();
+    canvas.clipRRect(shape);
+    // The cards' effects, over the pane alone: its words stand on it.
+    Effects.paintThrough(
       canvas,
-      shape,
-      configuration.devicePixelRatio ?? 1,
-      pane.frost,
-    )) {
-      Grain.wait(onChanged);
-    }
+      rect,
+      Effects.stages(
+        pane.effects,
+        ratio: ratio,
+        grainShare: pane.frost,
+        tint: pane.ink,
+        // A layer's shader is handed the layer, not the screen.
+        at: (
+          rect: Offset.zero & rect.size * ratio,
+          radius: pane.radius * ratio,
+          time: 0,
+        ),
+      ),
+      () => canvas.drawRRect(shape, Paint()..color = pane.ink),
+      (grain) {
+        if (!Grain.draw(canvas, shape, ratio, grain.alpha, size: grain.size)) {
+          Grain.wait(onChanged);
+        }
+      },
+    );
+    canvas.restore();
   }
 
   @override

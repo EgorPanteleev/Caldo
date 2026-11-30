@@ -3,8 +3,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
-import 'look.dart';
-
 /// The same unfiltered grain on cards and app surfaces, decoded once.
 abstract final class Grain {
   static const asset = AssetImage('assets/grain.png');
@@ -41,13 +39,13 @@ abstract final class Grain {
     RRect shape,
     double pixelRatio,
     double opacity, {
+    double size = 1,
     bool darken = false,
   }) {
     final image = _image.value;
     if (image == null) return false;
-    // Tile in one draw, a texel to as many physical pixels as the look
-    // says: one as built.
-    final scale = Look.current.grainSize / pixelRatio;
+    // Tile in one draw, a texel to [size] physical pixels: one as built.
+    final scale = size / pixelRatio;
     final place = Float64List.fromList([
       scale, 0, 0, 0, //
       0, scale, 0, 0,

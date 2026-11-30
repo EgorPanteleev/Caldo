@@ -100,35 +100,50 @@ void main() {
     expect(provider.hiddenCalendars, {'3'});
   });
 
-  test('background tint and grain survive reopening and backup', () async {
+  test('background tint survives reopening and backup', () async {
     final settings = SettingsProvider();
     await settings.load();
     expect(settings.background.tint, BackgroundTint.neutral);
-    expect(settings.background.noise, greaterThan(0));
 
     await settings.update(
-      background: const PaletteBackground(
-        tint: BackgroundTint.indigo,
-        noise: 0,
-      ),
+      background: const PaletteBackground(tint: BackgroundTint.indigo),
     );
     await (await SharedPreferences.getInstance()).reload();
     final reopened = SettingsProvider();
     await reopened.load();
     expect(reopened.background.tint, BackgroundTint.indigo);
-    expect(reopened.background.noise, 0);
 
     final backup = Backup.decode((await Backup.take()).encode());
     SharedPreferences.setMockInitialValues({});
     final restored = SettingsProvider();
     await backup.restore(restored, TaskProvider());
     expect(restored.background.tint, BackgroundTint.indigo);
-    expect(restored.background.noise, 0);
 
     await restored.restore({});
     expect(restored.background.tint, BackgroundTint.neutral);
-    expect(restored.background.noise, PaletteBackground.defaults.noise);
   });
+
+  test(
+    'a background kept with its grain has it read into the ground',
+    () async {
+      addTearDown(() => Look.current = Look.defaults);
+      SharedPreferences.setMockInitialValues({
+        'app_background': ['teal', '0'],
+      });
+      final settings = SettingsProvider();
+      await settings.load();
+      expect(settings.background.tint, BackgroundTint.teal);
+      expect(settings.look.effectsOf(Surface.ground), isEmpty);
+      // Read in once: the grain is gone from the background's keeping, and
+      // the look keeps it.
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('app_background'), ['teal']);
+      await settings.update(look: Look.defaults);
+      final reopened = SettingsProvider();
+      await reopened.load();
+      expect(reopened.look, Look.defaults);
+    },
+  );
 
   test('the look survives reopening and backup', () async {
     addTearDown(() => Look.current = Look.defaults);
@@ -136,7 +151,7 @@ void main() {
     await settings.load();
     expect(settings.look, Look.defaults);
 
-    final look = const Look(grainSize: 3, corners: 6, cardInk: 1.5).withEffects(
+    final look = const Look(corners: 6, cardInk: 1.5).withEffects(
       Surface.plus,
       [
         Effect(EffectKind.noise, {'amount': 0.4}),
@@ -163,9 +178,12 @@ void main() {
     expect(Look.fromStorage('not json'), Look.defaults);
     // The one blur kept before each glass had its own effects.
     final old = Look.fromStorage('{"blur": 34}');
-    expect(old.effectsOf(Surface.head).single.number('radius'), 34);
-    expect(old.effectsOf(Surface.chatField).single.number('radius'), 24);
-    expect(Look.fromStorage('{"blur": 0}').effectsOf(Surface.tabBar), isEmpty);
+    expect(old.effectsOf(Surface.head).first.number('radius'), 34);
+    expect(old.effectsOf(Surface.chatField).first.number('radius'), 24);
+    expect(
+      Look.fromStorage('{"blur": 0}').effectsOf(Surface.tabBar),
+      [Effect(EffectKind.tint)],
+    );
   });
 
   test(

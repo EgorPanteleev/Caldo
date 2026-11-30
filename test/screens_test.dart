@@ -13,7 +13,6 @@ import 'package:caldo/services/account.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
-import 'package:caldo/widgets/glass.dart' show GlassGrain;
 import 'package:caldo/theme/tweaks.dart';
 import 'package:caldo/utils/dates.dart';
 import 'package:caldo/widgets/day_sheet.dart';
@@ -245,12 +244,17 @@ void main() {
       listen: false,
     );
 
-    // Each glass has its effects on a page of its own: a blur as built.
+    // Each surface has its effects on a page of its own: the ground and
+    // the cards their grain, each glass a blur tinted over, as built.
+    expect(find.text('Background'), findsOneWidget);
     expect(find.text('Top of screens'), findsOneWidget);
     expect(find.text('Message field'), findsOneWidget);
+    expect(find.text('Blur → Tint'), findsNWidgets(4));
+    expect(find.text('Grain'), findsNWidgets(2));
     await tester.tap(find.text('Top of screens'));
     await tester.pumpAndSettle();
     expect(find.text('1. Blur'), findsOneWidget);
+    expect(find.text('2. Tint'), findsOneWidget);
 
     // Opened, its radius dragged to none while the finger is down, and
     // kept once let go.
@@ -259,8 +263,8 @@ void main() {
     expect(find.text('17'), findsOneWidget);
     await tester.drag(find.byType(Slider).first, const Offset(-600, 0));
     await tester.pumpAndSettle();
-    expect(Look.current.effectsOf(Surface.head).single.number('radius'), 0);
-    expect(settings.look.effectsOf(Surface.head).single.number('radius'), 0);
+    expect(Look.current.effectsOf(Surface.head).first.number('radius'), 0);
+    expect(settings.look.effectsOf(Surface.head).first.number('radius'), 0);
 
     // Noise added after it, from the list of every effect.
     await tester.scrollUntilVisible(
@@ -268,12 +272,17 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.text('Add effect'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Add effect'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.textContaining('Noise —'));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Noise —'));
     await tester.pumpAndSettle();
     expect(settings.look.effectsOf(Surface.head).map((e) => e.kind), [
       EffectKind.blur,
+      EffectKind.tint,
       EffectKind.noise,
     ]);
     expect(Surface.tabBar.stock, settings.look.effectsOf(Surface.tabBar));
@@ -295,24 +304,23 @@ void main() {
     expect(settings.look.effectsOf(Surface.head), Surface.head.stock);
     tester.state<NavigatorState>(find.byType(Navigator).last).pop();
     await tester.pumpAndSettle();
-    expect(find.text('Blur → Noise'), findsNWidgets(3));
+    expect(find.text('Blur → Tint → Noise'), findsNWidgets(3));
 
-    // The glass has no grain as built; dragged up, it has.
-    expect(GlassGrain.depth, 0);
-    await tester.scrollUntilVisible(find.text('On glass'), 200);
-    final glassGrain = find.descendant(
-      of: find
-          .ancestor(of: find.text('On glass'), matching: find.byType(Column))
-          .first,
-      matching: find.byType(Slider),
+    // The cards' frost is their grain, and goes with it.
+    await tester.scrollUntilVisible(
+      find.text('Cards'),
+      200,
+      scrollable: find.byType(Scrollable).first,
     );
-    await tester.scrollUntilVisible(glassGrain, 200);
-    await tester.ensureVisible(glassGrain);
+    await tester.tap(find.text('Cards'));
     await tester.pumpAndSettle();
-    await tester.drag(glassGrain, const Offset(600, 0));
+    expect(find.text('1. Grain'), findsOneWidget);
+    await tester.tap(find.byTooltip('Remove'));
     await tester.pumpAndSettle();
-    expect(settings.look.glassGrain, 4);
-    expect(GlassGrain.depth, greaterThan(0));
+    expect(settings.look.effectsOf(Surface.cards), isEmpty);
+    expect(find.text('Use on every glass'), findsNothing);
+    tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+    await tester.pumpAndSettle();
 
     // On a small phone, so an overflow on any row fails.
     await tester.scrollUntilVisible(find.text('Back to default'), 200);
