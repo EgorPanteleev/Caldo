@@ -104,6 +104,7 @@ flutter:
 
   shaders:
     - shaders/fading_blur.frag
+    - shaders/fx_noise.frag
     - shaders/fx_image.frag
     - shaders/fx_refraction.frag
 

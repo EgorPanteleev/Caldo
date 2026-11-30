@@ -280,12 +280,7 @@ class Look {
               }),
           ];
       effects[surface] = [
-        for (final e in run)
-          // Its noise, read as a grain, had the look's size.
-          if (e.kind == EffectKind.grain && size != 1)
-            e.withValue('size', size)
-          else
-            e,
+        ...run,
         if (glassGrain > 0) grain(Surface.cardFrost * glassGrain),
       ];
       tints[surface] = [...?tints[surface], if (fill > 0) fill * 100];

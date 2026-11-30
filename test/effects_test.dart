@@ -79,8 +79,7 @@ void main() {
     final stock = Look.fromStorage(
       '{"v":2,"effects":{"head":[{"kind":"noise"},{"kind":"tint"}]}}',
     );
-    // Blur my Shell's noise, dropped, is read as a grain.
-    expect(stock.effectsOf(Surface.head), [Effect(EffectKind.grain)]);
+    expect(stock.effectsOf(Surface.head), [Effect(EffectKind.noise)]);
     expect(stock.colourOf(Surface.head, Brightness.dark), isNull);
     // At half its depth, the colour at half its alpha, for either theme.
     final half = Look.fromStorage(
@@ -121,16 +120,28 @@ void main() {
     );
     expect(old.effectsOf(Surface.chatField).first.number('radius'), 24);
     expect(old.effectsOf(Surface.plus).map((e) => e.kind), [
-      EffectKind.grain,
+      EffectKind.noise,
       EffectKind.grain,
     ]);
-    expect(old.effectsOf(Surface.plus).first.number('size'), 3);
     expect(old.effectsOf(Surface.cards), isEmpty);
     expect(old.effectsOf(Surface.ground), [
       Effect(EffectKind.grain, {'depth': 11.0, 'size': 3}),
     ]);
     // Kept, it is read back as it is.
     expect(Look.fromStorage(old.toStorage(), groundGrain: 0), old);
+  });
+
+  test('a noise kept with its old amount keeps its strength', () {
+    expect(
+      effectsFromJson([
+        {'kind': 'noise', 'amount': 0.7, 'lightness': 0.3, 'size': 4},
+      ]),
+      [
+        Effect(EffectKind.noise, {'noise': 0.7}),
+      ],
+    );
+    expect(Effect(EffectKind.noise).toJson(), {'kind': 'noise'});
+    expect(EffectKind.noise.params.map((p) => p.key), ['noise', 'lightness']);
   });
 
   test('settings are held within what each takes', () {
