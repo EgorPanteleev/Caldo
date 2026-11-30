@@ -15,6 +15,7 @@ import '../providers/settings_provider.dart';
 import '../services/device_calendars.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/carry.dart';
@@ -932,6 +933,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                         Expanded(
                           child: BackgroundSurface(
                             color: p.calendar,
+                            surface: Surface.calendar,
                             child: Column(
                               children: [
                                 _WideMonthBar(
@@ -1007,6 +1009,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                             border: Border(left: BorderSide(color: p.border)),
                           ),
                           child: BackgroundSurface(
+                            surface: Surface.panel,
                             child: Material(
                               type: MaterialType.transparency,
                               child: Column(
@@ -1120,6 +1123,7 @@ class _CalendarScreenState extends State<CalendarScreen>
               children: [
                 BackgroundSurface(
                   color: p.calendar,
+                  surface: Surface.calendar,
                   child: Column(
                     children: [
                       _MonthBar(
@@ -1235,6 +1239,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                                               ),
                                           child: BackgroundSurface(
                                             color: p.calendar,
+                                            surface: Surface.calendar,
                                             child: PageView.builder(
                                               controller: _weekController,
                                               onPageChanged: _onWeekPageChanged,
@@ -1315,6 +1320,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                                         // two surfaces rather than one dark field.
                                         BackgroundSurface(
                                           color: p.calendar,
+                                          surface: Surface.calendar,
                                           child: Column(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
@@ -1361,6 +1367,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                                         if (t > 0)
                                           BackgroundSurface(
                                             color: p.calendar,
+                                            surface: Surface.calendar,
                                             child: SizedBox(
                                               height: foot * math.min(1.0, t),
                                             ),
@@ -1376,6 +1383,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                                               foot * (1 - t.clamp(0.0, 1.0)),
                                           child: BackgroundSurface(
                                             color: p.panel,
+                                            surface: Surface.panel,
                                             child: ClipRect(
                                               child: OverflowBox(
                                                 alignment: Alignment.topCenter,

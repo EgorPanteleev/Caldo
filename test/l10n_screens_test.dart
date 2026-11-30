@@ -93,11 +93,15 @@ void main() {
       final s = S.forCode(code);
       await tester.tap(find.text(s.pageAppearance));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(s.background));
+      await tester.tap(find.text(s.surfaces));
       await tester.pumpAndSettle();
-      expect(find.text(s.backgroundIndigo), findsOneWidget);
-      await tester.tap(find.text(s.cancel));
-      await tester.pumpAndSettle();
+      expect(find.text(s.fx('surface_ground')), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text(s.fx('surface_lines')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text(s.fx('surface_lines')), findsOneWidget);
     });
   }
 }

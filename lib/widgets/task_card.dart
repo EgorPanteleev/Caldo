@@ -1334,7 +1334,6 @@ class _CardPanePainter extends BoxPainter {
         pane.effects,
         ratio: ratio,
         grainShare: pane.frost,
-        tint: pane.ink,
         // A layer's shader is handed the layer, not the screen.
         at: (
           rect: Offset.zero & rect.size * ratio,

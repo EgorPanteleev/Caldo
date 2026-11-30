@@ -11,6 +11,7 @@ import '../models/task_list.dart';
 import '../providers/settings_provider.dart' show AppScreen;
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../utils/dates.dart';
 import '../widgets/attachments_field.dart' show AttachmentMark;
 import '../widgets/background_surface.dart';
@@ -439,6 +440,7 @@ class _Column extends StatelessWidget {
           ),
         ),
         child: BackgroundSurface(
+          surface: dark ? Surface.panel : Surface.sidebar,
           radius: BorderRadius.circular(_Board.laneRadius - 1.5),
           child: LayoutBuilder(
             builder: (context, box) => Column(

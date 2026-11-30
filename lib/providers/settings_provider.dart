@@ -25,6 +25,9 @@ class SettingsProvider extends ChangeNotifier {
   static const _kHiddenScreens = 'hidden_screens';
   static const _kThemeMode = 'theme_mode';
   static const _kAccent = 'accent_id';
+
+  /// The ground's tint, before each surface had a colour of its own.
+  /// Read only for the grain it kept before that was an effect.
   static const _kBackground = 'app_background';
   static const _kLook = 'app_look';
   static const _kWeekStart = 'week_starts_monday';
@@ -62,7 +65,6 @@ class SettingsProvider extends ChangeNotifier {
     _kHiddenScreens,
     _kThemeMode,
     _kAccent,
-    _kBackground,
     _kLook,
     _kWeekStart,
     _kShowCompleted,
@@ -92,7 +94,6 @@ class SettingsProvider extends ChangeNotifier {
 
   /// The active accent colour (defaults to violet).
   AppAccent _accent = AppAccent.presets.first;
-  PaletteBackground _background = PaletteBackground.defaults;
   Look _look = Look.defaults;
 
   /// Whether calendar weeks start on Monday (false = Sunday).
@@ -221,24 +222,31 @@ class SettingsProvider extends ChangeNotifier {
       : chosen;
   ThemeMode get themeMode => _themeMode;
   AppAccent get accent => _accent;
-  PaletteBackground get background => _background;
 
-  /// How the glass, the grain and the cards are drawn (Settings ›
-  /// Appearance › Surfaces).
+  /// How each surface is coloured and drawn (Settings › Appearance ›
+  /// Surfaces).
   Look get look => _look;
 
-  /// Puts [look] in force without keeping it, while a slider is moved;
-  /// [update] with it keeps it.
-  void tryLook(Look look) {
-    if (look == _look) return;
-    _look = Look.current = look;
-    notifyListeners();
-  }
+  /// The look being tried while a slider moves, else null.
+  ///
+  /// Only the Surfaces pages draw it — through [shownLook] — and nothing
+  /// else hears of it: put in force for the whole app, every slider step
+  /// built the app's theme and every screen under the page again, and the
+  /// slider could hardly be dragged. It reaches the app when let go
+  /// ([update]).
+  final tried = ValueNotifier<Look?>(null);
 
-  /// Likewise for the ground's tint.
-  void tryBackground(PaletteBackground background) {
-    _background = background;
-    notifyListeners();
+  /// The look as the Surfaces pages draw it: the one tried, else the one
+  /// kept.
+  Look get shownLook => tried.value ?? _look;
+
+  /// Puts [look] on the Surfaces pages without keeping it, while a slider
+  /// is moved; [update] with it keeps it. Effects and glass colours are
+  /// read from [Look.current] by what draws them, so the preview shows it.
+  void tryLook(Look look) {
+    if (look == shownLook) return;
+    Look.current = look;
+    tried.value = look;
   }
 
   bool get weekStartsMonday => _weekStartsMonday;
@@ -335,12 +343,21 @@ class SettingsProvider extends ChangeNotifier {
     await prefs.remove(_kDefaultStyle);
   }
 
-  /// Keeps the look as read with the ground's grain in its effects, once:
-  /// the grain after the background's tint is read in only while it is
+  /// The grain, 0–100, a background kept before the grain was the
+  /// ground's effect has after its tint; null for one kept since.
+  static int? _oldGrain(Object? value) => switch (value) {
+    [String _, final String strength] => int.tryParse(strength),
+    _ => null,
+  };
+
+  /// Keeps the look as read with the ground's grain in its effects, once,
+  /// and lets the background go: the grain is read in only while it is
   /// there, or a look set back to as built would have it read in again.
   Future<void> _lookAsEffects(SharedPreferences prefs) async {
-    if (PaletteBackground.grainOf(prefs.get(_kBackground)) == null) return;
-    await prefs.setStringList(_kBackground, _background.toStorage());
+    if (!prefs.containsKey(_kBackground)) return;
+    final grained = _oldGrain(prefs.get(_kBackground)) != null;
+    await prefs.remove(_kBackground);
+    if (!grained) return;
     _look.isDefault
         ? await prefs.remove(_kLook)
         : await prefs.setString(_kLook, _look.toStorage());
@@ -351,10 +368,9 @@ class SettingsProvider extends ChangeNotifier {
     _hiddenScreens = _screensFrom(prefs.getStringList(_kHiddenScreens));
     _themeMode = _themeModeFromString(prefs.getString(_kThemeMode));
     _accent = AppAccent.byId(prefs.getString(_kAccent));
-    _background = PaletteBackground.fromStorage(prefs.get(_kBackground));
     _look = Look.current = Look.fromStorage(
       prefs.get(_kLook),
-      groundGrain: PaletteBackground.grainOf(prefs.get(_kBackground)),
+      groundGrain: _oldGrain(prefs.get(_kBackground)),
     );
     _weekStartsMonday = prefs.getBool(_kWeekStart) ?? _weekStartsMonday;
     _showCompleted = prefs.getBool(_kShowCompleted) ?? _showCompleted;
@@ -503,7 +519,6 @@ class SettingsProvider extends ChangeNotifier {
     Set<AppScreen>? hiddenScreens,
     ThemeMode? themeMode,
     AppAccent? accent,
-    PaletteBackground? background,
     Look? look,
     bool? weekStartsMonday,
     bool? showCompleted,
@@ -545,12 +560,9 @@ class SettingsProvider extends ChangeNotifier {
       _accent = accent;
       await prefs.setString(_kAccent, accent.id);
     }
-    if (background != null) {
-      await prefs.setStringList(_kBackground, background.toStorage());
-      _background = background;
-    }
     if (look != null) {
       _look = Look.current = look;
+      tried.value = null;
       look.isDefault
           ? await prefs.remove(_kLook)
           : await prefs.setString(_kLook, look.toStorage());

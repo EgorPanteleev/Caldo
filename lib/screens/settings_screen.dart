@@ -306,12 +306,16 @@ class _Page extends StatelessWidget {
     final settings = context.watch<SettingsProvider>();
     return AppScaffold(
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: 24),
-          children: [
-            ScreenHeader(title: title(S.of(context)), showBack: true),
-            ...rows(context, settings, S.of(context)),
-          ],
+        // A look being tried is drawn here alone (`tryLook`).
+        child: ListenableBuilder(
+          listenable: settings.tried,
+          builder: (context, _) => ListView(
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
+              ScreenHeader(title: title(S.of(context)), showBack: true),
+              ...rows(context, settings, S.of(context)),
+            ],
+          ),
         ),
       ),
     );
@@ -487,20 +491,6 @@ List<Widget> _appearance(
         onChanged: (accent) => settings.update(accent: accent),
       ),
       _Row(
-        icon: Icons.texture_rounded,
-        title: s.background,
-        value: _tintName(s, settings.background.tint),
-        onTap: () async {
-          final background = await showAppSheet<PaletteBackground>(
-            context,
-            child: _BackgroundEditor(initial: settings.background),
-          );
-          if (background != null && context.mounted) {
-            await settings.update(background: background);
-          }
-        },
-      ),
-      _Row(
         icon: Icons.blur_on_rounded,
         title: s.surfaces,
         value: s.surfacesHint,
@@ -513,97 +503,6 @@ List<Widget> _appearance(
     ],
   ),
 ];
-
-String _tintName(S s, BackgroundTint tint) => switch (tint) {
-  BackgroundTint.neutral => s.backgroundNeutral,
-  BackgroundTint.indigo => s.backgroundIndigo,
-  BackgroundTint.teal => s.backgroundTeal,
-  BackgroundTint.plum => s.backgroundPlum,
-  BackgroundTint.amber => s.backgroundAmber,
-};
-
-class _BackgroundEditor extends StatefulWidget {
-  final PaletteBackground initial;
-
-  const _BackgroundEditor({required this.initial});
-
-  @override
-  State<_BackgroundEditor> createState() => _BackgroundEditorState();
-}
-
-class _BackgroundEditorState extends State<_BackgroundEditor> {
-  late PaletteBackground _draft = widget.initial;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = S.of(context);
-    final theme = Theme.of(context);
-    final palette = AppTheme.of(context);
-    final preview = AppTheme.paletteFor(theme.brightness, _draft);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(s.background, style: theme.textTheme.titleLarge),
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: SizedBox(
-              height: 108,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: BackgroundSurface(
-                      color: preview.bg,
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-                  Expanded(
-                    child: BackgroundSurface(
-                      color: preview.panel,
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              for (final tint in BackgroundTint.values)
-                ChoiceChip(
-                  label: Text(_tintName(s, tint)),
-                  selectedColor: palette.field,
-                  selected: tint == _draft.tint,
-                  onSelected: (_) => setState(() {
-                    _draft = _draft.copyWith(tint: tint);
-                  }),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            alignment: WrapAlignment.center,
-            children: [
-              SheetAction(label: s.cancel, onTap: () => Navigator.pop(context)),
-              SheetAction(
-                label: s.save,
-                onTap: () => Navigator.pop(context, _draft),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 /// The week, the holidays and the phone's own calendars, a panel each.
 List<Widget> _calendar(BuildContext context, SettingsProvider settings, S s) {
@@ -1304,6 +1203,7 @@ class _Group extends StatelessWidget {
             borderRadius: BorderRadius.circular(16),
             child: BackgroundSurface(
               color: p.panel,
+              surface: Surface.panel,
               child: Material(
                 type: MaterialType.transparency,
                 child: Column(
