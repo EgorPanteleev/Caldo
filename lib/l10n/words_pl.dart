@@ -665,6 +665,9 @@ const Map<String, Object> pl = {
   'chatCarryOnWaiting': "Oczekiwanie na automatyczne wznowienie",
   'chatCarryOnFailed':
       "Nie udało się zmienić automatycznego wznawiania. Spróbuj ponownie.",
+  'chatCarryOnAlways': "Kontynuuj po limitach użycia",
+  'chatCarryOnAlwaysHint':
+      "Za każdym razem, gdy limit zatrzyma czat, wznowi go sam po zresetowaniu limitu.",
   'chatLimitTitle': "Wyczerpano limit użycia",
   'chatLimitResets': "{limit} · odnowi się {when}",
   'chatLimitLifted': "Limit się odnowił",

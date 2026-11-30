@@ -633,6 +633,9 @@ const Map<String, Object> es = {
   'chatCarryOnWaiting': "En espera de reanudación automática",
   'chatCarryOnFailed':
       "No se pudo cambiar la reanudación automática. Inténtalo de nuevo.",
+  'chatCarryOnAlways': "Continuar tras los límites de uso",
+  'chatCarryOnAlwaysHint':
+      "Cada vez que un límite lo detenga, seguirá solo cuando el límite se restablezca.",
   'chatLimitTitle': "Límite de uso alcanzado",
   'chatLimitResets': "{limit} · se restablece {when}",
   'chatLimitLifted': "El límite se ha restablecido",

@@ -633,6 +633,9 @@ const Map<String, Object> nl = {
   'chatCarryOnWaiting': "Wacht op automatisch hervatten",
   'chatCarryOnFailed':
       "Automatisch hervatten kon niet worden gewijzigd. Probeer het opnieuw.",
+  'chatCarryOnAlways': "Doorgaan na gebruikslimieten",
+  'chatCarryOnAlwaysHint':
+      "Telkens als een limiet de chat stopt, gaat hij vanzelf verder zodra de limiet is gereset.",
   'chatLimitTitle': "Gebruikslimiet bereikt",
   'chatLimitResets': "{limit} · reset {when}",
   'chatLimitLifted': "De limiet is gereset",

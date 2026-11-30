@@ -555,6 +555,10 @@ class Chat {
   /// `notify` still gets through.
   final bool muted;
 
+  /// It carries on by itself each time the account's limit stops it
+  /// ([CarryOn]), its worker leaving that for later as it stops.
+  final bool carryOn;
+
   /// The project it was begun in, while that is still there.
   final String? projectId;
 
@@ -600,6 +604,7 @@ class Chat {
     this.account,
     this.pinnedAt,
     this.muted = false,
+    this.carryOn = false,
     this.projectId,
     this.projectName,
     this.projectColour,
@@ -677,6 +682,7 @@ class Chat {
         account: c.account,
         pinnedAt: c.pinnedAt,
         muted: c.muted,
+        carryOn: c.carryOn,
         projectId: c.projectId,
         projectName: c.projectName,
         projectColour: c.projectColour,
@@ -713,6 +719,7 @@ class Chat {
         account: c.account,
         pinnedAt: at,
         muted: c.muted,
+        carryOn: c.carryOn,
         projectId: c.projectId,
         projectName: c.projectName,
         projectColour: c.projectColour,
@@ -749,6 +756,7 @@ class Chat {
         account: c.account,
         pinnedAt: c.pinnedAt,
         muted: muted,
+        carryOn: c.carryOn,
         projectId: c.projectId,
         projectName: c.projectName,
         projectColour: c.projectColour,
@@ -802,6 +810,7 @@ class Chat {
       _ => null,
     },
     muted: json['muted'] == true,
+    carryOn: json['carry_on'] == true,
     projectId: json['project_id'] as String?,
     // The list reads only these two of the project (`_chatColumns`).
     projectName: switch (json['project']) {
@@ -1101,7 +1110,7 @@ class Agents extends ChangeNotifier {
       'id, worker_id, agent, title, model, effort, dir, permission, plugins, '
       'skills, rules, prompt, preface, task_uuid, state, note, cols, rows, '
       'session, updated_at, mode, usage, account, pinned_at, muted, '
-      'project_id, project_name:project->>name, '
+      'carry_on, project_id, project_name:project->>name, '
       'project_colour:project->>colour, parent_id, context, notes';
 
   /// How many of the latest chats are read.
@@ -1953,7 +1962,8 @@ class Agents extends ChangeNotifier {
         if (c.id == chat) changed else c,
     ]);
     notifyListeners();
-    if (fields.keys.every((k) => k == 'title')) return;
+    // Neither is told to its program: carrying on is its worker's doing.
+    if (fields.keys.every((k) => k == 'title' || k == 'carry_on')) return;
     try {
       await _in(chat, 'settings', data: from);
     } on PostgrestException catch (e) {

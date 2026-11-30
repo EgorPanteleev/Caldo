@@ -655,6 +655,9 @@ const Map<String, Object> be = {
   'chatCarryOnWaiting': "Чаканне аўтаматычнага працягу",
   'chatCarryOnFailed':
       "Не ўдалося змяніць аўтаматычны працяг. Паспрабуйце яшчэ раз.",
+  'chatCarryOnAlways': "Працягваць пасля лімітаў",
+  'chatCarryOnAlwaysHint':
+      "Кожны раз, калі ліміт спыніць чат, ён працягне сам пасля скіду ліміту.",
   'chatLimitTitle': "Ліміт выкарыстання вычарпаны",
   'chatLimitResets': "{limit} · скінецца {when}",
   'chatLimitLifted': "Ліміт скінуўся",

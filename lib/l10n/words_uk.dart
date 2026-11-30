@@ -660,6 +660,9 @@ const Map<String, Object> uk = {
   'chatCarryOnWaiting': "Очікування автоматичного продовження",
   'chatCarryOnFailed':
       "Не вдалося змінити автоматичне продовження. Спробуйте ще раз.",
+  'chatCarryOnAlways': "Продовжувати після лімітів",
+  'chatCarryOnAlwaysHint':
+      "Щоразу, коли ліміт зупинить чат, він продовжить сам після скидання ліміту.",
   'chatLimitTitle': "Ліміт використання вичерпано",
   'chatLimitResets': "{limit} · скинеться {when}",
   'chatLimitLifted': "Ліміт скинувся",

@@ -618,6 +618,9 @@ const Map<String, Object> tr = {
   'chatCarryOnScheduled': "Otomatik devam zamanı: {when}",
   'chatCarryOnWaiting': "Otomatik devam etmesi bekleniyor",
   'chatCarryOnFailed': "Otomatik devam ayarı değiştirilemedi. Tekrar deneyin.",
+  'chatCarryOnAlways': "Kullanım sınırlarından sonra devam et",
+  'chatCarryOnAlwaysHint':
+      "Bir sınır sohbeti her durdurduğunda, sınır sıfırlanınca kendiliğinden devam eder.",
   'chatLimitTitle': "Kullanım sınırına ulaşıldı",
   'chatLimitResets': "{limit} · sıfırlanma: {when}",
   'chatLimitLifted': "Sınır sıfırlandı",
