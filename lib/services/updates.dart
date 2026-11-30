@@ -48,9 +48,9 @@ class ReleaseNotes {
 /// nothing is being downloaded.
 typedef DownloadProgress = double?;
 
-/// What kept an install from reaching Android's installer: Caldo isn't
-/// allowed to install apps yet, or the download failed.
-enum InstallHitch { allow, failed }
+/// What kept an update from being installed: Caldo isn't allowed to install
+/// apps yet, the download failed, or Android's installer turned it down.
+enum InstallHitch { allow, failed, refused }
 
 /// Finds out whether a newer Caldo has been released, fetches it, and hands
 /// it to Android to install over this one.
@@ -123,11 +123,18 @@ class Updates {
   /// The release shown in the prompt or, if urgent, the update wall.
   final ValueNotifier<Update?> offered = ValueNotifier(null);
 
-  /// Why the last install did not get as far as Android's installer, until
-  /// the next one starts.
+  /// Why the last install did not get through, until the next one starts.
   final ValueNotifier<InstallHitch?> hitch = ValueNotifier(null);
 
-  void enable() => _enabled = true;
+  void enable() {
+    _enabled = true;
+    // The installer answers the activity long after `install` has returned.
+    // Unheard, a refusal (a lower version code, a broken file) left the
+    // prompt as if the tap had done nothing at all.
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'refused') hitch.value = InstallHitch.refused;
+    });
+  }
 
   /// What is installed and where a download goes: from the activity on a
   /// phone, and on a desktop from the program's own directory.

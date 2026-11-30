@@ -101,16 +101,26 @@ object SelfUpdate {
     }
 
     /**
-     * Acts on an answer from the session, if [intent] is one. The only one
-     * that needs anything done is the one asking the user to confirm, which
-     * carries the screen to show; done, the activity being started at all
-     * was the point.
+     * Acts on an answer from the session, if [intent] is one. The one asking
+     * the user to confirm carries the screen to show; done, the activity
+     * being started at all was the point. A refusal — anything but the
+     * user's own Cancel — is passed to [refused], and the download it was
+     * made from is dropped, so the next tap fetches the file afresh rather
+     * than offering Android the same one again.
      */
-    fun answer(activity: Activity, intent: Intent?): Boolean {
+    fun answer(activity: Activity, intent: Intent?, refused: () -> Unit): Boolean {
         if (intent?.action != STATUS_ACTION) return false
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         Log.i(TAG, "install status $status: ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
-        if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) return true
+        if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            if (status != PackageInstaller.STATUS_SUCCESS &&
+                status != PackageInstaller.STATUS_FAILURE_ABORTED
+            ) {
+                File(activity.cacheDir, "updates").listFiles()?.forEach { it.delete() }
+                refused()
+            }
+            return true
+        }
         @Suppress("DEPRECATION")
         val confirm = (
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

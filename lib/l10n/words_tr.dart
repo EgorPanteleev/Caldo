@@ -40,6 +40,7 @@ const Map<String, Object> tr = {
   'allowInstall':
       "Caldo'nun uygulama yüklemesine izin verin, sonra yeniden Güncelle'ye dokunun",
   'downloadFailed': "İndirme başarısız — yeniden denemek için dokunun",
+  'installRefused': "Android güncellemeyi reddetti",
   'update': "Güncelle",
   'updateInstalled': "Caldo {version} yüklendi",
   'tapToOpen': "Açmak için dokunun",

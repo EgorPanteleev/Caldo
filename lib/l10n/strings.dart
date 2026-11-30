@@ -201,6 +201,7 @@ class S {
   String get tapToOpen => _word('tapToOpen');
   String get updatesChannel => _word('updatesChannel');
   String get downloadFailed => _word('downloadFailed');
+  String get installRefused => _word('installRefused');
   String get update => _word('update');
   String get notNow => _word('notNow');
 

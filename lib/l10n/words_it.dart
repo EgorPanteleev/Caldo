@@ -40,6 +40,7 @@ const Map<String, Object> it = {
   'allowInstall':
       "Consenti a Caldo di installare app, poi tocca di nuovo Aggiorna",
   'downloadFailed': "Download non riuscito — tocca per riprovare",
+  'installRefused': "Android ha rifiutato l'aggiornamento",
   'update': "Aggiorna",
   'updateInstalled': "Caldo {version} è installato",
   'tapToOpen': "Tocca per aprire",

@@ -70,7 +70,12 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        versionCode = flutter.versionCode
+        // Releases were built with --split-per-abi, which gives arm64 2000 +
+        // the build number, and every phone has one of those. A build
+        // without the split (2.34.0's 208) is then older to Android, which
+        // refuses it; with the offset here, any build is newer. A split
+        // build adds 2000 again, which only makes it newer still.
+        versionCode = 2000 + flutter.versionCode
         versionName = flutter.versionName
         if (firebaseConfig.exists()) {
             firebaseStrings(firebaseConfig).forEach { (name, value) -> resValue("string", name, value) }

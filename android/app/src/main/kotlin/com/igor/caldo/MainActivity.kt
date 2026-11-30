@@ -141,6 +141,9 @@ class MainActivity : FlutterActivity() {
     /** The vault's fingerprint, screen and clipboard. */
     private val vault by lazy { Vault(this) }
 
+    /** Updates' channel, to say the installer refused one. */
+    private var updates: MethodChannel? = null
+
     /** Settings › Debug's screen recording, once Dart has its channel. */
     private var recording: ScreenRecord? = null
 
@@ -149,7 +152,7 @@ class MainActivity : FlutterActivity() {
         carry.attach()
         useFastestRefreshRate()
         wakeFor(intent)
-        SelfUpdate.answer(this, intent)
+        SelfUpdate.answer(this, intent, ::updateRefused)
     }
 
     /** The reminder over the lock screen, while one is up. */
@@ -290,6 +293,7 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CARRY_CHANNEL)
             .setMethodCallHandler(carry::call)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATES_CHANNEL)
+            .also { updates = it }
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "info" -> result.success(updateInfo())
@@ -726,7 +730,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
-        if (SelfUpdate.answer(this, intent)) return
+        if (SelfUpdate.answer(this, intent, ::updateRefused)) return
         // Before the plugins hear of it, so the cover is up by the time Dart
         // asks whether the reminder is on one.
         wakeFor(intent)
@@ -765,6 +769,10 @@ class MainActivity : FlutterActivity() {
             "abi" to (Build.SUPPORTED_ABIS.firstOrNull() ?: ""),
             "dir" to dir.absolutePath,
         )
+    }
+
+    private fun updateRefused() {
+        updates?.invokeMethod("refused", null)
     }
 
     /**
