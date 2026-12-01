@@ -1082,6 +1082,8 @@ class Worker {
           mime: mime,
           size: size,
           key: keep ? key : null,
+          width: f['width'] is int ? f['width'] as int : null,
+          height: f['height'] is int ? f['height'] as int : null,
         ),
       );
     }

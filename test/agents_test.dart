@@ -1300,6 +1300,69 @@ void main() {
     expect(requested, hasLength(2));
   });
 
+  testWidgets('a photo told its shape holds its room before it comes', (
+    tester,
+  ) async {
+    final held = Completer<http.Response>();
+    final client = (await tester.runAsync(() async {
+      final client = SupabaseClient(
+        'https://example.invalid',
+        'anon',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((_) => held.future),
+      );
+      addTearDown(client.dispose);
+      await client.auth.recoverSession(
+        jsonEncode({
+          'access_token': 'token',
+          'token_type': 'bearer',
+          'user': {'id': 'me'},
+        }),
+      );
+      return client;
+    }))!;
+    final feed = TalkFeed.held('chat', const [
+      ChatItem(
+        id: 'tall',
+        seq: 1,
+        kind: 'text',
+        body: {
+          'text': '',
+          'files': [
+            {
+              'name': 'tall.jpg',
+              'mime': 'image/jpeg',
+              'key': 'chat/tall',
+              'width': 3024,
+              'height': 4032,
+            },
+          ],
+        },
+      ),
+    ], client: client);
+    addTearDown(feed.dispose);
+    tester.view.physicalSize = const Size(411, 731);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
+        ),
+      ),
+    );
+    await tester.pump();
+    final waiting = find.ancestor(
+      of: find.byIcon(Icons.image_outlined),
+      matching: find.byType(Stack),
+    );
+    final room = tester.getSize(waiting.first);
+    expect(room.width / room.height, closeTo(0.75, 0.01));
+    await tester.pumpWidget(const SizedBox());
+    held.complete(http.Response('', 404));
+  });
+
   testWidgets('chat history can scroll behind the composer and clear it', (
     tester,
   ) async {

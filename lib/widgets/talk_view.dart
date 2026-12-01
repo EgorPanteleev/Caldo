@@ -620,6 +620,7 @@ class _ChatAttachments extends StatelessWidget {
                   feed: feed,
                   object: file['key'],
                   name: '${file['name']}',
+                  shape: _shapeOf(file),
                   right: right,
                   caption: identical(file, files.last) ? caption : '',
                   at: at,
@@ -634,6 +635,14 @@ class _ChatAttachments extends StatelessWidget {
         ),
     ],
   );
+}
+
+/// The photo's shape as its message tells it, if it does.
+Size? _shapeOf(Map file) {
+  final width = file['width'], height = file['height'];
+  return width is int && height is int && width > 0 && height > 0
+      ? Size(width.toDouble(), height.toDouble())
+      : null;
 }
 
 class _FileLabel extends StatelessWidget {
@@ -667,6 +676,10 @@ class _ChatPhoto extends StatefulWidget {
   final TalkFeed feed;
   final String object;
   final String name;
+
+  /// Its width and height from the message, so its room is held before
+  /// it comes; older messages don't tell it.
+  final Size? shape;
   final bool right;
   final String caption;
   final DateTime? at;
@@ -677,6 +690,7 @@ class _ChatPhoto extends StatefulWidget {
     required this.feed,
     required this.object,
     required this.name,
+    this.shape,
     required this.right,
     required this.caption,
     required this.at,
@@ -761,13 +775,11 @@ class _ChatPhotoState extends State<_ChatPhoto> {
           initialData: _known[widget.feed]?[widget.object],
           builder: (context, snapshot) {
             final photo = snapshot.data;
+            final shape = photo?.size ?? widget.shape;
             final size = bounds.constrainSizeAndAttemptToPreserveAspectRatio(
-              photo == null
+              shape == null
                   ? const Size(180, 135)
-                  : Size(
-                      bounds.maxWidth,
-                      bounds.maxWidth / photo.size.aspectRatio,
-                    ),
+                  : Size(bounds.maxWidth, bounds.maxWidth / shape.aspectRatio),
             );
             final stamp = time == null
                 ? null

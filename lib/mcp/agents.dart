@@ -993,12 +993,18 @@ class Given {
   final String mime;
   final int size;
 
+  /// A picture's shape, as the app told it, for the chat to hold its room.
+  final int? width;
+  final int? height;
+
   const Given({
     required this.path,
     required this.name,
     required this.mime,
     this.size = 0,
     this.key,
+    this.width,
+    this.height,
   });
 
   /// As the chat shows it: the user's own name for it, not this computer's.
@@ -1007,6 +1013,8 @@ class Given {
     'mime': mime,
     'size': size,
     'key': ?key,
+    'width': ?width,
+    'height': ?height,
   };
 }
 
