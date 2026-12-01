@@ -64,6 +64,9 @@ class AgentKind {
   /// Whether its worker clears a chat's context when asked (`clear`).
   final bool clears;
 
+  /// Whether its worker compacts a chat's context when asked (`compact`).
+  final bool compacts;
+
   /// Whether its worker starts a task's chat left to wait for the task,
   /// and says on the task where its chat stands.
   final bool tasks;
@@ -100,6 +103,7 @@ class AgentKind {
     this.accounts = false,
     this.events = false,
     this.clears = false,
+    this.compacts = false,
     this.tasks = false,
     this.held = false,
     this.subchats = false,
@@ -134,6 +138,7 @@ class AgentKind {
     accounts: json['accounts'] == true,
     events: json['events'] == true,
     clears: json['clears'] == true,
+    compacts: json['compacts'] == true,
     tasks: json['tasks'] == true,
     held: json['held'] == true,
     subchats: json['subchats'] == true,
@@ -2279,6 +2284,10 @@ class Agents extends ChangeNotifier {
   /// What the chat's agent was told forgotten, as `/clear` does, once its
   /// turn under way ends; what was said stays on screen.
   Future<void> clear(String chat) => _in(chat, 'clear');
+
+  /// What the chat's agent was told summed up, as `/compact` does, once
+  /// its turn under way ends: the session goes on, shorter.
+  Future<void> compact(String chat) => _in(chat, 'compact');
 
   /// The chat moved to its terminal, or back to its chat.
   Future<void> move(String chat, {required bool toChat}) async {

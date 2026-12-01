@@ -957,6 +957,8 @@ class Worker {
         talker.interrupt();
       case 'clear' when talker != null:
         await talker.clear();
+      case 'compact' when talker != null:
+        await _inTurn(chat, talker.compact);
       case 'stop' when talker != null:
         _talks.remove(chat);
         await talker.close();
@@ -3248,8 +3250,39 @@ class _Talker implements TalkSink {
     await _forget();
   }
 
+  /// Asked to compact its context while a turn is under way: done once
+  /// the turn and what waits behind it end, as its program would refuse
+  /// it mid-turn.
+  bool _compactAfter = false;
+
+  /// Its compaction under way: the turn it ends is no answer, so neither
+  /// the task nor the chat's state takes it for one.
+  bool _compacting = false;
+
+  /// Its context compacted, as Claude's `/compact` does: its program sums
+  /// up what was said and goes on from the summary, the session kept.
+  Future<void> compact() async {
+    if (turn != null || _owed > 0 || state == 'running' || state == 'asking') {
+      _compactAfter = true;
+      return;
+    }
+    _compactAfter = false;
+    if (talk == null && session == null) {
+      item('c${DateTime.now().millisecondsSinceEpoch}', 'note', {
+        'text': 'Nothing to compact yet.',
+      });
+      return;
+    }
+    lastActivity = DateTime.now();
+    await wake();
+    _compacting = true;
+    _owed++;
+    talk!.compact();
+  }
+
   Future<void> _forget() async {
     _clearing = false;
+    _compactAfter = false;
     _retuning = false;
     // Settings changed meanwhile are told too: the next program has them.
     _sayChanged();
@@ -3550,12 +3583,16 @@ class _Talker implements TalkSink {
     bool goesOn = false,
   }) {
     if (_keeping != null) _keepUsage();
+    final compacted = _compacting;
+    _compacting = false;
     // Stopped by the limit, it carries on once lifted; waiting on its
     // background work, once that ends: its task is still under way.
-    if (!limited && !goesOn && !forgotten) {
+    if (!limited && !goesOn && !forgotten && !compacted) {
       worker._turnDone(ask.id, answer, spec.label, failed: failed);
     }
-    _said = answer;
+    // A compaction's turn says nothing: the chat stands as its last
+    // answer left it (`stands` reads it).
+    if (!compacted) _said = answer;
     final waiting = turn;
     turn = null;
     if (waiting != null && !waiting.isCompleted) {
@@ -3570,8 +3607,10 @@ class _Talker implements TalkSink {
       // After the turn's last words are handed on: its program is ended
       // once this returns.
       scheduleMicrotask(() => unawaited(clearing ? _forget() : _putBy()));
+    } else if (_compactAfter && _owed == 0) {
+      scheduleMicrotask(() => unawaited(worker._guard(compact)));
     }
-    if (limited) {
+    if (limited && !compacted) {
       unawaited(worker._guard(() => _atLimit(resets)));
     } else if (!failed) {
       _cuts = 0;

@@ -633,6 +633,7 @@ const Map<String, Object> uk = {
   'agentLabel': "Агент",
   'agentNotSent': "Не надіслано",
   'chatClear': "Очистити контекст",
+  'chatCompact': "Стиснути контекст",
   'chatDelete': "Видалити чат",
   'deleteChatQuestion': "Видалити цей чат?",
   'chatPin': "Закріпити",

@@ -585,6 +585,7 @@ const Map<String, Object> tr = {
   'agentLabel': "Ajan",
   'agentNotSent': "Gönderilmedi",
   'chatClear': "Bağlamı temizle",
+  'chatCompact': "Bağlamı sıkıştır",
   'chatDelete': "Sohbeti sil",
   'deleteChatQuestion': "Bu sohbet silinsin mi?",
   'chatPin': "Sabitle",

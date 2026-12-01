@@ -131,6 +131,12 @@ abstract class Talk {
     Map<String, String> answers = const {},
   });
   void interrupt();
+
+  /// What was said summed up by its program, as Claude's `/compact` does:
+  /// the session goes on from the summary. Asked between turns, it ends
+  /// as a turn of its own.
+  void compact();
+
   Future<void> close();
 
   /// The chat's settings changed in the app to [now] while its program
@@ -399,6 +405,19 @@ class ClaudeTalk extends Talk {
     'request': {'subtype': 'interrupt'},
   });
 
+  /// Claude takes its own commands as words in `-p` too: it compacts and
+  /// ends a turn of its own with no answer.
+  @override
+  void compact() {
+    sink.stands('running', note: 'Compacting context');
+    _write({
+      'type': 'user',
+      'message': {'role': 'user', 'content': '/compact'},
+      'parent_tool_use_id': null,
+      'session_id': '',
+    });
+  }
+
   @override
   Future<void> close() {
     _waited();
@@ -445,6 +464,16 @@ class ClaudeTalk extends Talk {
           // with the state said again.
           _waited();
           sink.stands(_asks.isEmpty ? 'running' : 'asking');
+        } else if (line['subtype'] == 'compact_boundary') {
+          // Asked for or by itself, as the context filled: how full it is
+          // now is the summary's, until the next answer says.
+          final meta = line['compact_metadata'] as Map? ?? const {};
+          sink.item('${line['uuid'] ?? 'c${_asked++}'}', 'note', {
+            'text': 'Context compacted.',
+          });
+          if (meta['post_tokens'] case final num after) {
+            sink.usage(set: {'context': after.round()});
+          }
         } else if (line['subtype'] == 'background_tasks_changed') {
           _background = [
             for (final task in line['tasks'] as List? ?? const [])
@@ -476,7 +505,10 @@ class ClaudeTalk extends Talk {
         for (final block in message['content'] as List? ?? const []) {
           _block(block as Map);
         }
-      case 'user' when line['isMeta'] != true:
+      // The summary a compacted session goes on from is Claude's own, not
+      // the user's words.
+      case 'user'
+          when line['isMeta'] != true && line['isCompactSummary'] != true:
         final content = (line['message'] as Map?)?['content'];
         if (content is String) {
           if (!_isCommand(content)) {
@@ -1221,6 +1253,25 @@ class CodexTalk extends Talk {
         'turnId': turn,
       }).catchError((_) => const <String, Object?>{}),
     );
+  }
+
+  /// Codex compacts as a turn of its own (`thread/compacted` says so).
+  @override
+  void compact() {
+    _sending = _sending.then((_) async {
+      final thread = _thread;
+      try {
+        if (thread == null || _kept == null) {
+          throw StateError('Codex is disconnected.');
+        }
+        sink.stands('running', note: 'Compacting context');
+        await _call('thread/compact/start', {'threadId': thread});
+      } catch (e) {
+        sink.item('e${_next++}', 'note', {'text': '$e', 'error': true});
+        sink.turnEnded('', failed: true);
+        sink.stands('finished');
+      }
+    });
   }
 
   @override

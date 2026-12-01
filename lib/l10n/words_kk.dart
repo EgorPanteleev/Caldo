@@ -588,6 +588,7 @@ const Map<String, Object> kk = {
   'agentLabel': "Агент",
   'agentNotSent': "Жіберілмеген",
   'chatClear': "Контексті тазарту",
+  'chatCompact': "Контекстті ықшамдау",
   'chatDelete': "Чатты жою",
   'deleteChatQuestion': "Бұл чатты жою керек пе?",
   'chatPin': "Бекіту",

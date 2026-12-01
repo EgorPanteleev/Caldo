@@ -638,6 +638,7 @@ const Map<String, Object> pl = {
   'agentLabel': "Agent",
   'agentNotSent': "Nie wysłano",
   'chatClear': "Wyczyść kontekst",
+  'chatCompact': "Skompaktuj kontekst",
   'chatDelete': "Usuń czat",
   'deleteChatQuestion': "Usunąć ten czat?",
   'chatPin': "Przypnij",

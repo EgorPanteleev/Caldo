@@ -467,6 +467,7 @@ class S {
   String get agentLabel => _word('agentLabel');
   String get agentNotSent => _word('agentNotSent');
   String get chatClear => _word('chatClear');
+  String get chatCompact => _word('chatCompact');
   String get chatDelete => _word('chatDelete');
   String get deleteChatQuestion => _word('deleteChatQuestion');
   String deleteChatsQuestion(int n) => _count('deleteChatsQuestion', n);

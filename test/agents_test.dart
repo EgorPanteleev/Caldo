@@ -163,6 +163,43 @@ void main() {
       command: ['claude'],
     );
 
+    test("a compaction is a note, and its summary isn't the user's", () {
+      final heard = _Heard();
+      final talk = ClaudeTalk(claude, ask, heard, dir: '/tmp');
+      for (final line in [
+        {
+          'type': 'system',
+          'subtype': 'compact_boundary',
+          'uuid': 'b1',
+          'compact_metadata': {'pre_tokens': 18496, 'post_tokens': 2670},
+        },
+        {
+          'type': 'user',
+          'isCompactSummary': true,
+          'uuid': 'u1',
+          'message': {
+            'role': 'user',
+            'content': 'This session is being continued from a previous...',
+          },
+        },
+        {
+          'type': 'user',
+          'isReplay': true,
+          'uuid': 'u2',
+          'message': {
+            'role': 'user',
+            'content':
+                '<local-command-stdout>Compacted </local-command-stdout>',
+          },
+        },
+      ]) {
+        talk.take(line);
+      }
+      expect(heard.order, ['b1']);
+      expect(heard.items['b1']!.$2['text'], 'Context compacted.');
+      expect(heard.spent?['context'], 2670);
+    });
+
     test("reads Claude's stream: words as they come, tools, a question", () {
       final heard = _Heard();
       final talk = ClaudeTalk(claude, ask, heard, dir: '/tmp');
