@@ -4060,7 +4060,9 @@ void main() {
       addTearDown(() => agents.chats = const []);
       await pump(tester, 'en', const ChatScreen(chat: id));
       final s = S.forCode('en');
-      final edit = find.text(s.chatEditTask);
+      // No Edit button: the card itself is tapped to edit.
+      expect(find.text(s.chatEditTask), findsNothing);
+      final edit = find.byKey(const ValueKey('heldTask'));
       expect(edit, findsOneWidget);
       expect(find.text('Original instructions'), findsOneWidget);
       expect(find.text(s.chatStartNow), findsOneWidget);
@@ -4154,7 +4156,7 @@ void main() {
       expect(find.text(s.chatWhatToDoHint), findsOneWidget);
       final todo = find.byType(TextField).last;
       final save = find.text(s.save);
-      await tester.tap(find.text(s.chatEditTask));
+      await tester.tap(find.byKey(const ValueKey('heldTask')));
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(todo).controller!.text, '');
       await tester.enterText(todo, '  Original message  ');
@@ -4167,14 +4169,14 @@ void main() {
       expect(find.text('Original message'), findsOneWidget);
 
       // Emptied again, it is told its title once more.
-      await tester.tap(find.text(s.chatEditTask));
+      await tester.tap(find.byKey(const ValueKey('heldTask')));
       await tester.pumpAndSettle();
       await tester.enterText(todo, '');
       await tester.tap(save);
       await tester.pumpAndSettle();
       expect(row['prompt'], 'Held chat');
 
-      await tester.tap(find.text(s.chatEditTask));
+      await tester.tap(find.byKey(const ValueKey('heldTask')));
       await tester.pumpAndSettle();
       await tester.enterText(todo, 'Too late');
       row['state'] = 'running';
@@ -4183,6 +4185,102 @@ void main() {
       expect(row['prompt'], 'Held chat');
       expect(find.text(s.chatFirstMessageClosed), findsOneWidget);
       expect(tester.widget<TextField>(todo).controller!.text, 'Too late');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('starts a held chat from the list', (tester) async {
+      final agents = Agents.instance;
+      final now = DateTime.now().toIso8601String();
+      final held = {
+        'id': 'held',
+        'title': 'Held chat',
+        'agent': 'claude',
+        'mode': 'chat',
+        'state': 'waiting',
+        'prompt': 'Held chat',
+        'updated_at': now,
+      };
+      final ended = {...held, 'id': 'ended', 'title': 'Ended chat'}
+        ..['state'] = 'ended';
+      final worker = {
+        'id': 'worker',
+        'name': 'Desk',
+        'seen_at': now,
+        'agents': [
+          {'id': 'claude', 'label': 'Claude'},
+        ],
+      };
+      final patched = <Uri>[];
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+            disconnectOnEmptyChannelsAfter: Duration.zero,
+          ),
+          httpClient: MockClient((request) async {
+            final table = request.url.pathSegments.last;
+            if (request.method == 'PATCH' && table == 'chats') {
+              patched.add(request.url);
+              held.addAll(
+                (jsonDecode(request.body) as Map).cast<String, String>(),
+              );
+              return http.Response(jsonEncode([held]), 200, request: request);
+            }
+            return http.Response(
+              jsonEncode(switch (table) {
+                'chats' => [held, ended],
+                'workers' => [worker],
+                _ => [],
+              }),
+              200,
+              request: request,
+            );
+          }),
+        ),
+      ))!;
+      agents
+        ..clientForTest = client
+        ..signedInForTest = true
+        ..chats = [Chat.fromJson(held), Chat.fromJson(ended)];
+      addTearDown(() async {
+        agents
+          ..clientForTest = null
+          ..signedInForTest = null
+          ..workers = const []
+          ..chats = const [];
+        await client.dispose();
+      });
+
+      await pump(tester, 'en', const AgentsScreen());
+      final s = S.forCode('en');
+      // Only the held one has it, on its own card.
+      final start = find.byTooltip(s.chatStartNow);
+      expect(start, findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.ancestor(
+            of: find.text('Held chat'),
+            matching: find.byType(Material),
+          ),
+          matching: start,
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(start);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(patched, hasLength(1));
+      expect(patched.single.queryParameters['id'], 'eq.held');
+      expect(patched.single.queryParameters['state'], 'eq.waiting');
+      expect(held['state'], 'new');
+      // Taken in at once, it is no longer to be started; still in the list.
+      expect(start, findsNothing);
+      expect(find.text('Held chat'), findsOneWidget);
+      expect(find.byType(ChatScreen), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -5180,7 +5278,9 @@ void main() {
             home: '/home/someone',
             seenAt: DateTime.now(),
             dirs: const [],
-            agents: const [AgentKind(id: 'claude', label: 'Claude', held: true)],
+            agents: const [
+              AgentKind(id: 'claude', label: 'Claude', held: true),
+            ],
           ),
         ];
         await pump(tester, code, const NewChatScreen());
