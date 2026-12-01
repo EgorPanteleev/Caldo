@@ -112,6 +112,7 @@ flutter:
     - assets/grain.png
     - assets/icon/claude.png
     - assets/icon/codex.png
+    - assets/icon/codex_mark.png
 
   # The agents' terminal. No-ligature cut: a terminal draws cell by cell.
   fonts:

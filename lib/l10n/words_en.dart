@@ -472,7 +472,8 @@ const Map<String, Object> en = {
   'reachAsk': "Ask first",
   'reachAskDetail': "Asks you before each change.",
   'reachWorktree': "Its folder",
-  'reachWorktreeDetail': "Does anything in its own folder unasked; reads the rest.",
+  'reachWorktreeDetail':
+      "Does anything in its own folder unasked; reads the rest.",
   'reachFull': "Full",
   'reachFullDetail': "Does anything on the computer unasked.",
   'chatPlugins': "Plugins",
@@ -775,6 +776,8 @@ const Map<String, Object> en = {
     "Its {n} subchats go with it.",
   ],
   'allProjects': "All projects",
+  'chatShowSubchats': ["Show {n} subchat", "Show {n} subchats"],
+  'chatHideSubchats': "Hide subchats",
   'untitledProject': "Untitled project",
   'contextNoAnswer': "The computer didn't answer. Is its worker running?",
   'chatContext': "Context",

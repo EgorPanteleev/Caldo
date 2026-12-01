@@ -3852,30 +3852,24 @@ void main() {
             .color;
 
         final palette = AppTheme.of(tester.element(grouped));
-        final gray = dark ? palette.panel : palette.panelHi;
-        expect(background(grouped), gray);
-        expect(background(ungrouped), gray);
+        // Rows on the ground, as a messenger lists its chats, not cards.
+        expect(background(grouped), Colors.transparent);
+        expect(background(ungrouped), Colors.transparent);
         final projectColour = ListStyle.byId(colour).color;
-        final status = tester.widget<Text>(find.textContaining('Caldo'));
+        final status = tester.widget<Text>(find.textContaining('Caldo · '));
         final spans = (status.textSpan! as TextSpan).children!;
-        expect(spans, hasLength(2));
+        // Its project in the project's colour, its state, what runs it.
+        expect(spans, hasLength(3));
         final project = spans.first as TextSpan;
         expect(project.text, 'Caldo · ');
         expect(
           project.style?.color,
           Color.lerp(projectColour, palette.text, 0.35),
         );
-
-        Color? bar(Finder title) {
-          final card = find.ancestor(of: title, matching: find.byType(InkWell));
-          final bars = find.descendant(
-            of: card,
-            matching: find.byKey(const ValueKey('projectBar')),
-          );
-          if (bars.evaluate().isEmpty) return null;
-          final box = tester.widget<DecoratedBox>(bars);
-          return (box.decoration as BoxDecoration).color;
-        }
+        // No bar beside it any more: the name carries the colour.
+        expect(find.byKey(const ValueKey('projectBar')), findsNothing);
+        // A tab for each project under the title, the chats listed lit.
+        expect(find.text('All projects'), findsOneWidget);
 
         double timeRight(Finder title) => tester
             .getTopRight(
@@ -3885,28 +3879,21 @@ void main() {
               ),
             )
             .dx;
-
-        expect(bar(grouped), projectColour);
-        expect(bar(ungrouped), isNull);
-        // The state mark stands on the title's line.
-        final mark = tester.getCenter(
-          find
-              .descendant(
-                of: find.ancestor(of: grouped, matching: find.byType(InkWell)),
-                matching: find.byType(DecoratedBox),
-              )
-              .at(1),
-        );
-        final line = tester.getRect(grouped);
-        expect(mark.dy, inInclusiveRange(line.top, line.bottom));
-        // Times line up whether a card has a bar or not.
+        // Times line up whether a chat has a project or not.
         expect(timeRight(grouped), timeRight(ungrouped));
+
+        // A project's tab lists its chats alone, All every one again.
+        await tester.tap(find.text('Caldo'));
+        await tester.pump();
+        expect(ungrouped, findsNothing);
+        await tester.tap(find.text('All projects'));
+        await tester.pump();
+        expect(ungrouped, findsOneWidget);
 
         await tester.longPress(grouped);
         await tester.pump();
-        expect(background(grouped), dark ? palette.panelHi : palette.field);
-        expect(background(ungrouped), gray);
-        expect(bar(grouped), projectColour);
+        expect(background(grouped), palette.panelHi);
+        expect(background(ungrouped), Colors.transparent);
       });
     }
 
@@ -6525,10 +6512,14 @@ void main() {
           );
           final found = find.descendant(of: card, matching: mark);
           expect(found, findsOneWidget);
-          expect(
-            tester.getCenter(found).dy,
-            closeTo(tester.getCenter(card).dy, 0.001),
+          // In the corner of its agent's logo, as a messenger marks who
+          // is online.
+          final logo = tester.getRect(
+            find.descendant(of: card, matching: find.byType(Image)),
           );
+          final at = tester.getCenter(found);
+          expect(at.dx, greaterThan(logo.center.dx));
+          expect(at.dy, greaterThan(logo.center.dy));
         }
         // Finished, it still takes a message: its program runs.
         expect(chat('d', 'Delta', ChatState.finished).live, isTrue);
@@ -6772,8 +6763,17 @@ void main() {
                 w is CustomPaint &&
                 w.painter.runtimeType.toString() == '_FamilyPainter',
           ),
-          findsOneWidget,
+          // Down from its parent's logo, and into its own.
+          findsNWidgets(2),
         );
+
+        // Folded under its parent's logo, and unfolded again by the count.
+        await tester.tap(find.byIcon(Icons.expand_less_rounded));
+        await tester.pump();
+        expect(find.text('Alpha one'), findsNothing);
+        await tester.tap(find.text('+1'));
+        await tester.pump();
+        expect(find.text('Alpha one'), findsOneWidget);
 
         // Opened, a subchat names the chat it is part of, and that chat
         // its subchats.

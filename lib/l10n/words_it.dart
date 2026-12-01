@@ -490,7 +490,8 @@ const Map<String, Object> it = {
   'reachAsk': "Chiedi prima",
   'reachAskDetail': "Ti chiede prima di ogni modifica.",
   'reachWorktree': "La sua cartella",
-  'reachWorktreeDetail': "Fa tutto nella propria cartella senza chiedere; il resto lo legge soltanto.",
+  'reachWorktreeDetail':
+      "Fa tutto nella propria cartella senza chiedere; il resto lo legge soltanto.",
   'reachFull': "Completo",
   'reachFullDetail': "Fa tutto sul computer senza chiedere.",
   'chatPlugins': "Plugin",
@@ -798,6 +799,8 @@ const Map<String, Object> it = {
     "Con essa vengono eliminate le sue {n} sottochat.",
   ],
   'allProjects': "Tutti i progetti",
+  'chatShowSubchats': ["Mostra {n} sottochat", "Mostra {n} sottochat"],
+  'chatHideSubchats': "Nascondi sottochat",
   'untitledProject': "Progetto senza nome",
   'contextNoAnswer':
       "Il computer non ha risposto. Il suo worker è in esecuzione?",

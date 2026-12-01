@@ -475,7 +475,8 @@ const Map<String, Object> tr = {
   'reachAsk': "Önce sor",
   'reachAskDetail': "Her değişiklikten önce size sorar.",
   'reachWorktree': "Kendi klasörü",
-  'reachWorktreeDetail': "Kendi klasöründe her şeyi sormadan yapar; gerisini yalnızca okur.",
+  'reachWorktreeDetail':
+      "Kendi klasöründe her şeyi sormadan yapar; gerisini yalnızca okur.",
   'reachFull': "Tam",
   'reachFullDetail': "Bilgisayarda her şeyi sormadan yapar.",
   'chatPlugins': "Eklentiler",
@@ -778,6 +779,8 @@ const Map<String, Object> tr = {
       "Alt sohbet, aynı bilgisayarda bu sohbetin klasöründe çalışır ve burada söylenen her şeyi bilerek başlar. Aşağıya yazdığınız, işin ona düşen kısmıdır.",
   'deleteChatSubchats': ["{n} alt sohbeti de onunla birlikte silinir."],
   'allProjects': "Tüm projeler",
+  'chatShowSubchats': ["{n} alt sohbeti göster"],
+  'chatHideSubchats': "Alt sohbetleri gizle",
   'untitledProject': "Adsız proje",
   'contextNoAnswer': "Bilgisayar yanıt vermedi. Worker'ı çalışıyor mu?",
   'chatContext': "Bağlam",

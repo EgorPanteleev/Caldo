@@ -507,7 +507,8 @@ const Map<String, Object> be = {
   'reachAsk': "Пытацца",
   'reachAskDetail': "Пытаецца ў вас перад кожнай зменай.",
   'reachWorktree': "Свая папка",
-  'reachWorktreeDetail': "Робіць усё ў сваёй папцы без пытанняў; астатняе толькі чытае.",
+  'reachWorktreeDetail':
+      "Робіць усё ў сваёй папцы без пытанняў; астатняе толькі чытае.",
   'reachFull': "Поўны",
   'reachFullDetail': "Робіць усё на кампутары без пытанняў.",
   'chatPlugins': "Плагіны",
@@ -818,6 +819,12 @@ const Map<String, Object> be = {
     "Разам з ім выдаляцца {n} падчатаў.",
   ],
   'allProjects': "Усе праекты",
+  'chatShowSubchats': [
+    "Паказаць {n} падчат",
+    "Паказаць {n} падчаты",
+    "Паказаць {n} падчатаў",
+  ],
+  'chatHideSubchats': "Схаваць падчаты",
   'untitledProject': "Праект без назвы",
   'contextNoAnswer': "Камп'ютар не адказаў. Ці запушчаны на ім воркер?",
   'chatContext': "Кантэкст",
