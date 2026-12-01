@@ -569,11 +569,7 @@ const Map<String, Object> pl = {
   'deleteRuleQuestion': "Usunąć tę zasadę?",
   'deleteRuleHint': "Czaty rozpoczęte z nią ją zachowają.",
   'chatTitle': "Tytuł",
-  'chatPrompt': "Pierwsza wiadomość",
-  'chatWriteFirstMessage': "Napisz pierwszą wiadomość",
-  'chatEditFirstMessage': "Edytuj pierwszą wiadomość",
   'chatFirstMessageClosed': "Pierwszej wiadomości nie można już edytować.",
-  'chatStart': "Rozpocznij",
   'sendToAgents': "Wyślij do agentów",
   'chatForEach': "Najpierw powiedz każdemu",
   'chatForEachHint': "Opcjonalnie: mówione każdemu czatowi przed jego zadaniem",
@@ -600,15 +596,9 @@ const Map<String, Object> pl = {
   'chatRedo': "Ponów",
   'chatStop': "Zatrzymaj",
   'chatAgain': "Uruchom ponownie",
-  'chatStarts': "Start",
-  'chatStartsNow': "Teraz",
   'chatStartsWhenDue': "W terminie",
   'chatStartsWhenDueHint':
       "Każdy czat zacznie się w dniu swojego zadania albo o jego godzinie. Zadanie, którego termin już minął, zacznie się teraz.",
-  'chatStartsByHand': "Gdy go uruchomię",
-  'chatStartsByHandHint':
-      "Czat powstaje ze wszystkim wybranym tutaj i czeka w Agentach, aż go otworzysz i stukniesz Zacznij teraz.",
-  'chatCreate': "Utwórz",
   'chatHeld': "Nie uruchomiony",
   'chatWaiting': "Czeka na swoje zadanie",
   'chatStartNow': "Zacznij teraz",
@@ -723,6 +713,14 @@ const Map<String, Object> pl = {
   'chatEmpty': "Jeszcze nic nie powiedziano.",
   'chatMoveStops': "Teraz pracuje: przeniesienie zatrzyma tę turę.",
   'chatSettings': "Ustawienia",
+  'chatRunsWith': "Działa z",
+  'chatToolsGroup': "Role i narzędzia",
+  'chatWhere': "Gdzie działa",
+  'chatWhatToDo': "Co zrobić",
+  'chatWhatToDoHint':
+      "Zostanie wysłane jako pierwsza wiadomość, gdy go uruchomisz",
+  'chatActions': "Działania",
+  'chatEditTask': "Edytuj",
   'chatSettingsHint':
       "{agent} przejmie je w tej samej rozmowie: po bieżącej turze, od twojej następnej wiadomości.",
   'chatSettingsOld':

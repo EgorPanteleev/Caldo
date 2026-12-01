@@ -551,12 +551,8 @@ const Map<String, Object> it = {
   'deleteRuleQuestion': "Eliminare questa regola?",
   'deleteRuleHint': "Le chat avviate con essa la conservano.",
   'chatTitle': "Titolo",
-  'chatPrompt': "Primo messaggio",
-  'chatWriteFirstMessage': "Scrivi il primo messaggio",
-  'chatEditFirstMessage': "Modifica il primo messaggio",
   'chatFirstMessageClosed':
       "Non è più possibile modificare il primo messaggio.",
-  'chatStart': "Avvia",
   'sendToAgents': "Invia agli agenti",
   'chatForEach': "Dire prima a ciascuna",
   'chatForEachHint': "Facoltativo: detto a ogni chat prima della sua attività",
@@ -575,15 +571,9 @@ const Map<String, Object> it = {
   'chatRedo': "Ripristina",
   'chatStop': "Ferma",
   'chatAgain': "Riavvia",
-  'chatStarts': "Avvio",
-  'chatStartsNow': "Ora",
   'chatStartsWhenDue': "Alla scadenza",
   'chatStartsWhenDueHint':
       "Ogni chat parte il giorno della sua attività, o alla sua ora. Un'attività già scaduta parte ora.",
-  'chatStartsByHand': "Quando la avvio",
-  'chatStartsByHandHint':
-      "La chat viene creata con tutto ciò che è scelto qui e attende in Agenti finché non la apri e tocchi Avvia ora.",
-  'chatCreate': "Crea",
   'chatHeld': "Non avviata",
   'chatWaiting': "In attesa della sua attività",
   'chatStartNow': "Avvia ora",
@@ -693,6 +683,13 @@ const Map<String, Object> it = {
   'chatEmpty': "Ancora niente.",
   'chatMoveStops': "Sta lavorando: spostarla ora ferma questo turno.",
   'chatSettings': "Impostazioni",
+  'chatRunsWith': "Funziona con",
+  'chatToolsGroup': "Ruoli e strumenti",
+  'chatWhere': "Dove funziona",
+  'chatWhatToDo': "Cosa fare",
+  'chatWhatToDoHint': "Inviato come primo messaggio quando la avvii",
+  'chatActions': "Azioni",
+  'chatEditTask': "Modifica",
   'chatSettingsHint':
       "{agent} le adotta nella stessa conversazione: dopo il turno in corso, dal tuo prossimo messaggio.",
   'chatSettingsOld':

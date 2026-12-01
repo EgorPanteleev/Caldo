@@ -4040,7 +4040,7 @@ void main() {
       );
     }
 
-    testWidgets('offers the first-message editor until a task chat starts', (
+    testWidgets('shows a task chat as its task until it starts', (
       tester,
     ) async {
       final agents = Agents.instance;
@@ -4060,26 +4060,31 @@ void main() {
       addTearDown(() => agents.chats = const []);
       await pump(tester, 'en', const ChatScreen(chat: id));
       final s = S.forCode('en');
-      final edit = find.text(s.chatEditFirstMessage);
+      final edit = find.text(s.chatEditTask);
       expect(edit, findsOneWidget);
+      expect(find.text('Original instructions'), findsOneWidget);
       expect(find.text(s.chatStartNow), findsOneWidget);
 
       await tester.tap(edit);
       await tester.pumpAndSettle();
-      final field = tester.widget<TextField>(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.byType(TextField),
-        ),
+      final fields = find.byType(TextField);
+      expect(
+        tester.widget<TextField>(fields.first).controller!.text,
+        'Queued task',
       );
-      expect(field.controller!.text, 'Original instructions');
+      expect(
+        tester.widget<TextField>(fields.last).controller!.text,
+        'Original instructions',
+      );
       await tester.tap(find.text(s.cancel));
       await tester.pumpAndSettle();
 
+      // Claimed by its worker: still editable, no longer to be started.
       agents.chats = [chat(ChatState.asked)];
       await agents.load();
       await tester.pump();
       expect(edit, findsOneWidget);
+      expect(find.text(s.chatStartNow), findsNothing);
 
       agents.chats = [chat(ChatState.running)];
       await agents.load();
@@ -4087,110 +4092,99 @@ void main() {
       expect(edit, findsNothing);
     });
 
-    testWidgets(
-      'writes and edits a held chat’s first message before starting',
-      (tester) async {
-        final agents = Agents.instance;
-        const id = 'held-chat';
-        final row = {
-          'id': id,
-          'title': 'Held chat',
-          'agent': 'codex',
-          'mode': 'chat',
-          'state': 'waiting',
-          'prompt': '',
-          'updated_at': DateTime.now().toIso8601String(),
-        };
-        final client = (await tester.runAsync(
-          () async => SupabaseClient(
-            'https://example.invalid',
-            'anon',
-            authOptions: const AuthClientOptions(autoRefreshToken: false),
-            realtimeClientOptions: RealtimeClientOptions(
-              transport: (_, _) => throw StateError('Realtime unavailable'),
-              disconnectOnEmptyChannelsAfter: Duration.zero,
-            ),
-            httpClient: MockClient((request) async {
-              final table = request.url.pathSegments.last;
-              if (request.method == 'PATCH') {
-                expect(table, 'chats');
-                expect(request.url.queryParameters['id'], 'eq.$id');
-                expect(
-                  request.url.queryParameters['state'],
-                  'in.("waiting","new")',
-                );
-                final fields = jsonDecode(request.body) as Map<String, dynamic>;
-                expect(fields.keys, ['prompt']);
-                if (row['state'] == 'running') {
-                  return http.Response('[]', 200, request: request);
-                }
-                row.addAll(fields.cast<String, String>());
-              }
-              return http.Response(
-                jsonEncode(table == 'chats' ? [row] : []),
-                200,
-                request: request,
-              );
-            }),
+    testWidgets('edits a held chat as a task before starting', (tester) async {
+      final agents = Agents.instance;
+      const id = 'held-chat';
+      final row = {
+        'id': id,
+        'title': 'Held chat',
+        'agent': 'codex',
+        'mode': 'chat',
+        'state': 'waiting',
+        'prompt': 'Held chat',
+        'updated_at': DateTime.now().toIso8601String(),
+      };
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+            disconnectOnEmptyChannelsAfter: Duration.zero,
           ),
-        ))!;
+          httpClient: MockClient((request) async {
+            final table = request.url.pathSegments.last;
+            if (request.method == 'PATCH') {
+              expect(table, 'chats');
+              expect(request.url.queryParameters['id'], 'eq.$id');
+              expect(
+                request.url.queryParameters['state'],
+                'in.("waiting","new")',
+              );
+              final fields = jsonDecode(request.body) as Map<String, dynamic>;
+              expect(fields.keys, ['prompt']);
+              if (row['state'] == 'running') {
+                return http.Response('[]', 200, request: request);
+              }
+              row.addAll(fields.cast<String, String>());
+            }
+            return http.Response(
+              jsonEncode(table == 'chats' ? [row] : []),
+              200,
+              request: request,
+            );
+          }),
+        ),
+      ))!;
+      agents
+        ..clientForTest = client
+        ..chats = [Chat.fromJson(row)];
+      addTearDown(() async {
         agents
-          ..clientForTest = client
-          ..chats = [Chat.fromJson(row)];
-        addTearDown(() async {
-          agents
-            ..clientForTest = null
-            ..chats = const [];
-          await client.dispose();
-        });
+          ..clientForTest = null
+          ..chats = const [];
+        await client.dispose();
+      });
 
-        await pump(tester, 'en', const ChatScreen(chat: id));
-        final s = S.forCode('en');
-        final field = find.byType(TextField);
-        final edit = find.text(s.chatEditFirstMessage);
-        final save = find.text(s.save);
-        await tester.tap(find.text(s.chatWriteFirstMessage));
-        await tester.pumpAndSettle();
-        await tester.enterText(field, '  Original message  ');
-        await tester.tap(save);
-        await tester.pumpAndSettle();
+      await pump(tester, 'en', const ChatScreen(chat: id));
+      final s = S.forCode('en');
+      // Told its title, it has nothing more to do on show.
+      expect(find.text('Held chat'), findsWidgets);
+      expect(find.text(s.chatWhatToDoHint), findsOneWidget);
+      final todo = find.byType(TextField).last;
+      final save = find.text(s.save);
+      await tester.tap(find.text(s.chatEditTask));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(todo).controller!.text, '');
+      await tester.enterText(todo, '  Original message  ');
+      await tester.tap(save);
+      await tester.pumpAndSettle();
 
-        expect(row['state'], 'waiting');
-        expect(row['prompt'], 'Original message');
-        expect(find.text(s.chatStartNow), findsOneWidget);
-        expect(find.byType(AlertDialog), findsNothing);
-        expect(
-          tester.widget<SelectableText>(find.byType(SelectableText)).data,
-          'Original message',
-        );
-        await tester.tap(edit);
-        await tester.pumpAndSettle();
-        expect(
-          tester.widget<TextField>(field).controller!.text,
-          'Original message',
-        );
-        await tester.enterText(field, 'Edited message');
-        await tester.tap(save);
-        await tester.pumpAndSettle();
-        expect(row['prompt'], 'Edited message');
-        expect(find.byType(AlertDialog), findsNothing);
-        expect(
-          tester.widget<SelectableText>(find.byType(SelectableText)).data,
-          'Edited message',
-        );
+      expect(row['state'], 'waiting');
+      expect(row['prompt'], 'Original message');
+      expect(find.text(s.chatStartNow), findsOneWidget);
+      expect(find.text('Original message'), findsOneWidget);
 
-        await tester.tap(edit);
-        await tester.pumpAndSettle();
-        await tester.enterText(field, 'Too late');
-        row['state'] = 'running';
-        await tester.tap(save);
-        await tester.pumpAndSettle();
-        expect(row['prompt'], 'Edited message');
-        expect(find.text(s.chatFirstMessageClosed), findsOneWidget);
-        expect(tester.widget<TextField>(field).controller!.text, 'Too late');
-        await tester.pumpWidget(const SizedBox.shrink());
-      },
-    );
+      // Emptied again, it is told its title once more.
+      await tester.tap(find.text(s.chatEditTask));
+      await tester.pumpAndSettle();
+      await tester.enterText(todo, '');
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(row['prompt'], 'Held chat');
+
+      await tester.tap(find.text(s.chatEditTask));
+      await tester.pumpAndSettle();
+      await tester.enterText(todo, 'Too late');
+      row['state'] = 'running';
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(row['prompt'], 'Held chat');
+      expect(find.text(s.chatFirstMessageClosed), findsOneWidget);
+      expect(tester.widget<TextField>(todo).controller!.text, 'Too late');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets('restores each chat draft after leaving the chat', (
       tester,
@@ -4408,8 +4402,8 @@ void main() {
       final s = S.forCode('en');
       await pump(tester, 'en', const NewChatScreen());
       final defaultTile = find.widgetWithText(ListTile, 'Fast model');
-      expect(tester.widget<ListTile>(defaultTile).subtitle, isA<Text>());
-      await tester.tap(defaultTile);
+      expect(find.text('Fast model'), findsOneWidget);
+      await tester.tap(find.text(s.chatModel));
       await tester.pumpAndSettle();
       final defaultChoice = tester.widget<ListTile>(defaultTile.last);
       expect(defaultChoice.selected, isTrue);
@@ -4435,7 +4429,8 @@ void main() {
       await tester.tap(find.text('Deep model'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.widgetWithText(ListTile, 'Deep model'));
+      expect(find.text('Deep model'), findsOneWidget);
+      await tester.tap(find.text(s.chatModel));
       await tester.pumpAndSettle();
       await tester.tap(find.text(s.chatOther));
       await tester.pumpAndSettle();
@@ -4448,7 +4443,7 @@ void main() {
         find.descendant(of: dialog, matching: find.text(s.save)),
       );
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(ListTile, 'custom-model'), findsOneWidget);
+      expect(find.text('custom-model'), findsOneWidget);
     });
 
     testWidgets('keeps each agent\'s own permission across chats', (
@@ -4491,40 +4486,28 @@ void main() {
       ];
       await pump(tester, 'en', const NewChatScreen());
       await tester.pumpAndSettle();
-      final p = AppTheme.of(tester.element(find.byType(NewChatScreen)));
-      bool lit(String label) =>
-          tester
-              .widget<Material>(
-                find
-                    .ancestor(
-                      of: find.text(label),
-                      matching: find.byType(Material),
-                    )
-                    .first,
-              )
-              .color ==
-          p.field;
+      final s = S.forCode('en');
+      Future<void> pick(String row, String value) async {
+        await tester.tap(find.text(row));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(value).last);
+        await tester.pumpAndSettle();
+      }
 
-      expect(lit('auto'), isTrue);
-      await tester.tap(find.text('Codex'));
-      await tester.pumpAndSettle();
-      expect(lit('full-access'), isTrue);
-      expect(lit('on-request'), isFalse);
+      expect(find.text('auto'), findsOneWidget);
+      await pick(s.chatAgent, 'Codex');
+      expect(find.text('full-access'), findsOneWidget);
 
-      // Tapped again, the chosen agent keeps what was picked on the form.
-      await tester.tap(find.text('never'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Codex'));
-      await tester.pumpAndSettle();
-      expect(lit('never'), isTrue);
+      // Picked again, the chosen agent keeps what was picked on the form.
+      await pick(s.chatPermission, 'never');
+      await pick(s.chatAgent, 'Codex');
+      expect(find.text('never'), findsOneWidget);
 
       // Away and back, each keeps its own.
-      await tester.tap(find.text('Claude'));
-      await tester.pumpAndSettle();
-      expect(lit('auto'), isTrue);
-      await tester.tap(find.text('Codex'));
-      await tester.pumpAndSettle();
-      expect(lit('never'), isTrue);
+      await pick(s.chatAgent, 'Claude');
+      expect(find.text('auto'), findsOneWidget);
+      await pick(s.chatAgent, 'Codex');
+      expect(find.text('never'), findsOneWidget);
     });
 
     testWidgets('shows the saved auto-resume time on re-opening the chat', (
@@ -4665,16 +4648,7 @@ void main() {
       ];
       await pump(tester, 'en', const NewChatScreen());
       await tester.pumpAndSettle();
-      final p = AppTheme.of(tester.element(find.byType(NewChatScreen)));
-      final pick = tester.widget<Material>(
-        find
-            .ancestor(
-              of: find.text('on-request'),
-              matching: find.byType(Material),
-            )
-            .first,
-      );
-      expect(pick.color, p.field);
+      expect(find.text('on-request'), findsOneWidget);
     });
 
     for (final code in S.names.keys) {
@@ -4742,32 +4716,45 @@ void main() {
         );
         Agents.instance.projects = const [caldo, sync];
         await pump(tester, code, const NewChatScreen());
-        await tester.tap(find.widgetWithText(ListTile, s.chatDefault));
+        // Written as a task is: its title and what to do, then saved.
+        expect(find.byType(TextField), findsNWidgets(2));
+        expect(find.text(s.chatWhatToDo), findsOneWidget);
+        expect(find.text(s.save), findsOneWidget);
+        await tester.tap(find.text(s.chatModel));
         await tester.pumpAndSettle();
         expect(find.text('opus'), findsOneWidget);
         await tester.tap(find.text('opus'));
         await tester.pumpAndSettle();
-        expect(find.widgetWithText(ListTile, 'opus'), findsOneWidget);
+        expect(find.text('opus'), findsOneWidget);
         // The form's list, not a field's own scroll inside it.
         final list = find.byType(Scrollable).first;
         await tester.scrollUntilVisible(
-          find.text(sync.name),
+          find.text(s.chatOwnFolderHint),
           300,
           scrollable: list,
         );
-        expect(find.text(s.chatOwnFolderHint), findsOneWidget);
+        await tester.tap(find.text(s.chatProject));
+        await tester.pumpAndSettle();
+        expect(find.text(sync.name), findsOneWidget);
+        await tester.tap(find.text(sync.name));
+        await tester.pumpAndSettle();
+        expect(find.text(sync.name), findsOneWidget);
         await tester.scrollUntilVisible(
-          find.text(s.chatStart),
+          find.text(s.agentRoles),
           300,
           scrollable: list,
         );
-        expect(find.text(s.chatStart), findsOneWidget);
-        expect(find.text(s.chatPrompt.toUpperCase()), findsNothing);
-        expect(find.byType(TextField), findsOneWidget);
+        await tester.tap(find.text(s.agentRoles));
+        await tester.pumpAndSettle();
         expect(find.text(role.name), findsOneWidget);
         expect(find.text(s.editRoles), findsOneWidget);
         // Rules are the roles' now, not the chat's.
         expect(find.text(s.editRules), findsNothing);
+        await tester.tap(find.text(role.name));
+        await tester.pumpAndSettle();
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+        expect(find.text(role.name), findsOneWidget);
 
         await pump(tester, code, const RolesScreen());
         expect(find.text(role.name), findsOneWidget);
@@ -5124,15 +5111,15 @@ void main() {
         expect(find.text('Repl'), findsNothing);
         // Each chat is titled by its task.
         expect(find.text(s.chatTitle.toUpperCase()), findsNothing);
+        expect(find.text(s.chatForEach), findsOneWidget);
         final list = find.byType(Scrollable).first;
         await tester.scrollUntilVisible(
           find.text(s.chatStartEach(2)),
           300,
           scrollable: list,
         );
-        expect(find.text(s.chatForEach.toUpperCase()), findsOneWidget);
         // Both due already: nothing to wait for.
-        expect(find.text(s.chatStarts.toUpperCase()), findsNothing);
+        expect(find.text(s.chatStartsWhenDue), findsNothing);
       });
 
       testWidgets('offers to start when due in ${S.names[code]}', (
@@ -5171,49 +5158,36 @@ void main() {
         // A worker from before could never start a chat left waiting.
         Agents.instance.workers = [worker(tasks: false)];
         await open();
-        expect(find.text(s.chatStarts.toUpperCase()), findsNothing);
+        expect(find.text(s.chatStartsWhenDue), findsNothing);
 
         Agents.instance.workers = [worker(tasks: true)];
         await open();
-        expect(find.text(s.chatStarts.toUpperCase()), findsOneWidget);
-        expect(find.text(s.chatStartsWhenDueHint), findsNothing);
+        expect(find.text(s.chatStartsWhenDueHint), findsOneWidget);
+        expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
         await tester.tap(find.text(s.chatStartsWhenDue));
         await tester.pump();
-        expect(find.text(s.chatStartsWhenDueHint), findsOneWidget);
+        expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
       });
 
-      testWidgets('offers to start by hand in ${S.names[code]}', (
+      testWidgets('only saves a chat of its own in ${S.names[code]}', (
         tester,
       ) async {
         final s = S.forCode(code);
-        AgentWorker worker({required bool held}) => AgentWorker(
-          id: 'w',
-          name: 'desk',
-          home: '/home/someone',
-          seenAt: DateTime.now(),
-          dirs: const [],
-          agents: [AgentKind(id: 'claude', label: 'Claude', held: held)],
-        );
-        final list = find.byType(Scrollable).first;
-        // A worker from before would end a chat left with no task.
-        Agents.instance.workers = [worker(held: false)];
+        Agents.instance.workers = [
+          AgentWorker(
+            id: 'w',
+            name: 'desk',
+            home: '/home/someone',
+            seenAt: DateTime.now(),
+            dirs: const [],
+            agents: const [AgentKind(id: 'claude', label: 'Claude', held: true)],
+          ),
+        ];
         await pump(tester, code, const NewChatScreen());
-        expect(find.text(s.chatStartsByHand), findsNothing);
-
-        Agents.instance.workers = [worker(held: true)];
-        await pump(tester, code, const NewChatScreen());
-        expect(find.text(s.chatStarts.toUpperCase()), findsOneWidget);
-        expect(find.text(s.chatStartsByHandHint), findsNothing);
-        await tester.tap(find.text(s.chatStartsByHand));
-        await tester.pump();
-        expect(find.text(s.chatStartsByHandHint), findsOneWidget);
-        // Only made, so not "Start".
-        await tester.scrollUntilVisible(
-          find.text(s.chatCreate),
-          300,
-          scrollable: list,
-        );
-        expect(find.text(s.chatStart), findsNothing);
+        // Never begun from the form: started from its own screen.
+        expect(find.text(s.save), findsOneWidget);
+        expect(find.text(s.chatStartNow), findsNothing);
+        expect(find.text(s.chatWhatToDoHint), findsOneWidget);
       });
 
       testWidgets('tells a chat left for later in ${S.names[code]}', (
@@ -5313,7 +5287,9 @@ void main() {
             ..workers = const [];
         });
         await pump(tester, code, const ChatSettingsScreen(chat: 'c'));
-        expect(find.text(s.chatAgent.toUpperCase()), findsOneWidget);
+        expect(find.text(s.chatAgent), findsOneWidget);
+        await tester.tap(find.text(s.chatAgent));
+        await tester.pumpAndSettle();
         expect(find.text('Codex'), findsOneWidget);
         expect(find.text('Llama'), findsNothing);
         await tester.tap(find.text('Codex'));
@@ -5323,6 +5299,8 @@ void main() {
         expect(find.text('opus'), findsNothing);
         expect(find.text(s.save), findsOneWidget);
         // Back: the chat's own again, nothing to save.
+        await tester.tap(find.text(s.chatAgent));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Claude'));
         await tester.pumpAndSettle();
         expect(find.text(s.chatSwitchHint('Claude', 'Codex')), findsNothing);
@@ -5375,17 +5353,16 @@ void main() {
         });
         expect(Agents.instance.chats.single.allowSets, ['f']);
         await pump(tester, code, const ChatSettingsScreen(chat: 'c'));
-        await tester.ensureVisible(find.text('GitHub'));
+        await tester.ensureVisible(find.text(s.permissionSets));
         await tester.pumpAndSettle();
-        expect(find.text(s.permissionSets.toUpperCase()), findsOneWidget);
         expect(find.text('Flutter'), findsOneWidget);
         expect(find.text(s.save), findsNothing);
+        await tester.tap(find.text(s.permissionSets));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('GitHub'));
         await tester.pumpAndSettle();
         expect(find.text(s.save), findsOneWidget);
         // The sets, and one opened as it is written.
-        await tester.ensureVisible(find.text(s.editPermissionSets));
-        await tester.pumpAndSettle();
         await tester.tap(find.text(s.editPermissionSets));
         await tester.pumpAndSettle();
         expect(find.text(s.permissionSets), findsOneWidget);
@@ -5462,25 +5439,33 @@ void main() {
         await tester.tap(find.text('open'));
         await tester.pumpAndSettle();
         expect(find.text(s.chatSettings), findsOneWidget);
-        expect(find.text('a-rather-long-computer-name'), findsOneWidget);
-        expect(find.text('~/dev/src/Caldo'), findsOneWidget);
         expect(find.text('Tidy the repo'), findsOneWidget);
         // A model written in shows as its own choice.
         expect(find.text('my-own-model'), findsOneWidget);
         final list = find.byType(Scrollable).first;
         await tester.scrollUntilVisible(
-          find.text('Old rule'),
-          300,
-          scrollable: list,
-        );
-        // Kept, and a skill the worker no longer offers, so it can go.
-        expect(find.text('Brief'), findsOneWidget);
-        expect(find.text('gone-skill'), findsOneWidget);
-        await tester.scrollUntilVisible(
           find.text(s.chatSettingsHint('Claude')),
           100,
           scrollable: list,
         );
+        // Kept, and a skill the worker no longer offers, so it can go.
+        await tester.scrollUntilVisible(
+          find.text('Brief, Old rule'),
+          100,
+          scrollable: list,
+        );
+        expect(find.text('gone-skill'), findsOneWidget);
+        await tester.tap(find.text(s.agentRules));
+        await tester.pumpAndSettle();
+        expect(find.text('Old rule'), findsOneWidget);
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('~/dev/src/Caldo'),
+          100,
+          scrollable: list,
+        );
+        expect(find.text('a-rather-long-computer-name'), findsOneWidget);
         expect(find.text(s.save), findsNothing);
         expect(find.text(s.cancel), findsNothing);
         final title = find.byType(TextField);
@@ -5494,12 +5479,13 @@ void main() {
         expect(find.text(s.save), findsNothing);
         expect(find.text(s.cancel), findsNothing);
         // Carrying on after every limit, off as it began.
-        final carry = find.widgetWithText(SwitchListTile, s.chatCarryOnAlways);
+        final carry = find.text(s.chatCarryOnAlways);
+        final carrySwitch = find.byType(Switch);
         await tester.scrollUntilVisible(carry, 100, scrollable: list);
-        expect(tester.widget<SwitchListTile>(carry).value, isFalse);
+        expect(tester.widget<Switch>(carrySwitch).value, isFalse);
         await tester.tap(carry);
         await tester.pumpAndSettle();
-        expect(tester.widget<SwitchListTile>(carry).value, isTrue);
+        expect(tester.widget<Switch>(carrySwitch).value, isTrue);
         expect(find.text(s.save), findsOneWidget);
         await tester.tap(carry);
         await tester.pumpAndSettle();
@@ -5734,10 +5720,12 @@ void main() {
 
         // Chosen on a new chat's form, its limits beside its name.
         await pump(tester, code, const NewChatScreen());
-        expect(find.text(s.chatAccount.toUpperCase()), findsOneWidget);
+        await tester.tap(find.text(s.chatAccount));
+        await tester.pumpAndSettle();
+        // Its limits beside its name in the sheet, the row above it too.
         expect(
           find.textContaining('someone.with.a.long.address@example.com'),
-          findsOneWidget,
+          findsNWidgets(2),
         );
         expect(find.text(s.addAccount), findsOneWidget);
 
@@ -6341,23 +6329,20 @@ void main() {
         expect(find.text(s.newSubchat), findsOneWidget);
         expect(find.text('Build the release'), findsOneWidget);
         expect(find.text(s.subchatHint), findsOneWidget);
-        expect(find.byType(TextField), findsOneWidget);
+        expect(find.byType(TextField), findsNWidgets(2));
         // On its parent's computer and in its folder: neither is chosen.
         expect(find.text(s.chatWorker), findsNothing);
         expect(find.text(s.chatProject), findsNothing);
         // Not the shell, which would run the words it is told.
         expect(find.text('Shell'), findsNothing);
-        // Its parent's choices, picked out.
-        bool lit(String label) =>
-            tester.widget<Text>(find.text(label)).style?.fontWeight ==
-            FontWeight.w600;
-        expect(lit('Claude'), isTrue);
-        expect(lit('high'), isTrue);
-        expect(lit('low'), isFalse);
-        expect(lit('plan'), isTrue);
-        expect(lit('auto'), isFalse);
-        expect(lit('PR'), isTrue);
-        expect(lit('Quiet'), isFalse);
+        // Its parent's choices, each its row's value.
+        expect(find.text('Claude'), findsOneWidget);
+        expect(find.text('high'), findsOneWidget);
+        expect(find.text('low'), findsNothing);
+        expect(find.text('plan'), findsOneWidget);
+        expect(find.text('auto'), findsNothing);
+        expect(find.text('PR'), findsOneWidget);
+        expect(find.text('Quiet'), findsNothing);
       });
 
       testWidgets('lists subchats under their parent in ${S.names[code]}', (

@@ -57,6 +57,7 @@ part 'agent_rules.dart';
 part 'agent_workers.dart';
 part 'chat_settings.dart';
 part 'chat_model_picker.dart';
+part 'chat_rows.dart';
 part 'chat_subscriptions.dart';
 
 /// Chats with agents — Claude, Codex, a model of the user's own, a shell —
@@ -1147,10 +1148,6 @@ class _NewChatScreenState extends State<NewChatScreen> {
 
   bool get _forTasks => widget.tasks.isNotEmpty;
 
-  /// Whether a chat of its own is given its first message here, as one
-  /// begun to brief a project's info; otherwise it is written in the chat.
-  late bool _writesFirst = widget.prompt != null;
-
   /// The chat a subchat is begun from, while it is listed.
   Chat? get _parent => _agents.chat(widget.parent ?? '');
 
@@ -1167,14 +1164,10 @@ class _NewChatScreenState extends State<NewChatScreen> {
   /// chat made now and started by its worker then; or all start now.
   bool _whenDue = false;
 
-  /// Whether a new chat (not a task's) is only made, left for the user
-  /// to start from its screen.
-  bool _picksByHand = false;
-
-  /// Whether the chat is left for the user, and its worker would.
-  bool get _byHand => _picksByHand && _canHold;
-
-  bool get _canHold => !_forTasks && (_kind?.held ?? false);
+  /// Whether a chat of its own is made as a task is, left for the user to
+  /// start from its screen (asked 2026-12-01: "I'm editing the task, not
+  /// a message"): always, where its worker can hold one.
+  bool get _byHand => !_forTasks && (_kind?.held ?? false);
 
   /// Whether "When due" means anything for these tasks, and the worker
   /// chosen can keep a chat waiting.
@@ -1194,6 +1187,12 @@ class _NewChatScreenState extends State<NewChatScreen> {
     }
     _project = widget.project;
     if (widget.prompt case final prompt?) _prompt.text = prompt;
+    // The offer to brief the project goes as soon as something is written.
+    var empty = _prompt.text.trim().isEmpty;
+    _prompt.addListener(() {
+      if (_prompt.text.trim().isEmpty == empty || !mounted) return;
+      setState(() => empty = !empty);
+    });
     _pickWorker(null);
     _restore();
   }
@@ -1441,7 +1440,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
         rules: _picked,
         allowSets: _pickedSets,
         roles: _pickedRoles,
-        prompt: kind.prompt == 'none' ? '' : firstMessage(_prompt.text, rules),
+        prompt: _opening(kind, rules),
         account: _ready(_account) ? _account : null,
         cols: cols,
         rows: rows,
@@ -1451,9 +1450,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
       // A subchat's choices are its parent's, not the next chat's.
       if (parent == null) unawaited(_remember());
       if (!mounted) return;
-      // One left for later has nothing to show yet: back to the list,
-      // where it waits.
-      if (_byHand) return Navigator.of(context).pop();
+      // Into it, made or begun: not left to be found in the list.
       await Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(builder: (_) => ChatScreen(chat: chat.id)),
       );
@@ -1554,6 +1551,15 @@ class _NewChatScreenState extends State<NewChatScreen> {
     );
   }
 
+  /// What a chat of its own is told first: what to do, else the rules'
+  /// openings, else its title — never to a shell, which would run it.
+  String _opening(AgentKind kind, List<AgentRule> rules) {
+    if (kind.prompt == 'none') return '';
+    final said = firstMessage(_prompt.text, rules);
+    if (said.isNotEmpty || kind.id == 'shell') return said;
+    return _title.text.trim();
+  }
+
   bool _chosen(AgentRule rule) => _rules.contains(rule.id);
 
   /// The chosen permission sets still kept, if the agent is Claude.
@@ -1590,8 +1596,10 @@ class _NewChatScreenState extends State<NewChatScreen> {
     final p = AppTheme.of(context);
     final w = _w;
     final kind = _kind;
+    final project = _agents.project(_project);
     return AppScaffold(
       backgroundColor: p.bg,
+      resizeToAvoidBottomInset: false,
       body: SafeArea(
         maintainBottomViewPadding: true,
         child: Column(
@@ -1609,12 +1617,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
             Expanded(
               child: DeskGutter(
                 builder: (context, gutter) => ListView(
-                  padding: EdgeInsets.fromLTRB(
-                    20 + gutter,
-                    4,
-                    20 + gutter,
-                    24 + KeyboardGap.of(context),
-                  ),
+                  padding: EdgeInsets.fromLTRB(16 + gutter, 0, 16 + gutter, 24),
                   children: [
                     if (_forTasks) ...[
                       _Section(s.tasks),
@@ -1648,58 +1651,63 @@ class _NewChatScreenState extends State<NewChatScreen> {
                         style: TextStyle(color: p.muted, fontSize: 13),
                       ),
                     ],
-                    if (_canWait) ...[
-                      _Section(s.chatStarts),
-                      _Picks(
-                        children: [
-                          _Pick(
-                            label: s.chatStartsNow,
-                            icon: Icons.play_arrow_rounded,
-                            selected: !_whenDue,
-                            onTap: () => setState(() => _whenDue = false),
+                    // A chat of its own is written as a task is: its
+                    // title, and what to do, said when it is started.
+                    if (!_forTasks) ...[
+                      _PanelField(
+                        controller: _title,
+                        label: s.chatTitle,
+                        autofocus: widget.prompt == null,
+                      ),
+                      if (kind?.prompt != 'none')
+                        _PanelField(
+                          controller: _prompt,
+                          label: s.chatWhatToDo,
+                          hint: firstMessage('', _told).isNotEmpty
+                              ? firstMessage('', _told)
+                              : _byHand
+                              ? s.chatWhatToDoHint
+                              : null,
+                          lines: 8,
+                        ),
+                      // A project whose info has grown long: this chat
+                      // may as well be the one to brief it.
+                      if (project != null &&
+                          kind?.prompt != 'none' &&
+                          _prompt.text.trim().isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: _InfoSizeLine(
+                            text: project.context,
+                            onBrief: () => setState(
+                              () => _prompt.text = briefMessage(project),
+                            ),
                           ),
-                          _Pick(
-                            label: s.chatStartsWhenDue,
+                        ),
+                    ],
+                    if (_forTasks && kind?.prompt != 'none')
+                      // What the chosen rules begin with, if nothing is
+                      // written here.
+                      _PanelField(
+                        controller: _prompt,
+                        label: s.chatForEach,
+                        hint: firstMessage('', _told).isNotEmpty
+                            ? firstMessage('', _told)
+                            : s.chatForEachHint,
+                        lines: 6,
+                      ),
+                    if (_canWait)
+                      _RowGroup(
+                        children: [
+                          _ToggleRow(
                             icon: Icons.schedule_rounded,
-                            selected: _whenDue,
-                            onTap: () => setState(() => _whenDue = true),
+                            title: s.chatStartsWhenDue,
+                            hint: s.chatStartsWhenDueHint,
+                            value: _whenDue,
+                            onChanged: (on) => setState(() => _whenDue = on),
                           ),
                         ],
                       ),
-                      if (_whenDue) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          s.chatStartsWhenDueHint,
-                          style: TextStyle(color: p.muted, fontSize: 13),
-                        ),
-                      ],
-                    ],
-                    if (_canHold) ...[
-                      _Section(s.chatStarts),
-                      _Picks(
-                        children: [
-                          _Pick(
-                            label: s.chatStartsNow,
-                            icon: Icons.play_arrow_rounded,
-                            selected: !_byHand,
-                            onTap: () => setState(() => _picksByHand = false),
-                          ),
-                          _Pick(
-                            label: s.chatStartsByHand,
-                            icon: Icons.pause_rounded,
-                            selected: _byHand,
-                            onTap: () => setState(() => _picksByHand = true),
-                          ),
-                        ],
-                      ),
-                      if (_byHand) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          s.chatStartsByHandHint,
-                          style: TextStyle(color: p.muted, fontSize: 13),
-                        ),
-                      ],
-                    ],
                     if (_agents.loaded && _agents.workers.isEmpty) ...[
                       _Section(s.agentsNoWorker),
                       Text(
@@ -1707,236 +1715,225 @@ class _NewChatScreenState extends State<NewChatScreen> {
                         style: TextStyle(color: p.muted, fontSize: 14),
                       ),
                     ],
-                    // A subchat runs on its parent's computer.
-                    if (widget.parent == null) ...[
-                      if (_agents.workers.isNotEmpty) _Section(s.chatWorker),
-                      _Picks(
+                    _RowGroup(
+                      label: s.chatRunsWith,
+                      children: _runsWith(s, w, kind),
+                    ),
+                    // A subchat's project and folder are its parent's.
+                    if (widget.parent == null && kind != null)
+                      _RowGroup(
+                        footnote: s.chatOwnFolderHint,
                         children: [
-                          for (final worker in _agents.workers)
-                            _Pick(
-                              label: worker.online
-                                  ? worker.name
-                                  : '${worker.name} · ${s.chatOffline}',
-                              icon: Icons.computer_outlined,
-                              selected: worker.id == _worker,
-                              onTap: () =>
-                                  setState(() => _pickWorker(worker.id)),
-                            ),
+                          _ChoiceRow(
+                            icon: Icons.workspaces_outlined,
+                            title: s.chatProject,
+                            value: project?.name.trim() ?? s.chatNoProject,
+                            onTap: _chooseProject,
+                          ),
                         ],
                       ),
-                    ],
-                    if (w != null) ...[
-                      _Section(s.chatAgent),
-                      _Picks(
+                    if (kind != null)
+                      _RowGroup(
+                        label: s.chatToolsGroup,
                         children: [
-                          for (final a in _kinds)
-                            _Pick(
-                              label: a.label,
-                              selected: a.id == _agent,
-                              onTap: () => setState(() => _pickAgent(a)),
-                            ),
-                        ],
-                      ),
-                    ],
-                    if (w != null && kind != null)
-                      ...accountPicks(
-                        context,
-                        worker: w,
-                        kind: kind,
-                        chosen: _ready(_account) ? _account : null,
-                        onPick: (id) => setState(() => _account = id),
-                      ),
-                    if (kind != null) ...[
-                      _Section(s.chatModel),
-                      _ModelPicker(
-                        kind: kind,
-                        model: _model,
-                        onPick: (model) => setState(() => _model = model),
-                      ),
-                      if (kind.efforts.isNotEmpty) ...[
-                        _Section(s.chatEffort),
-                        _Picks(
-                          children: [
-                            _Pick(
-                              label: s.chatDefault,
-                              selected: _effort == null,
-                              onTap: () => setState(() => _effort = null),
-                            ),
-                            for (final e in kind.efforts)
-                              _Pick(
-                                label: e,
-                                selected: e == _effort,
-                                onTap: () => setState(() => _effort = e),
-                              ),
-                          ],
-                        ),
-                      ],
-                      if (kind.permissions.isNotEmpty) ...[
-                        _Section(s.chatPermission),
-                        _Picks(
-                          children: [
-                            for (final m in kind.permissions)
-                              _Pick(
-                                label: m,
-                                selected: m == _permission,
-                                onTap: () => setState(() => _permission = m),
-                              ),
-                          ],
-                        ),
-                      ],
-                      // A subchat's project and folder are its parent's.
-                      if (widget.parent == null) ...[
-                        _Section(s.chatProject),
-                        _Picks(
-                          children: [
-                            _Pick(
-                              label: s.chatNoProject,
-                              selected: _agents.project(_project) == null,
-                              onTap: () => setState(() => _project = null),
-                            ),
-                            for (final project in _agents.projects)
-                              _Pick(
-                                label: project.name.trim(),
-                                dot: _projectColour(project),
-                                selected: project.id == _project,
-                                onTap: () =>
-                                    setState(() => _project = project.id),
-                              ),
-                            _Pick(
-                              label: _agents.projects.isEmpty
-                                  ? s.newProject
-                                  : s.editProjects,
-                              icon: _agents.projects.isEmpty
-                                  ? Icons.add
-                                  : Icons.edit_outlined,
-                              selected: false,
-                              onTap: () => _agents.projects.isEmpty
-                                  ? openProject(context)
-                                  : openProjects(context),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          s.chatOwnFolderHint,
-                          style: TextStyle(color: p.faint, fontSize: 12.5),
-                        ),
-                        // A project whose info has grown long: this chat
-                        // may as well be the one to brief it.
-                        if (_agents.project(_project) case final project?
-                            when !_forTasks &&
-                                kind.prompt != 'none' &&
-                                !_writesFirst)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: _InfoSizeLine(
-                              text: project.context,
-                              onBrief: () => setState(() {
-                                _prompt.text = briefMessage(project);
-                                _writesFirst = true;
-                              }),
-                            ),
-                          ),
-                      ],
-                      if (kind.plugins.isNotEmpty) ...[
-                        _Section(s.chatPlugins),
-                        for (final plugin in kind.plugins)
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            dense: true,
-                            title: Text(
-                              plugin.split('@').first,
-                              style: TextStyle(color: p.text, fontSize: 14),
-                            ),
-                            subtitle: plugin.contains('@')
-                                ? Text(
-                                    plugin.split('@').last,
-                                    style: TextStyle(
-                                      color: p.faint,
-                                      fontSize: 12,
-                                    ),
-                                  )
-                                : null,
-                            value: _plugins?.contains(plugin) ?? false,
-                            onChanged: (on) => setState(() {
-                              final chosen = _plugins ??= {};
-                              on ? chosen.add(plugin) : chosen.remove(plugin);
-                            }),
-                          ),
-                      ],
-                      if (kind.skills.isNotEmpty) ...[
-                        _Section(s.chatSkills),
-                        _Picks(
-                          children: [
-                            for (final skill in kind.skills)
-                              _Pick(
-                                label: skill,
-                                selected: _skills.contains(skill),
-                                onTap: () => setState(() {
-                                  _skills.contains(skill)
-                                      ? _skills.remove(skill)
-                                      : _skills.add(skill);
+                          if (kind.rules)
+                            _ChoiceRow(
+                              icon: Icons.badge_outlined,
+                              title: s.agentRoles,
+                              value: _rolesLine(s, _roles),
+                              onTap: () => _chooseRoles(
+                                context,
+                                chosen: _roles,
+                                onToggle: (id) => setState(() {
+                                  if (!_roles.remove(id)) _roles.add(id);
                                 }),
                               ),
-                          ],
-                        ),
-                      ],
-                      if (kind.rules)
-                        ...rolePicks(
-                          context,
-                          chosen: _roles,
-                          onToggle: (id) => setState(() {
-                            if (!_roles.remove(id)) _roles.add(id);
-                          }),
-                        ),
-                      // Each chat is titled by its task.
-                      if (!_forTasks) ...[
-                        _Section(s.chatTitle),
-                        _Field(controller: _title),
-                      ],
-                      if (_writesFirst &&
-                          !_forTasks &&
-                          kind.prompt != 'none') ...[
-                        _Section(s.chatPrompt),
-                        _Field(controller: _prompt, lines: 6),
-                      ],
-                      if (_forTasks && kind.prompt != 'none') ...[
-                        _Section(s.chatForEach),
-                        // What the chosen rules begin with, if nothing is
-                        // written here.
-                        _Field(
-                          controller: _prompt,
-                          hint: firstMessage('', _told).isNotEmpty
-                              ? firstMessage('', _told)
-                              : s.chatForEachHint,
-                          lines: 6,
-                        ),
-                      ],
+                            ),
+                          if (kind.plugins.isNotEmpty)
+                            _ChoiceRow(
+                              icon: Icons.extension_outlined,
+                              title: s.chatPlugins,
+                              value: _pluginsLine(s, kind, _plugins),
+                              onTap: () => _choosePlugins(
+                                context,
+                                kind: kind,
+                                plugins: _plugins,
+                                onChange: (got) =>
+                                    setState(() => _plugins = got),
+                              ),
+                            ),
+                          if (kind.skills.isNotEmpty)
+                            _ChoiceRow(
+                              icon: Icons.school_outlined,
+                              title: s.chatSkills,
+                              value: _namesOf(s, _skills),
+                              onTap: () => _chooseSkills(
+                                context,
+                                kind: kind,
+                                chosen: _skills,
+                                onToggle: (skill) => setState(() {
+                                  if (!_skills.remove(skill)) {
+                                    _skills.add(skill);
+                                  }
+                                }),
+                              ),
+                            ),
+                        ],
+                      ),
+                    // Tasks are sent at once, a chat each; a chat of its
+                    // own is saved, as a task is, below.
+                    if (_forTasks && kind != null) ...[
                       const SizedBox(height: 24),
                       SizedBox(
                         height: 48,
                         child: FilledButton(
                           onPressed: _starting ? null : _start,
                           child: Text(
-                            _forTasks
-                                ? s.chatStartEach(
-                                    widget.tasks.length - _sent.length,
-                                  )
-                                : _byHand
-                                ? s.chatCreate
-                                : s.chatStart,
+                            s.chatStartEach(widget.tasks.length - _sent.length),
                           ),
                         ),
                       ),
                     ],
+                    const KeyboardRoom(),
                   ],
                 ),
               ),
             ),
+            if (!_forTasks)
+              FormActions(
+                onCancel: _starting ? null : () => Navigator.of(context).pop(),
+                onSave: _starting || kind == null ? null : _start,
+              ),
           ],
         ),
       ),
     );
+  }
+
+  /// The computer, the agent and what it runs with: a row each.
+  List<Widget> _runsWith(S s, AgentWorker? w, AgentKind? kind) => [
+    // A subchat runs on its parent's computer.
+    if (widget.parent == null && _agents.workers.isNotEmpty)
+      _ChoiceRow(
+        icon: Icons.computer_outlined,
+        title: s.chatWorker,
+        value: w == null
+            ? s.none
+            : w.online
+            ? w.name
+            : '${w.name} · ${s.chatOffline}',
+        onTap: () async {
+          final got = await choose<String>(
+            context,
+            title: s.chatWorker,
+            selected: _worker,
+            options: [
+              for (final worker in _agents.workers)
+                Option(
+                  worker.id,
+                  worker.online
+                      ? worker.name
+                      : '${worker.name} · ${s.chatOffline}',
+                  icon: Icons.computer_outlined,
+                ),
+            ],
+          );
+          if (got != null) setState(() => _pickWorker(got));
+        },
+      ),
+    if (w != null)
+      _ChoiceRow(
+        icon: Icons.smart_toy_outlined,
+        title: s.chatAgent,
+        value: kind?.label ?? s.none,
+        onTap: () async {
+          final got = await choose<String>(
+            context,
+            title: s.chatAgent,
+            selected: _agent,
+            options: [for (final a in _kinds) Option(a.id, a.label)],
+          );
+          final picked = _kinds.where((a) => a.id == got).firstOrNull;
+          if (picked != null) setState(() => _pickAgent(picked));
+        },
+      ),
+    if (kind != null) ...[
+      _ChoiceRow(
+        icon: Icons.auto_awesome_outlined,
+        title: s.chatModel,
+        value: _modelName(s, kind, _model),
+        onTap: () => _chooseModel(
+          context,
+          kind,
+          _model,
+          (m) => setState(() => _model = m),
+        ),
+      ),
+      if (kind.efforts.isNotEmpty)
+        _ChoiceRow(
+          icon: Icons.speed_rounded,
+          title: s.chatEffort,
+          value: _effort ?? s.chatDefault,
+          onTap: () => _chooseEffort(
+            context,
+            kind,
+            _effort,
+            (e) => setState(() => _effort = e),
+          ),
+        ),
+      if (kind.permissions.isNotEmpty)
+        _ChoiceRow(
+          icon: Icons.shield_outlined,
+          title: s.chatPermission,
+          value: _permission ?? s.chatDefault,
+          onTap: () => _choosePermission(
+            context,
+            kind,
+            _permission,
+            (m) => setState(() => _permission = m),
+          ),
+        ),
+      if (w != null && kind.accounts)
+        _ChoiceRow(
+          icon: Icons.account_circle_outlined,
+          title: s.chatAccount,
+          value: _accountName(s, w, kind, _ready(_account) ? _account : null),
+          onTap: () => _chooseAccount(
+            context,
+            worker: w,
+            kind: kind,
+            chosen: _ready(_account) ? _account : null,
+            onPick: (id) => setState(() => _account = id),
+          ),
+        ),
+    ],
+  ];
+
+  /// The project chosen in a sheet, or none, or the projects edited.
+  Future<void> _chooseProject() async {
+    final s = S.of(context);
+    const none = '';
+    const edit = '+';
+    final projects = _agents.projects;
+    final got = await choose<String>(
+      context,
+      title: s.chatProject,
+      selected: _agents.project(_project)?.id ?? none,
+      options: [
+        Option(none, s.chatNoProject),
+        for (final project in projects) Option(project.id, project.name.trim()),
+        Option(
+          edit,
+          projects.isEmpty ? s.newProject : s.editProjects,
+          icon: projects.isEmpty ? Icons.add : Icons.edit_outlined,
+        ),
+      ],
+    );
+    if (got == null || !mounted) return;
+    if (got == edit) {
+      return projects.isEmpty ? openProject(context) : openProjects(context);
+    }
+    setState(() => _project = got.isEmpty ? null : got);
   }
 }
 
@@ -2035,9 +2032,6 @@ class _Picks extends StatelessWidget {
 class _Pick extends StatelessWidget {
   final String label;
   final IconData? icon;
-
-  /// A project's colour, a dot before the label in place of an icon.
-  final Color? dot;
   final bool selected;
   final VoidCallback onTap;
 
@@ -2046,7 +2040,6 @@ class _Pick extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.icon,
-    this.dot,
   });
 
   @override
@@ -2073,10 +2066,6 @@ class _Pick extends StatelessWidget {
               if (icon != null) ...[
                 Icon(icon, size: 15, color: selected ? p.text : p.muted),
                 const SizedBox(width: 6),
-              ],
-              if (dot != null) ...[
-                _Dot(colour: dot!, size: 9),
-                const SizedBox(width: 7),
               ],
               Flexible(
                 child: Text(
@@ -2782,6 +2771,10 @@ class _ChatScreenState extends State<ChatScreen> {
     await _TermFont.write(_font);
   }
 
+  void _editHeld(Chat chat) => Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => _HeldTaskScreen(chat: chat.id)),
+  );
+
   void _settings() => Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => ChatSettingsScreen(chat: widget.chat),
@@ -2879,10 +2872,6 @@ class _ChatScreenState extends State<ChatScreen> {
         chat != null &&
         chat.canEditFirstMessage &&
         _kindOf(chat)?.prompt != 'none';
-    final firstMessage = canEditFirst ? chat.firstMessageText.trim() : '';
-    final firstMessageAction = firstMessage.isEmpty
-        ? s.chatWriteFirstMessage
-        : s.chatEditFirstMessage;
     // Let messages pass behind the glass when the composer meets the list.
     // Standalone notices and attachment previews need their own space.
     final composerOverlap =
@@ -2975,25 +2964,9 @@ class _ChatScreenState extends State<ChatScreen> {
             Expanded(
               child: chat == null && _agents.signedIn && !_agents.loaded
                   ? const Center(child: CircularProgressIndicator())
+                  // Not begun: the task it was made as, not a message.
                   : canEditFirst
-                  ? firstMessage.isEmpty
-                        ? const SizedBox.shrink()
-                        : Align(
-                            alignment: Alignment.bottomRight,
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.all(16),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: p.panelHi,
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(14),
-                                  child: SelectableText(firstMessage),
-                                ),
-                              ),
-                            ),
-                          )
+                  ? _HeldTask(chat: chat, onEdit: () => _editHeld(chat))
                   : asChat && talk != null
                   ? ValueListenableBuilder(
                       valueListenable: talk.state,
@@ -3044,19 +3017,37 @@ class _ChatScreenState extends State<ChatScreen> {
               LaterList(lines: later, onTap: _laterTapped, onDelete: _takeBack),
             if (away != null) _Away(worker: away),
             if (canEditFirst)
-              TextButton.icon(
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => _FirstMessageDialog(
-                    chat: chat,
-                    title: firstMessageAction,
-                  ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 44,
+                        child: OutlinedButton.icon(
+                          onPressed: () => _editHeld(chat),
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          label: Text(s.chatEditTask),
+                        ),
+                      ),
+                    ),
+                    // One its worker has claimed already is under way.
+                    if (waits) ...[
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: SizedBox(
+                          height: 44,
+                          child: FilledButton.icon(
+                            onPressed: () => _agents.startNow(widget.chat),
+                            icon: const Icon(Icons.play_arrow_rounded),
+                            label: Text(s.chatStartNow),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                icon: const Icon(Icons.edit_outlined),
-                label: Text(firstMessageAction),
-              ),
-            if (canEditFirst)
-              ?again
+              )
             else if (asChat) ...[
               if (!chat.inChat)
                 _MoveBar(
@@ -3377,8 +3368,17 @@ class _Head extends StatelessWidget {
             const Spacer(),
           if (asChat case final asChat?)
             _SideSwitch(asChat: asChat, onView: onView),
+          // Its settings a tap away (asked 2026-12-01: "open settings from
+          // one button"); what is done to it stays in the menu beside.
+          if (chat != null)
+            IconButton(
+              icon: Icon(Icons.settings_outlined, color: p.muted),
+              tooltip: s.chatSettings,
+              onPressed: onSettings,
+            ),
           PopupMenuButton<String>(
             icon: Icon(Icons.more_vert, color: p.muted),
+            tooltip: s.chatActions,
             onSelected: (choice) {
               switch (choice) {
                 case 'bigger':
@@ -3391,10 +3391,6 @@ class _Head extends StatelessWidget {
                   onAgain();
                 case 'clear':
                   onClear?.call();
-                case 'settings':
-                  onSettings();
-                case 'context':
-                  unawaited(openChatContext(context, chat!));
                 case 'mute':
                   onMute();
                 case 'subchat':
@@ -3416,8 +3412,6 @@ class _Head extends StatelessWidget {
                 PopupMenuItem(value: 'smaller', child: Text(s.chatSmaller)),
               ],
               if (chat != null) ...[
-                PopupMenuItem(value: 'settings', child: Text(s.chatSettings)),
-                PopupMenuItem(value: 'context', child: Text(s.chatContext)),
                 PopupMenuItem(
                   value: 'mute',
                   child: Text(chat.muted ? s.chatUnmute : s.chatMute),
@@ -3456,77 +3450,189 @@ class _Head extends StatelessWidget {
   }
 }
 
-class _FirstMessageDialog extends StatefulWidget {
+/// A chat not begun yet, shown as the task it was made as: its title,
+/// what to do, and what it will run with. A tap edits it.
+class _HeldTask extends StatelessWidget {
   final Chat chat;
-  final String title;
+  final VoidCallback onEdit;
 
-  const _FirstMessageDialog({required this.chat, required this.title});
+  const _HeldTask({required this.chat, required this.onEdit});
 
   @override
-  State<_FirstMessageDialog> createState() => _FirstMessageDialogState();
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final (title, todo) = _heldWords(chat);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      child: Material(
+        color: p.panel,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onEdit,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  title.isEmpty ? s.chatTitle : title,
+                  style: TextStyle(
+                    color: title.isEmpty ? p.faint : p.text,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  todo.isEmpty ? s.chatWhatToDoHint : todo,
+                  style: TextStyle(
+                    color: todo.isEmpty ? p.faint : p.text,
+                    fontSize: 14.5,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  [_lineOf(chat), ?_chatProjectName(chat)].join(' · '),
+                  style: TextStyle(color: p.muted, fontSize: 12.5),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _FirstMessageDialogState extends State<_FirstMessageDialog> {
-  late String _text = widget.chat.firstMessageText;
+/// A held chat's title and what it is to do. A chat of its own given
+/// nothing to do is told its title ([_NewChatScreenState._opening]), so
+/// that is not shown twice.
+(String, String) _heldWords(Chat chat) {
+  final title = chat.title.trim();
+  final todo = chat.firstMessageText.trim();
+  final own = chat.preface == null && chat.taskUuid == null;
+  return (title, own && todo == title ? '' : todo);
+}
+
+/// A held chat's title and what to do, edited as a task's are; its
+/// settings are its own page.
+class _HeldTaskScreen extends StatefulWidget {
+  final String chat;
+
+  const _HeldTaskScreen({required this.chat});
+
+  @override
+  State<_HeldTaskScreen> createState() => _HeldTaskScreenState();
+}
+
+class _HeldTaskScreenState extends State<_HeldTaskScreen> {
+  final _agents = Agents.instance;
+  final _title = TextEditingController();
+  final _todo = TextEditingController();
+  late final Chat? _was = _agents.chat(widget.chat);
   bool _saving = false;
-  bool _closed = false;
-  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_was case final chat?) {
+      final (title, todo) = _heldWords(chat);
+      _title.text = title;
+      _todo.text = todo;
+    }
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _todo.dispose();
+    super.dispose();
+  }
 
   Future<void> _save() async {
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
+    final was = _agents.chat(widget.chat) ?? _was;
+    if (was == null || _saving) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _saving = true);
+    final s = S.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final title = _title.text.trim();
+    final own = was.preface == null && was.taskUuid == null;
+    final todo = _todo.text.trim();
+    // Given nothing to do, it is told its title, as when it was made.
+    final said = own && todo.isEmpty && was.agent != 'shell' ? title : todo;
     try {
-      final saved = await Agents.instance.editFirstMessage(widget.chat, _text);
-      if (!mounted) return;
-      if (saved) {
-        if (ModalRoute.of(context)?.isCurrent == true) Navigator.pop(context);
-        return;
+      if (said != was.firstMessageText.trim()) {
+        final saved = await _agents.editFirstMessage(was, said);
+        if (!saved) {
+          if (!mounted) return;
+          setState(() => _saving = false);
+          messenger.showSnackBar(
+            SnackBar(content: Text(s.chatFirstMessageClosed)),
+          );
+          return;
+        }
       }
-      setState(() {
-        _saving = false;
-        _closed = true;
-        _error = S.of(context).chatFirstMessageClosed;
-      });
+      if (title != was.title.trim()) {
+        await _agents.change(was.id, {'title': title});
+      }
+      if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _error = '$e';
-      });
+      setState(() => _saving = false);
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
-    return AlertDialog(
-      title: Text(widget.title),
-      scrollable: true,
-      content: TextFormField(
-        initialValue: _text,
-        onChanged: (text) => _text = text,
-        autofocus: true,
-        readOnly: _saving,
-        minLines: 3,
-        maxLines: 6,
-        decoration: InputDecoration(
-          labelText: s.chatPrompt,
-          errorText: _error,
-          errorMaxLines: 3,
+    final p = AppTheme.of(context);
+    return PopScope(
+      canPop: !_saving,
+      child: AppScaffold(
+        backgroundColor: p.bg,
+        resizeToAvoidBottomInset: false,
+        body: SafeArea(
+          maintainBottomViewPadding: true,
+          child: Column(
+            children: [
+              DeskColumn(
+                child: ScreenHeader(title: s.chatEditTask, showBack: true),
+              ),
+              Expanded(
+                child: DeskGutter(
+                  builder: (context, gutter) => ListView(
+                    padding: EdgeInsets.fromLTRB(
+                      16 + gutter,
+                      0,
+                      16 + gutter,
+                      24,
+                    ),
+                    children: [
+                      _PanelField(controller: _title, label: s.chatTitle),
+                      _PanelField(
+                        controller: _todo,
+                        label: s.chatWhatToDo,
+                        hint: s.chatWhatToDoHint,
+                        lines: 10,
+                      ),
+                      const KeyboardRoom(),
+                    ],
+                  ),
+                ),
+              ),
+              FormActions(
+                onCancel: _saving ? null : () => Navigator.of(context).pop(),
+                onSave: _saving ? null : _save,
+              ),
+            ],
+          ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(s.cancel),
-        ),
-        FilledButton(
-          onPressed: _saving || _closed ? null : _save,
-          child: Text(s.save),
-        ),
-      ],
     );
   }
 }

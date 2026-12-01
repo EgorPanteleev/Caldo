@@ -567,11 +567,7 @@ const Map<String, Object> be = {
   'deleteRuleQuestion': "Выдаліць гэта правіла?",
   'deleteRuleHint': "Чаты, пачатыя з ім, захаваюць яго.",
   'chatTitle': "Назва",
-  'chatPrompt': "Першае паведамленне",
-  'chatWriteFirstMessage': "Напісаць першае паведамленне",
-  'chatEditFirstMessage': "Змяніць першае паведамленне",
   'chatFirstMessageClosed': "Першае паведамленне ўжо нельга змяніць.",
-  'chatStart': "Пачаць",
   'sendToAgents': "Адправіць агентам",
   'chatForEach': "Спачатку сказаць кожнаму",
   'chatForEachHint': "Неабавязкова: кажацца кожнаму чату перад яго задачай",
@@ -590,15 +586,9 @@ const Map<String, Object> be = {
   'chatRedo': "Паўтарыць",
   'chatStop': "Спыніць",
   'chatAgain': "Запусціць зноў",
-  'chatStarts': "Запуск",
-  'chatStartsNow': "Зараз",
   'chatStartsWhenDue': "У тэрмін",
   'chatStartsWhenDueHint':
       "Кожны чат пачнецца ў дзень задачы або ў яе час. Задача, тэрмін якой ужо настаў, пачнецца зараз.",
-  'chatStartsByHand': "Калі я запушчу",
-  'chatStartsByHandHint':
-      "Чат ствараецца з усім выбраным тут і чакае ў Агентах, пакуль вы не адкрыеце яго і не націснеце «Пачаць зараз».",
-  'chatCreate': "Стварыць",
   'chatHeld': "Не запушчаны",
   'chatWaiting': "Чакае сваю задачу",
   'chatStartNow': "Пачаць зараз",
@@ -712,6 +702,14 @@ const Map<String, Object> be = {
   'chatEmpty': "Пакуль нічога не сказана.",
   'chatMoveStops': "Ён зараз працуе: перанос спыніць гэты ход.",
   'chatSettings': "Налады",
+  'chatRunsWith': "Працуе з",
+  'chatToolsGroup': "Ролі і інструменты",
+  'chatWhere': "Дзе працуе",
+  'chatWhatToDo': "Што зрабіць",
+  'chatWhatToDoHint':
+      "Будзе адпраўлена першым паведамленнем, калі вы запусціце чат",
+  'chatActions': "Дзеянні",
+  'chatEditTask': "Змяніць",
   'chatSettingsHint':
       "{agent} працягне тую ж размову з імі: пасля бягучага ходу, з вашага наступнага паведамлення.",
   'chatSettingsOld':

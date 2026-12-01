@@ -1,91 +1,5 @@
 part of 'agents_screen.dart';
 
-class _ModelPicker extends StatelessWidget {
-  final AgentKind kind;
-  final String? model;
-  final ValueChanged<String?> onPick;
-
-  const _ModelPicker({
-    required this.kind,
-    required this.model,
-    required this.onPick,
-  });
-
-  Future<void> _choose(BuildContext context) async {
-    final got = await showAppSheet<({String? model, bool custom})>(
-      context,
-      maxHeight: MediaQuery.sizeOf(context).height * 0.8,
-      child: _ModelChoices(kind: kind, model: model),
-    );
-    if (got == null || !context.mounted) return;
-    if (!got.custom) {
-      onPick(got.model);
-      return;
-    }
-
-    final s = S.of(context);
-    var typed = kind.models.contains(model) ? '' : model ?? '';
-    final custom = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(s.chatModel),
-        content: TextFormField(
-          initialValue: typed,
-          autofocus: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          onChanged: (value) => typed = value,
-          onFieldSubmitted: (value) => Navigator.pop(ctx, value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(s.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, typed),
-            child: Text(s.save),
-          ),
-        ],
-      ),
-    );
-    if (custom == null || !context.mounted) return;
-    final trimmed = custom.trim();
-    onPick(trimmed.isEmpty ? null : trimmed);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    final s = S.of(context);
-    final id = model ?? kind.defaultModel;
-    final label = kind.modelLabels[id] ?? id ?? s.chatDefault;
-    return Material(
-      color: p.panel,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: p.border),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        leading: Icon(Icons.auto_awesome_outlined, color: p.muted, size: 20),
-        title: Text(
-          label,
-          style: TextStyle(color: p.text, fontWeight: FontWeight.w600),
-        ),
-        subtitle: id != null && id == kind.defaultModel
-            ? Text(
-                s.chatDefault,
-                style: TextStyle(color: p.muted, fontSize: 12),
-              )
-            : null,
-        trailing: Icon(Icons.unfold_more, color: p.muted, size: 20),
-        onTap: () => _choose(context),
-      ),
-    );
-  }
-}
-
 class _ModelChoices extends StatefulWidget {
   final AgentKind kind;
   final String? model;
@@ -184,4 +98,50 @@ class _ModelChoicesState extends State<_ModelChoices> {
       ),
     );
   }
+}
+
+/// A model chosen in a sheet, or one written in: null for the default.
+Future<void> _chooseModel(
+  BuildContext context,
+  AgentKind kind,
+  String? model,
+  ValueChanged<String?> onPick,
+) async {
+  final got = await showAppSheet<({String? model, bool custom})>(
+    context,
+    maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+    child: _ModelChoices(kind: kind, model: model),
+  );
+  if (got == null || !context.mounted) return;
+  if (!got.custom) {
+    onPick(got.model);
+    return;
+  }
+
+  final s = S.of(context);
+  var typed = kind.models.contains(model) ? '' : model ?? '';
+  final custom = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(s.chatModel),
+      content: TextFormField(
+        initialValue: typed,
+        autofocus: true,
+        autocorrect: false,
+        enableSuggestions: false,
+        onChanged: (value) => typed = value,
+        onFieldSubmitted: (value) => Navigator.pop(ctx, value),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(s.cancel)),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, typed),
+          child: Text(s.save),
+        ),
+      ],
+    ),
+  );
+  if (custom == null || !context.mounted) return;
+  final trimmed = custom.trim();
+  onPick(trimmed.isEmpty ? null : trimmed);
 }

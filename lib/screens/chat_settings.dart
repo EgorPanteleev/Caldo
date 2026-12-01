@@ -318,129 +318,94 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                     DeskGutter(
                       builder: (context, gutter) => ListView(
                         padding: EdgeInsets.fromLTRB(
-                          20 + gutter,
-                          4,
-                          20 + gutter,
+                          16 + gutter,
+                          0,
+                          16 + gutter,
                           0,
                         ),
                         children: [
-                          if (chat != null) ...[
-                            _Fact(
-                              s.chatWorker,
-                              w == null
-                                  ? '—'
-                                  : w.online
-                                  ? w.name
-                                  : '${w.name} · ${s.chatOffline}',
-                            ),
-                            if (_movesTo.isEmpty)
-                              _Fact(s.chatAgent, kind?.label ?? chat.agent),
-                            if (_chatProjectName(chat) case final project?)
-                              _Fact(s.chatProject, project),
-                            _Fact(
-                              s.chatFolder,
-                              w == null
-                                  ? chat.dir ?? '~'
-                                  : _NewChatScreenState._short(
-                                      w,
-                                      chat.dir ?? '~',
-                                    ),
-                            ),
-                          ],
-                          _Section(s.chatTitle),
-                          // Without one, it is called by its first message's first line.
-                          _Field(
+                          // Without one, it is called by its first
+                          // message's first line.
+                          _PanelField(
                             controller: _title,
+                            label: s.chatTitle,
                             hint: chat?.prompt.trim().split('\n').first,
                           ),
-                          // Only a chat hears of the limit; a terminal
-                          // is left as it stops.
-                          if (chat != null && chat.talks) ...[
-                            const SizedBox(height: 12),
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(
-                                s.chatCarryOnAlways,
-                                style: TextStyle(color: p.text, fontSize: 15),
-                              ),
-                              subtitle: Text(
-                                s.chatCarryOnAlwaysHint,
+                          if (kind != null && !changes)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 16),
+                              child: Text(
+                                s.chatSettingsOld(w?.name ?? ''),
                                 style: TextStyle(
                                   color: p.muted,
-                                  fontSize: 12.5,
+                                  fontSize: 13.5,
                                 ),
                               ),
-                              value: _carryOn,
-                              onChanged: (on) => setState(() => _carryOn = on),
                             ),
-                          ],
-                          if (_movesTo case final kinds
-                              when kinds.isNotEmpty && changes) ...[
-                            _Section(s.chatAgent),
-                            _Picks(
+                          if (chat != null)
+                            _RowGroup(
+                              label: s.chatRunsWith,
+                              footnote: _agent != chat.agent
+                                  ? s.chatSwitchHint(
+                                      _kindOf(chat.agent)?.label ?? chat.agent,
+                                      kind?.label ?? '',
+                                    )
+                                  : changes
+                                  ? s.chatSettingsHint(kind?.label ?? '')
+                                  : null,
+                              children: _runsWith(s, chat, changes),
+                            ),
+                          // Only a chat hears of the limit; a terminal is
+                          // left as it stops.
+                          if (chat != null && chat.talks)
+                            _RowGroup(
                               children: [
-                                for (final k in kinds)
-                                  _Pick(
-                                    label: k.label,
-                                    selected: k.id == _agent,
-                                    onTap: () =>
-                                        setState(() => _pickAgent(k.id)),
-                                  ),
+                                _ToggleRow(
+                                  icon: Icons.update_rounded,
+                                  title: s.chatCarryOnAlways,
+                                  hint: s.chatCarryOnAlwaysHint,
+                                  value: _carryOn,
+                                  onChanged: (on) =>
+                                      setState(() => _carryOn = on),
+                                ),
                               ],
                             ),
-                            if (chat != null && _agent != chat.agent)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 8),
-                                child: Text(
-                                  s.chatSwitchHint(
-                                    kinds
-                                            .where((k) => k.id == chat.agent)
-                                            .firstOrNull
-                                            ?.label ??
-                                        chat.agent,
-                                    kind?.label ?? '',
-                                  ),
-                                  style: TextStyle(
-                                    color: p.muted,
-                                    fontSize: 13,
-                                  ),
+                          if (chat != null)
+                            _RowGroup(
+                              label: s.chatToolsGroup,
+                              children: _tools(s, chat, changes),
+                            ),
+                          if (chat != null)
+                            _RowGroup(
+                              label: s.chatWhere,
+                              children: [
+                                _ChoiceRow(
+                                  icon: Icons.computer_outlined,
+                                  title: s.chatWorker,
+                                  value: w == null
+                                      ? '—'
+                                      : w.online
+                                      ? w.name
+                                      : '${w.name} · ${s.chatOffline}',
                                 ),
-                              ),
-                          ],
-                          if (kind != null && !changes) ...[
-                            const SizedBox(height: 20),
-                            Text(
-                              s.chatSettingsOld(w?.name ?? ''),
-                              style: TextStyle(color: p.muted, fontSize: 13.5),
-                            ),
-                          ],
-                          if (kind != null)
-                            IgnorePointer(
-                              ignoring: !changes,
-                              child: Opacity(
-                                opacity: changes ? 1 : 0.5,
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: _choices(s, p, kind),
+                                if (_chatProjectName(chat) case final project?)
+                                  _ChoiceRow(
+                                    icon: Icons.workspaces_outlined,
+                                    title: s.chatProject,
+                                    value: project,
+                                  ),
+                                _ChoiceRow(
+                                  icon: Icons.folder_outlined,
+                                  title: s.chatFolder,
+                                  value: w == null
+                                      ? chat.dir ?? '~'
+                                      : _NewChatScreenState._short(
+                                          w,
+                                          chat.dir ?? '~',
+                                        ),
                                 ),
-                              ),
+                              ],
                             ),
-                          if (changes) ...[
-                            const SizedBox(height: 16),
-                            Text(
-                              s.chatSettingsHint(kind?.label ?? ''),
-                              style: TextStyle(color: p.faint, fontSize: 12.5),
-                            ),
-                          ],
-                          if ((kind?.events ?? false) || _subs.isNotEmpty) ...[
-                            const SizedBox(height: 12),
-                            _SubscriptionsList(
-                              subs: _subs,
-                              watched: kind?.events ?? false,
-                              onOpen: _openSub,
-                            ),
-                          ],
                           SizedBox(height: dirty ? GroundFade.height : 24),
                           const KeyboardRoom(),
                         ],
@@ -468,183 +433,312 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     );
   }
 
-  /// What it runs with, chosen as on the new chat's form.
-  List<Widget> _choices(S s, AppPalette p, AgentKind kind) => [
-    // Another account carries the same session on: one at its limit is
-    // left for another.
-    if (_w case final w?)
-      ...accountPicks(
-        context,
-        worker: w,
-        kind: kind,
-        chosen: _account,
-        onPick: (id) => setState(() => _account = id),
+  /// The agent and what it runs with: a row each, a tap choosing in a
+  /// sheet — none of them while [changes] is false.
+  List<Widget> _runsWith(S s, Chat chat, bool changes) {
+    final kind = _kind;
+    final w = _w;
+    final moves = _movesTo;
+    return [
+      _ChoiceRow(
+        icon: Icons.smart_toy_outlined,
+        title: s.chatAgent,
+        value: kind?.label ?? chat.agent,
+        onTap: moves.isEmpty || !changes
+            ? null
+            : () async {
+                final got = await choose<String>(
+                  context,
+                  title: s.chatAgent,
+                  selected: _agent,
+                  options: [for (final k in moves) Option(k.id, k.label)],
+                );
+                if (got != null) setState(() => _pickAgent(got));
+              },
       ),
-    _Section(s.chatModel),
-    _ModelPicker(
-      kind: kind,
-      model: _model,
-      onPick: (model) => setState(() => _model = model),
-    ),
-    if (kind.efforts.isNotEmpty) ...[
-      _Section(s.chatEffort),
-      _Picks(
-        children: [
-          _Pick(
-            label: s.chatDefault,
-            selected: _effort == null,
-            onTap: () => setState(() => _effort = null),
-          ),
-          for (final e in kind.efforts)
-            _Pick(
-              label: e,
-              selected: e == _effort,
-              onTap: () => setState(() => _effort = e),
-            ),
-        ],
-      ),
-    ],
-    if (kind.permissions.isNotEmpty) ...[
-      _Section(s.chatPermission),
-      _Picks(
-        children: [
-          for (final m in kind.permissions)
-            _Pick(
-              label: m,
-              selected: m == _permission,
-              onTap: () => setState(() => _permission = m),
-            ),
-          // Claude's alone: given to every Claude chat as it starts.
-          if (kind.id == 'claude')
-            _Pick(
-              label: s.allowedCommands,
-              icon: Icons.verified_user_outlined,
-              selected: false,
-              onTap: () => openAllows(context),
-            ),
-        ],
-      ),
-    ],
-    if (kind.rules || _roles.isNotEmpty)
-      ...rolePicks(
-        context,
-        chosen: _roles,
-        onToggle: (id) => setState(() {
-          if (!_roles.remove(id)) _roles.add(id);
-        }),
-      ),
-    if (kind.id == 'claude' && (_was?.allowSets.isNotEmpty ?? false))
-      ...allowSetPicks(
-        context,
-        chosen: _sets,
-        onToggle: (id) => setState(() {
-          if (!_sets.remove(id)) _sets.add(id);
-        }),
-      ),
-    if (kind.plugins.isNotEmpty) ...[
-      _Section(s.chatPlugins),
-      for (final plugin in kind.plugins)
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: Text(
-            plugin.split('@').first,
-            style: TextStyle(color: p.text, fontSize: 14),
-          ),
-          subtitle: plugin.contains('@')
-              ? Text(
-                  plugin.split('@').last,
-                  style: TextStyle(color: p.faint, fontSize: 12),
+      if (kind != null) ...[
+        _ChoiceRow(
+          icon: Icons.auto_awesome_outlined,
+          title: s.chatModel,
+          value: _modelName(s, kind, _model),
+          onTap: changes
+              ? () => _chooseModel(
+                  context,
+                  kind,
+                  _model,
+                  (m) => setState(() => _model = m),
                 )
               : null,
-          value: _plugins?.contains(plugin) ?? kind.pluginsOn.contains(plugin),
-          onChanged: (on) => setState(() {
-            final chosen = _plugins ??= {...kind.pluginsOn};
-            on ? chosen.add(plugin) : chosen.remove(plugin);
-          }),
         ),
-    ],
-    // Those it has that the worker no longer offers are shown too, so
-    // they can be dropped.
-    if (kind.skills.isNotEmpty || _skills.isNotEmpty) ...[
-      _Section(s.chatSkills),
-      _Picks(
-        children: [
-          for (final skill in {...kind.skills, ..._skills})
-            _Pick(
-              label: skill,
-              selected: _skills.contains(skill),
-              onTap: () => setState(() {
-                _skills.contains(skill)
-                    ? _skills.remove(skill)
-                    : _skills.add(skill);
-              }),
-            ),
-        ],
-      ),
-    ],
-    // Given by hand before roles: shown to be dropped.
-    if (_kept.isNotEmpty) ...[
-      _Section(s.agentRules),
-      _Picks(
-        children: [
-          for (final rule in _agents.rules)
-            _Pick(
-              label: _ruleName(s, rule),
-              selected: _chosen(rule),
-              onTap: () => setState(() => _toggle(rule)),
-            ),
-          for (final r in _orphans)
-            _Pick(
-              label: _ruleName(
-                s,
-                AgentRule(id: '', name: r.name, body: r.body),
-              ),
-              selected: _keep.contains(r),
-              onTap: () => setState(() {
-                _keep.contains(r) ? _keep.remove(r) : _keep.add(r);
-              }),
-            ),
-          _Pick(
-            label: _agents.rules.isEmpty ? s.newRule : s.editRules,
-            icon: _agents.rules.isEmpty ? Icons.add : Icons.edit_outlined,
-            selected: false,
-            onTap: () =>
-                _agents.rules.isEmpty ? openRule(context) : openRules(context),
+        if (kind.efforts.isNotEmpty)
+          _ChoiceRow(
+            icon: Icons.speed_rounded,
+            title: s.chatEffort,
+            value: _effort ?? s.chatDefault,
+            onTap: changes
+                ? () => _chooseEffort(
+                    context,
+                    kind,
+                    _effort,
+                    (e) => setState(() => _effort = e),
+                  )
+                : null,
           ),
-        ],
+        if (kind.permissions.isNotEmpty)
+          _ChoiceRow(
+            icon: Icons.shield_outlined,
+            title: s.chatPermission,
+            value: _permission ?? s.chatDefault,
+            onTap: changes
+                ? () => _choosePermission(
+                    context,
+                    kind,
+                    _permission,
+                    (m) => setState(() => _permission = m),
+                  )
+                : null,
+          ),
+        // Another account carries the same session on: one at its limit
+        // is left for another.
+        if (w != null && kind.accounts)
+          _ChoiceRow(
+            icon: Icons.account_circle_outlined,
+            title: s.chatAccount,
+            value: _accountName(s, w, kind, _account),
+            onTap: changes
+                ? () => _chooseAccount(
+                    context,
+                    worker: w,
+                    kind: kind,
+                    chosen: _account,
+                    onPick: (id) => setState(() => _account = id),
+                  )
+                : null,
+          ),
+      ],
+    ];
+  }
+
+  /// Its roles, tools and what it is told: a row each.
+  List<Widget> _tools(S s, Chat chat, bool changes) {
+    final kind = _kind;
+    return [
+      if (kind != null && (kind.rules || _roles.isNotEmpty))
+        _ChoiceRow(
+          icon: Icons.badge_outlined,
+          title: s.agentRoles,
+          value: _rolesLine(s, _roles),
+          onTap: changes
+              ? () => _chooseRoles(
+                  context,
+                  chosen: _roles,
+                  onToggle: (id) => setState(() {
+                    if (!_roles.remove(id)) _roles.add(id);
+                  }),
+                )
+              : null,
+        ),
+      // Claude's alone: given to every Claude chat as it starts.
+      if (kind?.id == 'claude')
+        _ChoiceRow(
+          icon: Icons.verified_user_outlined,
+          title: s.allowedCommands,
+          onTap: () => openAllows(context),
+        ),
+      // Given by hand before roles: shown to be dropped.
+      if (kind?.id == 'claude' && (_was?.allowSets.isNotEmpty ?? false))
+        _ChoiceRow(
+          icon: Icons.playlist_add_check_rounded,
+          title: s.permissionSets,
+          value: _namesOf(s, [
+            for (final a in _agents.allowSets)
+              if (_sets.contains(a.id)) a.name,
+          ]),
+          onTap: changes
+              ? () => _chooseMany(
+                  context,
+                  title: s.permissionSets,
+                  options: [
+                    for (final a in _agents.allowSets) Option(a.id, a.name),
+                  ],
+                  chosen: _sets,
+                  onToggle: (id) => setState(() {
+                    if (!_sets.remove(id)) _sets.add(id);
+                  }),
+                  more: (
+                    label: s.editPermissionSets,
+                    icon: Icons.edit_outlined,
+                    onTap: () => openAllowSets(context),
+                  ),
+                )
+              : null,
+        ),
+      if (_kept.isNotEmpty)
+        _ChoiceRow(
+          icon: Icons.rule_rounded,
+          title: s.agentRules,
+          value: _namesOf(s, [
+            for (final r in _rules)
+              _ruleName(s, AgentRule(id: '', name: r.name, body: r.body)),
+          ]),
+          onTap: changes ? _chooseRules : null,
+        ),
+      if (kind != null && kind.plugins.isNotEmpty)
+        _ChoiceRow(
+          icon: Icons.extension_outlined,
+          title: s.chatPlugins,
+          value: _pluginsLine(s, kind, _plugins),
+          onTap: changes
+              ? () => _choosePlugins(
+                  context,
+                  kind: kind,
+                  plugins: _plugins,
+                  onChange: (got) => setState(() => _plugins = got),
+                )
+              : null,
+        ),
+      if (kind != null && (kind.skills.isNotEmpty || _skills.isNotEmpty))
+        _ChoiceRow(
+          icon: Icons.school_outlined,
+          title: s.chatSkills,
+          value: _namesOf(s, _skills),
+          onTap: changes
+              ? () => _chooseSkills(
+                  context,
+                  kind: kind,
+                  chosen: _skills,
+                  onToggle: (skill) => setState(() {
+                    if (!_skills.remove(skill)) _skills.add(skill);
+                  }),
+                )
+              : null,
+        ),
+      if ((kind?.events ?? false) || _subs.isNotEmpty)
+        _ChoiceRow(
+          icon: Icons.call_merge,
+          title: s.chatSubscriptions,
+          value: _subs.isEmpty ? s.none : '${_subs.length}',
+          onTap: () => _openSubs(kind?.events ?? false),
+        ),
+      _ChoiceRow(
+        icon: Icons.article_outlined,
+        title: s.chatContext,
+        onTap: () => openChatContext(context, chat),
       ),
-    ],
-  ];
+    ];
+  }
+
+  /// Its rules given by hand before roles, in a sheet: those written
+  /// here, then those kept that no longer are.
+  Future<void> _chooseRules() {
+    final s = S.of(context);
+    final orphans = _orphans;
+    final chosen = {
+      for (final rule in _agents.rules)
+        if (_chosen(rule)) 'r${rule.id}',
+      for (final (i, r) in orphans.indexed)
+        if (_keep.contains(r)) 'o$i',
+    };
+    return _chooseMany(
+      context,
+      title: s.agentRules,
+      options: [
+        for (final rule in _agents.rules)
+          Option('r${rule.id}', _ruleName(s, rule)),
+        for (final (i, r) in orphans.indexed)
+          Option(
+            'o$i',
+            _ruleName(s, AgentRule(id: '', name: r.name, body: r.body)),
+          ),
+      ],
+      chosen: chosen,
+      onToggle: (key) => setState(() {
+        if (!chosen.remove(key)) chosen.add(key);
+        if (key.startsWith('r')) {
+          final rule = _agents.rules.firstWhere((r) => 'r${r.id}' == key);
+          _toggle(rule);
+        } else {
+          final r = orphans[int.parse(key.substring(1))];
+          if (!_keep.remove(r)) _keep.add(r);
+        }
+      }),
+    );
+  }
+
+  /// Its subscriptions on a page of their own, each kept as it is made.
+  Future<void> _openSubs(bool watched) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _ChatSubsScreen(
+          subs: _subs,
+          watched: watched,
+          read: () async {
+            await _readSubs();
+            return _subs;
+          },
+          onOpen: _openSub,
+        ),
+      ),
+    );
+    await _readSubs();
+  }
 }
 
-/// One of what a chat was started with that stays: its name over its
-/// value.
-class _Fact extends StatelessWidget {
-  final String label;
-  final String value;
+/// A chat's subscriptions, listed and opened.
+class _ChatSubsScreen extends StatefulWidget {
+  final List<Subscription> subs;
+  final bool watched;
+  final Future<List<Subscription>> Function() read;
+  final Future<void> Function(Subscription? sub) onOpen;
 
-  const _Fact(this.label, this.value);
+  const _ChatSubsScreen({
+    required this.subs,
+    required this.watched,
+    required this.read,
+    required this.onOpen,
+  });
+
+  @override
+  State<_ChatSubsScreen> createState() => _ChatSubsScreenState();
+}
+
+class _ChatSubsScreenState extends State<_ChatSubsScreen> {
+  late List<Subscription> _subs = widget.subs;
+
+  Future<void> _open(Subscription? sub) async {
+    await widget.onOpen(sub);
+    final subs = await widget.read();
+    if (mounted) setState(() => _subs = subs);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final s = S.of(context);
     final p = AppTheme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 104,
-            child: Text(
-              label,
-              style: TextStyle(color: p.faint, fontSize: 13.5),
+    return AppScaffold(
+      backgroundColor: p.bg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            DeskColumn(
+              child: ScreenHeader(title: s.chatSubscriptions, showBack: true),
             ),
-          ),
-          Expanded(
-            child: Text(value, style: TextStyle(color: p.text, fontSize: 14.5)),
-          ),
-        ],
+            Expanded(
+              child: DeskGutter(
+                builder: (context, gutter) => ListView(
+                  padding: EdgeInsets.fromLTRB(20 + gutter, 0, 20 + gutter, 24),
+                  children: [
+                    _SubscriptionsList(
+                      subs: _subs,
+                      watched: widget.watched,
+                      onOpen: _open,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
