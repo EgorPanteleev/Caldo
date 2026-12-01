@@ -1412,14 +1412,90 @@ void main() {
       ),
     );
     await show(working: true);
-    final day = Dates.shortDay(before);
+    // A pill where each day begins, as a messenger dates its messages;
+    // the times then by themselves.
+    expect(find.text(Dates.day(before)), findsOneWidget);
+    expect(find.text(Dates.day(today)), findsOneWidget);
     // The user's words, and the agent's last answer to them, not the
     // one between its tools; the turn still going has none yet.
-    expect(find.text('$day 14:30'), findsOneWidget);
-    expect(find.text('$day 14:31'), findsOneWidget);
+    expect(find.text('14:30'), findsOneWidget);
+    expect(find.text('14:31'), findsOneWidget);
     expect(find.text('09:05'), findsOneWidget);
+    // In the user's own bubble, with two ticks once the agent answered.
+    expect(
+      find.descendant(
+        of: find.ancestor(
+          of: find.text('Make it red'),
+          matching: find.byType(Container),
+        ),
+        matching: find.text('14:30'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.done_all_rounded), findsNWidgets(2));
     await show(working: false);
     expect(find.text('09:05'), findsNWidgets(2));
+  });
+
+  testWidgets('a chat folds its runs of tools and marks what is new', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'chatSeen.c': 1});
+    final at = DateTime.now();
+    ChatItem tool(String id, int seq, String name, {bool done = true}) =>
+        ChatItem(
+          id: id,
+          seq: seq,
+          kind: 'tool',
+          body: {'name': name, 'line': '$id.dart', 'done': done},
+          at: at,
+        );
+    ChatItem said(String id, int seq, String kind, String text) =>
+        ChatItem(id: id, seq: seq, kind: kind, body: {'text': text}, at: at);
+    final feed = TalkFeed.held('c', [
+      said('u1', 0, 'user', 'Look'),
+      said('m1', 1, 'text', 'Looking.'),
+      tool('r1', 2, 'Read'),
+      tool('r2', 3, 'Read'),
+      tool('e1', 4, 'Edit'),
+      said('m2', 5, 'text', 'Done:\n\n```dart\nred();\n```'),
+      said('u2', 6, 'user', 'And blue'),
+      tool('r3', 7, 'Read'),
+      tool('b1', 8, 'Bash', done: false),
+    ]);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TalkView(
+            feed: feed,
+            working: true,
+            onAnswer: (_, _, _) {},
+            seenKey: 'chatSeen.c',
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    // Three tools done: one line, folded, saying which.
+    expect(find.text('Ran 3 tools'), findsOneWidget);
+    expect(find.text('Read ×2 · Edit'), findsOneWidget);
+    expect(find.text('r1.dart'), findsNothing);
+    await tester.tap(find.text('Ran 3 tools'));
+    await tester.pump();
+    expect(find.text('r1.dart'), findsOneWidget);
+    expect(find.text('e1.dart'), findsOneWidget);
+    // The run under way is open while it goes.
+    expect(find.text('Running 2 tools'), findsOneWidget);
+    expect(find.text('b1.dart'), findsOneWidget);
+    // A code block names its language.
+    expect(find.text('dart'), findsOneWidget);
+    // Read up to the first answer when last left: one answer came since.
+    expect(find.text('1 new since you left'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('chatSeen.c'), 8);
   });
 
   testWidgets('a chat distinguishes subscription and assistant messages', (

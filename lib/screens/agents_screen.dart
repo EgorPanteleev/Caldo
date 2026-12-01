@@ -47,6 +47,7 @@ import '../widgets/quick_add_bar.dart'
 import '../widgets/screen_header.dart';
 import '../widgets/selection.dart' show Selection;
 import '../widgets/talk_view.dart';
+import 'task_edit_screen.dart' show openTaskForm;
 
 part 'agent_accounts.dart';
 part 'agent_allow_sets.dart';
@@ -645,13 +646,6 @@ String _stateName(S s, Chat chat) => Agents.instance.away(chat) != null
         ChatState.failed => s.chatFailed,
       };
 
-String _statusLine(S s, Chat chat) {
-  final details = _lineOf(chat);
-  return Agents.instance.checkingWorker(chat)
-      ? details
-      : '${_stateName(s, chat)} · $details';
-}
-
 /// "Claude · opus · desk": what runs it, and where; the computer only
 /// when there is more than one to tell apart.
 String _lineOf(Chat chat) {
@@ -732,11 +726,16 @@ class _ChatLogo extends StatelessWidget {
   final bool picking;
   final bool picked;
 
+  /// What it stands on, which the mark's disc is cut from; the ground's
+  /// colour unless given.
+  final Color? ground;
+
   const _ChatLogo({
     required this.chat,
     required this.size,
     this.picking = false,
     this.picked = false,
+    this.ground,
   });
 
   @override
@@ -757,7 +756,10 @@ class _ChatLogo extends StatelessWidget {
               width: disc,
               height: disc,
               alignment: Alignment.center,
-              decoration: BoxDecoration(color: p.bg, shape: BoxShape.circle),
+              decoration: BoxDecoration(
+                color: ground ?? p.bg,
+                shape: BoxShape.circle,
+              ),
               child: picking
                   ? Icon(
                       picked
@@ -811,18 +813,12 @@ class _ChatRow extends StatelessWidget {
     final when = DateUtils.isSameDay(at, now)
         ? Dates.time(at)
         : Dates.shortDay(at);
-    final colour = _chatColour(chat);
-    final project = depth == 0 ? _chatProjectName(chat) : null;
     final sub = depth > 0;
     final title = TextStyle(
       color: p.text,
       fontSize: sub ? 14.5 : 15.5,
       fontWeight: FontWeight.w600,
     );
-    final away = Agents.instance.away(chat) != null;
-    final checking = Agents.instance.checkingWorker(chat);
-    final state = away ? p.faint : _stateColour(p, chat.state);
-    final loud = !away && _loud.contains(chat.state);
     // Stopped at the limit: which, and when it resets, in the app's words
     // rather than the worker's.
     final note = chat.state == ChatState.limited
@@ -936,36 +932,8 @@ class _ChatRow extends StatelessWidget {
                                 ],
                               ),
                               const SizedBox(height: 3),
-                              // Its project in the project's colour, its
-                              // state in the state's, then what runs it.
                               Text.rich(
-                                TextSpan(
-                                  children: [
-                                    if (project != null)
-                                      TextSpan(
-                                        text: '$project · ',
-                                        style: TextStyle(
-                                          color: Color.lerp(
-                                            colour,
-                                            p.text,
-                                            0.35,
-                                          ),
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    if (!checking)
-                                      TextSpan(
-                                        text: '${_stateName(s, chat)} · ',
-                                        style: TextStyle(
-                                          color: state,
-                                          fontWeight: loud
-                                              ? FontWeight.w600
-                                              : null,
-                                        ),
-                                      ),
-                                    TextSpan(text: _lineOf(chat)),
-                                  ],
-                                ),
+                                _infoLine(context, chat, project: depth == 0),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -1014,6 +982,39 @@ class _ChatRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "Caldo · Waiting for you · Claude · opus": [chat]'s project in the
+/// project's colour (with [project]), its state in the state's, then what
+/// runs it — in the list, and under its name in its head.
+TextSpan _infoLine(BuildContext context, Chat chat, {bool project = true}) {
+  final s = S.of(context);
+  final p = AppTheme.of(context);
+  final name = project ? _chatProjectName(chat) : null;
+  final away = Agents.instance.away(chat) != null;
+  final checking = Agents.instance.checkingWorker(chat);
+  final loud = !away && _loud.contains(chat.state);
+  return TextSpan(
+    children: [
+      if (name != null)
+        TextSpan(
+          text: '$name · ',
+          style: TextStyle(
+            color: Color.lerp(_chatColour(chat), p.text, 0.35),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      if (!checking)
+        TextSpan(
+          text: '${_stateName(s, chat)} · ',
+          style: TextStyle(
+            color: away ? p.faint : _stateColour(p, chat.state),
+            fontWeight: loud ? FontWeight.w600 : null,
+          ),
+        ),
+      TextSpan(text: _lineOf(chat)),
+    ],
+  );
 }
 
 /// The states that want the user, said in a heavier weight.
@@ -1408,10 +1409,16 @@ class _FamilyPill extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 14, color: p.muted, semanticLabel: label),
-                const SizedBox(width: 6),
-                _StateMark(chat: chat, size: 7),
-                const SizedBox(width: 6),
+                // The way to its parent marked; a subchat is its logo.
+                if (icon == Icons.arrow_upward_rounded) ...[
+                  Icon(icon, size: 14, color: p.muted, semanticLabel: label),
+                  const SizedBox(width: 4),
+                ],
+                Semantics(
+                  label: icon == Icons.arrow_upward_rounded ? null : label,
+                  child: _ChatLogo(chat: chat, size: 18, ground: p.panel),
+                ),
+                const SizedBox(width: 8),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 180),
                   child: Text(
@@ -3347,6 +3354,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ? () => _agents.interrupt(widget.chat)
             : null,
         onAttach: _canAttach ? _attach : null,
+        onCommands: () => _actions(talks, asChat),
         files: _files,
         sending: _sending,
         onUnattach: _unattach,
@@ -3372,24 +3380,18 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             _Head(
               chat: chat,
-              font: _font,
-              onFont: _setFont,
-              onStop: () => _agents.stop(widget.chat),
-              onAgain: () => _agents.again(widget.chat),
-              onClear: chat != null && chat.inChat && chat.live && _canClear
-                  ? () => _agents.clear(widget.chat)
-                  : null,
-              onDelete: _delete,
               onSettings: _settings,
-              onMute: _mute,
               asChat: talks ? asChat : null,
               onView: (chat) => setState(() => _asChat = chat),
+              // Beside the field while there is one.
+              onActions: canCompose ? null : () => _actions(talks, asChat),
             ),
             // On either side, and once it has stopped: what a chat spent
             // is still worth reading in its terminal, or after it ended.
             if (chat != null) _usage(chat, talk),
             if (chat != null)
               _Family(chat: chat, onSubchat: _canSubchat ? _subchat : null),
+            if (chat?.taskUuid case final task?) _TaskBar(uuid: task),
             Expanded(
               child: chat == null && _agents.signedIn && !_agents.loaded
                   ? const Center(child: CircularProgressIndicator())
@@ -3401,6 +3403,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       valueListenable: talk.state,
                       builder: (context, heard, _) => TalkView(
                         feed: talk,
+                        seenKey: 'chatSeen.${widget.chat}',
                         bottomOverlap: composerOverlap,
                         // Nobody is working on a computer that is away.
                         working:
@@ -3485,6 +3488,27 @@ class _ChatScreenState extends State<ChatScreen> {
       backgroundColor: p.bg,
       resizeToAvoidBottomInset: false,
       body: body,
+    );
+  }
+
+  /// What is done to the chat, in a sheet from its `/`.
+  void _actions(bool talks, bool asChat) {
+    final chat = _chat;
+    showAppSheet<void>(
+      context,
+      child: _ChatActions(
+        chat: chat,
+        font: _font,
+        onFont: _setFont,
+        onStop: () => _agents.stop(widget.chat),
+        onAgain: () => _agents.again(widget.chat),
+        onClear: chat != null && chat.inChat && chat.live && _canClear
+            ? () => _agents.clear(widget.chat)
+            : null,
+        onDelete: _delete,
+        onMute: _mute,
+        asChat: talks ? asChat : null,
+      ),
     );
   }
 
@@ -3693,34 +3717,22 @@ class _MoveBar extends StatelessWidget {
 
 class _Head extends StatelessWidget {
   final Chat? chat;
-  final double font;
-  final ValueChanged<double> onFont;
-  final VoidCallback onStop;
-  final VoidCallback onAgain;
-
-  /// Its context cleared; null where it can't be (a terminal, a worker
-  /// from before).
-  final VoidCallback? onClear;
-  final VoidCallback onDelete;
   final VoidCallback onSettings;
-  final VoidCallback onMute;
 
   /// Which side is on show, for a chat with both; null for a terminal only.
   final bool? asChat;
   final ValueChanged<bool> onView;
 
+  /// What is done to it, from a `/` here while there is no field for one
+  /// beside it; null while there is.
+  final VoidCallback? onActions;
+
   const _Head({
     required this.chat,
-    required this.font,
-    required this.onFont,
-    required this.onStop,
-    required this.onAgain,
-    required this.onClear,
-    required this.onDelete,
     required this.onSettings,
-    required this.onMute,
     required this.asChat,
     required this.onView,
+    required this.onActions,
   });
 
   @override
@@ -3738,9 +3750,10 @@ class _Head extends StatelessWidget {
             onPressed: () => Navigator.of(context).maybePop(),
           ),
           if (chat != null) ...[
+            // Its agent's logo, its state in the corner, as in the list.
             Padding(
-              padding: const EdgeInsets.only(right: 10),
-              child: _StateMark(chat: chat, size: 8),
+              padding: const EdgeInsetsDirectional.only(end: 12),
+              child: _ChatLogo(chat: chat, size: 30),
             ),
             Expanded(
               // Its name opens its settings; what it runs with, under it,
@@ -3768,8 +3781,8 @@ class _Head extends StatelessWidget {
                     child: Row(
                       children: [
                         Flexible(
-                          child: Text(
-                            _statusLine(s, chat),
+                          child: Text.rich(
+                            _infoLine(context, chat),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(color: p.muted, fontSize: 12),
@@ -3798,25 +3811,43 @@ class _Head extends StatelessWidget {
               tooltip: s.chatSettings,
               onPressed: onSettings,
             ),
-          IconButton(
-            icon: Icon(Icons.more_vert, color: p.muted),
-            tooltip: s.chatActions,
-            onPressed: () => showAppSheet<void>(
-              context,
-              child: _ChatActions(
-                chat: chat,
-                font: font,
-                onFont: onFont,
-                onStop: onStop,
-                onAgain: onAgain,
-                onClear: onClear,
-                onDelete: onDelete,
-                onMute: onMute,
-                asChat: asChat,
-              ),
-            ),
-          ),
+          if (onActions case final actions?) _SlashButton(onTap: actions),
         ],
+      ),
+    );
+  }
+}
+
+/// A `/`, as a bot's chat has its menu of commands: what is done to the
+/// chat (asked 2026-12-01: "better to have / instead of ⋮"), in the field
+/// while there is one, else in the head.
+class _SlashButton extends StatelessWidget {
+  final VoidCallback onTap;
+  final double size;
+
+  const _SlashButton({required this.onTap, this.size = 48});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    return SizedBox.square(
+      dimension: size,
+      child: IconButton(
+        tooltip: S.of(context).chatActions,
+        onPressed: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        icon: Text(
+          '/',
+          style: TextStyle(
+            color: p.muted,
+            fontFamily: MarkdownText.mono,
+            fontSize: 21,
+            fontWeight: FontWeight.w600,
+            height: 1,
+          ),
+        ),
       ),
     );
   }
@@ -4482,6 +4513,9 @@ class _InputRow extends StatelessWidget {
 
   final VoidCallback? onAttach;
 
+  /// What is done to the chat, from a `/` at the field's start.
+  final VoidCallback? onCommands;
+
   /// What goes with the next message, over the field; [sending] while it
   /// goes up.
   final List<Attachment> files;
@@ -4500,6 +4534,7 @@ class _InputRow extends StatelessWidget {
     this.onStop,
     this.onLater,
     this.onAttach,
+    this.onCommands,
     this.files = const [],
     this.sending = false,
     this.onUnattach,
@@ -4510,6 +4545,11 @@ class _InputRow extends StatelessWidget {
   static const _top = 2.0;
   static const _compactTextPadding = EdgeInsets.fromLTRB(16, 14, 6, 14);
   static const glassOverlap = _buttonSize + 2 * _inset + _top;
+
+  /// Close to the `/` when it stands at the field's start.
+  EdgeInsets get _textPadding => onCommands == null
+      ? _compactTextPadding
+      : _compactTextPadding.copyWith(left: 2);
 
   bool _canExpand(BuildContext context, TextStyle style, double fieldWidth) {
     if (controller.text.isEmpty) return false;
@@ -4522,7 +4562,7 @@ class _InputRow extends StatelessWidget {
     );
     // The editable keeps a 2pt cursor and a 1pt gap at the end of a line.
     painter.layout(
-      maxWidth: (fieldWidth - _compactTextPadding.horizontal - 3).clamp(
+      maxWidth: (fieldWidth - _textPadding.horizontal - 3).clamp(
         0.0,
         double.infinity,
       ),
@@ -4569,7 +4609,7 @@ class _InputRow extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: _buttonSize),
           contentPadding: expanded
               ? const EdgeInsets.symmetric(horizontal: 16, vertical: 14)
-              : _compactTextPadding,
+              : _textPadding,
           border: InputBorder.none,
           enabledBorder: InputBorder.none,
           focusedBorder: InputBorder.none,
@@ -4707,7 +4747,15 @@ class _InputRow extends StatelessWidget {
             ?previews,
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
-              child: Row(children: [?attach, const Spacer(), send]),
+              child: Row(
+                children: [
+                  if (onCommands case final commands?)
+                    _SlashButton(onTap: commands),
+                  ?attach,
+                  const Spacer(),
+                  send,
+                ],
+              ),
             ),
           ],
         ),
@@ -4720,6 +4768,8 @@ class _InputRow extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              if (onCommands case final commands?)
+                _SlashButton(onTap: commands, size: _buttonSize),
               Expanded(child: field),
               if (attach != null)
                 SizedBox.square(dimension: _buttonSize, child: attach),
@@ -4734,8 +4784,9 @@ class _InputRow extends StatelessWidget {
             child: ListenableBuilder(
               listenable: controller,
               builder: (context, _) {
-                final fieldWidth =
-                    box.maxWidth - (attach == null ? 1 : 2) * _buttonSize;
+                final buttons =
+                    1 + (attach == null ? 0 : 1) + (onCommands == null ? 0 : 1);
+                final fieldWidth = box.maxWidth - buttons * _buttonSize;
                 if (!_canExpand(context, style, fieldWidth)) {
                   return const SizedBox.shrink();
                 }
@@ -5209,6 +5260,119 @@ class _ProjectTabs extends StatelessWidget {
             tab(project.id, project.name.trim(), _projectColour(project)),
         ],
       ),
+    );
+  }
+}
+
+/// The task a chat was made for, pinned under its head as a messenger pins
+/// a message: when it is due, and its title; a tap opens it. Nothing while
+/// it is not on this device.
+class _TaskBar extends StatefulWidget {
+  final String uuid;
+
+  const _TaskBar({required this.uuid});
+
+  @override
+  State<_TaskBar> createState() => _TaskBarState();
+}
+
+class _TaskBarState extends State<_TaskBar> {
+  late Future<Task?> _task = AppDatabase.instance.taskByUuid(widget.uuid);
+
+  @override
+  void didUpdateWidget(_TaskBar old) {
+    super.didUpdateWidget(old);
+    if (old.uuid != widget.uuid) {
+      _task = AppDatabase.instance.taskByUuid(widget.uuid);
+    }
+  }
+
+  Future<void> _open(Task task) async {
+    await openTaskForm(context, task: task);
+    // Read again: it may have been changed there.
+    if (mounted) {
+      setState(() => _task = AppDatabase.instance.taskByUuid(widget.uuid));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    return FutureBuilder<Task?>(
+      future: _task,
+      builder: (context, snap) {
+        final task = snap.data;
+        if (task == null) return const SizedBox.shrink();
+        final due = task.due;
+        // In its own colour, as its card is.
+        final colour = colorOfTask(
+          task,
+          Provider.of<TaskProvider?>(
+            context,
+            listen: false,
+          )?.listById(task.listId),
+          fallback: AppTheme.accentOf(context).color,
+        );
+        final when = due == null
+            ? null
+            : task.hasTime
+            ? '${Dates.day(due)} ${Dates.time(due)}'
+            : Dates.day(due);
+        return Material(
+          color: p.panel,
+          child: InkWell(
+            onTap: () => _open(task),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 7, 16, 7),
+              child: Row(
+                children: [
+                  Container(
+                    width: 3,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: colour,
+                      borderRadius: BorderRadius.circular(1.5),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          when == null ? s.chatTask : '${s.chatTask} · $when',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Color.lerp(colour, p.text, 0.35),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          task.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: task.done ? p.muted : p.text,
+                            fontSize: 13.5,
+                            decoration: task.done
+                                ? TextDecoration.lineThrough
+                                : null,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (task.done)
+                    Icon(Icons.check_rounded, size: 18, color: p.faint),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

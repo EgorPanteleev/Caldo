@@ -69,7 +69,7 @@ class MarkdownText extends StatelessWidget {
           if (lines[i].trimLeft().startsWith(close)) break;
           code.add(lines[i]);
         }
-        out.add(_Code(code.join('\n')));
+        out.add(_Code(code.join('\n'), fence[2] ?? ''));
         continue;
       }
       if (trimmed.isEmpty) {
@@ -243,10 +243,12 @@ class _Rule extends _Block {
 }
 
 /// A code block: its own lines kept, scrolled sideways rather than wrapped,
-/// with a button that copies it whole.
+/// with a button that copies it whole, and the language it is in over it
+/// when the fence names one, as a messenger's code blocks have.
 class _Code extends _Block {
   final String code;
-  const _Code(this.code);
+  final String language;
+  const _Code(this.code, this.language);
 
   @override
   Widget build(BuildContext context, AppPalette p, double size) => Container(
@@ -256,9 +258,24 @@ class _Code extends _Block {
     ),
     child: Stack(
       children: [
+        if (language.isNotEmpty)
+          Positioned(
+            top: 9,
+            left: 12,
+            child: SelectionContainer.disabled(
+              child: Text(
+                language,
+                style: TextStyle(
+                  color: p.faint,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(12, 10, 36, 10),
+          padding: EdgeInsets.fromLTRB(12, language.isEmpty ? 10 : 32, 36, 10),
           child: Text(
             code,
             style: TextStyle(

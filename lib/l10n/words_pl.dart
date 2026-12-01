@@ -599,6 +599,23 @@ const Map<String, Object> pl = {
       "{name} jest offline od {when}. To, co tu wyślesz, poczeka, aż jego worker znów ruszy.",
   'chatOther': "Inny…",
   'chatMessage': "Wiadomość",
+  'chatRanTools': [
+    "Użyto {n} narzędzia",
+    "Użyto {n} narzędzi",
+    "Użyto {n} narzędzi",
+  ],
+  'chatRunningTools': [
+    "Działa {n} narzędzie",
+    "Działają {n} narzędzia",
+    "Działa {n} narzędzi",
+  ],
+  'chatNewSince': [
+    "{n} nowa od twojego wyjścia",
+    "{n} nowe od twojego wyjścia",
+    "{n} nowych od twojego wyjścia",
+  ],
+  'chatJumpDown': "Do najnowszych",
+  'chatTask': "Zadanie",
   'chatExpandComposer': "Rozwiń edytor wiadomości",
   'chatCollapseComposer': "Zwiń edytor wiadomości",
   'chatUndo': "Cofnij",
