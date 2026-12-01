@@ -2172,6 +2172,26 @@ class Agents extends ChangeNotifier {
     return gone.isNotEmpty;
   }
 
+  /// The pull requests [chat] opened (`chat_pulls`), newest first.
+  Future<List<ChatPull>> pullsOf(String chat) async {
+    final client = _client;
+    if (client == null) return const [];
+    final rows = await client
+        .from('chat_pulls')
+        .select('repo, number, url, created_at')
+        .eq('chat_id', chat)
+        .order('created_at', ascending: false);
+    return [
+      for (final row in rows)
+        (
+          repo: row['repo'] as String,
+          number: row['number'] as int,
+          url: row['url'] as String?,
+          at: DateTime.tryParse('${row['created_at']}')?.toLocal(),
+        ),
+    ];
+  }
+
   /// What [chat] is subscribed to, oldest first.
   Future<List<Subscription>> subscriptionsOf(String chat) async {
     final rows = await _client!
@@ -2811,6 +2831,9 @@ class TermOrder {
   }
 }
 
+/// A pull request a chat opened, as its worker saw `gh pr create` go by.
+typedef ChatPull = ({String repo, int number, String? url, DateTime? at});
+
 /// One thing said in a chat: the user's words, the agent's, its thinking, a
 /// tool it used (and what came of it), a question for the user, a note.
 @immutable
@@ -3127,6 +3150,24 @@ class TalkFeed extends ChangeNotifier {
         'body': {'text': text, if (files.isNotEmpty) 'files': files},
       },
     ]);
+  }
+
+  /// What was shared in the chat, newest first: its words that carry
+  /// files or links, from the user and its agent — read afresh from the
+  /// server, as [items] holds only the pages scrolled to. Its profile's
+  /// Files and Links.
+  Future<List<ChatItem>> shared() async {
+    bool sharing(ChatItem i) =>
+        (i.kind == 'user' || i.kind == 'text') &&
+        (i.body['files'] is List || i.text.contains('http'));
+    final client = _client;
+    if (client == null) return items.reversed.where(sharing).toList();
+    final rows = await _rowsForChat()
+        .inFilter('kind', ['user', 'text'])
+        .or('body->files.not.is.null,body->>text.ilike.*http*')
+        .order('seq', ascending: false)
+        .limit(300);
+    return [for (final row in rows) ChatItem.fromJson(row)];
   }
 
   Future<Uint8List> photo(String key) async {

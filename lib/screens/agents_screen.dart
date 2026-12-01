@@ -741,8 +741,13 @@ class _ChatLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    final mark = size >= _RowShape.logo ? 9.0 : 8.0;
-    final disc = picking ? 18.0 : mark + 6;
+    // A profile's large logo keeps the mark in proportion.
+    final mark = size >= 60
+        ? size * 0.16
+        : size >= _RowShape.logo
+        ? 9.0
+        : 8.0;
+    final disc = picking ? 18.0 : mark + (size >= 60 ? 10 : 6);
     return SizedBox.square(
       dimension: size,
       child: Stack(
@@ -795,6 +800,9 @@ class _ChatRow extends StatelessWidget {
   /// Its subchats' fold, under its logo; null for a chat with none.
   final Widget? fold;
 
+  /// Whether its project is named; by default, unless it is a subchat.
+  final bool? project;
+
   const _ChatRow({
     required this.chat,
     required this.picking,
@@ -802,6 +810,7 @@ class _ChatRow extends StatelessWidget {
     required this.onPick,
     this.depth = 0,
     this.fold,
+    this.project,
   });
 
   @override
@@ -933,7 +942,11 @@ class _ChatRow extends StatelessWidget {
                               ),
                               const SizedBox(height: 3),
                               Text.rich(
-                                _infoLine(context, chat, project: depth == 0),
+                                _infoLine(
+                                  context,
+                                  chat,
+                                  project: project ?? depth == 0,
+                                ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -3285,7 +3298,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _settings() => Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) => ChatSettingsScreen(chat: widget.chat),
+      builder: (_) => ChatProfileScreen(chat: widget.chat, feed: _talk),
     ),
   );
 
@@ -3836,9 +3849,13 @@ class _Head extends StatelessWidget {
           ),
           if (chat != null) ...[
             // Its agent's logo, its state in the corner, as in the list.
-            Padding(
-              padding: const EdgeInsetsDirectional.only(end: 12),
-              child: _ChatLogo(chat: chat, size: 30),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onSettings,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(end: 12),
+                child: _ChatLogo(chat: chat, size: 30),
+              ),
             ),
             Expanded(
               // Its name opens its settings; what it runs with, under it,
@@ -4007,43 +4024,12 @@ class _ChatActionsState extends State<_ChatActions> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (tiles.isNotEmpty)
-            Row(
-              children: [
-                for (final (i, (icon, label, act)) in tiles.indexed) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  Expanded(
-                    child: Material(
-                      color: p.panel,
-                      borderRadius: BorderRadius.circular(16),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: () => _then(act),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 14,
-                            horizontal: 6,
-                          ),
-                          child: Column(
-                            children: [
-                              Icon(icon, color: p.text),
-                              const SizedBox(height: 6),
-                              Text(
-                                label,
-                                maxLines: 2,
-                                textAlign: TextAlign.center,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: p.text, fontSize: 13),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
+          _ActionTiles(
+            tiles: [
+              for (final (icon, label, act) in tiles)
+                (icon, label, () => _then(act)),
+            ],
+          ),
           _RowGroup(
             children: [
               if (widget.asChat != true)
@@ -4110,6 +4096,60 @@ class _ChatActionsState extends State<_ChatActions> {
   void _step(int by) {
     setState(() => _font = (_font + by).clamp(7, 24));
     widget.onFont(_font);
+  }
+}
+
+/// What is done to a chat, as tiles in a row: in its `/` sheet and at the
+/// top of its profile.
+class _ActionTiles extends StatelessWidget {
+  final List<(IconData, String, VoidCallback)> tiles;
+
+  const _ActionTiles({required this.tiles});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    if (tiles.isEmpty) return const SizedBox.shrink();
+    // All as tall as the tallest, a name on two lines or not.
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, (icon, label, act)) in tiles.indexed) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Expanded(
+              child: Material(
+                color: p.panel,
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: act,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 14,
+                      horizontal: 6,
+                    ),
+                    child: Column(
+                      children: [
+                        Icon(icon, color: p.text),
+                        const SizedBox(height: 6),
+                        Text(
+                          label,
+                          maxLines: 2,
+                          textAlign: TextAlign.center,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: p.text, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 
@@ -5298,10 +5338,36 @@ class _ProjectTabs extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
-    Widget tab(String? id, String name, Color bar) {
-      final on = id == only;
+    return _Tabs<String?>(
+      on: only,
+      onPick: onPick,
+      tabs: [
+        (null, s.allProjects, p.text),
+        for (final project in Agents.instance.projects)
+          (project.id, project.name.trim(), _projectColour(project)),
+      ],
+    );
+  }
+}
+
+/// Tabs as words with a bar under the one on show: the list's projects,
+/// a profile's subchats, pull requests, files and links.
+class _Tabs<T> extends StatelessWidget {
+  final T on;
+  final ValueChanged<T> onPick;
+
+  /// Each tab's value, name and bar colour.
+  final List<(T, String, Color)> tabs;
+
+  const _Tabs({required this.on, required this.onPick, required this.tabs});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    Widget tab(T id, String name, Color bar) {
+      final shown = id == on;
       return Semantics(
-        selected: on,
+        selected: shown,
         button: true,
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
@@ -5317,16 +5383,16 @@ class _ProjectTabs extends StatelessWidget {
                     name,
                     maxLines: 1,
                     style: TextStyle(
-                      color: on ? p.text : p.muted,
+                      color: shown ? p.text : p.muted,
                       fontSize: 15,
-                      fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                      fontWeight: shown ? FontWeight.w600 : FontWeight.w500,
                     ),
                   ),
                   const SizedBox(height: 7),
                   Container(
                     height: 2.5,
                     decoration: BoxDecoration(
-                      color: on ? bar : Colors.transparent,
+                      color: shown ? bar : Colors.transparent,
                       borderRadius: BorderRadius.circular(1.25),
                     ),
                   ),
@@ -5343,11 +5409,7 @@ class _ProjectTabs extends StatelessWidget {
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        children: [
-          tab(null, s.allProjects, p.text),
-          for (final project in Agents.instance.projects)
-            tab(project.id, project.name.trim(), _projectColour(project)),
-        ],
+        children: [for (final (id, name, bar) in tabs) tab(id, name, bar)],
       ),
     );
   }
