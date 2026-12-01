@@ -1285,6 +1285,19 @@ void main() {
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(find.byType(InteractiveViewer), findsNothing);
+    // Built again, as when scrolled out and back, a photo already read is
+    // drawn at its own size at once: nothing fetched, nothing shoved.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
+        ),
+      ),
+    );
+    expect(tester.getRect(photo('reply.png')), incoming);
+    expect(tester.getRect(photo('upload.png')), outgoing);
+    expect(requested, hasLength(2));
   });
 
   testWidgets('chat history can scroll behind the composer and clear it', (

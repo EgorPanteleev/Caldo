@@ -687,11 +687,32 @@ class _ChatPhoto extends StatefulWidget {
   State<_ChatPhoto> createState() => _ChatPhotoState();
 }
 
+typedef _Photo = ({Uint8List bytes, Size size});
+
 class _ChatPhotoState extends State<_ChatPhoto> {
+  /// Photos read for each feed, kept while it lives: a photo scrolled out
+  /// of the list and back would otherwise be fetched again and drawn at a
+  /// guessed size first, its growth shoving every message around it.
+  static final _read = Expando<Map<String, Future<_Photo>>>();
+  static final _known = Expando<Map<String, _Photo>>();
+
   late var _photo = _load();
 
-  Future<({Uint8List bytes, Size size})> _load() async {
-    final bytes = await widget.feed.photo(widget.object);
+  Future<_Photo> _load() {
+    final feed = widget.feed, object = widget.object;
+    final read = _read[feed] ??= {};
+    return read[object] ??= _fetch(feed, object).then(
+      (photo) => (_known[feed] ??= {})[object] = photo,
+      onError: (Object error, StackTrace trace) {
+        // A failed read is tried again on the next tap or build.
+        read.remove(object);
+        Error.throwWithStackTrace(error, trace);
+      },
+    );
+  }
+
+  static Future<_Photo> _fetch(TalkFeed feed, String object) async {
+    final bytes = await feed.photo(object);
     // Read the dimensions without decoding a full-size image for the preview.
     final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
     try {
@@ -737,10 +758,9 @@ class _ChatPhotoState extends State<_ChatPhoto> {
         );
         return FutureBuilder(
           future: _photo,
+          initialData: _known[widget.feed]?[widget.object],
           builder: (context, snapshot) {
-            final photo = snapshot.connectionState == ConnectionState.done
-                ? snapshot.data
-                : null;
+            final photo = snapshot.data;
             final size = bounds.constrainSizeAndAttemptToPreserveAspectRatio(
               photo == null
                   ? const Size(180, 135)
