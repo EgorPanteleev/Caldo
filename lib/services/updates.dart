@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/strings.dart';
@@ -96,6 +97,12 @@ class Updates {
   /// fingerprint prompt — while GitHub answers sixty an hour without a token.
   static const _lookGap = Duration(minutes: 1);
 
+  /// How often an app left open on screen looks again. Looking only on
+  /// starts and returns left a release unseen for as long as Caldo stayed
+  /// in front, which is most of the day on the desktop. Thirty an hour
+  /// keeps well inside GitHub's sixty.
+  static const _lookEvery = Duration(minutes: 2);
+
   /// Where a release can be read about and fetched by hand.
   static const _page = 'https://github.com/EgorPanteleev/Caldo/releases/tag';
 
@@ -105,9 +112,12 @@ class Updates {
 
   bool _enabled = false;
 
-  /// Whether Later was pressed since the app started. Nothing but an urgent
-  /// release is offered again until it starts afresh.
-  bool _putOff = false;
+  /// The version Later was pressed on since the app started: it isn't
+  /// offered again until the app starts afresh, but a newer one is — put
+  /// off for good, a release out an hour later went unseen all day.
+  String? _putOff;
+
+  Timer? _every;
 
   /// When the last look set out, and whether it is still out.
   DateTime? _looked;
@@ -128,6 +138,15 @@ class Updates {
 
   void enable() {
     _enabled = true;
+    // Inactive counts as on screen: a desktop window is inactive whenever
+    // another one has the focus, while it is still in plain sight.
+    _every ??= Timer.periodic(_lookEvery, (_) {
+      switch (WidgetsBinding.instance.lifecycleState) {
+        case AppLifecycleState.resumed || AppLifecycleState.inactive:
+          look();
+        default:
+      }
+    });
     // The installer answers the activity long after `install` has returned.
     // Unheard, a refusal (a lower version code, a broken file) left the
     // prompt as if the tap had done nothing at all.
@@ -158,11 +177,11 @@ class Updates {
     }
   }
 
-  /// Checks for a newer release and offers it — on starting and on every
-  /// return to the app, so one released while it sat in the background is
-  /// offered the next time it is opened. Once Later has been pressed only
-  /// an urgent one is; and nothing is while a download is under way, which
-  /// a fresh offer would only disturb.
+  /// Checks for a newer release and offers it — on starting, on every
+  /// return to the app, and every [_lookEvery] while it is on screen, so
+  /// one released is offered within minutes. One Later was pressed on is
+  /// not offered again unless urgent; and nothing is while a download is
+  /// under way, which a fresh offer would only disturb.
   Future<void> look() async {
     if (!_enabled || _looking || progress.value != null) return;
     final now = DateTime.now();
@@ -204,7 +223,8 @@ class Updates {
       // Later may have been pressed while the check was running. Settings
       // can also reopen a regular prompt that had been put off.
       final promptOpen = offered.value?.urgent == false;
-      offered.value = _putOff && !promptOpen && !update.urgent ? null : update;
+      final putOff = update.version == _putOff && !update.urgent;
+      offered.value = putOff && !promptOpen ? null : update;
     } finally {
       _looking = false;
     }
@@ -236,11 +256,11 @@ class Updates {
     }
   }
 
-  /// Keeps the prompt away until the app starts again. An urgent release
-  /// can't be put off.
+  /// Keeps the prompt for [update] away until the app starts again, or a
+  /// newer release comes out. An urgent release can't be put off.
   void later(Update update) {
     if (update.urgent) return;
-    _putOff = true;
+    _putOff = update.version;
     offered.value = null;
   }
 
