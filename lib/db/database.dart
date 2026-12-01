@@ -560,6 +560,14 @@ class AppDatabase {
     return rows.isEmpty ? null : Task.fromMap(rows.first);
   }
 
+  /// The task going by [uuid] on the server, as a chat names its own;
+  /// null if it is not on this device.
+  Future<Task?> taskByUuid(String uuid) async {
+    final db = await database;
+    final rows = await db.query(_tasks, where: 'uuid = ?', whereArgs: [uuid]);
+    return rows.isEmpty ? null : Task.fromMap(rows.first);
+  }
+
   /// The uuid a task goes by on the server: the Agents tab's chats name
   /// their task by it.
   Future<String?> taskUuid(int id) async {

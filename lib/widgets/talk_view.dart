@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/strings.dart';
 import '../mcp/allows.dart' show refusedByAuto;
@@ -54,6 +55,10 @@ class TalkView extends StatefulWidget {
   /// extent so the latest message can still settle above it.
   final double bottomOverlap;
 
+  /// Where the last item read is kept on the device, so what came while
+  /// the chat was left is marked; null to mark nothing.
+  final String? seenKey;
+
   const TalkView({
     super.key,
     required this.feed,
@@ -66,15 +71,32 @@ class TalkView extends StatefulWidget {
     this.usage,
     this.padding = EdgeInsets.zero,
     this.bottomOverlap = 0,
+    this.seenKey,
   });
 
   @override
   State<TalkView> createState() => _TalkViewState();
 }
 
-class _TalkViewState extends State<TalkView> {
+class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
   late final _scroll = _TalkScrollController(() => _atFoot);
   final _open = <String>{};
+
+  /// Runs of tools opened by a tap, and the one under way shut by one: by
+  /// their first item's id.
+  final _openRuns = <String>{};
+  final _shutRuns = <String>{};
+
+  /// The last item read when the chat was left before, as kept on the
+  /// device; null until read, and for a chat not opened here before.
+  int? _seen;
+
+  /// How many items there were when the reader scrolled up from the foot,
+  /// so what has come since is counted on the button down; null at it.
+  int? _leftAt;
+
+  /// Scrolled far enough up for the button down to be worth showing.
+  bool _far = false;
   static const _liveStart = ValueKey('live start');
   int? _historyEnd;
 
@@ -86,6 +108,28 @@ class _TalkViewState extends State<TalkView> {
     super.initState();
     widget.feed.addListener(_changed);
     _scroll.addListener(_scrolled);
+    WidgetsBinding.instance.addObserver(this);
+    _readSeen();
+  }
+
+  Future<void> _readSeen() async {
+    final key = widget.seenKey;
+    if (key == null) return;
+    final seen = (await SharedPreferences.getInstance()).getInt(key);
+    if (mounted && seen != null) setState(() => _seen = seen);
+  }
+
+  /// Everything listed counted as read: on leaving the chat, or the app.
+  void _keepSeen() {
+    final key = widget.seenKey;
+    final last = widget.feed.items.lastOrNull?.seq;
+    if (key == null || last == null) return;
+    SharedPreferences.getInstance().then((prefs) => prefs.setInt(key, last));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) _keepSeen();
   }
 
   @override
@@ -101,6 +145,8 @@ class _TalkViewState extends State<TalkView> {
 
   @override
   void dispose() {
+    _keepSeen();
+    WidgetsBinding.instance.removeObserver(this);
     widget.feed.removeListener(_changed);
     _scroll.dispose();
     super.dispose();
@@ -118,7 +164,30 @@ class _TalkViewState extends State<TalkView> {
     if (!_scroll.hasClients) return;
     final at = _scroll.position;
     _atFoot = at.pixels >= at.maxScrollExtent - 24;
+    final far = at.pixels < at.maxScrollExtent - at.viewportDimension / 2;
+    final left = _atFoot ? null : (_leftAt ?? widget.feed.items.length);
+    if (far != _far || left != _leftAt) {
+      setState(() {
+        _far = far;
+        _leftAt = left;
+      });
+    }
     _nearTop();
+  }
+
+  /// Down to the newest, a long way jumped most of, the rest glided.
+  void _toFoot() {
+    if (!_scroll.hasClients) return;
+    final at = _scroll.position;
+    final end = at.maxScrollExtent;
+    if (end - at.pixels > at.viewportDimension * 2) {
+      _scroll.jumpTo(end - at.viewportDimension);
+    }
+    _scroll.animateTo(
+      end,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   /// Within a screen and a half of the earliest item read, the page before
@@ -135,6 +204,19 @@ class _TalkViewState extends State<TalkView> {
   void _toggle(String id) => setState(() {
     if (!_open.remove(id)) _open.add(id);
   });
+
+  void _toggleRun(String id, bool open) => setState(() {
+    if (open) {
+      _openRuns.remove(id);
+      _shutRuns.add(id);
+    } else {
+      _openRuns.add(id);
+      _shutRuns.remove(id);
+    }
+  });
+
+  /// What is laid out around the items, worked out once a build.
+  late _Layout _layout;
 
   @override
   Widget build(BuildContext context) {
@@ -166,6 +248,15 @@ class _TalkViewState extends State<TalkView> {
     if (live >= 0 && items.skip(live + 1).any((item) => item.kind == 'user')) {
       live = -1;
     }
+    _layout = _Layout.of(
+      items,
+      working: widget.working,
+      seen: _seen,
+      end: end,
+      openRuns: _openRuns,
+      shutRuns: _shutRuns,
+      mustOpen: (item) => widget.onAllow != null && refusedByAuto(item.body),
+    );
     // Times under the user's words and under the agent's last answer to
     // them, not under every answer between its tools; the last turn's only
     // once it has ended, or the time would hop down as it went on.
@@ -238,6 +329,19 @@ class _TalkViewState extends State<TalkView> {
         ],
       ),
     );
+    // What has come since the reader scrolled up, counted on the button
+    // that takes them down to it, as a messenger's has.
+    final left = _leftAt;
+    final unread = left == null
+        ? 0
+        : items.skip(left).where((item) => _Layout.counts(item)).length;
+    final down = _far || unread > 0
+        ? Positioned(
+            right: 14,
+            bottom: widget.padding.bottom + widget.bottomOverlap + 12,
+            child: _DownButton(count: unread, onTap: _toFoot),
+          )
+        : null;
     return LayoutBuilder(
       builder: (context, box) {
         final height = box.maxHeight + widget.bottomOverlap;
@@ -245,7 +349,12 @@ class _TalkViewState extends State<TalkView> {
           alignment: Alignment.topCenter,
           minHeight: height,
           maxHeight: height,
-          child: scroll,
+          child: Stack(
+            children: [
+              Positioned.fill(child: scroll),
+              ?down,
+            ],
+          ),
         );
       },
     );
@@ -255,9 +364,65 @@ class _TalkViewState extends State<TalkView> {
   /// close, as one block of work. With [stamp], when it was said under it.
   Widget _tile(List<ChatItem> list, int i, int live, bool stamp) {
     final item = list[i];
+    final layout = _layout;
+    // Folded into the run of tools it is part of: nothing of its own.
+    if (layout.hidden(i)) return SizedBox.shrink(key: ValueKey(item.id));
+    final tile = _itemTile(list, i, live, stamp);
+    final day = layout.dayAt[i];
+    final news = layout.newAt == i ? layout.newCount : 0;
+    if (day == null && news == 0) return tile;
+    // A day's pill, and the line over what came while the chat was left,
+    // above the item they begin with.
+    return Column(
+      key: ValueKey(item.id),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (day != null) _DayPill(day: day, first: i == 0),
+        if (news > 0) _NewSince(count: news),
+        KeyedSubtree(key: const ValueKey('item'), child: tile),
+      ],
+    );
+  }
+
+  Widget _itemTile(List<ChatItem> list, int i, int live, bool stamp) {
+    final item = list[i];
     final above = i > 0 ? list[i - 1] : null;
     final close = above != null && _small(above) && _small(item);
     final at = item.at;
+    final layout = _layout;
+    final run = layout.runOf[i];
+    if (run != null) {
+      final open = layout.open(run);
+      final shown = _shown(item, i, live);
+      final first = run.start == i;
+      return _Spaced(
+        key: ValueKey(item.id),
+        top: first ? (above == null ? 0 : 14) : 4,
+        child: first
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _RunHead(
+                    items: list.sublist(run.start, run.end + 1),
+                    open: open,
+                    onTap: () => _toggleRun(item.id, open),
+                  ),
+                  if (open)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        start: 12,
+                        top: 6,
+                      ),
+                      child: shown,
+                    ),
+                ],
+              )
+            : Padding(
+                padding: const EdgeInsetsDirectional.only(start: 12),
+                child: shown,
+              ),
+      );
+    }
     final files = item.body['files'];
     if ((item.kind == 'text' ||
             (item.kind == 'user' && item.body['sender'] is! Map)) &&
@@ -281,12 +446,13 @@ class _TalkViewState extends State<TalkView> {
     return _Spaced(
       key: ValueKey(item.id),
       top: above == null ? 0 : (close ? 4 : 14),
-      child: stamp && at != null && !_carriedOn(item)
-          ? _Stamped(
-              at: at,
-              right: item.kind == 'user' && item.body['sender'] is! Map,
-              child: shown,
-            )
+      // The user's own words carry their time inside their bubble.
+      child:
+          stamp &&
+              at != null &&
+              !_carriedOn(item) &&
+              !(item.kind == 'user' && item.body['sender'] is! Map)
+          ? _Stamped(at: at, right: false, child: shown)
           : shown,
     );
   }
@@ -304,6 +470,8 @@ class _TalkViewState extends State<TalkView> {
       files: item.body['files'],
       feed: widget.feed,
       sender: item.body['sender'],
+      at: item.at,
+      read: _layout.answered(i),
     ),
     'text' when item.body['files'] is List => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -418,6 +586,10 @@ String _when(BuildContext context, DateTime at) {
       : '${Dates.dayWord(at) ?? Dates.shortDay(at)} $time';
 }
 
+/// "14:05": the day is on its pill above.
+String _time(BuildContext context, DateTime at) =>
+    Dates.time(at, h24: MediaQuery.alwaysUse24HourFormatOf(context));
+
 /// [child] with when it was said under it, faint, on its side: kept out
 /// of a selection, so words copied from the chat come without times.
 class _Stamped extends StatelessWidget {
@@ -440,7 +612,7 @@ class _Stamped extends StatelessWidget {
           padding: EdgeInsets.only(top: 4, left: right ? 0 : 2, right: 6),
           child: SelectionContainer.disabled(
             child: Text(
-              _when(context, at),
+              _time(context, at),
               style: TextStyle(color: p.faint, fontSize: 11.5),
             ),
           ),
@@ -468,11 +640,19 @@ class _Said extends StatelessWidget {
   final TalkFeed feed;
   final Object? sender;
 
+  /// When it was said, in the corner of the user's own bubble.
+  final DateTime? at;
+
+  /// Whether the agent has answered it since: two ticks, not one.
+  final bool read;
+
   const _Said({
     required this.text,
     required this.feed,
     this.files,
     this.sender,
+    this.at,
+    this.read = false,
   });
 
   @override
@@ -488,7 +668,17 @@ class _Said extends StatelessWidget {
             color: p.panelHi,
             borderRadius: BorderRadius.circular(18),
           ),
-          child: _content(p, right: true),
+          child: at == null
+              ? _content(p, right: true)
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    _content(p, right: true),
+                    const SizedBox(height: 2),
+                    _Sent(at: at!, read: read),
+                  ],
+                ),
         ),
       );
     }
@@ -744,7 +934,7 @@ class _ChatPhotoState extends State<_ChatPhoto> {
     final caption = widget.caption;
     final hasCaption = caption.trim().isNotEmpty;
     final at = widget.at;
-    final time = widget.stamp && at != null ? _when(context, at) : null;
+    final time = widget.stamp && at != null ? _time(context, at) : null;
     final screen = MediaQuery.sizeOf(context);
     final dpr = MediaQuery.devicePixelRatioOf(context);
 
@@ -1802,6 +1992,410 @@ class _Working extends StatelessWidget {
           style: TextStyle(color: p.faint, fontSize: 13),
         ),
       ],
+    );
+  }
+}
+
+/// Under the user's words, in their bubble: when they were said, and a
+/// tick once they are with the agent — two once it has answered, as a
+/// messenger marks a message read. Kept out of a selection.
+class _Sent extends StatelessWidget {
+  final DateTime at;
+  final bool read;
+
+  const _Sent({required this.at, required this.read});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    return SelectionContainer.disabled(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            _time(context, at),
+            style: TextStyle(color: p.faint, fontSize: 11),
+          ),
+          const SizedBox(width: 3),
+          Icon(
+            read ? Icons.done_all_rounded : Icons.done_rounded,
+            size: 14,
+            color: p.faint,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A run of two or more tools used one after another.
+class _Run {
+  final int start;
+  final int end;
+  final bool trailing;
+  final bool mustOpen;
+  final String id;
+
+  const _Run({
+    required this.start,
+    required this.end,
+    required this.trailing,
+    required this.mustOpen,
+    required this.id,
+  });
+}
+
+/// What a chat's items are laid out with, besides themselves: their runs
+/// of tools, folded into a line each; the day each day begins with; and
+/// where what came while the chat was left begins.
+class _Layout {
+  final List<ChatItem> items;
+  final bool working;
+  final Set<String> openRuns;
+  final Set<String> shutRuns;
+
+  /// Each item in a run, by its index.
+  final List<_Run?> runOf;
+
+  /// The day an item begins, for its pill.
+  final Map<int, DateTime> dayAt;
+
+  /// The first item come since the chat was left, and how many came.
+  final int? newAt;
+  final int newCount;
+
+  _Layout._(
+    this.items, {
+    required this.working,
+    required this.openRuns,
+    required this.shutRuns,
+    required this.runOf,
+    required this.dayAt,
+    required this.newAt,
+    required this.newCount,
+  });
+
+  factory _Layout.of(
+    List<ChatItem> items, {
+    required bool working,
+    required int? seen,
+    required int end,
+    required Set<String> openRuns,
+    required Set<String> shutRuns,
+    required bool Function(ChatItem) mustOpen,
+  }) {
+    final runOf = List<_Run?>.filled(items.length, null);
+    for (var i = 0; i < items.length; i++) {
+      if (!_TalkViewState._small(items[i])) continue;
+      var j = i;
+      while (j + 1 < items.length && _TalkViewState._small(items[j + 1])) {
+        j++;
+      }
+      final run = items.sublist(i, j + 1);
+      // Folded only where there are tools enough to be worth a line.
+      if (run.where((item) => item.kind == 'tool').length >= 2) {
+        final r = _Run(
+          start: i,
+          end: j,
+          trailing: j == items.length - 1,
+          mustOpen: run.any(mustOpen),
+          id: items[i].id,
+        );
+        for (var k = i; k <= j; k++) {
+          runOf[k] = r;
+        }
+      }
+      i = j;
+    }
+    final layout = _Layout._(
+      items,
+      working: working,
+      openRuns: openRuns,
+      shutRuns: shutRuns,
+      runOf: runOf,
+      dayAt: {},
+      newAt: null,
+      newCount: 0,
+    );
+    // A pill where a day begins, among what is shown.
+    final days = <int, DateTime>{};
+    DateTime? last;
+    for (var i = 0; i < items.length; i++) {
+      final at = items[i].at;
+      if (at == null || layout.hidden(i)) continue;
+      if (last == null || !DateUtils.isSameDay(last, at)) {
+        days[i] = at;
+      }
+      last = at;
+    }
+    // What came between the last read and the chat's opening, the agent's
+    // words and questions counted; nothing for a chat not read here before.
+    int? newAt;
+    var newCount = 0;
+    if (seen != null) {
+      for (var i = 0; i < items.length; i++) {
+        final item = items[i];
+        if (item.seq <= seen || item.seq > end) continue;
+        if (item.kind != 'user') newAt ??= runOf[i]?.start ?? i;
+        if (counts(item)) newCount++;
+      }
+      if (newAt == null) newCount = 0;
+    }
+    return _Layout._(
+      items,
+      working: working,
+      openRuns: openRuns,
+      shutRuns: shutRuns,
+      runOf: runOf,
+      dayAt: days,
+      newAt: newAt,
+      newCount: newCount,
+    );
+  }
+
+  /// What is counted as new: the agent's words and its questions.
+  static bool counts(ChatItem item) =>
+      item.kind == 'text' || item.kind == 'ask';
+
+  /// A run is open when tapped open, when one of its tools wants the user,
+  /// and while it is the one under way, unless tapped shut.
+  bool open(_Run run) =>
+      run.mustOpen ||
+      openRuns.contains(run.id) ||
+      (run.trailing && working && !shutRuns.contains(run.id));
+
+  bool hidden(int i) {
+    final run = runOf[i];
+    return run != null && run.start != i && !open(run);
+  }
+
+  /// Whether the agent said or did anything after the user's [i]th item.
+  bool answered(int i) => i < _lastAgent;
+
+  late final int _lastAgent = items.lastIndexWhere(
+    (item) => item.kind != 'user',
+  );
+}
+
+/// A run of tools as one line: how many, which, and how they went; a tap
+/// opens it to each.
+class _RunHead extends StatelessWidget {
+  final List<ChatItem> items;
+  final bool open;
+  final VoidCallback onTap;
+
+  const _RunHead({
+    required this.items,
+    required this.open,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final tools = [
+      for (final item in items)
+        if (item.kind == 'tool') item.body,
+    ];
+    final going = tools.any((t) => t['done'] != true);
+    final failed = tools.any((t) => t['failed'] == true);
+    // "Read ×4 · Edit ×2 · Bash", in the order first used.
+    final counts = <String, int>{};
+    for (final t in tools) {
+      final name = '${t['name']}';
+      counts[name] = (counts[name] ?? 0) + 1;
+    }
+    final which = [
+      for (final MapEntry(key: name, value: n) in counts.entries)
+        n > 1 ? '$name ×$n' : name,
+    ].join(' · ');
+    return Material(
+      color: p.panel,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 9, 12, 9),
+          child: Row(
+            children: [
+              Icon(
+                open
+                    ? Icons.keyboard_arrow_down_rounded
+                    : Icons.keyboard_arrow_right_rounded,
+                size: 20,
+                color: p.muted,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                going
+                    ? s.chatRunningTools(tools.length)
+                    : s.chatRanTools(tools.length),
+                style: TextStyle(
+                  color: p.text,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  which,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.muted, fontSize: 12.5),
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (going)
+                SizedBox.square(
+                  dimension: 12,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.6,
+                    color: p.muted,
+                  ),
+                )
+              else if (failed)
+                Icon(
+                  Icons.error_outline_rounded,
+                  size: 15,
+                  color: AppColors.danger,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A day's name on a pill where its items begin, as a messenger dates its
+/// messages, in place of the day written by every time.
+class _DayPill extends StatelessWidget {
+  final DateTime day;
+  final bool first;
+
+  const _DayPill({required this.day, required this.first});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    return Padding(
+      padding: EdgeInsets.only(top: first ? 0 : 14, bottom: 4),
+      child: Center(
+        child: SelectionContainer.disabled(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            decoration: BoxDecoration(
+              color: p.panelHi,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              Dates.day(day),
+              style: TextStyle(
+                color: p.muted,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A line over what came while the chat was left, saying how much.
+class _NewSince extends StatelessWidget {
+  final int count;
+
+  const _NewSince({required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    final rule = Expanded(child: Divider(color: p.border, height: 1));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: SelectionContainer.disabled(
+        child: Row(
+          children: [
+            rule,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Text(
+                S.of(context).chatNewSince(count),
+                style: TextStyle(
+                  color: p.muted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            rule,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Down to the newest, with how many of the agent's words have come
+/// since the reader scrolled up.
+class _DownButton extends StatelessWidget {
+  final int count;
+  final VoidCallback onTap;
+
+  const _DownButton({required this.count, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    return SizedBox.square(
+      dimension: 48,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: Material(
+              color: p.panelHi,
+              shape: CircleBorder(side: BorderSide(color: p.border)),
+              elevation: 2,
+              child: IconButton(
+                icon: Icon(Icons.keyboard_arrow_down_rounded, color: p.text),
+                tooltip: S.of(context).chatJumpDown,
+                onPressed: onTap,
+              ),
+            ),
+          ),
+          if (count > 0)
+            Positioned(
+              top: -6,
+              right: -2,
+              child: IgnorePointer(
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 20),
+                  height: 20,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: p.text,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '$count',
+                    style: TextStyle(
+                      color: p.bg,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

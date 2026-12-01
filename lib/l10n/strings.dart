@@ -430,6 +430,11 @@ class S {
       _fill('chatAwayHint', {'name': name, 'when': when});
   String get chatOther => _word('chatOther');
   String get chatMessage => _word('chatMessage');
+  String chatRanTools(int n) => _count('chatRanTools', n);
+  String chatRunningTools(int n) => _count('chatRunningTools', n);
+  String chatNewSince(int n) => _count('chatNewSince', n);
+  String get chatJumpDown => _word('chatJumpDown');
+  String get chatTask => _word('chatTask');
   String get chatExpandComposer => _word('chatExpandComposer');
   String get chatCollapseComposer => _word('chatCollapseComposer');
   String get chatUndo => _word('chatUndo');

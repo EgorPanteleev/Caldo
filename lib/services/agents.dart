@@ -2496,7 +2496,12 @@ class Agents extends ChangeNotifier {
 
   /// What [chat] has said as a chat, kept up as it says more.
   TalkFeed talk(String chat) =>
+      talksForTest?.call(chat) ??
       TalkFeed._(_client!, chat, _hold(chat), () => _release(chat));
+
+  /// A chat's feed made by a test, in place of the server's.
+  @visibleForTesting
+  TalkFeed Function(String chat)? talksForTest;
 
   /// Each open chat's private channel, shared by its feeds: of two joins
   /// to one topic from one socket, the server keeps only the later.
