@@ -5180,7 +5180,9 @@ void main() {
             home: '/home/someone',
             seenAt: DateTime.now(),
             dirs: const [],
-            agents: const [AgentKind(id: 'claude', label: 'Claude', held: true)],
+            agents: const [
+              AgentKind(id: 'claude', label: 'Claude', held: true),
+            ],
           ),
         ];
         await pump(tester, code, const NewChatScreen());
@@ -5281,31 +5283,45 @@ void main() {
             inChat: true,
           ),
         ];
+        final saved = <Map<String, Object?>>[];
+        Agents.instance.changeForTest = (_, fields) async => saved.add(fields);
         addTearDown(() {
           Agents.instance
+            ..changeForTest = null
             ..chats = const []
             ..workers = const [];
         });
         await pump(tester, code, const ChatSettingsScreen(chat: 'c'));
         expect(find.text(s.chatAgent), findsOneWidget);
+        Future<void> pick(String agent) async {
+          await tester.ensureVisible(find.text(s.chatAgent));
+          await tester.tap(find.text(s.chatAgent));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(agent).last);
+          await tester.pumpAndSettle();
+        }
+
         await tester.tap(find.text(s.chatAgent));
         await tester.pumpAndSettle();
         expect(find.text('Codex'), findsOneWidget);
         expect(find.text('Llama'), findsNothing);
-        await tester.tap(find.text('Codex'));
+        await tester.tapAt(const Offset(10, 10));
         await tester.pumpAndSettle();
+        // Asked first, as it begins afresh: let be, nothing changes.
+        await pick('Codex');
         expect(find.text(s.chatSwitchHint('Claude', 'Codex')), findsOneWidget);
-        // The old agent's model goes with it: the new one's default.
-        expect(find.text('opus'), findsNothing);
-        expect(find.text(s.save), findsOneWidget);
-        // Back: the chat's own again, nothing to save.
-        await tester.tap(find.text(s.chatAgent));
+        await tester.tap(find.text(s.cancel));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Claude'));
-        await tester.pumpAndSettle();
-        expect(find.text(s.chatSwitchHint('Claude', 'Codex')), findsNothing);
-        expect(find.text(s.save), findsNothing);
+        expect(saved, isEmpty);
         expect(find.text('opus'), findsOneWidget);
+        await pick('Codex');
+        await tester.tap(find.text(s.chatSwitch));
+        await tester.pumpAndSettle();
+        // Saved at once; the old agent's model goes with it.
+        expect(saved.single, containsPair('agent', 'codex'));
+        expect(saved.single, containsPair('model', null));
+        expect(find.text('opus'), findsNothing);
+        expect(find.text(s.save), findsNothing);
       });
 
       testWidgets("chooses a chat's permission sets in ${S.names[code]}", (
@@ -5345,23 +5361,38 @@ void main() {
             'allow_sets': ['f'],
           }),
         ];
+        final saved = <Map<String, Object?>>[];
+        Agents.instance.changeForTest = (_, fields) async => saved.add(fields);
         addTearDown(() {
           Agents.instance
+            ..changeForTest = null
             ..chats = const []
             ..workers = const []
             ..allowSets = const [];
         });
         expect(Agents.instance.chats.single.allowSets, ['f']);
         await pump(tester, code, const ChatSettingsScreen(chat: 'c'));
-        await tester.ensureVisible(find.text(s.permissionSets));
+        // Under More, among what is changed seldom.
+        await tester.scrollUntilVisible(
+          find.text(s.permissionSets),
+          100,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.pumpAndSettle();
         expect(find.text('Flutter'), findsOneWidget);
-        expect(find.text(s.save), findsNothing);
         await tester.tap(find.text(s.permissionSets));
         await tester.pumpAndSettle();
         await tester.tap(find.text('GitHub'));
         await tester.pumpAndSettle();
-        expect(find.text(s.save), findsOneWidget);
+        // Saved as the sheet is left, not on each tick.
+        expect(saved, isEmpty);
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+        expect(saved.single, {
+          'allow_sets': ['f', 'g'],
+        });
+        await tester.tap(find.text(s.permissionSets));
+        await tester.pumpAndSettle();
         // The sets, and one opened as it is written.
         await tester.tap(find.text(s.editPermissionSets));
         await tester.pumpAndSettle();
@@ -5420,7 +5451,13 @@ void main() {
             inChat: true,
           ),
         ];
-        addTearDown(() => Agents.instance.chats = const []);
+        final saved = <Map<String, Object?>>[];
+        Agents.instance.changeForTest = (_, fields) async => saved.add(fields);
+        addTearDown(() {
+          Agents.instance
+            ..changeForTest = null
+            ..chats = const [];
+        });
         // Opened over the chat, as its menu does.
         await pump(
           tester,
@@ -5460,25 +5497,18 @@ void main() {
         expect(find.text('Old rule'), findsOneWidget);
         await tester.tapAt(const Offset(10, 10));
         await tester.pumpAndSettle();
-        await tester.scrollUntilVisible(
-          find.text('~/dev/src/Caldo'),
-          100,
-          scrollable: list,
-        );
-        expect(find.text('a-rather-long-computer-name'), findsOneWidget);
-        expect(find.text(s.save), findsNothing);
-        expect(find.text(s.cancel), findsNothing);
+        // Where it runs, a line under the title: it can't change.
         final title = find.byType(TextField);
         await tester.scrollUntilVisible(title, -300, scrollable: list);
-        await tester.enterText(title, 'New chat title');
-        await tester.pumpAndSettle();
-        expect(find.text(s.save), findsOneWidget);
-        expect(find.text(s.cancel), findsOneWidget);
-        await tester.enterText(title, 'Tidy the repo');
-        await tester.pumpAndSettle();
+        expect(
+          find.text('a-rather-long-computer-name · ~/dev/src/Caldo'),
+          findsOneWidget,
+        );
         expect(find.text(s.save), findsNothing);
         expect(find.text(s.cancel), findsNothing);
-        // Carrying on after every limit, off as it began.
+        expect(saved, isEmpty);
+        // Carrying on after every limit, off as it began, saved as it is
+        // turned.
         final carry = find.text(s.chatCarryOnAlways);
         final carrySwitch = find.byType(Switch);
         await tester.scrollUntilVisible(carry, 100, scrollable: list);
@@ -5486,17 +5516,16 @@ void main() {
         await tester.tap(carry);
         await tester.pumpAndSettle();
         expect(tester.widget<Switch>(carrySwitch).value, isTrue);
-        expect(find.text(s.save), findsOneWidget);
-        await tester.tap(carry);
+        expect(saved.single, {'carry_on': true});
+        // The title, saved as the page is left.
+        await tester.scrollUntilVisible(title, -300, scrollable: list);
+        await tester.enterText(title, 'New chat title');
         await tester.pumpAndSettle();
         expect(find.text(s.save), findsNothing);
-        await tester.scrollUntilVisible(title, -300, scrollable: list);
-        await tester.enterText(title, 'Discard this title');
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(s.cancel));
+        await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(find.byType(ChatSettingsScreen), findsNothing);
-        expect(Agents.instance.chat('c')?.title, 'Tidy the repo');
+        expect(saved.last, containsPair('title', 'New chat title'));
 
         // A worker from before can't take them: said, not offered.
         Agents.instance.workers = [worker(settings: false)];
@@ -6348,6 +6377,7 @@ void main() {
       testWidgets('lists subchats under their parent in ${S.names[code]}', (
         tester,
       ) async {
+        final s = S.forCode(code);
         final now = DateTime.now();
         Chat chat(String id, String title, {String? parent, int ago = 0}) =>
             Chat(
@@ -6368,7 +6398,15 @@ void main() {
               name: 'desk',
               seenAt: now,
               dirs: const [],
-              agents: const [AgentKind(id: 'claude', label: 'Claude')],
+              agents: const [
+                AgentKind(
+                  id: 'claude',
+                  label: 'Claude',
+                  models: ['opus', 'sonnet'],
+                  settings: true,
+                  subchats: true,
+                ),
+              ],
             ),
           ]
           ..chats = Chat.listOrder([
@@ -6407,6 +6445,23 @@ void main() {
         expect(find.text('Alpha'), findsOneWidget);
         await pump(tester, code, const ChatScreen(chat: 'a'));
         expect(find.text('Alpha one'), findsOneWidget);
+        // Another begun beside them, not from the menu.
+        expect(find.text(s.newSubchat), findsOneWidget);
+        await tester.tap(find.byTooltip(s.chatActions));
+        await tester.pumpAndSettle();
+        // Ended: started again from the sheet, as from under the chat.
+        expect(find.text(s.chatAgain), findsNWidgets(2));
+        expect(find.text(s.chatMute), findsOneWidget);
+        expect(find.text(s.chatTextSize), findsOneWidget);
+        expect(find.text(s.chatDelete), findsOneWidget);
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+        // What it runs with, under its name, opens the three most changed.
+        await tester.tap(find.byIcon(Icons.expand_more_rounded));
+        await tester.pumpAndSettle();
+        expect(find.text(s.chatModel), findsOneWidget);
+        expect(find.text(s.chatDefault), findsOneWidget);
+        expect(find.text(s.chatAllSettings), findsOneWidget);
       });
     }
   });

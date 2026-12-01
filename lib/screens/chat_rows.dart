@@ -156,6 +156,7 @@ class _PanelField extends StatelessWidget {
   final String? hint;
   final int lines;
   final bool autofocus;
+  final ValueChanged<String>? onSubmitted;
 
   const _PanelField({
     required this.controller,
@@ -163,6 +164,7 @@ class _PanelField extends StatelessWidget {
     this.hint,
     this.lines = 1,
     this.autofocus = false,
+    this.onSubmitted,
   });
 
   @override
@@ -174,6 +176,7 @@ class _PanelField extends StatelessWidget {
       minLines: lines > 1 ? 3 : 1,
       maxLines: lines,
       textCapitalization: TextCapitalization.sentences,
+      onSubmitted: onSubmitted,
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,

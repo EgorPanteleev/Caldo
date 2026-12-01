@@ -41,8 +41,7 @@ import '../widgets/glass.dart';
 import '../widgets/limit_ring.dart';
 import '../widgets/markdown_text.dart';
 import '../widgets/photo_viewer.dart';
-import '../widgets/quick_add_bar.dart'
-    show BarRoom, GroundFade, KeyboardGap, KeyboardLift, KeyboardRoom;
+import '../widgets/quick_add_bar.dart' show BarRoom, KeyboardGap, KeyboardRoom;
 import '../widgets/screen_header.dart';
 import '../widgets/selection.dart' show Selection;
 import '../widgets/talk_view.dart';
@@ -918,7 +917,12 @@ class _FamilyPainter extends CustomPainter {
 class _Family extends StatelessWidget {
   final Chat chat;
 
-  const _Family({required this.chat});
+  /// A subchat begun from it, the strip's last pill (asked 2026-12-01: in
+  /// sight beside its subchats, not in the menu); null where its computer
+  /// can't.
+  final VoidCallback? onSubchat;
+
+  const _Family({required this.chat, this.onSubchat});
 
   @override
   Widget build(BuildContext context) {
@@ -928,7 +932,9 @@ class _Family extends StatelessWidget {
     final subs = Chat.listOrder(
       agents.chats.where((c) => c.parentId == chat.id),
     );
-    if (parent == null && subs.isEmpty) return const SizedBox.shrink();
+    if (parent == null && subs.isEmpty && onSubchat == null) {
+      return const SizedBox.shrink();
+    }
     return SizedBox(
       height: 36,
       child: ListView(
@@ -947,7 +953,41 @@ class _Family extends StatelessWidget {
               icon: Icons.subdirectory_arrow_right_rounded,
               label: s.subchats,
             ),
+          if (onSubchat case final begin?) _NewSubchatPill(onTap: begin),
         ],
+      ),
+    );
+  }
+}
+
+class _NewSubchatPill extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _NewSubchatPill({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    return Material(
+      color: Colors.transparent,
+      shape: StadiumBorder(side: BorderSide(color: p.border)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.add_rounded, size: 16, color: p.muted),
+              const SizedBox(width: 4),
+              Text(
+                S.of(context).newSubchat,
+                style: TextStyle(color: p.muted, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -2953,14 +2993,14 @@ class _ChatScreenState extends State<ChatScreen> {
               onDelete: _delete,
               onSettings: _settings,
               onMute: _mute,
-              onSubchat: _canSubchat ? _subchat : null,
               asChat: talks ? asChat : null,
               onView: (chat) => setState(() => _asChat = chat),
             ),
             // On either side, and once it has stopped: what a chat spent
             // is still worth reading in its terminal, or after it ended.
             if (chat != null) _usage(chat, talk),
-            if (chat != null) _Family(chat: chat),
+            if (chat != null)
+              _Family(chat: chat, onSubchat: _canSubchat ? _subchat : null),
             Expanded(
               child: chat == null && _agents.signedIn && !_agents.loaded
                   ? const Center(child: CircularProgressIndicator())
@@ -3295,9 +3335,6 @@ class _Head extends StatelessWidget {
   final VoidCallback onSettings;
   final VoidCallback onMute;
 
-  /// A subchat begun from it; null where its computer can't.
-  final VoidCallback? onSubchat;
-
   /// Which side is on show, for a chat with both; null for a terminal only.
   final bool? asChat;
   final ValueChanged<bool> onView;
@@ -3312,7 +3349,6 @@ class _Head extends StatelessWidget {
     required this.onDelete,
     required this.onSettings,
     required this.onMute,
-    required this.onSubchat,
     required this.asChat,
     required this.onView,
   });
@@ -3337,14 +3373,15 @@ class _Head extends StatelessWidget {
               child: _StateMark(chat: chat, size: 8),
             ),
             Expanded(
-              // Its name and what it runs with: a tap opens its settings.
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onSettings,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
+              // Its name opens its settings; what it runs with, under it,
+              // the three changed most, in a sheet (asked 2026-12-01).
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onSettings,
+                    child: Text(
                       chat.name.isEmpty ? _lineOf(chat) : chat.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -3354,14 +3391,29 @@ class _Head extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    Text(
-                      _statusLine(s, chat),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: p.muted, fontSize: 12),
+                  ),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _quickSettings(context, chat.id, onSettings),
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            _statusLine(s, chat),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: p.muted, fontSize: 12),
+                          ),
+                        ),
+                        Icon(
+                          Icons.expand_more_rounded,
+                          size: 16,
+                          color: p.faint,
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ] else
@@ -3376,70 +3428,186 @@ class _Head extends StatelessWidget {
               tooltip: s.chatSettings,
               onPressed: onSettings,
             ),
-          PopupMenuButton<String>(
+          IconButton(
             icon: Icon(Icons.more_vert, color: p.muted),
             tooltip: s.chatActions,
-            onSelected: (choice) {
-              switch (choice) {
-                case 'bigger':
-                  onFont(font + 1);
-                case 'smaller':
-                  onFont(font - 1);
-                case 'stop':
-                  onStop();
-                case 'again':
-                  onAgain();
-                case 'clear':
-                  onClear?.call();
-                case 'mute':
-                  onMute();
-                case 'subchat':
-                  onSubchat?.call();
-                case 'attach':
-                  Clipboard.setData(
-                    ClipboardData(
-                      text:
-                          'tmux -L caldo attach -t c${chat!.id.replaceAll('-', '')}',
+            onPressed: () => showAppSheet<void>(
+              context,
+              child: _ChatActions(
+                chat: chat,
+                font: font,
+                onFont: onFont,
+                onStop: onStop,
+                onAgain: onAgain,
+                onClear: onClear,
+                onDelete: onDelete,
+                onMute: onMute,
+                asChat: asChat,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What is done to a chat, in a sheet of our own rather than a menu
+/// (asked 2026-12-01: "looks bad"): the usual actions as tiles, the
+/// terminal's text size as a stepper, and Delete apart, in red.
+class _ChatActions extends StatefulWidget {
+  final Chat? chat;
+  final double font;
+  final ValueChanged<double> onFont;
+  final VoidCallback onStop;
+  final VoidCallback onAgain;
+  final VoidCallback? onClear;
+  final VoidCallback onDelete;
+  final VoidCallback onMute;
+  final bool? asChat;
+
+  const _ChatActions({
+    required this.chat,
+    required this.font,
+    required this.onFont,
+    required this.onStop,
+    required this.onAgain,
+    required this.onClear,
+    required this.onDelete,
+    required this.onMute,
+    required this.asChat,
+  });
+
+  @override
+  State<_ChatActions> createState() => _ChatActionsState();
+}
+
+class _ChatActionsState extends State<_ChatActions> {
+  /// The text size as stepped here, the terminal behind following.
+  late double _font = widget.font;
+
+  /// The sheet closed, then [act] done.
+  void _then(VoidCallback act) {
+    Navigator.pop(context);
+    act();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final chat = widget.chat;
+    final tiles = [
+      if (chat != null && chat.live)
+        (Icons.stop_rounded, s.chatStop, widget.onStop)
+      else if (chat != null &&
+          chat.state != ChatState.asked &&
+          chat.state != ChatState.waiting)
+        (Icons.replay_rounded, s.chatAgain, widget.onAgain),
+      if (widget.onClear case final clear?)
+        (Icons.cleaning_services_outlined, s.chatClear, clear),
+      if (chat != null)
+        chat.muted
+            ? (Icons.notifications_outlined, s.chatUnmute, widget.onMute)
+            : (Icons.notifications_off_outlined, s.chatMute, widget.onMute),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (tiles.isNotEmpty)
+            Row(
+              children: [
+                for (final (i, (icon, label, act)) in tiles.indexed) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: Material(
+                      color: p.panel,
+                      borderRadius: BorderRadius.circular(16),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => _then(act),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 14,
+                            horizontal: 6,
+                          ),
+                          child: Column(
+                            children: [
+                              Icon(icon, color: p.text),
+                              const SizedBox(height: 6),
+                              Text(
+                                label,
+                                maxLines: 2,
+                                textAlign: TextAlign.center,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: p.text, fontSize: 13),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                  );
-                case 'delete':
-                  onDelete();
-              }
-            },
-            itemBuilder: (context) => [
-              if (asChat != true) ...[
-                PopupMenuItem(value: 'bigger', child: Text(s.chatBigger)),
-                PopupMenuItem(value: 'smaller', child: Text(s.chatSmaller)),
+                  ),
+                ],
               ],
-              if (chat != null) ...[
-                PopupMenuItem(
-                  value: 'mute',
-                  child: Text(chat.muted ? s.chatUnmute : s.chatMute),
-                ),
-              ],
-              if (onSubchat != null)
-                PopupMenuItem(value: 'subchat', child: Text(s.newSubchat)),
-              if (onClear != null)
-                PopupMenuItem(value: 'clear', child: Text(s.chatClear)),
-              if (chat != null && chat.live)
-                PopupMenuItem(value: 'stop', child: Text(s.chatStop))
-              else if (chat != null &&
-                  chat.state != ChatState.asked &&
-                  chat.state != ChatState.waiting)
-                PopupMenuItem(value: 'again', child: Text(s.chatAgain)),
-              if (chat != null && chat.live && !chat.inChat)
-                PopupMenuItem(
-                  value: 'attach',
-                  child: Text(
-                    s.chatAttach('c${chat.id.substring(0, 8)}…'),
-                    style: const TextStyle(fontSize: 13),
+            ),
+          _RowGroup(
+            children: [
+              if (widget.asChat != true)
+                _ChoiceRow(
+                  icon: Icons.format_size_rounded,
+                  title: s.chatTextSize,
+                  value: '${_font.round()}',
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: Icon(Icons.remove_rounded, color: p.text),
+                        tooltip: s.chatSmaller,
+                        onPressed: _font <= 7 ? null : () => _step(-1),
+                      ),
+                      IconButton(
+                        icon: Icon(Icons.add_rounded, color: p.text),
+                        tooltip: s.chatBigger,
+                        onPressed: _font >= 24 ? null : () => _step(1),
+                      ),
+                    ],
                   ),
                 ),
-              PopupMenuItem(
-                value: 'delete',
-                child: Text(
-                  s.chatDelete,
-                  style: TextStyle(color: AppColors.danger),
+              if (chat != null && chat.live && !chat.inChat)
+                _ChoiceRow(
+                  icon: Icons.terminal_rounded,
+                  title: s.chatAttach('c${chat.id.substring(0, 8)}…'),
+                  trailing: Icon(Icons.copy_rounded, size: 18, color: p.faint),
+                  onTap: () => _then(
+                    () => Clipboard.setData(
+                      ClipboardData(
+                        text:
+                            'tmux -L caldo attach -t c${chat.id.replaceAll('-', '')}',
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          _RowGroup(
+            children: [
+              InkWell(
+                onTap: () => _then(widget.onDelete),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Text(
+                    s.chatDelete,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.danger,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -3448,6 +3616,103 @@ class _Head extends StatelessWidget {
       ),
     );
   }
+
+  void _step(int by) {
+    setState(() => _font = (_font + by).clamp(7, 24));
+    widget.onFont(_font);
+  }
+}
+
+/// The three settings changed most — model, effort, permissions — in a
+/// sheet from the line under the chat's name, each saved as it is
+/// picked; the rest a row away, in [onAll]. A worker that can't change
+/// them goes straight to its settings, which say so.
+Future<void> _quickSettings(
+  BuildContext context,
+  String id,
+  VoidCallback onAll,
+) {
+  final agents = Agents.instance;
+  final chat = agents.chat(id);
+  final kind = agents
+      .worker(chat?.workerId)
+      ?.agents
+      .where((a) => a.id == chat?.agent)
+      .firstOrNull;
+  if (chat == null || kind == null || !kind.settings) {
+    onAll();
+    return Future.value();
+  }
+  final say = ScaffoldMessenger.maybeOf(context);
+  Future<void> save(Map<String, Object?> fields) async {
+    try {
+      await agents.change(id, fields);
+    } catch (e) {
+      say?.showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  return showAppSheet<void>(
+    context,
+    child: ListenableBuilder(
+      listenable: agents,
+      builder: (context, _) {
+        final s = S.of(context);
+        final chat = agents.chat(id);
+        if (chat == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: _RowGroup(
+            children: [
+              _ChoiceRow(
+                icon: Icons.auto_awesome_outlined,
+                title: s.chatModel,
+                value: _modelName(s, kind, chat.model),
+                onTap: () => _chooseModel(
+                  context,
+                  kind,
+                  chat.model,
+                  (m) => save({'model': m}),
+                ),
+              ),
+              if (kind.efforts.isNotEmpty)
+                _ChoiceRow(
+                  icon: Icons.speed_rounded,
+                  title: s.chatEffort,
+                  value: chat.effort ?? s.chatDefault,
+                  onTap: () => _chooseEffort(
+                    context,
+                    kind,
+                    chat.effort,
+                    (e) => save({'effort': e}),
+                  ),
+                ),
+              if (kind.permissions.isNotEmpty)
+                _ChoiceRow(
+                  icon: Icons.shield_outlined,
+                  title: s.chatPermission,
+                  value: chat.permission ?? s.chatDefault,
+                  onTap: () => _choosePermission(
+                    context,
+                    kind,
+                    chat.permission,
+                    (m) => save({'permission': m}),
+                  ),
+                ),
+              _ChoiceRow(
+                icon: Icons.tune_rounded,
+                title: s.chatAllSettings,
+                onTap: () {
+                  Navigator.pop(context);
+                  onAll();
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
 }
 
 /// A chat not begun yet, shown as the task it was made as: its title,
