@@ -3,10 +3,42 @@ import 'package:caldo/l10n/words_en.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
-import 'package:flutter/material.dart' show Brightness, Color, ColorFilter;
+import 'package:caldo/theme/look_preset.dart';
+import 'package:flutter/material.dart'
+    show Brightness, Color, ColorFilter, ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('presets keep theme, accent and look, and skip what is unreadable', () {
+    final look = Look.defaults
+        .withColour(Surface.panel, Brightness.light, const Color(0xFF336699))
+        .copyWith(corners: 20);
+    final kept = LookPreset.toStorage([
+      LookPreset(
+        name: 'Day',
+        themeMode: ThemeMode.light,
+        accent: AppAccent.byId('amber'),
+        look: look,
+      ),
+    ]);
+    final back = LookPreset.fromStorage(kept).single;
+    expect(back.name, 'Day');
+    expect(
+      back.matches(ThemeMode.light, AppAccent.byId('amber'), look),
+      isTrue,
+    );
+    expect(
+      back.matches(ThemeMode.dark, AppAccent.byId('amber'), look),
+      isFalse,
+    );
+    expect(
+      LookPreset.fromStorage('[{"name":" "},7,{"name":"X"}]').single.look,
+      Look.defaults,
+    );
+    expect(LookPreset.fromStorage('nonsense'), isEmpty);
+    expect(LookPreset.fromStorage(null), isEmpty);
+  });
+
   test('each surface is as built, and keeps only what differs', () {
     for (final surface in Surface.values) {
       expect(Look.defaults.effectsOf(surface), surface.stock);
@@ -145,11 +177,7 @@ void main() {
   });
 
   test('settings are held within what each takes', () {
-    final e = Effect(EffectKind.image, {
-      'mix': 9,
-      'blend': 70,
-      'nonsense': 1,
-    });
+    final e = Effect(EffectKind.image, {'mix': 9, 'blend': 70, 'nonsense': 1});
     expect(e['mix'], 1);
     expect(e['blend'], blendModes.length - 1);
     expect(e.toJson().containsKey('nonsense'), isFalse);

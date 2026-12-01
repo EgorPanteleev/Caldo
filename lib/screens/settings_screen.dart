@@ -23,6 +23,7 @@ import '../services/updates.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
 import '../theme/look.dart';
+import '../theme/look_preset.dart';
 import '../theme/tweaks.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
@@ -42,6 +43,7 @@ import '../widgets/theme_switcher.dart';
 import 'home_screen.dart' show screenItems;
 
 part 'settings_debug.dart';
+part 'settings_presets.dart';
 part 'settings_surfaces.dart';
 
 /// Appearance, calendar and task preferences.
@@ -497,6 +499,16 @@ List<Widget> _appearance(
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => _Page(title: (s) => s.surfaces, rows: _surfaces),
+          ),
+        ),
+      ),
+      _Row(
+        icon: Icons.bookmarks_outlined,
+        title: s.presets,
+        value: settings.presetInForce?.name ?? s.presetsHint,
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => _Page(title: (s) => s.presets, rows: _presets),
           ),
         ),
       ),

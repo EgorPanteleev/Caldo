@@ -10,6 +10,7 @@ import '../services/reminders.dart';
 import '../services/today_widget.dart';
 import '../theme/app_theme.dart';
 import '../theme/look.dart';
+import '../theme/look_preset.dart';
 import '../utils/dates.dart';
 
 /// The screens the menu leads to, Settings aside: it is always there, being
@@ -30,6 +31,7 @@ class SettingsProvider extends ChangeNotifier {
   /// Read only for the grain it kept before that was an effect.
   static const _kBackground = 'app_background';
   static const _kLook = 'app_look';
+  static const _kLookPresets = 'look_presets';
   static const _kWeekStart = 'week_starts_monday';
   static const _kShowCompleted = 'show_completed';
   static const _kHolidayCountry = 'holiday_country';
@@ -66,6 +68,7 @@ class SettingsProvider extends ChangeNotifier {
     _kThemeMode,
     _kAccent,
     _kLook,
+    _kLookPresets,
     _kWeekStart,
     _kShowCompleted,
     _kHolidayCountry,
@@ -95,6 +98,9 @@ class SettingsProvider extends ChangeNotifier {
   /// The active accent colour (defaults to violet).
   AppAccent _accent = AppAccent.presets.first;
   Look _look = Look.defaults;
+
+  /// The appearances kept under a name, in the order they were saved.
+  List<LookPreset> _presets = const [];
 
   /// Whether calendar weeks start on Monday (false = Sunday).
   bool _weekStartsMonday = true;
@@ -249,6 +255,56 @@ class SettingsProvider extends ChangeNotifier {
     tried.value = look;
   }
 
+  List<LookPreset> get presets => _presets;
+
+  /// The preset the app is drawn as, if any.
+  LookPreset? get presetInForce =>
+      _presets.where((p) => p.matches(_themeMode, _accent, _look)).firstOrNull;
+
+  /// Keeps the theme, accent and look in force as [name], in the place of
+  /// a preset already of that name.
+  Future<void> savePreset(String name) async {
+    final preset = LookPreset(
+      name: name.trim(),
+      themeMode: _themeMode,
+      accent: _accent,
+      look: _look,
+    );
+    final at = _presets.indexWhere((p) => p.name == preset.name);
+    await _keepPresets(
+      at < 0 ? [..._presets, preset] : ([..._presets]..[at] = preset),
+    );
+  }
+
+  /// Puts [preset]'s theme, accent and look in force.
+  Future<void> applyPreset(LookPreset preset) => update(
+    themeMode: preset.themeMode,
+    accent: preset.accent,
+    look: preset.look,
+  );
+
+  /// Names [preset] [name]; one already of that name gives way to it.
+  Future<void> renamePreset(LookPreset preset, String name) async {
+    name = name.trim();
+    if (name.isEmpty || name == preset.name) return;
+    await _keepPresets([
+      for (final p in _presets)
+        if (p.name == preset.name) p.named(name) else if (p.name != name) p,
+    ]);
+  }
+
+  Future<void> deletePreset(LookPreset preset) =>
+      _keepPresets([..._presets.where((p) => p.name != preset.name)]);
+
+  Future<void> _keepPresets(List<LookPreset> presets) async {
+    _presets = presets;
+    final prefs = await SharedPreferences.getInstance();
+    presets.isEmpty
+        ? await prefs.remove(_kLookPresets)
+        : await prefs.setString(_kLookPresets, LookPreset.toStorage(presets));
+    notifyListeners();
+  }
+
   bool get weekStartsMonday => _weekStartsMonday;
   bool get showCompleted => _showCompleted;
   bool get showHolidays => _showHolidays;
@@ -372,6 +428,7 @@ class SettingsProvider extends ChangeNotifier {
       prefs.get(_kLook),
       groundGrain: _oldGrain(prefs.get(_kBackground)),
     );
+    _presets = LookPreset.fromStorage(prefs.get(_kLookPresets));
     _weekStartsMonday = prefs.getBool(_kWeekStart) ?? _weekStartsMonday;
     _showCompleted = prefs.getBool(_kShowCompleted) ?? _showCompleted;
     _showHolidays = prefs.getBool(_kShowHolidays) ?? _showHolidays;
