@@ -22,6 +22,7 @@ import 'package:caldo/services/attachments.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/widgets/chat_usage.dart';
 import 'package:caldo/widgets/limit_ring.dart';
+import 'package:caldo/widgets/quick_add_bar.dart' show BarFoot, BarRoom;
 import 'package:caldo/widgets/selection.dart';
 import 'package:caldo/widgets/task_card.dart' show ClaudeMark;
 import 'package:caldo/utils/dates.dart';
@@ -3597,6 +3598,64 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 300));
     }
+
+    testWidgets('lends the tab bar its plus for a new chat', (tester) async {
+      final s = S.forCode('en');
+      final now = DateTime.now();
+      Agents.instance
+        ..signedInForTest = true
+        ..workers = [
+          AgentWorker(
+            id: 'w',
+            name: 'desk',
+            home: '/home/someone',
+            seenAt: now,
+            dirs: const [],
+            agents: const [AgentKind(id: 'claude', label: 'Claude')],
+          ),
+        ]
+        ..chats = [
+          Chat(
+            id: 'a',
+            workerId: 'w',
+            agent: 'claude',
+            title: 'Alpha',
+            state: ChatState.ended,
+            updatedAt: now,
+          ),
+        ];
+      addTearDown(() {
+        Agents.instance
+          ..signedInForTest = null
+          ..workers = const []
+          ..chats = const [];
+      });
+      final foot = BarFoot();
+      await pump(
+        tester,
+        'en',
+        BarRoom(height: BarRoom.room, foot: foot, child: const AgentsScreen()),
+      );
+      // The bar's plus, not one at the head's end.
+      expect(find.byTooltip(s.newChat), findsNothing);
+      expect(foot.open, isNotNull);
+      foot.open!();
+      await tester.pumpAndSettle();
+      expect(find.byType(NewChatScreen), findsOneWidget);
+      Navigator.of(tester.element(find.byType(NewChatScreen))).pop();
+      await tester.pumpAndSettle();
+
+      // Gone while chats are picked out, back once they are put down.
+      await tester.longPress(find.text('Alpha'));
+      await tester.pump();
+      expect(foot.open, isNull);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(foot.open, isNotNull);
+
+      await tester.pumpWidget(const SizedBox());
+      foot.dispose();
+    });
 
     for (final dark in [false, true]) {
       testWidgets('shows project color in ${dark ? 'dark' : 'light'} mode', (

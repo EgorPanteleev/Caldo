@@ -87,10 +87,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   ];
 
   /// What the two screens with a field lend the bar: their field, for the
-  /// plus, and their Undo and selection, for the bar's place.
-  final _feet = [BarFoot(), BarFoot()];
+  /// plus, and their Undo and selection, for the bar's place. The agents
+  /// lend it only the plus, for a new chat.
+  final _feet = {
+    AppScreen.schedule.index: BarFoot(),
+    AppScreen.calendar.index: BarFoot(),
+    AppScreen.agents.index: BarFoot(),
+  };
 
-  BarFoot? get _foot => _index < _feet.length ? _feet[_index] : null;
+  BarFoot? get _foot => _feet[_index];
 
   /// A page told the room the bar takes at its foot ([BarRoom]). Every
   /// page runs on under the bar, so what scrolls is seen through its
@@ -98,7 +103,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// with a field rest it in the bar's room too.
   Widget _room(int i) => BarRoom(
     height: BarRoom.room,
-    foot: i < _feet.length ? _feet[i] : null,
+    foot: _feet[i],
     child: _behind(i, _pages[i]),
   );
 
@@ -111,7 +116,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// The plus above the bar brings up the screen's field on the keyboard;
   /// held, it is the full form. It is only there on the two screens with a
-  /// field.
+  /// field, and on the agents', where it starts a new chat.
   void _add() => _foot?.open?.call();
 
   void _addInFull() => _foot?.form?.call();
@@ -299,7 +304,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ..newTask = null
       ..search = null
       ..show = null;
-    for (final foot in _feet) {
+    for (final foot in _feet.values) {
       foot.dispose();
     }
     _boardShown.dispose();
@@ -400,9 +405,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                       for (var i = 0; i < _pages.length; i++)
                                         BarRoom(
                                           height: 0,
-                                          foot: i < _feet.length
-                                              ? _feet[i]
-                                              : null,
+                                          foot: _feet[i],
                                           child: _behind(
                                             i,
                                             i == AppScreen.calendar.index
@@ -694,7 +697,8 @@ class _TabBar extends StatelessWidget {
   Widget build(BuildContext context) {
     // Only Schedule and the calendar have a field for it to bring up. On
     // the board, Done and Settings it opened the form on its own, and was
-    // asked off them.
+    // asked off them. The agents lend it for a new chat, asked for in place
+    // of the plus at their head's end.
     final gone = foot == null || (foot?.selection?.active ?? false);
     // The bar and the plus read one copy of the screen between them: each
     // blur reading its own was much of what a frame of a scroll cost.
@@ -714,7 +718,13 @@ class _TabBar extends StatelessWidget {
                 child: AnimatedOpacity(
                   opacity: gone ? 0 : 1,
                   duration: const Duration(milliseconds: 200),
-                  child: _AddButton(onTap: onAdd, onLongPress: onAddInFull),
+                  child: _AddButton(
+                    label: index == AppScreen.agents.index
+                        ? S.of(context).newChat
+                        : S.of(context).newTask,
+                    onTap: onAdd,
+                    onLongPress: onAddInFull,
+                  ),
                 ),
               ),
             ),
@@ -888,10 +898,15 @@ const barAddKey = Key('bar-add');
 /// often and looked at rarely. Frosted as the bar is, and like it without a
 /// shadow, which would show dark through the fill.
 class _AddButton extends StatelessWidget {
+  final String label;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
-  const _AddButton({required this.onTap, required this.onLongPress});
+  const _AddButton({
+    required this.label,
+    required this.onTap,
+    required this.onLongPress,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -900,7 +915,7 @@ class _AddButton extends StatelessWidget {
     // it.
     return Semantics(
       button: true,
-      label: S.of(context).newTask,
+      label: label,
       child: EffectGlass(
         surface: Surface.plus,
         oval: true,

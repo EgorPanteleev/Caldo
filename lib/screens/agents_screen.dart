@@ -42,7 +42,7 @@ import '../widgets/limit_ring.dart';
 import '../widgets/markdown_text.dart';
 import '../widgets/photo_viewer.dart';
 import '../widgets/quick_add_bar.dart'
-    show BarRoom, GroundFade, KeyboardGap, KeyboardLift, KeyboardRoom;
+    show BarFoot, BarRoom, GroundFade, KeyboardGap, KeyboardLift, KeyboardRoom;
 import '../widgets/screen_header.dart';
 import '../widgets/selection.dart' show Selection;
 import '../widgets/talk_view.dart';
@@ -94,6 +94,9 @@ class _AgentsScreenState extends State<AgentsScreen> {
   /// The project whose chats alone are listed; null for every chat.
   String? _only;
 
+  /// The tab bar's, whose plus starts a new chat here.
+  BarFoot? _foot;
+
   /// The chats listed: all, or those of the project chosen.
   List<Chat> get _shown {
     final only = _agents.project(_only);
@@ -144,6 +147,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
     Account.instance.email.removeListener(_signedInOrOut);
     _agents.removeListener(_changed);
     Selection.elsewhere.remove(_picking);
+    _foot?.detach(this);
     if (_watching) _agents.unwatch();
     super.dispose();
   }
@@ -277,11 +281,31 @@ class _AgentsScreenState extends State<AgentsScreen> {
     ).push(MaterialPageRoute<void>(builder: (_) => const NewChatScreen()));
   }
 
+  /// The plus floating above the tab bar starts a new chat, as it brings
+  /// up the field on Schedule and the calendar; asked for in its place of
+  /// the plus at the head's end. It goes while chats are picked out, as it
+  /// does while tasks are, and where no chat can be started. Wide, there is
+  /// no tab bar, and the head keeps its plus.
+  void _lendPlus({required bool lend}) {
+    final foot = BarRoom.footOf(context);
+    if (foot != _foot) _foot?.detach(this);
+    _foot = foot;
+    // Both only tell the bar after the frame, so this is safe in build.
+    if (lend) {
+      foot?.attach(this, open: _new, form: _new, undo: null, selection: null);
+    } else {
+      foot?.detach(this);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final chats = _shown;
+    final canStart = _agents.signedIn && _agents.workers.isNotEmpty;
+    final wide = Desk.wideOf(context);
+    _lendPlus(lend: canStart && !wide && _picked.isEmpty);
     final family = Chat.families(chats);
     final only = _agents.project(_only);
     final Widget body;
@@ -427,7 +451,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
                   tooltip: s.agentRoles,
                   onPressed: () => openRoles(context),
                 ),
-              if (_agents.signedIn && _agents.workers.isNotEmpty)
+              if (canStart && wide)
                 IconButton(
                   icon: Icon(Icons.add, color: p.muted),
                   tooltip: s.newChat,
