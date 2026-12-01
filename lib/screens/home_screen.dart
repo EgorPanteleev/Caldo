@@ -698,8 +698,9 @@ class _TabBar extends StatelessWidget {
     // Only Schedule and the calendar have a field for it to bring up. On
     // the board, Done and Settings it opened the form on its own, and was
     // asked off them. The agents lend it for a new chat, asked for in place
-    // of the plus at their head's end.
-    final gone = foot == null || (foot?.selection?.active ?? false);
+    // of the plus at their head's end, and take it back where no chat can
+    // be started or while chats are picked out: then nothing is lent.
+    final gone = foot?.open == null || (foot?.selection?.active ?? false);
     // The bar and the plus read one copy of the screen between them: each
     // blur reading its own was much of what a frame of a scroll cost.
     return BackdropGroup(
