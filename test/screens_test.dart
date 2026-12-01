@@ -334,7 +334,7 @@ void main() {
 
     // The cards' frost is their grain, and goes with it.
     await tester.scrollUntilVisible(
-      find.text('Cards'),
+      find.text('Cards').hitTestable(),
       200,
       scrollable: find.byType(Scrollable).first,
     );
