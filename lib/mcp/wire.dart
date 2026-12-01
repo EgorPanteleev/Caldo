@@ -39,6 +39,7 @@ abstract final class Wire {
     'mode',
     'settings',
     'clear',
+    'compact',
     'picture',
   };
 

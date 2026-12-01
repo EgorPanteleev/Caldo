@@ -598,6 +598,7 @@ const Map<String, Object> nl = {
   'agentLabel': "Agent",
   'agentNotSent': "Niet verstuurd",
   'chatClear': "Context wissen",
+  'chatCompact': "Context comprimeren",
   'chatDelete': "Chat verwijderen",
   'deleteChatQuestion': "Deze chat verwijderen?",
   'chatPin': "Vastzetten",

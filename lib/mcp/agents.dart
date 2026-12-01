@@ -113,6 +113,8 @@ class AgentSpec {
     // It clears a chat's context when asked (`chat_in` `clear`): an app
     // and `clear_context` ask only a worker that does.
     'clears': talks,
+    // It compacts a chat's context when asked (`chat_in` `compact`).
+    'compacts': talks,
     // It signs in to accounts asked for in the app and runs a chat under
     // the one chosen (`agent_accounts`).
     'accounts': id == 'claude' || id == 'codex',

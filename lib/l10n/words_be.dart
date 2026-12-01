@@ -628,6 +628,7 @@ const Map<String, Object> be = {
   'agentLabel': "Агент",
   'agentNotSent': "Не адпраўлена",
   'chatClear': "Ачысціць кантэкст",
+  'chatCompact': "Сціснуць кантэкст",
   'chatDelete': "Выдаліць чат",
   'deleteChatQuestion': "Выдаліць гэты чат?",
   'chatPin': "Замацаваць",

@@ -2791,6 +2791,13 @@ class _ChatScreenState extends State<ChatScreen> {
       unawaited(_agents.clear(widget.chat));
       return;
     }
+    if (text.trim() == '/compact' &&
+        chat != null &&
+        chat.inChat &&
+        _canCompact) {
+      unawaited(_agents.compact(widget.chat));
+      return;
+    }
     unawaited(
       _agents.line(
         widget.chat,
@@ -2831,6 +2838,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// Whether the chat's worker clears its context when asked.
   bool get _canClear => _kindOf(_chat)?.clears ?? false;
+
+  /// Whether the chat's worker compacts its context when asked.
+  bool get _canCompact => _kindOf(_chat)?.compacts ?? false;
 
   /// Whether the chat's computer begins subchats, with any of its agents.
   bool get _canSubchat =>
@@ -3505,6 +3515,9 @@ class _ChatScreenState extends State<ChatScreen> {
         onClear: chat != null && chat.inChat && chat.live && _canClear
             ? () => _agents.clear(widget.chat)
             : null,
+        onCompact: chat != null && chat.inChat && chat.live && _canCompact
+            ? () => _agents.compact(widget.chat)
+            : null,
         onDelete: _delete,
         onMute: _mute,
         asChat: talks ? asChat : null,
@@ -3863,6 +3876,7 @@ class _ChatActions extends StatefulWidget {
   final VoidCallback onStop;
   final VoidCallback onAgain;
   final VoidCallback? onClear;
+  final VoidCallback? onCompact;
   final VoidCallback onDelete;
   final VoidCallback onMute;
   final bool? asChat;
@@ -3874,6 +3888,7 @@ class _ChatActions extends StatefulWidget {
     required this.onStop,
     required this.onAgain,
     required this.onClear,
+    required this.onCompact,
     required this.onDelete,
     required this.onMute,
     required this.asChat,
@@ -3907,6 +3922,8 @@ class _ChatActionsState extends State<_ChatActions> {
         (Icons.replay_rounded, s.chatAgain, widget.onAgain),
       if (widget.onClear case final clear?)
         (Icons.cleaning_services_outlined, s.chatClear, clear),
+      if (widget.onCompact case final compact?)
+        (Icons.compress_rounded, s.chatCompact, compact),
       if (chat != null)
         chat.muted
             ? (Icons.notifications_outlined, s.chatUnmute, widget.onMute)
