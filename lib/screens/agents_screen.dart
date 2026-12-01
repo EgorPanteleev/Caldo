@@ -1437,6 +1437,68 @@ class _FamilyPill extends StatelessWidget {
   }
 }
 
+/// A subchat begun from this chat, where it was in the talk: a line of
+/// the chat's own, centred, that opens it.
+class _BegunLine extends StatelessWidget {
+  final Chat chat;
+
+  const _BegunLine({required this.chat});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
+      child: Center(
+        child: SelectionContainer.disabled(
+          child: Material(
+            color: p.panelHi,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => openChat(context, chat.id),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 5, 12, 5),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _ChatLogo(chat: chat, size: 16, ground: p.panelHi),
+                    const SizedBox(width: 7),
+                    Flexible(
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: '${S.of(context).subchatBegun} · ',
+                              style: TextStyle(color: p.muted),
+                            ),
+                            TextSpan(
+                              text: chat.name.isEmpty
+                                  ? _lineOf(chat)
+                                  : chat.name,
+                              style: TextStyle(
+                                color: p.text,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12.5),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 Future<void> openChat(BuildContext context, String chat) => Navigator.of(
   context,
 ).push(MaterialPageRoute<void>(builder: (_) => ChatScreen(chat: chat)));
@@ -3414,6 +3476,16 @@ class _ChatScreenState extends State<ChatScreen> {
                       builder: (context, heard, _) => TalkView(
                         feed: talk,
                         seenKey: 'chatSeen.${widget.chat}',
+                        marks: [
+                          for (final sub in _agents.chats)
+                            if (sub.parentId == chat.id)
+                              if (sub.createdAt case final at?)
+                                (
+                                  id: sub.id,
+                                  at: at,
+                                  line: _BegunLine(chat: sub),
+                                ),
+                        ],
                         bottomOverlap: composerOverlap,
                         // Nobody is working on a computer that is away.
                         working:

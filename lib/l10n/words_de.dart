@@ -801,6 +801,7 @@ const Map<String, Object> de = {
   'newSubchat': "Neuer Unterchat",
   'subchatOf': "Unterchat von",
   'subchats': "Unterchats",
+  'subchatBegun': "Unterchat begonnen",
   'subchatHint':
       "Ein Unterchat arbeitet im Ordner dieses Chats auf demselben Computer und beginnt mit allem, was hier gesagt wurde. Was du unten schreibst, ist sein eigener Teil der Arbeit.",
   'deleteChatSubchats': [

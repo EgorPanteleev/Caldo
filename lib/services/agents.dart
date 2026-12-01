@@ -630,6 +630,10 @@ class Chat {
   final String? session;
   final DateTime updatedAt;
 
+  /// When it was begun; null from a row read without it. A subchat is
+  /// shown begun at this time in its parent's talk.
+  final DateTime? createdAt;
+
   /// Whether it is in its chat, spoken to in messages, or in its terminal.
   final bool inChat;
 
@@ -675,6 +679,7 @@ class Chat {
     required this.agent,
     required this.state,
     required this.updatedAt,
+    this.createdAt,
     this.workerId,
     this.title = '',
     this.model,
@@ -773,6 +778,7 @@ class Chat {
         rows: c.rows,
         session: c.session,
         updatedAt: c.updatedAt,
+        createdAt: c.createdAt,
         inChat: toChat,
         usage: c.usage,
         account: c.account,
@@ -812,6 +818,7 @@ class Chat {
         rows: c.rows,
         session: c.session,
         updatedAt: c.updatedAt,
+        createdAt: c.createdAt,
         inChat: c.inChat,
         usage: c.usage,
         account: c.account,
@@ -851,6 +858,7 @@ class Chat {
         rows: c.rows,
         session: c.session,
         updatedAt: c.updatedAt,
+        createdAt: c.createdAt,
         inChat: c.inChat,
         usage: c.usage,
         account: c.account,
@@ -904,6 +912,10 @@ class Chat {
     rows: json['rows'] as int? ?? 24,
     session: json['session'] as String?,
     updatedAt: DateTime.parse(json['updated_at'] as String).toLocal(),
+    createdAt: switch (json['created_at']) {
+      final String at => DateTime.parse(at).toLocal(),
+      _ => null,
+    },
     inChat: json['mode'] == 'chat',
     usage: ChatUsage.of(json['usage']),
     account: json['account'] as String?,
@@ -1233,7 +1245,7 @@ class Agents extends ChangeNotifier {
   static const _chatColumns =
       'id, worker_id, agent, title, model, effort, dir, permission, plugins, '
       'skills, rules, prompt, preface, task_uuid, state, note, cols, rows, '
-      'session, updated_at, mode, usage, account, pinned_at, muted, '
+      'session, created_at, updated_at, mode, usage, account, pinned_at, muted, '
       'carry_on, project_id, project_name:project->>name, '
       'project_colour:project->>colour, parent_id, context, notes, '
       'allow_sets, roles';

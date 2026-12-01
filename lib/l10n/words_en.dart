@@ -775,6 +775,7 @@ const Map<String, Object> en = {
   'newSubchat': "New subchat",
   'subchatOf': "Subchat of",
   'subchats': "Subchats",
+  'subchatBegun': "Subchat begun",
   'subchatHint':
       "A subchat works in this chat's folder on its computer and begins knowing what was said here. What you write below is its own part of the work.",
   'deleteChatSubchats': [

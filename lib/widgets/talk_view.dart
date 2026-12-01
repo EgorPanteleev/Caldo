@@ -15,6 +15,10 @@ import 'limit_ring.dart';
 import 'markdown_text.dart';
 import 'photo_viewer.dart';
 
+/// A line of the chat's own among what was said, such as a subchat begun
+/// from it: [line] shown above the first item said after [at].
+typedef TalkMark = ({String id, DateTime at, Widget line});
+
 /// A chat with an agent as a chat: the user's words on the right, the
 /// agent's answers across the width in Markdown, each tool it used as one
 /// line that opens to what it did, questions of permission with their
@@ -59,6 +63,10 @@ class TalkView extends StatefulWidget {
   /// the chat was left is marked; null to mark nothing.
   final String? seenKey;
 
+  /// Lines of its own among what was said, by when; those after the last
+  /// item at the foot.
+  final List<TalkMark> marks;
+
   const TalkView({
     super.key,
     required this.feed,
@@ -72,6 +80,7 @@ class TalkView extends StatefulWidget {
     this.padding = EdgeInsets.zero,
     this.bottomOverlap = 0,
     this.seenKey,
+    this.marks = const [],
   });
 
   @override
@@ -255,6 +264,7 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
       end: end,
       openRuns: _openRuns,
       shutRuns: _shutRuns,
+      marks: widget.marks,
       mustOpen: (item) => widget.onAllow != null && refusedByAuto(item.body),
     );
     // Times under the user's words and under the agent's last answer to
@@ -309,6 +319,11 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
               builder: (context, pieces, _) => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  for (final mark in _layout.footMarks)
+                    KeyedSubtree(
+                      key: ValueKey('m${mark.id}'),
+                      child: mark.line,
+                    ),
                   for (final MapEntry(key: id, value: text) in pieces.entries)
                     _Spaced(
                       key: ValueKey('w$id'),
@@ -370,14 +385,17 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
     final tile = _itemTile(list, i, live, stamp);
     final day = layout.dayAt[i];
     final news = layout.newAt == i ? layout.newCount : 0;
-    if (day == null && news == 0) return tile;
-    // A day's pill, and the line over what came while the chat was left,
-    // above the item they begin with.
+    final marks = layout.marksAt[i] ?? const <TalkMark>[];
+    if (day == null && news == 0 && marks.isEmpty) return tile;
+    // A day's pill, what happened before the item, and the line over what
+    // came while the chat was left, above the item they begin with.
     return Column(
       key: ValueKey(item.id),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (day != null) _DayPill(day: day, first: i == 0),
+        for (final mark in marks)
+          KeyedSubtree(key: ValueKey('m${mark.id}'), child: mark.line),
         if (news > 0) _NewSince(count: news),
         KeyedSubtree(key: const ValueKey('item'), child: tile),
       ],
@@ -2064,6 +2082,10 @@ class _Layout {
   final int? newAt;
   final int newCount;
 
+  /// The marks above each item, and those after them all.
+  final Map<int, List<TalkMark>> marksAt;
+  final List<TalkMark> footMarks;
+
   _Layout._(
     this.items, {
     required this.working,
@@ -2073,6 +2095,8 @@ class _Layout {
     required this.dayAt,
     required this.newAt,
     required this.newCount,
+    required this.marksAt,
+    required this.footMarks,
   });
 
   factory _Layout.of(
@@ -2082,6 +2106,7 @@ class _Layout {
     required int end,
     required Set<String> openRuns,
     required Set<String> shutRuns,
+    required List<TalkMark> marks,
     required bool Function(ChatItem) mustOpen,
   }) {
     final runOf = List<_Run?>.filled(items.length, null);
@@ -2116,6 +2141,8 @@ class _Layout {
       dayAt: {},
       newAt: null,
       newCount: 0,
+      marksAt: {},
+      footMarks: const [],
     );
     // A pill where a day begins, among what is shown.
     final days = <int, DateTime>{};
@@ -2141,6 +2168,19 @@ class _Layout {
       }
       if (newAt == null) newCount = 0;
     }
+    // Each mark above the first item said after it: one walk of both in
+    // time, as the items are in order. Above a folded run, its head.
+    final marksAt = <int, List<TalkMark>>{};
+    final byTime = [...marks]..sort((a, b) => a.at.compareTo(b.at));
+    var m = 0;
+    for (var i = 0; i < items.length && m < byTime.length; i++) {
+      final at = items[i].at;
+      if (at == null) continue;
+      final shownAt = layout.hidden(i) ? runOf[i]!.start : i;
+      while (m < byTime.length && byTime[m].at.isBefore(at)) {
+        (marksAt[shownAt] ??= []).add(byTime[m++]);
+      }
+    }
     return _Layout._(
       items,
       working: working,
@@ -2150,6 +2190,8 @@ class _Layout {
       dayAt: days,
       newAt: newAt,
       newCount: newCount,
+      marksAt: marksAt,
+      footMarks: byTime.sublist(m),
     );
   }
 
