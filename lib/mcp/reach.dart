@@ -119,6 +119,8 @@ abstract final class Box {
     '$home/.config/caldo',
     '$home/.cache',
     '$home/.local/state',
+    // Its project's info, which every chat is told to keep current there.
+    '$home/.local/share/caldo/projects',
     '$home/.pub-cache',
     '$home/.dartServer',
     '$home/.dart-tool',
