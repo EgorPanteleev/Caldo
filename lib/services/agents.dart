@@ -2217,6 +2217,8 @@ class Agents extends ChangeNotifier {
     final row = rows.firstOrNull;
     if (row == null) return;
     final started = Chat.fromJson(row);
+    // Realtime may have already shown the worker claiming the chat.
+    if (this.chat(chat)?.state != ChatState.waiting) return;
     _chatRows[chat] = row;
     chats = Chat.listOrder([
       for (final c in chats)
