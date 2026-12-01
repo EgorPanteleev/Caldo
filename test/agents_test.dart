@@ -2395,6 +2395,7 @@ void main() {
       Box.command = '/usr/bin/bwrap';
       final home = '${temp.path}/home';
       Directory('$home/.claude').createSync(recursive: true);
+      Directory('$home/.supabase').createSync();
 
       final argv = boxed(
         Reach.worktree,
@@ -2410,7 +2411,13 @@ void main() {
       expect(argv.sublist(argv.length - 3), ['--', 'claude', '-p']);
       expect(
         bound('--bind'),
-        containsAll([tree.path, '${temp.path}/repo/.git', '$home/.claude']),
+        containsAll([
+          tree.path,
+          '${temp.path}/repo/.git',
+          '$home/.claude',
+          // `supabase start` writes its state there before anything.
+          '$home/.supabase',
+        ]),
       );
       // Only what is there: bwrap stops on a folder that isn't.
       expect(bound('--bind'), isNot(contains('$home/.codex')));
