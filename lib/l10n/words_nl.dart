@@ -796,6 +796,7 @@ const Map<String, Object> nl = {
   'newSubchat': "Nieuwe subchat",
   'subchatOf': "Subchat van",
   'subchats': "Subchats",
+  'subchatBegun': "Subchat gestart",
   'subchatHint':
       "Een subchat werkt in de map van deze chat op dezelfde computer en begint met alles wat hier is gezegd. Wat je hieronder schrijft is zijn eigen deel van het werk.",
   'deleteChatSubchats': [

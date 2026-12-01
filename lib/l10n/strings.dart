@@ -298,6 +298,7 @@ class S {
   String get newSubchat => _word('newSubchat');
   String get subchatOf => _word('subchatOf');
   String get subchats => _word('subchats');
+  String get subchatBegun => _word('subchatBegun');
   String get subchatHint => _word('subchatHint');
   String deleteChatSubchats(int n) => _count('deleteChatSubchats', n);
   String get allProjects => _word('allProjects');

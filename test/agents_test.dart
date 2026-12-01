@@ -1535,6 +1535,64 @@ void main() {
     expect(prefs.getInt('chatSeen.c'), 8);
   });
 
+  testWidgets('a chat shows where its subchats were begun', (tester) async {
+    final now = DateTime.now();
+    DateTime at(int minute) =>
+        DateTime(now.year, now.month, now.day, 9, minute);
+    // The server's time of a chat's beginning is read with it.
+    final chat = Chat.fromJson({
+      'id': 's',
+      'agent': 'claude',
+      'updated_at': at(9).toUtc().toIso8601String(),
+      'created_at': at(4).toUtc().toIso8601String(),
+    });
+    expect(chat.createdAt, at(4));
+    ChatItem item(String id, int seq, String kind, int minute) => ChatItem(
+      id: id,
+      seq: seq,
+      kind: kind,
+      body: kind == 'tool'
+          ? {'name': 'Read', 'line': '$id.dart', 'done': true}
+          : {'text': id},
+      at: at(minute),
+    );
+    final feed = TalkFeed.held('c', [
+      item('Look', 0, 'user', 1),
+      item('t1', 1, 'tool', 2),
+      item('t2', 2, 'tool', 3),
+      item('t3', 3, 'tool', 5),
+      item('Found it.', 4, 'text', 6),
+    ]);
+    addTearDown(feed.dispose);
+    TalkMark mark(String id, int minute) =>
+        (id: id, at: at(minute), line: Text('begun $id'));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TalkView(
+            feed: feed,
+            working: false,
+            onAnswer: (_, _, _) {},
+            marks: [mark('late', 8), mark('mid', 4), mark('first', 1)],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    // Each where it was begun: inside a folded run, above its head; after
+    // everything said, at the foot.
+    expect(top('begun first'), lessThan(top('Ran 3 tools')));
+    expect(top('Look'), lessThan(top('begun first')));
+    expect(top('begun mid'), lessThan(top('Ran 3 tools')));
+    expect(top('begun late'), greaterThan(top('Found it.')));
+    // Opened, the run shows it between the tools it came between.
+    await tester.tap(find.text('Ran 3 tools'));
+    await tester.pump();
+    expect(top('t2.dart'), lessThan(top('begun mid')));
+    expect(top('begun mid'), lessThan(top('t3.dart')));
+  });
+
   testWidgets('a chat distinguishes subscription and assistant messages', (
     tester,
   ) async {

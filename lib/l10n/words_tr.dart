@@ -781,6 +781,7 @@ const Map<String, Object> tr = {
   'newSubchat': "Yeni alt sohbet",
   'subchatOf': "Üst sohbet",
   'subchats': "Alt sohbetler",
+  'subchatBegun': "Alt sohbet başladı",
   'subchatHint':
       "Alt sohbet, aynı bilgisayarda bu sohbetin klasöründe çalışır ve burada söylenen her şeyi bilerek başlar. Aşağıya yazdığınız, işin ona düşen kısmıdır.",
   'deleteChatSubchats': ["{n} alt sohbeti de onunla birlikte silinir."],
