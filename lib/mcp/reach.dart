@@ -127,6 +127,10 @@ abstract final class Box {
     '$home/.gradle',
     '$home/.android',
     '$home/.npm',
+    // The Supabase CLI's own state: `supabase start` writes there first
+    // and stops on a read-only one, so no boxed chat could run the
+    // database's tests.
+    '$home/.supabase',
     '/tmp',
     '/var/tmp',
     // caldo-room's lock, and the user's D-Bus.
