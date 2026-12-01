@@ -565,11 +565,7 @@ const Map<String, Object> ru = {
   'deleteRuleQuestion': "Удалить это правило?",
   'deleteRuleHint': "Чаты, начатые с ним, сохранят его.",
   'chatTitle': "Название",
-  'chatPrompt': "Первое сообщение",
-  'chatWriteFirstMessage': "Написать первое сообщение",
-  'chatEditFirstMessage': "Изменить первое сообщение",
   'chatFirstMessageClosed': "Первое сообщение уже нельзя изменить.",
-  'chatStart': "Начать",
   'sendToAgents': "Отправить агентам",
   'chatForEach': "Сначала сказать каждому",
   'chatForEachHint': "Необязательно: говорится каждому чату перед его задачей",
@@ -588,15 +584,9 @@ const Map<String, Object> ru = {
   'chatRedo': "Повторить",
   'chatStop': "Остановить",
   'chatAgain': "Запустить снова",
-  'chatStarts': "Запуск",
-  'chatStartsNow': "Сейчас",
   'chatStartsWhenDue': "В срок",
   'chatStartsWhenDueHint':
       "Каждый чат начнётся в день задачи или в её время. Задача, срок которой уже наступил, начнётся сейчас.",
-  'chatStartsByHand': "Когда я запущу",
-  'chatStartsByHandHint':
-      "Чат создаётся со всем выбранным здесь и ждёт в Агентах, пока вы не откроете его и не нажмёте «Начать сейчас».",
-  'chatCreate': "Создать",
   'chatHeld': "Не запущен",
   'chatWaiting': "Ждёт свою задачу",
   'chatStartNow': "Начать сейчас",
@@ -710,6 +700,14 @@ const Map<String, Object> ru = {
   'chatEmpty': "Пока ничего не сказано.",
   'chatMoveStops': "Он сейчас работает: перенос остановит этот ход.",
   'chatSettings': "Настройки",
+  'chatRunsWith': "Работает с",
+  'chatToolsGroup': "Роли и инструменты",
+  'chatWhere': "Где работает",
+  'chatWhatToDo': "Что сделать",
+  'chatWhatToDoHint':
+      "Будет отправлено первым сообщением, когда вы запустите чат",
+  'chatActions': "Действия",
+  'chatEditTask': "Изменить",
   'chatSettingsHint':
       "{agent} продолжит тот же разговор с ними: после текущего хода, с вашего следующего сообщения.",
   'chatSettingsOld':

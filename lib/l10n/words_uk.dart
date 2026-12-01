@@ -571,11 +571,7 @@ const Map<String, Object> uk = {
   'deleteRuleQuestion': "Видалити це правило?",
   'deleteRuleHint': "Чати, розпочаті з ним, збережуть його.",
   'chatTitle': "Назва",
-  'chatPrompt': "Перше повідомлення",
-  'chatWriteFirstMessage': "Написати перше повідомлення",
-  'chatEditFirstMessage': "Змінити перше повідомлення",
   'chatFirstMessageClosed': "Перше повідомлення вже не можна змінити.",
-  'chatStart': "Почати",
   'sendToAgents': "Надіслати агентам",
   'chatForEach': "Спершу сказати кожному",
   'chatForEachHint':
@@ -595,15 +591,9 @@ const Map<String, Object> uk = {
   'chatRedo': "Повторити",
   'chatStop': "Зупинити",
   'chatAgain': "Запустити знову",
-  'chatStarts': "Запуск",
-  'chatStartsNow': "Зараз",
   'chatStartsWhenDue': "У строк",
   'chatStartsWhenDueHint':
       "Кожен чат почнеться в день завдання або в його час. Завдання, строк якого вже настав, почнеться зараз.",
-  'chatStartsByHand': "Коли я запущу",
-  'chatStartsByHandHint':
-      "Чат створюється з усім вибраним тут і чекає в Агентах, доки ви не відкриєте його й не натиснете «Почати зараз».",
-  'chatCreate': "Створити",
   'chatHeld': "Не запущено",
   'chatWaiting': "Чекає на своє завдання",
   'chatStartNow': "Почати зараз",
@@ -717,6 +707,14 @@ const Map<String, Object> uk = {
   'chatEmpty': "Поки нічого не сказано.",
   'chatMoveStops': "Він зараз працює: перенесення зупинить цей хід.",
   'chatSettings': "Налаштування",
+  'chatRunsWith': "Працює з",
+  'chatToolsGroup': "Ролі та інструменти",
+  'chatWhere': "Де працює",
+  'chatWhatToDo': "Що зробити",
+  'chatWhatToDoHint':
+      "Буде надіслано першим повідомленням, коли ви запустите чат",
+  'chatActions': "Дії",
+  'chatEditTask': "Змінити",
   'chatSettingsHint':
       "{agent} продовжить ту саму розмову з ними: після поточного ходу, з вашого наступного повідомлення.",
   'chatSettingsOld':

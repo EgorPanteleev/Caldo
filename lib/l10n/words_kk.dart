@@ -538,11 +538,7 @@ const Map<String, Object> kk = {
   'deleteRuleQuestion': "Бұл ережені жою керек пе?",
   'deleteRuleHint': "Онымен басталған чаттар оны сақтайды.",
   'chatTitle': "Атауы",
-  'chatPrompt': "Алғашқы хабар",
-  'chatWriteFirstMessage': "Алғашқы хабарды жазу",
-  'chatEditFirstMessage': "Алғашқы хабарды өңдеу",
   'chatFirstMessageClosed': "Алғашқы хабарды енді өңдеу мүмкін емес.",
-  'chatStart': "Бастау",
   'sendToAgents': "Агенттерге жіберу",
   'chatForEach': "Алдымен әрқайсысына айту",
   'chatForEachHint':
@@ -562,15 +558,9 @@ const Map<String, Object> kk = {
   'chatRedo': "Қайталау",
   'chatStop': "Тоқтату",
   'chatAgain': "Қайта бастау",
-  'chatStarts': "Іске қосу",
-  'chatStartsNow': "Қазір",
   'chatStartsWhenDue': "Мерзімінде",
   'chatStartsWhenDueHint':
       "Әр чат өз тапсырмасының күнінде немесе уақытында басталады. Мерзімі жеткен тапсырма қазір басталады.",
-  'chatStartsByHand': "Мен іске қосқанда",
-  'chatStartsByHandHint':
-      "Чат осында таңдалғанның бәрімен жасалады және сіз оны ашып, «Қазір бастау» түймесін басқанша Агенттерде күтеді.",
-  'chatCreate': "Жасау",
   'chatHeld': "Іске қосылмаған",
   'chatWaiting': "Тапсырмасын күтуде",
   'chatStartNow': "Қазір бастау",
@@ -681,6 +671,13 @@ const Map<String, Object> kk = {
   'chatEmpty': "Әзірге ештеңе айтылмады.",
   'chatMoveStops': "Ол қазір жұмыс істеп жатыр: көшіру осы жүрісті тоқтатады.",
   'chatSettings': "Баптаулар",
+  'chatRunsWith': "Немен жұмыс істейді",
+  'chatToolsGroup': "Рөлдер мен құралдар",
+  'chatWhere': "Қайда жұмыс істейді",
+  'chatWhatToDo': "Не істеу керек",
+  'chatWhatToDoHint': "Іске қосқанда бірінші хабарлама ретінде жіберіледі",
+  'chatActions': "Әрекеттер",
+  'chatEditTask': "Өзгерту",
   'chatSettingsHint':
       "{agent} сол әңгімені солармен жалғастырады: ағымдағы жүрістен кейін, келесі хабарламаңыздан бастап.",
   'chatSettingsOld':

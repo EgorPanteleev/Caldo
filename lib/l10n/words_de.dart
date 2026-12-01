@@ -554,12 +554,8 @@ const Map<String, Object> de = {
   'deleteRuleQuestion': "Diese Regel löschen?",
   'deleteRuleHint': "Chats, die damit gestartet wurden, behalten sie.",
   'chatTitle': "Titel",
-  'chatPrompt': "Erste Nachricht",
-  'chatWriteFirstMessage': "Erste Nachricht schreiben",
-  'chatEditFirstMessage': "Erste Nachricht bearbeiten",
   'chatFirstMessageClosed':
       "Die erste Nachricht kann nicht mehr bearbeitet werden.",
-  'chatStart': "Starten",
   'sendToAgents': "An Agenten senden",
   'chatForEach': "Jedem zuerst sagen",
   'chatForEachHint': "Optional – wird jedem Chat vor seiner Aufgabe gesagt",
@@ -578,15 +574,9 @@ const Map<String, Object> de = {
   'chatRedo': "Wiederholen",
   'chatStop': "Stoppen",
   'chatAgain': "Neu starten",
-  'chatStarts': "Start",
-  'chatStartsNow': "Jetzt",
   'chatStartsWhenDue': "Bei Fälligkeit",
   'chatStartsWhenDueHint':
       "Jeder Chat beginnt am Tag seiner Aufgabe oder zu ihrer Uhrzeit. Eine schon fällige Aufgabe beginnt jetzt.",
-  'chatStartsByHand': "Wenn ich ihn starte",
-  'chatStartsByHandHint':
-      "Der Chat wird mit allem hier Gewählten angelegt und wartet unter Agenten, bis du ihn öffnest und auf Jetzt starten tippst.",
-  'chatCreate': "Anlegen",
   'chatHeld': "Nicht gestartet",
   'chatWaiting': "Wartet auf seine Aufgabe",
   'chatStartNow': "Jetzt starten",
@@ -696,6 +686,13 @@ const Map<String, Object> de = {
   'chatEmpty': "Noch nichts gesagt.",
   'chatMoveStops': "Er arbeitet gerade: Verschieben beendet diesen Zug.",
   'chatSettings': "Einstellungen",
+  'chatRunsWith': "Läuft mit",
+  'chatToolsGroup': "Rollen und Werkzeuge",
+  'chatWhere': "Wo er läuft",
+  'chatWhatToDo': "Was zu tun ist",
+  'chatWhatToDoHint': "Wird als erste Nachricht gesendet, wenn du ihn startest",
+  'chatActions': "Aktionen",
+  'chatEditTask': "Bearbeiten",
   'chatSettingsHint':
       "{agent} übernimmt sie im selben Gespräch: nach dem laufenden Zug, ab deiner nächsten Nachricht.",
   'chatSettingsOld':
