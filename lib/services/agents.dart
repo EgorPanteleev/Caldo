@@ -2204,13 +2204,25 @@ class Agents extends ChangeNotifier {
   Future<void> again(String chat) => _in(chat, 'start');
 
   /// A chat left waiting — for its task's day, or for the user — started
-  /// now: asked of its worker as a new one is.
+  /// now: asked of its worker as a new one is. Taken in at once, so the
+  /// list's Start goes as it is tapped rather than when the change comes
+  /// back round.
   Future<void> startNow(String chat) async {
-    await _client!
+    final rows = await _client!
         .from('chats')
         .update({'state': 'new'})
         .eq('id', chat)
-        .eq('state', 'waiting');
+        .eq('state', 'waiting')
+        .select();
+    final row = rows.firstOrNull;
+    if (row == null) return;
+    final started = Chat.fromJson(row);
+    _chatRows[chat] = row;
+    chats = Chat.listOrder([
+      for (final c in chats)
+        if (c.id == chat) started else c,
+    ]);
+    notifyListeners();
   }
 
   /// Saves the first message only while the worker can still claim the chat.

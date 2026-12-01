@@ -781,6 +781,12 @@ class _ChatRow extends StatelessWidget {
                       ],
                     ),
                   ),
+                  // Held for the user or for its task's day: started from
+                  // here, without opening it first.
+                  if (!picking && chat.state == ChatState.waiting) ...[
+                    const SizedBox(width: 10),
+                    _StartButton(chat: chat.id),
+                  ],
                 ],
               ),
             ),
@@ -802,6 +808,73 @@ class _ChatRow extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Starts a held chat now: a round play button on its card in the list,
+/// a pill under it in the chat ([label]). Neutral, as the app's controls
+/// are; busy from the tap until the row comes back.
+class _StartButton extends StatefulWidget {
+  final String chat;
+  final String? label;
+
+  const _StartButton({required this.chat, this.label});
+
+  @override
+  State<_StartButton> createState() => _StartButtonState();
+}
+
+class _StartButtonState extends State<_StartButton> {
+  bool _busy = false;
+
+  Future<void> _start() async {
+    HapticFeedback.selectionClick();
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    try {
+      await Agents.instance.startNow(widget.chat);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final icon = _busy
+        ? SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(strokeWidth: 1.8, color: p.muted),
+          )
+        : const Icon(Icons.play_arrow_rounded, size: 22);
+    if (widget.label case final label?) {
+      return FilledButton.icon(
+        onPressed: _busy ? null : _start,
+        style: FilledButton.styleFrom(
+          shape: const StadiumBorder(),
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.fromLTRB(18, 0, 24, 0),
+        ),
+        icon: icon,
+        label: Text(label),
+      );
+    }
+    return IconButton(
+      onPressed: _busy ? null : _start,
+      tooltip: s.chatStartNow,
+      icon: icon,
+      style: IconButton.styleFrom(
+        backgroundColor: p.field,
+        foregroundColor: p.text,
+        disabledBackgroundColor: p.field,
+        fixedSize: const Size.square(38),
+        minimumSize: const Size.square(38),
+        padding: EdgeInsets.zero,
       ),
     );
   }
@@ -3044,39 +3117,20 @@ class _ChatScreenState extends State<ChatScreen> {
             if (later.isNotEmpty)
               LaterList(lines: later, onTap: _laterTapped, onDelete: _takeBack),
             if (away != null) _Away(worker: away),
-            if (canEditFirst)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 44,
-                        child: OutlinedButton.icon(
-                          onPressed: () => _editHeld(chat),
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                          label: Text(s.chatEditTask),
-                        ),
-                      ),
+            // The card above is edited by a tap on it; one its worker has
+            // claimed already is under way, with nothing left to start.
+            if (canEditFirst) ...[
+              if (waits)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: Center(
+                    child: _StartButton(
+                      chat: widget.chat,
+                      label: s.chatStartNow,
                     ),
-                    // One its worker has claimed already is under way.
-                    if (waits) ...[
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: SizedBox(
-                          height: 44,
-                          child: FilledButton.icon(
-                            onPressed: () => _agents.startNow(widget.chat),
-                            icon: const Icon(Icons.play_arrow_rounded),
-                            label: Text(s.chatStartNow),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
-              )
-            else if (asChat) ...[
+            ] else if (asChat) ...[
               if (!chat.inChat)
                 _MoveBar(
                   text: s.chatInTerminalNow,
@@ -3498,6 +3552,7 @@ class _HeldTask extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          key: const ValueKey('heldTask'),
           onTap: onEdit,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
