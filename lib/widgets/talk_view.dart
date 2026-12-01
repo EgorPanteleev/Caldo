@@ -446,7 +446,7 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
             (item.kind == 'user' && item.body['sender'] is! Map)) &&
         files is List &&
         files.isNotEmpty &&
-        _isPhoto(files.last)) {
+        isChatPhoto(files.last)) {
       return _Spaced(
         key: ValueKey(item.id),
         top: above == null ? 0 : 8,
@@ -791,7 +791,7 @@ class _Said extends StatelessWidget {
   }
 }
 
-bool _isPhoto(Object? file) =>
+bool isChatPhoto(Object? file) =>
     file is Map &&
     file['key'] is String &&
     '${file['mime']}'.startsWith('image/');
@@ -822,7 +822,7 @@ class _ChatAttachments extends StatelessWidget {
       for (final (i, file) in files.whereType<Map>().indexed)
         Padding(
           padding: EdgeInsets.only(top: i == 0 ? 0 : 5),
-          child: _isPhoto(file)
+          child: isChatPhoto(file)
               ? _ChatPhoto(
                   key: ValueKey((i, file['key'])),
                   feed: feed,

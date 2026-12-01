@@ -5785,7 +5785,7 @@ void main() {
             ..chats = const []
             ..workers = const [];
         });
-        await pump(tester, code, const ChatSettingsScreen(chat: 'c'));
+        await pump(tester, code, const ChatProfileScreen(chat: 'c'));
         expect(find.text(s.chatAgent), findsOneWidget);
         Future<void> pick(String agent) async {
           await tester.ensureVisible(find.text(s.chatAgent));
@@ -5795,6 +5795,8 @@ void main() {
           await tester.pumpAndSettle();
         }
 
+        await tester.ensureVisible(find.text(s.chatAgent));
+        await tester.pumpAndSettle();
         await tester.tap(find.text(s.chatAgent));
         await tester.pumpAndSettle();
         expect(find.text('Codex'), findsOneWidget);
@@ -5816,6 +5818,134 @@ void main() {
         expect(saved.single, containsPair('model', null));
         expect(find.text('opus'), findsNothing);
         expect(find.text(s.save), findsNothing);
+      });
+
+      testWidgets("shows a chat's profile in ${S.names[code]}", (tester) async {
+        final s = S.forCode(code);
+        final now = DateTime.now();
+        Agents.instance.workers = [
+          AgentWorker(
+            id: 'w',
+            name: 'desk',
+            home: '/home/someone',
+            seenAt: now,
+            dirs: const ['/home/someone'],
+            agents: const [
+              AgentKind(
+                id: 'claude',
+                label: 'Claude',
+                talks: true,
+                settings: true,
+                compacts: true,
+                subchats: true,
+              ),
+            ],
+          ),
+        ];
+        Agents.instance.chats = [
+          Chat(
+            id: 'c',
+            workerId: 'w',
+            agent: 'claude',
+            title: 'Fix sync on resume',
+            state: ChatState.idle,
+            updatedAt: now,
+            createdAt: now,
+            inChat: true,
+          ),
+          Chat(
+            id: 'd',
+            workerId: 'w',
+            agent: 'claude',
+            title: 'Write the resume test',
+            state: ChatState.running,
+            updatedAt: now,
+            inChat: true,
+            parentId: 'c',
+          ),
+        ];
+        final feed = TalkFeed.held('c', [
+          ChatItem(
+            id: '1',
+            seq: 1,
+            kind: 'user',
+            body: const {
+              'text': 'The log',
+              'files': [
+                {'key': 'c/k', 'name': 'sync.log', 'mime': 'text/plain'},
+              ],
+            },
+            at: now,
+          ),
+          ChatItem(
+            id: '2',
+            seq: 2,
+            kind: 'text',
+            body: const {
+              'text':
+                  'See https://example.com/a. and https://example.com/a again',
+            },
+            at: now,
+          ),
+          const ChatItem(
+            id: '3',
+            seq: 3,
+            kind: 'tool',
+            body: {'text': 'https://example.com/tool'},
+          ),
+        ]);
+        addTearDown(() {
+          feed.dispose();
+          Agents.instance
+            ..chats = const []
+            ..workers = const [];
+        });
+        await pump(tester, code, ChatProfileScreen(chat: 'c', feed: feed));
+        await tester.pumpAndSettle();
+        // Large: its name, when it began and where it runs; what is done
+        // to it as tiles.
+        expect(
+          find.widgetWithText(TextField, 'Fix sync on resume'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('${s.chatBegun(Dates.time(now))} · desk · ~'),
+          findsOneWidget,
+        );
+        for (final tile in [s.chatStop, s.chatMute, s.chatCompact]) {
+          expect(find.text(tile), findsOneWidget);
+        }
+        expect(find.text(s.chatSubchat), findsOneWidget);
+        // Its subchats first, as the list has them, then what was said.
+        final list = find.byType(Scrollable).first;
+        await tester.scrollUntilVisible(
+          find.text(s.newSubchat),
+          200,
+          scrollable: list,
+        );
+        expect(find.text('Write the resume test'), findsOneWidget);
+        expect(find.text('${s.subchats} 1'), findsOneWidget);
+        final files = find.text('${s.chatFiles} 1', skipOffstage: false);
+        await tester.ensureVisible(files);
+        await tester.pumpAndSettle();
+        await tester.tap(files);
+        await tester.pumpAndSettle();
+        expect(find.text('sync.log'), findsOneWidget);
+        expect(find.text('${s.chatYou} · ${Dates.time(now)}'), findsOneWidget);
+        // Each link once, its stop left off; a tool's output isn't said.
+        // The tabs scroll sideways when they don't fit.
+        final links = find.text('${s.chatLinks} 1', skipOffstage: false);
+        await tester.ensureVisible(links);
+        await tester.pumpAndSettle();
+        await tester.tap(links);
+        await tester.pumpAndSettle();
+        expect(find.text('example.com/a'), findsOneWidget);
+        expect(find.text('example.com/tool'), findsNothing);
+        await tester.tap(find.text('example.com/a'));
+        await tester.pump();
+        expect(find.text(s.chatLinkCopied), findsOneWidget);
+        // No pull requests without a server: no tab for them.
+        expect(find.textContaining(s.chatPulls), findsNothing);
       });
 
       testWidgets("chooses a chat's permission sets in ${S.names[code]}", (
@@ -5865,7 +5995,7 @@ void main() {
             ..allowSets = const [];
         });
         expect(Agents.instance.chats.single.allowSets, ['f']);
-        await pump(tester, code, const ChatSettingsScreen(chat: 'c'));
+        await pump(tester, code, const ChatProfileScreen(chat: 'c'));
         // Under More, among what is changed seldom.
         await tester.scrollUntilVisible(
           find.text(s.permissionSets),
@@ -5960,7 +6090,7 @@ void main() {
             builder: (context) => TextButton(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => const ChatSettingsScreen(chat: 'c'),
+                  builder: (_) => const ChatProfileScreen(chat: 'c'),
                 ),
               ),
               child: const Text('open'),
@@ -5969,8 +6099,9 @@ void main() {
         );
         await tester.tap(find.text('open'));
         await tester.pumpAndSettle();
-        expect(find.text(s.chatSettings), findsOneWidget);
-        expect(find.text('Tidy the repo'), findsOneWidget);
+        // Its profile, its name large, changed where it stands.
+        expect(find.byType(ChatProfileScreen), findsOneWidget);
+        expect(find.widgetWithText(TextField, 'Tidy the repo'), findsOneWidget);
         // A model written in shows as its own choice.
         expect(find.text('my-own-model'), findsOneWidget);
         final list = find.byType(Scrollable).first;
@@ -6006,6 +6137,8 @@ void main() {
         final carry = find.text(s.chatCarryOnAlways);
         final carrySwitch = find.byType(Switch);
         await tester.scrollUntilVisible(carry, 100, scrollable: list);
+        await tester.ensureVisible(carry);
+        await tester.pumpAndSettle();
         expect(tester.widget<Switch>(carrySwitch).value, isFalse);
         await tester.tap(carry);
         await tester.pumpAndSettle();
@@ -6018,7 +6151,7 @@ void main() {
         expect(find.text(s.save), findsNothing);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
-        expect(find.byType(ChatSettingsScreen), findsNothing);
+        expect(find.byType(ChatProfileScreen), findsNothing);
         expect(saved.last, containsPair('title', 'New chat title'));
 
         // A worker from before can't take them: said, not offered.

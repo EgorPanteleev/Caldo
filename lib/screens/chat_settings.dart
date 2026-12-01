@@ -1,6 +1,11 @@
 part of 'agents_screen.dart';
 
-/// A chat's settings, seen and changed after it began (asked as "wanna see
+/// A chat's profile, as a messenger's (asked 2026-12-01, after Telegram's;
+/// opened from its head): its logo, name and state large, what is done to
+/// it as tiles, its task, what it has spent, its settings, then what it
+/// has shared — subchats, pull requests, files and links — in tabs.
+///
+/// Its settings, seen and changed after it began (asked as "wanna see
 /// and edit the chat settings, model and etc", 2026-11-22): where it runs —
 /// the computer, the agent, the folder, which stay — and what it runs
 /// with, which can change: its title, model, effort, permissions, plugins,
@@ -8,18 +13,55 @@ part of 'agents_screen.dart';
 /// easier to use, no Save): the row is changed and the worker starts the
 /// chat's program again with them on the same session, once the turn
 /// under way is done. The title is saved as it is left.
-class ChatSettingsScreen extends StatefulWidget {
+class ChatProfileScreen extends StatefulWidget {
   final String chat;
 
-  const ChatSettingsScreen({super.key, required this.chat});
+  /// Its talk, whose photos are shown; null for a terminal.
+  final TalkFeed? feed;
+
+  const ChatProfileScreen({super.key, required this.chat, this.feed});
 
   @override
-  State<ChatSettingsScreen> createState() => _ChatSettingsScreenState();
+  State<ChatProfileScreen> createState() => _ChatProfileScreenState();
 }
 
-class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
+/// What a profile's tabs show.
+enum _ProfileTab { subchats, pulls, files, links }
+
+class _ChatProfileScreenState extends State<ChatProfileScreen> {
   final _agents = Agents.instance;
   final _title = TextEditingController();
+  final _scroll = ScrollController();
+
+  /// Scrolled past its large head: the small one shows in the bar.
+  bool _small = false;
+
+  _ProfileTab _tab = _ProfileTab.subchats;
+
+  /// The pull requests it opened, and its words carrying files or links;
+  /// read as it opens.
+  List<ChatPull> _pulls = const [];
+  List<ChatItem> _shared = const [];
+
+  Future<void> _readShared() async {
+    try {
+      final pulls = await _agents.pullsOf(widget.chat);
+      if (mounted) setState(() => _pulls = pulls);
+    } catch (_) {
+      // A server without the table yet: none.
+    }
+    try {
+      final shared = await widget.feed?.shared();
+      if (shared != null && mounted) setState(() => _shared = shared);
+    } catch (_) {
+      // Offline: none shown, read again next time.
+    }
+  }
+
+  void _scrolled() {
+    final small = _scroll.offset > 190;
+    if (small != _small) setState(() => _small = small);
+  }
 
   /// The chat as last saved: what is saved is told against it.
   late Chat? _was = _agents.chat(widget.chat);
@@ -88,7 +130,9 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     super.initState();
     _agents.addListener(_changed);
     _agents.watch();
+    _scroll.addListener(_scrolled);
     unawaited(_readSubs());
+    unawaited(_readShared());
     final chat = _was;
     if (chat == null) return;
     _title.text = chat.title;
@@ -106,6 +150,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     _agents.removeListener(_changed);
     _agents.unwatch();
     _title.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -324,7 +369,6 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final chat = _agents.chat(widget.chat) ?? _was;
-    final w = _w;
     final kind = _kind;
     // A worker from before this can't take them up: shown, not changed.
     final changes = kind?.settings ?? false;
@@ -340,12 +384,11 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
           maintainBottomViewPadding: true,
           child: Column(
             children: [
-              DeskColumn(
-                child: ScreenHeader(title: s.chatSettings, showBack: true),
-              ),
+              DeskColumn(child: _bar(context, chat)),
               Expanded(
                 child: DeskGutter(
                   builder: (context, gutter) => ListView(
+                    controller: _scroll,
                     padding: EdgeInsets.fromLTRB(
                       16 + gutter,
                       0,
@@ -353,46 +396,19 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                       0,
                     ),
                     children: [
-                      // Without one, it is called by its first message's
-                      // first line.
-                      Focus(
-                        onFocusChange: (on) {
-                          if (!on) unawaited(_apply());
-                        },
-                        child: _PanelField(
-                          controller: _title,
-                          label: s.chatTitle,
-                          hint: chat?.prompt.trim().split('\n').first,
-                          onSubmitted: (_) => _apply(),
-                        ),
-                      ),
-                      // Where it runs can't change: a line, not rows.
-                      if (chat != null)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-                          child: Text(
-                            [
-                              w == null
-                                  ? '—'
-                                  : w.online
-                                  ? w.name
-                                  : '${w.name} (${s.chatOffline})',
-                              ?_chatProjectName(chat),
-                              w == null
-                                  ? chat.dir ?? '~'
-                                  : _NewChatScreenState._short(
-                                      w,
-                                      chat.dir ?? '~',
-                                    ),
-                            ].join(' · '),
-                            style: TextStyle(color: p.muted, fontSize: 13),
-                          ),
-                        ),
+                      if (chat != null) ...[
+                        ..._top(context, chat),
+                        const SizedBox(height: 20),
+                        _ActionTiles(tiles: _tiles(s, chat)),
+                        if (chat.taskUuid case final task?)
+                          _RowGroup(children: [_TaskBar(uuid: task)]),
+                        ?_usage(context, chat),
+                      ],
                       if (kind != null && !changes)
                         Padding(
                           padding: const EdgeInsets.only(top: 16),
                           child: Text(
-                            s.chatSettingsOld(w?.name ?? ''),
+                            s.chatSettingsOld(_w?.name ?? ''),
                             style: TextStyle(color: p.muted, fontSize: 13.5),
                           ),
                         ),
@@ -409,6 +425,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                           label: s.chatMore,
                           children: _more(s, chat, changes),
                         ),
+                      if (chat != null) ..._shown(context, chat),
                       const SizedBox(height: 24),
                       const KeyboardRoom(),
                     ],
@@ -420,6 +437,361 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
         ),
       ),
     );
+  }
+
+  /// Back, and once its large head is scrolled away, the chat's small
+  /// one, as in the chat.
+  Widget _bar(BuildContext context, Chat? chat) {
+    final p = AppTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
+      child: Row(
+        children: [
+          IconButton(
+            icon: Icon(Icons.arrow_back, color: p.muted),
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          if (chat != null)
+            Expanded(
+              child: IgnorePointer(
+                ignoring: !_small,
+                child: AnimatedOpacity(
+                  opacity: _small ? 1 : 0,
+                  duration: const Duration(milliseconds: 160),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _scroll.animateTo(
+                      0,
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.easeOutCubic,
+                    ),
+                    child: Row(
+                      children: [
+                        _ChatLogo(chat: chat, size: 30),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                chat.name.isEmpty ? _lineOf(chat) : chat.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: p.text,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text.rich(
+                                _infoLine(context, chat),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: p.muted, fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Its logo large, its name — changed where it stands — the line it has
+  /// in the list, then when it began and where it runs, which stay.
+  List<Widget> _top(BuildContext context, Chat chat) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final w = _w;
+    final begun = chat.createdAt;
+    return [
+      const SizedBox(height: 4),
+      Center(child: _ChatLogo(chat: chat, size: 88)),
+      const SizedBox(height: 14),
+      // Without one, it is called by its first message's first line.
+      Focus(
+        onFocusChange: (on) {
+          if (!on) unawaited(_apply());
+        },
+        child: TextField(
+          controller: _title,
+          textAlign: TextAlign.center,
+          minLines: 1,
+          maxLines: 2,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _apply(),
+          style: TextStyle(
+            color: p.text,
+            fontSize: 22,
+            fontWeight: FontWeight.w600,
+          ),
+          // Bare, as a name is: none of the fields' frame.
+          decoration: InputDecoration(
+            isCollapsed: true,
+            filled: false,
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            semanticCounterText: s.chatTitle,
+            hintText: chat.prompt.trim().split('\n').first,
+            hintStyle: TextStyle(
+              color: p.faint,
+              fontSize: 22,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 6),
+      Text.rich(
+        _infoLine(context, chat),
+        textAlign: TextAlign.center,
+        style: TextStyle(color: p.muted, fontSize: 13.5),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        [
+          if (begun != null) s.chatBegun(_whenShort(begun)),
+          w == null
+              ? '—'
+              : w.online
+              ? w.name
+              : '${w.name} (${s.chatOffline})',
+          w == null
+              ? chat.dir ?? '~'
+              : _NewChatScreenState._short(w, chat.dir ?? '~'),
+        ].join(' · '),
+        textAlign: TextAlign.center,
+        style: TextStyle(color: p.faint, fontSize: 12.5),
+      ),
+    ];
+  }
+
+  /// What is done to it most, as tiles: stop or start again, mute,
+  /// compact and a new subchat. The rest stays in its `/`.
+  List<(IconData, String, VoidCallback)> _tiles(S s, Chat chat) {
+    final kind = _kind;
+    final say = ScaffoldMessenger.maybeOf(context);
+    Future<void> tried(Future<void> Function() act) async {
+      try {
+        await act();
+      } catch (e) {
+        say?.showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+
+    return [
+      if (chat.live)
+        (
+          Icons.stop_rounded,
+          s.chatStop,
+          () => unawaited(tried(() => _agents.stop(chat.id))),
+        )
+      else if (chat.state != ChatState.asked && chat.state != ChatState.waiting)
+        (
+          Icons.replay_rounded,
+          s.chatAgain,
+          () => unawaited(tried(() => _agents.again(chat.id))),
+        ),
+      chat.muted
+          ? (
+              Icons.notifications_outlined,
+              s.chatUnmute,
+              () =>
+                  unawaited(tried(() => _agents.mute([chat.id], muted: false))),
+            )
+          : (
+              Icons.notifications_off_outlined,
+              s.chatMute,
+              () =>
+                  unawaited(tried(() => _agents.mute([chat.id], muted: true))),
+            ),
+      if (chat.inChat && chat.live && (kind?.compacts ?? false))
+        (
+          Icons.compress_rounded,
+          s.chatCompact,
+          () => unawaited(tried(() => _agents.compact(chat.id))),
+        ),
+      if (_subchats)
+        (Icons.subdirectory_arrow_right_rounded, s.chatSubchat, _newSubchat),
+    ];
+  }
+
+  /// Whether its computer begins subchats, with any of its agents.
+  bool get _subchats => _w?.agents.any((a) => a.subchats) ?? false;
+
+  void _newSubchat() => Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => NewChatScreen(parent: widget.chat)),
+  );
+
+  /// What it has spent: its context and its account's limits as gauges,
+  /// its cost; a tap opens all of it. Nothing before its first turn.
+  Widget? _usage(BuildContext context, Chat chat) {
+    final s = S.of(context);
+    final feed = widget.feed;
+    ChatUsage? read() {
+      final now = _agents.chat(chat.id) ?? chat;
+      final own = feed?.usage.value ?? now.usage;
+      final account = _agents.accountOf(now)?.usage;
+      if (own == null && account == null) return null;
+      return (own ?? const ChatUsage()).withLimitsOf(account);
+    }
+
+    final usage = read();
+    if (usage == null || usage.isEmpty) return null;
+    int start() {
+      final told = _agents.startContextOf(_agents.chat(chat.id) ?? chat);
+      return told == null ? 0 : roughTokens(told);
+    }
+
+    return _RowGroup(
+      label: s.usageTitle,
+      children: [
+        InkWell(
+          onTap: () => showChatUsage(
+            context,
+            changes: feed == null
+                ? _agents
+                : Listenable.merge([_agents, feed.usage]),
+            read: read,
+            account: () => switch (_agents.accountOf(chat)) {
+              final a? => accountTitle(a),
+              null => null,
+            },
+            start: start,
+            big: bigContext,
+            onContext: () => unawaited(openChatContext(context, chat)),
+          ),
+          child: feed == null
+              ? ChatUsageGauges(usage: usage)
+              : ValueListenableBuilder(
+                  valueListenable: feed.usage,
+                  builder: (context, _, _) =>
+                      ChatUsageGauges(usage: read() ?? usage),
+                ),
+        ),
+      ],
+    );
+  }
+
+  /// What it has shared, in tabs — those with anything in them: its
+  /// subchats, the pull requests it opened, the files and links said.
+  List<Widget> _shown(BuildContext context, Chat chat) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final subchats = [
+      for (final c in _agents.chats)
+        if (c.parentId == chat.id) c,
+    ];
+    final files = [
+      for (final item in _shared)
+        if (item.body['files'] case final List list)
+          for (final file in list.whereType<Map>()) (item: item, file: file),
+    ];
+    final links = _linksOf(_shared);
+    final tabs = [
+      if (subchats.isNotEmpty || _subchats)
+        (_ProfileTab.subchats, s.subchats, subchats.length),
+      if (_pulls.isNotEmpty) (_ProfileTab.pulls, s.chatPulls, _pulls.length),
+      if (files.isNotEmpty) (_ProfileTab.files, s.chatFiles, files.length),
+      if (links.isNotEmpty) (_ProfileTab.links, s.chatLinks, links.length),
+    ];
+    if (tabs.isEmpty) return const [];
+    final on = tabs.any((t) => t.$1 == _tab) ? _tab : tabs.first.$1;
+    return [
+      const SizedBox(height: 24),
+      _Tabs<_ProfileTab>(
+        on: on,
+        onPick: (tab) => setState(() => _tab = tab),
+        tabs: [
+          for (final (tab, name, n) in tabs)
+            (tab, n == 0 ? name : '$name $n', p.text),
+        ],
+      ),
+      Divider(height: 1, thickness: 0.5, color: p.border),
+      const SizedBox(height: 8),
+      ...switch (on) {
+        _ProfileTab.subchats => [
+          for (final c in subchats)
+            _ChatRow(
+              chat: c,
+              picking: false,
+              picked: false,
+              onPick: () {},
+              project: false,
+            ),
+          if (_subchats) _AddRow(label: s.newSubchat, onTap: _newSubchat),
+        ],
+        _ProfileTab.pulls => [for (final pull in _pulls) _PullRow(pull: pull)],
+        _ProfileTab.files => _files(context, chat, files),
+        _ProfileTab.links => [
+          for (final link in links)
+            _LinkRow(url: link.url, from: _fromOf(s, chat, link.item)),
+        ],
+      },
+    ];
+  }
+
+  /// Its photos in a grid, newest first, then its other files.
+  List<Widget> _files(
+    BuildContext context,
+    Chat chat,
+    List<({ChatItem item, Map file})> files,
+  ) {
+    final s = S.of(context);
+    final feed = widget.feed;
+    final photos = [
+      if (feed != null)
+        for (final f in files)
+          if (isChatPhoto(f.file)) f,
+    ];
+    return [
+      if (photos.isNotEmpty)
+        GridView.count(
+          crossAxisCount: 3,
+          mainAxisSpacing: 4,
+          crossAxisSpacing: 4,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(bottom: 8),
+          children: [
+            for (final f in photos)
+              _SharedPhoto(
+                feed: feed!,
+                object: '${f.file['key']}',
+                name: '${f.file['name']}',
+                caption: f.item.text,
+                at: f.item.at,
+              ),
+          ],
+        ),
+      for (final f in files)
+        if (!photos.contains(f))
+          _FileRow(
+            name: '${f.file['name']}',
+            size: f.file['size'] is int ? f.file['size'] as int : null,
+            from: _fromOf(s, chat, f.item),
+          ),
+    ];
+  }
+
+  /// "You · 13:52", "Claude · 14:04": who said [item], and when.
+  String _fromOf(S s, Chat chat, ChatItem item) {
+    final sender = item.body['sender'];
+    final who = item.kind == 'user'
+        ? sender is Map
+              ? '${sender['title'] ?? sender['name'] ?? s.chatYou}'
+              : s.chatYou
+        : _kind?.label ?? chat.agent;
+    final at = item.at;
+    return at == null ? who : '$who · ${_whenShort(at)}';
   }
 
   /// What is changed most, first (asked 2026-12-01): the model, effort,
@@ -702,6 +1074,292 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
       ),
     );
     await _readSubs();
+  }
+}
+
+/// A time today alone; another day's with its day.
+String _whenShort(DateTime at) => DateUtils.isSameDay(at, DateTime.now())
+    ? Dates.time(at)
+    : '${Dates.day(at)} ${Dates.time(at)}';
+
+final _linkPattern = RegExp(r"""https?://[^\s<>()\[\]{}"'`]+""");
+
+/// The links said in [items], newest first, each once.
+List<({String url, ChatItem item})> _linksOf(List<ChatItem> items) {
+  final seen = <String>{};
+  return [
+    for (final item in items)
+      for (final m in _linkPattern.allMatches(item.text))
+        if (m.group(0)!.replaceFirst(RegExp(r'[.,;:!?*_]+$'), '') case final url
+            when seen.add(url))
+          (url: url, item: item),
+  ];
+}
+
+/// A row that adds one: "+ New subchat" under a profile's subchats.
+class _AddRow extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+
+  const _AddRow({required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Row(
+          children: [
+            SizedBox(
+              width: _RowShape.box,
+              child: Icon(Icons.add_rounded, color: p.muted),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: p.muted,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A row of a profile's tabs: something round on the left, a line, and a
+/// fainter one under it; a tap does [onTap].
+class _SharedRow extends StatelessWidget {
+  final Widget lead;
+  final String title;
+  final String under;
+  final Color? titleColour;
+  final VoidCallback? onTap;
+
+  const _SharedRow({
+    required this.lead,
+    required this.title,
+    required this.under,
+    this.titleColour,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            SizedBox(
+              width: _RowShape.box,
+              child: Center(child: lead),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: titleColour ?? p.text,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    under,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.faint, fontSize: 12.5),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// [text] on the clipboard, and said so: links are copied, as the app
+/// opens no browser.
+void _copyLink(BuildContext context, String text) {
+  unawaited(Clipboard.setData(ClipboardData(text: text)));
+  ScaffoldMessenger.maybeOf(
+    context,
+  )?.showSnackBar(SnackBar(content: Text(S.of(context).chatLinkCopied)));
+}
+
+/// A pull request the chat opened: its number and repository, and when.
+class _PullRow extends StatelessWidget {
+  final ChatPull pull;
+
+  const _PullRow({required this.pull});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    final url =
+        pull.url ?? 'https://github.com/${pull.repo}/pull/${pull.number}';
+    return _SharedRow(
+      lead: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(color: p.panel, shape: BoxShape.circle),
+        child: Icon(Icons.call_merge, size: 19, color: p.text),
+      ),
+      title: '#${pull.number} · ${pull.repo}',
+      under: [
+        url.replaceFirst(RegExp('^https?://'), ''),
+        if (pull.at case final at?) _whenShort(at),
+      ].join(' · '),
+      onTap: () => _copyLink(context, url),
+    );
+  }
+}
+
+/// A file said in the chat, not a photo: its name, size and who sent it.
+class _FileRow extends StatelessWidget {
+  final String name;
+  final int? size;
+  final String from;
+
+  const _FileRow({required this.name, required this.size, required this.from});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    final dot = name.lastIndexOf('.');
+    final ext = dot < 0 || dot == name.length - 1
+        ? ''
+        : name.substring(dot + 1).toUpperCase();
+    return _SharedRow(
+      lead: Container(
+        width: 40,
+        height: 40,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: p.panel,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: ext.isEmpty || ext.length > 4
+            ? Icon(Icons.insert_drive_file_outlined, size: 20, color: p.muted)
+            : Text(
+                ext,
+                style: TextStyle(
+                  color: p.muted,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+      ),
+      title: name,
+      under: [if (size case final size?) sizeWord(size), from].join(' · '),
+    );
+  }
+}
+
+/// A link said in the chat; a tap copies it.
+class _LinkRow extends StatelessWidget {
+  final String url;
+  final String from;
+
+  const _LinkRow({required this.url, required this.from});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    return _SharedRow(
+      lead: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(color: p.panel, shape: BoxShape.circle),
+        child: Icon(Icons.link_rounded, size: 20, color: p.muted),
+      ),
+      title: url.replaceFirst(RegExp('^https?://'), ''),
+      titleColour: const Color(0xFF7FB0E8),
+      under: from,
+      onTap: () => _copyLink(context, url),
+    );
+  }
+}
+
+/// A photo said in the chat, a square of the profile's grid; a tap opens
+/// it whole.
+class _SharedPhoto extends StatefulWidget {
+  final TalkFeed feed;
+  final String object;
+  final String name;
+  final String caption;
+  final DateTime? at;
+
+  const _SharedPhoto({
+    required this.feed,
+    required this.object,
+    required this.name,
+    required this.caption,
+    required this.at,
+  });
+
+  @override
+  State<_SharedPhoto> createState() => _SharedPhotoState();
+}
+
+class _SharedPhotoState extends State<_SharedPhoto> {
+  late final Future<Uint8List> _bytes = widget.feed.photo(widget.object);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: ColoredBox(
+        color: p.panel,
+        child: FutureBuilder(
+          future: _bytes,
+          builder: (context, snap) {
+            final bytes = snap.data;
+            if (bytes == null) {
+              return snap.hasError
+                  ? Icon(Icons.broken_image_outlined, color: p.faint)
+                  : const SizedBox.expand();
+            }
+            return InkWell(
+              onTap: () => showPhotoViewer(
+                context,
+                image: MemoryImage(bytes),
+                name: widget.name,
+                caption: widget.caption,
+                time: widget.at == null ? null : _whenShort(widget.at!),
+              ),
+              child: Ink.image(
+                image: ResizeImage(MemoryImage(bytes), width: 360),
+                fit: BoxFit.cover,
+              ),
+            );
+          },
+        ),
+      ),
+    );
   }
 }
 

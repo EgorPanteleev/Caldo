@@ -341,6 +341,46 @@ class AccountLimits extends StatelessWidget {
   }
 }
 
+/// What a chat has spent, as its profile shows it: its context and the
+/// account's limits as gauges, then its cost. The rest is in its sheet.
+class ChatUsageGauges extends StatelessWidget {
+  final ChatUsage usage;
+
+  const ChatUsageGauges({super.key, required this.usage});
+
+  static const _padding = EdgeInsets.fromLTRB(16, 6, 16, 6);
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final h24 = MediaQuery.alwaysUse24HourFormatOf(context);
+    final filled = usage.filled;
+    final context_ = usage.context;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (context_ != null)
+            _Gauge(
+              name: s.usageContext,
+              figure: filled == null ? _tokens(context_) : _percent(filled),
+              share: filled,
+              padding: _padding,
+            ),
+          for (final limit in usage.limits)
+            _limitGauge(s, limit, h24, padding: _padding),
+          if (usage.cost case final cost?)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              child: _Figure.bare(s.usageCost, _dollars(cost)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// "5h 65% · Week 6%": an account's limits in a line, to choose it by.
 String limitsLine(S s, ChatUsage usage) => [
   for (final limit in usage.limits)
@@ -465,13 +505,20 @@ class _Figure extends StatelessWidget {
   final String name;
   final String value;
 
-  const _Figure(this.name, this.value);
+  final EdgeInsets padding;
+
+  const _Figure(this.name, this.value)
+    : padding = const EdgeInsets.fromLTRB(24, 5, 24, 5);
+
+  /// Without the sheet's margins, for a panel that has its own.
+  const _Figure.bare(this.name, this.value)
+    : padding = const EdgeInsets.symmetric(vertical: 5);
 
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 5, 24, 5),
+      padding: padding,
       // Both loose, pushed apart: the figure at the right edge, and a long
       // name or figure each cut at half the row, not run off it.
       child: Row(

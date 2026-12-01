@@ -436,6 +436,13 @@ class S {
   String chatNewSince(int n) => _count('chatNewSince', n);
   String get chatJumpDown => _word('chatJumpDown');
   String get chatTask => _word('chatTask');
+  String get chatSubchat => _word('chatSubchat');
+  String get chatFiles => _word('chatFiles');
+  String get chatLinks => _word('chatLinks');
+  String get chatPulls => _word('chatPulls');
+  String chatBegun(String when) => _fill('chatBegun', {'when': when});
+  String get chatYou => _word('chatYou');
+  String get chatLinkCopied => _word('chatLinkCopied');
   String get chatExpandComposer => _word('chatExpandComposer');
   String get chatCollapseComposer => _word('chatCollapseComposer');
   String get chatUndo => _word('chatUndo');
