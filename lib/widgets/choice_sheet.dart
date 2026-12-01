@@ -9,7 +9,11 @@ class Option<T> {
   final String label;
   final IconData? icon;
 
-  const Option(this.value, this.label, {this.icon});
+  /// A line under [label] saying what choosing it does, where its name
+  /// alone doesn't.
+  final String? detail;
+
+  const Option(this.value, this.label, {this.icon, this.detail});
 }
 
 /// Offers [options] in a sheet from the foot of the screen, the one in force
@@ -123,13 +127,26 @@ class _Choice<T> extends StatelessWidget {
               const SizedBox(width: 16),
             ],
             Expanded(
-              child: Text(
-                option.label,
-                style: TextStyle(
-                  color: bright ? p.text : p.muted,
-                  fontSize: 15.5,
-                  fontWeight: ticked ? FontWeight.w600 : FontWeight.w400,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    option.label,
+                    style: TextStyle(
+                      color: bright ? p.text : p.muted,
+                      fontSize: 15.5,
+                      fontWeight: ticked ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                  if (option.detail case final detail?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        detail,
+                        style: TextStyle(color: p.muted, fontSize: 13),
+                      ),
+                    ),
+                ],
               ),
             ),
             if (ticked) Icon(Icons.check_rounded, size: 22, color: p.text),

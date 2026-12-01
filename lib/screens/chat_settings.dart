@@ -467,13 +467,15 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
           _ChoiceRow(
             icon: Icons.shield_outlined,
             title: s.chatPermission,
-            value: _permission ?? s.chatDefault,
+            // A chat begun under its agent's own modes shows the one it
+            // now runs with; saved only if changed.
+            value: permissionName(s, fitPermission(kind, _permission)),
             onTap: changes
                 ? () => _then(
                     _choosePermission(
                       context,
                       kind,
-                      _permission,
+                      fitPermission(kind, _permission),
                       (m) => setState(() => _permission = m),
                     ),
                   )

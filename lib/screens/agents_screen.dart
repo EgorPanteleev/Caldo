@@ -15,6 +15,7 @@ import '../l10n/strings.dart';
 import '../mcp/agents.dart' show sizeWord;
 import '../mcp/allows.dart';
 import '../mcp/project_files.dart';
+import '../mcp/reach.dart' show Reach;
 import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
 import '../mcp/workspace.dart' show bigContext, roughTokens;
@@ -41,7 +42,8 @@ import '../widgets/glass.dart';
 import '../widgets/limit_ring.dart';
 import '../widgets/markdown_text.dart';
 import '../widgets/photo_viewer.dart';
-import '../widgets/quick_add_bar.dart' show BarRoom, KeyboardGap, KeyboardRoom;
+import '../widgets/quick_add_bar.dart'
+    show BarFoot, BarRoom, KeyboardGap, KeyboardRoom;
 import '../widgets/screen_header.dart';
 import '../widgets/selection.dart' show Selection;
 import '../widgets/talk_view.dart';
@@ -93,6 +95,9 @@ class _AgentsScreenState extends State<AgentsScreen> {
   /// The project whose chats alone are listed; null for every chat.
   String? _only;
 
+  /// The tab bar's, whose plus starts a new chat here.
+  BarFoot? _foot;
+
   /// The chats listed: all, or those of the project chosen.
   List<Chat> get _shown {
     final only = _agents.project(_only);
@@ -143,6 +148,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
     Account.instance.email.removeListener(_signedInOrOut);
     _agents.removeListener(_changed);
     Selection.elsewhere.remove(_picking);
+    _foot?.detach(this);
     if (_watching) _agents.unwatch();
     super.dispose();
   }
@@ -276,11 +282,31 @@ class _AgentsScreenState extends State<AgentsScreen> {
     ).push(MaterialPageRoute<void>(builder: (_) => const NewChatScreen()));
   }
 
+  /// The plus floating above the tab bar starts a new chat, as it brings
+  /// up the field on Schedule and the calendar; asked for in its place of
+  /// the plus at the head's end. It goes while chats are picked out, as it
+  /// does while tasks are, and where no chat can be started. Wide, there is
+  /// no tab bar, and the head keeps its plus.
+  void _lendPlus({required bool lend}) {
+    final foot = BarRoom.footOf(context);
+    if (foot != _foot) _foot?.detach(this);
+    _foot = foot;
+    // Both only tell the bar after the frame, so this is safe in build.
+    if (lend) {
+      foot?.attach(this, open: _new, form: _new, undo: null, selection: null);
+    } else {
+      foot?.detach(this);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final chats = _shown;
+    final canStart = _agents.signedIn && _agents.workers.isNotEmpty;
+    final wide = Desk.wideOf(context);
+    _lendPlus(lend: canStart && !wide && _picked.isEmpty);
     final family = Chat.families(chats);
     final only = _agents.project(_only);
     final Widget body;
@@ -426,7 +452,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
                   tooltip: s.agentRoles,
                   onPressed: () => openRoles(context),
                 ),
-              if (_agents.signedIn && _agents.workers.isNotEmpty)
+              if (canStart && wide)
                 IconButton(
                   icon: Icon(Icons.add, color: p.muted),
                   tooltip: s.newChat,
@@ -755,6 +781,12 @@ class _ChatRow extends StatelessWidget {
                       ],
                     ),
                   ),
+                  // Held for the user or for its task's day: started from
+                  // here, without opening it first.
+                  if (!picking && chat.state == ChatState.waiting) ...[
+                    const SizedBox(width: 10),
+                    _StartButton(chat: chat.id),
+                  ],
                 ],
               ),
             ),
@@ -776,6 +808,73 @@ class _ChatRow extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Starts a held chat now: a round play button on its card in the list,
+/// a pill under it in the chat ([label]). Neutral, as the app's controls
+/// are; busy from the tap until the row comes back.
+class _StartButton extends StatefulWidget {
+  final String chat;
+  final String? label;
+
+  const _StartButton({required this.chat, this.label});
+
+  @override
+  State<_StartButton> createState() => _StartButtonState();
+}
+
+class _StartButtonState extends State<_StartButton> {
+  bool _busy = false;
+
+  Future<void> _start() async {
+    HapticFeedback.selectionClick();
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    try {
+      await Agents.instance.startNow(widget.chat);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final icon = _busy
+        ? SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(strokeWidth: 1.8, color: p.muted),
+          )
+        : const Icon(Icons.play_arrow_rounded, size: 22);
+    if (widget.label case final label?) {
+      return FilledButton.icon(
+        onPressed: _busy ? null : _start,
+        style: FilledButton.styleFrom(
+          shape: const StadiumBorder(),
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.fromLTRB(18, 0, 24, 0),
+        ),
+        icon: icon,
+        label: Text(label),
+      );
+    }
+    return IconButton(
+      onPressed: _busy ? null : _start,
+      tooltip: s.chatStartNow,
+      icon: icon,
+      style: IconButton.styleFrom(
+        backgroundColor: p.field,
+        foregroundColor: p.text,
+        disabledBackgroundColor: p.field,
+        fixedSize: const Size.square(38),
+        minimumSize: const Size.square(38),
+        padding: EdgeInsets.zero,
       ),
     );
   }
@@ -1273,8 +1372,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
           _model = parent.model;
         }
         if (kind.efforts.contains(parent.effort)) _effort = parent.effort;
-        if (kind.permissions.contains(parent.permission)) {
-          _permission = parent.permission;
+        if (fitPermission(kind, parent.permission) case final p?) {
+          _permission = p;
         }
         if (parent.plugins case final plugins? when kind.plugins.isNotEmpty) {
           _plugins = {...plugins.where(kind.plugins.contains)};
@@ -1319,10 +1418,11 @@ class _NewChatScreenState extends State<NewChatScreen> {
         in (last['agents'] as Map? ?? const {}).entries) {
       if (value is Map) _byAgent['$key'] = value;
     }
-    if (_kind?.id == last['agent']) {
+    if (_kind case final kind? when kind.id == last['agent']) {
       _model = last['model'] as String?;
       _effort = last['effort'] as String?;
-      _permission = last['permission'] as String?;
+      _permission =
+          fitPermission(kind, last['permission'] as String?) ?? _permission;
     }
     if (widget.project == null &&
         _agents.project(last['project'] as String?) != null) {
@@ -1407,9 +1507,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     _agent = kind.id;
     if (!_ready(_account)) _account = null;
     if (!kind.efforts.contains(_effort)) _effort = null;
-    if (!kind.permissions.contains(_permission)) {
-      _permission = _usualPermission(kind);
-    }
+    _permission = fitPermission(kind, _permission) ?? _usualPermission(kind);
     final plugins = _plugins;
     _plugins = kind.plugins.isEmpty
         ? null
@@ -1419,10 +1517,14 @@ class _NewChatScreenState extends State<NewChatScreen> {
     _skills.retainAll(kind.skills);
   }
 
-  /// What the form shows chosen before anything is: Claude's auto, and
-  /// Codex's on-request, which it has with none, so its choice is seen.
-  static String? _usualPermission(AgentKind kind) =>
-      ['auto', 'on-request'].where(kind.permissions.contains).firstOrNull;
+  /// What the form shows chosen before anything is: Caldo's usual
+  /// ([Reach.usual]); of a worker offering its agents' own modes, Claude's
+  /// auto and Codex's on-request, which it has with none, so it is seen.
+  static String? _usualPermission(AgentKind kind) => [
+    Reach.usual.name,
+    'auto',
+    'on-request',
+  ].where(kind.permissions.contains).firstOrNull;
 
   /// The chosen agent's choices, for when it is chosen again.
   void _keepChoices() {
@@ -1925,7 +2027,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
         _ChoiceRow(
           icon: Icons.shield_outlined,
           title: s.chatPermission,
-          value: _permission ?? s.chatDefault,
+          value: permissionName(s, _permission),
           onTap: () => _choosePermission(
             context,
             kind,
@@ -3056,39 +3158,20 @@ class _ChatScreenState extends State<ChatScreen> {
             if (later.isNotEmpty)
               LaterList(lines: later, onTap: _laterTapped, onDelete: _takeBack),
             if (away != null) _Away(worker: away),
-            if (canEditFirst)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 44,
-                        child: OutlinedButton.icon(
-                          onPressed: () => _editHeld(chat),
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                          label: Text(s.chatEditTask),
-                        ),
-                      ),
+            // The card above is edited by a tap on it; one its worker has
+            // claimed already is under way, with nothing left to start.
+            if (canEditFirst) ...[
+              if (waits)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: Center(
+                    child: _StartButton(
+                      chat: widget.chat,
+                      label: s.chatStartNow,
                     ),
-                    // One its worker has claimed already is under way.
-                    if (waits) ...[
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: SizedBox(
-                          height: 44,
-                          child: FilledButton.icon(
-                            onPressed: () => _agents.startNow(widget.chat),
-                            icon: const Icon(Icons.play_arrow_rounded),
-                            label: Text(s.chatStartNow),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
-              )
-            else if (asChat) ...[
+            ] else if (asChat) ...[
               if (!chat.inChat)
                 _MoveBar(
                   text: s.chatInTerminalNow,
@@ -3735,6 +3818,7 @@ class _HeldTask extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          key: const ValueKey('heldTask'),
           onTap: onEdit,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),

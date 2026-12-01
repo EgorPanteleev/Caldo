@@ -294,10 +294,47 @@ Future<void> _choosePermission(
     context,
     title: S.of(context).chatPermission,
     selected: permission,
-    options: [for (final m in kind.permissions) Option(m, m)],
+    options: [
+      for (final m in kind.permissions)
+        Option(
+          m,
+          permissionName(S.of(context), m),
+          detail: _reachDetail(S.of(context), m),
+        ),
+    ],
   );
   if (got != null) onPick(got);
 }
+
+/// [permission] as [kind] has it: a worker offering Caldo's own ([Reach])
+/// shows a chat begun before them (Claude's `auto`, Codex's `never`…) at
+/// the one it now runs with; one offering its agent's own, as it is, or
+/// none if it doesn't offer it.
+String? fitPermission(AgentKind kind, String? permission) {
+  if (kind.permissions.contains(Reach.usual.name)) {
+    return Reach.of(permission).name;
+  }
+  return kind.permissions.contains(permission) ? permission : null;
+}
+
+/// [permission]'s name: Caldo's own in the app's words, an agent's own as
+/// it calls it.
+String permissionName(S s, String? permission) => switch (permission) {
+  null => s.chatDefault,
+  'read' => s.reachRead,
+  'ask' => s.reachAsk,
+  'worktree' => s.reachWorktree,
+  'full' => s.reachFull,
+  final other => other,
+};
+
+String? _reachDetail(S s, String permission) => switch (permission) {
+  'read' => s.reachReadDetail,
+  'ask' => s.reachAskDetail,
+  'worktree' => s.reachWorktreeDetail,
+  'full' => s.reachFullDetail,
+  _ => null,
+};
 
 /// The account [chosen] by its title; the worker's own for none.
 String _accountName(S s, AgentWorker worker, AgentKind kind, String? chosen) {

@@ -8,6 +8,7 @@ import 'package:caldo/mcp/agents.dart';
 import 'package:caldo/mcp/context_files.dart';
 import 'package:caldo/mcp/kept.dart';
 import 'package:caldo/mcp/project_files.dart';
+import 'package:caldo/mcp/reach.dart';
 import 'package:caldo/mcp/talk.dart';
 import 'package:caldo/mcp/terminal.dart';
 import 'package:caldo/mcp/usage.dart';
@@ -22,6 +23,7 @@ import 'package:caldo/services/attachments.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/widgets/chat_usage.dart';
 import 'package:caldo/widgets/limit_ring.dart';
+import 'package:caldo/widgets/quick_add_bar.dart' show BarFoot, BarRoom;
 import 'package:caldo/widgets/selection.dart';
 import 'package:caldo/widgets/task_card.dart' show ClaudeMark;
 import 'package:caldo/utils/dates.dart';
@@ -1609,7 +1611,7 @@ void main() {
           agent: 'claude',
           model: 'opus',
           effort: 'high',
-          permission: 'auto',
+          permission: 'ask',
           title: 'Fix it',
           plugins: ['b@market'],
           skills: ['clean-code'],
@@ -1621,7 +1623,7 @@ void main() {
       expect(argv.first, 'claude');
       expect(after('--model'), 'opus');
       expect(after('--effort'), 'high');
-      expect(after('--permission-mode'), 'auto');
+      expect(after('--permission-mode'), 'default');
       expect(after('-n'), 'Fix it');
       expect(after('--append-system-prompt'), contains('clean-code'));
       expect(argv.last, 'Look at the tests');
@@ -1640,7 +1642,15 @@ void main() {
         const ChatAsk(id: 'x', agent: 'claude'),
         resume: 'session-1',
       );
-      expect(argv, ['claude', '--resume', 'session-1']);
+      expect(argv, [
+        'claude',
+        '--permission-mode',
+        'bypassPermissions',
+        '--resume',
+        'session-1',
+        '--settings',
+        '{"skipDangerousModePermissionPrompt":true}',
+      ]);
     });
 
     test('reads the files sent to it without asking, the message kept', () {
@@ -2126,10 +2136,11 @@ void main() {
         [
           'codex',
           ...codexInCaldo(null),
+          // Its own folder only, by Caldo's box, not Codex's sandbox.
           '-c',
-          'approval_policy="on-request"',
+          'approval_policy="never"',
           '--sandbox',
-          'workspace-write',
+          'danger-full-access',
           'Go',
         ],
       );
@@ -2139,9 +2150,9 @@ void main() {
       expect(launchOf(shell, ask), ['bash']);
     });
 
-    test('keeps Codex read-only in a fresh and a resumed terminal', () {
+    test('keeps Codex asking in a fresh and a resumed terminal', () {
       const codex = AgentSpec(id: 'codex', label: 'Codex', command: ['codex']);
-      const ask = ChatAsk(id: 'x', agent: 'codex', permission: 'read-only');
+      const ask = ChatAsk(id: 'x', agent: 'codex', permission: 'ask');
       for (final resume in [null, 'thread-id']) {
         expect(
           launchOf(codex, ask, resume: resume),
@@ -2153,6 +2164,118 @@ void main() {
           ]),
         );
       }
+    });
+  });
+
+  group('reach', () {
+    tearDown(() => Box.command = null);
+
+    test("reads the agents' own modes a chat was given before", () {
+      expect(Reach.of(null), Reach.worktree);
+      expect(Reach.of('auto'), Reach.worktree);
+      expect(Reach.of('never'), Reach.worktree);
+      expect(Reach.of('plan'), Reach.read);
+      expect(Reach.of('read-only'), Reach.read);
+      expect(Reach.of('manual'), Reach.ask);
+      expect(Reach.of('on-request'), Reach.ask);
+      expect(Reach.of('bypassPermissions'), Reach.full);
+      expect(Reach.of('full-access'), Reach.full);
+      for (final r in Reach.values) {
+        expect(Reach.of(r.name), r);
+      }
+      expect(Reach.ids, [for (final r in Reach.values) r.name]);
+    });
+
+    test('is the same ladder for Claude and Codex', () {
+      expect(
+        [for (final r in Reach.values) r.claudeMode],
+        [
+          'bypassPermissions',
+          'default',
+          'bypassPermissions',
+          'bypassPermissions',
+        ],
+      );
+      expect(codexPolicy('ask'), ('on-request', 'read-only'));
+      expect(codexPolicy('full'), ('never', 'danger-full-access'));
+    });
+
+    test('boxes its folder and its git, the hooks kept the user\'s', () {
+      final temp = Directory.systemTemp.createTempSync('reach');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final repo = Directory('${temp.path}/repo/.git/worktrees/w')
+        ..createSync(recursive: true);
+      Directory('${temp.path}/repo/.git/hooks').createSync();
+      final tree = Directory('${temp.path}/tree')..createSync();
+      File('${tree.path}/.git').writeAsStringSync('gitdir: ${repo.path}\n');
+      Box.command = '/usr/bin/bwrap';
+      final home = '${temp.path}/home';
+      Directory('$home/.claude').createSync(recursive: true);
+
+      final argv = boxed(
+        Reach.worktree,
+        ['claude', '-p'],
+        home: home,
+        own: [tree.path],
+      );
+      List<String> bound(String flag) => [
+        for (var i = 0; i < argv.length; i++)
+          if (argv[i] == flag) argv[i + 1],
+      ];
+      expect(argv.first, '/usr/bin/bwrap');
+      expect(argv.sublist(argv.length - 3), ['--', 'claude', '-p']);
+      expect(
+        bound('--bind'),
+        containsAll([tree.path, '${temp.path}/repo/.git', '$home/.claude']),
+      );
+      // Only what is there: bwrap stops on a folder that isn't.
+      expect(bound('--bind'), isNot(contains('$home/.codex')));
+      expect(bound('--ro-bind'), ['/', '${temp.path}/repo/.git/hooks']);
+      expect(argv, contains('--die-with-parent'));
+
+      final read = boxed(Reach.read, ['x'], home: home, own: [tree.path]);
+      expect(read, isNot(contains(tree.path)));
+      expect(boxed(Reach.full, ['x'], home: home, own: [tree.path]), ['x']);
+      expect(boxed(Reach.ask, ['x'], home: home), ['x']);
+    });
+
+    test("boxes Claude's and Codex's programs, never a shell", () {
+      Box.command = '/usr/bin/bwrap';
+      const claude = ChatAsk(id: 'x', agent: 'claude', dir: '/tmp');
+      expect(boxedFor(claude, ['claude']).first, '/usr/bin/bwrap');
+      const full = ChatAsk(
+        id: 'x',
+        agent: 'codex',
+        dir: '/tmp',
+        permission: 'full',
+      );
+      expect(boxedFor(full, ['codex']), ['codex']);
+      const shell = ChatAsk(id: 'x', agent: 'shell', dir: '/tmp');
+      expect(boxedFor(shell, ['bash']), ['bash']);
+
+      // Its repository's git found from its worktree, inside its folder.
+      final temp = Directory.systemTemp.createTempSync('reach');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final repo = Directory('${temp.path}/repo/.git/worktrees/w')
+        ..createSync(recursive: true);
+      final tree = Directory('${temp.path}/chat/repo')
+        ..createSync(recursive: true);
+      File('${tree.path}/.git').writeAsStringSync('gitdir: ${repo.path}\n');
+      final placed = const ChatAsk(id: 'x', agent: 'claude').placed(
+        Workspace('${temp.path}/chat', [
+          Place(source: '~/repo', path: tree.path, branch: 'caldo/x'),
+        ]),
+      );
+      expect(
+        boxedFor(placed, ['claude']),
+        containsAllInOrder([
+          '--bind',
+          '${temp.path}/chat',
+          '${temp.path}/chat',
+          '--bind',
+          '${temp.path}/repo/.git',
+        ]),
+      );
     });
   });
 
@@ -3598,6 +3721,64 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     }
 
+    testWidgets('lends the tab bar its plus for a new chat', (tester) async {
+      final s = S.forCode('en');
+      final now = DateTime.now();
+      Agents.instance
+        ..signedInForTest = true
+        ..workers = [
+          AgentWorker(
+            id: 'w',
+            name: 'desk',
+            home: '/home/someone',
+            seenAt: now,
+            dirs: const [],
+            agents: const [AgentKind(id: 'claude', label: 'Claude')],
+          ),
+        ]
+        ..chats = [
+          Chat(
+            id: 'a',
+            workerId: 'w',
+            agent: 'claude',
+            title: 'Alpha',
+            state: ChatState.ended,
+            updatedAt: now,
+          ),
+        ];
+      addTearDown(() {
+        Agents.instance
+          ..signedInForTest = null
+          ..workers = const []
+          ..chats = const [];
+      });
+      final foot = BarFoot();
+      await pump(
+        tester,
+        'en',
+        BarRoom(height: BarRoom.room, foot: foot, child: const AgentsScreen()),
+      );
+      // The bar's plus, not one at the head's end.
+      expect(find.byTooltip(s.newChat), findsNothing);
+      expect(foot.open, isNotNull);
+      foot.open!();
+      await tester.pumpAndSettle();
+      expect(find.byType(NewChatScreen), findsOneWidget);
+      Navigator.of(tester.element(find.byType(NewChatScreen))).pop();
+      await tester.pumpAndSettle();
+
+      // Gone while chats are picked out, back once they are put down.
+      await tester.longPress(find.text('Alpha'));
+      await tester.pump();
+      expect(foot.open, isNull);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(foot.open, isNotNull);
+
+      await tester.pumpWidget(const SizedBox());
+      foot.dispose();
+    });
+
     for (final dark in [false, true]) {
       testWidgets('shows project color in ${dark ? 'dark' : 'light'} mode', (
         tester,
@@ -4060,7 +4241,9 @@ void main() {
       addTearDown(() => agents.chats = const []);
       await pump(tester, 'en', const ChatScreen(chat: id));
       final s = S.forCode('en');
-      final edit = find.text(s.chatEditTask);
+      // No Edit button: the card itself is tapped to edit.
+      expect(find.text(s.chatEditTask), findsNothing);
+      final edit = find.byKey(const ValueKey('heldTask'));
       expect(edit, findsOneWidget);
       expect(find.text('Original instructions'), findsOneWidget);
       expect(find.text(s.chatStartNow), findsOneWidget);
@@ -4154,7 +4337,7 @@ void main() {
       expect(find.text(s.chatWhatToDoHint), findsOneWidget);
       final todo = find.byType(TextField).last;
       final save = find.text(s.save);
-      await tester.tap(find.text(s.chatEditTask));
+      await tester.tap(find.byKey(const ValueKey('heldTask')));
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(todo).controller!.text, '');
       await tester.enterText(todo, '  Original message  ');
@@ -4167,14 +4350,14 @@ void main() {
       expect(find.text('Original message'), findsOneWidget);
 
       // Emptied again, it is told its title once more.
-      await tester.tap(find.text(s.chatEditTask));
+      await tester.tap(find.byKey(const ValueKey('heldTask')));
       await tester.pumpAndSettle();
       await tester.enterText(todo, '');
       await tester.tap(save);
       await tester.pumpAndSettle();
       expect(row['prompt'], 'Held chat');
 
-      await tester.tap(find.text(s.chatEditTask));
+      await tester.tap(find.byKey(const ValueKey('heldTask')));
       await tester.pumpAndSettle();
       await tester.enterText(todo, 'Too late');
       row['state'] = 'running';
@@ -4183,6 +4366,102 @@ void main() {
       expect(row['prompt'], 'Held chat');
       expect(find.text(s.chatFirstMessageClosed), findsOneWidget);
       expect(tester.widget<TextField>(todo).controller!.text, 'Too late');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('starts a held chat from the list', (tester) async {
+      final agents = Agents.instance;
+      final now = DateTime.now().toIso8601String();
+      final held = {
+        'id': 'held',
+        'title': 'Held chat',
+        'agent': 'claude',
+        'mode': 'chat',
+        'state': 'waiting',
+        'prompt': 'Held chat',
+        'updated_at': now,
+      };
+      final ended = {...held, 'id': 'ended', 'title': 'Ended chat'}
+        ..['state'] = 'ended';
+      final worker = {
+        'id': 'worker',
+        'name': 'Desk',
+        'seen_at': now,
+        'agents': [
+          {'id': 'claude', 'label': 'Claude'},
+        ],
+      };
+      final patched = <Uri>[];
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+            disconnectOnEmptyChannelsAfter: Duration.zero,
+          ),
+          httpClient: MockClient((request) async {
+            final table = request.url.pathSegments.last;
+            if (request.method == 'PATCH' && table == 'chats') {
+              patched.add(request.url);
+              held.addAll(
+                (jsonDecode(request.body) as Map).cast<String, String>(),
+              );
+              return http.Response(jsonEncode([held]), 200, request: request);
+            }
+            return http.Response(
+              jsonEncode(switch (table) {
+                'chats' => [held, ended],
+                'workers' => [worker],
+                _ => [],
+              }),
+              200,
+              request: request,
+            );
+          }),
+        ),
+      ))!;
+      agents
+        ..clientForTest = client
+        ..signedInForTest = true
+        ..chats = [Chat.fromJson(held), Chat.fromJson(ended)];
+      addTearDown(() async {
+        agents
+          ..clientForTest = null
+          ..signedInForTest = null
+          ..workers = const []
+          ..chats = const [];
+        await client.dispose();
+      });
+
+      await pump(tester, 'en', const AgentsScreen());
+      final s = S.forCode('en');
+      // Only the held one has it, on its own card.
+      final start = find.byTooltip(s.chatStartNow);
+      expect(start, findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.ancestor(
+            of: find.text('Held chat'),
+            matching: find.byType(Material),
+          ),
+          matching: start,
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(start);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(patched, hasLength(1));
+      expect(patched.single.queryParameters['id'], 'eq.held');
+      expect(patched.single.queryParameters['state'], 'eq.waiting');
+      expect(held['state'], 'new');
+      // Taken in at once, it is no longer to be started; still in the list.
+      expect(start, findsNothing);
+      expect(find.text('Held chat'), findsOneWidget);
+      expect(find.byType(ChatScreen), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -4508,6 +4787,50 @@ void main() {
       expect(find.text('auto'), findsOneWidget);
       await pick(s.chatAgent, 'Codex');
       expect(find.text('never'), findsOneWidget);
+    });
+
+    testWidgets("offers Caldo's own modes, the same for every agent", (
+      tester,
+    ) async {
+      // Last begun under Claude's auto, before Caldo had its own.
+      SharedPreferences.setMockInitialValues({
+        'agents_last': jsonEncode({
+          'worker': 'worker',
+          'agent': 'claude',
+          'permission': 'auto',
+        }),
+      });
+      Agents.instance.workers = [
+        AgentWorker(
+          id: 'worker',
+          name: 'Worker',
+          seenAt: DateTime.now(),
+          dirs: const [],
+          agents: const [
+            AgentKind(id: 'claude', label: 'Claude', permissions: Reach.ids),
+            AgentKind(id: 'codex', label: 'Codex', permissions: Reach.ids),
+          ],
+        ),
+      ];
+      await pump(tester, 'en', const NewChatScreen());
+      await tester.pumpAndSettle();
+      final s = S.forCode('en');
+      expect(find.text(s.reachWorktree), findsOneWidget);
+      expect(find.text('auto'), findsNothing);
+
+      await tester.tap(find.text(s.chatPermission));
+      await tester.pumpAndSettle();
+      for (final detail in [
+        s.reachReadDetail,
+        s.reachAskDetail,
+        s.reachWorktreeDetail,
+        s.reachFullDetail,
+      ]) {
+        expect(find.text(detail), findsOneWidget);
+      }
+      await tester.tap(find.text(s.reachFull));
+      await tester.pumpAndSettle();
+      expect(find.text(s.reachFull), findsOneWidget);
     });
 
     testWidgets('shows the saved auto-resume time on re-opening the chat', (
