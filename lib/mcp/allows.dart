@@ -2,7 +2,9 @@
 /// Claude Code's own allow rules, given to every Claude chat as it starts
 /// (`claudeChoices`). Most are written from a command Claude's auto mode
 /// refused: its classifier asks nobody, so the chat could only stop and
-/// say so, and the user had to edit settings.json by hand.
+/// say so, and the user had to edit settings.json by hand. Now that a
+/// chat's permissions are Caldo's own (`Reach`), they spare a chat set to
+/// Ask a question; in its box or with the whole computer it asks none.
 library;
 
 /// Whether a tool's item (`chat_items` body) is one Claude's auto mode

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'project_files.dart';
+import 'reach.dart';
 import 'workspace.dart';
 
 /// One kind of agent a worker can run in a terminal: Claude, Codex, a model
@@ -197,13 +198,7 @@ class AgentBook {
           '{prompt}',
         ],
         efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'],
-        permissions: [
-          'on-request',
-          'untrusted',
-          'never',
-          'read-only',
-          'full-access',
-        ],
+        permissions: Reach.ids,
         talks: true,
       );
     }
@@ -288,13 +283,7 @@ class AgentBook {
       command: const ['claude'],
       models: const ['fable', 'opus', 'sonnet', 'haiku'],
       efforts: const ['low', 'medium', 'high', 'xhigh', 'max'],
-      permissions: const [
-        'auto',
-        'manual',
-        'acceptEdits',
-        'plan',
-        'bypassPermissions',
-      ],
+      permissions: Reach.ids,
       plugins: plugins,
       pluginsOn: on,
       skills: skills,
@@ -768,6 +757,25 @@ List<String> launchOf(
   ];
 }
 
+/// [argv], the program of [ask], in the box its permissions keep it in
+/// ([boxed]), its own folder and the others it was given writable; the
+/// user's checkouts beside them ([Workspace.beside]) are not its own. A
+/// shell, or an agent `agents.json` adds, is the user's to run as it is.
+List<String> boxedFor(ChatAsk ask, List<String> argv, {String? home}) =>
+    !const {'claude', 'codex'}.contains(ask.agent)
+    ? argv
+    : boxed(
+        Reach.of(ask.permission),
+        argv,
+        home: home ?? Platform.environment['HOME'] ?? '/',
+        // Its worktrees by name: their repositories' git is found from
+        // them, not from the folder they are in.
+        own: [
+          ?(ask.workspace?.root ?? ask.dir),
+          ...?ask.workspace?.places.map((p) => p.path),
+        ],
+      );
+
 /// The app's languages (`S`), named as Haiku is told to write in them.
 const _languageNames = {
   'en': 'English',
@@ -784,13 +792,8 @@ const _languageNames = {
   'uk': 'Ukrainian',
 };
 
-(String, String) codexPolicy(String? permission) => switch (permission) {
-  'untrusted' => ('untrusted', 'workspace-write'),
-  'never' => ('never', 'workspace-write'),
-  'read-only' => ('on-request', 'read-only'),
-  'full-access' => ('never', 'danger-full-access'),
-  _ => ('on-request', 'workspace-write'),
-};
+(String, String) codexPolicy(String? permission) =>
+    Reach.of(permission).codexPolicy;
 
 List<String> _codexPermissions(String? permission) {
   final (approval, sandbox) = codexPolicy(permission);
@@ -916,13 +919,18 @@ List<String> claudeChoices(
     // Combined by Claude with the user's own settings.json; narrow rules
     // hold in auto mode too, where its classifier would refuse unasked.
     if (ask.allow.isNotEmpty) 'permissions': {'allow': ask.allow},
+    // Asking nothing is what the user chose; a terminal would otherwise
+    // stop on Claude's warning of it, under an account that never saw it.
+    if (Reach.of(ask.permission) != Reach.ask)
+      'skipDangerousModePermissionPrompt': true,
     if (ask.plugins case final chosen?)
       'enabledPlugins': {for (final p in spec.plugins) p: chosen.contains(p)},
   };
   return [
     if (ask.model != null) ...['--model', ask.model!],
     if (ask.effort != null) ...['--effort', ask.effort!],
-    if (ask.permission != null) ...['--permission-mode', ask.permission!],
+    '--permission-mode',
+    Reach.of(ask.permission).claudeMode,
     if (resume != null) ...['--resume', resume],
     if (resume != null && fork) '--fork-session',
     if (ask.title.isNotEmpty) ...['-n', ask.title],

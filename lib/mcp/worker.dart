@@ -1529,7 +1529,7 @@ class Worker {
         first = withBefore(await _wordsOf(parent), first);
       }
     }
-    final argv = [
+    final argv = boxedFor(ask, [
       ..._envOf(ask),
       ...launchOf(
         spec,
@@ -1540,7 +1540,7 @@ class Worker {
         given: tmux.givenOf(ask.id),
         promptFile: tmux.promptOf(ask.id),
       ),
-    ];
+    ]);
     final kept = state.chats[ask.id];
     final out = File(tmux.outOf(ask.id));
     final events = File(tmux.eventsOf(ask.id));

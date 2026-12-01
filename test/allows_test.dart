@@ -47,7 +47,13 @@ void main() {
 
   test('every Claude chat starts with what is allowed', () {
     const claude = AgentSpec(id: 'claude', label: 'Claude', command: []);
-    final ask = ChatAsk.fromJson({'id': 'c', 'agent': 'claude'});
+    // Asking first, where a rule spares a question; in its box or with
+    // the whole computer Claude asks nothing anyway.
+    final ask = ChatAsk.fromJson({
+      'id': 'c',
+      'agent': 'claude',
+      'permission': 'ask',
+    });
     expect(claudeChoices(claude, ask), isNot(contains('--settings')));
     final allowed = ask.withRow({
       'allow': ['Bash(gh pr merge *)'],
