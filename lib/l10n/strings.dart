@@ -735,6 +735,15 @@ class S {
   String get lookCardRim => _word('lookCardRim');
   String get lookCorners => _word('lookCorners');
   String get lookReset => _word('lookReset');
+  String get presets => _word('presets');
+  String get presetsHint => _word('presetsHint');
+  String get presetSave => _word('presetSave');
+  String get presetNew => _word('presetNew');
+  String get presetName => _word('presetName');
+  String get presetRename => _word('presetRename');
+  String get presetApply => _word('presetApply');
+  String get presetReplaces => _word('presetReplaces');
+  String get presetsNone => _word('presetsNone');
 
   /// A word of the glass's effects (`theme/effects.dart`): a surface, an
   /// effect, one of its settings or choices.

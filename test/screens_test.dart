@@ -356,6 +356,79 @@ void main() {
     expect(Look.current, Look.defaults);
   });
 
+  testWidgets('an appearance is saved as a preset and put back with a tap', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    final settings = Provider.of<SettingsProvider>(
+      tester.element(find.byType(SettingsScreen, skipOffstage: false)),
+      listen: false,
+    );
+    final round = Look.defaults.copyWith(corners: 24);
+    await tester.runAsync(
+      () => settings.update(accent: AppAccent.byId('teal'), look: round),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Presets'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('A preset keeps'), findsOneWidget);
+
+    await tester.tap(find.text('Save current appearance'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(presetNameFieldKey), 'Round');
+    await tester.pumpAndSettle();
+    expect(find.text('Replaces the preset of this name'), findsNothing);
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Save'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(settings.presets.single.name, 'Round');
+    expect(settings.presetInForce?.name, 'Round');
+    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+
+    // Changed since, it is no longer ticked; a tap puts it all back.
+    await tester.runAsync(
+      () =>
+          settings.update(accent: AppAccent.presets.first, look: Look.defaults),
+    );
+    await tester.pumpAndSettle();
+    expect(settings.presetInForce, isNull);
+    expect(find.byIcon(Icons.check_rounded), findsNothing);
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Round'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(settings.look, round);
+    expect(settings.accent.id, 'teal');
+    expect(Look.current, round);
+
+    // Renamed, then deleted, from its own menu.
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(presetNameFieldKey), 'Soft');
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Save'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Soft'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Delete'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(settings.presets, isEmpty);
+  });
+
   testWidgets('each surface is shown on its own page, in its own place', (
     tester,
   ) async {
