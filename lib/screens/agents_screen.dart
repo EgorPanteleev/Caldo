@@ -15,6 +15,7 @@ import '../l10n/strings.dart';
 import '../mcp/agents.dart' show sizeWord;
 import '../mcp/allows.dart';
 import '../mcp/project_files.dart';
+import '../mcp/reach.dart' show Reach;
 import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
 import '../mcp/workspace.dart' show bigContext, roughTokens;
@@ -1233,8 +1234,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
           _model = parent.model;
         }
         if (kind.efforts.contains(parent.effort)) _effort = parent.effort;
-        if (kind.permissions.contains(parent.permission)) {
-          _permission = parent.permission;
+        if (fitPermission(kind, parent.permission) case final p?) {
+          _permission = p;
         }
         if (parent.plugins case final plugins? when kind.plugins.isNotEmpty) {
           _plugins = {...plugins.where(kind.plugins.contains)};
@@ -1279,10 +1280,11 @@ class _NewChatScreenState extends State<NewChatScreen> {
         in (last['agents'] as Map? ?? const {}).entries) {
       if (value is Map) _byAgent['$key'] = value;
     }
-    if (_kind?.id == last['agent']) {
+    if (_kind case final kind? when kind.id == last['agent']) {
       _model = last['model'] as String?;
       _effort = last['effort'] as String?;
-      _permission = last['permission'] as String?;
+      _permission =
+          fitPermission(kind, last['permission'] as String?) ?? _permission;
     }
     if (widget.project == null &&
         _agents.project(last['project'] as String?) != null) {
@@ -1367,9 +1369,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     _agent = kind.id;
     if (!_ready(_account)) _account = null;
     if (!kind.efforts.contains(_effort)) _effort = null;
-    if (!kind.permissions.contains(_permission)) {
-      _permission = _usualPermission(kind);
-    }
+    _permission = fitPermission(kind, _permission) ?? _usualPermission(kind);
     final plugins = _plugins;
     _plugins = kind.plugins.isEmpty
         ? null
@@ -1379,10 +1379,14 @@ class _NewChatScreenState extends State<NewChatScreen> {
     _skills.retainAll(kind.skills);
   }
 
-  /// What the form shows chosen before anything is: Claude's auto, and
-  /// Codex's on-request, which it has with none, so its choice is seen.
-  static String? _usualPermission(AgentKind kind) =>
-      ['auto', 'on-request'].where(kind.permissions.contains).firstOrNull;
+  /// What the form shows chosen before anything is: Caldo's usual
+  /// ([Reach.usual]); of a worker offering its agents' own modes, Claude's
+  /// auto and Codex's on-request, which it has with none, so it is seen.
+  static String? _usualPermission(AgentKind kind) => [
+    Reach.usual.name,
+    'auto',
+    'on-request',
+  ].where(kind.permissions.contains).firstOrNull;
 
   /// The chosen agent's choices, for when it is chosen again.
   void _keepChoices() {
@@ -1885,7 +1889,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
         _ChoiceRow(
           icon: Icons.shield_outlined,
           title: s.chatPermission,
-          value: _permission ?? s.chatDefault,
+          value: permissionName(s, _permission),
           onTap: () => _choosePermission(
             context,
             kind,

@@ -353,6 +353,14 @@ class S {
   String get usageStart => _word('usageStart');
   String usageStartShort(String n) => _fill('usageStartShort', {'n': n});
   String get chatPermission => _word('chatPermission');
+  String get reachRead => _word('reachRead');
+  String get reachReadDetail => _word('reachReadDetail');
+  String get reachAsk => _word('reachAsk');
+  String get reachAskDetail => _word('reachAskDetail');
+  String get reachWorktree => _word('reachWorktree');
+  String get reachWorktreeDetail => _word('reachWorktreeDetail');
+  String get reachFull => _word('reachFull');
+  String get reachFullDetail => _word('reachFullDetail');
   String get chatPlugins => _word('chatPlugins');
   String get chatSkills => _word('chatSkills');
   String get agentRules => _word('agentRules');

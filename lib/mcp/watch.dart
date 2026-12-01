@@ -4,6 +4,7 @@ import 'dart:io';
 
 import '../models/task.dart';
 import 'book.dart';
+import 'reach.dart';
 import 'tools.dart';
 
 /// What Claude is asked to do for one task, where, and by which model.
@@ -46,8 +47,8 @@ class Answer {
 }
 
 /// Runs `claude -p` on an errand, nobody at the keys: what it may do
-/// without asking is [permissionMode]'s to say ("auto" lets a classifier
-/// pass the safe and stop the rest; everything stopped is reported).
+/// without asking is [permissionMode]'s to say, a [Reach] as a chat has
+/// (everything it was stopped from is reported).
 class ClaudeCli {
   final String command;
   final String permissionMode;
@@ -55,21 +56,33 @@ class ClaudeCli {
 
   const ClaudeCli({
     this.command = 'claude',
-    this.permissionMode = 'auto',
+    this.permissionMode = 'worktree',
     this.timeout = const Duration(minutes: 30),
   });
 
   Future<Answer> call(Errand errand) async {
-    final process = await Process.start(command, [
-      '-p',
-      '--output-format',
-      'json',
-      '--permission-mode',
-      permissionMode,
-      '--model',
-      errand.model,
-      if (errand.resume != null) ...['--resume', errand.resume!],
-    ], workingDirectory: errand.dir);
+    final reach = Reach.of(permissionMode);
+    final argv = boxed(
+      reach,
+      [
+        command,
+        '-p',
+        '--output-format',
+        'json',
+        '--permission-mode',
+        reach.claudeMode,
+        '--model',
+        errand.model,
+        if (errand.resume != null) ...['--resume', errand.resume!],
+      ],
+      home: Platform.environment['HOME'] ?? '/',
+      own: [errand.dir],
+    );
+    final process = await Process.start(
+      argv.first,
+      argv.sublist(1),
+      workingDirectory: errand.dir,
+    );
     // On stdin rather than as an argument: a task's notes may be long.
     process.stdin.write(errand.prompt);
     await process.stdin.close();

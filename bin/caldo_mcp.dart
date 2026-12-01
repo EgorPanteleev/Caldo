@@ -8,7 +8,7 @@
 //   caldo-mcp status
 //   caldo-mcp call <tool> ['{"json": "arguments"}']
 //                             run one tool from a shell
-//   caldo-mcp watch [--dir ~] [--permission-mode auto] [--timeout 30]
+//   caldo-mcp watch [--dir ~] [--permission-mode worktree] [--timeout 30]
 //                   [--claude claude] [--name NAME]
 //                             be one of the account's workers: run the
 //                             agents the app's Agents tab asks for, each in
@@ -207,7 +207,7 @@ Future<int> _watch(SessionFile file, List<String> args) async {
   final home = Platform.environment['HOME'] ?? '/';
   final dir = (option('dir') ?? home).replaceFirst(RegExp(r'^~(?=/|$)'), home);
   final remote = SupabaseRemote(file);
-  final permission = option('permission-mode') ?? 'auto';
+  final permission = option('permission-mode') ?? 'worktree';
   final timeout = Duration(
     minutes: int.tryParse(option('timeout') ?? '') ?? 30,
   );

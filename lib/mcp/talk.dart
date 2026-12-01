@@ -177,7 +177,7 @@ abstract class Talk {
   Future<void> _run(String files, List<String> argv) async => _follow(
     await Kept.start(
       files,
-      [...env, ...argv],
+      boxedFor(ask, [...env, ...argv]),
       cwd: dir,
       environment: {chatEnv: ask.id, ...quietEnv},
     ),
