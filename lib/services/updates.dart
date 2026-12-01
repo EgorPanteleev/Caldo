@@ -223,8 +223,7 @@ class Updates {
       // Later may have been pressed while the check was running. Settings
       // can also reopen a regular prompt that had been put off.
       final promptOpen = offered.value?.urgent == false;
-      final putOff = update.version == _putOff && !update.urgent;
-      offered.value = putOff && !promptOpen ? null : update;
+      offered.value = isPutOff(update) && !promptOpen ? null : update;
     } finally {
       _looking = false;
     }
@@ -255,6 +254,10 @@ class Updates {
       return null;
     }
   }
+
+  /// Whether Later was pressed on [update]'s version since the app started.
+  @visibleForTesting
+  bool isPutOff(Update update) => update.version == _putOff && !update.urgent;
 
   /// Keeps the prompt for [update] away until the app starts again, or a
   /// newer release comes out. An urgent release can't be put off.

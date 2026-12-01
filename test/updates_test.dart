@@ -100,6 +100,17 @@ void main() {
     expect(plain.urgent, isFalse);
   });
 
+  test('Later puts off that version only, never an urgent one', () {
+    final updates = Updates.instance;
+    final file = Uri.parse('https://example.com/a.apk');
+    updates.later(Update('2.9.7', file));
+    expect(updates.isPutOff(Update('2.9.7', file)), isTrue);
+    expect(updates.isPutOff(Update('2.9.8', file)), isFalse);
+    updates.later(Update('2.9.9', file, urgent: true));
+    expect(updates.isPutOff(Update('2.9.9', file, urgent: true)), isFalse);
+    expect(updates.offered.value, isNull);
+  });
+
   group('update prompt', () {
     final updates = Updates.instance;
     final file = Uri.parse('https://example.com/a.apk');
