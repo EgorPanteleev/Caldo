@@ -438,6 +438,10 @@ class S {
   String get chatStartsWhenDueHint => _word('chatStartsWhenDueHint');
   String get chatHeld => _word('chatHeld');
   String get chatRunsWith => _word('chatRunsWith');
+  String get chatSwitch => _word('chatSwitch');
+  String get chatMore => _word('chatMore');
+  String get chatTextSize => _word('chatTextSize');
+  String get chatAllSettings => _word('chatAllSettings');
   String get chatToolsGroup => _word('chatToolsGroup');
   String get chatWhere => _word('chatWhere');
   String get chatWhatToDo => _word('chatWhatToDo');

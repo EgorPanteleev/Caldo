@@ -1065,6 +1065,11 @@ class Agents extends ChangeNotifier {
   @visibleForTesting
   bool? signedInForTest;
 
+  /// Hears what [change] would write, for a test without a server.
+  @visibleForTesting
+  Future<void> Function(String chat, Map<String, Object?> fields)?
+  changeForTest;
+
   RealtimeChannel? _channel;
   RealtimeChannel? _accountsChannel;
   AppLifecycleListener? _lifecycle;
@@ -2291,6 +2296,7 @@ class Agents extends ChangeNotifier {
   /// its worker told to start its program again with them.
   Future<void> change(String chat, Map<String, Object?> fields) async {
     if (fields.isEmpty) return;
+    if (changeForTest case final hear?) return hear(chat, fields);
     // Moved to another agent: its worker is told which it was, for a chat
     // with no program running to be taken up as the new one.
     final from = fields.containsKey('agent') ? this.chat(chat)?.agent : null;
