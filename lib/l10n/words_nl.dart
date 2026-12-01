@@ -488,7 +488,8 @@ const Map<String, Object> nl = {
   'reachAsk': "Eerst vragen",
   'reachAskDetail': "Vraagt je vóór elke wijziging.",
   'reachWorktree': "Eigen map",
-  'reachWorktreeDetail': "Doet alles in de eigen map zonder te vragen; de rest leest hij alleen.",
+  'reachWorktreeDetail':
+      "Doet alles in de eigen map zonder te vragen; de rest leest hij alleen.",
   'reachFull': "Volledig",
   'reachFullDetail': "Doet alles op de computer zonder te vragen.",
   'chatPlugins': "Plug-ins",
@@ -796,6 +797,8 @@ const Map<String, Object> nl = {
     "Zijn {n} subchats worden mee verwijderd.",
   ],
   'allProjects': "Alle projecten",
+  'chatShowSubchats': ["{n} subchat tonen", "{n} subchats tonen"],
+  'chatHideSubchats': "Subchats verbergen",
   'untitledProject': "Naamloos project",
   'contextNoAnswer': "De computer antwoordde niet. Draait zijn worker?",
   'chatContext': "Context",

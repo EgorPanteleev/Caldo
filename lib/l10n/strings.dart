@@ -301,6 +301,8 @@ class S {
   String get subchatHint => _word('subchatHint');
   String deleteChatSubchats(int n) => _count('deleteChatSubchats', n);
   String get allProjects => _word('allProjects');
+  String chatShowSubchats(int n) => _count('chatShowSubchats', n);
+  String get chatHideSubchats => _word('chatHideSubchats');
   String get untitledProject => _word('untitledProject');
   String get chatContext => _word('chatContext');
   String get chatContextHint => _word('chatContextHint');

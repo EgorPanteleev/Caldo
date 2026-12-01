@@ -493,7 +493,8 @@ const Map<String, Object> de = {
   'reachAsk': "Erst fragen",
   'reachAskDetail': "Fragt dich vor jeder Änderung.",
   'reachWorktree': "Eigener Ordner",
-  'reachWorktreeDetail': "Tut alles im eigenen Ordner ungefragt; den Rest liest er nur.",
+  'reachWorktreeDetail':
+      "Tut alles im eigenen Ordner ungefragt; den Rest liest er nur.",
   'reachFull': "Voll",
   'reachFullDetail': "Tut alles auf dem Computer ungefragt.",
   'chatPlugins': "Plugins",
@@ -801,6 +802,8 @@ const Map<String, Object> de = {
     "Seine {n} Unterchats werden mit gelöscht.",
   ],
   'allProjects': "Alle Projekte",
+  'chatShowSubchats': ["{n} Unterchat zeigen", "{n} Unterchats zeigen"],
+  'chatHideSubchats': "Unterchats ausblenden",
   'untitledProject': "Projekt ohne Namen",
   'contextNoAnswer': "Der Computer hat nicht geantwortet. Läuft sein Worker?",
   'chatContext': "Kontext",

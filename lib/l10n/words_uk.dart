@@ -511,7 +511,8 @@ const Map<String, Object> uk = {
   'reachAsk': "Питати",
   'reachAskDetail': "Питає вас перед кожною зміною.",
   'reachWorktree': "Своя тека",
-  'reachWorktreeDetail': "Робить усе у своїй теці без питань; решту лише читає.",
+  'reachWorktreeDetail':
+      "Робить усе у своїй теці без питань; решту лише читає.",
   'reachFull': "Повний",
   'reachFullDetail': "Робить усе на комп'ютері без питань.",
   'chatPlugins': "Плагіни",
@@ -823,6 +824,12 @@ const Map<String, Object> uk = {
     "Разом із ним видаляться {n} підчатів.",
   ],
   'allProjects': "Усі проєкти",
+  'chatShowSubchats': [
+    "Показати {n} підчат",
+    "Показати {n} підчати",
+    "Показати {n} підчатів",
+  ],
+  'chatHideSubchats': "Сховати підчати",
   'untitledProject': "Проєкт без назви",
   'contextNoAnswer': "Комп'ютер не відповів. Чи запущено на ньому воркер?",
   'chatContext': "Контекст",

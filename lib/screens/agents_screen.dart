@@ -108,28 +108,35 @@ class _AgentsScreenState extends State<AgentsScreen> {
     ];
   }
 
-  /// One project's chats listed, or all again; or the projects opened to
-  /// change, from the same sheet, or at once while there are none.
-  Future<void> _chooseProject() async {
-    final s = S.of(context);
-    if (_agents.projects.isEmpty) return openProjects(context);
-    const all = '', edit = '/edit';
-    final got = await choose<String>(
-      context,
-      title: s.agentProjects,
-      selected: _agents.project(_only)?.id ?? all,
-      options: [
-        Option(all, s.allProjects),
-        for (final p in _agents.projects) Option(p.id, p.name.trim()),
-        Option(edit, s.editProjects, icon: Icons.edit_outlined),
-      ],
-    );
-    if (got == null || !mounted) return;
-    if (got == edit) return openProjects(context);
+  /// One project's chats listed, or all again: the tabs under the title.
+  void _pickProject(String? id) => setState(() {
+    _only = id;
+    _picked.clear();
+  });
+
+  /// The chats whose subchats are folded away under them, kept on the
+  /// device.
+  final _folded = <String>{};
+  static const _foldedKey = 'agentsFolded';
+
+  Future<void> _readFolds() async {
+    final prefs = await SharedPreferences.getInstance();
+    final kept = prefs.getStringList(_foldedKey) ?? const [];
+    if (mounted && kept.isNotEmpty) setState(() => _folded.addAll(kept));
+  }
+
+  void _fold(Chat chat) {
+    HapticFeedback.selectionClick();
     setState(() {
-      _only = got == all ? null : got;
-      _picked.clear();
+      if (!_folded.remove(chat.id)) _folded.add(chat.id);
     });
+    final there = {for (final c in _agents.chats) c.id};
+    SharedPreferences.getInstance().then(
+      (prefs) => prefs.setStringList(_foldedKey, [
+        for (final id in _folded)
+          if (there.contains(id)) id,
+      ]),
+    );
   }
 
   @override
@@ -140,6 +147,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
     _agents.addListener(_changed);
     Selection.elsewhere.add(_picking);
     _follow();
+    _readFolds();
   }
 
   @override
@@ -329,37 +337,60 @@ class _AgentsScreenState extends State<AgentsScreen> {
           ? _empty(Icons.workspaces_outlined, s.noChats, s.chatOwnFolderHint)
           : _empty(Icons.terminal_rounded, s.noChats, s.noChatsHint);
     } else {
+      // A folded chat's subchats are left out, all the way down.
+      final rows = <(Chat, int, Widget?)>[];
+      int? under;
+      for (final (i, (chat, depth)) in family.indexed) {
+        if (under != null) {
+          if (depth > under) continue;
+          under = null;
+        }
+        final kin = [
+          for (final (c, d)
+              in family.skip(i + 1).takeWhile((r) => r.$2 > depth))
+            if (d > depth) c,
+        ];
+        final folded = kin.isNotEmpty && _folded.contains(chat.id);
+        if (folded) under = depth;
+        rows.add((
+          chat,
+          depth,
+          kin.isEmpty
+              ? null
+              : _Fold(
+                  folded: folded,
+                  count: kin.length,
+                  colour: folded ? _foldColour(kin) : null,
+                  onTap: () => _fold(chat),
+                ),
+        ));
+      }
+      final shown = [for (final (c, d, _) in rows) (c, d)];
       body = DeskGutter(
-        builder: (context, gutter) => ListView.separated(
+        builder: (context, gutter) => ListView.builder(
           padding: EdgeInsets.fromLTRB(
-            16 + gutter,
+            8 + gutter,
             HeadRoom.of(context),
-            16 + gutter,
+            8 + gutter,
             BarRoom.of(context) + 16,
           ),
-          itemCount: family.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 8),
+          itemCount: rows.length,
           itemBuilder: (context, i) {
-            final (chat, depth) = family[i];
-            // Each subchat under the chat it is part of, set in a step a
-            // generation, as far as three, and tied to it by a line.
-            final row = Padding(
-              padding: EdgeInsetsDirectional.only(
-                start: _FamilyLines.step * depth.clamp(0, 3),
-              ),
-              child: _ChatRow(
-                chat: chat,
-                picking: _picked.isNotEmpty,
-                picked: _picked.contains(chat.id),
-                onPick: () => _pick(chat),
-              ),
+            final (chat, depth, fold) = rows[i];
+            final row = _ChatRow(
+              chat: chat,
+              depth: depth,
+              fold: fold,
+              picking: _picked.isNotEmpty,
+              picked: _picked.contains(chat.id),
+              onPick: () => _pick(chat),
             );
-            if (depth == 0) return row;
+            final lines = _FamilyLines.of(shown, i, folds: fold != null);
+            if (!lines.draws) return row;
             return Stack(
-              clipBehavior: Clip.none,
               children: [
                 row,
-                Positioned.fill(child: _FamilyLines.of(family, i)),
+                Positioned.fill(child: IgnorePointer(child: lines)),
               ],
             );
           },
@@ -423,18 +454,13 @@ class _AgentsScreenState extends State<AgentsScreen> {
             ],
           )
         : ScreenHeader(
-            title: only != null ? only.name.trim() : s.agents,
+            title: s.agents,
             actions: [
               if (_agents.signedIn)
                 IconButton(
-                  icon: Icon(
-                    Icons.workspaces_outlined,
-                    // In the project's own colour while only its chats
-                    // are listed.
-                    color: only != null ? _projectColour(only) : p.muted,
-                  ),
+                  icon: Icon(Icons.workspaces_outlined, color: p.muted),
                   tooltip: s.agentProjects,
-                  onPressed: _chooseProject,
+                  onPressed: () => openProjects(context),
                 ),
               if (_agents.signedIn && _agents.workers.isNotEmpty)
                 IconButton(
@@ -471,11 +497,33 @@ class _AgentsScreenState extends State<AgentsScreen> {
       child: AppScaffold(
         body: GlassTop(
           fade: 0,
-          head: DeskColumn(child: head),
+          head: DeskColumn(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                head,
+                if (_agents.signedIn && _agents.projects.isNotEmpty)
+                  _ProjectTabs(only: only?.id, onPick: _pickProject),
+              ],
+            ),
+          ),
           body: Builder(builder: (context) => body),
         ),
       ),
     );
+  }
+
+  /// What a folded family's count is said in: the colour of the one most
+  /// wanting the user, if any does.
+  Color? _foldColour(List<Chat> kin) {
+    final states = {for (final c in kin) c.state};
+    if (states.contains(ChatState.asking) ||
+        states.contains(ChatState.yourTurn)) {
+      return AppColors.overdue;
+    }
+    if (states.contains(ChatState.failed)) return AppColors.danger;
+    if (states.contains(ChatState.limited)) return AppColors.limit;
+    return null;
   }
 
   Widget _empty(IconData icon, String title, String message) => Builder(
@@ -618,19 +666,140 @@ String _lineOf(Chat chat) {
   ].join(' · ');
 }
 
+/// Where things stand in a row of the list, so the lines tying a family
+/// together meet the logos they join.
+abstract final class _RowShape {
+  /// The column a logo stands in, as wide at every depth.
+  static const box = 44.0;
+
+  /// A chat's logo, and a subchat's, smaller.
+  static const logo = 40.0;
+  static const subLogo = 30.0;
+
+  /// Above the logo, and the title beside it.
+  static const top = 10.0;
+
+  /// How far each generation is set in.
+  static const step = 30.0;
+
+  /// The fold under a logo that has subchats.
+  static const fold = 18.0;
+
+  static double logoOf(int depth) => depth == 0 ? logo : subLogo;
+}
+
+/// What runs a chat, as its maker draws it: Claude's spark, Codex's cloud,
+/// a terminal for a shell or anything else. Bare, on no ground of its own
+/// (asked 2026-12-01: "remove background from agents photos, make photos
+/// like original").
+class _AgentLogo extends StatelessWidget {
+  final String agent;
+  final double size;
+
+  const _AgentLogo({required this.agent, required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    final asset = switch (agent) {
+      'claude' => 'assets/icon/claude.png',
+      'codex' => 'assets/icon/codex_mark.png',
+      _ => null,
+    };
+    if (asset == null) {
+      // A shade smaller: the glyph fills its box, the logos don't.
+      return Icon(
+        Icons.terminal_rounded,
+        size: size * 0.85,
+        color: AppTheme.of(context).muted,
+      );
+    }
+    return Image.asset(
+      asset,
+      width: size,
+      height: size,
+      filterQuality: FilterQuality.medium,
+      excludeFromSemantics: true,
+    );
+  }
+}
+
+/// A chat's logo with its state in the corner, as a messenger marks who is
+/// online: the mark the list has always shown, on a disc of the ground so
+/// it reads over the logo. Picked out, a tick takes its place.
+class _ChatLogo extends StatelessWidget {
+  final Chat chat;
+  final double size;
+  final bool picking;
+  final bool picked;
+
+  const _ChatLogo({
+    required this.chat,
+    required this.size,
+    this.picking = false,
+    this.picked = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    final mark = size >= _RowShape.logo ? 9.0 : 8.0;
+    final disc = picking ? 18.0 : mark + 6;
+    return SizedBox.square(
+      dimension: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          _AgentLogo(agent: chat.agent, size: size),
+          PositionedDirectional(
+            end: -disc / 4,
+            bottom: -disc / 4,
+            child: Container(
+              width: disc,
+              height: disc,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: p.bg, shape: BoxShape.circle),
+              child: picking
+                  ? Icon(
+                      picked
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      size: disc - 2,
+                      color: picked ? p.text : p.faint,
+                    )
+                  : _StateMark(chat: chat, size: mark),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A chat in the list, as a messenger lists its chats: a row on the
+/// ground, not a card (asked 2026-12-01, after Telegram's): its logo, its
+/// name and when, then its project in the project's colour, its state and
+/// what runs it, then what it last noted. A subchat ([depth] over 0) is
+/// set in under the chat it is part of, smaller, without the project it
+/// shares with it.
 class _ChatRow extends StatelessWidget {
   final Chat chat;
+  final int depth;
 
   /// Whether any chat is picked out, so a tap picks rather than opens.
   final bool picking;
   final bool picked;
   final VoidCallback onPick;
 
+  /// Its subchats' fold, under its logo; null for a chat with none.
+  final Widget? fold;
+
   const _ChatRow({
     required this.chat,
     required this.picking,
     required this.picked,
     required this.onPick,
+    this.depth = 0,
+    this.fold,
   });
 
   @override
@@ -643,170 +812,260 @@ class _ChatRow extends StatelessWidget {
         ? Dates.time(at)
         : Dates.shortDay(at);
     final colour = _chatColour(chat);
-    final project = _chatProjectName(chat);
+    final project = depth == 0 ? _chatProjectName(chat) : null;
+    final sub = depth > 0;
     final title = TextStyle(
       color: p.text,
-      fontSize: 15,
+      fontSize: sub ? 14.5 : 15.5,
       fontWeight: FontWeight.w600,
     );
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final ground = dark ? p.panel : p.panelHi;
-    final pickedGround = dark ? p.panelHi : p.field;
+    final away = Agents.instance.away(chat) != null;
+    final checking = Agents.instance.checkingWorker(chat);
+    final state = away ? p.faint : _stateColour(p, chat.state);
+    final loud = !away && _loud.contains(chat.state);
     // Stopped at the limit: which, and when it resets, in the app's words
     // rather than the worker's.
     final note = chat.state == ChatState.limited
         ? limitBrief(context, chat.usage)
         : chat.note;
+    final logo = _RowShape.logoOf(depth);
     return Material(
-      color: picked ? pickedGround : ground,
-      // Picked, a rim in the text's colour: no accent, as the task cards'
-      // picks have none either.
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: picked
-            ? BorderSide(color: p.text.withValues(alpha: 0.7), width: 1.5)
-            : BorderSide.none,
-      ),
-      clipBehavior: Clip.antiAlias,
+      color: picked ? p.panelHi : Colors.transparent,
+      // Not clipped, which cut the hairline's end short: the ink alone
+      // keeps to the corners.
+      borderRadius: BorderRadius.circular(12),
       child: InkWell(
+        customBorder: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
         onTap: picking ? onPick : () => openChat(context, chat.id),
         onLongPress: onPick,
         onSecondaryTap: onPick,
-        child: Stack(
-          children: [
-            // The same room on the right whether a project's bar is
-            // there or not, so every card's time lines up.
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 20, 12),
-              child: Row(
-                children: [
-                  if (picking)
-                    Icon(
-                      picked
-                          ? Icons.check_circle_rounded
-                          : Icons.radio_button_unchecked_rounded,
-                      size: 20,
-                      color: picked ? p.text : p.faint,
-                    )
-                  else
-                    _StateMark(chat: chat, size: 9),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+        child: Padding(
+          padding: EdgeInsetsDirectional.only(
+            start: _RowShape.step * depth.clamp(0, 3),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: _RowShape.box,
+                child: Column(
+                  children: [
+                    const SizedBox(height: _RowShape.top),
+                    _ChatLogo(
+                      chat: chat,
+                      size: logo,
+                      picking: picking,
+                      picked: picked,
+                    ),
+                    ?fold,
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DecoratedBox(
+                  // A hairline under the words only, as a messenger's
+                  // list has: the logos stand clear of it.
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: p.border, width: 0.5),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: EdgeInsetsDirectional.fromSTEB(
+                      0,
+                      _RowShape.top - 1,
+                      4,
+                      10,
+                    ),
+                    child: Row(
                       children: [
-                        Row(
-                          children: [
-                            if (chat.taskUuid != null) ...[
-                              Icon(
-                                Icons.check_box_outlined,
-                                size: 14,
-                                color: p.muted,
-                                semanticLabel: s.chatFromTask,
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  if (chat.taskUuid != null) ...[
+                                    Icon(
+                                      Icons.check_box_outlined,
+                                      size: 14,
+                                      color: p.muted,
+                                      semanticLabel: s.chatFromTask,
+                                    ),
+                                    const SizedBox(width: 5),
+                                  ],
+                                  Expanded(
+                                    child: Text(
+                                      chat.name.isEmpty
+                                          ? _lineOf(chat)
+                                          : chat.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: title,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  if (chat.muted) ...[
+                                    Icon(
+                                      Icons.notifications_off_outlined,
+                                      size: 13,
+                                      color: p.faint,
+                                      semanticLabel: s.chatMuted,
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  if (chat.pinned) ...[
+                                    Icon(
+                                      Icons.push_pin,
+                                      size: 13,
+                                      color: p.faint,
+                                      semanticLabel: s.chatPinned,
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  Text(
+                                    when,
+                                    style: TextStyle(
+                                      color: p.faint,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 5),
-                            ],
-                            Expanded(
-                              child: Text(
-                                chat.name.isEmpty ? _lineOf(chat) : chat.name,
+                              const SizedBox(height: 3),
+                              // Its project in the project's colour, its
+                              // state in the state's, then what runs it.
+                              Text.rich(
+                                TextSpan(
+                                  children: [
+                                    if (project != null)
+                                      TextSpan(
+                                        text: '$project · ',
+                                        style: TextStyle(
+                                          color: Color.lerp(
+                                            colour,
+                                            p.text,
+                                            0.35,
+                                          ),
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    if (!checking)
+                                      TextSpan(
+                                        text: '${_stateName(s, chat)} · ',
+                                        style: TextStyle(
+                                          color: state,
+                                          fontWeight: loud
+                                              ? FontWeight.w600
+                                              : null,
+                                        ),
+                                      ),
+                                    TextSpan(text: _lineOf(chat)),
+                                  ],
+                                ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: title,
+                                style: TextStyle(
+                                  color: p.muted,
+                                  fontSize: 12.5,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            if (chat.muted) ...[
-                              Icon(
-                                Icons.notifications_off_outlined,
-                                size: 13,
-                                color: p.faint,
-                                semanticLabel: s.chatMuted,
-                              ),
-                              const SizedBox(width: 4),
-                            ],
-                            if (chat.pinned) ...[
-                              Icon(
-                                Icons.push_pin,
-                                size: 13,
-                                color: p.faint,
-                                semanticLabel: s.chatPinned,
-                              ),
-                              const SizedBox(width: 4),
-                            ],
-                            Text(
-                              when,
-                              style: TextStyle(color: p.faint, fontSize: 12),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Text.rich(
-                          TextSpan(
-                            children: [
-                              if (project != null)
-                                TextSpan(
-                                  text: '$project · ',
-                                  style: TextStyle(
-                                    color: Color.lerp(colour, p.text, 0.35),
-                                    fontWeight: FontWeight.w600,
+                              if (note case final note? when note.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 3),
+                                  child: Text(
+                                    note,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: chat.state == ChatState.failed
+                                          ? AppColors.danger
+                                          : p.muted,
+                                      fontSize: 13.5,
+                                    ),
                                   ),
                                 ),
-                              TextSpan(text: _statusLine(s, chat)),
+                              if (chat.usage case final usage?
+                                  when !usage.isEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 5),
+                                  child: ChatUsageBrief(usage: usage),
+                                ),
                             ],
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: p.muted, fontSize: 12.5),
                         ),
-                        if (chat.usage case final usage? when !usage.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: ChatUsageBrief(usage: usage),
-                          ),
-                        if (note case final note? when note.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 3),
-                            child: Text(
-                              note,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: chat.state == ChatState.failed
-                                    ? AppColors.danger
-                                    : p.faint,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
+                        // Held for the user or for its task's day: started
+                        // from here, without opening it first.
+                        if (!picking && chat.state == ChatState.waiting) ...[
+                          const SizedBox(width: 10),
+                          _StartButton(chat: chat.id),
+                        ],
                       ],
                     ),
                   ),
-                  // Held for the user or for its task's day: started from
-                  // here, without opening it first.
-                  if (!picking && chat.state == ChatState.waiting) ...[
-                    const SizedBox(width: 10),
-                    _StartButton(chat: chat.id),
-                  ],
-                ],
-              ),
-            ),
-            // A project's colour as a rounded bar inset from the edge: an
-            // edge-long border was bent and thinned by the card's corners.
-            if (colour != null)
-              Positioned(
-                right: 8,
-                top: 14,
-                bottom: 14,
-                width: 4,
-                child: DecoratedBox(
-                  key: const ValueKey('projectBar'),
-                  decoration: BoxDecoration(
-                    color: colour,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
                 ),
               ),
-          ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The states that want the user, said in a heavier weight.
+const _loud = {
+  ChatState.asking,
+  ChatState.yourTurn,
+  ChatState.limited,
+  ChatState.failed,
+};
+
+/// Under a logo whose chat has subchats: how many are folded away, or a
+/// chevron to fold them. Folded, it takes the colour of the one most
+/// wanting the user, so a question isn't hidden.
+class _Fold extends StatelessWidget {
+  final bool folded;
+  final int count;
+  final Color? colour;
+  final VoidCallback onTap;
+
+  const _Fold({
+    required this.folded,
+    required this.count,
+    required this.onTap,
+    this.colour,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final ink = colour ?? p.faint;
+    return Semantics(
+      button: true,
+      label: folded ? s.chatShowSubchats(count) : s.chatHideSubchats,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: _RowShape.box,
+          height: _RowShape.fold + 4,
+          child: Center(
+            child: folded
+                ? Text(
+                    '+$count',
+                    style: TextStyle(
+                      color: ink,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  )
+                : Icon(Icons.expand_less_rounded, size: 16, color: ink),
+          ),
         ),
       ),
     );
@@ -881,32 +1140,38 @@ class _StartButtonState extends State<_StartButton> {
 }
 
 /// The lines tying a subchat to the chat above it, in the family's
-/// colour: an elbow from above into its card's title, carried on down
-/// while a later sibling, or an ancestor's later sibling, is still to come.
+/// colour: down from its parent's logo, an elbow into its own, carried on
+/// down while a later sibling, or an ancestor's later sibling, is still to
+/// come; and down from its own logo to its first subchat, while they are
+/// unfolded.
 class _FamilyLines extends StatelessWidget {
-  /// How far each generation is set in.
-  static const step = 18.0;
-
-  /// The room between two cards, which the lines cross.
-  static const gap = 8.0;
-
-  /// From the card's top to the middle of its title.
-  static const elbow = 22.0;
-
   final int depth;
 
   /// Generations whose line runs on through this row to one below.
   final Set<int> through;
+
+  /// Whether its own subchats are listed under it.
+  final bool opens;
+
+  /// Whether a fold stands under its logo, which the line starts below.
+  final bool folds;
   final Color? colour;
 
   const _FamilyLines({
     required this.depth,
     required this.through,
+    required this.opens,
+    required this.folds,
     required this.colour,
   });
 
-  /// The lines of the [i]th row of [family].
-  factory _FamilyLines.of(List<(Chat, int)> family, int i) {
+  /// The lines of the [i]th row of [family]; [folds] whether a fold
+  /// stands under its logo.
+  factory _FamilyLines.of(
+    List<(Chat, int)> family,
+    int i, {
+    required bool folds,
+  }) {
     final depth = family[i].$2;
     // A generation runs on while a row of it is still to come before the
     // family steps back above it.
@@ -926,19 +1191,26 @@ class _FamilyLines extends StatelessWidget {
     return _FamilyLines(
       depth: depth,
       through: through,
+      opens: i + 1 < family.length && family[i + 1].$2 > depth,
+      folds: folds,
       colour: _chatColour(family[top].$1),
     );
   }
+
+  /// Whether a row draws any line at all.
+  bool get draws => depth > 0 || opens;
 
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     return Semantics(
-      label: S.of(context).subchats,
+      label: depth > 0 ? S.of(context).subchats : null,
       child: CustomPaint(
         painter: _FamilyPainter(
           depth: depth,
           through: through,
+          opens: opens,
+          folds: folds,
           colour: (colour ?? p.muted).withValues(alpha: 0.7),
           rtl: Directionality.of(context) == TextDirection.rtl,
         ),
@@ -950,15 +1222,24 @@ class _FamilyLines extends StatelessWidget {
 class _FamilyPainter extends CustomPainter {
   final int depth;
   final Set<int> through;
+  final bool opens;
+  final bool folds;
   final Color colour;
   final bool rtl;
 
   _FamilyPainter({
     required this.depth,
     required this.through,
+    required this.opens,
+    required this.folds,
     required this.colour,
     required this.rtl,
   });
+
+  /// The middle of the logo of a chat [depth] deep: past three generations
+  /// rows are set in no further.
+  static double middleOf(int depth) =>
+      _RowShape.step * depth.clamp(0, 3) + _RowShape.box / 2;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -967,45 +1248,51 @@ class _FamilyPainter extends CustomPainter {
       ..strokeWidth = 1.5
       ..style = PaintingStyle.stroke;
     double x(double from) => rtl ? size.width - from : from;
-    // Past three generations rows are set in no further, nor are lines.
-    double lineOf(int generation) =>
-        _FamilyLines.step * (generation.clamp(1, 3) - 1) +
-        _FamilyLines.step / 2;
-    const top = -_FamilyLines.gap;
     for (final g in through) {
       if (g == depth) continue;
       canvas.drawLine(
-        Offset(x(lineOf(g)), top),
-        Offset(x(lineOf(g)), size.height),
+        Offset(x(middleOf(g - 1)), 0),
+        Offset(x(middleOf(g - 1)), size.height),
         paint,
       );
     }
-    final at = lineOf(depth);
-    final card = _FamilyLines.step * depth.clamp(1, 3);
-    const r = 6.0;
-    final elbow = Path()
-      ..moveTo(x(at), top)
-      ..lineTo(x(at), _FamilyLines.elbow - r)
-      ..quadraticBezierTo(
-        x(at),
-        _FamilyLines.elbow,
-        x(at + r),
-        _FamilyLines.elbow,
-      )
-      ..lineTo(x(card), _FamilyLines.elbow);
-    canvas.drawPath(elbow, paint);
-    if (through.contains(depth)) {
-      canvas.drawLine(
-        Offset(x(at), _FamilyLines.elbow - r),
-        Offset(x(at), size.height),
-        paint,
-      );
+    final logo = _RowShape.logoOf(depth);
+    if (depth > 0) {
+      final at = middleOf(depth - 1);
+      final mid = _RowShape.top + logo / 2;
+      final end = middleOf(depth) - logo / 2 - 3;
+      const r = 6.0;
+      final elbow = Path()
+        ..moveTo(x(at), 0)
+        ..lineTo(x(at), mid - r)
+        ..quadraticBezierTo(x(at), mid, x(at + r), mid)
+        ..lineTo(x(end), mid);
+      canvas.drawPath(elbow, paint);
+      if (through.contains(depth)) {
+        canvas.drawLine(
+          Offset(x(at), mid - r),
+          Offset(x(at), size.height),
+          paint,
+        );
+      }
+    }
+    if (opens) {
+      final from = _RowShape.top + logo + 4 + (folds ? _RowShape.fold + 2 : 0);
+      if (from < size.height) {
+        canvas.drawLine(
+          Offset(x(middleOf(depth)), from),
+          Offset(x(middleOf(depth)), size.height),
+          paint,
+        );
+      }
     }
   }
 
   @override
   bool shouldRepaint(_FamilyPainter old) =>
       old.depth != depth ||
+      old.opens != opens ||
+      old.folds != folds ||
       old.colour != colour ||
       old.rtl != rtl ||
       !setEquals(old.through, through);
@@ -4855,5 +5142,73 @@ class TermCleaner {
     }
     text = text.replaceAll(_private, '');
     return keepAlternate() ? text.replaceAll(_leaveAlternate, '') : text;
+  }
+}
+
+/// The projects as tabs under the list's title, as a messenger's folders
+/// are (asked 2026-12-01): All, then each project; the one listed lit, with
+/// a bar under it in its colour. Editing them stays the head's button.
+class _ProjectTabs extends StatelessWidget {
+  final String? only;
+  final ValueChanged<String?> onPick;
+
+  const _ProjectTabs({required this.only, required this.onPick});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    Widget tab(String? id, String name, Color bar) {
+      final on = id == only;
+      return Semantics(
+        selected: on,
+        button: true,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => onPick(id),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: IntrinsicWidth(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: on ? p.text : p.muted,
+                      fontSize: 15,
+                      fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Container(
+                    height: 2.5,
+                    decoration: BoxDecoration(
+                      color: on ? bar : Colors.transparent,
+                      borderRadius: BorderRadius.circular(1.25),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 38,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        children: [
+          tab(null, s.allProjects, p.text),
+          for (final project in Agents.instance.projects)
+            tab(project.id, project.name.trim(), _projectColour(project)),
+        ],
+      ),
+    );
   }
 }

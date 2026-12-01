@@ -505,7 +505,8 @@ const Map<String, Object> ru = {
   'reachAsk': "Спрашивать",
   'reachAskDetail': "Спрашивает вас перед каждым изменением.",
   'reachWorktree': "Своя папка",
-  'reachWorktreeDetail': "Делает всё в своей папке без вопросов; остальное только читает.",
+  'reachWorktreeDetail':
+      "Делает всё в своей папке без вопросов; остальное только читает.",
   'reachFull': "Полный",
   'reachFullDetail': "Делает всё на компьютере без вопросов.",
   'chatPlugins': "Плагины",
@@ -816,6 +817,12 @@ const Map<String, Object> ru = {
     "Вместе с ним удалятся {n} подчатов.",
   ],
   'allProjects': "Все проекты",
+  'chatShowSubchats': [
+    "Показать {n} подчат",
+    "Показать {n} подчата",
+    "Показать {n} подчатов",
+  ],
+  'chatHideSubchats': "Скрыть подчаты",
   'untitledProject': "Проект без названия",
   'contextNoAnswer': "Компьютер не ответил. Запущен ли на нём воркер?",
   'chatContext': "Контекст",
