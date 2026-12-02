@@ -134,8 +134,10 @@ void main() {
     }, (_) {});
     final gallery = selectedTab(s.attachmentGallery);
     final tabs = tester.getRect(gallery);
+    final otherTab = tester.getRect(find.text(s.chatFiles));
     final viewport = tester.getRect(find.byType(CustomScrollView));
-    expect(tabs.left, greaterThan(viewport.left));
+    expect(tabs.width, lessThan(viewport.width / 4));
+    expect((tabs.center.dx + otherTab.center.dx) / 2, viewport.center.dx);
     expect(tabs.bottom, lessThan(viewport.bottom));
     expect(viewport.bottom, 676);
 
