@@ -877,19 +877,20 @@ class QuickChip extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          decoration: BoxDecoration(
-            color: selected ? p.panelHi : p.panel,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: selected ? p.muted : p.border),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: p.text,
-              fontSize: 13,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+        child: SurfaceBox(
+          surface: Surface.pills,
+          colour: selected ? p.panelHi : p.panel,
+          radius: BorderRadius.circular(20),
+          rim: BorderSide(color: selected ? p.muted : p.border),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: p.text,
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              ),
             ),
           ),
         ),

@@ -1998,18 +1998,19 @@ class _ViewSwitch extends StatelessWidget {
         ),
       ),
     );
-    return Container(
-      padding: const EdgeInsets.all(1),
-      decoration: BoxDecoration(
-        color: p.field,
-        borderRadius: BorderRadius.circular(13),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          half(Icons.view_agenda_outlined, s.dayAsList, !hours, false),
-          half(Icons.schedule, s.dayAsHours, hours, true),
-        ],
+    return SurfaceBox(
+      surface: Surface.pills,
+      colour: p.field,
+      radius: BorderRadius.circular(13),
+      child: Padding(
+        padding: const EdgeInsets.all(1),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            half(Icons.view_agenda_outlined, s.dayAsList, !hours, false),
+            half(Icons.schedule, s.dayAsHours, hours, true),
+          ],
+        ),
       ),
     );
   }
