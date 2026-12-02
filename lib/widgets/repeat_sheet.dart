@@ -286,7 +286,8 @@ class _Stepper extends StatelessWidget {
       onPressed: enabled ? () => onChanged(to) : null,
     );
     return SurfaceBox(
-      surface: Surface.panel,
+      surface: Surface.pills,
+      colour: p.panel,
       radius: BorderRadius.circular(20),
       rim: BorderSide(color: p.border),
       child: Row(
@@ -333,24 +334,26 @@ class _Weekday extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         customBorder: const CircleBorder(),
-        child: Container(
-          width: 40,
-          height: 40,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: selected ? p.panelHi : p.panel,
-            border: Border.all(color: selected ? p.muted : p.border),
-          ),
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.fade,
-            softWrap: false,
-            style: TextStyle(
-              color: selected ? p.text : p.muted,
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        // The pills' surface, as the quick picks are.
+        child: SurfaceBox(
+          surface: Surface.pills,
+          colour: selected ? p.panelHi : p.panel,
+          oval: true,
+          rim: BorderSide(color: selected ? p.muted : p.border),
+          child: Container(
+            width: 40,
+            height: 40,
+            alignment: Alignment.center,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.fade,
+              softWrap: false,
+              style: TextStyle(
+                color: selected ? p.text : p.muted,
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
             ),
           ),
         ),
