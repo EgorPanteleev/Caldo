@@ -142,7 +142,7 @@ class _VaultState extends State<_Vault> with WidgetsBindingObserver {
       // Each screen decides what the keyboard does to it (the shell); this
       // one's fields are at the top, and the rest can be scrolled up to.
       resizeToAvoidBottomInset: false,
-      body: GlassTop(
+      body: GlassTop.tall(
         head: DeskColumn(
           child: ScreenHeader(
             title: s.vault,

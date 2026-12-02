@@ -39,7 +39,8 @@ import '../widgets/quick_add_bar.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/sign_in_sheet.dart';
 import '../widgets/special_days.dart';
-import '../widgets/task_card.dart' show CardPane, CheckMark, TaskCard;
+import '../widgets/task_card.dart'
+    show CardGlass, CardPane, CheckMark, InProgressBadge, TaskCard;
 import '../widgets/theme_switcher.dart';
 import 'home_screen.dart' show screenItems;
 
@@ -198,8 +199,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       onTap: () => wide ? setState(() => _page = i) : _open(entries[i]),
     );
 
-    // The title stays put and the rows pass up under it.
-    final list = GlassTop(
+    final list = GlassTop.tall(
       head: // A long press on the title puts the keyboard's numbers on screen,
           // above the add field. Four attempts at one keyboard bug went by
           // on a phone that cannot be plugged into the machine the app is
