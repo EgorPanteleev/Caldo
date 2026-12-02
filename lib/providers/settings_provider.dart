@@ -180,13 +180,14 @@ class SettingsProvider extends ChangeNotifier {
   /// a list. Kept, since which one is wanted is a habit, not a moment.
   bool _dayAsHours = false;
 
-  /// The colours last made on the custom sheet, latest first, offered
-  /// beside the palette so one can be given to the next task as well.
+  /// The colours last made on the custom sheet, latest first, wherever it
+  /// was opened from: offered beside the palette so one can be given to the
+  /// next task as well, and on the sheet itself to start from.
   List<String> _customColours = const [];
 
-  /// As many as fit on the swatches' last row beside the group's colour
-  /// and the plus.
-  static const _mostCustomColours = 6;
+  /// A row of swatches' worth: the selector's last row shows as many as
+  /// fit beside the group's colour and the plus, the sheet all of them.
+  static const _mostCustomColours = 8;
 
   /// Whether times are written on a 24-hour clock: the choice made here, or
   /// the phone's own until there is one.

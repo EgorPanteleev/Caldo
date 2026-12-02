@@ -252,6 +252,7 @@ const Map<String, Object> uk = {
   'priority.high': "Високий",
   'sectionColour': "КОЛІР",
   'customColour': "Свій колір",
+  'recentColours': "Нещодавні",
   'list': "Список",
   'deleteTaskQuestion': "Видалити завдання?",
   'willBeRemoved': "Завдання «{title}» буде видалено.",

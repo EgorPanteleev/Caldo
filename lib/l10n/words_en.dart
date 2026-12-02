@@ -237,6 +237,7 @@ const Map<String, Object> en = {
   'priority.high': "High",
   'sectionColour': "COLOUR",
   'customColour': "Custom colour",
+  'recentColours': "Recent",
   'list': "List",
   'deleteTaskQuestion': "Delete task?",
   'willBeRemoved': "\"{title}\" will be removed.",

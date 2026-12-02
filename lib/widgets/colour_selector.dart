@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
@@ -36,15 +37,12 @@ class ColourSelector extends StatelessWidget {
   static const _gap = 10.0;
 
   Future<void> _custom(BuildContext context) async {
-    final settings = context.read<SettingsProvider?>();
     final made = await showCustomColourSheet(
       context,
       start: value == null ? groupColour : ListStyle.byId(value).color,
       sample: sample,
     );
-    if (made == null) return;
-    onChanged(made);
-    await settings?.rememberColour(made);
+    if (made != null) onChanged(made);
   }
 
   @override
@@ -150,9 +148,13 @@ class _Swatch extends StatelessWidget {
           ),
         ),
         child: icon != null
-            ? Icon(icon, size: size * 0.47, color: Colors.white)
+            ? Icon(icon, size: size * 0.47, color: ListStyle.markOn(color))
             : (selected
-                  ? Icon(Icons.check, size: size / 2, color: Colors.white)
+                  ? Icon(
+                      Icons.check,
+                      size: size / 2,
+                      color: ListStyle.markOn(color),
+                    )
                   : null),
       ),
     );
@@ -181,7 +183,7 @@ class _MakeSwatch extends StatelessWidget {
           padding: const EdgeInsets.all(2),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            gradient: SweepGradient(colors: _wheel(_tones[2])),
+            gradient: SweepGradient(colors: _wheel(0.6, 0.85)),
           ),
           child: Container(
             decoration: BoxDecoration(color: p.bg, shape: BoxShape.circle),
@@ -199,37 +201,37 @@ const customColourKey = Key('custom-colour');
 /// The hue strip on the custom sheet.
 const hueStripKey = Key('hue-strip');
 
-/// Saturation and lightness of each tone the custom sheet offers. Not a
-/// free square of them: a card shows a quarter of its colour over black, so
-/// anything much darker than these is a black card and anything paler a grey
-/// one, and a picker that offers those offers cards nobody can tell apart.
-const _tones = [
-  (s: 0.55, l: 0.40),
-  (s: 0.62, l: 0.49),
-  (s: 0.68, l: 0.57),
-  (s: 0.72, l: 0.65),
-  (s: 0.64, l: 0.73),
+/// The square of shades under the sample on the custom sheet.
+const shadeSquareKey = Key('shade-square');
+
+/// The greys on the custom sheet, black to white, eight to a row like the
+/// palette's.
+final _greys = [
+  for (var i = 0; i < 8; i++)
+    Color.fromARGB(255, i * 255 ~/ 7, i * 255 ~/ 7, i * 255 ~/ 7),
 ];
 
-Color _colour(double hue, ({double s, double l}) tone) =>
-    HSLColor.fromAHSL(1, hue % 360, tone.s, tone.l).toColor();
-
-/// The wheel at one tone, red to red.
-List<Color> _wheel(({double s, double l}) tone) => [
-  for (var h = 0; h <= 360; h += 30) _colour(h.toDouble(), tone),
+/// The wheel red to red at a saturation and brightness.
+List<Color> _wheel(double s, double v) => [
+  for (var h = 0; h <= 360; h += 30)
+    HSVColor.fromAHSV(1, h.toDouble(), s, v).toColor(),
 ];
 
-/// Opens the custom sheet at [start]'s hue and the tone nearest it. Returns
-/// the colour made, as it is stored, or null if none was.
+/// Opens the custom sheet at [start]. Returns the colour made, as it is
+/// stored, or null if none was; one made is put first among the recent
+/// ones, wherever the sheet was opened from.
 Future<String?> showCustomColourSheet(
   BuildContext context, {
   Color? start,
   required String sample,
-}) {
-  return showAppSheet<String>(
+}) async {
+  final settings = context.read<SettingsProvider?>();
+  final made = await showAppSheet<String>(
     context,
     child: _CustomSheet(start: start, sample: sample),
   );
+  if (made != null) await settings?.rememberColour(made);
+  return made;
 }
 
 class _CustomSheet extends StatefulWidget {
@@ -243,31 +245,31 @@ class _CustomSheet extends StatefulWidget {
 }
 
 class _CustomSheetState extends State<_CustomSheet> {
-  // Violet's hue, the app's own colour, when there is nothing to start from.
-  double _hue = 252;
-  int _tone = 2;
+  // Violet, the app's own colour, when there is nothing to start from.
+  HSVColor _hsv = HSVColor.fromColor(ListStyle.byId('violet').color);
 
   @override
   void initState() {
     super.initState();
     final start = widget.start;
-    if (start == null) return;
-    final hsl = HSLColor.fromColor(start);
-    // A grey has no hue to speak of; start it on the wheel's own.
-    if (hsl.saturation > 0.12) _hue = hsl.hue;
-    double away(({double s, double l}) t) =>
-        (t.s - hsl.saturation).abs() * 0.5 + (t.l - hsl.lightness).abs();
-    for (var i = 0; i < _tones.length; i++) {
-      if (away(_tones[i]) < away(_tones[_tone])) _tone = i;
-    }
+    if (start != null) _hsv = _keepingHue(start);
   }
 
-  Color get _picked => _colour(_hue, _tones[_tone]);
+  /// [colour] as the square and strip show it. A grey has no hue of its
+  /// own, so it keeps the one there is rather than sending the strip to red.
+  HSVColor _keepingHue(Color colour) {
+    final hsv = HSVColor.fromColor(colour.withValues(alpha: 1));
+    return hsv.saturation == 0 ? hsv.withHue(_hsv.hue) : hsv;
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
-    final picked = _picked;
+    final picked = _hsv.toColor();
+    final recent = context.select<SettingsProvider?, List<String>>(
+      (s) => s?.customColours ?? const [],
+    );
+    void pick(Color c) => setState(() => _hsv = _keepingHue(c));
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
       child: Column(
@@ -282,26 +284,46 @@ class _CustomSheetState extends State<_CustomSheet> {
           ),
           const SizedBox(height: 14),
           _SampleCard(colour: picked, title: widget.sample),
-          const SizedBox(height: 20),
-          _HueStrip(
-            hue: _hue,
-            tone: _tones[_tone],
-            onChanged: (h) => setState(() => _hue = h),
-          ),
           const SizedBox(height: 18),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              for (var i = 0; i < _tones.length; i++)
-                _Swatch(
-                  size: 40,
-                  color: _colour(_hue, _tones[i]),
-                  selected: i == _tone,
-                  fades: false,
-                  onTap: () => setState(() => _tone = i),
-                ),
-            ],
+          _ShadeSquare(
+            hsv: _hsv,
+            onChanged: (sat, value) => setState(
+              () => _hsv = _hsv.withSaturation(sat).withValue(value),
+            ),
           ),
+          const SizedBox(height: 14),
+          _HueStrip(
+            hue: _hsv.hue,
+            onChanged: (h) => setState(() {
+              // A hue asked for on a grey is a colour asked for: give it
+              // some, or the strip would seem to do nothing.
+              _hsv = _hsv.withHue(h);
+              if (_hsv.saturation < 0.05) {
+                _hsv = _hsv
+                    .withSaturation(0.6)
+                    .withValue(_hsv.value < 0.3 ? 0.85 : _hsv.value);
+              }
+            }),
+          ),
+          const SizedBox(height: 16),
+          _SwatchRow(colours: _greys, picked: picked, onTap: pick),
+          if (recent.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              s.recentColours,
+              style: TextStyle(
+                color: AppTheme.of(context).muted,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 8),
+            _SwatchRow(
+              colours: [for (final id in recent) ListStyle.byId(id).color],
+              picked: picked,
+              onTap: pick,
+            ),
+          ],
           const SizedBox(height: 14),
           Row(
             // The same pair the pickers end with, drawn in towards the
@@ -324,9 +346,51 @@ class _CustomSheetState extends State<_CustomSheet> {
   }
 }
 
+/// Colours to start from on the custom sheet, eight to a row as on
+/// [ColourSelector], the one that is the colour made ticked.
+class _SwatchRow extends StatelessWidget {
+  final List<Color> colours;
+  final Color picked;
+  final ValueChanged<Color> onTap;
+
+  const _SwatchRow({
+    required this.colours,
+    required this.picked,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const perRow = ColourSelector._perRow;
+        const gap = ColourSelector._gap;
+        final size = ((constraints.maxWidth - gap * (perRow - 1)) / perRow)
+            .floorToDouble()
+            .clamp(24.0, 36.0);
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final c in colours.take(perRow))
+              _Swatch(
+                size: size,
+                color: c,
+                selected: c.toARGB32() == picked.toARGB32(),
+                fades: false,
+                onTap: () => onTap(c),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 /// The colour as a card wears it — a quarter of it over the ground, the
 /// tick in it at full strength — since that is where it will be seen, and a
-/// swatch at full strength says little about how the card will look.
+/// swatch at full strength says little about how the card will look. Its
+/// hex at the end, for matching a colour from elsewhere.
 class _SampleCard extends StatelessWidget {
   final Color colour;
   final String title;
@@ -341,6 +405,7 @@ class _SampleCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: colour.withValues(alpha: 0.24),
         borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colour.withValues(alpha: 0.56), width: 1.5),
       ),
       child: Row(
         children: [
@@ -365,27 +430,142 @@ class _SampleCard extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(width: 8),
+          Text(
+            ListStyle.idOf(colour),
+            style: TextStyle(
+              color: p.muted,
+              fontSize: 13,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-/// The wheel laid out flat at the chosen tone, with a ring on the hue. Takes
-/// a tap or a sideways drag; the sheet keeps the vertical one.
+/// Saturation across and brightness down at the strip's hue: white in the
+/// top left corner, the hue in the top right, black along the bottom and
+/// the greys down the left edge. Claims the finger at once, so a drag down
+/// it shades the colour rather than taking the sheet down.
+class _ShadeSquare extends StatelessWidget {
+  final HSVColor hsv;
+  final void Function(double saturation, double value) onChanged;
+
+  const _ShadeSquare({required this.hsv, required this.onChanged});
+
+  static const _height = 150.0;
+  static const _thumb = 26.0;
+  static const _edge = 8.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        // The last few points at each edge are the edge, so pure black,
+        // white and the greys take no aim to the pixel.
+        double along(double x, double run) =>
+            ((x - _edge) / (run - 2 * _edge)).clamp(0.0, 1.0);
+        void at(Offset o) =>
+            onChanged(along(o.dx, width), 1 - along(o.dy, _height));
+        return RawGestureDetector(
+          key: shadeSquareKey,
+          behavior: HitTestBehavior.opaque,
+          gestures: {
+            EagerGestureRecognizer:
+                GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(
+                  EagerGestureRecognizer.new,
+                  (_) {},
+                ),
+          },
+          child: Listener(
+            // The corners too, rounded off as they are drawn.
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (e) => at(e.localPosition),
+            onPointerMove: (e) => at(e.localPosition),
+            child: SizedBox(
+              height: _height,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: p.border),
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.white,
+                            HSVColor.fromAHSV(1, hsv.hue, 1, 1).toColor(),
+                          ],
+                        ),
+                      ),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          gradient: const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0x00000000), Color(0xFF000000)],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left:
+                        _edge +
+                        hsv.saturation * (width - 2 * _edge) -
+                        _thumb / 2,
+                    top:
+                        _edge +
+                        (1 - hsv.value) * (_height - 2 * _edge) -
+                        _thumb / 2,
+                    child: _Ring(size: _thumb, colour: hsv.toColor()),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The ring on the square and the strip: the colour under it, rimmed white.
+class _Ring extends StatelessWidget {
+  final double size;
+  final Color colour;
+
+  const _Ring({required this.size, required this.colour});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      color: colour,
+      shape: BoxShape.circle,
+      border: Border.all(color: Colors.white, width: 3),
+      boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 6)],
+    ),
+  );
+}
+
+/// The wheel laid out flat, with a ring on the hue. Takes a tap or a
+/// sideways drag; the sheet keeps the vertical one.
 class _HueStrip extends StatelessWidget {
   final double hue;
-  final ({double s, double l}) tone;
   final ValueChanged<double> onChanged;
 
-  const _HueStrip({
-    required this.hue,
-    required this.tone,
-    required this.onChanged,
-  });
+  const _HueStrip({required this.hue, required this.onChanged});
 
-  static const _height = 32.0;
-  static const _thumb = 30.0;
+  static const _height = 28.0;
+  static const _thumb = 28.0;
 
   @override
   Widget build(BuildContext context) {
@@ -413,7 +593,7 @@ class _HueStrip extends StatelessWidget {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(_height / 2),
                     gradient: LinearGradient(
-                      colors: _wheel(tone),
+                      colors: _wheel(1, 1),
                       // The ends are under the ring's centre at 0 and 360,
                       // so the colour under the ring is the one picked.
                       stops: [
@@ -425,17 +605,9 @@ class _HueStrip extends StatelessWidget {
                 ),
                 Positioned(
                   left: run * hue.clamp(0, 360) / 360,
-                  child: Container(
-                    width: _thumb,
-                    height: _thumb,
-                    decoration: BoxDecoration(
-                      color: _colour(hue, tone),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 3),
-                      boxShadow: const [
-                        BoxShadow(color: Color(0x66000000), blurRadius: 6),
-                      ],
-                    ),
+                  child: _Ring(
+                    size: _thumb,
+                    colour: HSVColor.fromAHSV(1, hue % 360, 1, 1).toColor(),
                   ),
                 ),
               ],

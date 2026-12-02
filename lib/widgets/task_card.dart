@@ -626,7 +626,10 @@ class _Step extends StatelessWidget {
                 border: Border.all(color: TaskCard.rimOf(color), width: 1.5),
               ),
               child: CustomPaint(
-                painter: CheckMark(progress: step.done ? 1 : 0),
+                painter: CheckMark(
+                  progress: step.done ? 1 : 0,
+                  color: ListStyle.markOn(color),
+                ),
               ),
             ),
             const SizedBox(width: 10),
@@ -878,7 +881,10 @@ class _TickState extends State<_Tick> with TickerProviderStateMixin {
                 ),
                 child: CustomPaint(
                   key: taskCardMarkKey,
-                  painter: CheckMark(progress: mark),
+                  painter: CheckMark(
+                    progress: mark,
+                    color: ListStyle.markOn(widget.color),
+                  ),
                 ),
               ),
             );

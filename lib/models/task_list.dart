@@ -152,12 +152,19 @@ class ListStyle {
   );
 
   /// Whether [id] is a colour picked on the custom sheet rather than one of
-  /// the [presets]: those are stored as `#RRGGBB` in the same column.
+  /// the [presets]: those are stored as `#RRGGBB` in the same column. Any
+  /// colour at all, black, white and the greys between them included.
   static bool isCustom(String? id) => id != null && id.startsWith('#');
 
   /// How a colour picked on the custom sheet is stored.
   static String idOf(Color color) =>
       '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+  /// What is drawn on [colour] at full strength — a tick, a link — so it
+  /// still reads once the colour is white or near it. Every preset is dark
+  /// enough to keep white.
+  static Color markOn(Color colour) =>
+      colour.computeLuminance() > 0.6 ? const Color(0xFF111112) : Colors.white;
 
   // Asked for on every card of every build; parsed once each.
   static final _custom = <String, ListStyle>{};
