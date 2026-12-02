@@ -1,6 +1,6 @@
 -- supabase test db
 begin;
-select plan(5);
+select plan(6);
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'one@caldo.invalid'),
@@ -34,6 +34,8 @@ select is(
 reset role;
 
 select has_column('public', 'chat_in', 'files', 'a message names its files');
+select has_column('public', 'chats', 'files',
+  'and a chat the files said with its first message');
 
 select * from finish();
 rollback;

@@ -20,6 +20,7 @@ import 'account.dart';
 import 'attachments.dart';
 import 'chat_files.dart';
 import 'desktop.dart';
+import 'sealing.dart' show Sealing;
 
 /// One kind of agent a worker can run, as it says (`lib/mcp/agents.dart`).
 @immutable
@@ -2020,8 +2021,16 @@ class Agents extends ChangeNotifier {
     bool waiting = false,
     String? preface,
     String? parent,
+    List<Attachment> files = const [],
   }) async {
+    // Photos and files said with its first message go up first, under its
+    // id — named here, then, not by the server — and its row names them.
+    final id = files.isEmpty ? null : Sealing.uuid();
+    final put = id == null
+        ? const <Map<String, Object?>>[]
+        : await _put(id, files);
     final made = {
+      'id': ?id,
       'mode': inChat ? 'chat' : 'terminal',
       'worker_id': worker,
       'agent': agent,
@@ -2068,6 +2077,9 @@ class Agents extends ChangeNotifier {
       'account': ?account,
       // The worker titles the chat in it, not in the message's.
       'language': S.current.code,
+      // Left out when none, so a server without the column still starts
+      // a chat.
+      if (put.isNotEmpty) 'files': put,
       'cols': cols.clamp(10, 500),
       'rows': rows.clamp(5, 300),
     };
@@ -2075,14 +2087,20 @@ class Agents extends ChangeNotifier {
         _client!.from('chats').insert(fields).select().single();
     Map<String, dynamic> row;
     try {
-      row = await insert(made);
-    } on PostgrestException catch (e) {
-      // A server without the column yet (PostgREST's "no such column")
-      // still starts the chat, titled in the message's language.
-      if (e.code != 'PGRST204' || !e.message.contains('language')) rethrow;
-      row = await insert({...made}..remove('language'));
+      try {
+        row = await insert(made);
+      } on PostgrestException catch (e) {
+        // A server without the column yet (PostgREST's "no such column")
+        // still starts the chat, titled in the message's language.
+        if (e.code != 'PGRST204' || !e.message.contains('language')) rethrow;
+        row = await insert({...made}..remove('language'));
+      }
+    } catch (_) {
+      if (id != null) unawaited(_unput(id));
+      rethrow;
     }
     final chat = Chat.fromJson(row);
+    if (put.isNotEmpty) _firstFiles[chat.id] = Future.value(put);
     _chatRows[chat.id] = row;
     chats = Chat.listOrder([chat, ...chats]);
     notifyListeners();
@@ -2283,20 +2301,52 @@ class Agents extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Saves the first message only while the worker can still claim the chat.
-  Future<bool> editFirstMessage(Chat chat, String text) async {
+  /// Saves the first message only while the worker can still claim the
+  /// chat; with [files] — those [kept] of what it had, and [added] copies
+  /// on this device, which go up first — if they were changed.
+  Future<bool> editFirstMessage(
+    Chat chat,
+    String text, {
+    List<Map>? kept,
+    List<Attachment> added = const [],
+  }) async {
     if (!chat.canEditFirstMessage) return false;
+    final files = kept == null && added.isEmpty
+        ? null
+        : [...?kept, ...await _put(chat.id, added)];
+    final had = files == null ? null : await firstFiles(chat.id);
     final rows = await _client!
         .from('chats')
         .update({
           'prompt': chat.promptWith(text),
           if (chat.preface != null) 'preface': text.trim(),
+          if (files != null) 'files': files.isEmpty ? null : files,
         })
         .eq('id', chat.id)
         .inFilter('state', ['waiting', 'new'])
         .select();
     final row = rows.firstOrNull;
     if (row == null) return false;
+    if (files != null) {
+      _firstFiles[chat.id] = Future.value(files);
+      // Those left out are no one's now.
+      final left = {for (final f in files) f['key']};
+      final user = _client!.auth.currentUser?.id;
+      final gone = [
+        for (final f in had ?? const <Map>[])
+          if (!left.contains(f['key']) &&
+              ChatFiles.objectId(chat.id, f['key']) != null)
+            '$user/${f['key']}',
+      ];
+      if (user != null && gone.isNotEmpty) {
+        unawaited(
+          _client!.storage
+              .from(ChatFiles.bucket)
+              .remove(gone)
+              .then((_) {}, onError: (Object _) {}),
+        );
+      }
+    }
     final changed = Chat.fromJson(row);
     // Realtime may have already shown the worker claiming the chat.
     if (this.chat(chat.id)?.state != changed.state) return true;
@@ -2307,6 +2357,31 @@ class Agents extends ChangeNotifier {
     ]);
     notifyListeners();
     return true;
+  }
+
+  /// The photos and files said with [chat]'s first message, as its row
+  /// names them (`chats.files`): read apart from the list, whose named
+  /// columns a server without this one would refuse. None if unread.
+  Future<List<Map>> firstFiles(String chat) =>
+      _firstFiles[chat] ??= _readFirstFiles(chat);
+
+  final _firstFiles = <String, Future<List<Map>>>{};
+
+  Future<List<Map>> _readFirstFiles(String chat) async {
+    try {
+      final row = await _client!
+          .from('chats')
+          .select('files')
+          .eq('id', chat)
+          .maybeSingle();
+      return [
+        for (final f in row?['files'] as List? ?? const [])
+          if (f is Map) f,
+      ];
+    } catch (_) {
+      _firstFiles.remove(chat);
+      return const [];
+    }
   }
 
   /// [choice] — `allow`, `always` or `deny`, or `answer` with [answers]
