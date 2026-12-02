@@ -2239,8 +2239,25 @@ void main() {
     final badge = find.byIcon(Icons.check_circle_rounded);
     expect(tabs, findsOneWidget);
 
+    final syncRow = find.ancestor(of: sync, matching: find.byType(InkWell));
+    final ink = tester.widget<InkWell>(syncRow);
+    expect(ink.customBorder, isNull);
+    expect(ink.borderRadius, isNull);
+    expect(
+      tester.getSize(syncRow).width,
+      MediaQuery.sizeOf(tester.element(sync)).width,
+    );
+
     await tester.longPress(sync);
     await tester.pumpAndSettle();
+    final selectedInk = tester.widget<InkWell>(syncRow);
+    final highlight = tester.widget<Material>(
+      find.byWidgetPredicate(
+        (widget) => widget is Material && widget.child == selectedInk,
+      ),
+    );
+    expect(highlight.borderRadius, isNull);
+    expect(highlight.shape, isNull);
     expect(tabs, findsNothing);
     expect(find.text('1 selected'), findsOneWidget);
     expect(badge, findsOneWidget);

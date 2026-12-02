@@ -396,17 +396,19 @@ class _AgentsScreenState extends State<AgentsScreen> {
       body = DeskGutter(
         builder: (context, gutter) => ListView.builder(
           padding: EdgeInsets.fromLTRB(
-            8 + gutter,
+            gutter,
             HeadRoom.of(context),
-            8 + gutter,
+            gutter,
             BarRoom.of(context) + 16,
           ),
           itemCount: rows.length,
           itemBuilder: (context, i) {
+            const inset = 8.0;
             final (chat, depth, fold) = rows[i];
             final row = _ChatRow(
               chat: chat,
               depth: depth,
+              inset: inset,
               fold: fold,
               picking: picking,
               picked: _picked.contains(chat.id),
@@ -417,7 +419,11 @@ class _AgentsScreenState extends State<AgentsScreen> {
             return Stack(
               children: [
                 row,
-                Positioned.fill(child: IgnorePointer(child: lines)),
+                Positioned.fill(
+                  left: inset,
+                  right: inset,
+                  child: IgnorePointer(child: lines),
+                ),
               ],
             );
           },
@@ -845,6 +851,9 @@ class _ChatRow extends StatelessWidget {
   final Chat chat;
   final int depth;
 
+  /// The side margins inside the row highlight.
+  final double inset;
+
   /// Whether any chat is picked out, so a tap picks rather than opens.
   final bool picking;
   final bool picked;
@@ -862,6 +871,7 @@ class _ChatRow extends StatelessWidget {
     required this.picked,
     required this.onPick,
     this.depth = 0,
+    this.inset = 0,
     this.fold,
     this.project,
   });
@@ -889,19 +899,16 @@ class _ChatRow extends StatelessWidget {
     final logo = _RowShape.logoOf(depth);
     final row = Material(
       color: picked ? p.panelHi : Colors.transparent,
-      // Not clipped, which cut the hairline's end short: the ink alone
-      // keeps to the corners.
-      borderRadius: BorderRadius.circular(12),
       child: InkWell(
-        customBorder: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
         onTap: picking ? onPick : () => openChat(context, chat.id),
         onLongPress: onPick,
         onSecondaryTap: onPick,
         child: Padding(
-          padding: EdgeInsetsDirectional.only(
-            start: _RowShape.step * depth.clamp(0, 3),
+          padding: EdgeInsetsDirectional.fromSTEB(
+            inset + _RowShape.step * depth.clamp(0, 3),
+            0,
+            inset,
+            0,
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
