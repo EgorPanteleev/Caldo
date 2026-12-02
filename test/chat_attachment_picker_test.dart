@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsRole;
+
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/theme/app_theme.dart';
@@ -17,6 +19,7 @@ void main() {
   ) async {
     tester.view.physicalSize = const Size(360, 700);
     tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(bottom: 24);
     addTearDown(tester.view.reset);
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, platform);
@@ -52,6 +55,16 @@ void main() {
     (widget) => widget is Semantics && widget.properties.label == '$id.jpg',
   );
 
+  Finder selectedTab(String label) => find.ancestor(
+    of: find.text(label),
+    matching: find.byWidgetPredicate(
+      (widget) =>
+          widget is Semantics &&
+          widget.properties.role == SemanticsRole.tab &&
+          widget.properties.selected == true,
+    ),
+  );
+
   testWidgets('gallery attaches only the confirmed photos in selection order', (
     tester,
   ) async {
@@ -74,10 +87,7 @@ void main() {
           return null;
       }
     }, (result) => picked = result);
-    expect(
-      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
-      0,
-    );
+    expect(selectedTab(s.attachmentGallery), findsOneWidget);
     expect(find.text(s.attachmentBrowseFiles), findsNothing);
     expect(tile('1'), findsOneWidget);
     final heading = find.text(s.chatAttachFiles);
@@ -93,18 +103,55 @@ void main() {
 
     await tester.tap(find.text(s.chatFiles));
     await tester.pumpAndSettle();
+    expect(selectedTab(s.chatFiles), findsOneWidget);
     expect(find.text(s.attachmentBrowseFiles), findsOneWidget);
     expect(find.byTooltip(s.attachmentBrowsePhotos), findsNothing);
     expect(tile('3'), findsNothing);
 
     await tester.tap(find.text(s.attachmentGallery));
     await tester.pumpAndSettle();
+    expect(selectedTab(s.attachmentGallery), findsOneWidget);
     expect(tile('3'), findsOneWidget);
     expect(copied, isNull);
     await tester.tap(find.text('${s.chatAttachFiles} (2)'));
     await tester.pumpAndSettle();
     expect(copied, ['3', '1']);
     expect(picked?.attached.map((a) => a.name), ['3.jpg', '1.jpg']);
+  });
+
+  testWidgets('tabs float over the grid and the last photo scrolls clear', (
+    tester,
+  ) async {
+    await show(tester, (call) async {
+      if (call.method != 'galleryPage') return null;
+      return {
+        'access': 'full',
+        'photos': [
+          for (var id = 1; id <= 29; id++) {'id': '$id', 'name': '$id.jpg'},
+        ],
+        'more': false,
+      };
+    }, (_) {});
+    final gallery = selectedTab(s.attachmentGallery);
+    final tabs = tester.getRect(gallery);
+    final viewport = tester.getRect(find.byType(CustomScrollView));
+    expect(tabs.left, greaterThan(viewport.left));
+    expect(tabs.bottom, lessThan(viewport.bottom));
+    expect(viewport.bottom, 676);
+
+    await tester.drag(find.text(s.chatAttachFiles), const Offset(0, -280));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      tile('29'),
+      240,
+      scrollable: find.byType(Scrollable),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getRect(gallery), tabs);
+    expect(tester.getBottomLeft(tile('29')).dy, lessThan(tabs.top));
+    await tester.tap(tile('29'));
+    await tester.pumpAndSettle();
+    expect(find.text('${s.chatAttachFiles} (1)'), findsOneWidget);
   });
 
   testWidgets('files can still be attached when gallery access is denied', (

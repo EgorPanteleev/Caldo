@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
 
@@ -25,6 +26,10 @@ class _ChatAttachmentPicker extends StatefulWidget {
 
 class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     with WidgetsBindingObserver {
+  static const _tabHeight = 60.0;
+  static const _confirmHeight = 48.0;
+  static const _footerGap = 8.0;
+
   final _attachments = Attachments.instance;
   final _photos = <GalleryPhoto>[];
   final _selected = <String>{};
@@ -156,24 +161,37 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
           clipBehavior: Clip.antiAlias,
           child: SafeArea(
             top: false,
-            child: Column(
+            child: Stack(
+              fit: StackFit.expand,
               children: [
-                Expanded(child: _content(scroll, p, s)),
-                if (_selected.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: _busy ? null : () => _pick(),
-                        icon: const Icon(Icons.attach_file, size: 18),
-                        label: Text(
-                          '${s.chatAttachFiles} (${_selected.length})',
+                _content(scroll, p, s),
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: _footerGap,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_selected.isNotEmpty) ...[
+                        SizedBox(
+                          height: _confirmHeight,
+                          child: FilledButton.icon(
+                            onPressed: _busy ? null : () => _pick(),
+                            icon: const Icon(Icons.attach_file, size: 18),
+                            label: Text(
+                              '${s.chatAttachFiles} (${_selected.length})',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
+                        const SizedBox(height: _footerGap),
+                      ],
+                      _tabs(p, s),
+                    ],
                   ),
-                _tabs(p, s),
+                ),
               ],
             ),
           ),
@@ -249,6 +267,11 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   );
 
   Widget _content(ScrollController scroll, AppPalette p, S s) {
+    // The grid scrolls behind the tabs, with room to bring the last row clear.
+    final footerRoom =
+        _tabHeight +
+        2 * _footerGap +
+        (_selected.isEmpty ? 0 : _confirmHeight + _footerGap);
     return NotificationListener<ScrollNotification>(
       onNotification: (notice) {
         if (!_showFiles &&
@@ -283,13 +306,15 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
               ),
             )
           else
-            ..._gallery(p, s),
+            ..._gallery(p, s, footerRoom),
+          if (_showFiles || _photos.isNotEmpty)
+            SliverToBoxAdapter(child: SizedBox(height: footerRoom)),
         ],
       ),
     );
   }
 
-  List<Widget> _gallery(AppPalette p, S s) => [
+  List<Widget> _gallery(AppPalette p, S s, double footerRoom) => [
     if (_access == GalleryAccess.partial && _photos.isNotEmpty)
       SliverToBoxAdapter(
         child: Align(
@@ -307,40 +332,43 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     if (_photos.isEmpty)
       SliverFillRemaining(
         hasScrollBody: false,
-        child: Center(
-          child: _loading
-              ? const CircularProgressIndicator()
-              : Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _access == GalleryAccess.none
-                            ? s.attachmentPhotoAccessHint
-                            : s.attachmentNoPhotos,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: p.muted),
-                      ),
-                      if (_access == GalleryAccess.none ||
-                          _access == GalleryAccess.partial)
-                        TextButton(
-                          onPressed: _busy ? null : _askForAccess,
-                          child: Text(
-                            _access == GalleryAccess.partial
-                                ? s.attachmentMorePhotos
-                                : s.attachmentPhotoAccess,
-                          ),
+        child: Padding(
+          padding: EdgeInsets.only(bottom: footerRoom),
+          child: Center(
+            child: _loading
+                ? const CircularProgressIndicator()
+                : Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _access == GalleryAccess.none
+                              ? s.attachmentPhotoAccessHint
+                              : s.attachmentNoPhotos,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: p.muted),
                         ),
-                      TextButton(
-                        onPressed: _busy
-                            ? null
-                            : () => _pick(AttachFrom.photos),
-                        child: Text(s.attachmentBrowsePhotos),
-                      ),
-                    ],
+                        if (_access == GalleryAccess.none ||
+                            _access == GalleryAccess.partial)
+                          TextButton(
+                            onPressed: _busy ? null : _askForAccess,
+                            child: Text(
+                              _access == GalleryAccess.partial
+                                  ? s.attachmentMorePhotos
+                                  : s.attachmentPhotoAccess,
+                            ),
+                          ),
+                        TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _pick(AttachFrom.photos),
+                          child: Text(s.attachmentBrowsePhotos),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+          ),
         ),
       )
     else
@@ -375,34 +403,85 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       const SliverToBoxAdapter(child: LinearProgressIndicator()),
   ];
 
-  Widget _tabs(AppPalette p, S s) => DecoratedBox(
-    decoration: BoxDecoration(
-      border: Border(top: BorderSide(color: p.border)),
-    ),
-    child: NavigationBar(
-      height: 64,
-      backgroundColor: p.panel,
-      indicatorColor: p.field,
-      selectedIndex: _showFiles ? 1 : 0,
-      onDestinationSelected: (index) {
-        if (!_busy) setState(() => _showFiles = index == 1);
-      },
-      destinations: [
-        NavigationDestination(
+  Widget _tabs(AppPalette p, S s) {
+    const radius = BorderRadius.all(Radius.circular(_tabHeight / 2));
+    Widget tab(bool files, IconData icon, IconData activeIcon, String label) {
+      final selected = _showFiles == files;
+      final ink = selected ? p.text : p.muted;
+      return Expanded(
+        child: Semantics(
+          role: SemanticsRole.tab,
+          selected: selected,
           enabled: !_busy,
-          icon: const Icon(Icons.photo_library_outlined),
-          selectedIcon: const Icon(Icons.photo_library),
-          label: s.attachmentGallery,
+          child: Ink(
+            decoration: BoxDecoration(
+              color: selected ? Color.lerp(p.field, p.muted, 0.18) : null,
+              borderRadius: radius,
+            ),
+            child: InkWell(
+              borderRadius: radius,
+              onTap: _busy ? null : () => setState(() => _showFiles = files),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(selected ? activeIcon : icon, color: ink, size: 22),
+                    const SizedBox(height: 2),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
-        NavigationDestination(
-          enabled: !_busy,
-          icon: const Icon(Icons.insert_drive_file_outlined),
-          selectedIcon: const Icon(Icons.insert_drive_file),
-          label: s.chatFiles,
+      );
+    }
+
+    return SizedBox(
+      height: _tabHeight,
+      child: Material(
+        color: p.panelHi.withValues(alpha: 0.96),
+        elevation: 3,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: p.border),
         ),
-      ],
-    ),
-  );
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              tab(
+                false,
+                Icons.photo_library_outlined,
+                Icons.photo_library,
+                s.attachmentGallery,
+              ),
+              tab(
+                true,
+                Icons.insert_drive_file_outlined,
+                Icons.insert_drive_file,
+                s.chatFiles,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _CameraTile extends StatelessWidget {
