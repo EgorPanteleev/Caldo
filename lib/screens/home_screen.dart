@@ -88,7 +88,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// What the two screens with a field lend the bar: their field, for the
   /// plus, and their Undo and selection, for the bar's place. The agents
-  /// lend it the plus for a new chat and the actions for selected chats.
+  /// lend it the plus for a new chat.
   final _feet = {
     AppScreen.schedule.index: BarFoot(),
     AppScreen.calendar.index: BarFoot(),
@@ -737,7 +737,6 @@ class _TabBar extends StatelessWidget {
   }
 
   Widget _bar(BuildContext context) {
-    final replacement = foot?.replacement;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         BarRoom.tabsSide,
@@ -748,23 +747,21 @@ class _TabBar extends StatelessWidget {
       // Undo under the selection, as in the field's place: a tick offered
       // back while cards are being picked out waits beneath the bar for
       // them.
-      child: replacement != null
-          ? SizedBox(height: _height, child: _pill(context, replacement))
-          : SelectionSlot(
-              selection: foot?.selection,
-              child: UndoSlot(
-                place: foot?.undo,
-                // A tap on it away from Undo only puts it away. It is over the
-                // tabs, and the tap is more likely to have been meant for them
-                // than for a new task.
-                onField: () {},
-                child: SizedBox(
-                  key: tabBarKey,
-                  height: _height,
-                  child: _screens(context),
-                ),
-              ),
-            ),
+      child: SelectionSlot(
+        selection: foot?.selection,
+        child: UndoSlot(
+          place: foot?.undo,
+          // A tap on it away from Undo only puts it away. It is over the
+          // tabs, and the tap is more likely to have been meant for them
+          // than for a new task.
+          onField: () {},
+          child: SizedBox(
+            key: tabBarKey,
+            height: _height,
+            child: _screens(context),
+          ),
+        ),
+      ),
     );
   }
 

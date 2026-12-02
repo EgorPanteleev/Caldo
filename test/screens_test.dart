@@ -2189,7 +2189,7 @@ void main() {
     await drainDatabase(tester);
   });
 
-  testWidgets('picked chats replace the tabs with labeled actions', (
+  testWidgets('picked chats show header actions and keep the tabs', (
     tester,
   ) async {
     final agents = Agents.instance;
@@ -2233,24 +2233,26 @@ void main() {
       size: narrow,
     );
     final tabs = find.byKey(tabBarKey);
-    final tabBottom = tester.getBottomLeft(tabs).dy;
-    final sync = find.text('Sync retries');
+    final tabBounds = tester.getRect(tabs);
     final calendar = find.text('Calendar polish');
     final badge = find.byIcon(Icons.check_circle_rounded);
     expect(tabs, findsOneWidget);
 
-    final syncRow = find.ancestor(of: sync, matching: find.byType(InkWell));
-    final ink = tester.widget<InkWell>(syncRow);
+    final calendarRow = find.ancestor(
+      of: calendar,
+      matching: find.byType(InkWell),
+    );
+    final ink = tester.widget<InkWell>(calendarRow);
     expect(ink.customBorder, isNull);
     expect(ink.borderRadius, isNull);
     expect(
-      tester.getSize(syncRow).width,
-      MediaQuery.sizeOf(tester.element(sync)).width,
+      tester.getSize(calendarRow).width,
+      MediaQuery.sizeOf(tester.element(calendar)).width,
     );
 
-    await tester.longPress(sync);
+    await tester.longPress(calendar);
     await tester.pumpAndSettle();
-    final selectedInk = tester.widget<InkWell>(syncRow);
+    final selectedInk = tester.widget<InkWell>(calendarRow);
     final highlight = tester.widget<Material>(
       find.byWidgetPredicate(
         (widget) => widget is Material && widget.child == selectedInk,
@@ -2258,37 +2260,58 @@ void main() {
     );
     expect(highlight.borderRadius, isNull);
     expect(highlight.shape, isNull);
-    expect(tabs, findsNothing);
+    expect(tabs.hitTestable(), findsOneWidget);
+    expect(tester.getRect(tabs), tabBounds);
     expect(find.text('1 selected'), findsOneWidget);
     expect(badge, findsOneWidget);
-    expect(tester.getCenter(badge).dy, lessThan(tester.getCenter(sync).dy));
-    for (final label in ['Pin', 'Mute', 'Stop', 'Delete']) {
-      final action = find.text(label);
+    expect(tester.getCenter(badge).dy, lessThan(tester.getCenter(calendar).dy));
+    for (final label in ['Select all', 'Pin', 'Mute', 'Stop', 'Delete']) {
+      final action = find.byTooltip(label).hitTestable();
+      expect(action, findsOneWidget);
       expect(
         tester.getCenter(action).dy,
-        greaterThan(tabBottom - BarRoom.pill),
+        lessThan(tester.getTopLeft(calendar).dy),
       );
     }
-
-    InkWell stop() => tester.widget(
-      find.ancestor(of: find.text('Stop'), matching: find.byType(InkWell)),
+    expect(
+      tester.getCenter(find.byTooltip('Delete')).dx,
+      greaterThan(tabBounds.center.dx),
     );
-    expect(stop().onTap, isNull);
-    await tester.tap(find.text('Select all'));
+
+    final stop = find.byTooltip('Stop');
+    await tester.tap(find.byTooltip('Select all'));
     await tester.pumpAndSettle();
     expect(find.text('2 selected'), findsOneWidget);
     expect(badge, findsNWidgets(2));
-    expect(stop().onTap, isNotNull);
+    expect(stop.hitTestable(), findsOneWidget);
+    expect(tester.getCenter(stop).dy, lessThan(tester.getTopLeft(calendar).dy));
+    expect(tabs.hitTestable(), findsOneWidget);
 
     await tester.tap(calendar);
     await tester.pumpAndSettle();
     expect(badge, findsOneWidget);
-    expect(stop().onTap, isNull);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.widgetWithIcon(IconButton, Icons.stop_circle_outlined),
+          )
+          .onPressed,
+      isNull,
+    );
     await tester.tap(find.byTooltip('Cancel'));
     await tester.pumpAndSettle();
     expect(tabs, findsOneWidget);
-    expect(find.text('Pin'), findsNothing);
+    expect(find.byTooltip('Pin'), findsNothing);
     expect(badge, findsNothing);
+    await tester.longPress(calendar);
+    await tester.pumpAndSettle();
+    expect(badge, findsOneWidget);
+    await tester.tap(
+      find.descendant(of: tabs, matching: find.text('Settings')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(find.text('1 selected'), findsNothing);
     await drainDatabase(tester);
   });
 

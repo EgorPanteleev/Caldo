@@ -7017,7 +7017,14 @@ void main() {
         await tester.pump();
         // Only pinned ones left: they can be let go of; none to stop.
         expect(find.byTooltip(s.chatUnpin), findsOneWidget);
-        expect(find.byTooltip(s.chatStop), findsNothing);
+        expect(
+          tester
+              .widget<IconButton>(
+                find.widgetWithIcon(IconButton, Icons.stop_circle_outlined),
+              )
+              .onPressed,
+          isNull,
+        );
 
         await tester.tap(find.byTooltip(s.chatSelectAll));
         await tester.pump();
