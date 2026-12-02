@@ -4127,8 +4127,12 @@ void main() {
         );
         // No bar beside it any more: the name carries the colour.
         expect(find.byKey(const ValueKey('projectBar')), findsNothing);
-        // A tab for each project under the title, the chats listed lit.
-        expect(find.text('All projects'), findsOneWidget);
+        final allTab = find.text('All projects');
+        final caldoTab = find.text('Caldo');
+        bool? selected(Finder tab) =>
+            tester.getSemantics(tab).flagsCollection.isSelected.toBoolOrNull();
+        expect(selected(allTab), isTrue);
+        expect(selected(caldoTab), isFalse);
 
         double timeRight(Finder title) => tester
             .getTopRight(
@@ -4142,12 +4146,15 @@ void main() {
         expect(timeRight(grouped), timeRight(ungrouped));
 
         // A project's tab lists its chats alone, All every one again.
-        await tester.tap(find.text('Caldo'));
+        await tester.tap(caldoTab);
         await tester.pump();
         expect(ungrouped, findsNothing);
-        await tester.tap(find.text('All projects'));
+        expect(selected(allTab), isFalse);
+        expect(selected(caldoTab), isTrue);
+        await tester.tap(allTab);
         await tester.pump();
         expect(ungrouped, findsOneWidget);
+        expect(selected(allTab), isTrue);
 
         await tester.longPress(grouped);
         await tester.pump();
@@ -4155,6 +4162,29 @@ void main() {
         expect(background(ungrouped), Colors.transparent);
       });
     }
+
+    testWidgets('scrolls the project island to reach more tabs', (
+      tester,
+    ) async {
+      Agents.instance
+        ..signedInForTest = true
+        ..projects = const [
+          AgentProject(id: 'a', name: 'Calendar planning'),
+          AgentProject(id: 'b', name: 'Desktop packaging'),
+          AgentProject(id: 'c', name: 'Translation review'),
+        ];
+      addTearDown(() => Agents.instance.signedInForTest = null);
+
+      await pump(tester, 'en', const AgentsScreen());
+      final viewport = find.ancestor(
+        of: find.text('All projects'),
+        matching: find.byType(SingleChildScrollView),
+      );
+      final lastTab = find.text('Translation review').hitTestable();
+      expect(lastTab, findsNothing);
+      await tester.dragUntilVisible(lastTab, viewport, const Offset(-180, 0));
+      expect(lastTab, findsOneWidget);
+    });
 
     testWidgets('names the computer only when there are two', (tester) async {
       final agents = Agents.instance;
