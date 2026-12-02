@@ -59,8 +59,8 @@ enum InstallHitch { allow, failed, refused }
 /// Releases are the GitHub ones, read from the public API with no account
 /// and no token: the repository is public for exactly this reason, since an
 /// app that can read a private repository carries a key to it that anyone
-/// with the APK can take out. Each release carries the same three APKs, and
-/// the one fetched is the one built for this phone's processor. A release
+/// with the APK can take out. The APK fetched is the one built for this
+/// phone's processor. A release
 /// that carries [linuxFile] as well is offered to a desktop, which unpacks
 /// it over itself (`Desktop.replaceWith`); one that does not is offered to
 /// phones alone.
@@ -75,11 +75,10 @@ class Updates {
   static final instance = Updates._();
 
   static const _channel = MethodChannel('caldo/updates');
-  // Every recent release rather than only the latest, so that notes and an
-  // urgent mark on one in between are not lost on a phone that skipped it.
-  static final _releases = Uri.parse(
-    'https://api.github.com/repos/EgorPanteleev/Caldo/releases?per_page=20',
-  );
+  static const _releaseApi =
+      'https://api.github.com/repos/EgorPanteleev/Caldo/releases';
+  static final _latest = Uri.parse('$_releaseApi/latest');
+  static final _releases = Uri.parse('$_releaseApi?per_page=20');
 
   /// Written in a release's notes, marks it as one not to be put off. A
   /// comment, so GitHub's page does not show it.
@@ -99,8 +98,8 @@ class Updates {
 
   /// How often an app left open on screen looks again. Looking only on
   /// starts and returns left a release unseen for as long as Caldo stayed
-  /// in front, which is most of the day on the desktop. Thirty an hour
-  /// keeps well inside GitHub's sixty.
+  /// in front, which is most of the day on the desktop. An up-to-date app
+  /// normally makes one request per check.
   static const _lookEvery = Duration(minutes: 2);
 
   /// Where a release can be read about and fetched by hand.
@@ -296,31 +295,46 @@ class Updates {
     final names = onDesktop
         ? [if (Abi.current() == Abi.linuxX64) linuxFile]
         : [apkFor(abi), 'Caldo-universal.apk'];
+
+    Map<dynamic, dynamic>? latest;
+    try {
+      latest = await _getJson(_latest) as Map<dynamic, dynamic>;
+    } catch (_) {
+      // The release list can still answer if the latest endpoint fails.
+    }
+    if (latest != null && !isNewer(_versionOf(latest), than: installed)) {
+      return null;
+    }
+    // The list may lag behind the latest endpoint. Use both so the newest
+    // build is offered with any skipped notes and urgent marks we can see.
     return pick(
       await _getJson(_releases) as List<dynamic>,
       installed: installed,
       names: names,
+      latestRelease: latest,
     );
   }
 
-  /// The newest of [releases] (GitHub's list) newer than [installed], with
-  /// the first of [names] it carries, or null if it is not newer or carries
-  /// none of them. Drafts and pre-releases don't count.
+  /// The newest release newer than [installed], with the first of [names]
+  /// it carries, or null if it carries none of them. [latestRelease] can
+  /// fill in a missing or stale entry in [releases].
   @visibleForTesting
   static Update? pick(
     List<dynamic> releases, {
     required String installed,
     required List<String> names,
+    Map<dynamic, dynamic>? latestRelease,
   }) {
-    final newer = <(String, Map<dynamic, dynamic>)>[
-      for (final r in releases)
+    final byVersion = <String, Map<dynamic, dynamic>>{
+      for (final r in [...releases, ?latestRelease])
         if (r is Map && r['draft'] != true && r['prerelease'] != true)
-          if (_versionOf(r) case final v when isNewer(v, than: installed))
-            (v, r),
-    ]..sort((a, b) => isNewer(a.$1, than: b.$1) ? -1 : 1);
+          if (_versionOf(r) case final v when isNewer(v, than: installed)) v: r,
+    };
+    final newer = byVersion.entries.toList()
+      ..sort((a, b) => isNewer(a.key, than: b.key) ? -1 : 1);
     if (newer.isEmpty) return null;
 
-    final (version, latest) = newer.first;
+    final MapEntry(key: version, value: latest) = newer.first;
     final assets = [
       for (final a in latest['assets'] as List<dynamic>? ?? const [])
         if (a is Map) a,
@@ -334,7 +348,8 @@ class Updates {
     if (url == null) return null;
 
     final bodies = [
-      for (final (v, r) in newer) (v, r['body'] as String? ?? ''),
+      for (final entry in newer)
+        (entry.key, entry.value['body'] as String? ?? ''),
     ];
     return Update(
       version,
