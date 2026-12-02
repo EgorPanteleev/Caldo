@@ -87,8 +87,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
 
   /// The chats picked out to be pinned, stopped or deleted together, in the
   /// order they were picked. A long press picks the first; while any are,
-  /// a tap picks or puts back, and the head gives its place to what can be
-  /// done with them.
+  /// a tap picks or puts back, and the bar shows what can be done with them.
   final _picked = <String>{};
 
   bool _picking() => _picked.isNotEmpty;
@@ -96,7 +95,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
   /// The project whose chats alone are listed; null for every chat.
   String? _only;
 
-  /// The tab bar's, whose plus starts a new chat here.
+  /// The tab bar's, for the plus and the actions on picked chats.
   BarFoot? _foot;
 
   /// The chats listed: all, or those of the project chosen.
@@ -291,18 +290,18 @@ class _AgentsScreenState extends State<AgentsScreen> {
     ).push(MaterialPageRoute<void>(builder: (_) => const NewChatScreen()));
   }
 
-  /// The plus floating above the tab bar starts a new chat, as it brings
-  /// up the field on Schedule and the calendar; asked for in its place of
-  /// the plus at the head's end. It goes while chats are picked out, as it
-  /// does while tasks are, and where no chat can be started. Wide, there is
-  /// no tab bar, and the head keeps its plus.
-  void _lendPlus({required bool lend}) {
-    final foot = BarRoom.footOf(context);
+  void _lendBar(BarFoot? foot, {required bool canStart, Widget? actions}) {
     if (foot != _foot) _foot?.detach(this);
     _foot = foot;
-    // Both only tell the bar after the frame, so this is safe in build.
-    if (lend) {
-      foot?.attach(this, open: _new, form: _new, undo: null, selection: null);
+    if (canStart || actions != null) {
+      foot?.attach(
+        this,
+        open: canStart ? _new : null,
+        form: canStart ? _new : null,
+        undo: null,
+        selection: null,
+        replacement: actions,
+      );
     } else {
       foot?.detach(this);
     }
@@ -315,7 +314,34 @@ class _AgentsScreenState extends State<AgentsScreen> {
     final chats = _shown;
     final canStart = _agents.signedIn && _agents.workers.isNotEmpty;
     final wide = Desk.wideOf(context);
-    _lendPlus(lend: canStart && !wide && _picked.isEmpty);
+    final foot = wide ? null : BarRoom.footOf(context);
+    final picked = _pickedChats;
+    final picking = picked.isNotEmpty;
+    final actions = <(IconData, String, VoidCallback?)>[
+      if (picking) ...[
+        if (picked.every((c) => c.pinned))
+          (Icons.push_pin, s.chatUnpin, _pinPicked)
+        else
+          (Icons.push_pin_outlined, s.chatPin, _pinPicked),
+        if (picked.every((c) => c.muted))
+          (Icons.notifications_active_outlined, s.chatUnmute, _mutePicked)
+        else
+          (Icons.notifications_off_outlined, s.chatMute, _mutePicked),
+        (
+          Icons.stop_circle_outlined,
+          s.chatStop,
+          picked.any((c) => c.live) ? _stopPicked : null,
+        ),
+        (Icons.delete_outline_rounded, s.delete, _deletePicked),
+      ],
+    ];
+    _lendBar(
+      foot,
+      canStart: canStart && !picking,
+      actions: picking && foot != null
+          ? _ChatSelectionActions(actions: actions)
+          : null,
+    );
     final family = Chat.families(chats);
     final only = _agents.project(_only);
     final Widget body;
@@ -382,7 +408,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
               chat: chat,
               depth: depth,
               fold: fold,
-              picking: _picked.isNotEmpty,
+              picking: picking,
               picked: _picked.contains(chat.id),
               onPick: () => _pick(chat),
             );
@@ -398,60 +424,34 @@ class _AgentsScreenState extends State<AgentsScreen> {
         ),
       );
     }
-    final picked = _pickedChats;
-    final head = picked.isNotEmpty
+    final head = picking
         ? ScreenHeader(
             title: s.selectedCount(picked.length),
-            // Its back arrow is Back's, which puts the picks down.
-            showBack: true,
+            onClose: _drop,
             actions: [
-              if (picked.length < chats.length)
-                IconButton(
-                  icon: Icon(Icons.select_all_rounded, color: p.muted),
-                  tooltip: s.chatSelectAll,
-                  onPressed: () => setState(
-                    () => _picked.addAll([for (final c in chats) c.id]),
+              if (picked.length < chats.length) ...[
+                if (foot == null)
+                  IconButton(
+                    icon: Icon(Icons.select_all_rounded, color: p.muted),
+                    tooltip: s.chatSelectAll,
+                    onPressed: () => _selectAll(chats),
+                  )
+                else
+                  TextButton(
+                    onPressed: () => _selectAll(chats),
+                    style: TextButton.styleFrom(foregroundColor: p.text),
+                    child: Text(s.chatSelectAll),
                   ),
-                ),
-              if (picked.every((c) => c.pinned))
-                IconButton(
-                  icon: Icon(Icons.push_pin, color: p.muted),
-                  tooltip: s.chatUnpin,
-                  onPressed: _pinPicked,
-                )
-              else
-                IconButton(
-                  icon: Icon(Icons.push_pin_outlined, color: p.muted),
-                  tooltip: s.chatPin,
-                  onPressed: _pinPicked,
-                ),
-              if (picked.every((c) => c.muted))
-                IconButton(
-                  icon: Icon(
-                    Icons.notifications_active_outlined,
-                    color: p.muted,
-                  ),
-                  tooltip: s.chatUnmute,
-                  onPressed: _mutePicked,
-                )
-              else
-                IconButton(
-                  icon: Icon(Icons.notifications_off_outlined, color: p.muted),
-                  tooltip: s.chatMute,
-                  onPressed: _mutePicked,
-                ),
-              if (picked.any((c) => c.live))
-                IconButton(
-                  icon: Icon(Icons.stop_circle_outlined, color: p.muted),
-                  tooltip: s.chatStop,
-                  onPressed: _stopPicked,
-                ),
-              IconButton(
-                icon: Icon(Icons.delete_outline_rounded, color: p.muted),
-                tooltip: s.delete,
-                onPressed: _deletePicked,
-              ),
-              const SizedBox(width: 6),
+              ],
+              // Wide windows have a sidebar in place of the tab bar.
+              if (foot == null)
+                for (final (icon, label, tap) in actions)
+                  if (tap != null)
+                    IconButton(
+                      icon: Icon(icon, color: p.muted),
+                      tooltip: label,
+                      onPressed: tap,
+                    ),
             ],
           )
         : ScreenHeader(
@@ -503,7 +503,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 head,
-                if (_agents.signedIn && _agents.projects.isNotEmpty)
+                if (!picking && _agents.signedIn && _agents.projects.isNotEmpty)
                   _ProjectTabs(only: only?.id, onPick: _pickProject),
               ],
             ),
@@ -513,6 +513,9 @@ class _AgentsScreenState extends State<AgentsScreen> {
       ),
     );
   }
+
+  void _selectAll(List<Chat> chats) =>
+      setState(() => _picked.addAll(chats.map((chat) => chat.id)));
 
   /// What a folded family's count is said in: the colour of the one most
   /// wanting the user, if any does.
@@ -536,6 +539,60 @@ class _AgentsScreenState extends State<AgentsScreen> {
       child: EmptyState(icon: icon, title: title, message: message),
     ),
   );
+}
+
+/// Labeled bulk actions fill the same pill as the tabs.
+class _ChatSelectionActions extends StatelessWidget {
+  final List<(IconData, String, VoidCallback?)> actions;
+
+  const _ChatSelectionActions({required this.actions});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    return Material(
+      type: MaterialType.transparency,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (icon, label, tap) in actions)
+            Expanded(
+              child: InkWell(
+                onTap: tap,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        icon,
+                        size: 22,
+                        color: tap != null ? p.text : p.faint,
+                      ),
+                      const SizedBox(height: 3),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            style: TextStyle(
+                              color: tap != null ? p.text : p.faint,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// The colour a chat's state is shown in, as quiet as the rest of the
@@ -718,18 +775,15 @@ class _AgentLogo extends StatelessWidget {
   }
 }
 
-/// A chat's logo with its state mark in the corner. In selection mode,
-/// the selection indicator takes its place.
+/// A chat's logo with a bare state mark below and a selection check above.
 class _ChatLogo extends StatelessWidget {
   final Chat chat;
   final double size;
-  final bool picking;
   final bool picked;
 
   const _ChatLogo({
     required this.chat,
     required this.size,
-    this.picking = false,
     this.picked = false,
   });
 
@@ -742,7 +796,7 @@ class _ChatLogo extends StatelessWidget {
         : size >= _RowShape.logo
         ? 9.0
         : 8.0;
-    final corner = picking ? 18.0 : mark + (size >= 60 ? 10 : 6);
+    final corner = mark + (size >= 60 ? 10 : 6);
     return SizedBox.square(
       dimension: size,
       child: Stack(
@@ -755,18 +809,26 @@ class _ChatLogo extends StatelessWidget {
             child: SizedBox.square(
               dimension: corner,
               child: Center(
-                child: picking
-                    ? Icon(
-                        picked
-                            ? Icons.check_circle_rounded
-                            : Icons.radio_button_unchecked_rounded,
-                        size: corner - 2,
-                        color: picked ? p.text : p.faint,
-                      )
-                    : _StateMark(chat: chat, size: mark),
+                child: _StateMark(chat: chat, size: mark),
               ),
             ),
           ),
+          if (picked)
+            PositionedDirectional(
+              end: -4,
+              top: -4,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: p.panelHi,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.check_circle_rounded,
+                  size: 18,
+                  color: p.text,
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -825,7 +887,7 @@ class _ChatRow extends StatelessWidget {
         ? limitBrief(context, chat.usage)
         : chat.note;
     final logo = _RowShape.logoOf(depth);
-    return Material(
+    final row = Material(
       color: picked ? p.panelHi : Colors.transparent,
       // Not clipped, which cut the hairline's end short: the ink alone
       // keeps to the corners.
@@ -849,12 +911,7 @@ class _ChatRow extends StatelessWidget {
                 child: Column(
                   children: [
                     const SizedBox(height: _RowShape.top),
-                    _ChatLogo(
-                      chat: chat,
-                      size: logo,
-                      picking: picking,
-                      picked: picked,
-                    ),
+                    _ChatLogo(chat: chat, size: logo, picked: picked),
                     ?fold,
                   ],
                 ),
@@ -985,6 +1042,7 @@ class _ChatRow extends StatelessWidget {
         ),
       ),
     );
+    return Semantics(selected: picking ? picked : null, child: row);
   }
 }
 

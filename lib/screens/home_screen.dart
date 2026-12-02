@@ -88,7 +88,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// What the two screens with a field lend the bar: their field, for the
   /// plus, and their Undo and selection, for the bar's place. The agents
-  /// lend it only the plus, for a new chat.
+  /// lend it the plus for a new chat and the actions for selected chats.
   final _feet = {
     AppScreen.schedule.index: BarFoot(),
     AppScreen.calendar.index: BarFoot(),
@@ -699,7 +699,7 @@ class _TabBar extends StatelessWidget {
     // the board, Done and Settings it opened the form on its own, and was
     // asked off them. The agents lend it for a new chat, asked for in place
     // of the plus at their head's end, and take it back where no chat can
-    // be started or while chats are picked out: then nothing is lent.
+    // be started or while chats are picked out.
     final gone = foot?.open == null || (foot?.selection?.active ?? false);
     // The bar and the plus read one copy of the screen between them: each
     // blur reading its own was much of what a frame of a scroll cost.
@@ -737,6 +737,7 @@ class _TabBar extends StatelessWidget {
   }
 
   Widget _bar(BuildContext context) {
+    final replacement = foot?.replacement;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         BarRoom.tabsSide,
@@ -747,21 +748,23 @@ class _TabBar extends StatelessWidget {
       // Undo under the selection, as in the field's place: a tick offered
       // back while cards are being picked out waits beneath the bar for
       // them.
-      child: SelectionSlot(
-        selection: foot?.selection,
-        child: UndoSlot(
-          place: foot?.undo,
-          // A tap on it away from Undo only puts it away. It is over the
-          // tabs, and the tap is more likely to have been meant for them
-          // than for a new task.
-          onField: () {},
-          child: SizedBox(
-            key: tabBarKey,
-            height: _height,
-            child: _screens(context),
-          ),
-        ),
-      ),
+      child: replacement != null
+          ? SizedBox(height: _height, child: _pill(context, replacement))
+          : SelectionSlot(
+              selection: foot?.selection,
+              child: UndoSlot(
+                place: foot?.undo,
+                // A tap on it away from Undo only puts it away. It is over the
+                // tabs, and the tap is more likely to have been meant for them
+                // than for a new task.
+                onField: () {},
+                child: SizedBox(
+                  key: tabBarKey,
+                  height: _height,
+                  child: _screens(context),
+                ),
+              ),
+            ),
     );
   }
 
@@ -795,14 +798,9 @@ class _TabBar extends StatelessWidget {
     // matched to: four points in, it was a pill floating inside a pill. A
     // seam of the bar's fill is kept, or the pill's grey runs into the rim
     // and the rim is lost round the picked tab.
-    const inset = 1.0;
-    final pill = Container(
-      padding: const EdgeInsets.all(inset),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(_height / 2),
-        border: Border.all(color: BarRoom.rim(p), width: BarRoom.rimWidth),
-      ),
-      child: LayoutBuilder(
+    return _pill(
+      context,
+      LayoutBuilder(
         builder: (context, box) {
           final width = box.maxWidth / tabs.length;
           return Stack(
@@ -840,13 +838,25 @@ class _TabBar extends StatelessWidget {
         },
       ),
     );
+  }
+
+  Widget _pill(BuildContext context, Widget child) {
+    final p = AppTheme.of(context);
+    final radius = BorderRadius.circular(_height / 2);
     // A little frosted: what scrolls under the bar shows through it,
     // blurred, rather than the bar being a solid slab over the screen.
     return EffectGlass(
       surface: Surface.tabBar,
-      radius: BorderRadius.circular(_height / 2),
+      radius: radius,
       tint: BarRoom.tint(p),
-      child: pill,
+      child: Container(
+        padding: const EdgeInsets.all(1),
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          border: Border.all(color: BarRoom.rim(p), width: BarRoom.rimWidth),
+        ),
+        child: child,
+      ),
     );
   }
 }

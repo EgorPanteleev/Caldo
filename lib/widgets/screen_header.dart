@@ -16,6 +16,7 @@ class ScreenHeader extends StatelessWidget {
   final String title;
   final int? count;
   final bool showBack;
+  final VoidCallback? onClose;
   final List<Widget> actions;
 
   /// Which of the task views this is, if it is one.
@@ -26,6 +27,7 @@ class ScreenHeader extends StatelessWidget {
     required this.title,
     this.count,
     this.showBack = false,
+    this.onClose,
     this.actions = const [],
     this.view,
   });
@@ -35,7 +37,12 @@ class ScreenHeader extends StatelessWidget {
     final p = AppTheme.of(context);
     final views = view == null || showBack ? null : TaskViews.of(context);
     return Padding(
-      padding: EdgeInsets.fromLTRB(showBack ? 4 : 20, 12, 12, 8),
+      padding: EdgeInsets.fromLTRB(
+        showBack || onClose != null ? 4 : 20,
+        12,
+        12,
+        8,
+      ),
       // In a desktop's wide window every screen's title stands at one
       // height, whether or not there is a button beside it to make the row
       // that tall: the sidebar swaps one for the next where it stands, and
@@ -44,7 +51,13 @@ class ScreenHeader extends StatelessWidget {
         constraints: BoxConstraints(minHeight: Desk.wideOf(context) ? 48 : 0),
         child: Row(
           children: [
-            if (showBack)
+            if (onClose case final close?)
+              IconButton(
+                icon: Icon(Icons.close, color: p.muted),
+                tooltip: S.of(context).cancel,
+                onPressed: close,
+              )
+            else if (showBack)
               IconButton(
                 icon: Icon(Icons.arrow_back, color: p.muted),
                 onPressed: () => Navigator.of(context).maybePop(),
