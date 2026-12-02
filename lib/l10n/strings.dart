@@ -568,6 +568,12 @@ class S {
   String get chatCarriedOnCut => _word('chatCarriedOnCut');
   String get chatSendNow => _word('chatSendNow');
   String get chatLaterEdit => _word('chatLaterEdit');
+  String get chatEdit => _word('chatEdit');
+  String get chatEdited => _word('chatEdited');
+  String chatEditedNote(String text) => _fill('chatEditedNote', {'text': text});
+  String get chatEditing => _word('chatEditing');
+  String get chatCopy => _word('chatCopy');
+  String get chatCopied => _word('chatCopied');
   String get chatToTerminal => _word('chatToTerminal');
   String get chatToChat => _word('chatToChat');
   String get chatInTerminalNow => _word('chatInTerminalNow');

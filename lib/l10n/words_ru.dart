@@ -732,6 +732,12 @@ const Map<String, Object> ru = {
   'chatCarriedOnCut': "Продолжено после обрыва",
   'chatSendNow': "Отправить сейчас",
   'chatLaterEdit': "Изменить",
+  'chatEdit': "Изменить",
+  'chatEdited': "изменено",
+  'chatEditedNote': "Изменено: «{text}»",
+  'chatEditing': "Редактирование",
+  'chatCopy': "Копировать",
+  'chatCopied': "Скопировано",
   'chatAttachFiles': "Прикрепить",
   'chatFileTooBig': "Больше 50 МБ, в чат не отправить: {name}",
   'chatFilesFailed':

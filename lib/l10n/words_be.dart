@@ -734,6 +734,12 @@ const Map<String, Object> be = {
   'chatCarriedOnCut': "Працягнута пасля перапынку",
   'chatSendNow': "Адправіць зараз",
   'chatLaterEdit': "Змяніць",
+  'chatEdit': "Змяніць",
+  'chatEdited': "зменена",
+  'chatEditedNote': "Зменена: «{text}»",
+  'chatEditing': "Рэдагаванне",
+  'chatCopy': "Капіяваць",
+  'chatCopied': "Скапіявана",
   'chatAttachFiles': "Прымацаваць",
   'chatFileTooBig': "Больш за 50 МБ, у чат не адправіць: {name}",
   'chatFilesFailed':

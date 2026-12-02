@@ -67,6 +67,10 @@ class TalkView extends StatefulWidget {
   /// item at the foot.
   final List<TalkMark> marks;
 
+  /// A tap on a message of the user's own: what can be done to it (edit,
+  /// copy); null where nothing is offered.
+  final ValueChanged<ChatItem>? onSaid;
+
   const TalkView({
     super.key,
     required this.feed,
@@ -81,6 +85,7 @@ class TalkView extends StatefulWidget {
     this.bottomOverlap = 0,
     this.seenKey,
     this.marks = const [],
+    this.onSaid,
   });
 
   @override
@@ -483,6 +488,12 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
       error: false,
       icon: Icons.play_arrow_rounded,
     ),
+    // What the agent was told of an edit, shown as a note of it.
+    'user' when item.body['edit'] != null => _Note(
+      text: S.of(context).chatEditedNote(item.text.trim().split('\n').first),
+      error: false,
+      icon: Icons.edit_outlined,
+    ),
     'user' => _Said(
       text: item.text,
       files: item.body['files'],
@@ -490,6 +501,10 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
       sender: item.body['sender'],
       at: item.at,
       read: _layout.answered(i),
+      edited: item.body['edited'] == true,
+      onTap: widget.onSaid == null || item.body['sender'] is Map
+          ? null
+          : () => widget.onSaid!(item),
     ),
     'text' when item.body['files'] is List => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -664,6 +679,12 @@ class _Said extends StatelessWidget {
   /// Whether the agent has answered it since: two ticks, not one.
   final bool read;
 
+  /// Whether the user has edited it since it was sent.
+  final bool edited;
+
+  /// A tap on the user's own bubble: what can be done to it.
+  final VoidCallback? onTap;
+
   const _Said({
     required this.text,
     required this.feed,
@@ -671,6 +692,8 @@ class _Said extends StatelessWidget {
     this.sender,
     this.at,
     this.read = false,
+    this.edited = false,
+    this.onTap,
   });
 
   @override
@@ -678,26 +701,29 @@ class _Said extends StatelessWidget {
     final p = AppTheme.of(context);
     final from = sender;
     if (from is! Map) {
+      final bubble = Container(
+        padding: const EdgeInsets.fromLTRB(14, 9, 14, 10),
+        decoration: BoxDecoration(
+          color: p.panelHi,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: at == null && !edited
+            ? _content(p, right: true)
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  _content(p, right: true),
+                  const SizedBox(height: 2),
+                  _Sent(at: at, read: read, edited: edited),
+                ],
+              ),
+      );
       return _bubble(
         right: true,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 9, 14, 10),
-          decoration: BoxDecoration(
-            color: p.panelHi,
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: at == null
-              ? _content(p, right: true)
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    _content(p, right: true),
-                    const SizedBox(height: 2),
-                    _Sent(at: at!, read: read),
-                  ],
-                ),
-        ),
+        child: onTap == null
+            ? bubble
+            : GestureDetector(onTap: onTap, child: bubble),
       );
     }
 
@@ -2019,28 +2045,36 @@ class _Working extends StatelessWidget {
 /// tick once they are with the agent — two once it has answered, as a
 /// messenger marks a message read. Kept out of a selection.
 class _Sent extends StatelessWidget {
-  final DateTime at;
+  final DateTime? at;
   final bool read;
 
-  const _Sent({required this.at, required this.read});
+  /// "edited" ahead of the time, as a messenger says it.
+  final bool edited;
+
+  const _Sent({required this.at, required this.read, this.edited = false});
 
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
+    final style = TextStyle(color: p.faint, fontSize: 11);
+    final at = this.at;
     return SelectionContainer.disabled(
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            _time(context, at),
-            style: TextStyle(color: p.faint, fontSize: 11),
-          ),
-          const SizedBox(width: 3),
-          Icon(
-            read ? Icons.done_all_rounded : Icons.done_rounded,
-            size: 14,
-            color: p.faint,
-          ),
+          if (edited) ...[
+            Text(S.of(context).chatEdited, style: style),
+            if (at != null) const SizedBox(width: 4),
+          ],
+          if (at != null) ...[
+            Text(_time(context, at), style: style),
+            const SizedBox(width: 3),
+            Icon(
+              read ? Icons.done_all_rounded : Icons.done_rounded,
+              size: 14,
+              color: p.faint,
+            ),
+          ],
         ],
       ),
     );

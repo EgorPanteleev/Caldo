@@ -701,6 +701,12 @@ const Map<String, Object> nl = {
   'chatCarriedOnCut': "Doorgegaan na een onderbreking",
   'chatSendNow': "Nu versturen",
   'chatLaterEdit': "Bewerken",
+  'chatEdit': "Bewerken",
+  'chatEdited': "bewerkt",
+  'chatEditedNote': "Bewerkt: ‘{text}’",
+  'chatEditing': "Bewerken",
+  'chatCopy': "Kopiëren",
+  'chatCopied': "Gekopieerd",
   'chatAttachFiles': "Bijvoegen",
   'chatFileTooBig': "Groter dan 50 MB, kan niet naar een chat: {name}",
   'chatFilesFailed':

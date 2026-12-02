@@ -520,6 +520,8 @@ class ChatTools {
                     ? 'An assistant outside Caldo'
                     : 'Chat ${_short('${sender['chat']}')}'
                           '${sender['chat'] == self ? ' (you)' : ''}'
+              : body['edit'] != null
+              ? 'User (edited an earlier message to)'
               : 'User';
           said.add('$who: ${clip(text, 4000)}');
         case 'text':

@@ -739,6 +739,12 @@ const Map<String, Object> uk = {
   'chatCarriedOnCut': "Продовжено після переривання",
   'chatSendNow': "Надіслати зараз",
   'chatLaterEdit': "Змінити",
+  'chatEdit': "Змінити",
+  'chatEdited': "змінено",
+  'chatEditedNote': "Змінено: «{text}»",
+  'chatEditing': "Редагування",
+  'chatCopy': "Копіювати",
+  'chatCopied': "Скопійовано",
   'chatAttachFiles': "Прикріпити",
   'chatFileTooBig': "Понад 50 МБ, у чат не надіслати: {name}",
   'chatFilesFailed':

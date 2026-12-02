@@ -41,6 +41,7 @@ abstract final class Wire {
     'clear',
     'compact',
     'picture',
+    'edit',
   };
 
   /// `chat_items.kind`: what a chat's transcript is made of.

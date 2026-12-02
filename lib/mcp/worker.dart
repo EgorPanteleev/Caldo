@@ -953,6 +953,11 @@ class Worker {
       case 'answer' when talker != null:
         final (item, choice, answers) = answerOf(row['data'] as String?);
         if (item != null) talker.answer(item, choice, answers: answers);
+      case 'edit' when talker != null:
+        final (item, text) = editOf(row['data'] as String?);
+        if (item == null) break;
+        notices.heard(chat, null);
+        await _inTurn(chat, () => talker.edit(item, text));
       case 'interrupt' when talker != null:
         talker.interrupt();
       case 'clear' when talker != null:
@@ -3109,6 +3114,7 @@ class _Talker implements TalkSink {
     String? id,
     List<Given> files = const [],
     Map? sender,
+    Map<String, Object?>? shownAs,
   }) async {
     if (text.trim().isEmpty && files.isEmpty) return;
     lastActivity = DateTime.now();
@@ -3116,9 +3122,43 @@ class _Talker implements TalkSink {
     _carryAfterCut?.cancel();
     _carryAfterCut = null;
     await wake();
-    talk!.say(text, id: id, files: files, sender: sender, before: before);
+    talk!.say(
+      text,
+      id: id,
+      files: files,
+      sender: sender,
+      before: before,
+      shownAs: shownAs,
+    );
     before = null;
     _owed++;
+  }
+
+  /// [id], a message of the user's, as they edited it to [text]: its item
+  /// takes the new words, marked edited, and the agent is told what it
+  /// said and says now — in a note of its own, not a message of theirs.
+  Future<void> edit(String id, String text) async {
+    if (forgotten || text.trim().isEmpty) return;
+    final db = await worker._db;
+    final row = await db
+        .from('chat_items')
+        .select('kind, body')
+        .eq('chat_id', ask.id)
+        .eq('id', id)
+        .maybeSingle();
+    final body = row?['body'];
+    // Only the user's own words: not another chat's, nor an event's.
+    if (row?['kind'] != 'user' || body is! Map || body['sender'] != null) {
+      return;
+    }
+    final was = '${body['text'] ?? ''}';
+    if (was == text) return;
+    item(id, 'user', {
+      ...Map<String, Object?>.from(body),
+      'text': text,
+      'edited': true,
+    });
+    await say(editedWords(was, text), shownAs: {'text': text, 'edit': id});
   }
 
   /// Messages handed to its program and not yet answered: one said during
@@ -3855,6 +3895,14 @@ bool _holdsNul(Object? value) => switch (value) {
   List l => l.any(_holdsNul),
   _ => false,
 };
+
+/// An edit's `chat_in` data, "item words": the message's item and
+/// the words it now says.
+(String?, String) editOf(String? data) {
+  final space = data?.indexOf(' ') ?? -1;
+  if (space <= 0) return (null, '');
+  return (data!.substring(0, space), data.substring(space + 1));
+}
 
 /// An answer as the app writes it: "choice item", and after them, to
 /// questions asked of the user, the answers as JSON by each question's

@@ -658,6 +658,8 @@ String? switchWords(String was, List<Map> items, {int most = 24000}) {
       ('text', _) => 'Agent',
       (_, {'event': _}) => 'Caldo',
       (_, Map _) => 'Another chat',
+      // Its words already stand in the message edited, above.
+      _ when body['edit'] != null => 'User (edited an earlier message to)',
       _ => 'User',
     };
     final line = '$who: $text';
@@ -1090,6 +1092,18 @@ String withSender(String text, Map? sender) {
 /// first message, after what it is to know of its parent's.
 String withBefore(String? before, String text) =>
     before == null || before.trim().isEmpty ? text : '$before\n\n$text';
+
+/// What an agent is told of a message of the user's they edited in the
+/// app: the words it answered may be gone, so it is told both, and that
+/// the edit is no new message of theirs.
+String editedWords(String was, String now) =>
+    '[The user edited a message they sent earlier in this chat. It said:]'
+    '\n\n${_blockQuoted(was)}\n\n[It now says:]\n\n${_blockQuoted(now)}\n\n'
+    '[Take the edited words as what they meant, and carry on from them '
+    'where that changes anything.]';
+
+String _blockQuoted(String text) =>
+    text.trim().split('\n').map((line) => '> $line').join('\n');
 
 /// "340 B", "12 KB", "2.1 MB".
 String sizeWord(int bytes) => bytes < 1024

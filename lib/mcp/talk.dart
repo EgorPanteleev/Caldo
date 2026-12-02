@@ -114,13 +114,15 @@ abstract class Talk {
   /// for it, so the words it showed at once are these. [sender] if another
   /// chat's agent sent it, not the user (`withSender`). [before] is told
   /// the agent ahead of [text] but not shown in the chat: what a subchat
-  /// is to know of its parent's.
+  /// is to know of its parent's. [shownAs] is its item's body in place
+  /// of the words told: an edit's, shown as a note of it.
   void say(
     String text, {
     String? id,
     List<Given> files = const [],
     Map? sender,
     String? before,
+    Map<String, Object?>? shownAs,
   });
 
   /// [choice] is `allow`, `always` or `deny`; or `answer` to questions
@@ -338,11 +340,12 @@ class ClaudeTalk extends Talk {
     List<Given> files = const [],
     Map? sender,
     String? before,
+    Map<String, Object?>? shownAs,
   }) {
     sink.item(
       id ?? 'u${DateTime.now().microsecondsSinceEpoch}',
       'user',
-      saidBody(text, files, sender: sender),
+      shownAs ?? saidBody(text, files, sender: sender),
     );
     sink.stands('running');
     _write({
@@ -1161,11 +1164,12 @@ class CodexTalk extends Talk {
     List<Given> files = const [],
     Map? sender,
     String? before,
+    Map<String, Object?>? shownAs,
   }) {
     sink.item(
       id ?? 'u${DateTime.now().microsecondsSinceEpoch}',
       'user',
-      saidBody(text, files, sender: sender),
+      shownAs ?? saidBody(text, files, sender: sender),
     );
     final input = withBefore(
       before,
