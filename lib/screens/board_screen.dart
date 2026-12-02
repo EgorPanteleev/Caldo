@@ -860,12 +860,12 @@ class _TypeSquare extends StatelessWidget {
         borderRadius: BorderRadius.circular(3),
       ),
       child: done
-          ? const Icon(Icons.check_rounded, size: 14, color: Colors.white)
+          ? Icon(Icons.check_rounded, size: 14, color: ListStyle.markOn(color))
           : Container(
               width: 8,
               height: 8,
               decoration: BoxDecoration(
-                border: Border.all(color: Colors.white, width: 1.6),
+                border: Border.all(color: ListStyle.markOn(color), width: 1.6),
                 borderRadius: BorderRadius.circular(1.5),
               ),
             ),

@@ -254,6 +254,7 @@ const Map<String, Object> it = {
   'priority.high': "Alta",
   'sectionColour': "COLORE",
   'customColour': "Colore personalizzato",
+  'recentColours': "Recenti",
   'list': "Lista",
   'deleteTaskQuestion': "Eliminare l’attività?",
   'willBeRemoved': "«{title}» sarà eliminata.",

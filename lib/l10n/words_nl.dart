@@ -252,6 +252,7 @@ const Map<String, Object> nl = {
   'priority.high': "Hoog",
   'sectionColour': "KLEUR",
   'customColour': "Eigen kleur",
+  'recentColours': "Recent",
   'list': "Lijst",
   'deleteTaskQuestion': "Taak verwijderen?",
   'willBeRemoved': "‘{title}’ wordt verwijderd.",

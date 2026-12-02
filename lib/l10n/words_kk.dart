@@ -247,6 +247,7 @@ const Map<String, Object> kk = {
   'priority.high': "Жоғары",
   'sectionColour': "ТҮС",
   'customColour': "Өз түсі",
+  'recentColours': "Соңғылары",
   'list': "Тізім",
   'deleteTaskQuestion': "Тапсырма жойылсын ба?",
   'willBeRemoved': "«{title}» жойылады.",

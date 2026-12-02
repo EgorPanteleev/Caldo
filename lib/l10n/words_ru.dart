@@ -252,6 +252,7 @@ const Map<String, Object> ru = {
   'priority.high': "Высокий",
   'sectionColour': "ЦВЕТ",
   'customColour': "Свой цвет",
+  'recentColours': "Недавние",
   'list': "Список",
   'deleteTaskQuestion': "Удалить задачу?",
   'willBeRemoved': "Задача «{title}» будет удалена.",

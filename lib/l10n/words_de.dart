@@ -253,6 +253,7 @@ const Map<String, Object> de = {
   'priority.high': "Hoch",
   'sectionColour': "FARBE",
   'customColour': "Eigene Farbe",
+  'recentColours': "Zuletzt",
   'list': "Liste",
   'deleteTaskQuestion': "Aufgabe löschen?",
   'willBeRemoved': "„{title}“ wird entfernt.",

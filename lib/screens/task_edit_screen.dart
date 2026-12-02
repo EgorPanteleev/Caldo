@@ -1281,7 +1281,10 @@ class _Tick extends StatelessWidget {
       border: Border.all(color: color, width: 1.6),
     ),
     child: CustomPaint(
-      painter: CheckMark(progress: done ? 1 : 0, color: Colors.white),
+      painter: CheckMark(
+        progress: done ? 1 : 0,
+        color: ListStyle.markOn(color),
+      ),
     ),
   );
 }

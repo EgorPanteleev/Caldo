@@ -247,6 +247,7 @@ const Map<String, Object> tr = {
   'priority.high': "Yüksek",
   'sectionColour': "RENK",
   'customColour': "Özel renk",
+  'recentColours': "Son kullanılanlar",
   'list': "Liste",
   'deleteTaskQuestion': "Görev silinsin mi?",
   'willBeRemoved': "\"{title}\" silinecek.",

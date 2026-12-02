@@ -37,6 +37,97 @@ void main() {
     );
   });
 
+  test('a tick on white is drawn dark, on every preset white', () {
+    expect(ListStyle.markOn(const Color(0xFFFFFFFF)), isNot(Colors.white));
+    expect(ListStyle.markOn(const Color(0xFF000000)), Colors.white);
+    for (final style in ListStyle.presets) {
+      expect(ListStyle.markOn(style.color), Colors.white, reason: style.id);
+    }
+  });
+
+  Future<SettingsProvider> pumpSelector(
+    WidgetTester tester,
+    ValueChanged<String?> changed, {
+    String? Function()? value,
+  }) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.reset);
+    final settings = SettingsProvider();
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: settings,
+        child: MaterialApp(
+          theme: AppTheme.dark(AppAccent.presets.first),
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(20),
+              child: StatefulBuilder(
+                builder: (context, setState) => ColourSelector(
+                  value: value?.call(),
+                  groupColour: ListStyle.byId('violet').color,
+                  sample: 'Essay',
+                  onChanged: (v) => setState(() => changed(v)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return settings;
+  }
+
+  testWidgets('black, white and greys can be made, and come back as recent', (
+    tester,
+  ) async {
+    String? value;
+    final settings = await pumpSelector(
+      tester,
+      (v) => value = v,
+      value: () => value,
+    );
+
+    // The square's bottom is black, however saturated.
+    await tester.tap(find.byKey(customColourKey));
+    await tester.pumpAndSettle();
+    final square = tester.getRect(find.byKey(shadeSquareKey));
+    await tester.tapAt(square.bottomRight - const Offset(2, 1));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(value, '#000000');
+
+    // Its top left corner is white. The sheet has a row of recent colours
+    // now, so the square stands higher.
+    await tester.tap(find.byKey(customColourKey));
+    await tester.pumpAndSettle();
+    final higher = tester.getRect(find.byKey(shadeSquareKey));
+    await tester.tapAt(higher.topLeft + const Offset(2, 1));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(value, '#FFFFFF');
+
+    // A grey is one tap; the recent ones are offered on the sheet as well.
+    await tester.tap(find.byKey(customColourKey));
+    await tester.pumpAndSettle();
+    expect(find.text('Recent'), findsOneWidget);
+    expect(find.text('#FFFFFF'), findsOneWidget);
+    final greys = find.byWidgetPredicate(
+      (w) =>
+          w is AnimatedContainer &&
+          (w.decoration as BoxDecoration?)?.color == const Color(0xFF6D6D6D),
+    );
+    await tester.tap(greys);
+    await tester.pump();
+    expect(find.text('#6D6D6D'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(value, '#6D6D6D');
+    expect(settings.customColours, ['#6D6D6D', '#FFFFFF', '#000000']);
+  });
+
   testWidgets('the plus makes a colour, which is picked and offered again', (
     tester,
   ) async {

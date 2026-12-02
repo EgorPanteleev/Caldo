@@ -988,6 +988,7 @@ class S {
   String priorityName(Priority priority) => _word('priority.${priority.name}');
   String get sectionColour => _word('sectionColour');
   String get customColour => _word('customColour');
+  String get recentColours => _word('recentColours');
   String get list => _word('list');
   String get deleteTaskQuestion => _word('deleteTaskQuestion');
   String willBeRemoved(String title) =>

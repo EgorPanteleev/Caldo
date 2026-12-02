@@ -251,6 +251,7 @@ const Map<String, Object> be = {
   'priority.high': "Высокі",
   'sectionColour': "КОЛЕР",
   'customColour': "Свой колер",
+  'recentColours': "Нядаўнія",
   'list': "Спіс",
   'deleteTaskQuestion': "Выдаліць задачу?",
   'willBeRemoved': "Задача «{title}» будзе выдалена.",
