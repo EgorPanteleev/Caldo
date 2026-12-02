@@ -48,6 +48,10 @@ void main() {
     'size': 120,
   };
 
+  Finder tile(String id) => find.byWidgetPredicate(
+    (widget) => widget is Semantics && widget.properties.label == '$id.jpg',
+  );
+
   testWidgets('gallery attaches only the confirmed photos in selection order', (
     tester,
   ) async {
@@ -70,22 +74,32 @@ void main() {
           return null;
       }
     }, (result) => picked = result);
-    final heading = find.text(s.attachmentGallery);
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      0,
+    );
+    expect(find.text(s.attachmentBrowseFiles), findsNothing);
+    expect(tile('1'), findsOneWidget);
+    final heading = find.text(s.chatAttachFiles);
     final collapsedAt = tester.getTopLeft(heading).dy;
     await tester.drag(heading, const Offset(0, -250));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(heading).dy, lessThan(collapsedAt));
 
     for (final id in ['2', '3', '2', '1']) {
-      await tester.tap(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is Semantics && widget.properties.label == '$id.jpg',
-        ),
-      );
+      await tester.tap(tile(id));
       await tester.pumpAndSettle();
     }
 
+    await tester.tap(find.text(s.chatFiles));
+    await tester.pumpAndSettle();
+    expect(find.text(s.attachmentBrowseFiles), findsOneWidget);
+    expect(find.byTooltip(s.attachmentBrowsePhotos), findsNothing);
+    expect(tile('3'), findsNothing);
+
+    await tester.tap(find.text(s.attachmentGallery));
+    await tester.pumpAndSettle();
+    expect(tile('3'), findsOneWidget);
     expect(copied, isNull);
     await tester.tap(find.text('${s.chatAttachFiles} (2)'));
     await tester.pumpAndSettle();
@@ -97,6 +111,7 @@ void main() {
     tester,
   ) async {
     final methods = <String>[];
+    var filePicks = 0;
     Picked? picked;
     await show(tester, (call) async {
       methods.add(call.method);
@@ -105,6 +120,7 @@ void main() {
           return {'access': 'none', 'photos': [], 'more': false};
         case 'pick':
           expect(call.arguments['from'], 'files');
+          if (filePicks++ == 0) return null;
           return {
             'attached': [photo('file')],
           };
@@ -120,7 +136,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(methods, ['galleryPage', 'galleryAccess', 'galleryPage']);
 
-    await tester.tap(find.text(s.attachFile));
+    await tester.tap(find.text(s.chatFiles));
+    await tester.pumpAndSettle();
+    expect(methods, ['galleryPage', 'galleryAccess', 'galleryPage']);
+    expect(find.text(s.attachmentPhotoAccess), findsNothing);
+    expect(find.text(s.attachmentBrowsePhotos), findsNothing);
+
+    final browseFiles = find.text(s.attachmentBrowseFiles);
+    await tester.tap(browseFiles);
+    await tester.pumpAndSettle();
+    expect(picked, isNull);
+    expect(browseFiles, findsOneWidget);
+
+    await tester.tap(browseFiles);
     await tester.pumpAndSettle();
     expect(picked?.attached.single.name, 'file.jpg');
   });

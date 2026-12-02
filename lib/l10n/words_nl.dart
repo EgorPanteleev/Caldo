@@ -208,6 +208,7 @@ const Map<String, Object> nl = {
   'attachFile': "Bestand",
   'attachmentGallery': "Galerij",
   'attachmentBrowsePhotos': "Blader door foto’s",
+  'attachmentBrowseFiles': "Blader door bestanden",
   'attachmentPhotoAccess': "Geef toegang tot foto’s",
   'attachmentMorePhotos': "Sta meer foto’s toe",
   'attachmentNoPhotos': "Geen foto’s om te tonen",

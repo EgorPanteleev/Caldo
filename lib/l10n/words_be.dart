@@ -206,6 +206,7 @@ const Map<String, Object> be = {
   'attachFile': "Файл",
   'attachmentGallery': "Галерэя",
   'attachmentBrowsePhotos': "Выбраць фота",
+  'attachmentBrowseFiles': "Выбраць файлы",
   'attachmentPhotoAccess': "Дазволіць доступ да фота",
   'attachmentMorePhotos': "Дазволіць больш фота",
   'attachmentNoPhotos': "Няма фота",

@@ -208,6 +208,7 @@ const Map<String, Object> es = {
   'attachFile': "Archivo",
   'attachmentGallery': "Galería",
   'attachmentBrowsePhotos': "Explorar fotos",
+  'attachmentBrowseFiles': "Explorar archivos",
   'attachmentPhotoAccess': "Permitir acceso a las fotos",
   'attachmentMorePhotos': "Permitir más fotos",
   'attachmentNoPhotos': "No hay fotos para mostrar",

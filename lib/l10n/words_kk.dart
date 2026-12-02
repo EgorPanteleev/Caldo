@@ -202,6 +202,7 @@ const Map<String, Object> kk = {
   'attachFile': "Файл",
   'attachmentGallery': "Галерея",
   'attachmentBrowsePhotos': "Фотоларды шолу",
+  'attachmentBrowseFiles': "Файлдарды шолу",
   'attachmentPhotoAccess': "Фотоларға рұқсат беру",
   'attachmentMorePhotos': "Басқа фотоларға рұқсат беру",
   'attachmentNoPhotos': "Көрсететін фото жоқ",

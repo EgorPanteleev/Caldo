@@ -207,6 +207,7 @@ const Map<String, Object> pl = {
   'attachFile': "Plik",
   'attachmentGallery': "Galeria",
   'attachmentBrowsePhotos': "Przeglądaj zdjęcia",
+  'attachmentBrowseFiles': "Przeglądaj pliki",
   'attachmentPhotoAccess': "Zezwól na dostęp do zdjęć",
   'attachmentMorePhotos': "Zezwól na więcej zdjęć",
   'attachmentNoPhotos': "Brak zdjęć do wyświetlenia",
