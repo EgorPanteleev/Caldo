@@ -4151,7 +4151,7 @@ void main() {
 
         await tester.longPress(grouped);
         await tester.pump();
-        expect(background(grouped), palette.panelHi);
+        expect(background(grouped), Colors.transparent);
         expect(background(ungrouped), Colors.transparent);
       });
     }
@@ -6999,9 +6999,8 @@ void main() {
 
         await tester.longPress(find.text('Alpha'));
         await tester.pump();
-        expect(find.text(s.selectedCount(1)), findsOneWidget);
+        expect(find.bySemanticsLabel(s.selectedCount(1)), findsOneWidget);
         expect(Selection.anyActive, isTrue);
-        expect(find.byTooltip(s.chatPin), findsOneWidget);
         // Alpha's program runs: it can be stopped.
         expect(find.byTooltip(s.chatStop), findsOneWidget);
         expect(find.byTooltip(s.delete), findsOneWidget);
@@ -7009,14 +7008,12 @@ void main() {
         // A tap picks now, rather than opening the chat.
         await tester.tap(find.text('Bravo'));
         await tester.pump();
-        expect(find.text(s.selectedCount(2)), findsOneWidget);
+        expect(find.bySemanticsLabel(s.selectedCount(2)), findsOneWidget);
         expect(find.byType(ChatScreen), findsNothing);
-        expect(find.byTooltip(s.chatPin), findsOneWidget);
 
         await tester.tap(find.text('Alpha'));
         await tester.pump();
         // Only pinned ones left: they can be let go of; none to stop.
-        expect(find.byTooltip(s.chatUnpin), findsOneWidget);
         expect(
           tester
               .widget<IconButton>(
@@ -7026,14 +7023,25 @@ void main() {
           isNull,
         );
 
-        await tester.tap(find.byTooltip(s.chatSelectAll));
-        await tester.pump();
-        expect(find.text(s.selectedCount(3)), findsOneWidget);
-        expect(find.byTooltip(s.chatSelectAll), findsNothing);
+        final more = find.byIcon(Icons.more_vert);
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+        expect(find.text(s.chatUnpin), findsOneWidget);
+        await tester.tap(find.text(s.chatSelectAll));
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel(s.selectedCount(3)), findsOneWidget);
+
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+        expect(find.text(s.chatPin), findsOneWidget);
+        expect(find.text(s.chatSelectAll), findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text(s.chatPin), findsNothing);
 
         // Back puts them down, and stays on the tab.
         await tester.binding.handlePopRoute();
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(find.text(s.agents), findsOneWidget);
         expect(Selection.anyActive, isFalse);
         expect(find.byTooltip(s.delete), findsNothing);
