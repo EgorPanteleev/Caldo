@@ -8,6 +8,7 @@
 #endif
 
 #include "flutter/generated_plugin_registrant.h"
+#include "impeller.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -141,6 +142,8 @@ static void my_application_activate(GApplication* application) {
       project, self->dart_entrypoint_arguments);
 
   FlView* view = fl_view_new(project);
+  // Before the view is realized, which is when its engine starts.
+  impeller_enable(fl_view_get_engine(view));
   GdkRGBA background_color;
   // The app's dark ground, so the first frame doesn't flash a different black.
   gdk_rgba_parse(&background_color, "#111112");
