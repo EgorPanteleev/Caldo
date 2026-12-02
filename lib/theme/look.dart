@@ -97,11 +97,14 @@ class Look {
     final own = _ownColourOf(surface, brightness);
     final base = pipelineOf(surface)?.baseOf(brightness);
     if (base == null || !surface.coloured) return own;
+    // A solid surface is filled with it at its own alpha — whole, but for
+    // the dim — and a glass lays it at the pipeline's opacity.
+    final glass = glassOf(surface);
     return base.withValues(
       alpha:
-          pipelineOf(surface)!.opacity ??
+          (glass ? pipelineOf(surface)!.opacity : null) ??
           own?.a ??
-          surface.fillAs(glass: glassOf(surface)),
+          surface.fillAs(glass: glass),
     );
   }
 
@@ -488,10 +491,11 @@ class Look {
   /// Reads the surfaces a look had before the like ones were one into
   /// those they are part of now, by name: the tab bar's — else the plus's —
   /// into the bar's; the raised grey's colour into the menus'; the chat
-  /// field's effects into the fields' (its colour, a glass's, is let go: on
-  /// every field it would have them all see through); and the ground's
-  /// colour and effects, which the sheets were drawn with, into the
-  /// popups', so nothing is seen to change.
+  /// field's effects, unless as it was built, into the fields' (its colour,
+  /// a glass's, is let go: on every field it would have them all see
+  /// through); and the ground's effects and pipeline, which the sheets
+  /// were drawn with, into the popups', so nothing is seen to change. The
+  /// popups' colour is the ground's palette colour already.
   static void _merge(
     Map<String, List<Effect>> effects,
     Map<String, int> colours,
@@ -516,10 +520,11 @@ class Look {
 
     if (effects['ground'] case final list?) effects['popups'] = list;
     if (uses['ground'] case final int id) uses['popups'] = id;
-    for (final b in Brightness.values) {
-      if (colours['${b.name}.ground'] case final int argb) {
-        colours['${b.name}.popups'] = argb;
-      }
+    // As built, the chat's field is still drawn so where it stands.
+    if (listEquals(effects['chatField'], [
+      Effect(EffectKind.blur, const {'radius': 12.0}),
+    ])) {
+      effects.remove('chatField');
     }
     for (final old in ['tabBar', 'plus']) {
       moveEffects(old, 'bar');

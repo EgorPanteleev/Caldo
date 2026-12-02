@@ -28,17 +28,16 @@ void main() {
     final t = Tweaks.instance;
     const red = Color(0xFFFF0000);
     await t.setColour('dark.bg', red);
-    await t.setColour('overdue', red);
     await t.setNumber('cardInk', 2);
 
     expect(t.applyTo(AppPalette.dark, 'dark').bg, AppColors.darkBg);
-    expect(AppColors.overdue, isNot(red));
     expect(Tweaks.cardInk, 1);
 
     await t.setOn(true);
     expect(t.applyTo(AppPalette.dark, 'dark').bg, red);
     expect(t.applyTo(AppPalette.light, 'light').bg, AppColors.lightBg);
-    expect(AppColors.overdue, red);
+    // The signals are Surfaces' now, for everyone, not an admin's.
+    expect(AppColors.overdue, isNot(red));
     expect(Tweaks.cardInk, 2);
     expect(AppTheme.dark(AppAccent.presets.first).scaffoldBackgroundColor, red);
   });
