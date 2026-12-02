@@ -88,7 +88,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// What the two screens with a field lend the bar: their field, for the
   /// plus, and their Undo and selection, for the bar's place. The agents
-  /// lend it the plus for a new chat and the actions for selected chats.
+  /// lend it the plus for a new chat.
   final _feet = {
     AppScreen.schedule.index: BarFoot(),
     AppScreen.calendar.index: BarFoot(),

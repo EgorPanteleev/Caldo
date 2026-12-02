@@ -2238,8 +2238,28 @@ void main() {
     final badge = find.byIcon(Icons.check_circle_rounded);
     expect(tabs, findsOneWidget);
 
+    final calendarRow = find.ancestor(
+      of: calendar,
+      matching: find.byType(InkWell),
+    );
+    final ink = tester.widget<InkWell>(calendarRow);
+    expect(ink.customBorder, isNull);
+    expect(ink.borderRadius, isNull);
+    expect(
+      tester.getSize(calendarRow).width,
+      MediaQuery.sizeOf(tester.element(calendar)).width,
+    );
+
     await tester.longPress(calendar);
     await tester.pumpAndSettle();
+    final selectedInk = tester.widget<InkWell>(calendarRow);
+    final highlight = tester.widget<Material>(
+      find.byWidgetPredicate(
+        (widget) => widget is Material && widget.child == selectedInk,
+      ),
+    );
+    expect(highlight.borderRadius, isNull);
+    expect(highlight.shape, isNull);
     expect(tabs.hitTestable(), findsOneWidget);
     expect(tester.getRect(tabs), tabBounds);
     expect(find.text('1 selected'), findsOneWidget);
@@ -2283,6 +2303,15 @@ void main() {
     expect(tabs, findsOneWidget);
     expect(find.byTooltip('Pin'), findsNothing);
     expect(badge, findsNothing);
+    await tester.longPress(calendar);
+    await tester.pumpAndSettle();
+    expect(badge, findsOneWidget);
+    await tester.tap(
+      find.descendant(of: tabs, matching: find.text('Settings')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(find.text('1 selected'), findsNothing);
     await drainDatabase(tester);
   });
 
