@@ -775,23 +775,16 @@ class _AgentLogo extends StatelessWidget {
   }
 }
 
-/// A chat's logo with its state in the corner, as a messenger marks who is
-/// online: the mark the list has always shown, on a disc of the ground so
-/// it reads over the logo. A picked chat gets a tick in the upper corner.
+/// A chat's logo with a bare state mark below and a selection check above.
 class _ChatLogo extends StatelessWidget {
   final Chat chat;
   final double size;
   final bool picked;
 
-  /// What it stands on, which the mark's disc is cut from; the ground's
-  /// colour unless given.
-  final Color? ground;
-
   const _ChatLogo({
     required this.chat,
     required this.size,
     this.picked = false,
-    this.ground,
   });
 
   @override
@@ -803,7 +796,7 @@ class _ChatLogo extends StatelessWidget {
         : size >= _RowShape.logo
         ? 9.0
         : 8.0;
-    final disc = mark + (size >= 60 ? 10 : 6);
+    final corner = mark + (size >= 60 ? 10 : 6);
     return SizedBox.square(
       dimension: size,
       child: Stack(
@@ -811,17 +804,13 @@ class _ChatLogo extends StatelessWidget {
         children: [
           _AgentLogo(agent: chat.agent, size: size),
           PositionedDirectional(
-            end: -disc / 4,
-            bottom: -disc / 4,
-            child: Container(
-              width: disc,
-              height: disc,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: ground ?? p.bg,
-                shape: BoxShape.circle,
+            end: -corner / 4,
+            bottom: -corner / 4,
+            child: SizedBox.square(
+              dimension: corner,
+              child: Center(
+                child: _StateMark(chat: chat, size: mark),
               ),
-              child: _StateMark(chat: chat, size: mark),
             ),
           ),
           if (picked)
@@ -830,7 +819,7 @@ class _ChatLogo extends StatelessWidget {
               top: -4,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: ground ?? p.bg,
+                  color: p.panelHi,
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
@@ -922,12 +911,7 @@ class _ChatRow extends StatelessWidget {
                 child: Column(
                   children: [
                     const SizedBox(height: _RowShape.top),
-                    _ChatLogo(
-                      chat: chat,
-                      size: logo,
-                      picked: picked,
-                      ground: picked ? p.panelHi : null,
-                    ),
+                    _ChatLogo(chat: chat, size: logo, picked: picked),
                     ?fold,
                   ],
                 ),
@@ -1494,7 +1478,7 @@ class _FamilyPill extends StatelessWidget {
                 ],
                 Semantics(
                   label: icon == Icons.arrow_upward_rounded ? null : label,
-                  child: _ChatLogo(chat: chat, size: 18, ground: p.panel),
+                  child: _ChatLogo(chat: chat, size: 18),
                 ),
                 const SizedBox(width: 8),
                 ConstrainedBox(
@@ -1540,7 +1524,7 @@ class _BegunLine extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _ChatLogo(chat: chat, size: 16, ground: p.panelHi),
+                    _ChatLogo(chat: chat, size: 16),
                     const SizedBox(width: 7),
                     Flexible(
                       child: Text.rich(
