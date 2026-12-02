@@ -100,20 +100,61 @@ void main() {
     expect(plain.urgent, isFalse);
   });
 
-  test('a release missing from the list is still offered', () {
-    final update = Updates.pick(
-      [
-        _release('v2.51.2'),
-        _release('v2.51.1', body: '<!-- priority: high -->\nA skipped fix'),
-      ],
+  test('lookup finds a release missing from the list', () async {
+    final result = await Updates.lookup(
+      getJson: (url) async => url.path.endsWith('/latest')
+          ? _release('v2.52.0', body: 'The latest release')
+          : [
+              _release('v2.51.2'),
+              _release(
+                'v2.51.1',
+                body: '<!-- priority: high -->\nA skipped fix',
+              ),
+            ],
       installed: '2.51.0',
       names: _phone,
-      latestRelease: _release('v2.52.0', body: 'The latest release'),
-    )!;
+    );
 
+    expect(result.complete, isTrue);
+    final update = result.update!;
     expect(update.file.path, '/v2.52.0/Caldo-arm64.apk');
     expect(update.notes.map((note) => note.version), ['2.52.0', '2.51.1']);
     expect(update.urgent, isTrue);
+  });
+
+  test('lookup finds a newer listed release when latest is stale', () async {
+    final result = await Updates.lookup(
+      getJson: (url) async => url.path.endsWith('/latest')
+          ? _release('v2.51.2')
+          : [_release('v2.52.0'), _release('v2.51.2')],
+      installed: '2.51.2',
+      names: _phone,
+    );
+
+    expect(result.complete, isTrue);
+    expect(result.update?.file.path, '/v2.52.0/Caldo-arm64.apk');
+  });
+
+  test('lookup can use either endpoint when the other fails', () async {
+    final release = _release(
+      'v2.52.0',
+      body: '<!-- priority: high -->\nThe urgent fix',
+    );
+    for (final latestFails in [false, true]) {
+      final result = await Updates.lookup(
+        getJson: (url) async {
+          final isLatest = url.path.endsWith('/latest');
+          if (isLatest == latestFails) throw StateError('GitHub unavailable');
+          return isLatest ? release : [release];
+        },
+        installed: '2.51.2',
+        names: _phone,
+      );
+
+      expect(result.complete, isFalse);
+      expect(result.update?.file.path, '/v2.52.0/Caldo-arm64.apk');
+      expect(result.update?.urgent, isTrue);
+    }
   });
 
   test('the latest endpoint fills in an asset missing from the list', () {

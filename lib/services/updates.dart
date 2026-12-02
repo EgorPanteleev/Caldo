@@ -91,15 +91,13 @@ class Updates {
   /// the first frame of every start until it is installed — offline too.
   static const _urgentKey = 'updateUrgent';
 
-  /// The least time between two looks. Every return to the app looks, and
-  /// some returns come close together — from the file picker, the
-  /// fingerprint prompt — while GitHub answers sixty an hour without a token.
-  static const _lookGap = Duration(minutes: 1);
+  /// Two requests per look, at most forty an hour per running app. GitHub
+  /// allows sixty per hour per IP, shared with other devices on the network.
+  static const _lookGap = Duration(minutes: 3);
 
-  /// How often an app left open on screen looks again. Looking only on
-  /// starts and returns left a release unseen for as long as Caldo stayed
-  /// in front, which is most of the day on the desktop. An up-to-date app
-  /// normally makes one request per check.
+  /// How often the foreground timer tries a look, subject to [_lookGap].
+  /// Trying every two minutes lets a startup look be followed about four
+  /// minutes later even if the timer started just before it.
   static const _lookEvery = Duration(minutes: 2);
 
   /// Where a release can be read about and fetched by hand.
@@ -177,8 +175,8 @@ class Updates {
   }
 
   /// Checks for a newer release and offers it — on starting, on every
-  /// return to the app, and every [_lookEvery] while it is on screen, so
-  /// one released is offered within minutes. One Later was pressed on is
+  /// return to the app, and periodically while it is on screen, subject to
+  /// [_lookGap]. One Later was pressed on is
   /// not offered again unless urgent; and nothing is while a download is
   /// under way, which a fresh offer would only disturb.
   Future<void> look() async {
@@ -200,11 +198,30 @@ class Updates {
         }
       }
 
-      final Update? update;
+      Update? update;
+      bool complete;
       try {
-        update = await _fetch();
+        (update: update, complete: complete) = await _fetch();
       } catch (_) {
         return;
+      }
+      if (!complete) {
+        // A failed endpoint may have the newer version or the urgent note.
+        // Keep what a past check found unless this one can improve on it.
+        if (update == null) return;
+        final previous = available.value;
+        if (previous != null && isNewer(previous.version, than: installed)) {
+          if (isNewer(previous.version, than: update.version)) return;
+          if (previous.urgent && !update.urgent) {
+            if (previous.version == update.version) return;
+            update = Update(
+              update.version,
+              update.file,
+              notes: update.notes,
+              urgent: true,
+            );
+          }
+        }
       }
       if (update == null) {
         // Nothing newer after all — installed, or the release taken down,
@@ -266,27 +283,23 @@ class Updates {
     offered.value = null;
   }
 
-  /// The newer release, if there is one. Null on any failure at all — no
-  /// network, GitHub out of reach or rate-limited, a release with no file
-  /// for this phone — because not hearing about an update is the cost of
-  /// every one of those, and none of them is worth telling anyone about.
+  /// The newer release, if either endpoint reports one with a file for
+  /// this device.
   Future<Update?> check() async {
     if (!_enabled) return null;
     try {
-      return await _fetch();
+      return (await _fetch()).update;
     } catch (_) {
       return null;
     }
   }
 
-  /// The newer release, or null when there is none; throws when that can't
-  /// be found out.
-  Future<Update?> _fetch() async {
+  Future<({Update? update, bool complete})> _fetch() async {
     final info = await _info();
-    if (info == null) return null;
+    if (info == null) return (update: null, complete: false);
     final installed = info['version'] as String? ?? '';
     // A build that cannot say what it is has nothing to be newer than.
-    if (installed.isEmpty) return null;
+    if (installed.isEmpty) return (update: null, complete: false);
     final abi = info['abi'] as String? ?? '';
 
     // No falling back on a desktop: the APK for every phone is still
@@ -296,22 +309,37 @@ class Updates {
         ? [if (Abi.current() == Abi.linuxX64) linuxFile]
         : [apkFor(abi), 'Caldo-universal.apk'];
 
-    Map<dynamic, dynamic>? latest;
-    try {
-      latest = await _getJson(_latest) as Map<dynamic, dynamic>;
-    } catch (_) {
-      // The release list can still answer if the latest endpoint fails.
+    return lookup(getJson: _getJson, installed: installed, names: names);
+  }
+
+  /// The candidate and whether both endpoints answered. Either endpoint
+  /// can lag or fail, and the list supplies notes from skipped releases.
+  @visibleForTesting
+  static Future<({Update? update, bool complete})> lookup({
+    required Future<Object?> Function(Uri) getJson,
+    required String installed,
+    required List<String> names,
+  }) async {
+    Future<T?> read<T>(Uri url) async {
+      try {
+        return await getJson(url) as T;
+      } catch (_) {
+        return null;
+      }
     }
-    if (latest != null && !isNewer(_versionOf(latest), than: installed)) {
-      return null;
-    }
-    // The list may lag behind the latest endpoint. Use both so the newest
-    // build is offered with any skipped notes and urgent marks we can see.
-    return pick(
-      await _getJson(_releases) as List<dynamic>,
-      installed: installed,
-      names: names,
-      latestRelease: latest,
+
+    final (latest, releases) = await (
+      read<Map<String, dynamic>>(_latest),
+      read<List<dynamic>>(_releases),
+    ).wait;
+    return (
+      update: pick(
+        releases ?? const [],
+        installed: installed,
+        names: names,
+        latestRelease: latest,
+      ),
+      complete: latest != null && releases != null,
     );
   }
 
@@ -498,10 +526,13 @@ class Updates {
       if (response.statusCode != 200) {
         throw HttpException('status ${response.statusCode}');
       }
-      final body = await response.transform(utf8.decoder).join();
+      final body = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(const Duration(seconds: 10));
       return jsonDecode(body);
     } finally {
-      client.close();
+      client.close(force: true);
     }
   }
 
