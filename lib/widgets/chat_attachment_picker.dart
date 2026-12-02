@@ -26,7 +26,8 @@ class _ChatAttachmentPicker extends StatefulWidget {
 
 class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     with WidgetsBindingObserver {
-  static const _tabHeight = 60.0;
+  static const _tabHeight = 56.0;
+  static const _tabsWidth = 146.0;
   static const _confirmHeight = 48.0;
   static const _footerGap = 8.0;
 
@@ -188,7 +189,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                         ),
                         const SizedBox(height: _footerGap),
                       ],
-                      _tabs(p, s),
+                      Center(child: _tabs(p, s)),
                     ],
                   ),
                 ),
@@ -413,43 +414,56 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
           role: SemanticsRole.tab,
           selected: selected,
           enabled: !_busy,
-          child: Ink(
-            decoration: BoxDecoration(
-              color: selected ? Color.lerp(p.field, p.muted, 0.18) : null,
-              borderRadius: radius,
-            ),
-            child: InkWell(
-              borderRadius: radius,
-              onTap: _busy ? null : () => setState(() => _showFiles = files),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(selected ? activeIcon : icon, color: ink, size: 22),
-                    const SizedBox(height: 2),
-                    Flexible(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: ink,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (selected)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  child: Ink(
+                    decoration: BoxDecoration(
+                      color: Color.lerp(p.field, p.muted, 0.18),
+                      borderRadius: radius,
+                    ),
+                  ),
+                ),
+              InkWell(
+                borderRadius: radius,
+                onTap: _busy ? null : () => setState(() => _showFiles = files),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 3,
+                    vertical: 2,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(selected ? activeIcon : icon, color: ink, size: 22),
+                      const SizedBox(height: 2),
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: ink,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
+            ],
           ),
         ),
       );
     }
 
     return SizedBox(
+      width: _tabsWidth,
       height: _tabHeight,
       child: Material(
         color: p.panelHi.withValues(alpha: 0.96),
