@@ -1221,11 +1221,14 @@ class _PullRow extends StatelessWidget {
     final url =
         pull.url ?? 'https://github.com/${pull.repo}/pull/${pull.number}';
     return _SharedRow(
-      lead: Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(color: p.panel, shape: BoxShape.circle),
-        child: Icon(Icons.call_merge, size: 19, color: p.text),
+      lead: SurfaceBox(
+        surface: Surface.panel,
+        oval: true,
+        colour: p.panel,
+        child: SizedBox.square(
+          dimension: 36,
+          child: Icon(Icons.call_merge, size: 19, color: p.text),
+        ),
       ),
       title: '#${pull.number} · ${pull.repo}',
       under: [
@@ -1253,24 +1256,26 @@ class _FileRow extends StatelessWidget {
         ? ''
         : name.substring(dot + 1).toUpperCase();
     return _SharedRow(
-      lead: Container(
-        width: 40,
-        height: 40,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: p.panel,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: ext.isEmpty || ext.length > 4
-            ? Icon(Icons.insert_drive_file_outlined, size: 20, color: p.muted)
-            : Text(
-                ext,
-                style: TextStyle(
-                  color: p.muted,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
+      lead: SurfaceBox(
+        surface: Surface.panel,
+        radius: BorderRadius.circular(10),
+        colour: p.panel,
+        child: Container(
+          width: 40,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(10)),
+          child: ext.isEmpty || ext.length > 4
+              ? Icon(Icons.insert_drive_file_outlined, size: 20, color: p.muted)
+              : Text(
+                  ext,
+                  style: TextStyle(
+                    color: p.muted,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
+        ),
       ),
       title: name,
       under: [if (size case final size?) sizeWord(size), from].join(' · '),
@@ -1289,11 +1294,14 @@ class _LinkRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     return _SharedRow(
-      lead: Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(color: p.panel, shape: BoxShape.circle),
-        child: Icon(Icons.link_rounded, size: 20, color: p.muted),
+      lead: SurfaceBox(
+        surface: Surface.panel,
+        oval: true,
+        colour: p.panel,
+        child: SizedBox.square(
+          dimension: 36,
+          child: Icon(Icons.link_rounded, size: 20, color: p.muted),
+        ),
       ),
       title: url.replaceFirst(RegExp('^https?://'), ''),
       titleColour: const Color(0xFF7FB0E8),
@@ -1332,8 +1340,10 @@ class _SharedPhotoState extends State<_SharedPhoto> {
     final p = AppTheme.of(context);
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      child: ColoredBox(
-        color: p.panel,
+      child: SurfaceBox(
+        surface: Surface.panel,
+        radius: BorderRadius.circular(8),
+        colour: p.panel,
         child: FutureBuilder(
           future: _bytes,
           builder: (context, snap) {

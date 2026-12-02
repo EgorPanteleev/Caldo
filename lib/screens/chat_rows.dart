@@ -26,8 +26,10 @@ class _RowGroup extends StatelessWidget {
             ),
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
-            child: ColoredBox(
-              color: p.panel,
+            child: SurfaceBox(
+              surface: Surface.panel,
+              radius: BorderRadius.circular(16),
+              colour: p.panel,
               child: Material(
                 type: MaterialType.transparency,
                 child: Column(

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../services/attachments.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart' show Surface;
+import 'surface_box.dart';
 
 Future<Picked?> showChatAttachmentPicker(BuildContext context) {
   return showModalBottomSheet<Picked>(
@@ -146,20 +148,28 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
         shouldCloseOnMinExtent: false,
         snap: true,
         snapSizes: [short ? 0.89 : 0.64],
-        builder: (context, scroll) => Material(
-          color: p.panel,
-          shape: RoundedRectangleBorder(
-            side: BorderSide(color: p.border),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: SafeArea(
-            top: false,
-            child: Column(
-              children: [
-                Expanded(child: _gallery(scroll, p, s)),
-                _footer(p, s),
-              ],
+        builder: (context, scroll) => SurfaceBox(
+          surface: Surface.popups,
+          radius: const BorderRadius.vertical(top: Radius.circular(24)),
+          // Built in the panel's grey and solid, not as the other sheets.
+          colour: p.panel,
+          glass: false,
+          effects: const [],
+          rim: BorderSide(color: p.border),
+          child: Material(
+            color: Colors.transparent,
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: SafeArea(
+              top: false,
+              child: Column(
+                children: [
+                  Expanded(child: _gallery(scroll, p, s)),
+                  _footer(p, s),
+                ],
+              ),
             ),
           ),
         ),
@@ -167,8 +177,13 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     );
   }
 
-  Widget _header(AppPalette p, S s) => ColoredBox(
-    color: p.panel,
+  // Its own piece of the sheet, pinned over the photos as they scroll:
+  // as a glass it frosts them.
+  Widget _header(AppPalette p, S s) => SurfaceBox(
+    surface: Surface.popups,
+    colour: p.panel,
+    glass: false,
+    effects: const [],
     child: Column(
       children: [
         Padding(

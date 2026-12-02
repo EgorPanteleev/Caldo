@@ -540,6 +540,16 @@ class _AgentsScreenState extends State<AgentsScreen> {
 
 /// The colour a chat's state is shown in, as quiet as the rest of the
 /// app's signals, the one asking for the user the loudest.
+/// What a logo stands on in [surface], built in [built], for its state
+/// mark's disc to be cut from: the surface's colour as set, made whole, as
+/// a glass's shows the ground through and the disc reads as that.
+Color _groundOf(BuildContext context, Surface surface, Color built) =>
+    SurfaceBox.drawnOf(
+      context,
+      surface,
+      colour: built,
+    ).colour.withValues(alpha: 1);
+
 Color _stateColour(AppPalette p, ChatState state) => switch (state) {
   ChatState.asked => p.muted,
   ChatState.waiting => p.faint,
@@ -1138,17 +1148,20 @@ class _StartButtonState extends State<_StartButton> {
         label: Text(label),
       );
     }
-    return IconButton(
-      onPressed: _busy ? null : _start,
-      tooltip: s.chatStartNow,
-      icon: icon,
-      style: IconButton.styleFrom(
-        backgroundColor: p.field,
-        foregroundColor: p.text,
-        disabledBackgroundColor: p.field,
-        fixedSize: const Size.square(38),
-        minimumSize: const Size.square(38),
-        padding: EdgeInsets.zero,
+    return SurfaceBox(
+      surface: Surface.pills,
+      oval: true,
+      colour: p.field,
+      child: IconButton(
+        onPressed: _busy ? null : _start,
+        tooltip: s.chatStartNow,
+        icon: icon,
+        style: IconButton.styleFrom(
+          foregroundColor: p.text,
+          fixedSize: const Size.square(38),
+          minimumSize: const Size.square(38),
+          padding: EdgeInsets.zero,
+        ),
       ),
     );
   }
@@ -1412,37 +1425,46 @@ class _FamilyPill extends StatelessWidget {
     final p = AppTheme.of(context);
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: 6),
-      child: Material(
-        color: p.panel,
-        shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => openChat(context, chat.id),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // The way to its parent marked; a subchat is its logo.
-                if (icon == Icons.arrow_upward_rounded) ...[
-                  Icon(icon, size: 14, color: p.muted, semanticLabel: label),
-                  const SizedBox(width: 4),
-                ],
-                Semantics(
-                  label: icon == Icons.arrow_upward_rounded ? null : label,
-                  child: _ChatLogo(chat: chat, size: 18, ground: p.panel),
-                ),
-                const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 180),
-                  child: Text(
-                    chat.name.isEmpty ? _lineOf(chat) : chat.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: p.text, fontSize: 13),
+      child: SurfaceBox(
+        surface: Surface.pills,
+        radius: BorderRadius.circular(99),
+        colour: p.panel,
+        child: Material(
+          color: Colors.transparent,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => openChat(context, chat.id),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // The way to its parent marked; a subchat is its logo.
+                  if (icon == Icons.arrow_upward_rounded) ...[
+                    Icon(icon, size: 14, color: p.muted, semanticLabel: label),
+                    const SizedBox(width: 4),
+                  ],
+                  Semantics(
+                    label: icon == Icons.arrow_upward_rounded ? null : label,
+                    child: _ChatLogo(
+                      chat: chat,
+                      size: 18,
+                      ground: _groundOf(context, Surface.pills, p.panel),
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 180),
+                    child: Text(
+                      chat.name.isEmpty ? _lineOf(chat) : chat.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: p.text, fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1465,44 +1487,53 @@ class _BegunLine extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
       child: Center(
         child: SelectionContainer.disabled(
-          child: Material(
-            color: p.panelHi,
-            shape: const StadiumBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => openChat(context, chat.id),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 5, 12, 5),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _ChatLogo(chat: chat, size: 16, ground: p.panelHi),
-                    const SizedBox(width: 7),
-                    Flexible(
-                      child: Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: '${S.of(context).subchatBegun} · ',
-                              style: TextStyle(color: p.muted),
-                            ),
-                            TextSpan(
-                              text: chat.name.isEmpty
-                                  ? _lineOf(chat)
-                                  : chat.name,
-                              style: TextStyle(
-                                color: p.text,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12.5),
+          child: SurfaceBox(
+            surface: Surface.pills,
+            radius: BorderRadius.circular(99),
+            colour: p.panelHi,
+            child: Material(
+              color: Colors.transparent,
+              shape: const StadiumBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => openChat(context, chat.id),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 5, 12, 5),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _ChatLogo(
+                        chat: chat,
+                        size: 16,
+                        ground: _groundOf(context, Surface.pills, p.panelHi),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 7),
+                      Flexible(
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: '${S.of(context).subchatBegun} · ',
+                                style: TextStyle(color: p.muted),
+                              ),
+                              TextSpan(
+                                text: chat.name.isEmpty
+                                    ? _lineOf(chat)
+                                    : chat.name,
+                                style: TextStyle(
+                                  color: p.text,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12.5),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -2641,23 +2672,27 @@ class _Field extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    return TextField(
-      controller: controller,
-      minLines: lines == 1 ? 1 : 3,
-      maxLines: lines,
-      style: TextStyle(color: p.text, fontSize: 14.5),
-      decoration: InputDecoration(
-        hintText: hint,
-        isDense: true,
-        filled: true,
-        fillColor: p.field,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 12,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
+    return SurfaceBox(
+      surface: Surface.field,
+      radius: BorderRadius.circular(12),
+      colour: p.field,
+      child: TextField(
+        controller: controller,
+        minLines: lines == 1 ? 1 : 3,
+        maxLines: lines,
+        style: TextStyle(color: p.text, fontSize: 14.5),
+        decoration: InputDecoration(
+          hintText: hint,
+          isDense: true,
+          filled: false,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 12,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide.none,
+          ),
         ),
       ),
     );
@@ -4170,29 +4205,34 @@ class _ActionTiles extends StatelessWidget {
           for (final (i, (icon, label, act)) in tiles.indexed) ...[
             if (i > 0) const SizedBox(width: 8),
             Expanded(
-              child: Material(
-                color: p.panel,
-                borderRadius: BorderRadius.circular(16),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: act,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 14,
-                      horizontal: 6,
-                    ),
-                    child: Column(
-                      children: [
-                        Icon(icon, color: p.text),
-                        const SizedBox(height: 6),
-                        Text(
-                          label,
-                          maxLines: 2,
-                          textAlign: TextAlign.center,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: p.text, fontSize: 13),
-                        ),
-                      ],
+              child: SurfaceBox(
+                surface: Surface.panel,
+                radius: BorderRadius.circular(16),
+                colour: p.panel,
+                child: Material(
+                  color: Colors.transparent,
+                  borderRadius: BorderRadius.circular(16),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: act,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 14,
+                        horizontal: 6,
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(icon, color: p.text),
+                          const SizedBox(height: 6),
+                          Text(
+                            label,
+                            maxLines: 2,
+                            textAlign: TextAlign.center,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: p.text, fontSize: 13),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -4372,50 +4412,55 @@ class _HeldTask extends StatelessWidget {
     final (title, todo) = _heldWords(chat);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-      child: Material(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(16),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: const ValueKey('heldTask'),
-          onTap: onEdit,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  title.isEmpty ? s.chatTitle : title,
-                  style: TextStyle(
-                    color: title.isEmpty ? p.faint : p.text,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  todo.isEmpty ? s.chatWhatToDoHint : todo,
-                  style: TextStyle(
-                    color: todo.isEmpty ? p.faint : p.text,
-                    fontSize: 14.5,
-                    height: 1.4,
-                  ),
-                ),
-                FutureBuilder(
-                  future: Agents.instance.firstFiles(chat.id),
-                  builder: (context, read) => switch (read.data) {
-                    final files? when files.isNotEmpty => _FirstFiles(
-                      files: [for (final f in files) _storedFile(f)],
+      child: SurfaceBox(
+        surface: Surface.panel,
+        radius: BorderRadius.circular(16),
+        colour: p.panel,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const ValueKey('heldTask'),
+            onTap: onEdit,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    title.isEmpty ? s.chatTitle : title,
+                    style: TextStyle(
+                      color: title.isEmpty ? p.faint : p.text,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
                     ),
-                    _ => const SizedBox.shrink(),
-                  },
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  [_lineOf(chat), ?_chatProjectName(chat)].join(' · '),
-                  style: TextStyle(color: p.muted, fontSize: 12.5),
-                ),
-              ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    todo.isEmpty ? s.chatWhatToDoHint : todo,
+                    style: TextStyle(
+                      color: todo.isEmpty ? p.faint : p.text,
+                      fontSize: 14.5,
+                      height: 1.4,
+                    ),
+                  ),
+                  FutureBuilder(
+                    future: Agents.instance.firstFiles(chat.id),
+                    builder: (context, read) => switch (read.data) {
+                      final files? when files.isNotEmpty => _FirstFiles(
+                        files: [for (final f in files) _storedFile(f)],
+                      ),
+                      _ => const SizedBox.shrink(),
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    [_lineOf(chat), ?_chatProjectName(chat)].join(' · '),
+                    style: TextStyle(color: p.muted, fontSize: 12.5),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -4458,33 +4503,35 @@ class _FirstFiles extends StatelessWidget {
               onRemove: onRemove == null ? null : () => onRemove!(a),
             ),
           if (attach != null)
-            Material(
-              color: p.field,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(
-                  color: BarRoom.rim(p),
-                  width: BarRoom.rimWidth,
+            SurfaceBox(
+              surface: Surface.chips,
+              radius: BorderRadius.circular(12),
+              colour: p.field,
+              rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
+              child: Material(
+                color: Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                key: const ValueKey('firstFilesAttach'),
-                onTap: attach,
-                child: SizedBox(
-                  height: _FileChip.stripHeight(context) - 8,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.attach_file, size: 18, color: p.muted),
-                        const SizedBox(width: 6),
-                        Text(
-                          s.chatAttachFiles,
-                          style: TextStyle(color: p.text, fontSize: 14),
-                        ),
-                      ],
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const ValueKey('firstFilesAttach'),
+                  onTap: attach,
+                  child: SizedBox(
+                    height: _FileChip.stripHeight(context) - 8,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.attach_file, size: 18, color: p.muted),
+                          const SizedBox(width: 6),
+                          Text(
+                            s.chatAttachFiles,
+                            style: TextStyle(color: p.text, fontSize: 14),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -4722,18 +4769,20 @@ class _SideSwitch extends StatelessWidget {
       );
     }
 
-    return Container(
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          side(true, Icons.chat_bubble_outline_rounded, s.chatAsChat),
-          side(false, Icons.terminal_rounded, s.chatAsTerminal),
-        ],
+    return SurfaceBox(
+      surface: Surface.pills,
+      radius: BorderRadius.circular(16),
+      colour: p.panel,
+      child: Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(16)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            side(true, Icons.chat_bubble_outline_rounded, s.chatAsChat),
+            side(false, Icons.terminal_rounded, s.chatAsTerminal),
+          ],
+        ),
       ),
     );
   }
@@ -4809,27 +4858,32 @@ class _TermKey extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    return Material(
-      color: p.panel,
-      borderRadius: BorderRadius.circular(9),
-      child: InkWell(
+    return SurfaceBox(
+      surface: Surface.actionBars,
+      radius: BorderRadius.circular(9),
+      colour: p.panel,
+      child: Material(
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(9),
-        onTap: onTap,
-        child: Center(
-          child: icon != null
-              ? Icon(icon, size: 20, color: p.muted)
-              : FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    label!,
-                    maxLines: 1,
-                    style: TextStyle(
-                      color: p.muted,
-                      fontSize: 12.5,
-                      fontFamily: 'JetBrains Mono',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(9),
+          onTap: onTap,
+          child: Center(
+            child: icon != null
+                ? Icon(icon, size: 20, color: p.muted)
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label!,
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: p.muted,
+                        fontSize: 12.5,
+                        fontFamily: 'JetBrains Mono',
+                      ),
                     ),
                   ),
-                ),
+          ),
         ),
       ),
     );
@@ -5255,89 +5309,93 @@ class _FileChip extends StatelessWidget {
         : null;
     final image = copy == null ? null : FileImage(copy);
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    return Material(
-      color: p.field,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          InkWell(
-            onTap: image == null
-                ? null
-                : () => showPhotoViewer(context, image: image, name: file.name),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(4, 4, 0, 4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: SizedBox.square(
-                      dimension: 32,
-                      child: image == null
-                          ? _icon(p)
-                          : Image(
-                              // Decode only the thumbnail until it is opened.
-                              image: ResizeImage(
-                                image,
-                                width: (32 * dpr).round(),
+    return SurfaceBox(
+      surface: Surface.chips,
+      radius: BorderRadius.circular(12),
+      colour: p.field,
+      rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
+      child: Material(
+        color: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        clipBehavior: Clip.antiAlias,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkWell(
+              onTap: image == null
+                  ? null
+                  : () =>
+                        showPhotoViewer(context, image: image, name: file.name),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 4, 0, 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: SizedBox.square(
+                        dimension: 32,
+                        child: image == null
+                            ? _icon(p)
+                            : Image(
+                                // Decode only the thumbnail until it is opened.
+                                image: ResizeImage(
+                                  image,
+                                  width: (32 * dpr).round(),
+                                ),
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => _icon(p),
                               ),
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => _icon(p),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 140),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            file.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: p.text,
+                              fontSize: _nameSize,
+                              height: _lineHeight,
                             ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 140),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          file.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: p.text,
-                            fontSize: _nameSize,
-                            height: _lineHeight,
                           ),
-                        ),
-                        Text(
-                          sizeWord(file.size),
-                          maxLines: 1,
-                          style: TextStyle(
-                            color: p.muted,
-                            fontSize: _detailSize,
-                            height: _lineHeight,
+                          Text(
+                            sizeWord(file.size),
+                            maxLines: 1,
+                            style: TextStyle(
+                              color: p.muted,
+                              fontSize: _detailSize,
+                              height: _lineHeight,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          SizedBox.square(
-            dimension: 32,
-            child: onRemove == null
-                ? null
-                : IconButton(
-                    padding: EdgeInsets.zero,
-                    iconSize: 16,
-                    tooltip: S.of(context).delete,
-                    onPressed: onRemove,
-                    icon: Icon(Icons.close_rounded, color: p.muted),
-                  ),
-          ),
-          const SizedBox(width: 2),
-        ],
+            SizedBox.square(
+              dimension: 32,
+              child: onRemove == null
+                  ? null
+                  : IconButton(
+                      padding: EdgeInsets.zero,
+                      iconSize: 16,
+                      tooltip: S.of(context).delete,
+                      onPressed: onRemove,
+                      icon: Icon(Icons.close_rounded, color: p.muted),
+                    ),
+            ),
+            const SizedBox(width: 2),
+          ],
+        ),
       ),
     );
   }
@@ -5367,43 +5425,45 @@ class _EditingBar extends StatelessWidget {
     final p = AppTheme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-      child: Container(
-        height: 40,
-        decoration: BoxDecoration(
-          color: p.field,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: BarRoom.rim(p), width: BarRoom.rimWidth),
-        ),
-        child: Row(
-          children: [
-            const SizedBox(width: 12),
-            Icon(Icons.edit_outlined, size: 16, color: p.muted),
-            const SizedBox(width: 8),
-            Text(
-              S.of(context).chatEditing,
-              style: TextStyle(
-                color: p.muted,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
+      child: SurfaceBox(
+        surface: Surface.actionBars,
+        radius: BorderRadius.circular(14),
+        colour: p.field,
+        rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
+        child: Container(
+          height: 40,
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(14)),
+          child: Row(
+            children: [
+              const SizedBox(width: 12),
+              Icon(Icons.edit_outlined, size: 16, color: p.muted),
+              const SizedBox(width: 8),
+              Text(
+                S.of(context).chatEditing,
+                style: TextStyle(
+                  color: p.muted,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                text.trim().split('\n').first,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: p.text, fontSize: 14),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  text.trim().split('\n').first,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.text, fontSize: 14),
+                ),
               ),
-            ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              iconSize: 18,
-              tooltip: MaterialLocalizations.of(context).cancelButtonLabel,
-              onPressed: onCancel,
-              icon: Icon(Icons.close_rounded, color: p.muted),
-            ),
-          ],
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                iconSize: 18,
+                tooltip: MaterialLocalizations.of(context).cancelButtonLabel,
+                onPressed: onCancel,
+                icon: Icon(Icons.close_rounded, color: p.muted),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -5444,60 +5504,66 @@ class LaterList extends StatelessWidget {
           for (final line in lines)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
-              child: Material(
-                color: p.field,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(
-                    color: BarRoom.rim(p),
-                    width: BarRoom.rimWidth,
-                  ),
-                ),
-                child: InkWell(
-                  customBorder: RoundedRectangleBorder(
+              child: SurfaceBox(
+                surface: Surface.chips,
+                radius: BorderRadius.circular(14),
+                colour: p.field,
+                rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
+                child: Material(
+                  color: Colors.transparent,
+                  shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  onTap: () => onTap(line),
-                  child: SizedBox(
-                    height: 36,
-                    child: Row(
-                      children: [
-                        const SizedBox(width: 12),
-                        Icon(Icons.schedule_rounded, size: 16, color: p.muted),
-                        const SizedBox(width: 6),
-                        // The words get the most of the row.
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: MediaQuery.sizeOf(context).width * 0.4,
+                  child: InkWell(
+                    customBorder: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    onTap: () => onTap(line),
+                    child: SizedBox(
+                      height: 36,
+                      child: Row(
+                        children: [
+                          const SizedBox(width: 12),
+                          Icon(
+                            Icons.schedule_rounded,
+                            size: 16,
+                            color: p.muted,
                           ),
-                          child: Text(
-                            whenOf(line.at, h24: h24),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: p.muted,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
+                          const SizedBox(width: 6),
+                          // The words get the most of the row.
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: MediaQuery.sizeOf(context).width * 0.4,
+                            ),
+                            child: Text(
+                              whenOf(line.at, h24: h24),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: p.muted,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            line.text.split('\n').first,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: p.text, fontSize: 14),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              line.text.split('\n').first,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: p.text, fontSize: 14),
+                            ),
                           ),
-                        ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          iconSize: 18,
-                          tooltip: S.of(context).delete,
-                          onPressed: () => onDelete(line),
-                          icon: Icon(Icons.close_rounded, color: p.muted),
-                        ),
-                      ],
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            iconSize: 18,
+                            tooltip: S.of(context).delete,
+                            onPressed: () => onDelete(line),
+                            icon: Icon(Icons.close_rounded, color: p.muted),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -5787,55 +5853,59 @@ class _TaskBarState extends State<_TaskBar> {
             : task.hasTime
             ? '${Dates.day(due)} ${Dates.time(due)}'
             : Dates.day(due);
-        return Material(
-          color: p.panel,
-          child: InkWell(
-            onTap: () => _open(task),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 7, 16, 7),
-              child: Row(
-                children: [
-                  Container(
-                    width: 3,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: colour,
-                      borderRadius: BorderRadius.circular(1.5),
+        return SurfaceBox(
+          surface: Surface.panel,
+          colour: p.panel,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => _open(task),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 7, 16, 7),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 3,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: colour,
+                        borderRadius: BorderRadius.circular(1.5),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          when == null ? s.chatTask : '${s.chatTask} · $when',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Color.lerp(colour, p.text, 0.35),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            when == null ? s.chatTask : '${s.chatTask} · $when',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Color.lerp(colour, p.text, 0.35),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
-                        Text(
-                          task.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: task.done ? p.muted : p.text,
-                            fontSize: 13.5,
-                            decoration: task.done
-                                ? TextDecoration.lineThrough
-                                : null,
+                          Text(
+                            task.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: task.done ? p.muted : p.text,
+                              fontSize: 13.5,
+                              decoration: task.done
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  if (task.done)
-                    Icon(Icons.check_rounded, size: 18, color: p.faint),
-                ],
+                    if (task.done)
+                      Icon(Icons.check_rounded, size: 18, color: p.faint),
+                  ],
+                ),
               ),
             ),
           ),

@@ -170,12 +170,11 @@ class _WorkerCard extends StatelessWidget {
         : '${gib.format(used / bytesPerGib)} / '
               '${gib.format(total / bytesPerGib)} GiB';
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: p.border),
-      ),
+    return SurfaceBox(
+      surface: Surface.panel,
+      radius: BorderRadius.circular(14),
+      colour: p.panel,
+      rim: BorderSide(color: p.border),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
