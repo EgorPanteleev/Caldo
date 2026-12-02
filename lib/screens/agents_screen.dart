@@ -593,13 +593,14 @@ class _StateMark extends StatelessWidget {
       );
     }
     if (state == ChatState.limited) {
-      // Stopped when its state last changed: `updated_at` is stamped for
-      // nothing else.
+      // `updated_at` is when it was stopped, or anything since; the ring
+      // only guesses the window's length from it.
       return larger(
         1.45,
         LimitRing(
           from: chat.updatedAt,
           until: limitLifts(chat.usage),
+          span: limitSpan(chat.usage),
           size: size * 1.45,
         ),
       );

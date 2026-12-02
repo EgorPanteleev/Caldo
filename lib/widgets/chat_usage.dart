@@ -411,6 +411,20 @@ UsageLimit? _spentLimit(ChatUsage? usage, DateTime? resets) {
 DateTime? limitLifts(ChatUsage? usage, {DateTime? resets}) =>
     resets ?? _spentLimit(usage, resets)?.resets;
 
+/// How long the window of the limit that stopped a chat is, if known:
+/// the spent limit's in [usage], if it resets when [resets] says.
+Duration? limitSpan(ChatUsage? usage, {DateTime? resets}) {
+  final which = _spentLimit(usage, resets);
+  final at = which?.resets, minutes = which?.span;
+  if (minutes == null) return null;
+  if (resets != null &&
+      (at == null ||
+          at.difference(resets).abs() >= const Duration(minutes: 2))) {
+    return null;
+  }
+  return Duration(minutes: minutes);
+}
+
 /// What stopped a chat at the account's limit, in brief: "5-hour limit ·
 /// resets 14:05", or that the limit has reset since; null if nothing is
 /// known. [resets] is when its worker said the limit lifts.

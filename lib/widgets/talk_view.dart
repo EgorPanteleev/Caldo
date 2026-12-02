@@ -10,7 +10,7 @@ import '../mcp/usage.dart' show CarryOn, ChatUsage, CutOff;
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
 import '../utils/dates.dart';
-import 'chat_usage.dart' show limitBrief, limitLifts;
+import 'chat_usage.dart' show limitBrief, limitLifts, limitSpan;
 import 'limit_ring.dart';
 import 'markdown_text.dart';
 import 'photo_viewer.dart';
@@ -1906,6 +1906,7 @@ class _Limit extends StatelessWidget {
                   LimitRing(
                     from: stopped,
                     until: limitLifts(usage, resets: resets),
+                    span: limitSpan(usage, resets: resets),
                     size: 18,
                   ),
                   const SizedBox(width: 13),
