@@ -10,6 +10,7 @@ import 'package:caldo/screens/search_screen.dart';
 import 'package:caldo/screens/settings_screen.dart';
 import 'package:caldo/screens/task_edit_screen.dart';
 import 'package:caldo/services/account.dart';
+import 'package:caldo/services/agents.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
@@ -2185,6 +2186,92 @@ void main() {
     expect(handled, isTrue);
     expect(find.byKey(monthTitleKey), findsNothing);
     expect(find.byKey(screenTitleKey), findsOneWidget);
+    await drainDatabase(tester);
+  });
+
+  testWidgets('picked chats replace the tabs with labeled actions', (
+    tester,
+  ) async {
+    final agents = Agents.instance;
+    final now = DateTime.now();
+    agents
+      ..signedInForTest = true
+      ..workers = [
+        AgentWorker(
+          id: 'desk',
+          name: 'Desk',
+          home: '/home/someone',
+          seenAt: now,
+          dirs: const [],
+          agents: const [AgentKind(id: 'claude', label: 'Claude')],
+        ),
+      ]
+      ..chats = [
+        for (final (title, state) in [
+          ('Calendar polish', ChatState.running),
+          ('Sync retries', ChatState.ended),
+        ])
+          Chat(
+            id: title,
+            workerId: 'desk',
+            agent: 'claude',
+            title: title,
+            state: state,
+            updatedAt: now,
+          ),
+      ];
+    addTearDown(() {
+      agents
+        ..signedInForTest = null
+        ..workers = const []
+        ..chats = const [];
+    });
+
+    await pumpScreen(
+      tester,
+      const HomeScreen(start: AppScreen.agents),
+      size: narrow,
+    );
+    final tabs = find.byKey(tabBarKey);
+    final tabBottom = tester.getBottomLeft(tabs).dy;
+    final sync = find.text('Sync retries');
+    final calendar = find.text('Calendar polish');
+    final badge = find.byIcon(Icons.check_circle_rounded);
+    expect(tabs, findsOneWidget);
+
+    await tester.longPress(sync);
+    await tester.pumpAndSettle();
+    expect(tabs, findsNothing);
+    expect(find.text('1 selected'), findsOneWidget);
+    expect(badge, findsOneWidget);
+    expect(tester.getCenter(badge).dy, lessThan(tester.getCenter(sync).dy));
+    for (final label in ['Pin', 'Mute', 'Stop', 'Delete']) {
+      final action = find.text(label);
+      expect(
+        tester.getCenter(action).dy,
+        greaterThan(tabBottom - BarRoom.pill),
+      );
+    }
+
+    InkWell stop() => tester.widget(
+      find.ancestor(of: find.text('Stop'), matching: find.byType(InkWell)),
+    );
+    expect(stop().onTap, isNull);
+    await tester.tap(find.text('Select all'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 selected'), findsOneWidget);
+    expect(badge, findsNWidgets(2));
+    expect(stop().onTap, isNotNull);
+
+    await tester.tap(calendar);
+    await tester.pumpAndSettle();
+    expect(badge, findsOneWidget);
+    expect(stop().onTap, isNull);
+    await tester.tap(find.byTooltip('Cancel'));
+    await tester.pumpAndSettle();
+    expect(tabs, findsOneWidget);
+    expect(find.text('Pin'), findsNothing);
+    expect(badge, findsNothing);
     await drainDatabase(tester);
   });
 
