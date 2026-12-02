@@ -4791,6 +4791,124 @@ void main() {
       await leave();
     });
 
+    testWidgets('edits a sent message in a dialog and keeps the draft', (
+      tester,
+    ) async {
+      final agents = Agents.instance;
+      final previous = agents.chats;
+      const id = 'edit-message';
+      const original = 'Original message';
+      const draft = 'A separate unsent draft';
+      const edited = 'Edited message\nwith another line';
+      final row = {
+        'id': id,
+        'agent': 'codex',
+        'mode': 'chat',
+        'state': 'idle',
+        'updated_at': DateTime.now().toIso8601String(),
+      };
+      final sent = <Map<String, dynamic>>[];
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+            disconnectOnEmptyChannelsAfter: Duration.zero,
+          ),
+          httpClient: MockClient((request) async {
+            final table = request.url.pathSegments.last;
+            if (table == 'chat_in' && request.method == 'POST') {
+              sent.add(jsonDecode(request.body) as Map<String, dynamic>);
+            }
+            return http.Response(
+              jsonEncode(table == 'chats' ? [row] : []),
+              200,
+              request: request,
+            );
+          }),
+        ),
+      ))!;
+      agents
+        ..clientForTest = client
+        ..chats = [Chat.fromJson(row)]
+        ..talksForTest = (chat) => TalkFeed.held(chat, [
+          const ChatItem(
+            id: 'u1',
+            seq: 1,
+            kind: 'user',
+            body: {'text': original},
+          ),
+        ]);
+      agents.draftOf(id).value = draft;
+      addTearDown(() async {
+        agents
+          ..clientForTest = null
+          ..chats = previous
+          ..talksForTest = null;
+        agents.draftOf(id).value = '';
+        await client.dispose();
+      });
+
+      await pump(tester, 'en', const ChatScreen(chat: id));
+      final s = S.forCode('en');
+      final dialog = find.byType(AlertDialog);
+      final editor = find.descendant(
+        of: dialog,
+        matching: find.byType(TextField),
+      );
+      final save = find.widgetWithText(FilledButton, s.save);
+
+      Future<void> openEditor() async {
+        await tester.tap(find.text(original));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(s.chatEdit));
+        await tester.pumpAndSettle();
+        expect(dialog, findsOneWidget);
+        expect(tester.widget<TextField>(editor).controller!.text, original);
+      }
+
+      await openEditor();
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      await tester.enterText(editor, '   ');
+      await tester.pump();
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      await tester.enterText(editor, 'Discard this edit');
+      await tester.pump();
+      await tester.tap(find.text(s.cancel));
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(find.text(original), findsOneWidget);
+      expect(agents.draftOf(id).value, draft);
+      expect(sent, isEmpty);
+
+      await openEditor();
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: 240 * tester.view.devicePixelRatio,
+      );
+      await tester.enterText(editor, edited);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(find.text(edited), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        draft,
+      );
+      expect(agents.draftOf(id).value, draft);
+      expect(sent.single, {
+        'chat_id': id,
+        'kind': 'edit',
+        'data': 'u1 $edited',
+      });
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('expands the message editor and keeps the same draft', (
       tester,
     ) async {
