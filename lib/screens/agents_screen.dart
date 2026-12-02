@@ -5644,9 +5644,8 @@ class TermCleaner {
   }
 }
 
-/// The projects as tabs under the list's title, as a messenger's folders
-/// are (asked 2026-12-01): All, then each project; the one listed lit, with
-/// a bar under it in its colour. Editing them stays the head's button.
+/// The Island under the Agents title. All projects and the project tabs
+/// share a capsule, with an inset pill for the filter on show.
 class _ProjectTabs extends StatelessWidget {
   final String? only;
   final ValueChanged<String?> onPick;
@@ -5657,20 +5656,111 @@ class _ProjectTabs extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
-    return _Tabs<String?>(
-      on: only,
-      onPick: onPick,
-      tabs: [
-        (null, s.allProjects, p.text),
-        for (final project in Agents.instance.projects)
-          (project.id, project.name.trim(), _projectColour(project)),
-      ],
+    final tabs = <(String?, String, Color)>[
+      (null, s.allProjects, AppTheme.accentOf(context).color),
+      for (final project in Agents.instance.projects)
+        (project.id, project.name.trim(), _projectColour(project)),
+    ];
+    final surface = p.panelHi.withValues(alpha: 0.94);
+    const pill = StadiumBorder();
+    const padding = EdgeInsets.symmetric(horizontal: 18, vertical: 8);
+    final style = DefaultTextStyle.of(context).style.copyWith(
+      fontSize: 15,
+      fontWeight: MediaQuery.boldTextOf(context)
+          ? FontWeight.bold
+          : FontWeight.w600,
+    );
+    final direction = Directionality.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+
+    Widget tab((String?, String, Color) entry) {
+      final (id, name, colour) = entry;
+      final selected = id == only;
+      return Semantics(
+        selected: selected,
+        button: true,
+        child: Material(
+          color: selected
+              ? Color.alphaBlend(colour.withValues(alpha: 0.23), p.panelHi)
+              : Colors.transparent,
+          shape: pill,
+          child: InkWell(
+            customBorder: pill,
+            onTap: () => onPick(id),
+            child: Padding(
+              padding: padding,
+              child: Center(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: style.copyWith(
+                    color: selected
+                        ? Color.lerp(p.text, colour, 0.27)
+                        : p.muted,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Material(
+        color: surface,
+        shape: StadiumBorder(
+          side: BorderSide(color: p.text.withValues(alpha: 0.09)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              // Share spare space after giving each label room to read.
+              double tabWidth(String name) {
+                final textWidth = TextPainter.computeWidth(
+                  text: TextSpan(text: name, style: style),
+                  textDirection: direction,
+                  textScaler: textScaler,
+                  maxLines: 1,
+                );
+                return (textWidth + padding.horizontal).clamp(
+                  0.0,
+                  box.maxWidth,
+                );
+              }
+
+              final widths = [for (final (_, name, _) in tabs) tabWidth(name)];
+              final total = widths.reduce((a, b) => a + b);
+              final extra =
+                  (box.maxWidth - total).clamp(0.0, box.maxWidth) / tabs.length;
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < tabs.length; i++)
+                      ConstrainedBox(
+                        constraints: BoxConstraints.tightFor(
+                          width: widths[i] + extra,
+                        ).copyWith(minHeight: 48),
+                        child: tab(tabs[i]),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
     );
   }
 }
 
-/// Tabs as words with a bar under the one on show: the list's projects,
-/// a profile's subchats, pull requests, files and links.
+/// A profile's subchats, pull requests, files and links as tabs with a bar
+/// under the one on show.
 class _Tabs<T> extends StatelessWidget {
   final T on;
   final ValueChanged<T> onPick;
