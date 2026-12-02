@@ -250,9 +250,9 @@ void main() {
     expect(find.text('Background'), findsNothing);
     expect(find.text('Screens'), findsOneWidget);
     expect(find.text('Top of screens'), findsOneWidget);
-    expect(find.text('Message field'), findsOneWidget);
-    expect(find.textContaining('· Blur'), findsNWidgets(4));
-    expect(find.textContaining('· Grain'), findsOneWidget);
+    expect(find.text('Tab bar and plus'), findsOneWidget);
+    expect(find.textContaining('· Blur'), findsNWidgets(2));
+    expect(find.textContaining('· Grain'), findsWidgets);
     await tester.ensureVisible(find.text('Top of screens'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Top of screens'));
@@ -280,7 +280,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('17'), findsOneWidget);
     final radius = await tester.startGesture(
-      tester.getCenter(find.byType(Slider).at(1)),
+      tester.getCenter(
+        find.byWidgetPredicate((w) => w is Slider && w.value == 17),
+      ),
     );
     await radius.moveBy(const Offset(-40, 0));
     await tester.pump();
@@ -310,7 +312,7 @@ void main() {
       EffectKind.blur,
       EffectKind.luminosity,
     ]);
-    expect(Surface.tabBar.stock, settings.look.effectsOf(Surface.tabBar));
+    expect(Surface.bar.stock, settings.look.effectsOf(Surface.bar));
 
     // Used on every glass, then the head put back as built.
     await tester.scrollUntilVisible(
@@ -321,7 +323,7 @@ void main() {
     await tester.tap(find.text('Use on every glass'));
     await tester.pumpAndSettle();
     expect(
-      settings.look.effectsOf(Surface.chatField),
+      settings.look.effectsOf(Surface.bar),
       settings.look.effectsOf(Surface.head),
     );
     // The effects' way back, under the colour's.
@@ -330,7 +332,7 @@ void main() {
     expect(settings.look.effectsOf(Surface.head), Surface.head.stock);
     tester.state<NavigatorState>(find.byType(Navigator).last).pop();
     await tester.pumpAndSettle();
-    expect(find.textContaining('· Blur → Luminosity'), findsNWidgets(3));
+    expect(find.textContaining('· Blur → Luminosity'), findsOneWidget);
 
     // The cards' frost is their grain, and goes with it.
     await tester.scrollUntilVisible(
@@ -341,6 +343,8 @@ void main() {
     await tester.tap(find.text('Cards'));
     await tester.pumpAndSettle();
     expect(find.text('1. Grain'), findsOneWidget);
+    await tester.ensureVisible(find.byTooltip('Remove'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Remove'));
     await tester.pumpAndSettle();
     expect(settings.look.effectsOf(Surface.cards), isEmpty);
@@ -351,6 +355,8 @@ void main() {
     // On a small phone, so an overflow on any row fails.
     await tester.scrollUntilVisible(find.text('Back to default'), 200);
     expect(find.text('Corners'), findsOneWidget);
+    await tester.ensureVisible(find.text('Back to default'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Back to default'));
     await tester.pumpAndSettle();
     expect(Look.current, Look.defaults);
@@ -400,16 +406,16 @@ void main() {
     await back();
 
     // The tab bar picks it.
-    await open('Tab bar');
+    await open('Tab bar and plus');
     await tester.tap(find.text('Its own'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Frost').last);
     await tester.pumpAndSettle();
-    expect(settings.look.pipelineOf(Surface.tabBar)?.id, frost.id);
+    expect(settings.look.pipelineOf(Surface.bar)?.id, frost.id);
     expect(find.textContaining('Also on it: Top of screens'), findsOneWidget);
     await back();
 
-    // On its own page, noise added reaches both, and the plus is put on it.
+    // On its own page, noise added reaches both, and the panels put on it.
     await open('Frost');
     await tester.scrollUntilVisible(
       find.text('Add effect'),
@@ -424,25 +430,25 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Noise —'));
     await tester.pumpAndSettle();
-    for (final surface in [Surface.head, Surface.tabBar]) {
+    for (final surface in [Surface.head, Surface.bar]) {
       expect(settings.look.effectsOf(surface).map((e) => e.kind), [
         EffectKind.blur,
         EffectKind.noise,
       ]);
     }
     await tester.scrollUntilVisible(
-      find.text('Plus button'),
+      find.text('Panels'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.ensureVisible(find.text('Plus button'));
+    await tester.ensureVisible(find.text('Panels'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Plus button'));
+    await tester.tap(find.text('Panels'));
     await tester.pumpAndSettle();
     expect(settings.look.usersOf(settings.look.pipelines.single), [
       Surface.head,
-      Surface.tabBar,
-      Surface.plus,
+      Surface.bar,
+      Surface.panel,
     ]);
 
     // Deleted, each goes back to its own.
@@ -456,7 +462,7 @@ void main() {
     await tester.tap(find.text('Delete pipeline'));
     await tester.pumpAndSettle();
     expect(settings.look.pipelines, isEmpty);
-    expect(settings.look.effectsOf(Surface.plus), Surface.plus.stock);
+    expect(settings.look.effectsOf(Surface.panel), Surface.panel.stock);
     expect(find.text('New pipeline'), findsOneWidget);
   });
 
@@ -541,12 +547,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Surfaces'));
     await tester.pumpAndSettle();
-    // Apart by kind.
+    // Apart by where they are.
     for (final label in [
-      'BACKGROUNDS',
-      'GLASS',
-      'MENUS AND FIELDS',
-      'TEXT AND LINES',
+      'EVERYWHERE',
+      'POP-UPS',
+      'CONTROLS',
+      'CONTENT',
+      'COLOURS ONLY',
     ]) {
       await tester.scrollUntilVisible(
         find.text(label),
@@ -558,13 +565,21 @@ void main() {
     // What each page draws besides its own, on a small phone so an
     // overflow in any of them fails.
     final shows = {
-      Surface.calendar: '18',
-      Surface.panel: s.settings,
+      Surface.bar: s.lookSampleTask,
       Surface.sidebar: s.agents,
-      Surface.raised: s.moveToDay,
+      Surface.popups: s.save,
+      Surface.dim: s.cancel,
+      Surface.menus: s.moveToDay,
       Surface.field: s.addTask,
+      Surface.chips: 'plants.jpg',
+      Surface.pills: s.today,
+      Surface.actionBars: s.undo,
+      Surface.panel: s.agents,
+      Surface.calendar: '18',
+      Surface.bubble: 'lib/main.dart',
+      Surface.chatCards: 'lib/main.dart',
       Surface.faint: s.searchHint,
-      Surface.tabBar: s.lookSampleTask,
+      Surface.signals: s.overdue,
     };
     await tester.fling(
       find.byType(Scrollable).first,
@@ -573,20 +588,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     // In the order they are listed, so each is found scrolling down.
-    for (final surface in [
-      Surface.ground,
-      Surface.calendar,
-      Surface.panel,
-      Surface.sidebar,
-      ...Surface.glasses,
-      Surface.raised,
-      Surface.field,
-      Surface.text,
-      Surface.muted,
-      Surface.faint,
-      Surface.lines,
-      Surface.cards,
-    ]) {
+    for (final surface in Surface.values) {
       final row = find.text(surface.label(s));
       await tester.scrollUntilVisible(
         row,

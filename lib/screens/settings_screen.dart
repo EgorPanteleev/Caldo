@@ -39,7 +39,8 @@ import '../widgets/quick_add_bar.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/sign_in_sheet.dart';
 import '../widgets/special_days.dart';
-import '../widgets/task_card.dart' show CardPane, CheckMark, TaskCard;
+import '../widgets/task_card.dart'
+    show CardGlass, CardPane, CheckMark, InProgressBadge, TaskCard;
 import '../widgets/theme_switcher.dart';
 import 'home_screen.dart' show screenItems;
 
