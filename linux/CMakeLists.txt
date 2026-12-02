@@ -121,6 +121,25 @@ install(CODE "
 install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
 
+# The shaders' OpenGL ES 3 stages pointed at their ES 2 ones, which are the
+# only ones Impeller links on the desktop's OpenGL (gles3_as_gles.py).
+# Without Python they are left as built, and the effects drawn by them are
+# passed over.
+find_program(PYTHON3 python3)
+install(CODE "
+  file(GLOB shaders \"${INSTALL_BUNDLE_DATA_DIR}/${FLUTTER_ASSET_DIR_NAME}/shaders/*.frag\")
+  if(EXISTS \"${PYTHON3}\" AND shaders)
+    execute_process(
+      COMMAND \"${PYTHON3}\" \"${CMAKE_CURRENT_SOURCE_DIR}/gles3_as_gles.py\" \${shaders}
+      RESULT_VARIABLE failed)
+    if(failed)
+      message(WARNING \"The shaders' stages were not repointed\")
+    endif()
+  else()
+    message(WARNING \"No python3: the shaders' stages were not repointed\")
+  endif()
+  " COMPONENT Runtime)
+
 # The database is read through the system's SQLite (pubspec.yaml, `hooks`),
 # which the app asks for as plain "libsqlite3.so". That name is the one a
 # compiler links against, and outside Arch it only exists once the
