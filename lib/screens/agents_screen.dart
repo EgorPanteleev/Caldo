@@ -5194,10 +5194,16 @@ class _InputRow extends StatelessWidget {
           ?previews,
           Padding(
             padding: const EdgeInsets.fromLTRB(10, _top, 10, 8),
-            child: EffectGlass(
-              surface: Surface.chatField,
+            // One of the fields, but built frosted over the chat, as
+            // it is kept until the fields are set otherwise.
+            child: SurfaceBox(
+              surface: Surface.field,
               radius: radius,
-              tint: p.field.withValues(alpha: 0.72),
+              colour: p.field.withValues(alpha: 0.72),
+              glass: true,
+              effects: [
+                Effect(EffectKind.blur, const {'radius': 12.0}),
+              ],
               child: Material(
                 color: Colors.transparent,
                 shape: RoundedRectangleBorder(

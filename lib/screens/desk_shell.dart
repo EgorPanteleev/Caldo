@@ -9,6 +9,7 @@ import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import '../theme/look.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
@@ -65,10 +66,9 @@ class DeskSidebar extends StatelessWidget {
       key: deskSidebarKey,
       width: Desk.sidebar,
       decoration: BoxDecoration(
-        color: p.sidebar,
         border: Border(right: BorderSide(color: p.border)),
       ),
-      child: BackgroundSurface(
+      child: SurfaceBox(
         surface: Surface.sidebar,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -551,7 +551,6 @@ class _DeskFormPanelState extends State<DeskFormPanel>
           key: deskFormKey,
           width: math.min(Desk.side, box.maxWidth),
           decoration: BoxDecoration(
-            color: p.bg,
             border: Border(left: BorderSide(color: p.border)),
             boxShadow: [
               BoxShadow(
@@ -563,12 +562,24 @@ class _DeskFormPanelState extends State<DeskFormPanel>
           ),
           // A form of its own for each thing opened, so one task's fields
           // are never left standing under another's name.
-          child: TaskEditScreen(
-            key: ObjectKey(shown),
-            task: shown.task,
-            initialDate: shown.date,
-            parent: shown.parent,
-            inPanel: true,
+          child: SurfaceBox(
+            // One of the side panels, with the sidebar; built in the
+            // ground's black, which it keeps until theirs is set.
+            surface: Surface.sidebar,
+            colour:
+                Look.current.colourSet(
+                  Surface.sidebar,
+                  Theme.of(context).brightness,
+                )
+                ? null
+                : p.bg,
+            child: TaskEditScreen(
+              key: ObjectKey(shown),
+              task: shown.task,
+              initialDate: shown.date,
+              parent: shown.parent,
+              inPanel: true,
+            ),
           ),
         ),
       ),

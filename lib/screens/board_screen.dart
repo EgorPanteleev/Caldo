@@ -12,6 +12,7 @@ import '../providers/settings_provider.dart' show AppScreen;
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import '../theme/look.dart';
 import '../utils/dates.dart';
 import '../widgets/attachments_field.dart' show AttachmentMark;
 import '../widgets/background_surface.dart';
@@ -430,7 +431,6 @@ class _Column extends StatelessWidget {
         duration: const Duration(milliseconds: 160),
         curve: Curves.easeOut,
         decoration: BoxDecoration(
-          color: dark ? p.panel : p.sidebar,
           borderRadius: BorderRadius.circular(_Board.laneRadius),
           // Always there and only coloured in, so the ring coming and going
           // does not move the cards inside it.
@@ -439,8 +439,15 @@ class _Column extends StatelessWidget {
             width: 1.5,
           ),
         ),
-        child: BackgroundSurface(
-          surface: dark ? Surface.panel : Surface.sidebar,
+        child: SurfaceBox(
+          surface: Surface.panel,
+          // In the light the panel is the white of the board's ground:
+          // there the lanes were the sidebar's grey, until the panels'
+          // own colour is set.
+          colour:
+              dark || Look.current.colourSet(Surface.panel, Brightness.light)
+              ? null
+              : p.sidebar,
           radius: BorderRadius.circular(_Board.laneRadius - 1.5),
           child: LayoutBuilder(
             builder: (context, box) => Column(

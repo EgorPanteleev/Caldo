@@ -6,6 +6,7 @@ import '../l10n/strings.dart';
 import '../models/task.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
@@ -41,7 +42,7 @@ Future<void> openSearch(BuildContext context) {
               maxHeight: MediaQuery.sizeOf(context).height * 0.72,
             ),
             child: Material(
-              color: p.bg,
+              color: Colors.transparent,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(18),
                 side: BorderSide(color: p.border),
@@ -49,8 +50,9 @@ Future<void> openSearch(BuildContext context) {
               clipBehavior: Clip.antiAlias,
               elevation: 12,
               shadowColor: Colors.black,
-              child: BackgroundSurface(
-                child: const SearchScreen(inDialog: true),
+              child: const SurfaceBox(
+                surface: Surface.popups,
+                child: SearchScreen(inDialog: true),
               ),
             ),
           ),

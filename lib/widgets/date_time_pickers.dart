@@ -7,6 +7,7 @@ import '../l10n/strings.dart';
 import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart' show addDays, dayOf;
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
 import 'background_surface.dart';
@@ -93,7 +94,7 @@ class _SheetDialog extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Material(
-            color: p.bg,
+            color: Colors.transparent,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(18),
               side: BorderSide(color: p.border),
@@ -101,7 +102,8 @@ class _SheetDialog extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             elevation: 12,
             shadowColor: Colors.black,
-            child: BackgroundSurface(
+            child: SurfaceBox(
+              surface: Surface.popups,
               child: SingleChildScrollView(
                 padding: const EdgeInsets.only(top: 10),
                 child: child,
@@ -125,11 +127,11 @@ class PickerSheet extends StatelessWidget {
     final p = AppTheme.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: p.bg,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         border: Border(top: BorderSide(color: p.border)),
       ),
-      child: BackgroundSurface(
+      child: SurfaceBox(
+        surface: Surface.popups,
         radius: const BorderRadius.vertical(top: Radius.circular(19)),
         child: SafeArea(
           top: false,

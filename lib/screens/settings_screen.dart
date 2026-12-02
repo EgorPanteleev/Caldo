@@ -1214,8 +1214,8 @@ class _Group extends StatelessWidget {
             ),
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
-            child: BackgroundSurface(
-              color: p.panel,
+            child: SurfaceBox(
+              colour: p.panel,
               surface: Surface.panel,
               child: Material(
                 type: MaterialType.transparency,

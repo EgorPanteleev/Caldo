@@ -51,21 +51,13 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
   );
   return [
     const _SurfacesPreview(),
-    // Apart by what they are, so like stands with like: what screens are
-    // painted on, the glass laid over them, what pops up or is typed in,
-    // and the words and lines.
-    for (final (label, group) in [
-      (
-        'backgrounds',
-        [Surface.ground, Surface.calendar, Surface.panel, Surface.sidebar],
-      ),
-      ('glasses', Surface.glasses),
-      ('controls', [Surface.raised, Surface.field]),
-      ('words', [Surface.text, Surface.muted, Surface.faint, Surface.lines]),
-    ])
+    // Apart by where they are, so like stands with like: what is
+    // everywhere, what pops up, what is touched, what is read, and the
+    // colours alone.
+    for (final group in SurfaceGroup.values)
       _Group(
-        label: s.fx(label).toUpperCase(),
-        children: [for (final surface in group) row(surface)],
+        label: s.fx('group_${group.name}').toUpperCase(),
+        children: [for (final surface in Surface.of(group)) row(surface)],
       ),
     _Group(
       label: s.lookCards.toUpperCase(),
@@ -264,7 +256,7 @@ class _SurfacesPreview extends StatelessWidget {
     Surface.calendar => _calendar(context, p),
     Surface.panel => _panel(context, p),
     Surface.sidebar => _sidebar(context, p),
-    Surface.raised => _menus(context, p),
+    Surface.menus => _menus(context, p),
     Surface.field => _fields(context, p),
     Surface.text ||
     Surface.muted ||
@@ -306,8 +298,8 @@ class _SurfacesPreview extends StatelessWidget {
       surface == of ? _ring(context, child, radius: radius, oval: oval) : child;
 
   Widget _ground(AppPalette p, Widget child, {Surface on = Surface.ground}) =>
-      BackgroundSurface(
-        color: Tweaks.stockOf(p, on.palette!),
+      SurfaceBox(
+        colour: Tweaks.stockOf(p, on.palette!),
         surface: on,
         child: child,
       );
@@ -393,11 +385,11 @@ class _SurfacesPreview extends StatelessWidget {
     required Color tint,
     BoxBorder? border,
     required Widget child,
-  }) => EffectGlass(
+  }) => SurfaceBox(
     surface: of,
     radius: radius,
     oval: oval,
-    tint: tint,
+    colour: tint,
     child: DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: oval ? null : radius,
@@ -416,13 +408,12 @@ class _SurfacesPreview extends StatelessWidget {
     final rim = Border.all(color: BarRoom.rim(p), width: BarRoom.rimWidth);
     final bar = BarRoom.tint(p);
     final foot = switch (surface) {
-      null || Surface.tabBar || Surface.plus => true,
+      null || Surface.bar => true,
       _ => false,
     };
     final showHead =
-        surface != Surface.tabBar &&
-        surface != Surface.plus &&
-        surface != Surface.chatField;
+        surface != Surface.bar &&
+        surface != Surface.field;
     return Stack(
       children: [
         Positioned.fill(child: _ground(p, const SizedBox.expand())),
@@ -488,12 +479,12 @@ class _SurfacesPreview extends StatelessWidget {
             child: Center(
               child: _ringIf(
                 context,
-                Surface.tabBar,
+                Surface.bar,
                 radius: 26,
                 SizedBox(
                   height: 52,
                   child: _glass(
-                    of: Surface.tabBar,
+                    of: Surface.bar,
                     radius: BorderRadius.circular(26),
                     tint: bar,
                     border: rim,
@@ -522,12 +513,12 @@ class _SurfacesPreview extends StatelessWidget {
             child: Center(
               child: _ringIf(
                 context,
-                Surface.plus,
+                Surface.bar,
                 oval: true,
                 SizedBox.square(
                   dimension: 52,
                   child: _glass(
-                    of: Surface.plus,
+                    of: Surface.bar,
                     radius: BorderRadius.circular(26),
                     oval: true,
                     tint: bar,
@@ -539,7 +530,7 @@ class _SurfacesPreview extends StatelessWidget {
             ),
           ),
         ],
-        if (surface == Surface.chatField)
+        if (surface == Surface.field)
           Positioned(
             left: 8,
             right: 8,
@@ -550,7 +541,7 @@ class _SurfacesPreview extends StatelessWidget {
               SizedBox(
                 height: 48,
                 child: _glass(
-                  of: Surface.chatField,
+                  of: Surface.field,
                   radius: BorderRadius.circular(24),
                   tint: p.field.withValues(alpha: 0.72),
                   border: rim,
@@ -1078,20 +1069,26 @@ class _SurfacesPreview extends StatelessWidget {
 
 const _surfaceIcons = {
   Surface.ground: Icons.texture_rounded,
-  Surface.calendar: Icons.calendar_month_outlined,
-  Surface.panel: Icons.view_day_outlined,
-  Surface.sidebar: Icons.view_sidebar_outlined,
-  Surface.cards: Icons.view_agenda_outlined,
   Surface.head: Icons.web_asset_rounded,
-  Surface.tabBar: Icons.space_bar_rounded,
-  Surface.plus: Icons.add_circle_outline_rounded,
-  Surface.chatField: Icons.chat_bubble_outline_rounded,
-  Surface.raised: Icons.layers_outlined,
+  Surface.bar: Icons.space_bar_rounded,
+  Surface.sidebar: Icons.view_sidebar_outlined,
+  Surface.popups: Icons.web_stories_outlined,
+  Surface.menus: Icons.layers_outlined,
+  Surface.dim: Icons.gradient_rounded,
   Surface.field: Icons.input_rounded,
+  Surface.chips: Icons.label_outline_rounded,
+  Surface.pills: Icons.smart_button_outlined,
+  Surface.actionBars: Icons.undo_rounded,
+  Surface.cards: Icons.view_agenda_outlined,
+  Surface.panel: Icons.view_day_outlined,
+  Surface.calendar: Icons.calendar_month_outlined,
+  Surface.bubble: Icons.chat_bubble_outline_rounded,
+  Surface.chatCards: Icons.build_circle_outlined,
   Surface.text: Icons.text_fields_rounded,
   Surface.muted: Icons.short_text_rounded,
   Surface.faint: Icons.notes_rounded,
   Surface.lines: Icons.horizontal_rule_rounded,
+  Surface.signals: Icons.traffic_outlined,
 };
 
 const _effectIcons = {
@@ -1135,6 +1132,7 @@ class _SurfacePage extends StatelessWidget {
               _SurfacesPreview(surface: surface),
               if (surface.effects) ..._pipeline(context, settings),
               if (surface.coloured) ..._colour(context, settings),
+              if (surface.effects) ..._glass(context, settings),
               if (surface.effects) ..._effects(context, settings),
             ],
           ),
@@ -1243,16 +1241,14 @@ class _SurfacePage extends StatelessWidget {
     final look = settings.shownLook;
     final pipeline = look.pipelineOf(surface);
     final colour = look.colourIn(surface, p, brightness);
+    final stock = look.stockIn(surface, p, brightness);
     final set = look.colourOf(surface, brightness) != null;
     Look lookWith(Color c) => settings.shownLook.withColour(
       surface,
       brightness,
       // A pipeline's base is kept as picked: none would leave each
       // surface on it its own.
-      pipeline == null &&
-              c.toARGB32() == Look.stockColour(surface, p).toARGB32()
-          ? null
-          : c,
+      pipeline == null && c.toARGB32() == stock.toARGB32() ? null : c,
     );
     return [
       _Group(
@@ -1288,13 +1284,14 @@ class _SurfacePage extends StatelessWidget {
               );
             },
           ),
-          // Only a glass has something under it to show through.
-          if (surface.glass)
+          // A glass has what is under it to show through, and a solid
+          // surface what it stands on: the dim is black at half.
+          if (surface.effects)
             _LookSlider(
               icon: Icons.opacity_rounded,
               title: s.fx('p_opacity'),
               value: colour.a,
-              stock: surface.fill,
+              stock: stock.a,
               most: 1,
               divisions: 100,
               reads: (v) => '${(v * 100).round()}%',
@@ -1307,7 +1304,7 @@ class _SurfacePage extends StatelessWidget {
             _Row(
               icon: Icons.restart_alt_rounded,
               title: s.lookReset,
-              value: ListStyle.idOf(Look.stockColour(surface, p)),
+              value: ListStyle.idOf(stock),
               onTap: set
                   ? () => settings.update(
                       look: settings.shownLook.withColour(
@@ -1337,17 +1334,45 @@ class _SurfacePage extends StatelessWidget {
     ];
   }
 
+  /// Whether it is a glass, over what passes under it, or solid.
+  List<Widget> _glass(BuildContext context, SettingsProvider settings) {
+    final s = S.of(context);
+    final glass = settings.shownLook.glassOf(surface);
+    return [
+      _Group(
+        footnote: s.fx(glass ? 'glassOn' : 'glassOff'),
+        children: [
+          _SwitchRow(
+            icon: Icons.blur_on_rounded,
+            title: s.fx('glass'),
+            value: glass,
+            onChanged: (on) => settings.update(
+              look: settings.shownLook.withGlass(surface, on),
+            ),
+          ),
+        ],
+      ),
+    ];
+  }
+
   List<Widget> _effects(BuildContext context, SettingsProvider settings) {
     final s = S.of(context);
-    final effects = settings.shownLook.effectsOf(surface);
-    final onPipeline = settings.shownLook.pipelineOf(surface) != null;
+    final look = settings.shownLook;
+    final effects = look.effectsOf(surface);
+    final onPipeline = look.pipelineOf(surface) != null;
+    final glass = look.glassOf(surface);
+    final stock = surface.stockAs(glass: glass);
+    final glasses = [
+      for (final other in Surface.withEffects)
+        if (look.glassOf(other)) other,
+    ];
     Look lookWith(List<Effect> list) =>
         settings.shownLook.withEffects(surface, list);
     return [
       _Group(
         label: s.fx('effects').toUpperCase(),
         footnote: [
-          s.fx(surface.glass ? 'order' : 'orderOwn'),
+          s.fx(glass ? 'order' : 'orderOwn'),
           if (!Effects.shaders) s.fx('notHere'),
         ].join(' '),
         children: [
@@ -1363,15 +1388,14 @@ class _SurfacePage extends StatelessWidget {
       if (!onPipeline)
         _Group(
           children: [
-            // The ground's and the cards' are drawn over their own
-            // painting, not over what is under: a glass's blur there
-            // would blur the cards themselves.
-            if (surface.glass)
+            // A solid surface's are drawn over its own painting, not over
+            // what is under: a glass's blur there would blur nothing.
+            if (glass)
               _Row(
                 icon: Icons.copy_all_rounded,
                 title: s.fx('everywhere'),
                 onTap:
-                    Surface.glasses.every(
+                    glasses.every(
                       (other) => listEquals(
                         settings.shownLook.effectsOf(other),
                         effects,
@@ -1380,7 +1404,7 @@ class _SurfacePage extends StatelessWidget {
                     ? null
                     : () {
                         var look = settings.shownLook;
-                        for (final other in Surface.glasses) {
+                        for (final other in glasses) {
                           look = look.withEffects(other, effects);
                         }
                         settings.update(look: look);
@@ -1389,10 +1413,10 @@ class _SurfacePage extends StatelessWidget {
             _Row(
               icon: Icons.restart_alt_rounded,
               title: s.lookReset,
-              value: _effectsLine(s, surface.stock),
-              onTap: listEquals(effects, surface.stock)
+              value: _effectsLine(s, stock),
+              onTap: listEquals(effects, stock)
                   ? null
-                  : () => settings.update(look: lookWith(surface.stock)),
+                  : () => settings.update(look: lookWith(stock)),
             ),
           ],
         ),

@@ -134,14 +134,6 @@ class _DebugRows extends StatelessWidget {
                   ),
                 ],
               ),
-              _Group(
-                label: 'Signals',
-                footnote: 'The same in both themes.',
-                children: [
-                  for (final (key, name, stock) in AppColors.signals)
-                    _ColourRow(tweak: key, title: name, stock: stock),
-                ],
-              ),
               if (!onDesktop)
                 _Group(
                   label: 'Keyboard',

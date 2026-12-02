@@ -143,10 +143,10 @@ class _DaySheetState extends State<_DaySheet> {
 
     final sheet = Material(
       key: daySheetKey,
-      color: p.panel,
+      color: Colors.transparent,
       borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
       clipBehavior: Clip.antiAlias,
-      child: BackgroundSurface(
+      child: SurfaceBox(
         surface: Surface.panel,
         child: Column(
           mainAxisSize: MainAxisSize.min,

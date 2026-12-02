@@ -9,6 +9,7 @@ import '../theme/effects.dart';
 import '../theme/grain.dart';
 import '../theme/look.dart';
 import 'desk.dart';
+import 'surface_box.dart';
 
 /// A strip blurred more and more across its height, from [least] at one
 /// edge to [most] at the other, and held at [most] for the last [hold] of
@@ -367,6 +368,7 @@ class _Glass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
+    if (!Look.current.glassOf(Surface.head)) return _solid(context);
     final effects = Look.current.effectsOf(Surface.head);
     return IgnorePointer(
       child: LayoutBuilder(
@@ -439,6 +441,32 @@ class _Glass extends StatelessWidget {
       ),
     );
   }
+
+  /// Made solid: its colour with its effects over it, faded out at its
+  /// foot as the glass is — by a mask, which over a blur would draw
+  /// nothing, but over a painting of its own draws it.
+  Widget _solid(BuildContext context) => IgnorePointer(
+    child: LayoutBuilder(
+      builder: (context, box) {
+        final height = box.maxHeight;
+        final lead = math.min(height, fade ?? GlassTop.leadOf(height));
+        final full = height > 0 ? (height - lead) / height : 0.0;
+        return ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (rect) => LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: const [Colors.white, Colors.white, Color(0x00FFFFFF)],
+            stops: [0, full, 1],
+          ).createShader(rect),
+          child: const SurfaceBox(
+            surface: Surface.head,
+            child: SizedBox.expand(),
+          ),
+        );
+      },
+    ),
+  );
 
   /// What the effects draw: the bands, then the smooth part. None at all
   /// for effects that draw nothing, so no copy of the screen is read.
@@ -632,63 +660,6 @@ class _RenderPainted extends RenderProxyBox {
   void paint(PaintingContext context, Offset offset) {
     onPaint();
     super.paint(context, offset);
-  }
-}
-
-/// [child] on glass drawn with [surface]'s effects over what is under it,
-/// cut to [radius] (or an oval). Effects that draw nothing read no copy of
-/// the screen. In a [BackdropGroup] it reads the group's copy, as the tab
-/// bar and its plus share one.
-class EffectGlass extends StatelessWidget {
-  final Surface surface;
-  final BorderRadius radius;
-  final bool oval;
-
-  /// The glass's own colour as built, laid over its effects; the look's
-  /// for [surface], when one is set, in its place.
-  final Color tint;
-  final Widget child;
-
-  /// The effects to draw in place of [surface]'s, for Surfaces' preview.
-  final List<Effect>? effects;
-
-  const EffectGlass({
-    super.key,
-    required this.surface,
-    this.radius = BorderRadius.zero,
-    this.oval = false,
-    required this.tint,
-    this.effects,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final list = effects ?? Look.current.effectsOf(surface);
-    return EffectPlace(
-      effects: list,
-      radius: radius.topLeft.x,
-      builder: (context, at) {
-        final glass = Staged(
-          stages: Effects.stages(
-            list,
-            ratio: MediaQuery.devicePixelRatioOf(context),
-            colour:
-                Look.current.colourOf(surface, Theme.of(context).brightness) ??
-                tint,
-            at: at,
-          ),
-          radius: radius,
-          // Effects drawn by a shader read a copy of the screen of their
-          // own ([Effects.shaded]).
-          shared: !Effects.shaded(list),
-          child: child,
-        );
-        return oval
-            ? ClipOval(child: glass)
-            : ClipRRect(borderRadius: radius, child: glass);
-      },
-    );
   }
 }
 
