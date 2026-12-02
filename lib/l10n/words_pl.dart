@@ -745,6 +745,12 @@ const Map<String, Object> pl = {
   'chatCarriedOnCut': "Kontynuowano po przerwaniu",
   'chatSendNow': "Wyślij teraz",
   'chatLaterEdit': "Edytuj",
+  'chatEdit': "Edytuj",
+  'chatEdited': "edytowano",
+  'chatEditedNote': "Edytowano: „{text}”",
+  'chatEditing': "Edytowanie",
+  'chatCopy': "Kopiuj",
+  'chatCopied': "Skopiowano",
   'chatAttachFiles': "Załącz",
   'chatFileTooBig': "Ponad 50 MB, nie da się wysłać na czat: {name}",
   'chatFilesFailed':

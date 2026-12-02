@@ -691,6 +691,12 @@ const Map<String, Object> kk = {
   'chatCarriedOnCut': "Үзілістен кейін жалғасты",
   'chatSendNow': "Қазір жіберу",
   'chatLaterEdit': "Өзгерту",
+  'chatEdit': "Өзгерту",
+  'chatEdited': "өзгертілді",
+  'chatEditedNote': "Өзгертілді: «{text}»",
+  'chatEditing': "Өңдеу",
+  'chatCopy': "Көшіру",
+  'chatCopied': "Көшірілді",
   'chatAttachFiles': "Тіркеу",
   'chatFileTooBig': "50 МБ-тан асады, чатқа жіберілмейді: {name}",
   'chatFilesFailed':

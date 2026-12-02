@@ -2667,6 +2667,11 @@ class _ChatScreenState extends State<ChatScreen> {
   /// Which side is on show, once chosen: else the side holding the chat.
   bool? _asChat;
 
+  /// The message of the user's being edited in the field, and what the
+  /// field held before, put back once it is saved or let be.
+  ChatItem? _editing;
+  String _draftBeforeEdit = '';
+
   Chat? get _chat => _agents.chat(widget.chat);
 
   @override
@@ -2852,6 +2857,13 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _send() {
+    if (_editing case final item?) {
+      final text = _input.text.trimRight();
+      if (text.trim().isEmpty) return;
+      _stopEditing();
+      unawaited(_agents.edit(widget.chat, item, text, over: _talk));
+      return;
+    }
     if (_files.isNotEmpty) {
       unawaited(_sendWithFiles());
       return;
@@ -2879,6 +2891,51 @@ class _ChatScreenState extends State<ChatScreen> {
         text.trimRight(),
         over: chat != null && chat.inChat ? _talk : null,
       ),
+    );
+  }
+
+  /// A tap on a message of the user's own: edited in the field, as a
+  /// messenger's are, or copied.
+  Future<void> _saidTapped(ChatItem item, {required bool canEdit}) async {
+    final s = S.of(context);
+    final what = await choose<String>(
+      context,
+      title: item.text.trim().split('\n').first,
+      selected: null,
+      options: [
+        if (canEdit) Option('edit', s.chatEdit, icon: Icons.edit_outlined),
+        Option('copy', s.chatCopy, icon: Icons.copy_rounded),
+      ],
+    );
+    if (what == null || !mounted) return;
+    if (what == 'copy') {
+      await Clipboard.setData(ClipboardData(text: item.text));
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text(s.chatCopied)));
+      return;
+    }
+    setState(() {
+      if (_editing == null) _draftBeforeEdit = _input.text;
+      _editing = item;
+    });
+    _input.value = TextEditingValue(
+      text: item.text,
+      selection: TextSelection.collapsed(offset: item.text.length),
+    );
+    _inputFocus.requestFocus();
+  }
+
+  /// The field as it was before the edit.
+  void _stopEditing() {
+    if (_editing == null) return;
+    final draft = _draftBeforeEdit;
+    setState(() => _editing = null);
+    _draftBeforeEdit = '';
+    _input.value = TextEditingValue(
+      text: draft,
+      selection: TextSelection.collapsed(offset: draft.length),
     );
   }
 
@@ -3401,7 +3458,8 @@ class _ChatScreenState extends State<ChatScreen> {
             live &&
             later.isEmpty &&
             away == null &&
-            _files.isEmpty
+            _files.isEmpty &&
+            _editing == null
         ? _InputRow.glassOverlap
         : 0.0;
     final again = chat != null && !live && chat.state != ChatState.asked
@@ -3434,11 +3492,13 @@ class _ChatScreenState extends State<ChatScreen> {
         onCollapse: expanded ? _collapseComposer : null,
         onSend: _send,
         // Its files could not be put back to edit it.
-        onLater: _canLater && _files.isEmpty ? _sendLater : null,
+        onLater: _canLater && _files.isEmpty && _editing == null
+            ? _sendLater
+            : null,
         onStop: state == 'running' || state == 'asking'
             ? () => _agents.interrupt(widget.chat)
             : null,
-        onAttach: _canAttach ? _attach : null,
+        onAttach: _canAttach && _editing == null ? _attach : null,
         onCommands: () => _actions(talks, asChat),
         files: _files,
         sending: _sending,
@@ -3526,6 +3586,10 @@ class _ChatScreenState extends State<ChatScreen> {
                         // The chat's own: the account's, newer, would
                         // no longer show the limit spent once it resets.
                         usage: talk.usage.value ?? chat.usage,
+                        onSaid: (item) => _saidTapped(
+                          item,
+                          canEdit: canCompose && item.text.trim().isNotEmpty,
+                        ),
                       ),
                     )
                   : talks && chat.inChat
@@ -3563,9 +3627,11 @@ class _ChatScreenState extends State<ChatScreen> {
                   action: s.chatToChat,
                   onTap: _toChat,
                 )
-              else if (canCompose)
-                compactComposer()
-              else
+              else if (canCompose) ...[
+                if (_editing case final item?)
+                  _EditingBar(text: item.text, onCancel: _stopEditing),
+                compactComposer(),
+              ] else
                 ?again,
             ] else if (!(talks && chat.inChat)) ...[
               if (canCompose) ...[
@@ -5093,6 +5159,62 @@ class _FileChip extends StatelessWidget {
 
 /// The messages left for later, over the field: when each goes and its
 /// first line. A tap offers it now, to write again, or to put away.
+/// Over the field while a message of the user's is edited in it: which,
+/// and a cross that lets it be.
+class _EditingBar extends StatelessWidget {
+  final String text;
+  final VoidCallback onCancel;
+
+  const _EditingBar({required this.text, required this.onCancel});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+      child: Container(
+        height: 40,
+        decoration: BoxDecoration(
+          color: p.field,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: BarRoom.rim(p), width: BarRoom.rimWidth),
+        ),
+        child: Row(
+          children: [
+            const SizedBox(width: 12),
+            Icon(Icons.edit_outlined, size: 16, color: p.muted),
+            const SizedBox(width: 8),
+            Text(
+              S.of(context).chatEditing,
+              style: TextStyle(
+                color: p.muted,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                text.trim().split('\n').first,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: p.text, fontSize: 14),
+              ),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              iconSize: 18,
+              tooltip: MaterialLocalizations.of(context).cancelButtonLabel,
+              onPressed: onCancel,
+              icon: Icon(Icons.close_rounded, color: p.muted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class LaterList extends StatelessWidget {
   final List<LaterLine> lines;
   final ValueChanged<LaterLine> onTap;

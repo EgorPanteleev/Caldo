@@ -2103,6 +2103,20 @@ class Agents extends ChangeNotifier {
   }) async =>
       _in(chat, 'line', data: text, over: over, files: await _put(chat, files));
 
+  /// [item], a message of the user's, edited to [text]: shown so at once
+  /// [over] the chat's feed; its worker keeps the new words and tells the
+  /// agent of the edit.
+  Future<void> edit(
+    String chat,
+    ChatItem item,
+    String text, {
+    TalkFeed? over,
+  }) async {
+    if (text.trim().isEmpty || text == item.text) return;
+    over?.edited(item.id, text);
+    await _in(chat, 'edit', data: '${item.id} $text');
+  }
+
   /// [files], copies on this device, put on the server for [chat]'s worker
   /// to take down, and named as a message names them. Keyed by each
   /// copy's own folder, a uuid: the server takes no other letters than
@@ -2482,7 +2496,7 @@ class Agents extends ChangeNotifier {
   }
 
   /// Input for the program itself, which it waits on as it is typed.
-  static const _typed = {'keys', 'line', 'answer', 'interrupt'};
+  static const _typed = {'keys', 'line', 'answer', 'interrupt', 'edit'};
 
   /// Input for [chat], kept as a row the worker takes; typed input is also
   /// broadcast on the chat's channel while the chat is open, which the
@@ -3148,6 +3162,22 @@ class TalkFeed extends ChangeNotifier {
         'seq': max(_maxServerSeq, items.lastOrNull?.seq ?? 0) + 1,
         'kind': 'user',
         'body': {'text': text, if (files.isNotEmpty) 'files': files},
+      },
+    ]);
+  }
+
+  /// A message of the user's shown edited at once, before the worker has
+  /// written it so.
+  void edited(String id, String text) {
+    final was = _byId[id];
+    if (_closed || was == null) return;
+    _take([
+      {
+        'id': id,
+        'seq': was.seq,
+        'kind': was.kind,
+        'body': {...was.body, 'text': text, 'edited': true},
+        'at': was.at?.toIso8601String(),
       },
     ]);
   }

@@ -686,6 +686,12 @@ const Map<String, Object> tr = {
   'chatCarriedOnCut': "Kesintiden sonra devam etti",
   'chatSendNow': "Şimdi gönder",
   'chatLaterEdit': "Düzenle",
+  'chatEdit': "Düzenle",
+  'chatEdited': "düzenlendi",
+  'chatEditedNote': "Düzenlendi: “{text}”",
+  'chatEditing': "Düzenleniyor",
+  'chatCopy': "Kopyala",
+  'chatCopied': "Kopyalandı",
   'chatAttachFiles': "Ekle",
   'chatFileTooBig': "50 MB'tan büyük, sohbete gönderilemez: {name}",
   'chatFilesFailed':

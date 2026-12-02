@@ -13,7 +13,7 @@ import 'package:caldo/mcp/talk.dart';
 import 'package:caldo/mcp/terminal.dart';
 import 'package:caldo/mcp/usage.dart';
 import 'package:caldo/mcp/workspace.dart';
-import 'package:caldo/mcp/worker.dart' show answerOf, withoutNul;
+import 'package:caldo/mcp/worker.dart' show answerOf, editOf, withoutNul;
 import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/task_provider.dart';
@@ -628,6 +628,15 @@ void main() {
           'done': true,
         },
       );
+    });
+
+    test('reads an edit as the app writes it', () {
+      expect(editOf('u1ab what it\nnow says'), ('u1ab', 'what it\nnow says'));
+      expect(editOf('u1ab'), (null, ''));
+      expect(editOf(null), (null, ''));
+      final told = editedWords('Fix the bug', 'Fix the bug\nand test it');
+      expect(told, contains('> Fix the bug\n\n[It now says:]'));
+      expect(told, contains('> Fix the bug\n> and test it'));
     });
 
     test('reads an answer as the app writes it, old or new', () {
@@ -1591,6 +1600,63 @@ void main() {
     await tester.pump();
     expect(top('t2.dart'), lessThan(top('begun mid')));
     expect(top('begun mid'), lessThan(top('t3.dart')));
+  });
+
+  testWidgets('a message of the user\'s is edited, and the edit noted', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final at = DateTime(now.year, now.month, now.day, 9, 1);
+    final feed = TalkFeed.held('c', [
+      ChatItem(
+        id: 'u1',
+        seq: 0,
+        kind: 'user',
+        body: const {'text': 'Fix the bug'},
+        at: at,
+      ),
+      ChatItem(
+        id: 'a1',
+        seq: 1,
+        kind: 'text',
+        body: const {'text': 'Fixed.'},
+        at: at,
+      ),
+      // What the agent was told of the edit, shown as a note of it.
+      ChatItem(
+        id: 'u2',
+        seq: 2,
+        kind: 'user',
+        body: const {'text': 'Fix the bug and test it', 'edit': 'u1'},
+        at: at,
+      ),
+    ]);
+    addTearDown(feed.dispose);
+    final tapped = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TalkView(
+            feed: feed,
+            working: false,
+            onAnswer: (_, _, _) {},
+            onSaid: (item) => tapped.add(item.id),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('edited'), findsNothing);
+    await tester.tap(find.text('Fix the bug'));
+    expect(tapped, ['u1']);
+
+    // Shown edited at once; then the worker's note of what it told.
+    feed.edited('u1', 'Fix the bug and test it');
+    await tester.pump();
+    expect(find.text('Fix the bug and test it'), findsOneWidget);
+    expect(find.text('edited'), findsOneWidget);
+    expect(feed.items.first.seq, 0);
+    expect(find.text('Edited: “Fix the bug and test it”'), findsOneWidget);
   });
 
   testWidgets('a chat distinguishes subscription and assistant messages', (

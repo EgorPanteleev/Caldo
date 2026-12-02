@@ -706,6 +706,12 @@ const Map<String, Object> de = {
   'chatCarriedOnCut': "Nach dem Abbruch fortgesetzt",
   'chatSendNow': "Jetzt senden",
   'chatLaterEdit': "Bearbeiten",
+  'chatEdit': "Bearbeiten",
+  'chatEdited': "bearbeitet",
+  'chatEditedNote': "Bearbeitet: „{text}“",
+  'chatEditing': "Bearbeiten",
+  'chatCopy': "Kopieren",
+  'chatCopied': "Kopiert",
   'chatAttachFiles': "Anhängen",
   'chatFileTooBig': "Über 50 MB, kann nicht in einen Chat: {name}",
   'chatFilesFailed':
