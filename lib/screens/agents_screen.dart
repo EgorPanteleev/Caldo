@@ -1645,6 +1645,15 @@ class _NewChatScreenState extends State<NewChatScreen> {
   final Set<String> _sets = {};
   bool _starting = false;
 
+  /// Photos and files said with its first message, copies on this device
+  /// until it is made.
+  List<Attachment> _files = const [];
+
+  /// Whether the chosen agent is told a first message, and its worker
+  /// takes files with it.
+  bool get _canAttach =>
+      !_forTasks && _kind?.prompt != 'none' && (_kind?.files ?? false);
+
   /// The last form's choices, until there is a worker to apply them to:
   /// opened from a task, the workers may not have been read yet.
   Map? _last;
@@ -1712,7 +1721,14 @@ class _NewChatScreenState extends State<NewChatScreen> {
     _agents.unwatch();
     _title.dispose();
     _prompt.dispose();
+    _files.forEach(_letGo);
     super.dispose();
+  }
+
+  Future<void> _attach() async {
+    final fits = await _pickForChat(context);
+    if (!mounted) return fits.forEach(_letGo);
+    setState(() => _files = [..._files, ...fits]);
   }
 
   void _changed() {
@@ -1958,7 +1974,11 @@ class _NewChatScreenState extends State<NewChatScreen> {
         rows: rows,
         inChat: kind.talks,
         waiting: _byHand,
+        files: _canAttach ? _files : const [],
       );
+      // Gone up with it: the copies here are no one's now.
+      _files.forEach(_letGo);
+      _files = const [];
       // A subchat's choices are its parent's, not the next chat's.
       if (parent == null) unawaited(_remember());
       if (!mounted) return;
@@ -2181,6 +2201,19 @@ class _NewChatScreenState extends State<NewChatScreen> {
                               ? s.chatWhatToDoHint
                               : null,
                           lines: 8,
+                        ),
+                      if (_canAttach)
+                        _FirstFiles(
+                          files: _files,
+                          onAttach: _starting ? null : _attach,
+                          onRemove: _starting
+                              ? null
+                              : (a) {
+                                  setState(
+                                    () => _files = [..._files]..remove(a),
+                                  );
+                                  _letGo(a);
+                                },
                         ),
                       // A project whose info has grown long: this chat
                       // may as well be the one to brief it.
@@ -2992,62 +3025,14 @@ class _ChatScreenState extends State<ChatScreen> {
             .firstOrNull;
 
   Future<void> _attach() async {
-    final s = S.of(context);
-    final picked = await (onDesktop
-        ? _pickDesktopAttachments(s)
-        : showChatAttachmentPicker(context));
-    if (!mounted || picked == null) return;
-    final fits = [
-      for (final a in picked.attached)
-        if (a.size <= Agents.largestFile) a,
-    ];
-    final tooBig = [
-      ...picked.tooBig,
-      for (final a in picked.attached)
-        if (a.size > Agents.largestFile) a.name,
-    ];
-    for (final a in picked.attached) {
-      if (a.size > Agents.largestFile) _letGo(a);
-    }
+    final fits = await _pickForChat(context);
+    if (!mounted) return fits.forEach(_letGo);
     setState(() => _files = [..._files, ...fits]);
-    final notices = [
-      if (tooBig.isNotEmpty) s.chatFileTooBig(tooBig.join(', ')),
-      if (picked.unreadable > 0) s.attachmentReadFailed,
-    ];
-    if (notices.isNotEmpty) {
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(SnackBar(content: Text(notices.join('\n'))));
-    }
-  }
-
-  Future<Picked?> _pickDesktopAttachments(S s) async {
-    final from = await choose<AttachFrom>(
-      context,
-      title: s.chatAttachFiles,
-      selected: null,
-      options: [
-        Option(AttachFrom.photos, s.attachPhoto, icon: Icons.photo_outlined),
-        Option(AttachFrom.files, s.attachFile, icon: Icons.attach_file),
-      ],
-    );
-    if (!mounted || from == null) return null;
-    return Attachments.instance.pick(from);
   }
 
   void _unattach(Attachment a) {
     setState(() => _files = [..._files]..remove(a));
     _letGo(a);
-  }
-
-  /// [a]'s copy deleted, with the folder it was made in: it was the
-  /// chat's to send, not a task's to keep.
-  void _letGo(Attachment a) {
-    final folder = Attachments.instance.fileOf(a)?.parent;
-    if (folder == null) return;
-    unawaited(
-      folder.delete(recursive: true).then((_) {}, onError: (Object _) {}),
-    );
   }
 
   /// The message and its files: the files up first, the words and files
@@ -4312,6 +4297,66 @@ Future<void> _quickSettings(
   );
 }
 
+/// Photos or files picked to go to a chat, each a copy on this device: a
+/// phone's own picker, or on a desktop photos or files. Those over the
+/// bucket's limit are let go and named in a snack bar.
+Future<List<Attachment>> _pickForChat(BuildContext context) async {
+  final s = S.of(context);
+  final Picked? picked;
+  if (onDesktop) {
+    final from = await choose<AttachFrom>(
+      context,
+      title: s.chatAttachFiles,
+      selected: null,
+      options: [
+        Option(AttachFrom.photos, s.attachPhoto, icon: Icons.photo_outlined),
+        Option(AttachFrom.files, s.attachFile, icon: Icons.attach_file),
+      ],
+    );
+    if (!context.mounted || from == null) return const [];
+    picked = await Attachments.instance.pick(from);
+  } else {
+    picked = await showChatAttachmentPicker(context);
+  }
+  if (picked == null) return const [];
+  final fits = [
+    for (final a in picked.attached)
+      if (a.size <= Agents.largestFile) a,
+  ];
+  final tooBig = [
+    ...picked.tooBig,
+    for (final a in picked.attached)
+      if (a.size > Agents.largestFile) a.name,
+  ];
+  for (final a in picked.attached) {
+    if (a.size > Agents.largestFile) _letGo(a);
+  }
+  if (!context.mounted) {
+    fits.forEach(_letGo);
+    return const [];
+  }
+  final notices = [
+    if (tooBig.isNotEmpty) s.chatFileTooBig(tooBig.join(', ')),
+    if (picked.unreadable > 0) s.attachmentReadFailed,
+  ];
+  if (notices.isNotEmpty) {
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(notices.join('\n'))));
+  }
+  return fits;
+}
+
+/// [a]'s copy deleted, with the folder it was made in: it was the chat's
+/// to send, not a task's to keep.
+void _letGo(Attachment a) {
+  final folder = Attachments.instance.fileOf(a)?.parent;
+  if (folder == null) return;
+  unawaited(
+    folder.delete(recursive: true).then((_) {}, onError: (Object _) {}),
+  );
+}
+
 /// A chat not begun yet, shown as the task it was made as: its title,
 /// what to do, and what it will run with. A tap edits it.
 class _HeldTask extends StatelessWidget {
@@ -4356,6 +4401,15 @@ class _HeldTask extends StatelessWidget {
                     height: 1.4,
                   ),
                 ),
+                FutureBuilder(
+                  future: Agents.instance.firstFiles(chat.id),
+                  builder: (context, read) => switch (read.data) {
+                    final files? when files.isNotEmpty => _FirstFiles(
+                      files: [for (final f in files) _storedFile(f)],
+                    ),
+                    _ => const SizedBox.shrink(),
+                  },
+                ),
                 const SizedBox(height: 14),
                 Text(
                   [_lineOf(chat), ?_chatProjectName(chat)].join(' · '),
@@ -4365,6 +4419,78 @@ class _HeldTask extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A file a held chat's row names, on the server only, as a chip shows it.
+Attachment _storedFile(Map f) => Attachment(
+  file: '${f['key'] ?? ''}',
+  name: '${f['name'] ?? ''}',
+  mime: '${f['mime'] ?? 'application/octet-stream'}',
+  size: f['size'] is int ? f['size'] as int : 0,
+);
+
+/// The photos and files said with a chat's first message, on its form and
+/// its card: × leaves one out, Attach adds more.
+class _FirstFiles extends StatelessWidget {
+  final List<Attachment> files;
+  final VoidCallback? onAttach;
+  final ValueChanged<Attachment>? onRemove;
+
+  const _FirstFiles({required this.files, this.onAttach, this.onRemove});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final attach = onAttach;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final a in files)
+            _FileChip(
+              file: a,
+              onRemove: onRemove == null ? null : () => onRemove!(a),
+            ),
+          if (attach != null)
+            Material(
+              color: p.field,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color: BarRoom.rim(p),
+                  width: BarRoom.rimWidth,
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: const ValueKey('firstFilesAttach'),
+                onTap: attach,
+                child: SizedBox(
+                  height: _FileChip.stripHeight(context) - 8,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.attach_file, size: 18, color: p.muted),
+                        const SizedBox(width: 6),
+                        Text(
+                          s.chatAttachFiles,
+                          style: TextStyle(color: p.text, fontSize: 14),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -4398,6 +4524,12 @@ class _HeldTaskScreenState extends State<_HeldTaskScreen> {
   late final Chat? _was = _agents.chat(widget.chat);
   bool _saving = false;
 
+  /// Its files as its row names them, of which [_kept] stay; and those
+  /// [_added] here, copies on this device until saved. Null until read.
+  List<Map>? _had;
+  List<Map> _kept = const [];
+  List<Attachment> _added = const [];
+
   @override
   void initState() {
     super.initState();
@@ -4406,13 +4538,34 @@ class _HeldTaskScreenState extends State<_HeldTaskScreen> {
       _title.text = title;
       _todo.text = todo;
     }
+    _agents.firstFiles(widget.chat).then((files) {
+      if (mounted) setState(() => _had = _kept = files);
+    });
   }
 
   @override
   void dispose() {
     _title.dispose();
     _todo.dispose();
+    _added.forEach(_letGo);
     super.dispose();
+  }
+
+  /// Whether its worker takes files with a first message.
+  bool get _canAttach {
+    final chat = _agents.chat(widget.chat) ?? _was;
+    final kind = _agents
+        .worker(chat?.workerId)
+        ?.agents
+        .where((a) => a.id == chat?.agent)
+        .firstOrNull;
+    return _had != null && kind != null && kind.prompt != 'none' && kind.files;
+  }
+
+  Future<void> _attach() async {
+    final fits = await _pickForChat(context);
+    if (!mounted) return fits.forEach(_letGo);
+    setState(() => _added = [..._added, ...fits]);
   }
 
   Future<void> _save() async {
@@ -4427,9 +4580,15 @@ class _HeldTaskScreenState extends State<_HeldTaskScreen> {
     final todo = _todo.text.trim();
     // Given nothing to do, it is told its title, as when it was made.
     final said = own && todo.isEmpty && was.agent != 'shell' ? title : todo;
+    final filesChanged = _added.isNotEmpty || _kept.length != _had?.length;
     try {
-      if (said != was.firstMessageText.trim()) {
-        final saved = await _agents.editFirstMessage(was, said);
+      if (said != was.firstMessageText.trim() || filesChanged) {
+        final saved = await _agents.editFirstMessage(
+          was,
+          said,
+          kept: filesChanged ? _kept : null,
+          added: _added,
+        );
         if (!saved) {
           if (!mounted) return;
           setState(() => _saving = false);
@@ -4439,6 +4598,9 @@ class _HeldTaskScreenState extends State<_HeldTaskScreen> {
           return;
         }
       }
+      // Gone up with it: the copies here are no one's now.
+      _added.forEach(_letGo);
+      _added = const [];
       if (title != was.title.trim()) {
         await _agents.change(was.id, {'title': title});
       }
@@ -4448,6 +4610,20 @@ class _HeldTaskScreenState extends State<_HeldTaskScreen> {
       setState(() => _saving = false);
       messenger.showSnackBar(SnackBar(content: Text('$e')));
     }
+  }
+
+  void _unattach(Attachment a) {
+    if (_added.contains(a)) {
+      setState(() => _added = [..._added]..remove(a));
+      _letGo(a);
+      return;
+    }
+    setState(
+      () => _kept = [
+        for (final f in _kept)
+          if (f['key'] != a.file) f,
+      ],
+    );
   }
 
   @override
@@ -4483,6 +4659,15 @@ class _HeldTaskScreenState extends State<_HeldTaskScreen> {
                         hint: s.chatWhatToDoHint,
                         lines: 10,
                       ),
+                      if (_canAttach)
+                        _FirstFiles(
+                          files: [
+                            for (final f in _kept) _storedFile(f),
+                            ..._added,
+                          ],
+                          onAttach: _saving ? null : _attach,
+                          onRemove: _saving ? null : _unattach,
+                        ),
                       const KeyboardRoom(),
                     ],
                   ),
@@ -5058,7 +5243,10 @@ class _FileChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    final copy = file.isImage ? Attachments.instance.fileOf(file) : null;
+    // One already on the server, a held chat's, has no copy here.
+    final copy = file.isImage && Attachments.instance.has(file)
+        ? Attachments.instance.fileOf(file)
+        : null;
     final image = copy == null ? null : FileImage(copy);
     final dpr = MediaQuery.devicePixelRatioOf(context);
     return Material(

@@ -1529,6 +1529,9 @@ class Worker {
     ask = await _withContext(placed);
     resume = resumable(spec, home, dir, resume);
     var first = prompt ?? (resume != null ? '' : ask.prompt);
+    if (_saysFirst(ask, prompt, resume) && spec.prompt != 'none') {
+      first = withFiles(first, await _fetch(ask.id, ask.files));
+    }
     // A subchat begun in a terminal is told its parent's words first.
     if (prompt == null && resume == null && ask.parentId != null) {
       final (_, parent) = await _forkOf(ask, spec, dir);
@@ -1985,6 +1988,15 @@ class Worker {
     return switchWords(was, items.reversed.toList());
   }
 
+  /// Whether [ask] is begun now with its own first message, and so with
+  /// the files said with it: never again once it has a session, as they
+  /// are taken off the server the first time.
+  static bool _saysFirst(ChatAsk ask, String? prompt, String? resume) =>
+      prompt == null &&
+      resume == null &&
+      ask.session == null &&
+      ask.files.isNotEmpty;
+
   /// Starts [ask] spoken to in messages ([Talk]): fresh, or carrying on
   /// [resume], with [prompt] — else the chat's own first message — said
   /// once it is up.
@@ -2037,10 +2049,13 @@ class Worker {
       }
     }
     final first = prompt ?? (resume != null ? '' : ask.prompt);
+    final files = _saysFirst(ask, prompt, resume)
+        ? await _fetch(ask.id, ask.files, retainPictures: true)
+        : const <Given>[];
     log('[${_short(ask.id)}] ${spec.label} in $dir (chat)');
-    if (first.isNotEmpty) {
+    if (first.isNotEmpty || files.isNotEmpty) {
       _name(ask, first);
-      await talker.say(first);
+      await talker.say(first, files: files);
     } else {
       await _set(ask.id, 'idle', null);
     }

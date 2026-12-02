@@ -384,6 +384,13 @@ class ChatAsk {
   /// read afresh at each start by its worker.
   List<String> get allow => _strings(_row?['allow']);
 
+  /// The photos and files said with its first message (`chats.files`, as
+  /// a message's `files`), left in `chat-files` by the app as it was made.
+  List<Map> get files => [
+    for (final f in _row?['files'] as List? ?? const [])
+      if (f is Map) f,
+  ];
+
   /// Its own folder, once its worker has made it; then [dir] is where in
   /// it the program starts. A subchat's is its parent's.
   final Workspace? workspace;

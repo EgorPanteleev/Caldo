@@ -1992,6 +1992,21 @@ void main() {
       expect(body['sender'], sender);
     });
 
+    test('reads the files said with its first message off its row', () {
+      final ask = ChatAsk.fromJson({
+        'id': 'x',
+        'agent': 'claude',
+        'prompt': 'What is this?',
+        'files': [
+          {'key': 'x/1', 'name': 'photo.jpg', 'mime': 'image/jpeg', 'size': 3},
+          'not a file',
+        ],
+      });
+      expect(ask.files, hasLength(1));
+      expect(ask.files.single['key'], 'x/1');
+      expect(ChatAsk.fromJson({'id': 'y', 'agent': 'claude'}).files, isEmpty);
+    });
+
     test('is told the skills and the rules in one appended prompt', () {
       final ask = ChatAsk.fromJson({
         'id': 'x',
@@ -4967,6 +4982,28 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('custom-model'), findsOneWidget);
+    });
+
+    testWidgets('offers files with the first message where they are taken', (
+      tester,
+    ) async {
+      AgentWorker worker(bool files) => AgentWorker(
+        id: 'worker',
+        name: 'Worker',
+        seenAt: DateTime.now(),
+        dirs: const [],
+        agents: [
+          AgentKind(id: 'claude', label: 'Claude', files: files, held: true),
+        ],
+      );
+      Agents.instance.workers = [worker(true)];
+      await pump(tester, 'en', const NewChatScreen());
+      expect(find.byKey(const ValueKey('firstFilesAttach')), findsOneWidget);
+
+      // A worker from before would say the words and leave the files.
+      Agents.instance.workers = [worker(false)];
+      await pump(tester, 'en', const NewChatScreen());
+      expect(find.byKey(const ValueKey('firstFilesAttach')), findsNothing);
     });
 
     testWidgets('keeps each agent\'s own permission across chats', (
