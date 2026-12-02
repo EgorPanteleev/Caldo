@@ -867,6 +867,28 @@ const Map<String, Object> en = {
   'fx_none': "No effects",
   'fx_add': "Add effect",
   'fx_everywhere': "Use on every glass",
+  'fx_pipelines': "Pipelines",
+  'fx_pipeline': "Pipeline",
+  'fx_pipesHint':
+      "A colour and a run of effects kept under a name, for any surfaces to share: a change to one reaches every surface using it.",
+  'fx_pipeNew': "New pipeline",
+  'fx_pipeRename': "Rename pipeline",
+  'fx_pipeOwn': "Its own",
+  'fx_pipeSave': "Save as a pipeline",
+  'fx_pipeEdit': "Edit pipeline",
+  'fx_pipeShared':
+      "The colour and effects below are the pipeline's: a change here reaches every surface using it.",
+  'fx_pipeAlso': "Also on it",
+  'fx_pipeOwnColour': "Each surface's own colour",
+  'fx_pipeOrder':
+      "Drawn first to last, over what passes under a glass and over a screen's or panel's own painting; drag one by its handle to change the order.",
+  'fx_pipeOpacity':
+      "The opacity is a glass's; screens and panels are filled with the colour whole.",
+  'fx_pipeUsedBy': "Used by",
+  'fx_pipeUnused': "Not in use",
+  'fx_pipeDelete': "Delete pipeline",
+  'fx_pipeDeleteHint':
+      "The surfaces using it go back to their own colour and effects.",
   'fx_order':
       "Drawn first to last over what passes under the glass; drag one by its handle to change the order.",
   'fx_notHere':

@@ -938,6 +938,28 @@ const Map<String, Object> pl = {
   'fx_none': "Bez efektów",
   'fx_add': "Dodaj efekt",
   'fx_everywhere': "Użyj na całym szkle",
+  'fx_pipelines': "Potoki",
+  'fx_pipeline': "Potok",
+  'fx_pipesHint':
+      "Kolor i ciąg efektów zapisane pod nazwą, do współdzielenia przez dowolne powierzchnie: zmiana dociera do każdej, która go używa.",
+  'fx_pipeNew': "Nowy potok",
+  'fx_pipeRename': "Zmień nazwę potoku",
+  'fx_pipeOwn': "Własny",
+  'fx_pipeSave': "Zapisz jako potok",
+  'fx_pipeEdit': "Edytuj potok",
+  'fx_pipeShared':
+      "Kolor i efekty poniżej należą do potoku: zmiana tutaj dociera do każdej powierzchni, która go używa.",
+  'fx_pipeAlso': "Też na nim",
+  'fx_pipeOwnColour': "Własny kolor każdej powierzchni",
+  'fx_pipeOrder':
+      "Rysowane od pierwszego do ostatniego: na szkle na tym, co pod nim, na ekranach i panelach na ich własnym wypełnieniu; przeciągnij za uchwyt, by zmienić kolejność.",
+  'fx_pipeOpacity':
+      "Przezroczystość dotyczy szkła; ekrany i panele są wypełniane kolorem w całości.",
+  'fx_pipeUsedBy': "Używają",
+  'fx_pipeUnused': "Nieużywany",
+  'fx_pipeDelete': "Usuń potok",
+  'fx_pipeDeleteHint':
+      "Powierzchnie, które go używają, wrócą do własnego koloru i efektów.",
   'fx_order':
       "Rysowane po kolei, od pierwszego do ostatniego, na tym, co przechodzi pod szkłem; przeciągnij za uchwyt, by zmienić kolejność.",
   'fx_notHere':

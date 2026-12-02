@@ -4,6 +4,7 @@ import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
+import 'package:caldo/theme/pipeline.dart';
 import 'package:flutter/material.dart'
     show Brightness, Color, ColorFilter, ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
@@ -104,6 +105,88 @@ void main() {
       Look.fromStorage('{"v":3,"colours":{"dark.cards":1,"dark.nope":1}}'),
       Look.defaults,
     );
+  });
+
+  test('a pipeline is shared by the surfaces using it, and kept', () {
+    const blue = Color(0x8C2244AA);
+    final run = [
+      Effect(EffectKind.color),
+      Effect(EffectKind.blur, {'radius': 24.0}),
+      Effect(EffectKind.noise),
+    ];
+    final own = Look.defaults
+        .withEffects(Surface.head, run)
+        .withColour(Surface.head, Brightness.dark, blue);
+    // Saved from the head, the head is on it and looks as it did.
+    var look = own.savePipeline(
+      'Frost',
+      surface: Surface.head,
+      brightness: Brightness.dark,
+      colour: blue,
+    );
+    final frost = look.pipelines.single;
+    expect(frost.name, 'Frost');
+    expect(look.pipelineOf(Surface.head), frost);
+    expect(look.effectsOf(Surface.head), run);
+    expect(look.colourOf(Surface.head, Brightness.dark), blue);
+    expect(look.colourOf(Surface.head, Brightness.light), isNull);
+
+    // The tab bar on it is drawn alike; the panel, opaque, takes its
+    // colour whole.
+    look = look.using(Surface.tabBar, frost).using(Surface.panel, frost);
+    expect(look.usersOf(frost), [Surface.panel, Surface.head, Surface.tabBar]);
+    expect(look.effectsOf(Surface.tabBar), run);
+    expect(look.colourOf(Surface.tabBar, Brightness.dark), blue);
+    expect(
+      look.applyTo(AppPalette.dark, Brightness.dark).panel,
+      blue.withValues(alpha: 1),
+    );
+
+    // A change from any of them is the pipeline's, for all.
+    look = look.withEffects(Surface.tabBar, [Effect(EffectKind.grain)]);
+    expect(look.effectsOf(Surface.head), [Effect(EffectKind.grain)]);
+    look = look.withColour(
+      Surface.panel,
+      Brightness.light,
+      const Color(0xFFEEDDCC),
+    );
+    expect(
+      look.colourOf(Surface.head, Brightness.light),
+      const Color(0xFFEEDDCC).withValues(alpha: blue.a),
+    );
+
+    // Kept and read back whole.
+    expect(Look.fromStorage(look.toStorage()), look);
+
+    // Off it, a surface is its own again, as it was under it.
+    expect(
+      look.using(Surface.tabBar, null).effectsOf(Surface.tabBar),
+      Surface.tabBar.stock,
+    );
+    final gone = look.withoutPipeline(look.pipelines.single);
+    expect(gone.pipelines, isEmpty);
+    expect(gone.effectsOf(Surface.head), run);
+    expect(gone.colourOf(Surface.head, Brightness.dark), blue);
+    expect(gone.colourOf(Surface.panel, Brightness.dark), isNull);
+
+    // Reset puts every surface back but keeps the pipelines made.
+    expect(look.reset.pipelines, look.pipelines);
+    expect(look.reset.pipelineOf(Surface.head), isNull);
+    expect(look.reset.effectsOf(Surface.head), Surface.head.stock);
+
+    // A use of one not kept, or by a surface without effects, is dropped;
+    // so is a pipeline past reading.
+    expect(
+      Look.fromStorage(
+        '{"v":3,"pipelines":[{"id":1,"name":"A","effects":[]},{"id":"x"}],'
+        '"uses":{"head":1,"tabBar":2,"text":1}}',
+      ),
+      Look(
+        pipelines: [Pipeline(id: 1, name: 'A')],
+        uses: const {Surface.head: 1},
+      ),
+    );
+    expect(look.nextPipelineId, 2);
   });
 
   test('a glass tinted by an effect has the tint read as its colour', () {

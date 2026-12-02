@@ -870,6 +870,27 @@ const Map<String, Object> tr = {
   'fx_none': "Efekt yok",
   'fx_add': "Efekt ekle",
   'fx_everywhere': "Tüm camda kullan",
+  'fx_pipelines': "Hatlar",
+  'fx_pipeline': "Hat",
+  'fx_pipesHint':
+      "Bir adla saklanan bir renk ve efekt dizisi, her yüzey paylaşabilir: bir değişiklik onu kullanan her yüzeye ulaşır.",
+  'fx_pipeNew': "Yeni hat",
+  'fx_pipeRename': "Hattı yeniden adlandır",
+  'fx_pipeOwn': "Kendi",
+  'fx_pipeSave': "Hat olarak kaydet",
+  'fx_pipeEdit': "Hattı düzenle",
+  'fx_pipeShared':
+      "Aşağıdaki renk ve efektler hattındır: burada bir değişiklik onu kullanan her yüzeye ulaşır.",
+  'fx_pipeAlso': "Onu da kullanan",
+  'fx_pipeOwnColour': "Her yüzeyin kendi rengi",
+  'fx_pipeOrder':
+      "Baştan sona çizilir: camda altından geçenin üstüne, ekran ve panellerde kendi dolgularının üstüne; sırayı değiştirmek için tutamacından sürükleyin.",
+  'fx_pipeOpacity':
+      "Opaklık camındır; ekranlar ve paneller renkle tamamen doldurulur.",
+  'fx_pipeUsedBy': "Kullananlar",
+  'fx_pipeUnused': "Kullanılmıyor",
+  'fx_pipeDelete': "Hattı sil",
+  'fx_pipeDeleteHint': "Onu kullanan yüzeyler kendi renk ve efektlerine döner.",
   'fx_order':
       "Camın altından geçenin üzerine sırayla, ilkinden sonuncusuna çizilir; sırayı değiştirmek için tutamacından sürükleyin.",
   'fx_notHere':

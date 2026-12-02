@@ -894,6 +894,28 @@ const Map<String, Object> fr = {
   'fx_none': "Aucun effet",
   'fx_add': "Ajouter un effet",
   'fx_everywhere': "Appliquer à tout le verre",
+  'fx_pipelines': "Chaînes",
+  'fx_pipeline': "Chaîne",
+  'fx_pipesHint':
+      "Une couleur et une suite d’effets gardées sous un nom, que toute surface peut partager : un changement atteint chaque surface qui l’utilise.",
+  'fx_pipeNew': "Nouvelle chaîne",
+  'fx_pipeRename': "Renommer la chaîne",
+  'fx_pipeOwn': "La sienne",
+  'fx_pipeSave': "Enregistrer comme chaîne",
+  'fx_pipeEdit': "Modifier la chaîne",
+  'fx_pipeShared':
+      "La couleur et les effets ci-dessous sont ceux de la chaîne : un changement ici atteint chaque surface qui l’utilise.",
+  'fx_pipeAlso': "Aussi dessus",
+  'fx_pipeOwnColour': "Couleur propre à chaque surface",
+  'fx_pipeOrder':
+      "Dessinés du premier au dernier : sur le verre par-dessus ce qui passe dessous, sur les écrans et panneaux par-dessus leur propre fond ; faites glisser la poignée pour changer l’ordre.",
+  'fx_pipeOpacity':
+      "L’opacité est celle du verre ; écrans et panneaux sont remplis de la couleur pleine.",
+  'fx_pipeUsedBy': "Utilisée par",
+  'fx_pipeUnused': "Inutilisée",
+  'fx_pipeDelete': "Supprimer la chaîne",
+  'fx_pipeDeleteHint':
+      "Les surfaces qui l’utilisent reprennent leur propre couleur et leurs effets.",
   'fx_order':
       "Dessinés dans l'ordre, du premier au dernier, sur ce qui passe sous le verre ; faites glisser la poignée pour changer l'ordre.",
   'fx_notHere':

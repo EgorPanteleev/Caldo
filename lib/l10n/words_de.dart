@@ -893,6 +893,28 @@ const Map<String, Object> de = {
   'fx_none': "Keine Effekte",
   'fx_add': "Effekt hinzufügen",
   'fx_everywhere': "Für alles Glas übernehmen",
+  'fx_pipelines': "Pipelines",
+  'fx_pipeline': "Pipeline",
+  'fx_pipesHint':
+      "Eine Farbe und eine Reihe von Effekten unter einem Namen, für beliebige Flächen: Eine Änderung erreicht jede Fläche, die sie nutzt.",
+  'fx_pipeNew': "Neue Pipeline",
+  'fx_pipeRename': "Pipeline umbenennen",
+  'fx_pipeOwn': "Eigene",
+  'fx_pipeSave': "Als Pipeline speichern",
+  'fx_pipeEdit': "Pipeline bearbeiten",
+  'fx_pipeShared':
+      "Farbe und Effekte hier gehören der Pipeline: Eine Änderung erreicht jede Fläche, die sie nutzt.",
+  'fx_pipeAlso': "Ebenfalls darauf",
+  'fx_pipeOwnColour': "Eigene Farbe jeder Fläche",
+  'fx_pipeOrder':
+      "Von der ersten zur letzten gezeichnet, auf Glas über das, was darunter liegt, auf Bildschirmen und Feldern über deren eigene Füllung; zum Umordnen am Griff ziehen.",
+  'fx_pipeOpacity':
+      "Die Deckkraft gilt für Glas; Bildschirme und Felder werden ganz mit der Farbe gefüllt.",
+  'fx_pipeUsedBy': "Genutzt von",
+  'fx_pipeUnused': "Nicht in Gebrauch",
+  'fx_pipeDelete': "Pipeline löschen",
+  'fx_pipeDeleteHint':
+      "Die Flächen, die sie nutzen, kehren zu ihrer eigenen Farbe und ihren Effekten zurück.",
   'fx_order':
       "Der Reihe nach, vom ersten bis zum letzten, über das gezeichnet, was unter dem Glas liegt; zum Umordnen am Griff ziehen.",
   'fx_notHere':

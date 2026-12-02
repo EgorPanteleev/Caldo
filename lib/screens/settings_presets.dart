@@ -121,7 +121,10 @@ class _PresetNameSheet extends StatefulWidget {
   final Set<String> taken;
   final String? name;
 
-  const _PresetNameSheet({required this.taken, this.name});
+  /// The sheet's title, when it names something other than a preset.
+  final String? title;
+
+  const _PresetNameSheet({required this.taken, this.name, this.title});
 
   @override
   State<_PresetNameSheet> createState() => _PresetNameSheetState();
@@ -159,7 +162,8 @@ class _PresetNameSheetState extends State<_PresetNameSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              widget.name == null ? s.presetNew : s.presetRename,
+              widget.title ??
+                  (widget.name == null ? s.presetNew : s.presetRename),
               style: Theme.of(
                 context,
               ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
