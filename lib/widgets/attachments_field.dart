@@ -6,6 +6,8 @@ import '../models/task.dart';
 import '../services/attachments.dart';
 import '../theme/app_theme.dart';
 import '../utils/platform.dart';
+import '../theme/effects.dart';
+import 'surface_box.dart';
 
 /// A task's attachments in the form: its photos as a row of thumbnails, its
 /// other files a line each, and under them the three ways to add one. One
@@ -39,12 +41,10 @@ class AttachmentsField extends StatelessWidget {
       for (final a in attachments)
         if (!a.isImage) a,
     ];
-    return Container(
-      decoration: BoxDecoration(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: p.border),
-      ),
+    return SurfaceBox(
+      surface: Surface.panel,
+      radius: BorderRadius.circular(10),
+      rim: BorderSide(color: p.border),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

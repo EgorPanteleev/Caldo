@@ -9,6 +9,8 @@ import '../utils/dates.dart';
 import '../utils/days.dart';
 import 'date_time_pickers.dart';
 import 'screen_header.dart';
+import '../theme/effects.dart';
+import 'surface_box.dart';
 
 /// Asks how a task due on [due] repeats. Returns null when the sheet is
 /// dismissed or cancelled.
@@ -283,12 +285,10 @@ class _Stepper extends StatelessWidget {
       disabledColor: p.faint,
       onPressed: enabled ? () => onChanged(to) : null,
     );
-    return Container(
-      decoration: BoxDecoration(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: p.border),
-      ),
+    return SurfaceBox(
+      surface: Surface.panel,
+      radius: BorderRadius.circular(20),
+      rim: BorderSide(color: p.border),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

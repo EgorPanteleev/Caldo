@@ -31,6 +31,7 @@ import '../widgets/quick_add_bar.dart'
     show GroundFade, KeyboardLift, KeyboardRoom;
 import '../widgets/task_card.dart' show CheckMark, ClaudeMark, TaskCard;
 import '../widgets/surface_places.dart';
+import '../theme/effects.dart';
 
 /// Opens the form on [task], or a new one starting on [initialDate] — a
 /// subtask of [parent], if given: a page over a phone's screen, and in the
@@ -1178,100 +1179,102 @@ class _Children extends StatelessWidget {
     final p = AppTheme.of(context);
     final s = S.of(context);
     final h24 = MediaQuery.alwaysUse24HourFormatOf(context);
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: p.panel,
+    return SurfaceBox(
+      surface: Surface.panel,
+      radius: BorderRadius.circular(10),
+      rim: BorderSide(color: p.border),
+      child: ClipRRect(
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: p.border),
-      ),
-      child: Column(
-        children: [
-          for (final child in children)
-            InkWell(
-              key: ValueKey(child.id),
-              onTap: () => onOpen(child),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                child: Row(
-                  children: [
-                    GestureDetector(
-                      onTap: () => onTick(child),
-                      behavior: HitTestBehavior.opaque,
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 12),
-                        child: _Tick(
-                          done: child.done,
-                          color: colorOfTask(
-                            child,
-                            lists
-                                .where((l) => l.id == child.listId)
-                                .firstOrNull,
-                            fallback: AppTheme.accentOf(context).color,
+        child: Column(
+          children: [
+            for (final child in children)
+              InkWell(
+                key: ValueKey(child.id),
+                onTap: () => onOpen(child),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                  child: Row(
+                    children: [
+                      GestureDetector(
+                        onTap: () => onTick(child),
+                        behavior: HitTestBehavior.opaque,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: _Tick(
+                            done: child.done,
+                            color: colorOfTask(
+                              child,
+                              lists
+                                  .where((l) => l.id == child.listId)
+                                  .firstOrNull,
+                              fallback: AppTheme.accentOf(context).color,
+                            ),
                           ),
                         ),
                       ),
+                      Expanded(
+                        child: Text(
+                          child.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: child.done ? p.faint : p.text,
+                            fontSize: 15,
+                            decoration: child.done
+                                ? TextDecoration.lineThrough
+                                : null,
+                            decorationColor: p.faint,
+                          ),
+                        ),
+                      ),
+                      if (child.due != null) ...[
+                        const SizedBox(width: 10),
+                        Text(
+                          Dates.due(child, h24: h24),
+                          style: TextStyle(
+                            color: child.isOverdue
+                                ? AppColors.overdue
+                                : p.muted,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
+                      if (ClaudeMark.of(child) != null) ...[
+                        const SizedBox(width: 8),
+                        Icon(
+                          Icons.auto_awesome,
+                          size: 14,
+                          color: child.done || child.agentState == null
+                              ? p.faint
+                              : ClaudeMark.colourOf(p, child.agentState!),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            InkWell(
+              onTap: onAdd,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                child: Row(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: Icon(Icons.add, size: 20, color: p.faint),
                     ),
                     Expanded(
                       child: Text(
-                        child.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: child.done ? p.faint : p.text,
-                          fontSize: 15,
-                          decoration: child.done
-                              ? TextDecoration.lineThrough
-                              : null,
-                          decorationColor: p.faint,
-                        ),
+                        s.addSubtask,
+                        style: TextStyle(color: p.faint, fontSize: 15),
                       ),
                     ),
-                    if (child.due != null) ...[
-                      const SizedBox(width: 10),
-                      Text(
-                        Dates.due(child, h24: h24),
-                        style: TextStyle(
-                          color: child.isOverdue ? AppColors.overdue : p.muted,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    ],
-                    if (ClaudeMark.of(child) != null) ...[
-                      const SizedBox(width: 8),
-                      Icon(
-                        Icons.auto_awesome,
-                        size: 14,
-                        color: child.done || child.agentState == null
-                            ? p.faint
-                            : ClaudeMark.colourOf(p, child.agentState!),
-                      ),
-                    ],
                   ],
                 ),
               ),
             ),
-          InkWell(
-            onTap: onAdd,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              child: Row(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(right: 12),
-                    child: Icon(Icons.add, size: 20, color: p.faint),
-                  ),
-                  Expanded(
-                    child: Text(
-                      s.addSubtask,
-                      style: TextStyle(color: p.faint, fontSize: 15),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1346,89 +1349,91 @@ class _Checklist extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    return Container(
-      padding: const EdgeInsets.only(left: 14, right: 4),
-      decoration: BoxDecoration(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: p.border),
-      ),
-      child: Column(
-        children: [
-          for (final step in steps)
-            Row(
-              key: ObjectKey(step),
-              children: [
-                GestureDetector(
-                  onTap: () => onToggle(step),
-                  behavior: HitTestBehavior.opaque,
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 12),
-                    child: Container(
-                      width: 20,
-                      height: 20,
-                      decoration: BoxDecoration(
-                        color: step.done ? p.muted : Colors.transparent,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: p.muted, width: 1.6),
-                      ),
-                      child: CustomPaint(
-                        painter: CheckMark(
-                          progress: step.done ? 1 : 0,
-                          color: p.panel,
+    return SurfaceBox(
+      surface: Surface.panel,
+      radius: BorderRadius.circular(10),
+      rim: BorderSide(color: p.border),
+      child: Padding(
+        padding: const EdgeInsets.only(left: 14, right: 4),
+        child: Column(
+          children: [
+            for (final step in steps)
+              Row(
+                key: ObjectKey(step),
+                children: [
+                  GestureDetector(
+                    onTap: () => onToggle(step),
+                    behavior: HitTestBehavior.opaque,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: Container(
+                        width: 20,
+                        height: 20,
+                        decoration: BoxDecoration(
+                          color: step.done ? p.muted : Colors.transparent,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: p.muted, width: 1.6),
+                        ),
+                        child: CustomPaint(
+                          painter: CheckMark(
+                            progress: step.done ? 1 : 0,
+                            color: p.panel,
+                          ),
                         ),
                       ),
                     ),
                   ),
+                  Expanded(
+                    child: TextField(
+                      scrollPadding: _reveal,
+                      controller: step.title,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: _bare,
+                      style: TextStyle(
+                        color: step.done ? p.faint : p.text,
+                        fontSize: 15,
+                        decoration: step.done
+                            ? TextDecoration.lineThrough
+                            : null,
+                        decorationColor: p.faint,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: Icon(Icons.close, size: 18, color: p.faint),
+                    tooltip: S.of(context).remove,
+                    onPressed: () => onRemove(step),
+                  ),
+                ],
+              ),
+            Row(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: Icon(Icons.add, size: 20, color: p.faint),
                 ),
                 Expanded(
                   child: TextField(
                     scrollPadding: _reveal,
-                    controller: step.title,
+                    key: newSubtaskFieldKey,
+                    controller: newStep,
+                    focusNode: newStepFocus,
                     textCapitalization: TextCapitalization.sentences,
-                    decoration: _bare,
-                    style: TextStyle(
-                      color: step.done ? p.faint : p.text,
-                      fontSize: 15,
-                      decoration: step.done ? TextDecoration.lineThrough : null,
-                      decorationColor: p.faint,
-                    ),
+                    textInputAction: TextInputAction.done,
+                    decoration: _bare.copyWith(hintText: S.of(context).addStep),
+                    style: TextStyle(color: p.text, fontSize: 15),
+                    // Enter on a step adds it and stays for the next; on an empty line
+                    // it is the way out, and the keyboard goes.
+                    onEditingComplete: () => newStep.text.trim().isEmpty
+                        ? newStepFocus.unfocus()
+                        : onAdd(),
                   ),
                 ),
-                IconButton(
-                  icon: Icon(Icons.close, size: 18, color: p.faint),
-                  tooltip: S.of(context).remove,
-                  onPressed: () => onRemove(step),
-                ),
+                const SizedBox(width: 12),
               ],
             ),
-          Row(
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: Icon(Icons.add, size: 20, color: p.faint),
-              ),
-              Expanded(
-                child: TextField(
-                  scrollPadding: _reveal,
-                  key: newSubtaskFieldKey,
-                  controller: newStep,
-                  focusNode: newStepFocus,
-                  textCapitalization: TextCapitalization.sentences,
-                  textInputAction: TextInputAction.done,
-                  decoration: _bare.copyWith(hintText: S.of(context).addStep),
-                  style: TextStyle(color: p.text, fontSize: 15),
-                  // Enter on a step adds it and stays for the next; on an empty line
-                  // it is the way out, and the keyboard goes.
-                  onEditingComplete: () => newStep.text.trim().isEmpty
-                      ? newStepFocus.unfocus()
-                      : onAdd(),
-                ),
-              ),
-              const SizedBox(width: 12),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1465,41 +1470,44 @@ class _FieldTile extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
         onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: p.panel,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: p.border),
-          ),
-          child: Row(
-            children: [
-              Icon(icon, size: 20, color: p.muted),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label, style: TextStyle(color: p.faint, fontSize: 12)),
-                    const SizedBox(height: 3),
-                    Text(
-                      value,
-                      style: TextStyle(
-                        color: p.text,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+        child: SurfaceBox(
+          surface: Surface.panel,
+          radius: BorderRadius.circular(10),
+          rim: BorderSide(color: p.border),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Icon(icon, size: 20, color: p.muted),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(color: p.faint, fontSize: 12),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 3),
+                      Text(
+                        value,
+                        style: TextStyle(
+                          color: p.text,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              if (onClear != null)
-                IconButton(
-                  icon: Icon(Icons.clear, size: 18, color: p.faint),
-                  tooltip: S.of(context).clear,
-                  onPressed: onClear,
-                ),
-            ],
+                if (onClear != null)
+                  IconButton(
+                    icon: Icon(Icons.clear, size: 18, color: p.faint),
+                    tooltip: S.of(context).clear,
+                    onPressed: onClear,
+                  ),
+              ],
+            ),
           ),
         ),
       ),
