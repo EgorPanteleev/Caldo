@@ -26,8 +26,7 @@ class _ChatAttachmentPicker extends StatefulWidget {
 
 class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     with WidgetsBindingObserver {
-  static const _tabHeight = 56.0;
-  static const _tabsWidth = 146.0;
+  static const _tabHeight = 48.0;
   static const _confirmHeight = 48.0;
   static const _footerGap = 8.0;
 
@@ -189,7 +188,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                         ),
                         const SizedBox(height: _footerGap),
                       ],
-                      Center(child: _tabs(p, s)),
+                      _tabs(p, s),
                     ],
                   ),
                 ),
@@ -418,12 +417,15 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
             fit: StackFit.expand,
             children: [
               if (selected)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 5),
-                  child: Ink(
-                    decoration: BoxDecoration(
-                      color: Color.lerp(p.field, p.muted, 0.18),
-                      borderRadius: radius,
+                Center(
+                  child: SizedBox(
+                    width: 60,
+                    height: _tabHeight - 6,
+                    child: Ink(
+                      decoration: BoxDecoration(
+                        color: Color.lerp(p.field, p.muted, 0.18),
+                        borderRadius: radius,
+                      ),
                     ),
                   ),
                 ),
@@ -438,8 +440,8 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(selected ? activeIcon : icon, color: ink, size: 22),
-                      const SizedBox(height: 2),
+                      Icon(selected ? activeIcon : icon, color: ink, size: 19),
+                      const SizedBox(height: 1),
                       Flexible(
                         child: Text(
                           label,
@@ -447,7 +449,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: ink,
-                            fontSize: 13,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -463,7 +465,6 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     }
 
     return SizedBox(
-      width: _tabsWidth,
       height: _tabHeight,
       child: Material(
         color: p.panelHi.withValues(alpha: 0.96),
@@ -474,7 +475,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
         ),
         clipBehavior: Clip.antiAlias,
         child: Padding(
-          padding: const EdgeInsets.all(3),
+          padding: const EdgeInsets.symmetric(horizontal: 3),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

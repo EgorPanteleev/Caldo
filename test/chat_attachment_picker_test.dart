@@ -55,15 +55,17 @@ void main() {
     (widget) => widget is Semantics && widget.properties.label == '$id.jpg',
   );
 
-  Finder selectedTab(String label) => find.ancestor(
+  Finder tab(String label, {required bool selected}) => find.ancestor(
     of: find.text(label),
     matching: find.byWidgetPredicate(
       (widget) =>
           widget is Semantics &&
           widget.properties.role == SemanticsRole.tab &&
-          widget.properties.selected == true,
+          widget.properties.selected == selected,
     ),
   );
+
+  Finder selectedTab(String label) => tab(label, selected: true);
 
   testWidgets('gallery attaches only the confirmed photos in selection order', (
     tester,
@@ -134,10 +136,16 @@ void main() {
     }, (_) {});
     final gallery = selectedTab(s.attachmentGallery);
     final tabs = tester.getRect(gallery);
-    final otherTab = tester.getRect(find.text(s.chatFiles));
+    final otherTab = tester.getRect(tab(s.chatFiles, selected: false));
+    final highlight = tester.getRect(
+      find.descendant(of: gallery, matching: find.byType(Ink)),
+    );
     final viewport = tester.getRect(find.byType(CustomScrollView));
-    expect(tabs.width, lessThan(viewport.width / 4));
-    expect((tabs.center.dx + otherTab.center.dx) / 2, viewport.center.dx);
+    expect(tabs.width + otherTab.width, greaterThan(viewport.width * 0.9));
+    expect(tabs.height, 48);
+    expect(highlight.center, tabs.center);
+    expect(highlight.width, lessThan(tabs.width / 2));
+    expect(highlight.height, lessThan(tabs.height));
     expect(tabs.bottom, lessThan(viewport.bottom));
     expect(viewport.bottom, 676);
 
