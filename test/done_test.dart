@@ -4,6 +4,8 @@ import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/done_screen.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/widgets/glass.dart';
+import 'package:caldo/widgets/screen_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -130,6 +132,11 @@ void main() {
     );
     await tester.pump();
 
+    expect(tester.widget<GlassTop>(find.byType(GlassTop)).fade, 0);
+    expect(
+      tester.getSize(find.byType(ScreenHeader)).height,
+      greaterThanOrEqualTo(60),
+    );
     expect(find.text('Someday idea'), findsOneWidget);
     expect(find.text('today'), findsOneWidget);
     expect(find.text('Today'), findsOneWidget);
