@@ -37,6 +37,7 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
     icon: _surfaceIcons[surface],
     title: surface.label(s),
     value: [
+      ?look.pipelineOf(surface)?.name,
       if (surface.coloured)
         ListStyle.idOf(look.colourIn(surface, p, brightness)),
       if (surface.effects) _effectsLine(s, look.effectsOf(surface)),
@@ -105,18 +106,83 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
         ),
       ],
     ),
+    ..._pipelines(context, settings, s),
     _Group(
       children: [
         _Row(
           icon: Icons.restart_alt_rounded,
           title: s.lookReset,
-          onTap: look.isDefault
+          // The pipelines are kept: they are things made, not settings.
+          onTap: look == look.reset
               ? null
-              : () => settings.update(look: Look.defaults),
+              : () => settings.update(look: look.reset),
         ),
       ],
     ),
   ];
+}
+
+/// The pipelines kept, each opened on a page of its own, and a new one.
+List<Widget> _pipelines(BuildContext context, SettingsProvider settings, S s) {
+  final look = settings.shownLook;
+  final brightness = Theme.of(context).brightness;
+  return [
+    _Group(
+      label: s.fx('pipelines').toUpperCase(),
+      footnote: s.fx('pipesHint'),
+      children: [
+        for (final pipeline in look.pipelines)
+          _Row(
+            icon: _pipelineIcon,
+            title: pipeline.name,
+            value: [
+              _effectsLine(s, pipeline.effects),
+              switch (look.usersOf(pipeline)) {
+                [] => s.fx('pipeUnused'),
+                final users => users.map((u) => u.label(s)).join(', '),
+              },
+            ].join(' · '),
+            trailing: switch (pipeline.baseOf(brightness)) {
+              final colour? => _SurfaceSwatch(colour),
+              null => null,
+            },
+            onTap: () => _openPipeline(context, pipeline),
+          ),
+        _Row(
+          icon: Icons.add_rounded,
+          title: s.fx('pipeNew'),
+          onTap: () async {
+            final name = await _namePipeline(context);
+            if (name == null || !context.mounted) return;
+            final look = settings.shownLook;
+            final pipeline = Pipeline(id: look.nextPipelineId, name: name);
+            await settings.update(look: look.withPipeline(pipeline));
+            if (context.mounted) _openPipeline(context, pipeline);
+          },
+        ),
+      ],
+    ),
+  ];
+}
+
+const _pipelineIcon = Icons.account_tree_outlined;
+
+void _openPipeline(BuildContext context, Pipeline pipeline) => Navigator.of(
+  context,
+).push(MaterialPageRoute<void>(builder: (_) => _PipelinePage(id: pipeline.id)));
+
+/// Asks for a pipeline's name — a new one's, or with [name] a new name for
+/// it — or null if put away. Names may repeat: a pipeline is held by its id.
+Future<String?> _namePipeline(BuildContext context, {String? name}) {
+  final s = S.of(context);
+  return showAppSheet<String>(
+    context,
+    child: _PresetNameSheet(
+      taken: const {},
+      name: name,
+      title: s.fx(name == null ? 'pipeNew' : 'pipeRename'),
+    ),
+  );
 }
 
 /// A colour in a little round, as a row's trailing.
@@ -1043,24 +1109,16 @@ String _effectsLine(S s, List<Effect> effects) => effects.isEmpty
     ? s.fx('none')
     : effects.map((e) => e.kind.label(s)).join(' → ');
 
-/// One surface: its colour for the theme in force, picked and — for a
-/// glass, laid over what is under it — at an opacity, then its effects, as
-/// Blur my Shell's pipelines are: a run drawn first to last, each added
-/// from the list of them, dragged into its place, opened for its settings
-/// or taken out. Shown on the little screen above as they change, as the
-/// sliders are.
-class _SurfacePage extends StatefulWidget {
+/// One surface: the pipeline it uses, if any, its colour for the theme in
+/// force, picked and — for a glass, laid over what is under it — at an
+/// opacity, then its effects, as Blur my Shell's pipelines are: a run
+/// drawn first to last ([_EffectRun]). On a pipeline, the colour and the
+/// effects set here are the pipeline's, for every surface using it. Shown
+/// on the little screen above as they change, as the sliders are.
+class _SurfacePage extends StatelessWidget {
   final Surface surface;
 
   const _SurfacePage({required this.surface});
-
-  @override
-  State<_SurfacePage> createState() => _SurfacePageState();
-}
-
-class _SurfacePageState extends State<_SurfacePage> {
-  /// The effect open for its settings, by its place in the run.
-  int? _open;
 
   @override
   Widget build(BuildContext context) {
@@ -1073,13 +1131,11 @@ class _SurfacePageState extends State<_SurfacePage> {
           child: ListView(
             padding: const EdgeInsets.only(bottom: 24),
             children: [
-              ScreenHeader(
-                title: widget.surface.label(S.of(context)),
-                showBack: true,
-              ),
-              _SurfacesPreview(surface: widget.surface),
-              if (widget.surface.coloured) ..._colour(context, settings),
-              if (widget.surface.effects) ..._effects(context, settings),
+              ScreenHeader(title: surface.label(S.of(context)), showBack: true),
+              _SurfacesPreview(surface: surface),
+              if (surface.effects) ..._pipeline(context, settings),
+              if (surface.coloured) ..._colour(context, settings),
+              if (surface.effects) ..._effects(context, settings),
             ],
           ),
         ),
@@ -1087,20 +1143,116 @@ class _SurfacePageState extends State<_SurfacePage> {
     );
   }
 
-  /// Its colour: picked, at an opacity for a glass, and back to as built.
-  /// Set for the theme in force, as the palette has one of each.
+  /// The pipeline it uses, picked from those kept, or its own colour and
+  /// effects kept as a new one.
+  List<Widget> _pipeline(BuildContext context, SettingsProvider settings) {
+    final s = S.of(context);
+    final look = settings.shownLook;
+    final pipeline = look.pipelineOf(surface);
+    final others = pipeline == null
+        ? const <Surface>[]
+        : [...look.usersOf(pipeline).where((u) => u != surface)];
+    return [
+      _Group(
+        label: s.fx('pipeline').toUpperCase(),
+        footnote: pipeline == null
+            ? null
+            : [
+                s.fx('pipeShared'),
+                if (others.isNotEmpty)
+                  '${s.fx('pipeAlso')}: '
+                      '${others.map((u) => u.label(s)).join(', ')}.',
+              ].join(' '),
+        children: [
+          _Row(
+            icon: _pipelineIcon,
+            title: s.fx('pipeline'),
+            value: pipeline?.name ?? s.fx('pipeOwn'),
+            trailing: pipeline == null
+                ? null
+                : IconButton(
+                    tooltip: s.fx('pipeEdit'),
+                    icon: Icon(
+                      Icons.tune_rounded,
+                      size: 20,
+                      color: AppTheme.of(context).muted,
+                    ),
+                    onPressed: () => _openPipeline(context, pipeline),
+                  ),
+            onTap: () async {
+              final picked = await choose<int>(
+                context,
+                title: s.fx('pipeline'),
+                selected: pipeline?.id ?? 0,
+                options: [
+                  Option(0, s.fx('pipeOwn'), icon: _surfaceIcons[surface]),
+                  for (final p in look.pipelines)
+                    Option(
+                      p.id,
+                      p.name,
+                      icon: _pipelineIcon,
+                      detail: _effectsLine(s, p.effects),
+                    ),
+                ],
+              );
+              if (picked == null) return;
+              final now = settings.shownLook;
+              settings.update(
+                look: now.using(
+                  surface,
+                  now.pipelines.where((p) => p.id == picked).firstOrNull,
+                ),
+              );
+            },
+          ),
+          if (pipeline == null)
+            _Row(
+              icon: Icons.save_alt_rounded,
+              title: s.fx('pipeSave'),
+              onTap: () async {
+                final name = await _namePipeline(context);
+                if (name == null || !context.mounted) return;
+                final brightness = Theme.of(context).brightness;
+                final look = settings.shownLook;
+                settings.update(
+                  look: look.savePipeline(
+                    name,
+                    surface: surface,
+                    brightness: brightness,
+                    colour: look.colourIn(
+                      surface,
+                      AppTheme.of(context),
+                      brightness,
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    ];
+  }
+
+  /// Its colour: picked, at an opacity for a glass, and back to as built —
+  /// or, on a pipeline with a base, back to its own. Set for the theme in
+  /// force, as the palette has one of each.
   List<Widget> _colour(BuildContext context, SettingsProvider settings) {
     final s = S.of(context);
     final p = AppTheme.of(context);
-    final surface = widget.surface;
     final brightness = Theme.of(context).brightness;
     final look = settings.shownLook;
+    final pipeline = look.pipelineOf(surface);
     final colour = look.colourIn(surface, p, brightness);
     final set = look.colourOf(surface, brightness) != null;
     Look lookWith(Color c) => settings.shownLook.withColour(
       surface,
       brightness,
-      c.toARGB32() == Look.stockColour(surface, p).toARGB32() ? null : c,
+      // A pipeline's base is kept as picked: none would leave each
+      // surface on it its own.
+      pipeline == null &&
+              c.toARGB32() == Look.stockColour(surface, p).toARGB32()
+          ? null
+          : c,
     );
     return [
       _Group(
@@ -1151,20 +1303,35 @@ class _SurfacePageState extends State<_SurfacePage> {
               onKeep: (v) =>
                   settings.update(look: lookWith(colour.withValues(alpha: v))),
             ),
-          _Row(
-            icon: Icons.restart_alt_rounded,
-            title: s.lookReset,
-            value: ListStyle.idOf(Look.stockColour(surface, p)),
-            onTap: set
-                ? () => settings.update(
-                    look: settings.shownLook.withColour(
-                      surface,
-                      brightness,
-                      null,
+          if (pipeline == null)
+            _Row(
+              icon: Icons.restart_alt_rounded,
+              title: s.lookReset,
+              value: ListStyle.idOf(Look.stockColour(surface, p)),
+              onTap: set
+                  ? () => settings.update(
+                      look: settings.shownLook.withColour(
+                        surface,
+                        brightness,
+                        null,
+                      ),
+                    )
+                  : null,
+            )
+          else
+            _Row(
+              icon: Icons.restart_alt_rounded,
+              title: s.fx('pipeOwnColour'),
+              onTap: pipeline.baseOf(brightness) == null
+                  ? null
+                  : () => settings.update(
+                      look: settings.shownLook.withColour(
+                        surface,
+                        brightness,
+                        null,
+                      ),
                     ),
-                  )
-                : null,
-          ),
+            ),
         ],
       ),
     ];
@@ -1172,11 +1339,10 @@ class _SurfacePageState extends State<_SurfacePage> {
 
   List<Widget> _effects(BuildContext context, SettingsProvider settings) {
     final s = S.of(context);
-    final surface = widget.surface;
     final effects = settings.shownLook.effectsOf(surface);
+    final onPipeline = settings.shownLook.pipelineOf(surface) != null;
     Look lookWith(List<Effect> list) =>
         settings.shownLook.withEffects(surface, list);
-    void keep(List<Effect> list) => settings.update(look: lookWith(list));
     return [
       _Group(
         label: s.fx('effects').toUpperCase(),
@@ -1185,93 +1351,317 @@ class _SurfacePageState extends State<_SurfacePage> {
           if (!Effects.shaders) s.fx('notHere'),
         ].join(' '),
         children: [
-          if (effects.isEmpty)
-            _Row(icon: Icons.layers_clear_outlined, title: s.fx('none')),
-          if (effects.isNotEmpty)
-            ReorderableListView(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              buildDefaultDragHandles: false,
-              onReorder: (from, to) {
-                final list = [...effects];
-                final moved = list.removeAt(from);
-                list.insert(to > from ? to - 1 : to, moved);
-                setState(() => _open = null);
-                keep(list);
-              },
-              children: [
-                for (var i = 0; i < effects.length; i++)
-                  _EffectTile(
-                    // By value: an ObjectKey of a record made each build
-                    // was a new key at each slider step, and the tile,
-                    // built afresh, dropped the drag.
-                    key: ValueKey((i, effects[i].kind)),
-                    index: i,
-                    effect: effects[i],
-                    open: _open == i,
-                    onToggle: () =>
-                        setState(() => _open = _open == i ? null : i),
-                    onTry: (e) =>
-                        settings.tryLook(lookWith([...effects]..[i] = e)),
-                    onKeep: (e) => keep([...effects]..[i] = e),
-                    onRemove: () {
-                      setState(() => _open = null);
-                      keep([...effects]..removeAt(i));
-                    },
-                  ),
-              ],
-            ),
-          _Row(
-            icon: Icons.add_rounded,
-            title: s.fx('add'),
-            onTap: () async {
-              final kind = await _pickEffect(context);
-              if (kind == null) return;
-              setState(() => _open = effects.length);
-              keep([...effects, Effect(kind)]);
-            },
+          _EffectRun(
+            effects: effects,
+            onTry: (list) => settings.tryLook(lookWith(list)),
+            onKeep: (list) => settings.update(look: lookWith(list)),
           ),
         ],
       ),
-      _Group(
-        children: [
-          // The ground's and the cards' are drawn over their own
-          // painting, not over what is under: a glass's blur there
-          // would blur the cards themselves.
-          if (surface.glass)
+      // On a pipeline there is no stock to go back to, and the rest are
+      // put on it from the pipeline's page.
+      if (!onPipeline)
+        _Group(
+          children: [
+            // The ground's and the cards' are drawn over their own
+            // painting, not over what is under: a glass's blur there
+            // would blur the cards themselves.
+            if (surface.glass)
+              _Row(
+                icon: Icons.copy_all_rounded,
+                title: s.fx('everywhere'),
+                onTap:
+                    Surface.glasses.every(
+                      (other) => listEquals(
+                        settings.shownLook.effectsOf(other),
+                        effects,
+                      ),
+                    )
+                    ? null
+                    : () {
+                        var look = settings.shownLook;
+                        for (final other in Surface.glasses) {
+                          look = look.withEffects(other, effects);
+                        }
+                        settings.update(look: look);
+                      },
+              ),
             _Row(
-              icon: Icons.copy_all_rounded,
-              title: s.fx('everywhere'),
-              onTap:
-                  Surface.glasses.every(
-                    (other) => listEquals(
-                      settings.shownLook.effectsOf(other),
-                      effects,
-                    ),
-                  )
+              icon: Icons.restart_alt_rounded,
+              title: s.lookReset,
+              value: _effectsLine(s, surface.stock),
+              onTap: listEquals(effects, surface.stock)
                   ? null
-                  : () {
-                      var look = settings.shownLook;
-                      for (final other in Surface.glasses) {
-                        look = look.withEffects(other, effects);
-                      }
-                      settings.update(look: look);
-                    },
+                  : () => settings.update(look: lookWith(surface.stock)),
             ),
+          ],
+        ),
+    ];
+  }
+}
+
+/// A pipeline kept (Settings › Appearance › Surfaces › Pipelines): its
+/// name, its base colour for the theme in force and the opacity a glass
+/// lays it at, its effects, and the surfaces using it, each switched on or
+/// off here. Shown on the little screen above on the first surface using
+/// it.
+class _PipelinePage extends StatelessWidget {
+  final int id;
+
+  const _PipelinePage({required this.id});
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<SettingsProvider>();
+    return ListenableBuilder(
+      listenable: settings.tried,
+      builder: (context, _) {
+        final s = S.of(context);
+        final look = settings.shownLook;
+        final pipeline = look.pipelines.where((p) => p.id == id).firstOrNull;
+        // Deleted, while the page goes.
+        if (pipeline == null) return const AppScaffold(body: SizedBox());
+        final users = look.usersOf(pipeline);
+        void tryIt(Pipeline p) =>
+            settings.tryLook(settings.shownLook.withPipeline(p));
+        void keep(Pipeline p) =>
+            settings.update(look: settings.shownLook.withPipeline(p));
+        return AppScaffold(
+          body: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 24),
+              children: [
+                ScreenHeader(title: pipeline.name, showBack: true),
+                _SurfacesPreview(surface: users.firstOrNull),
+                _Group(
+                  children: [
+                    _Row(
+                      icon: Icons.edit_outlined,
+                      title: s.fx('pipeRename'),
+                      value: pipeline.name,
+                      onTap: () async {
+                        final name = await _namePipeline(
+                          context,
+                          name: pipeline.name,
+                        );
+                        if (name != null) keep(pipeline.copyWith(name: name));
+                      },
+                    ),
+                  ],
+                ),
+                ..._colour(context, pipeline, tryIt, keep),
+                _Group(
+                  label: s.fx('effects').toUpperCase(),
+                  footnote: [
+                    s.fx('pipeOrder'),
+                    if (!Effects.shaders) s.fx('notHere'),
+                  ].join(' '),
+                  children: [
+                    _EffectRun(
+                      effects: pipeline.effects,
+                      onTry: (list) => tryIt(pipeline.copyWith(effects: list)),
+                      onKeep: (list) => keep(pipeline.copyWith(effects: list)),
+                    ),
+                  ],
+                ),
+                _Group(
+                  label: s.fx('pipeUsedBy').toUpperCase(),
+                  children: [
+                    for (final surface in Surface.values)
+                      if (surface.effects)
+                        _SwitchRow(
+                          icon: _surfaceIcons[surface]!,
+                          title: surface.label(s),
+                          // Where it is on another, which a switch here
+                          // takes it from.
+                          hint: switch (look.pipelineOf(surface)) {
+                            final other? when other.id != id => other.name,
+                            _ => null,
+                          },
+                          value: users.contains(surface),
+                          onChanged: (on) => settings.update(
+                            look: settings.shownLook.using(
+                              surface,
+                              on ? pipeline : null,
+                            ),
+                          ),
+                        ),
+                  ],
+                ),
+                _Group(
+                  footnote: s.fx('pipeDeleteHint'),
+                  children: [
+                    _Row(
+                      icon: Icons.delete_outline,
+                      title: s.fx('pipeDelete'),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        settings.update(
+                          look: settings.shownLook.withoutPipeline(pipeline),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Its base colour for the theme in force, or none, and the opacity a
+  /// glass lays it at, or each glass's own.
+  List<Widget> _colour(
+    BuildContext context,
+    Pipeline pipeline,
+    ValueChanged<Pipeline> tryIt,
+    ValueChanged<Pipeline> keep,
+  ) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final brightness = Theme.of(context).brightness;
+    final base = pipeline.baseOf(brightness);
+    // Where a glass's colour is laid as built, the head's.
+    final fill = Surface.head.fill;
+    Pipeline withOpacity(double v) =>
+        pipeline.copyWith(opacity: () => v == fill ? null : v);
+    return [
+      _Group(
+        label: s.fx('colour').toUpperCase(),
+        footnote: [
+          s.fx(brightness == Brightness.dark ? 'colourDark' : 'colourLight'),
+          s.fx('pipeOpacity'),
+        ].join(' '),
+        children: [
+          _Row(
+            leading: Container(
+              width: 22,
+              height: 22,
+              decoration: BoxDecoration(
+                color: base,
+                shape: BoxShape.circle,
+                border: Border.all(color: p.border),
+              ),
+            ),
+            title: s.fx('colour'),
+            value: base == null ? s.fx('pipeOwnColour') : ListStyle.idOf(base),
+            onTap: () async {
+              final id = await showCustomColourSheet(
+                context,
+                start: base ?? p.panel,
+                sample: pipeline.name,
+              );
+              final rgb = id == null
+                  ? null
+                  : int.tryParse(id.substring(1), radix: 16);
+              if (rgb == null) return;
+              keep(pipeline.withBase(brightness, Color(0xFF000000 | rgb)));
+            },
+          ),
+          _LookSlider(
+            icon: Icons.opacity_rounded,
+            title: s.fx('p_opacity'),
+            value: pipeline.opacity ?? fill,
+            stock: fill,
+            most: 1,
+            divisions: 100,
+            reads: (v) => '${(v * 100).round()}%',
+            onTry: (v) => tryIt(withOpacity(v)),
+            onKeep: (v) => keep(withOpacity(v)),
+          ),
           _Row(
             icon: Icons.restart_alt_rounded,
-            title: s.lookReset,
-            value: _effectsLine(s, surface.stock),
-            onTap: listEquals(effects, surface.stock)
+            title: s.fx('pipeOwnColour'),
+            onTap: base == null
                 ? null
-                : () {
-                    setState(() => _open = null);
-                    keep(surface.stock);
-                  },
+                : () => keep(pipeline.withBase(brightness, null)),
           ),
         ],
       ),
     ];
+  }
+}
+
+/// A run of effects, as Blur my Shell's pipelines are: drawn first to
+/// last, each added from the list of them, dragged into its place, opened
+/// for its settings or taken out — a surface's own, or a pipeline's.
+class _EffectRun extends StatefulWidget {
+  final List<Effect> effects;
+
+  /// The run while a slider moves, and as kept.
+  final ValueChanged<List<Effect>> onTry, onKeep;
+
+  const _EffectRun({
+    required this.effects,
+    required this.onTry,
+    required this.onKeep,
+  });
+
+  @override
+  State<_EffectRun> createState() => _EffectRunState();
+}
+
+class _EffectRunState extends State<_EffectRun> {
+  /// The effect open for its settings, by its place in the run.
+  int? _open;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final effects = widget.effects;
+    void keep(List<Effect> list) => widget.onKeep(list);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (effects.isEmpty)
+          _Row(icon: Icons.layers_clear_outlined, title: s.fx('none')),
+        if (effects.isNotEmpty)
+          ReorderableListView(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            buildDefaultDragHandles: false,
+            onReorder: (from, to) {
+              final list = [...effects];
+              final moved = list.removeAt(from);
+              list.insert(to > from ? to - 1 : to, moved);
+              setState(() => _open = null);
+              keep(list);
+            },
+            children: [
+              for (var i = 0; i < effects.length; i++)
+                _EffectTile(
+                  // By value: an ObjectKey of a record made each build
+                  // was a new key at each slider step, and the tile,
+                  // built afresh, dropped the drag.
+                  key: ValueKey((i, effects[i].kind)),
+                  index: i,
+                  effect: effects[i],
+                  open: _open == i,
+                  onToggle: () => setState(() => _open = _open == i ? null : i),
+                  onTry: (e) => widget.onTry([...effects]..[i] = e),
+                  onKeep: (e) => keep([...effects]..[i] = e),
+                  onRemove: () {
+                    setState(() => _open = null);
+                    keep([...effects]..removeAt(i));
+                  },
+                ),
+            ],
+          ),
+        const _Hairline(),
+        _Row(
+          icon: Icons.add_rounded,
+          title: s.fx('add'),
+          onTap: () async {
+            final kind = await _pickEffect(context);
+            if (kind == null) return;
+            setState(() => _open = effects.length);
+            keep([...effects, Effect(kind)]);
+          },
+        ),
+      ],
+    );
   }
 }
 

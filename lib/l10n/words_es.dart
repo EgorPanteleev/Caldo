@@ -892,6 +892,28 @@ const Map<String, Object> es = {
   'fx_none': "Sin efectos",
   'fx_add': "Añadir efecto",
   'fx_everywhere': "Usar en todo el cristal",
+  'fx_pipelines': "Cadenas",
+  'fx_pipeline': "Cadena",
+  'fx_pipesHint':
+      "Un color y una serie de efectos guardados con un nombre, para que cualquier superficie los comparta: un cambio llega a todas las que la usan.",
+  'fx_pipeNew': "Nueva cadena",
+  'fx_pipeRename': "Renombrar cadena",
+  'fx_pipeOwn': "Propia",
+  'fx_pipeSave': "Guardar como cadena",
+  'fx_pipeEdit': "Editar cadena",
+  'fx_pipeShared':
+      "El color y los efectos de abajo son de la cadena: un cambio aquí llega a todas las superficies que la usan.",
+  'fx_pipeAlso': "También en ella",
+  'fx_pipeOwnColour': "Color propio de cada superficie",
+  'fx_pipeOrder':
+      "Se dibujan del primero al último: en el cristal sobre lo que pasa por debajo, en pantallas y paneles sobre su propio relleno; arrastra uno por su asa para cambiar el orden.",
+  'fx_pipeOpacity':
+      "La opacidad es la del cristal; las pantallas y los paneles se rellenan del color entero.",
+  'fx_pipeUsedBy': "La usan",
+  'fx_pipeUnused': "Sin usar",
+  'fx_pipeDelete': "Eliminar cadena",
+  'fx_pipeDeleteHint':
+      "Las superficies que la usan vuelven a su propio color y efectos.",
   'fx_order':
       "Se dibujan en orden, del primero al último, sobre lo que pasa bajo el cristal; arrastra uno por su asa para cambiar el orden.",
   'fx_notHere':

@@ -895,6 +895,28 @@ const Map<String, Object> it = {
   'fx_none': "Nessun effetto",
   'fx_add': "Aggiungi effetto",
   'fx_everywhere': "Usa su tutto il vetro",
+  'fx_pipelines': "Pipeline",
+  'fx_pipeline': "Pipeline",
+  'fx_pipesHint':
+      "Un colore e una serie di effetti salvati con un nome, che ogni superficie può condividere: una modifica raggiunge tutte quelle che la usano.",
+  'fx_pipeNew': "Nuova pipeline",
+  'fx_pipeRename': "Rinomina pipeline",
+  'fx_pipeOwn': "Propria",
+  'fx_pipeSave': "Salva come pipeline",
+  'fx_pipeEdit': "Modifica pipeline",
+  'fx_pipeShared':
+      "Il colore e gli effetti qui sotto sono della pipeline: una modifica qui raggiunge ogni superficie che la usa.",
+  'fx_pipeAlso': "Anche su di essa",
+  'fx_pipeOwnColour': "Colore proprio di ogni superficie",
+  'fx_pipeOrder':
+      "Disegnati dal primo all’ultimo: sul vetro sopra ciò che passa sotto, su schermi e pannelli sopra il loro fondo; trascina la maniglia per cambiare l’ordine.",
+  'fx_pipeOpacity':
+      "L’opacità è quella del vetro; schermi e pannelli sono riempiti del colore pieno.",
+  'fx_pipeUsedBy': "Usata da",
+  'fx_pipeUnused': "Non in uso",
+  'fx_pipeDelete': "Elimina pipeline",
+  'fx_pipeDeleteHint':
+      "Le superfici che la usano tornano al proprio colore e ai propri effetti.",
   'fx_order':
       "Disegnati in ordine, dal primo all'ultimo, su ciò che passa sotto il vetro; trascina la maniglia per cambiare l'ordine.",
   'fx_notHere':

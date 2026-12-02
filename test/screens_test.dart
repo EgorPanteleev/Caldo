@@ -356,6 +356,110 @@ void main() {
     expect(Look.current, Look.defaults);
   });
 
+  testWidgets('a surface is saved as a pipeline, and others put on it', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Surfaces'));
+    await tester.pumpAndSettle();
+    final settings = Provider.of<SettingsProvider>(
+      tester.element(find.byType(SettingsScreen, skipOffstage: false)),
+      listen: false,
+    );
+    Future<void> open(String row) async {
+      await tester.scrollUntilVisible(
+        find.text(row),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.text(row));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(row));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> back() async {
+      tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+      await tester.pumpAndSettle();
+    }
+
+    // The head's colour and blur kept as Frost, the head on it.
+    await open('Top of screens');
+    await tester.tap(find.text('Save as a pipeline'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(presetNameFieldKey), 'Frost');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    final frost = settings.look.pipelines.single;
+    expect(settings.look.pipelineOf(Surface.head), frost);
+    expect(find.text('Save as a pipeline'), findsNothing);
+    expect(find.textContaining("are the pipeline's"), findsOneWidget);
+    await back();
+
+    // The tab bar picks it.
+    await open('Tab bar');
+    await tester.tap(find.text('Its own'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Frost').last);
+    await tester.pumpAndSettle();
+    expect(settings.look.pipelineOf(Surface.tabBar)?.id, frost.id);
+    expect(find.textContaining('Also on it: Top of screens'), findsOneWidget);
+    await back();
+
+    // On its own page, noise added reaches both, and the plus is put on it.
+    await open('Frost');
+    await tester.scrollUntilVisible(
+      find.text('Add effect'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Add effect'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add effect'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.textContaining('Noise —'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Noise —'));
+    await tester.pumpAndSettle();
+    for (final surface in [Surface.head, Surface.tabBar]) {
+      expect(settings.look.effectsOf(surface).map((e) => e.kind), [
+        EffectKind.blur,
+        EffectKind.noise,
+      ]);
+    }
+    await tester.scrollUntilVisible(
+      find.text('Plus button'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Plus button'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Plus button'));
+    await tester.pumpAndSettle();
+    expect(settings.look.usersOf(settings.look.pipelines.single), [
+      Surface.head,
+      Surface.tabBar,
+      Surface.plus,
+    ]);
+
+    // Deleted, each goes back to its own.
+    await tester.scrollUntilVisible(
+      find.text('Delete pipeline'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Delete pipeline'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete pipeline'));
+    await tester.pumpAndSettle();
+    expect(settings.look.pipelines, isEmpty);
+    expect(settings.look.effectsOf(Surface.plus), Surface.plus.stock);
+    expect(find.text('New pipeline'), findsOneWidget);
+  });
+
   testWidgets('an appearance is saved as a preset and put back with a tap', (
     tester,
   ) async {

@@ -24,6 +24,7 @@ import '../theme/app_theme.dart';
 import '../theme/effects.dart';
 import '../theme/look.dart';
 import '../theme/look_preset.dart';
+import '../theme/pipeline.dart';
 import '../theme/tweaks.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';

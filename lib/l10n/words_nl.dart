@@ -889,6 +889,28 @@ const Map<String, Object> nl = {
   'fx_none': "Geen effecten",
   'fx_add': "Effect toevoegen",
   'fx_everywhere': "Op al het glas gebruiken",
+  'fx_pipelines': "Pijplijnen",
+  'fx_pipeline': "Pijplijn",
+  'fx_pipesHint':
+      "Een kleur en een reeks effecten onder een naam, voor alle vlakken om te delen: een wijziging bereikt elk vlak dat hem gebruikt.",
+  'fx_pipeNew': "Nieuwe pijplijn",
+  'fx_pipeRename': "Pijplijn hernoemen",
+  'fx_pipeOwn': "Eigen",
+  'fx_pipeSave': "Opslaan als pijplijn",
+  'fx_pipeEdit': "Pijplijn bewerken",
+  'fx_pipeShared':
+      "De kleur en effecten hieronder zijn van de pijplijn: een wijziging hier bereikt elk vlak dat hem gebruikt.",
+  'fx_pipeAlso': "Ook erop",
+  'fx_pipeOwnColour': "Eigen kleur van elk vlak",
+  'fx_pipeOrder':
+      "Van eerste tot laatste getekend: op glas over wat eronder doorgaat, op schermen en panelen over hun eigen vulling; sleep er een aan de greep om de volgorde te wijzigen.",
+  'fx_pipeOpacity':
+      "De dekking geldt voor glas; schermen en panelen worden geheel met de kleur gevuld.",
+  'fx_pipeUsedBy': "Gebruikt door",
+  'fx_pipeUnused': "Niet in gebruik",
+  'fx_pipeDelete': "Pijplijn verwijderen",
+  'fx_pipeDeleteHint':
+      "De vlakken die hem gebruiken krijgen hun eigen kleur en effecten terug.",
   'fx_order':
       "Op volgorde getekend, van eerste tot laatste, over wat onder het glas door gaat; sleep er een aan zijn greep om de volgorde te wijzigen.",
   'fx_notHere':

@@ -5,12 +5,14 @@ import 'package:flutter/foundation.dart';
 
 import 'app_theme.dart';
 import 'effects.dart';
+import 'pipeline.dart';
 import 'tweaks.dart';
 
 /// How the app's surfaces are drawn, as Settings › Appearance › Surfaces
 /// sets them: each surface's colour, for the dark theme and the light one,
 /// the effects each has — the ground, the panels, the cards, each glass —
-/// and the cards' ink, edge and corners. Out of the box every
+/// the pipelines kept and the surfaces using them, and the cards' ink,
+/// edge and corners. Out of the box every
 /// number is what was built and judged on the phone, so a user who never
 /// opens the page sees nothing change.
 ///
@@ -40,6 +42,13 @@ class Look {
   /// The radius a card's corners are cut to.
   final double corners;
 
+  /// The pipelines kept, in the order they were saved.
+  final List<Pipeline> pipelines;
+
+  /// The pipeline each surface using one uses, by its id. A surface on one
+  /// keeps its own colour and effects under it, back when it leaves.
+  final Map<Surface, int> _uses;
+
   const Look({
     Map<Surface, List<Effect>> effects = const {},
     Map<String, int> colours = const {},
@@ -47,8 +56,11 @@ class Look {
     this.doneInk = 1,
     this.cardRim = 1,
     this.corners = 14,
+    this.pipelines = const [],
+    Map<Surface, int> uses = const {},
   }) : _effects = effects,
-       _colours = colours;
+       _colours = colours,
+       _uses = uses;
 
   static const defaults = Look();
 
@@ -65,12 +77,98 @@ class Look {
   static String _keyOf(Surface surface, Brightness brightness) =>
       '${brightness.name}.${surface.name}';
 
-  /// [surface]'s colour as set for [brightness], or null at its stock.
-  Color? colourOf(Surface surface, Brightness brightness) =>
+  /// [surface]'s colour as set for [brightness], or null at its stock:
+  /// its pipeline's base, if it uses one that has a base for the theme,
+  /// else its own.
+  Color? colourOf(Surface surface, Brightness brightness) {
+    final own = _ownColourOf(surface, brightness);
+    final base = pipelineOf(surface)?.baseOf(brightness);
+    if (base == null || !surface.coloured) return own;
+    if (!surface.glass) return base;
+    return base.withValues(
+      alpha: pipelineOf(surface)!.opacity ?? own?.a ?? surface.fill,
+    );
+  }
+
+  Color? _ownColourOf(Surface surface, Brightness brightness) =>
       switch (_colours[_keyOf(surface, brightness)]) {
         final int argb => Color(argb),
         null => null,
       };
+
+  /// The pipeline [surface] uses, if any.
+  Pipeline? pipelineOf(Surface surface) => switch (_uses[surface]) {
+    final int id => pipelines.where((p) => p.id == id).firstOrNull,
+    null => null,
+  };
+
+  /// The surfaces using [pipeline], in their order.
+  List<Surface> usersOf(Pipeline pipeline) => [
+    for (final surface in Surface.values)
+      if (_uses[surface] == pipeline.id) surface,
+  ];
+
+  /// [surface] on [pipeline], or back on its own with null.
+  Look using(Surface surface, Pipeline? pipeline) {
+    assert(surface.effects, '$surface has no effects to take');
+    return copyWith(
+      uses: {..._uses}
+        ..remove(surface)
+        ..addAll({if (pipeline != null) surface: pipeline.id}),
+    );
+  }
+
+  /// [pipeline] kept in the place of the one of its id, or added after the
+  /// rest.
+  Look withPipeline(Pipeline pipeline) {
+    final at = pipelines.indexWhere((p) => p.id == pipeline.id);
+    return copyWith(
+      pipelines: at < 0
+          ? [...pipelines, pipeline]
+          : ([...pipelines]..[at] = pipeline),
+    );
+  }
+
+  /// Without [pipeline]; the surfaces using it go back to their own.
+  Look withoutPipeline(Pipeline pipeline) => copyWith(
+    pipelines: [...pipelines.where((p) => p.id != pipeline.id)],
+    uses: {..._uses}..removeWhere((_, id) => id == pipeline.id),
+  );
+
+  /// The id a pipeline saved now is given: one past the highest, so an id
+  /// once deleted is not given again while one past it is kept.
+  int get nextPipelineId =>
+      pipelines.fold(0, (most, p) => p.id > most ? p.id : most) + 1;
+
+  /// A new pipeline named [name], made of [surface]'s colour and effects as
+  /// they are drawn — its colour for each theme it has one set for, and
+  /// [colour], the one drawn now, for [brightness] — and [surface] on it,
+  /// so nothing is seen to change.
+  Look savePipeline(
+    String name, {
+    required Surface surface,
+    required Brightness brightness,
+    required Color colour,
+  }) {
+    var pipeline = Pipeline(
+      id: nextPipelineId,
+      name: name,
+      opacity: surface.glass ? colour.a : null,
+      effects: effectsOf(surface),
+    );
+    if (surface.coloured) {
+      for (final b in Brightness.values) {
+        pipeline = pipeline.withBase(
+          b,
+          b == brightness ? colour : colourOf(surface, b),
+        );
+      }
+    }
+    return withPipeline(pipeline).using(surface, pipeline);
+  }
+
+  /// The look as built, the pipelines still kept but none in use.
+  Look get reset => Look(pipelines: pipelines);
 
   /// [surface]'s colour as drawn in [p], a palette of [brightness]: as set,
   /// else as built — a glass's from [p] as it stands, so a glass over a
@@ -85,15 +183,26 @@ class Look {
   }
 
   /// [surface] in [colour] for [brightness], or back at its stock with
-  /// null.
-  Look withColour(Surface surface, Brightness brightness, Color? colour) =>
-      copyWith(
-        colours: {..._colours}
-          ..remove(_keyOf(surface, brightness))
-          ..addAll({
-            if (colour != null) _keyOf(surface, brightness): colour.toARGB32(),
-          }),
+  /// null. A surface on a pipeline sets the pipeline's base — with null,
+  /// none — and a glass its opacity.
+  Look withColour(Surface surface, Brightness brightness, Color? colour) {
+    if (pipelineOf(surface) case final pipeline?) {
+      return withPipeline(
+        pipeline
+            .withBase(brightness, colour)
+            .copyWith(
+              opacity: surface.glass && colour != null ? () => colour.a : null,
+            ),
       );
+    }
+    return copyWith(
+      colours: {..._colours}
+        ..remove(_keyOf(surface, brightness))
+        ..addAll({
+          if (colour != null) _keyOf(surface, brightness): colour.toARGB32(),
+        }),
+    );
+  }
 
   /// [p], a palette of [brightness], with the opaque surfaces' colours set
   /// here laid over it.
@@ -108,21 +217,38 @@ class Look {
     return out;
   }
 
-  /// [surface]'s effects, first to last.
-  List<Effect> effectsOf(Surface surface) => _effects[surface] ?? surface.stock;
+  /// [surface]'s effects, first to last: its pipeline's, if it uses one.
+  List<Effect> effectsOf(Surface surface) =>
+      pipelineOf(surface)?.effects ?? _ownEffectsOf(surface);
+
+  List<Effect> _ownEffectsOf(Surface surface) =>
+      _effects[surface] ?? surface.stock;
 
   /// [surface] with [effects]; its stock is kept as not set, so a later
-  /// stock still reaches a user who has it.
-  Look withEffects(Surface surface, List<Effect> effects) => copyWith(
-    effects: {..._effects, surface: effects}
-      ..removeWhere((s, list) => listEquals(list, s.stock)),
-  );
+  /// stock still reaches a user who has it. A surface on a pipeline sets
+  /// the pipeline's, for every surface using it.
+  Look withEffects(Surface surface, List<Effect> effects) {
+    if (pipelineOf(surface) case final pipeline?) {
+      return withPipeline(pipeline.copyWith(effects: effects));
+    }
+    return copyWith(
+      effects: {..._effects, surface: effects}
+        ..removeWhere((s, list) => listEquals(list, s.stock)),
+    );
+  }
 
   /// The effects as kept: only the surfaces not at their stock.
   Map<String, Object> get _effectsJson => {
     for (final surface in Surface.values)
-      if (!listEquals(effectsOf(surface), surface.stock))
-        surface.name: [for (final e in effectsOf(surface)) e.toJson()],
+      if (!listEquals(_ownEffectsOf(surface), surface.stock))
+        surface.name: [for (final e in _ownEffectsOf(surface)) e.toJson()],
+  };
+
+  List<Object> get _pipelinesJson => [for (final p in pipelines) p.toJson()];
+
+  Map<String, int> get _usesJson => {
+    for (final surface in Surface.values)
+      if (_uses[surface] case final int id) surface.name: id,
   };
 
   bool get isDefault => this == defaults;
@@ -143,6 +269,8 @@ class Look {
     if (_effectsJson case final effects when effects.isNotEmpty)
       'effects': effects,
     if (_colours.isNotEmpty) 'colours': _sortedColours,
+    if (pipelines.isNotEmpty) 'pipelines': _pipelinesJson,
+    if (_uses.isNotEmpty) 'uses': _usesJson,
   });
 
   Map<String, int> get _sortedColours => {
@@ -199,6 +327,18 @@ class Look {
     };
     if (version < 2) _readOld(json, effects, tints, groundGrain);
     if (version < 3) _tintsAsColours(tints, colours);
+    final pipelines = <Pipeline>[
+      if (json['pipelines'] case final List list)
+        for (final item in list) ?Pipeline.fromJson(item),
+    ];
+    final ids = {for (final p in pipelines) p.id};
+    final uses = <Surface, int>{
+      if (json['uses'] case final Map map)
+        for (final surface in Surface.values)
+          if (map[surface.name] case final int id
+              when surface.effects && ids.contains(id))
+            surface: id,
+    };
     return Look(
       effects: effects..removeWhere((s, list) => listEquals(list, s.stock)),
       colours: colours,
@@ -206,6 +346,8 @@ class Look {
       doneInk: read('doneInk', d.doneInk, 0, 4),
       cardRim: read('cardRim', d.cardRim, 0, 1.75),
       corners: read('corners', d.corners, 0, 28),
+      pipelines: pipelines,
+      uses: uses,
     );
   }
 
@@ -300,6 +442,8 @@ class Look {
     double? doneInk,
     double? cardRim,
     double? corners,
+    List<Pipeline>? pipelines,
+    Map<Surface, int>? uses,
   }) => Look(
     effects: effects ?? _effects,
     colours: colours ?? _colours,
@@ -307,6 +451,8 @@ class Look {
     doneInk: doneInk ?? this.doneInk,
     cardRim: cardRim ?? this.cardRim,
     corners: corners ?? this.corners,
+    pipelines: pipelines ?? this.pipelines,
+    uses: uses ?? _uses,
   );
 
   @override
@@ -314,12 +460,16 @@ class Look {
       other is Look &&
       jsonEncode(other._effectsJson) == jsonEncode(_effectsJson) &&
       mapEquals(other._colours, _colours) &&
-      mapEquals(other._fields, _fields);
+      mapEquals(other._fields, _fields) &&
+      listEquals(other.pipelines, pipelines) &&
+      mapEquals(other._uses, _uses);
 
   @override
   int get hashCode => Object.hash(
     Object.hashAll(_fields.values),
     jsonEncode(_effectsJson),
     jsonEncode(_sortedColours),
+    jsonEncode(_pipelinesJson),
+    jsonEncode(_usesJson),
   );
 }
