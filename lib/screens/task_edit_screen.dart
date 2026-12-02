@@ -30,6 +30,7 @@ import '../widgets/form_actions.dart';
 import '../widgets/quick_add_bar.dart'
     show GroundFade, KeyboardLift, KeyboardRoom;
 import '../widgets/task_card.dart' show CheckMark, ClaudeMark, TaskCard;
+import '../widgets/surface_places.dart';
 
 /// Opens the form on [task], or a new one starting on [initialDate] — a
 /// subtask of [parent], if given: a page over a phone's screen, and in the
@@ -687,36 +688,48 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
                                 ),
                                 const SizedBox(height: 8),
                               ],
-                              TextFormField(
-                                scrollPadding: _reveal,
-                                controller: _title,
-                                autofocus: !isEdit,
-                                textCapitalization:
-                                    TextCapitalization.sentences,
-                                // At a keyboard, Enter on the name is the
-                                // form filled in; a phone's keys go on to
-                                // the next field instead.
-                                onFieldSubmitted: onDesktop
-                                    ? (_) => _save()
-                                    : null,
-                                decoration: InputDecoration(
-                                  labelText: s.taskField,
+                              FieldSurface(
+                                child: TextFormField(
+                                  scrollPadding: _reveal,
+                                  controller: _title,
+                                  autofocus: !isEdit,
+                                  textCapitalization:
+                                      TextCapitalization.sentences,
+                                  // At a keyboard, Enter on the name is the
+                                  // form filled in; a phone's keys go on to
+                                  // the next field instead.
+                                  onFieldSubmitted: onDesktop
+                                      ? (_) => _save()
+                                      : null,
+                                  // Told by the rim and the name in red:
+                                  // words under the field would be on the
+                                  // field's surface, which is the field's
+                                  // box alone.
+                                  decoration: InputDecoration(
+                                    labelText: s.taskField,
+                                    errorStyle: const TextStyle(
+                                      fontSize: 0,
+                                      height: 0,
+                                    ),
+                                  ),
+                                  validator: (v) =>
+                                      (v == null || v.trim().isEmpty)
+                                      ? s.required
+                                      : null,
                                 ),
-                                validator: (v) =>
-                                    (v == null || v.trim().isEmpty)
-                                    ? s.required
-                                    : null,
                               ),
                               const SizedBox(height: 16),
-                              TextFormField(
-                                scrollPadding: _reveal,
-                                controller: _notes,
-                                minLines: 2,
-                                maxLines: 5,
-                                textCapitalization:
-                                    TextCapitalization.sentences,
-                                decoration: InputDecoration(
-                                  labelText: s.notesField,
+                              FieldSurface(
+                                child: TextFormField(
+                                  scrollPadding: _reveal,
+                                  controller: _notes,
+                                  minLines: 2,
+                                  maxLines: 5,
+                                  textCapitalization:
+                                      TextCapitalization.sentences,
+                                  decoration: InputDecoration(
+                                    labelText: s.notesField,
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 22),

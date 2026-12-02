@@ -13,6 +13,7 @@ import '../widgets/glass.dart';
 import '../widgets/quick_add_bar.dart' show BarRoom, KeyboardRoom;
 import '../widgets/screen_header.dart';
 import '../widgets/vault_sheets.dart';
+import '../widgets/surface_places.dart';
 
 const vaultPasswordKey = Key('vault-password');
 const vaultRepeatKey = Key('vault-repeat');
@@ -554,20 +555,22 @@ class _OpenState extends State<_Open> {
         ),
         children: [
           if (vault.secrets.isNotEmpty)
-            TextField(
-              controller: _query,
-              onChanged: (_) => setState(() {}),
-              autocorrect: false,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: s.vaultSearch,
-                prefixIcon: Icon(Icons.search, color: p.faint),
-                suffixIcon: query.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: Icon(Icons.close_rounded, color: p.faint),
-                        onPressed: () => setState(_query.clear),
-                      ),
+            FieldSurface(
+              child: TextField(
+                controller: _query,
+                onChanged: (_) => setState(() {}),
+                autocorrect: false,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: s.vaultSearch,
+                  prefixIcon: Icon(Icons.search, color: p.faint),
+                  suffixIcon: query.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: Icon(Icons.close_rounded, color: p.faint),
+                          onPressed: () => setState(_query.clear),
+                        ),
+                ),
               ),
             ),
           if (elsewhere > 0)

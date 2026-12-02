@@ -5,6 +5,7 @@ import '../l10n/strings.dart';
 import '../services/account.dart';
 import '../theme/app_theme.dart';
 import 'date_time_pickers.dart' show SheetAction, showAppSheet;
+import 'surface_places.dart';
 
 /// Signs in with a name and a password. Returns true once signed in.
 Future<bool?> showSignInSheet(BuildContext context) =>
@@ -121,40 +122,46 @@ class _AccountSheetState extends State<_AccountSheet> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (askInvite) ...[
-              TextField(
-                key: signInInviteKey,
-                controller: _invite,
-                autofocus: true,
-                autocorrect: false,
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(labelText: s.syncInvite),
+              FieldSurface(
+                child: TextField(
+                  key: signInInviteKey,
+                  controller: _invite,
+                  autofocus: true,
+                  autocorrect: false,
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(labelText: s.syncInvite),
+                ),
               ),
               const SizedBox(height: 10),
             ],
-            TextField(
-              key: signInNameKey,
-              controller: _name,
-              autofocus: !askInvite,
-              autocorrect: false,
-              enableSuggestions: false,
-              keyboardType: TextInputType.visiblePassword,
-              textInputAction: TextInputAction.next,
-              autofillHints: const [AutofillHints.username],
-              decoration: InputDecoration(labelText: s.syncName),
+            FieldSurface(
+              child: TextField(
+                key: signInNameKey,
+                controller: _name,
+                autofocus: !askInvite,
+                autocorrect: false,
+                enableSuggestions: false,
+                keyboardType: TextInputType.visiblePassword,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.username],
+                decoration: InputDecoration(labelText: s.syncName),
+              ),
             ),
             const SizedBox(height: 10),
-            TextField(
-              key: signInPasswordKey,
-              controller: _password,
-              obscureText: true,
-              autocorrect: false,
-              enableSuggestions: false,
-              textInputAction: TextInputAction.done,
-              autofillHints: [
-                joining ? AutofillHints.newPassword : AutofillHints.password,
-              ],
-              decoration: InputDecoration(labelText: s.syncPassword),
-              onSubmitted: (_) => _go(),
+            FieldSurface(
+              child: TextField(
+                key: signInPasswordKey,
+                controller: _password,
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                textInputAction: TextInputAction.done,
+                autofillHints: [
+                  joining ? AutofillHints.newPassword : AutofillHints.password,
+                ],
+                decoration: InputDecoration(labelText: s.syncPassword),
+                onSubmitted: (_) => _go(),
+              ),
             ),
           ],
         ),
@@ -194,17 +201,19 @@ class _ServerSheetState extends State<_ServerSheet> {
     final s = S.of(context);
     return _Body(
       title: s.syncServer,
-      field: TextField(
-        controller: _address,
-        autofocus: true,
-        keyboardType: TextInputType.url,
-        autocorrect: false,
-        textInputAction: TextInputAction.done,
-        decoration: InputDecoration(
-          labelText: s.syncServer,
-          hintText: 'http://192.168.1.10:54321',
+      field: FieldSurface(
+        child: TextField(
+          controller: _address,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          autocorrect: false,
+          textInputAction: TextInputAction.done,
+          decoration: InputDecoration(
+            labelText: s.syncServer,
+            hintText: 'http://192.168.1.10:54321',
+          ),
+          onSubmitted: (_) => _save(),
         ),
-        onSubmitted: (_) => _save(),
       ),
       action: s.save,
       onAction: _save,

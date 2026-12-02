@@ -13,6 +13,7 @@ import '../utils/platform.dart';
 import 'background_surface.dart';
 import 'desk.dart';
 import 'month_grid.dart';
+import 'surface_places.dart';
 
 /// Asks for a date with the app's own calendar instead of the Material
 /// dialog. Returns null when the sheet is dismissed.
@@ -407,29 +408,31 @@ class _TimeSheetState extends State<_TimeSheet> {
             padding: const EdgeInsets.only(bottom: 4),
             child: SizedBox(
               width: 150,
-              child: TextField(
-                key: timeFieldKey,
-                autofocus: true,
-                textAlign: TextAlign.center,
-                keyboardType: TextInputType.datetime,
-                style: TextStyle(
-                  color: p.text,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: Dates.clock(current, h24: _h24),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
+              child: FieldSurface(
+                child: TextField(
+                  key: timeFieldKey,
+                  autofocus: true,
+                  textAlign: TextAlign.center,
+                  keyboardType: TextInputType.datetime,
+                  style: TextStyle(
+                    color: p.text,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
                   ),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: Dates.clock(current, h24: _h24),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                  ),
+                  onChanged: (text) {
+                    final typed = parseClock(text);
+                    if (typed != null) _apply(typed);
+                  },
+                  onSubmitted: (_) => Navigator.of(context).pop(current),
                 ),
-                onChanged: (text) {
-                  final typed = parseClock(text);
-                  if (typed != null) _apply(typed);
-                },
-                onSubmitted: (_) => Navigator.of(context).pop(current),
               ),
             ),
           ),

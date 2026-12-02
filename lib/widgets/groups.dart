@@ -11,6 +11,7 @@ import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import 'colour_selector.dart';
 import 'date_time_pickers.dart' show SheetAction, showAppSheet;
+import 'surface_places.dart';
 
 /// What a group is called on screen. The default group is made before
 /// anyone has named anything, as "Personal" in English; until it is
@@ -465,14 +466,16 @@ class _GroupSheetState extends State<_GroupSheet> {
               ],
             ),
             const SizedBox(height: 12),
-            TextField(
-              key: groupNameFieldKey,
-              controller: _name,
-              autofocus: group == null,
-              textCapitalization: TextCapitalization.sentences,
-              textInputAction: TextInputAction.done,
-              decoration: InputDecoration(labelText: s.groupName),
-              onSubmitted: (_) => _save(),
+            FieldSurface(
+              child: TextField(
+                key: groupNameFieldKey,
+                controller: _name,
+                autofocus: group == null,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.done,
+                decoration: InputDecoration(labelText: s.groupName),
+                onSubmitted: (_) => _save(),
+              ),
             ),
             const SizedBox(height: 18),
             ColourSelector(

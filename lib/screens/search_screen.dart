@@ -163,7 +163,8 @@ class _SearchScreenState extends State<SearchScreen> {
     final p = AppTheme.of(context);
     final s = S.of(context);
     // The same filled grey as the add field, and for the same reason: an
-    // outlined pill on true black reads as a hole cut in the screen.
+    // outlined pill on true black reads as a hole cut in the screen. The
+    // fields' surface, as the add field's is.
     const border = OutlineInputBorder(
       borderRadius: BorderRadius.all(Radius.circular(26)),
       borderSide: BorderSide.none,
@@ -171,34 +172,39 @@ class _SearchScreenState extends State<SearchScreen> {
 
     final field = Padding(
       padding: EdgeInsets.fromLTRB(16, widget.inDialog ? 14 : 0, 16, 4),
-      child: TextField(
-        key: searchFieldKey,
-        controller: _controller,
-        focusNode: _focus,
-        textInputAction: TextInputAction.search,
-        onChanged: _search,
-        style: TextStyle(color: p.text, fontSize: 14.5),
-        decoration: InputDecoration(
-          isDense: true,
-          filled: true,
-          fillColor: p.field,
-          hintText: s.searchField,
-          hintStyle: TextStyle(color: p.muted, fontSize: 14.5),
-          prefixIcon: Icon(Icons.search, color: p.muted, size: 20),
-          suffixIcon: _query.isEmpty
-              ? null
-              : IconButton(
-                  icon: Icon(Icons.close, color: p.muted, size: 19),
-                  tooltip: s.clear,
-                  onPressed: () {
-                    _controller.clear();
-                    _search('');
-                  },
-                ),
-          contentPadding: const EdgeInsets.symmetric(vertical: 14),
-          border: border,
-          enabledBorder: border,
-          focusedBorder: border,
+      child: SurfaceBox(
+        surface: Surface.field,
+        colour: p.field,
+        radius: const BorderRadius.all(Radius.circular(26)),
+        child: TextField(
+          key: searchFieldKey,
+          controller: _controller,
+          focusNode: _focus,
+          textInputAction: TextInputAction.search,
+          onChanged: _search,
+          style: TextStyle(color: p.text, fontSize: 14.5),
+          decoration: InputDecoration(
+            isDense: true,
+            // The fields' surface under it is the fill.
+            filled: false,
+            hintText: s.searchField,
+            hintStyle: TextStyle(color: p.muted, fontSize: 14.5),
+            prefixIcon: Icon(Icons.search, color: p.muted, size: 20),
+            suffixIcon: _query.isEmpty
+                ? null
+                : IconButton(
+                    icon: Icon(Icons.close, color: p.muted, size: 19),
+                    tooltip: s.clear,
+                    onPressed: () {
+                      _controller.clear();
+                      _search('');
+                    },
+                  ),
+            contentPadding: const EdgeInsets.symmetric(vertical: 14),
+            border: border,
+            enabledBorder: border,
+            focusedBorder: border,
+          ),
         ),
       ),
     );

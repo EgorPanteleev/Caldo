@@ -42,6 +42,7 @@ import '../widgets/special_days.dart';
 import '../widgets/task_card.dart' show CardPane, CheckMark, TaskCard;
 import '../widgets/theme_switcher.dart';
 import 'home_screen.dart' show screenItems;
+import '../widgets/surface_places.dart';
 
 part 'settings_debug.dart';
 part 'settings_presets.dart';

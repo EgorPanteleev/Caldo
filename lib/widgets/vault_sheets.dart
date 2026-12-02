@@ -10,6 +10,7 @@ import '../services/vault_device.dart';
 import '../theme/app_theme.dart';
 import 'choice_sheet.dart';
 import 'date_time_pickers.dart' show SheetAction, showAppSheet;
+import 'surface_places.dart';
 
 /// Copies [text] for a while (`VaultDevice.copy`) and says so.
 Future<void> copySecret(BuildContext context, String text) async {
@@ -65,38 +66,42 @@ class PasswordFieldState extends State<PasswordField> {
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
-    return TextField(
-      controller: widget.controller,
-      obscureText: !_shown,
-      autofocus: widget.autofocus,
-      autocorrect: false,
-      enableSuggestions: false,
-      keyboardType: TextInputType.visiblePassword,
-      textInputAction: widget.action,
-      autofillHints: [
-        widget.newPassword ? AutofillHints.newPassword : AutofillHints.password,
-      ],
-      onSubmitted: (_) => widget.onSubmitted?.call(),
-      decoration: InputDecoration(
-        labelText: widget.label,
-        // Out of the way of the keys: Next goes to the next field, not to
-        // the eye beside this one.
-        suffixIcon: ExcludeFocus(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ?widget.extra,
-              IconButton(
-                icon: Icon(
-                  _shown
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined,
-                  color: p.faint,
+    return FieldSurface(
+      child: TextField(
+        controller: widget.controller,
+        obscureText: !_shown,
+        autofocus: widget.autofocus,
+        autocorrect: false,
+        enableSuggestions: false,
+        keyboardType: TextInputType.visiblePassword,
+        textInputAction: widget.action,
+        autofillHints: [
+          widget.newPassword
+              ? AutofillHints.newPassword
+              : AutofillHints.password,
+        ],
+        onSubmitted: (_) => widget.onSubmitted?.call(),
+        decoration: InputDecoration(
+          labelText: widget.label,
+          // Out of the way of the keys: Next goes to the next field, not to
+          // the eye beside this one.
+          suffixIcon: ExcludeFocus(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ?widget.extra,
+                IconButton(
+                  icon: Icon(
+                    _shown
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    color: p.faint,
+                  ),
+                  tooltip: _shown ? s.vaultHide : s.vaultShow,
+                  onPressed: () => setState(() => _shown = !_shown),
                 ),
-                tooltip: _shown ? s.vaultHide : s.vaultShow,
-                onPressed: () => setState(() => _shown = !_shown),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -521,22 +526,26 @@ class _SecretFormState extends State<_SecretForm> {
           children: [
             _Title(widget.secret == null ? s.vaultNew : s.vaultEdit),
             const SizedBox(height: 12),
-            TextField(
-              key: secretTitleKey,
-              controller: _title,
-              autofocus: widget.secret == null,
-              textCapitalization: TextCapitalization.sentences,
-              textInputAction: TextInputAction.next,
-              decoration: InputDecoration(labelText: s.vaultName),
+            FieldSurface(
+              child: TextField(
+                key: secretTitleKey,
+                controller: _title,
+                autofocus: widget.secret == null,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(labelText: s.vaultName),
+              ),
             ),
             gap,
-            TextField(
-              controller: _login,
-              autocorrect: false,
-              enableSuggestions: false,
-              keyboardType: TextInputType.emailAddress,
-              textInputAction: TextInputAction.next,
-              decoration: InputDecoration(labelText: s.vaultLogin),
+            FieldSurface(
+              child: TextField(
+                controller: _login,
+                autocorrect: false,
+                enableSuggestions: false,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(labelText: s.vaultLogin),
+              ),
             ),
             gap,
             PasswordField(
@@ -553,12 +562,14 @@ class _SecretFormState extends State<_SecretForm> {
               ),
             ),
             gap,
-            TextField(
-              controller: _website,
-              autocorrect: false,
-              keyboardType: TextInputType.url,
-              textInputAction: TextInputAction.next,
-              decoration: InputDecoration(labelText: s.vaultWebsite),
+            FieldSurface(
+              child: TextField(
+                controller: _website,
+                autocorrect: false,
+                keyboardType: TextInputType.url,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(labelText: s.vaultWebsite),
+              ),
             ),
             gap,
             for (final f in _fields) ...[
@@ -567,21 +578,29 @@ class _SecretFormState extends State<_SecretForm> {
                 children: [
                   Expanded(
                     flex: 2,
-                    child: TextField(
-                      controller: f.name,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(labelText: s.vaultFieldName),
+                    child: FieldSurface(
+                      child: TextField(
+                        controller: f.name,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(
+                          labelText: s.vaultFieldName,
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     flex: 3,
-                    child: TextField(
-                      controller: f.value,
-                      obscureText: f.hidden,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      decoration: InputDecoration(labelText: s.vaultFieldValue),
+                    child: FieldSurface(
+                      child: TextField(
+                        controller: f.value,
+                        obscureText: f.hidden,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        decoration: InputDecoration(
+                          labelText: s.vaultFieldValue,
+                        ),
+                      ),
                     ),
                   ),
                   // What a press does, as the password's own eye says.
@@ -618,12 +637,14 @@ class _SecretFormState extends State<_SecretForm> {
               ),
             ),
             gap,
-            TextField(
-              controller: _notes,
-              minLines: 2,
-              maxLines: 8,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(labelText: s.vaultNotes),
+            FieldSurface(
+              child: TextField(
+                controller: _notes,
+                minLines: 2,
+                maxLines: 8,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(labelText: s.vaultNotes),
+              ),
             ),
             if (_problem != null) ...[
               const SizedBox(height: 8),

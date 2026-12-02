@@ -11,6 +11,8 @@ import '../services/agents.dart';
 import '../theme/app_theme.dart';
 import 'date_time_pickers.dart' show showAppDatePicker, showAppSheet;
 import 'groups.dart';
+import '../theme/effects.dart';
+import 'surface_places.dart';
 
 /// Tasks picked out on one screen to be moved, ticked off or deleted
 /// together.
@@ -422,60 +424,59 @@ class _SelectionBar extends StatelessWidget {
           visualDensity: VisualDensity.compact,
           onPressed: onTap,
         );
-        return Container(
+        return PillSurface(
           key: selectionBarKey,
-          decoration: ShapeDecoration(
-            color: p.field,
-            shape: const StadiumBorder(),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Row(
-            children: [
-              action(Icons.close, s.clearSelection, selection.clear),
-              const SizedBox(width: 2),
-              Expanded(
-                child: Text(
-                  count == 0 ? '' : s.selectedCount(count),
-                  maxLines: 1,
-                  overflow: TextOverflow.fade,
-                  softWrap: false,
-                  style: TextStyle(
-                    color: p.text,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
+          surface: Surface.actionBars,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              children: [
+                action(Icons.close, s.clearSelection, selection.clear),
+                const SizedBox(width: 2),
+                Expanded(
+                  child: Text(
+                    count == 0 ? '' : s.selectedCount(count),
+                    maxLines: 1,
+                    overflow: TextOverflow.fade,
+                    softWrap: false,
+                    style: TextStyle(
+                      color: p.text,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-              action(
-                Icons.event_outlined,
-                s.moveToDay,
-                () => _moveToDay(context),
-              ),
-              action(
-                Icons.folder_outlined,
-                s.moveToGroup,
-                () => _moveToGroup(context),
-              ),
-              action(
-                allDone ? Icons.remove_done : Icons.done_all,
-                allDone ? s.markNotDone : s.markDone,
-                () => _setDone(context, !allDone),
-              ),
-              // Agents run through the account, so only once signed in.
-              if (Agents.instance.signedIn)
                 action(
-                  Icons.terminal_rounded,
-                  s.sendToAgents,
-                  () => _sendToAgents(context),
+                  Icons.event_outlined,
+                  s.moveToDay,
+                  () => _moveToDay(context),
                 ),
-              action(
-                Icons.delete_outline,
-                s.delete,
-                () => _delete(context),
-                color: AppColors.danger,
-              ),
-              const SizedBox(width: 4),
-            ],
+                action(
+                  Icons.folder_outlined,
+                  s.moveToGroup,
+                  () => _moveToGroup(context),
+                ),
+                action(
+                  allDone ? Icons.remove_done : Icons.done_all,
+                  allDone ? s.markNotDone : s.markDone,
+                  () => _setDone(context, !allDone),
+                ),
+                // Agents run through the account, so only once signed in.
+                if (Agents.instance.signedIn)
+                  action(
+                    Icons.terminal_rounded,
+                    s.sendToAgents,
+                    () => _sendToAgents(context),
+                  ),
+                action(
+                  Icons.delete_outline,
+                  s.delete,
+                  () => _delete(context),
+                  color: AppColors.danger,
+                ),
+                const SizedBox(width: 4),
+              ],
+            ),
           ),
         );
       },

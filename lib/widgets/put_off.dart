@@ -15,6 +15,8 @@ import 'date_time_pickers.dart';
 import 'selection.dart';
 import 'task_card.dart';
 import 'tick_off.dart';
+import '../theme/effects.dart';
+import 'surface_box.dart';
 
 /// A card on Schedule or under the calendar that can be swiped left to
 /// put its task off, or send it to an agent.
@@ -179,7 +181,6 @@ class _PutOffState extends State<PutOff> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
-    final p = AppTheme.of(context);
     final later = widget.task.dueDay?.isAfter(dayOf(DateTime.now())) ?? false;
     return LayoutBuilder(
       builder: (context, box) {
@@ -210,9 +211,15 @@ class _PutOffState extends State<PutOff> with SingleTickerProviderStateMixin {
                     bottom: TaskCard.margin.bottom,
                     right: TaskCard.margin.right,
                     width: gap,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(TaskCard.radius),
-                      child: ColoredBox(color: p.field, child: actions),
+                    child: SurfaceBox(
+                      surface: Surface.actionBars,
+                      radius: BorderRadius.circular(TaskCard.radius),
+                      // Cut to the strip even with no fill: the actions
+                      // are held against its far end, past its near one.
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(TaskCard.radius),
+                        child: actions,
+                      ),
                     ),
                   );
                 },
