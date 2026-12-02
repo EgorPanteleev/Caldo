@@ -229,6 +229,7 @@ class HeadRoom extends InheritedWidget {
 class GlassTop extends StatelessWidget {
   final Widget head;
   final Widget body;
+  final double _minHeadHeight;
 
   /// How long the blur takes to fade out, ending at the head's foot; else
   /// [leadOf]. The groups under Schedule's title were asked to stand on the
@@ -236,12 +237,13 @@ class GlassTop extends StatelessWidget {
   /// asked off, so there it is 0 and the glass ends square.
   final double? fade;
 
-  const GlassTop({
-    super.key,
-    required this.head,
-    required this.body,
-    this.fade,
-  });
+  const GlassTop({super.key, required this.head, required this.body, this.fade})
+    : _minHeadHeight = 0;
+
+  /// A 60-point minimum below the status bar with a sharp lower edge.
+  const GlassTop.tall({super.key, required this.head, required this.body})
+    : fade = 0,
+      _minHeadHeight = 60;
 
   /// How much of the ground is laid over the blur as built, so the title
   /// reads over whatever passes under it; the head's tint is a share of
@@ -290,7 +292,10 @@ class GlassTop extends StatelessWidget {
               color: Colors.transparent,
               child: Padding(
                 padding: EdgeInsets.only(top: status),
-                child: head,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: _minHeadHeight),
+                  child: head,
+                ),
               ),
             ),
           ),
