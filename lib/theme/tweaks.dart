@@ -7,8 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_theme.dart';
 
 /// An admin's own colours, tried on the device rather than guessed at and
-/// built: every colour the palette has, for either theme, the accent, the
-/// four signal colours, and how deep the cards' ink is.
+/// built: every colour the palette has, for either theme, the accent, and
+/// how deep the cards' ink is (the signals are Surfaces' now).
 ///
 /// Kept on this device only — not in a backup, not synced — and in force
 /// only while [on]: one switch puts the app back as shipped, which is the
@@ -17,9 +17,8 @@ import 'app_theme.dart';
 /// (`Account.admin`); English only, like the keyboard numbers.
 ///
 /// The palette and the accent go through the theme, so a change rebuilds
-/// what reads it. The signals and the ink are read straight from here
-/// ([AppColors], [cardInk]) by widgets that read the theme too, and are
-/// redrawn with it.
+/// what reads it. The ink is read straight from here ([cardInk]) by
+/// widgets that read the theme too, and are redrawn with it.
 class Tweaks extends ChangeNotifier {
   static final instance = Tweaks();
 

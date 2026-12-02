@@ -8,109 +8,205 @@ import 'package:flutter/painting.dart';
 
 import '../l10n/strings.dart';
 
-/// Every part of the app Settings › Appearance › Surfaces sets: its colour,
-/// for the theme in force, and — for those drawn by a painter of ours — a
-/// run of effects, as Blur my Shell has one for each part of the shell.
-/// The ground, the panels and the cards have their effects drawn over
-/// their own painting; the glass over what passes under it. The colour is
-/// never an effect: an opaque surface is filled with it, a glass has it
-/// laid over its effects at the alpha it was built with.
+/// Where a [Surface] is listed in Settings › Appearance › Surfaces, like
+/// with like: what is everywhere, what pops up, what is touched, what is
+/// read, and the colours alone.
+enum SurfaceGroup { everywhere, popups, controls, content, colours }
+
+/// Every part of the app Settings › Appearance › Surfaces sets, the like
+/// ones as one (asked 2026-12-02: fifty-odd were too many to set): its
+/// colour, for the theme in force, and — all but the words, the lines and
+/// the signals — a run of effects, as Blur my Shell has one for each part
+/// of the shell, drawn as a glass or solid, as set ([Look.glassOf]). A
+/// glass's effects run over what passes under it, with its colour laid
+/// over them; a solid one is filled with its colour and has its effects
+/// drawn over that. The colour is never an effect.
+///
+/// Out of the box each is what was built. Where the parts made one were
+/// built apart — a text field and the chat's frosted field, a dialog and a
+/// sheet — each keeps what it was built with (`SurfaceBox`'s `colour`,
+/// `glass`, `effects`) until the surface's own is set.
 enum Surface {
-  /// Every screen, sheet and dialog.
-  ground(palette: 'bg'),
-
-  /// The month's grid.
-  calendar(palette: 'calendar'),
-
-  /// The raised grey: Settings' groups, the day under the calendar, the
-  /// day sheet, the board's lanes.
-  panel(palette: 'panel'),
-
-  /// A desktop's menu down the side, and the board's lanes in the light.
-  sidebar(palette: 'sidebar'),
-
-  /// The cards: each one's pane, under its words. Their colour is each
-  /// task's own.
-  cards(),
+  /// Every screen.
+  ground(SurfaceGroup.everywhere, palette: 'bg', owns: true),
 
   /// The glass over the top of every screen: the status bar, the header,
   /// the row of groups. The ground at 65% over its blur, as built.
-  head(built: 17, fill: 0.65, palette: 'bg'),
+  head(SurfaceGroup.everywhere, palette: 'bg', glass: true, fill: 0.65),
 
-  /// The floating tab bar: the raised grey at 60%.
-  tabBar(built: 17, fill: 0.6, palette: 'panelHi'),
+  /// The floating tab bar and the plus above its end: the raised grey at
+  /// 60%, over a blur.
+  bar(SurfaceGroup.everywhere, palette: 'panelHi', glass: true, fill: 0.6),
 
-  /// The plus above the tab bar's end.
-  plus(built: 17, fill: 0.6, palette: 'panelHi'),
+  /// A desktop's menu down the side, and its task form on the other.
+  sidebar(SurfaceGroup.everywhere, palette: 'sidebar', owns: true),
 
-  /// The field a message to an agent is written in: the field's grey at
-  /// 72%.
-  chatField(built: 12, fill: 0.72, palette: 'field'),
+  /// Sheets, dialogs and the desktop's search: what rises over a screen.
+  /// As built a sheet is the ground, grain and all, a dialog the panel.
+  popups(SurfaceGroup.popups, palette: 'bg'),
 
-  /// Menus, snack bars and what a pointer is over: colour alone, as those
-  /// are the platform's own Material.
-  raised(palette: 'panelHi', effects: false),
+  /// Menus and snack bars: the raised grey.
+  menus(SurfaceGroup.popups, palette: 'panelHi', owns: true),
 
-  /// The add field, text fields and the group chips.
-  field(palette: 'field', effects: false),
+  /// What is laid over a screen behind a popup: black at half. As a glass
+  /// it frosts the screen behind.
+  dim(SurfaceGroup.popups, fixed: Color(0xFF000000), fill: 0.5),
+
+  /// Every text field: the add field, the search, the chat's.
+  field(SurfaceGroup.controls, palette: 'field', owns: true),
+
+  /// The group chips, a message's files waiting to go, what is to be sent
+  /// later.
+  chips(SurfaceGroup.controls, palette: 'field'),
+
+  /// Pills and buttons: Today, the counts, buttons, a chat's day and
+  /// subchats, the switches between views.
+  pills(SurfaceGroup.controls, palette: 'panel'),
+
+  /// The bars that stand in for the add field: Undo, what is picked out,
+  /// putting off, editing a message, a terminal's keys.
+  actionBars(SurfaceGroup.controls, palette: 'field'),
+
+  /// The cards: each one's pane, under its words. Their colour is each
+  /// task's own.
+  cards(SurfaceGroup.content),
+
+  /// The raised grey: Settings' rows, the day under the calendar and its
+  /// sheet, the board's lanes, the task form's tiles, the vault's rows.
+  panel(SurfaceGroup.content, palette: 'panel', owns: true),
+
+  /// The month's grid.
+  calendar(SurfaceGroup.content, palette: 'calendar', owns: true),
+
+  /// What the user wrote in a chat.
+  bubble(SurfaceGroup.content, palette: 'panelHi'),
+
+  /// What an agent shows in a chat beside its words: tools at work,
+  /// questions, limits, code and tables, messages from other chats.
+  chatCards(SurfaceGroup.content, palette: 'panel'),
 
   /// The words, and the quieter words beside them.
-  text(palette: 'text', effects: false),
-  muted(palette: 'muted', effects: false),
-  faint(palette: 'faint', effects: false),
+  text(SurfaceGroup.colours, palette: 'text', owns: true, effects: false),
+  muted(SurfaceGroup.colours, palette: 'muted', owns: true, effects: false),
+  faint(SurfaceGroup.colours, palette: 'faint', owns: true, effects: false),
 
   /// Hairlines and the rims of sheets and dialogs.
-  lines(palette: 'border', effects: false);
+  lines(SurfaceGroup.colours, palette: 'border', owns: true, effects: false),
 
-  /// The blur it was built with; none for the opaque ones.
-  final double built;
+  /// The colours that say something: danger, overdue, Sundays, holidays,
+  /// a usage limit, a task in progress, the priorities ([Signal]).
+  signals(SurfaceGroup.colours, effects: false);
 
-  /// For a glass, the alpha its colour is laid over its effects at.
-  final double fill;
+  final SurfaceGroup group;
 
-  /// The palette's colour (`AppPalette`) it sets, for the opaque ones, or
-  /// is made of, at [fill], for a glass.
+  /// The palette's colour (`AppPalette`) it is made of.
   final String? palette;
+
+  /// Its colour when it is not the palette's: the dim's black.
+  final Color? fixed;
+
+  /// Whether its colour, when set, is laid over the palette's, so what
+  /// reads the palette — what no surface draws yet — follows it.
+  final bool owns;
+
+  /// Whether it is a glass as built.
+  final bool stockGlass;
+
+  /// The alpha its colour is laid at as built.
+  final double fill;
 
   /// Whether it has effects at all.
   final bool effects;
 
-  const Surface({
-    this.built = 0,
-    this.fill = 0,
+  const Surface(
+    this.group, {
     this.palette,
+    this.fixed,
+    this.owns = false,
+    bool glass = false,
+    this.fill = 1,
     this.effects = true,
-  });
+  }) : stockGlass = glass;
 
-  /// Whether its effects are drawn over what passes under it, rather than
-  /// over its own painting.
-  bool get glass => built > 0;
+  /// The blur a glass is built with.
+  static const blur = 17.0;
 
-  /// Whether it has a colour of its own to set: all but the cards.
-  bool get coloured => this != cards;
+  /// The alpha a surface built solid has its colour laid at when made a
+  /// glass, unset: a little of what is under shows through.
+  static const glassFill = 0.6;
 
-  static Iterable<Surface> get glasses => values.where((s) => s.glass);
+  /// Whether it has a colour of its own to set: all but the cards, whose
+  /// colour is each task's, and the signals, which are several.
+  bool get coloured => this != cards && this != signals;
+
+  /// The surfaces of [group], in their order.
+  static Iterable<Surface> of(SurfaceGroup group) =>
+      values.where((s) => s.group == group);
+
+  /// Those with effects, which may be glass.
+  static Iterable<Surface> get withEffects => values.where((s) => s.effects);
 
   String label(S s) => s.fx('surface_$name');
 
-  /// What it has out of the box, which is what was built: the ground's
-  /// grain and the cards' frost, and each glass's blur.
-  List<Effect> get stock => switch (this) {
-    ground => [Effect(EffectKind.grain)],
-    cards => [
-      Effect(EffectKind.grain, const {'depth': cardFrost}),
-    ],
-    _ when glass => [
-      Effect(EffectKind.blur, {'radius': built}),
-    ],
-    _ => const [],
-  };
+  /// The alpha its colour is laid at as built, as a glass or not.
+  double fillAs({required bool glass}) =>
+      glass == stockGlass ? fill : (glass ? glassFill : 1);
+
+  /// What it has out of the box: as built, the ground's grain and the
+  /// cards' frost, a sheet's grain, a glass's blur. Made the other way, a
+  /// solid one gains a blur and a glass loses it — a blur over a surface's
+  /// own fill draws nothing — and each keeps its grain.
+  List<Effect> stockAs({required bool glass}) {
+    final built = switch (this) {
+      ground || popups => [Effect(EffectKind.grain)],
+      cards => [
+        Effect(EffectKind.grain, const {'depth': cardFrost}),
+      ],
+      _ when stockGlass => [
+        Effect(EffectKind.blur, const {'radius': blur}),
+      ],
+      _ => <Effect>[],
+    };
+    if (glass == stockGlass) return built;
+    final grains = [
+      for (final e in built)
+        if (e.kind != EffectKind.blur) e,
+    ];
+    return [
+      if (glass) Effect(EffectKind.blur, const {'radius': blur}),
+      ...grains,
+    ];
+  }
+
+  /// What it has out of the box, as it is built.
+  List<Effect> get stock => stockAs(glass: stockGlass);
 
   /// The cards' frost as built, a white of about 3.4% varying by 1.5%:
   /// the grain laid at 6.82%. Picked from pictures over none, then raised
   /// from 1.25%; a grain twice as large and softened read as noise
   /// (2.11.38).
   static const cardFrost = 6.82;
+}
+
+/// The colours that say something, set on the Signals page: the same in
+/// both themes.
+enum Signal {
+  danger(Color(0xFFE5686B)),
+  overdue(Color(0xFFE05252)),
+  weekend(Color(0xFFE06C75)),
+  holiday(Color(0xFF35A06A)),
+  limit(Color(0xFFE0A040)),
+  inProgress(Color(0xFF579DFF)),
+  priorityHigh(Color(0xFFEF4444)),
+  priorityMedium(Color(0xFFF59E0B)),
+  priorityLow(Color(0xFF60A5FA));
+
+  /// As built.
+  final Color stock;
+
+  const Signal(this.stock);
+
+  String label(S s) => s.fx('signal_$name');
 }
 
 /// What kind of setting a [Param] is, which is the control it gets.
@@ -238,6 +334,7 @@ enum EffectKind {
     Param('centre', ParamType.amount, stock: 0.5),
     Param('saturation', ParamType.amount, most: 2, stock: 1.0),
   ]),
+
   /// Blur my Shell's noise, its two settings as it has them: how far each
   /// pixel strays from its colour, and whether lighter, darker or both.
   /// Unlike the grain it is random at every pixel and read off what is

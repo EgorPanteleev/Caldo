@@ -33,8 +33,8 @@ class FormActions extends StatelessWidget {
       ],
     );
     return KeyboardLift(
-      child: BackgroundSurface(
-        color: AppTheme.of(context).bg,
+      child: SurfaceBox(
+        colour: AppTheme.of(context).bg,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
           child: wrapActions?.call(actions) ?? actions,

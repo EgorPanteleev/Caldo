@@ -842,10 +842,10 @@ class _TabBar extends StatelessWidget {
     );
     // A little frosted: what scrolls under the bar shows through it,
     // blurred, rather than the bar being a solid slab over the screen.
-    return EffectGlass(
-      surface: Surface.tabBar,
+    return SurfaceBox(
+      surface: Surface.bar,
       radius: BorderRadius.circular(_height / 2),
-      tint: BarRoom.tint(p),
+      colour: BarRoom.tint(p),
       child: pill,
     );
   }
@@ -917,11 +917,11 @@ class _AddButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
-      child: EffectGlass(
-        surface: Surface.plus,
+      child: SurfaceBox(
+        surface: Surface.bar,
         oval: true,
         radius: BorderRadius.circular(28),
-        tint: BarRoom.tint(p),
+        colour: BarRoom.tint(p),
         child: Material(
           key: barAddKey,
           color: Colors.transparent,

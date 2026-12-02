@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'effects.dart';
 import 'look.dart';
 import 'tweaks.dart';
 
@@ -41,33 +42,31 @@ class AppColors {
 
   static const lightText = Color(0xFF18181B);
 
-  /// Shared semantic colours that do not change with the accent. Getters
-  /// rather than constants so an admin can try others (`Tweaks`).
-  static Color get danger => Tweaks.instance.colour('danger') ?? _danger;
-  static Color get overdue => Tweaks.instance.colour('overdue') ?? _overdue;
+  /// The colours that say something, the same in either theme: as set on
+  /// Surfaces' Signals page ([Signal]), else as built. Getters, so what
+  /// reads the theme is drawn again with them. They were an admin's to try
+  /// in Debug; now anyone's.
+  static Color signal(Signal signal) =>
+      Look.current.signalOf(signal) ?? signal.stock;
+
+  static Color get danger => signal(Signal.danger);
+  static Color get overdue => signal(Signal.overdue);
 
   /// Saturdays, Sundays and public holidays in the calendar.
-  static Color get weekend => Tweaks.instance.colour('weekend') ?? _weekend;
-  static Color get holiday => Tweaks.instance.colour('holiday') ?? _holiday;
+  static Color get weekend => signal(Signal.weekend);
+  static Color get holiday => signal(Signal.holiday);
 
   /// A chat held by the account's usage limit: amber, as nothing else is,
   /// so it reads as neither at work (green) nor wrong (red).
-  static Color get limit => Tweaks.instance.colour('limit') ?? _limit;
+  static Color get limit => signal(Signal.limit);
 
-  static const _danger = Color(0xFFE5686B);
-  static const _overdue = Color(0xFFE05252);
-  static const _weekend = Color(0xFFE06C75);
-  static const _holiday = Color(0xFF35A06A);
-  static const _limit = Color(0xFFE0A040);
+  /// A task in progress (`InProgressBadge`).
+  static Color get inProgress => signal(Signal.inProgress);
 
-  /// The five as shipped, for the page that sets them.
-  static const signals = <(String, String, Color)>[
-    ('danger', 'Danger', _danger),
-    ('overdue', 'Overdue', _overdue),
-    ('weekend', 'Sunday', _weekend),
-    ('holiday', 'Holiday', _holiday),
-    ('limit', 'Usage limit', _limit),
-  ];
+  /// A task's priority, high to low.
+  static Color get priorityHigh => signal(Signal.priorityHigh);
+  static Color get priorityMedium => signal(Signal.priorityMedium);
+  static Color get priorityLow => signal(Signal.priorityLow);
 }
 
 /// Extra semantic colors resolved per-brightness, exposed via [AppTheme.of].

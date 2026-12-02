@@ -269,8 +269,8 @@ class PhoneWide extends StatelessWidget {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final width = on ? PhoneWide.width : double.infinity;
-    return BackgroundSurface(
-      color: AppTheme.of(context).bg,
+    return SurfaceBox(
+      colour: AppTheme.of(context).bg,
       child: Center(
         // The menu slides in from beyond the app's edge, and stays beyond
         // it until it does.
