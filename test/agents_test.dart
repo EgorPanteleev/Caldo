@@ -21,10 +21,12 @@ import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart' show Surface;
 import 'package:caldo/widgets/chat_usage.dart';
 import 'package:caldo/widgets/limit_ring.dart';
 import 'package:caldo/widgets/quick_add_bar.dart' show BarFoot, BarRoom;
 import 'package:caldo/widgets/selection.dart';
+import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/task_card.dart' show ClaudeMark;
 import 'package:caldo/utils/dates.dart';
 import 'package:caldo/widgets/talk_view.dart';
@@ -1472,7 +1474,9 @@ void main() {
       find.descendant(
         of: find.ancestor(
           of: find.text('Make it red'),
-          matching: find.byType(Container),
+          matching: find.byWidgetPredicate(
+            (w) => w is SurfaceBox && w.surface == Surface.bubble,
+          ),
         ),
         matching: find.text('14:30'),
       ),
@@ -1746,17 +1750,18 @@ void main() {
       final event = tester.getRect(find.text('Pull request #42 opened.'));
       expect(agent.left, lessThan(user.left));
       expect(event.width, greaterThan(user.width));
-      final eventCard = tester.widget<Container>(
+      // One of the chat's cards, unrimmed, its corners all round.
+      final eventCard = tester.widget<SurfaceBox>(
         find
             .ancestor(
               of: find.text(s.chatFromEvent('egor/Caldo')),
-              matching: find.byType(Container),
+              matching: find.byType(SurfaceBox),
             )
             .first,
       );
-      final decoration = eventCard.decoration! as BoxDecoration;
-      expect(decoration.border, isNull);
-      expect(decoration.borderRadius, BorderRadius.circular(16));
+      expect(eventCard.surface, Surface.chatCards);
+      expect(eventCard.rim, isNull);
+      expect(eventCard.radius, BorderRadius.circular(16));
 
       final agentTime = tester.getRect(find.text('09:02'));
       final eventTime = tester.getRect(find.text('09:03'));
