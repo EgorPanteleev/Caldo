@@ -100,6 +100,34 @@ void main() {
     expect(plain.urgent, isFalse);
   });
 
+  test('a release missing from the list is still offered', () {
+    final update = Updates.pick(
+      [
+        _release('v2.51.2'),
+        _release('v2.51.1', body: '<!-- priority: high -->\nA skipped fix'),
+      ],
+      installed: '2.51.0',
+      names: _phone,
+      latestRelease: _release('v2.52.0', body: 'The latest release'),
+    )!;
+
+    expect(update.file.path, '/v2.52.0/Caldo-arm64.apk');
+    expect(update.notes.map((note) => note.version), ['2.52.0', '2.51.1']);
+    expect(update.urgent, isTrue);
+  });
+
+  test('the latest endpoint fills in an asset missing from the list', () {
+    final update = Updates.pick(
+      [_release('v2.52.0', files: [])],
+      installed: '2.51.2',
+      names: _phone,
+      latestRelease: _release('v2.52.0', body: 'The latest release'),
+    )!;
+
+    expect(update.file.path, '/v2.52.0/Caldo-arm64.apk');
+    expect(update.notes.single.text, 'The latest release');
+  });
+
   test('Later puts off that version only, never an urgent one', () {
     final updates = Updates.instance;
     final file = Uri.parse('https://example.com/a.apk');
