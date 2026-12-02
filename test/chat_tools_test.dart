@@ -38,6 +38,21 @@ class _Desk implements ChatDesk {
   Future<List<Map<String, dynamic>>> workers() async => workers_;
 
   @override
+  Future<Map<String, dynamic>?> chatRow(String id) async =>
+      chats_.where((c) => c['id'] == id).map((c) => {...c}).firstOrNull;
+
+  @override
+  Future<Map<String, dynamic>> startChat(Map<String, Object?> fields) async {
+    final made = <String, dynamic>{
+      'id': 'ffff${chats_.length}000-0000',
+      'state': 'new',
+      ...fields,
+    };
+    chats_.add(made);
+    return {...made};
+  }
+
+  @override
   Future<List<Map<String, dynamic>>> items(
     String chat, {
     int? after,
@@ -266,6 +281,9 @@ void main() {
           'events': true,
           'clears': true,
           'pictures': true,
+          'subchats': true,
+          'models': ['opus', 'sonnet'],
+          'efforts': ['high', 'max'],
         },
         {'id': 'codex', 'talks': true},
         {'id': 'shell', 'label': 'Shell', 'chats': true},
@@ -981,6 +999,96 @@ void main() {
       tools = ChatTools(desk, poll: const Duration(milliseconds: 1));
       await refused("Only an agent in one of Caldo's chats");
       expect(desk.told, isEmpty);
+    });
+  });
+
+  group('start_subchat', () {
+    test("begins one as its parent's, told the message", () async {
+      desk.chat('aaaa1111-0000').addAll({
+        'effort': 'high',
+        'permission': 'folder',
+        'skills': ['review'],
+        'rules': [
+          {'name': 'Tests', 'body': 'Run them.'},
+        ],
+        'roles': ['r1'],
+        'project_id': 'p1',
+        'project': {'name': 'Caldo'},
+        'language': 'en',
+        'mode': 'terminal',
+      });
+      final said = await run('start_subchat', {
+        'message': '  Write the tests for the parser.  ',
+        'title': 'Parser tests',
+        'model': 'sonnet',
+      });
+      expect(said, startsWith('Began subchat "Parser tests" [ffff5000]'));
+      expect(said, contains('on desk (claude sonnet)'));
+      final made = desk.chats_.last;
+      expect(made['parent_id'], 'aaaa1111-0000');
+      expect(made['prompt'], 'Write the tests for the parser.');
+      expect(made['mode'], 'chat');
+      expect(made['worker_id'], 'w1');
+      expect(made['agent'], 'claude');
+      expect(made['model'], 'sonnet');
+      expect(made['effort'], 'high');
+      expect(made['permission'], 'folder');
+      expect(made['skills'], ['review']);
+      expect(made['rules'], [
+        {'name': 'Tests', 'body': 'Run them.'},
+      ]);
+      expect(made['roles'], ['r1']);
+      expect(made['project_id'], 'p1');
+      expect(made['language'], 'en');
+      // Placed in its parent's folder by its worker, not given one.
+      expect(made.containsKey('dir'), isFalse);
+      expect(made['state'], 'new');
+
+      expect(
+        await run('chats', {}),
+        contains(
+          '[ffff5000] Parser tests — claude sonnet, new, on desk, '
+          'subchat of [aaaa1111]',
+        ),
+      );
+    });
+
+    test('refuses what it cannot begin', () async {
+      Future<void> refused(Map<String, Object?> args, String why) =>
+          expectLater(
+            run('start_subchat', args),
+            throwsA(
+              isA<Refusal>().having((r) => r.message, 'message', contains(why)),
+            ),
+          );
+      await refused({'message': ' '}, 'Say what');
+      await refused({'message': 'Go', 'model': 'haiku'}, 'opus, sonnet');
+      await refused({'message': 'Go', 'effort': 'low'}, 'high, max');
+      for (var i = 0; i < 8; i++) {
+        desk.chats_.add({
+          'id': 'sub$i',
+          'agent': 'claude',
+          'state': i.isEven ? 'running' : 'asking',
+          'parent_id': 'aaaa1111-0000',
+        });
+      }
+      await refused({'message': 'Go'}, '8 subchats at work');
+      desk.chats_.removeWhere((c) => '${c['id']}'.startsWith('sub'));
+      desk.workers_.single['seen_at'] = DateTime.now()
+          .subtract(const Duration(minutes: 5))
+          .toUtc()
+          .toIso8601String();
+      await refused({'message': 'Go'}, 'not online');
+      // A Codex chat on a worker that says nothing of subchats.
+      tools = ChatTools(
+        desk,
+        self: 'dddd4444-0000',
+        poll: const Duration(milliseconds: 1),
+      );
+      await refused({'message': 'Go'}, 'reinstall');
+      tools = ChatTools(desk, poll: const Duration(milliseconds: 1));
+      await refused({'message': 'Go'}, "Only an agent in one of Caldo's");
+      expect(desk.chats_, hasLength(5));
     });
   });
 }

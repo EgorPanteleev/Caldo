@@ -22,6 +22,14 @@ abstract class ChatDesk {
 
   Future<List<Map<String, dynamic>>> workers();
 
+  /// Chat [id]'s whole row, as a subchat begun from it copies it; null if
+  /// it is gone.
+  Future<Map<String, dynamic>?> chatRow(String id);
+
+  /// A chat begun with [fields] (`chats`), as the server keeps it: its
+  /// worker takes it up as one begun in the app.
+  Future<Map<String, dynamic>> startChat(Map<String, Object?> fields);
+
   /// [chat]'s items after [after], in order; or its last [last], in order.
   Future<List<Map<String, dynamic>>> items(
     String chat, {
@@ -122,7 +130,7 @@ class SupabaseChatDesk implements ChatDesk {
       .from('chats')
       .select(
         'id, title, prompt, agent, model, state, mode, dir, worker_id, '
-        'project_id, updated_at',
+        'project_id, parent_id, updated_at',
       )
       .order('updated_at', ascending: false)
       .limit(200);
@@ -130,6 +138,14 @@ class SupabaseChatDesk implements ChatDesk {
   @override
   Future<List<Map<String, dynamic>>> workers() async =>
       (await _db).from('workers').select('id, name, agents, seen_at');
+
+  @override
+  Future<Map<String, dynamic>?> chatRow(String id) async =>
+      (await _db).from('chats').select().eq('id', id).maybeSingle();
+
+  @override
+  Future<Map<String, dynamic>> startChat(Map<String, Object?> fields) async =>
+      (await _db).from('chats').insert(fields).select().single();
 
   @override
   Future<List<Map<String, dynamic>>> items(
@@ -486,6 +502,7 @@ class ChatTools {
         '[${_short(c['id'])}] ${_titleOf(c)} — $agent, $state'
         '${c['mode'] == 'terminal' ? ', in its terminal' : ''}, on $where'
         '${'${c['dir'] ?? ''}'.isEmpty ? '' : ', in ${c['dir']}'}'
+        '${c['parent_id'] == null ? '' : ', subchat of [${_short('${c['parent_id']}')}]'}'
         '${c['id'] == self ? '  ← this chat (you)' : ''}',
       );
       if (lines.length == 40) break;
@@ -718,6 +735,98 @@ class ChatTools {
           '${_gone.contains(state) ? ' (it has $state)' : ''}.';
     }
     return '$name answered:\n\n${_tail(words)}';
+  }
+
+  // ---- Subchats ---------------------------------------------------------
+
+  /// Most subchats of one chat at work at once: an agent beginning them in
+  /// a loop would spend the user's turns where they don't look.
+  static const _mostSubchats = 8;
+
+  /// A subchat of this chat, begun by its agent as the app's New subchat
+  /// begins one: on its computer, in its folder and project, with its
+  /// agent and settings (model and effort may be changed), told [message]
+  /// first — after what was said here. It starts at once, not held.
+  Future<String> startSubchat(Map<String, Object?> args) async {
+    final me = self;
+    if (me == null) {
+      throw const Refusal(
+        "Only an agent in one of Caldo's chats can begin a subchat of it.",
+      );
+    }
+    final message = '${args['message'] ?? ''}'.trim();
+    if (message.isEmpty) throw const Refusal('Say what the subchat is to do.');
+    final parent =
+        await desk.chatRow(me) ??
+        (throw const Refusal('This chat is no longer on the server.'));
+    final agent = '${parent['agent']}';
+    final worker = (await _workers())['${parent['worker_id']}'];
+    final kind = _kind(worker, agent);
+    if (kind?['subchats'] != true) {
+      throw Refusal(
+        "${worker?['name'] ?? 'Its computer'} runs a Caldo worker from "
+        'before subchats: reinstall caldo-mcp there (tool/mcp/install.sh, '
+        'tool/mcp/watch.sh) first.',
+      );
+    }
+    if (!_online(worker)) {
+      throw Refusal("This chat's computer, ${worker!['name']}, is not online.");
+    }
+    final busy = [
+      for (final c in await desk.chats())
+        if (c['parent_id'] == me && _busy.contains(c['state'])) c,
+    ];
+    if (busy.length >= _mostSubchats) {
+      throw Refusal(
+        'This chat has ${busy.length} subchats at work already: wait for '
+        'one to finish (read_chat), or ask the user.',
+      );
+    }
+
+    /// Its parent's [key], or the one asked for if [kind] offers it.
+    String? pick(String key, String offers) {
+      final want = '${args[key] ?? ''}'.trim();
+      if (want.isEmpty) return parent[key] as String?;
+      final offered = [for (final o in kind?[offers] as List? ?? []) '$o'];
+      if (offered.isNotEmpty && !offered.contains(want)) {
+        throw Refusal('$key is one of ${offered.join(', ')}.');
+      }
+      return want;
+    }
+
+    final title = '${args['title'] ?? ''}'.trim();
+    final made = await desk.startChat({
+      // In its chat, where what it says can be read back.
+      'mode': 'chat',
+      'worker_id': parent['worker_id'],
+      'agent': agent,
+      'title': title,
+      'model': pick('model', 'models'),
+      'effort': pick('effort', 'efforts'),
+      'permission': parent['permission'],
+      'plugins': parent['plugins'],
+      'skills': ?parent['skills'],
+      'rules': ?parent['rules'],
+      'allow_sets': ?parent['allow_sets'],
+      'roles': ?parent['roles'],
+      'account': parent['account'],
+      // Listed with its parent's project; its worker places it in its
+      // parent's folder, as no dir is given.
+      'project_id': parent['project_id'],
+      'project': parent['project'],
+      'language': ?parent['language'],
+      'parent_id': me,
+      'prompt': message,
+      'cols': parent['cols'] ?? 80,
+      'rows': parent['rows'] ?? 24,
+    });
+    final id = '${made['id']}';
+    final model = '${made['model'] ?? ''}';
+    return 'Began subchat ${title.isEmpty ? '' : '"$title" '}[${_short(id)}] '
+        'on ${worker!['name']} ($agent${model.isEmpty ? '' : ' $model'}), in '
+        'this chat\'s folder: it starts within seconds, knowing what was '
+        'said here, then told your message. It goes on apart: read_chat '
+        'reads it, message_chat talks to it, and it can message you back.';
   }
 
   // ---- Clearing ---------------------------------------------------------
@@ -1454,6 +1563,38 @@ class ChatTools {
       messageChat,
     ),
     Tool(
+      'start_subchat',
+      'Begins a subchat of this chat, as the user can in Caldo: another '
+          'agent on the same computer, in the same folder and project, with '
+          "this chat's agent and settings, knowing what was said here. It "
+          'starts at once with your message and goes on apart, shown under '
+          'this chat; returns its id for read_chat and message_chat. For a '
+          'part of the work to be done alongside; say in the message what '
+          'to hand back, and whether to message you when done.',
+      _shape(
+        {
+          'message': {
+            'type': 'string',
+            'description': 'What it is to do: its first message.',
+          },
+          'title': {
+            'type': 'string',
+            'description': 'Its name; default one made from the message.',
+          },
+          'model': {
+            'type': 'string',
+            'description': "Its model; default this chat's.",
+          },
+          'effort': {
+            'type': 'string',
+            'description': "Its effort; default this chat's.",
+          },
+        },
+        ['message'],
+      ),
+      startSubchat,
+    ),
+    Tool(
       'clear_context',
       "Clears a chat's context (by default this one's), as /clear does: "
           'once the turn under way ends, everything said is forgotten and '
@@ -1729,7 +1870,8 @@ class ChatTools {
   static const instructions =
       " Chats with agents in Caldo's Agents tab can talk to each other: "
       'chats lists them, read_chat reads one, message_chat sends one a '
-      'message. A chat can be subscribed to pull requests on GitHub '
+      'message, start_subchat begins a subchat of this one to take on a '
+      'part of its work. A chat can be subscribed to pull requests on GitHub '
       '(subscribe), and is then told of new ones as they come; pull_chat '
       'says which chat opened one. clear_context clears a chat\'s context, '
       'as /clear does. project_info and update_project_info read and keep '

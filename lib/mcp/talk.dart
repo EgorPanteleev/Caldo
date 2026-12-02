@@ -931,6 +931,7 @@ String toolLine(String name, Map input) {
     'Skill' => of('skill'),
     // To another chat: what it was told, not the chat's id.
     'mcp__caldo__message_chat' => of('message'),
+    'mcp__caldo__start_subchat' => of('title') ?? of('message'),
     _ => null,
   };
   return line ??
