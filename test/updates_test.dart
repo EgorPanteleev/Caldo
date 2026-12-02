@@ -157,16 +157,56 @@ void main() {
     }
   });
 
-  test('the latest endpoint fills in an asset missing from the list', () {
-    final update = Updates.pick(
-      [_release('v2.52.0', files: [])],
+  test(
+    'lookup keeps the listed APK and urgent mark for the same tag',
+    () async {
+      final result = await Updates.lookup(
+        getJson: (url) async => url.path.endsWith('/latest')
+            ? _release('v2.52.0', files: [], body: 'The current notes')
+            : [
+                _release(
+                  'v2.52.0',
+                  body: '<!-- priority: high -->\nOlder notes',
+                ),
+              ],
+        installed: '2.51.2',
+        names: _phone,
+      );
+
+      final update = result.update!;
+      expect(update.file.path, '/v2.52.0/Caldo-arm64.apk');
+      expect(update.urgent, isTrue);
+      expect(update.notes.single.text, 'The current notes');
+    },
+  );
+
+  test('lookup combines the latest APK and the listed visible notes', () async {
+    final result = await Updates.lookup(
+      getJson: (url) async => url.path.endsWith('/latest')
+          ? _release('v2.52.0', body: '<!-- priority: high -->')
+          : [_release('v2.52.0', files: [], body: 'The listed notes')],
       installed: '2.51.2',
       names: _phone,
-      latestRelease: _release('v2.52.0', body: 'The latest release'),
-    )!;
+    );
 
+    final update = result.update!;
     expect(update.file.path, '/v2.52.0/Caldo-arm64.apk');
-    expect(update.notes.single.text, 'The latest release');
+    expect(update.urgent, isTrue);
+    expect(update.notes.single.text, 'The listed notes');
+  });
+
+  test('lookup prefers the native APK across copies of the same tag', () async {
+    final result = await Updates.lookup(
+      getJson: (url) async => url.path.endsWith('/latest')
+          ? _release('v2.52.0', files: ['Caldo-universal.apk'])
+          : [
+              _release('v2.52.0', files: ['Caldo-arm64.apk']),
+            ],
+      installed: '2.51.2',
+      names: _phone,
+    );
+
+    expect(result.update?.file.path, '/v2.52.0/Caldo-arm64.apk');
   });
 
   test('Later puts off that version only, never an urgent one', () {

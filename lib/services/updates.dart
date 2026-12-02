@@ -344,8 +344,8 @@ class Updates {
   }
 
   /// The newest release newer than [installed], with the first of [names]
-  /// it carries, or null if it carries none of them. [latestRelease] can
-  /// fill in a missing or stale entry in [releases].
+  /// it carries, or null if it carries none of them. Copies of the same
+  /// version can supply assets and urgency independently.
   @visibleForTesting
   static Update? pick(
     List<dynamic> releases, {
@@ -353,42 +353,55 @@ class Updates {
     required List<String> names,
     Map<dynamic, dynamic>? latestRelease,
   }) {
-    final byVersion = <String, Map<dynamic, dynamic>>{
-      for (final r in [...releases, ?latestRelease])
-        if (r is Map && r['draft'] != true && r['prerelease'] != true)
-          if (_versionOf(r) case final v when isNewer(v, than: installed)) v: r,
-    };
-    final newer = byVersion.entries.toList()
-      ..sort((a, b) => isNewer(a.key, than: b.key) ? -1 : 1);
+    final byVersion = <String, List<Map<dynamic, dynamic>>>{};
+    // Prefer the latest endpoint for matching assets and visible notes,
+    // while still reading both copies for missing assets and urgent marks.
+    for (final release in [?latestRelease, ...releases]) {
+      if (release is! Map ||
+          release['draft'] == true ||
+          release['prerelease'] == true) {
+        continue;
+      }
+      final version = _versionOf(release);
+      if (isNewer(version, than: installed)) {
+        (byVersion[version] ??= []).add(release);
+      }
+    }
+    final newer = byVersion.keys.toList()
+      ..sort((a, b) => isNewer(a, than: b) ? -1 : 1);
     if (newer.isEmpty) return null;
 
-    final MapEntry(key: version, value: latest) = newer.first;
+    final version = newer.first;
     final assets = [
-      for (final a in latest['assets'] as List<dynamic>? ?? const [])
-        if (a is Map) a,
+      for (final release in byVersion[version]!)
+        for (final asset in release['assets'] as List<dynamic>? ?? const [])
+          if (asset is Map) asset,
     ];
     String? url;
     for (final name in names) {
-      for (final a in assets) {
-        if (a['name'] == name) url ??= a['browser_download_url'] as String?;
+      for (final asset in assets) {
+        final file = asset['browser_download_url'];
+        if (asset['name'] == name && file is String && file.isNotEmpty) {
+          url ??= file;
+        }
       }
     }
     if (url == null) return null;
 
-    final bodies = [
-      for (final entry in newer)
-        (entry.key, entry.value['body'] as String? ?? ''),
-    ];
-    return Update(
-      version,
-      Uri.parse(url),
-      notes: [
-        for (final (v, body) in bodies)
-          if (cleanNotes(body) case final text when text.isNotEmpty)
-            ReleaseNotes(v, text),
-      ],
-      urgent: bodies.any((b) => urgentMark.hasMatch(b.$2)),
-    );
+    final notes = <ReleaseNotes>[];
+    var urgent = false;
+    for (final version in newer) {
+      String? text;
+      for (final release in byVersion[version]!) {
+        final body = release['body'] as String? ?? '';
+        urgent = urgent || urgentMark.hasMatch(body);
+        if (text != null) continue;
+        final cleaned = cleanNotes(body);
+        if (cleaned.isNotEmpty) text = cleaned;
+      }
+      if (text != null) notes.add(ReleaseNotes(version, text));
+    }
+    return Update(version, Uri.parse(url), notes: notes, urgent: urgent);
   }
 
   static String _versionOf(Map<dynamic, dynamic> release) {
