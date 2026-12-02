@@ -980,11 +980,17 @@ class _ChatRow extends StatelessWidget {
                             ],
                           ),
                         ),
-                        // Held for the user or for its task's day: started
-                        // from here, without opening it first.
-                        if (!picking && chat.state == ChatState.waiting) ...[
+                        // Keep the Start button's space in selection mode
+                        // so the row and its text keep the same layout.
+                        if (chat.state == ChatState.waiting) ...[
                           const SizedBox(width: 10),
-                          _StartButton(chat: chat.id),
+                          Visibility(
+                            visible: !picking,
+                            maintainState: true,
+                            maintainAnimation: true,
+                            maintainSize: true,
+                            child: _StartButton(chat: chat.id),
+                          ),
                         ],
                       ],
                     ),
