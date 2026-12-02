@@ -206,7 +206,7 @@ class _RuleScreenState extends State<RuleScreen> {
 
   Future<void> _delete() async {
     final s = S.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.deleteRuleQuestion),

@@ -7,6 +7,7 @@ import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import 'colour_selector.dart';
 import 'date_time_pickers.dart';
+import 'popups.dart';
 
 /// Makes a special day, or with [day] changes or deletes it.
 Future<void> showSpecialDaySheet(BuildContext context, {SpecialDay? day}) =>
@@ -92,7 +93,7 @@ class _SpecialDaySheetState extends State<_SpecialDaySheet> {
     final day = widget.day!;
     final tasks = context.read<TaskProvider>();
     final s = S.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.deleteQuestion(day.name)),

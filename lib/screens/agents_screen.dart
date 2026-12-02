@@ -1,3 +1,4 @@
+import '../widgets/popups.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -242,7 +243,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
     final subchats = {
       for (final id in ids) ..._agents.subchatsOf(id).map((c) => c.id),
     }.difference(ids.toSet()).length;
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
@@ -3298,7 +3299,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _toTerminal() async {
     final s = S.of(context);
     if (_chat?.state == ChatState.running) {
-      final ok = await showDialog<bool>(
+      final ok = await showAppDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           content: Text(s.chatMoveStops),
@@ -3348,7 +3349,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _delete() async {
     final s = S.of(context);
     final subchats = _agents.subchatsOf(widget.chat).length;
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.deleteChatQuestion),

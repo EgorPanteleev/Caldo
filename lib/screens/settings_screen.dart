@@ -1,3 +1,4 @@
+import '../widgets/popups.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show listEquals;
@@ -702,7 +703,7 @@ List<Widget> _tasks(BuildContext context, SettingsProvider settings, S s) => [
 
 Future<void> _clearCompleted(BuildContext context) async {
   final s = S.of(context);
-  final ok = await showDialog<bool>(
+  final ok = await showAppDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(s.clearCompletedQuestion),
@@ -865,7 +866,7 @@ Future<void> _makeInvite(BuildContext context) async {
     return;
   }
   if (!context.mounted) return;
-  await showDialog<void>(
+  await showAppDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(s.syncMakeInvite),
@@ -898,7 +899,7 @@ Future<void> _makeInvite(BuildContext context) async {
 
 Future<void> _deleteAccount(BuildContext context) async {
   final s = S.of(context);
-  final ok = await showDialog<bool>(
+  final ok = await showAppDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(s.syncDeleteQuestion),
@@ -1059,7 +1060,7 @@ Future<void> _restoreBackup(BuildContext context) async {
     return;
   }
   if (backup == null || !context.mounted) return;
-  final ok = await showDialog<bool>(
+  final ok = await showAppDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(s.restoreQuestion),

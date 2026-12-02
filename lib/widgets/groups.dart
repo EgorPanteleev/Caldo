@@ -10,6 +10,7 @@ import '../providers/events_provider.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import 'colour_selector.dart';
+import 'popups.dart';
 import 'date_time_pickers.dart' show SheetAction, showAppSheet;
 
 /// What a group is called on screen. The default group is made before
@@ -408,7 +409,7 @@ class _GroupSheetState extends State<_GroupSheet> {
     final tasks = context.read<TaskProvider>();
     final s = S.of(context);
     final into = tasks.lists.firstWhere((l) => l.id == tasks.defaultGroup);
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.deleteGroupQuestion(groupLabel(context, group))),

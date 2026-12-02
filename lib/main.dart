@@ -29,6 +29,7 @@ import 'utils/platform.dart';
 import 'widgets/background_surface.dart';
 import 'widgets/desk.dart';
 import 'widgets/perf_hud.dart';
+import 'widgets/popups.dart';
 import 'widgets/quick_add_bar.dart';
 import 'widgets/recording_overlay.dart';
 import 'widgets/theme_switcher.dart';
@@ -179,34 +180,38 @@ class CaldoApp extends StatelessWidget {
                           context,
                         ).copyWith(alwaysUse24HourFormat: settings.use24Hour),
                         child: ThemeSwitcher(
-                          child: ValueListenableBuilder<Update?>(
-                            valueListenable: Updates.instance.offered,
-                            // An urgent update takes the navigator's place, and
-                            // everything on it goes: the app is not to be used again
-                            // until the update is in, and it starts afresh then.
-                            builder: (context, update, child) =>
-                                update != null && update.urgent
-                                ? UpdateWall(update: update)
-                                : UpdatePrompt(
-                                    update: update,
-                                    navigator: _navigator,
-                                    child: child!,
-                                  ),
-                            child: onDesktop
-                                ? DeskScope(
-                                    navigator: _navigator,
-                                    builder: (context, wide) => DeskKeys(
+                          // Every snack bar on the menus' surface: the one
+                          // messenger each screen finds, over the navigator.
+                          child: AppMessenger(
+                            child: ValueListenableBuilder<Update?>(
+                              valueListenable: Updates.instance.offered,
+                              // An urgent update takes the navigator's place, and
+                              // everything on it goes: the app is not to be used again
+                              // until the update is in, and it starts afresh then.
+                              builder: (context, update, child) =>
+                                  update != null && update.urgent
+                                  ? UpdateWall(update: update)
+                                  : UpdatePrompt(
+                                      update: update,
                                       navigator: _navigator,
-                                      wide: wide,
-                                      // A window too narrow for the desktop's layout is
-                                      // the phone's app, at a phone's width.
-                                      child: PhoneWide(
-                                        on: !wide,
-                                        child: child!,
-                                      ),
+                                      child: child!,
                                     ),
-                                  )
-                                : child!,
+                              child: onDesktop
+                                  ? DeskScope(
+                                      navigator: _navigator,
+                                      builder: (context, wide) => DeskKeys(
+                                        navigator: _navigator,
+                                        wide: wide,
+                                        // A window too narrow for the desktop's layout is
+                                        // the phone's app, at a phone's width.
+                                        child: PhoneWide(
+                                          on: !wide,
+                                          child: child!,
+                                        ),
+                                      ),
+                                    )
+                                  : child!,
+                            ),
                           ),
                         ),
                       ),

@@ -12,13 +12,16 @@ import '../models/task_list.dart';
 import '../providers/task_provider.dart';
 import '../services/attachments.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../theme/tweaks.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
 import 'attachments_field.dart';
 import 'groups.dart';
 import 'keys_carry.dart';
+import 'popups.dart';
 import 'selection.dart';
+import 'surface_box.dart';
 import 'tick_off.dart';
 
 /// Identifies the button beside the quick-add field.
@@ -836,22 +839,38 @@ class _Menu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
+    const corners = BorderRadius.all(Radius.circular(14));
     return Material(
-      color: p.field,
+      // Clear: one of the menus, drawn under what it holds so a glass shows
+      // through; the shape kept for its rim and its shadow.
+      color: Colors.transparent,
       elevation: 8,
       shadowColor: Colors.black,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: corners,
         side: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
       ),
       clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 300),
-        child: SizedBox(
-          width: width,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Column(mainAxisSize: MainAxisSize.min, children: children),
+      child: SurfaceBox(
+        surface: Surface.menus,
+        radius: corners,
+        // Built in the field's grey, as the field it opens from, until the
+        // menus' own colour is set.
+        colour: builtUnlessSet(context, Surface.menus, p.field),
+        child: Material(
+          type: MaterialType.transparency,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 300),
+            child: SizedBox(
+              width: width,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: children,
+                ),
+              ),
+            ),
           ),
         ),
       ),

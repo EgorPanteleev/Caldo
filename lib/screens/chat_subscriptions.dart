@@ -209,7 +209,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   Future<void> _delete() async {
     if (widget.forRoles) {
       final s = S.of(context);
-      final ok = await showDialog<bool>(
+      final ok = await showAppDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text(s.deleteKeptSubscriptionQuestion),

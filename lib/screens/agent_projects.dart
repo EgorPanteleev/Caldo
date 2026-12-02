@@ -342,7 +342,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
   /// there are taken in here, so saving here doesn't put them back.
   Future<void> _delete() async {
     final s = S.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.deleteProjectQuestion),

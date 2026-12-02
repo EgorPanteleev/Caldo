@@ -1,3 +1,4 @@
+import '../widgets/popups.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -590,7 +591,7 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
         .read<TaskProvider>()
         .subtasksOf(task!.id!)
         .isNotEmpty;
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.deleteTaskQuestion),

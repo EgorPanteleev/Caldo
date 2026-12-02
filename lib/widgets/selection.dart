@@ -11,6 +11,7 @@ import '../services/agents.dart';
 import '../theme/app_theme.dart';
 import 'date_time_pickers.dart' show showAppDatePicker, showAppSheet;
 import 'groups.dart';
+import 'popups.dart';
 
 /// Tasks picked out on one screen to be moved, ticked off or deleted
 /// together.
@@ -379,7 +380,7 @@ class _SelectionBar extends StatelessWidget {
     if (tasks.isEmpty) return selection.clear();
     final provider = context.read<TaskProvider>();
     final s = S.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.deleteTasksQuestion(tasks.length)),
