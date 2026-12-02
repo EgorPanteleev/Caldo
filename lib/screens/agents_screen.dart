@@ -450,7 +450,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 head,
-                if (!picking && _agents.signedIn && _agents.projects.isNotEmpty)
+                if (_agents.signedIn && _agents.projects.isNotEmpty)
                   _ProjectTabs(only: only?.id, onPick: _pickProject),
               ],
             ),
@@ -471,67 +471,62 @@ class _AgentsScreenState extends State<AgentsScreen> {
     final pinned = picked.every((c) => c.pinned);
     final muted = picked.every((c) => c.muted);
     final canStop = picked.any((c) => c.live);
-    final actions = [
-      if (picked.length < chats.length)
-        IconButton(
-          icon: const Icon(Icons.select_all_rounded),
-          tooltip: s.chatSelectAll,
-          onPressed: () => _selectAll(chats),
-        ),
-      IconButton(
-        icon: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined),
-        tooltip: pinned ? s.chatUnpin : s.chatPin,
-        onPressed: _pinPicked,
-      ),
-      IconButton(
-        icon: Icon(
-          muted
-              ? Icons.notifications_active_outlined
-              : Icons.notifications_off_outlined,
-        ),
-        tooltip: muted ? s.chatUnmute : s.chatMute,
-        onPressed: _mutePicked,
-      ),
-      if (canStop || !Desk.wideOf(context))
-        IconButton(
-          icon: const Icon(Icons.stop_circle_outlined),
-          tooltip: s.chatStop,
-          onPressed: canStop ? _stopPicked : null,
-        ),
-      IconButton(
-        icon: const Icon(Icons.delete_outline_rounded),
-        tooltip: s.delete,
-        onPressed: _deletePicked,
-      ),
-    ];
-    final title = s.selectedCount(picked.length);
     return IconTheme.merge(
       data: IconThemeData(color: p.muted),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // Reserve room for all six buttons and the title so picking another
-          // chat cannot move the actions between rows.
-          final inline =
-              constraints.maxWidth >=
-              304 + MediaQuery.textScalerOf(context).scale(136);
-          final header = ScreenHeader(
-            title: title,
-            onClose: _drop,
-            actions: inline ? actions : const [],
-          );
-          if (inline) return header;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              header,
-              Padding(
-                padding: const EdgeInsets.only(right: 12, bottom: 8),
-                child: Wrap(alignment: WrapAlignment.end, children: actions),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 12, 12, 8),
+        child: Row(
+          children: [
+            IconButton(
+              icon: const Icon(Icons.close),
+              tooltip: s.cancel,
+              onPressed: _drop,
+            ),
+            Expanded(
+              child: Text(
+                NumberFormat.decimalPattern(s.code).format(picked.length),
+                semanticsLabel: s.selectedCount(picked.length),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleLarge,
               ),
-            ],
-          );
-        },
+            ),
+            IconButton(
+              icon: Icon(
+                muted
+                    ? Icons.notifications_active_outlined
+                    : Icons.notifications_off_outlined,
+              ),
+              tooltip: muted ? s.chatUnmute : s.chatMute,
+              onPressed: _mutePicked,
+            ),
+            IconButton(
+              icon: const Icon(Icons.stop_circle_outlined),
+              tooltip: s.chatStop,
+              onPressed: canStop ? _stopPicked : null,
+            ),
+            IconButton(
+              icon: const Icon(Icons.delete_outline_rounded),
+              tooltip: s.delete,
+              onPressed: _deletePicked,
+            ),
+            PopupMenuButton<VoidCallback>(
+              icon: const Icon(Icons.more_vert),
+              onSelected: (action) => action(),
+              itemBuilder: (_) => [
+                if (chats.any((chat) => !_picked.contains(chat.id)))
+                  PopupMenuItem(
+                    value: () => _selectAll(chats),
+                    child: Text(s.chatSelectAll),
+                  ),
+                PopupMenuItem(
+                  value: _pinPicked,
+                  child: Text(pinned ? s.chatUnpin : s.chatPin),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -785,17 +780,7 @@ class _ChatLogo extends StatelessWidget {
             PositionedDirectional(
               end: -4,
               top: -4,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: p.panelHi,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.check_circle_rounded,
-                  size: 18,
-                  color: p.text,
-                ),
-              ),
+              child: Icon(Icons.check_circle_rounded, size: 18, color: p.text),
             ),
         ],
       ),
@@ -860,7 +845,7 @@ class _ChatRow extends StatelessWidget {
         : chat.note;
     final logo = _RowShape.logoOf(depth);
     final row = Material(
-      color: picked ? p.panelHi : Colors.transparent,
+      color: Colors.transparent,
       child: InkWell(
         onTap: picking ? onPick : () => openChat(context, chat.id),
         onLongPress: onPick,

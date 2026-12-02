@@ -2206,6 +2206,7 @@ void main() {
           agents: const [AgentKind(id: 'claude', label: 'Claude')],
         ),
       ]
+      ..projects = const [AgentProject(id: 'caldo', name: 'Caldo project')]
       ..chats = [
         for (final (title, state) in [
           ('Calendar polish', ChatState.running),
@@ -2224,6 +2225,7 @@ void main() {
       agents
         ..signedInForTest = null
         ..workers = const []
+        ..projects = const []
         ..chats = const [];
     });
 
@@ -2236,6 +2238,8 @@ void main() {
     final tabBounds = tester.getRect(tabs);
     final calendar = find.text('Calendar polish');
     final badge = find.byIcon(Icons.check_circle_rounded);
+    final projectTab = find.text('Caldo project');
+    final projectBounds = tester.getRect(projectTab);
     expect(tabs, findsOneWidget);
 
     final calendarRow = find.ancestor(
@@ -2258,30 +2262,40 @@ void main() {
         (widget) => widget is Material && widget.child == selectedInk,
       ),
     );
-    expect(highlight.borderRadius, isNull);
-    expect(highlight.shape, isNull);
+    expect(highlight.color, Colors.transparent);
     expect(tabs.hitTestable(), findsOneWidget);
     expect(tester.getRect(tabs), tabBounds);
-    expect(find.text('1 selected'), findsOneWidget);
+    expect(tester.getRect(projectTab), projectBounds);
+    final count = find.text('1');
+    expect(tester.widget<Text>(count).semanticsLabel, '1 selected');
     expect(badge, findsOneWidget);
     expect(tester.getCenter(badge).dy, lessThan(tester.getCenter(calendar).dy));
-    for (final label in ['Select all', 'Pin', 'Mute', 'Stop', 'Delete']) {
-      final action = find.byTooltip(label).hitTestable();
-      expect(action, findsOneWidget);
-      expect(
-        tester.getCenter(action).dy,
-        lessThan(tester.getTopLeft(calendar).dy),
-      );
+    final more = find.byIcon(Icons.more_vert);
+    var previousX = tester.getCenter(count).dx;
+    for (final action in [
+      find.byTooltip('Mute'),
+      find.byTooltip('Stop'),
+      find.byTooltip('Delete'),
+      more,
+    ]) {
+      expect(action.hitTestable(), findsOneWidget);
+      final center = tester.getCenter(action);
+      expect(center.dy, tester.getCenter(count).dy);
+      expect(center.dx, greaterThan(previousX));
+      previousX = center.dx;
     }
     expect(
-      tester.getCenter(find.byTooltip('Delete')).dx,
-      greaterThan(tabBounds.center.dx),
+      tester.getCenter(find.byTooltip('Cancel')).dx,
+      lessThan(tester.getCenter(count).dx),
     );
 
     final stop = find.byTooltip('Stop');
-    await tester.tap(find.byTooltip('Select all'));
+    await tester.tap(more);
     await tester.pumpAndSettle();
-    expect(find.text('2 selected'), findsOneWidget);
+    expect(find.text('Pin'), findsOneWidget);
+    await tester.tap(find.text('Select all'));
+    await tester.pumpAndSettle();
+    expect(find.text('2'), findsOneWidget);
     expect(badge, findsNWidgets(2));
     expect(stop.hitTestable(), findsOneWidget);
     expect(tester.getCenter(stop).dy, lessThan(tester.getTopLeft(calendar).dy));
@@ -2301,7 +2315,7 @@ void main() {
     await tester.tap(find.byTooltip('Cancel'));
     await tester.pumpAndSettle();
     expect(tabs, findsOneWidget);
-    expect(find.byTooltip('Pin'), findsNothing);
+    expect(more, findsNothing);
     expect(badge, findsNothing);
     await tester.longPress(calendar);
     await tester.pumpAndSettle();
@@ -2311,7 +2325,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(SettingsScreen), findsOneWidget);
-    expect(find.text('1 selected'), findsNothing);
+    expect(badge, findsNothing);
     await drainDatabase(tester);
   });
 
