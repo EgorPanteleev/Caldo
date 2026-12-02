@@ -4972,7 +4972,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(s.chatOther));
       await tester.pumpAndSettle();
-      final dialog = find.byType(AlertDialog);
+      final dialog = find.byType(Dialog);
       await tester.enterText(
         find.descendant(of: dialog, matching: find.byType(TextField)),
         'custom-model',
