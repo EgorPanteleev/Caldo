@@ -5,6 +5,8 @@ import 'package:caldo/providers/vault_provider.dart';
 import 'package:caldo/screens/vault_screen.dart';
 import 'package:caldo/services/sealing.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/widgets/glass.dart';
+import 'package:caldo/widgets/screen_header.dart';
 import 'package:caldo/widgets/vault_sheets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -126,6 +128,11 @@ void main() {
     tester,
   ) async {
     await pumpVault(tester, 'en');
+    expect(tester.widget<GlassTop>(find.byType(GlassTop)).fade, 0);
+    expect(
+      tester.getSize(find.byType(ScreenHeader)).height,
+      greaterThanOrEqualTo(60),
+    );
     await tester.enterText(find.byKey(vaultPasswordKey), 'short');
     await tester.enterText(find.byKey(vaultRepeatKey), 'short');
     await tester.tap(find.byKey(vaultGoKey));

@@ -112,7 +112,7 @@ class _DoneScreenState extends State<DoneScreen> {
     ];
 
     return AppScaffold(
-      body: GlassTop(
+      body: GlassTop.tall(
         head: DeskColumn(
           child: ScreenHeader(title: S.of(context).done, view: AppScreen.done),
         ),
