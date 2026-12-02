@@ -4699,16 +4699,27 @@ void main() {
       // Only the held one has it, on its own card.
       final start = find.byTooltip(s.chatStartNow);
       expect(start, findsOneWidget);
+      final heldTitle = find.text('Held chat');
+      final heldRow = find.ancestor(
+        of: heldTitle,
+        matching: find.byType(InkWell),
+      );
       expect(
         find.descendant(
-          of: find.ancestor(
-            of: find.text('Held chat'),
-            matching: find.byType(Material),
-          ),
+          of: find.ancestor(of: heldTitle, matching: find.byType(Material)),
           matching: start,
         ),
         findsOneWidget,
       );
+
+      final bounds = tester.getRect(heldRow);
+      await tester.longPress(heldTitle);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(heldRow), bounds);
+      expect(start.hitTestable(), findsNothing);
+      await tester.tap(find.byTooltip(s.cancel));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(heldRow), bounds);
 
       await tester.tap(start);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
