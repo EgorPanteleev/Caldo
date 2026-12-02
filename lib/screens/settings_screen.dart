@@ -198,8 +198,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       onTap: () => wide ? setState(() => _page = i) : _open(entries[i]),
     );
 
-    // The title stays put and the rows pass up under it.
+    // The rows pass under the fixed title, where the glass ends square.
     final list = GlassTop(
+      fade: 0,
       head: // A long press on the title puts the keyboard's numbers on screen,
           // above the add field. Four attempts at one keyboard bug went by
           // on a phone that cannot be plugged into the machine the app is
@@ -220,7 +221,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               );
             },
-            child: ScreenHeader(title: s.settings),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: wide ? 0 : 60),
+              child: ScreenHeader(title: s.settings),
+            ),
           ),
       body: Builder(
         builder: (context) => ListView(
