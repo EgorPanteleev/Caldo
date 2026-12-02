@@ -1463,15 +1463,13 @@ class BarRoom extends InheritedWidget {
 
 /// What a screen's field lends the tab bar: how to open the field and the
 /// full form, which the plus does on a tap and a long press, and where the
-/// screen's Undo and selection are offered. A screen can also lend the
-/// bar its own controls while its tabs are out of use.
+/// screen's Undo and selection are offered.
 class BarFoot extends ChangeNotifier {
   Object? _owner;
   VoidCallback? open;
   VoidCallback? form;
   UndoPlace? undo;
   Selection? selection;
-  Widget? replacement;
 
   void attach(
     Object owner, {
@@ -1479,20 +1477,17 @@ class BarFoot extends ChangeNotifier {
     required VoidCallback? form,
     required UndoPlace? undo,
     required Selection? selection,
-    Widget? replacement,
   }) {
     final changed =
         owner != _owner ||
         (open == null) != (this.open == null) ||
         undo != this.undo ||
-        selection != this.selection ||
-        replacement != this.replacement;
+        selection != this.selection;
     _owner = owner;
     this.open = open;
     this.form = form;
     this.undo = undo;
     this.selection = selection;
-    this.replacement = replacement;
     if (changed) _tell();
   }
 
@@ -1503,7 +1498,6 @@ class BarFoot extends ChangeNotifier {
     form = null;
     undo = null;
     selection = null;
-    replacement = null;
     _tell();
   }
 

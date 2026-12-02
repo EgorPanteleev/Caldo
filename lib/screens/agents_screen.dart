@@ -87,7 +87,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
 
   /// The chats picked out to be pinned, stopped or deleted together, in the
   /// order they were picked. A long press picks the first; while any are,
-  /// a tap picks or puts back, and the bar shows what can be done with them.
+  /// a tap picks or puts back, and the header shows what can be done with them.
   final _picked = <String>{};
 
   bool _picking() => _picked.isNotEmpty;
@@ -95,7 +95,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
   /// The project whose chats alone are listed; null for every chat.
   String? _only;
 
-  /// The tab bar's, for the plus and the actions on picked chats.
+  /// The tab bar's, for the new-chat plus.
   BarFoot? _foot;
 
   /// The chats listed: all, or those of the project chosen.
@@ -290,18 +290,11 @@ class _AgentsScreenState extends State<AgentsScreen> {
     ).push(MaterialPageRoute<void>(builder: (_) => const NewChatScreen()));
   }
 
-  void _lendBar(BarFoot? foot, {required bool canStart, Widget? actions}) {
+  void _lendBar(BarFoot? foot, {required bool canStart}) {
     if (foot != _foot) _foot?.detach(this);
     _foot = foot;
-    if (canStart || actions != null) {
-      foot?.attach(
-        this,
-        open: canStart ? _new : null,
-        form: canStart ? _new : null,
-        undo: null,
-        selection: null,
-        replacement: actions,
-      );
+    if (canStart) {
+      foot?.attach(this, open: _new, form: _new, undo: null, selection: null);
     } else {
       foot?.detach(this);
     }
@@ -317,31 +310,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
     final foot = wide ? null : BarRoom.footOf(context);
     final picked = _pickedChats;
     final picking = picked.isNotEmpty;
-    final actions = <(IconData, String, VoidCallback?)>[
-      if (picking) ...[
-        if (picked.every((c) => c.pinned))
-          (Icons.push_pin, s.chatUnpin, _pinPicked)
-        else
-          (Icons.push_pin_outlined, s.chatPin, _pinPicked),
-        if (picked.every((c) => c.muted))
-          (Icons.notifications_active_outlined, s.chatUnmute, _mutePicked)
-        else
-          (Icons.notifications_off_outlined, s.chatMute, _mutePicked),
-        (
-          Icons.stop_circle_outlined,
-          s.chatStop,
-          picked.any((c) => c.live) ? _stopPicked : null,
-        ),
-        (Icons.delete_outline_rounded, s.delete, _deletePicked),
-      ],
-    ];
-    _lendBar(
-      foot,
-      canStart: canStart && !picking,
-      actions: picking && foot != null
-          ? _ChatSelectionActions(actions: actions)
-          : null,
-    );
+    _lendBar(foot, canStart: canStart && !picking);
     final family = Chat.families(chats);
     final only = _agents.project(_only);
     final Widget body;
@@ -425,35 +394,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
       );
     }
     final head = picking
-        ? ScreenHeader(
-            title: s.selectedCount(picked.length),
-            onClose: _drop,
-            actions: [
-              if (picked.length < chats.length) ...[
-                if (foot == null)
-                  IconButton(
-                    icon: Icon(Icons.select_all_rounded, color: p.muted),
-                    tooltip: s.chatSelectAll,
-                    onPressed: () => _selectAll(chats),
-                  )
-                else
-                  TextButton(
-                    onPressed: () => _selectAll(chats),
-                    style: TextButton.styleFrom(foregroundColor: p.text),
-                    child: Text(s.chatSelectAll),
-                  ),
-              ],
-              // Wide windows have a sidebar in place of the tab bar.
-              if (foot == null)
-                for (final (icon, label, tap) in actions)
-                  if (tap != null)
-                    IconButton(
-                      icon: Icon(icon, color: p.muted),
-                      tooltip: label,
-                      onPressed: tap,
-                    ),
-            ],
-          )
+        ? _selectionHeader(context, picked, chats)
         : ScreenHeader(
             title: s.agents,
             actions: [
@@ -514,6 +455,81 @@ class _AgentsScreenState extends State<AgentsScreen> {
     );
   }
 
+  Widget _selectionHeader(
+    BuildContext context,
+    List<Chat> picked,
+    List<Chat> chats,
+  ) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final pinned = picked.every((c) => c.pinned);
+    final muted = picked.every((c) => c.muted);
+    final canStop = picked.any((c) => c.live);
+    final actions = [
+      if (picked.length < chats.length)
+        IconButton(
+          icon: const Icon(Icons.select_all_rounded),
+          tooltip: s.chatSelectAll,
+          onPressed: () => _selectAll(chats),
+        ),
+      IconButton(
+        icon: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined),
+        tooltip: pinned ? s.chatUnpin : s.chatPin,
+        onPressed: _pinPicked,
+      ),
+      IconButton(
+        icon: Icon(
+          muted
+              ? Icons.notifications_active_outlined
+              : Icons.notifications_off_outlined,
+        ),
+        tooltip: muted ? s.chatUnmute : s.chatMute,
+        onPressed: _mutePicked,
+      ),
+      if (canStop || !Desk.wideOf(context))
+        IconButton(
+          icon: const Icon(Icons.stop_circle_outlined),
+          tooltip: s.chatStop,
+          onPressed: canStop ? _stopPicked : null,
+        ),
+      IconButton(
+        icon: const Icon(Icons.delete_outline_rounded),
+        tooltip: s.delete,
+        onPressed: _deletePicked,
+      ),
+    ];
+    final title = s.selectedCount(picked.length);
+    return IconTheme.merge(
+      data: IconThemeData(color: p.muted),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Reserve room for all six buttons and the title so picking another
+          // chat cannot move the actions between rows.
+          final inline =
+              constraints.maxWidth >=
+              304 + MediaQuery.textScalerOf(context).scale(136);
+          final header = ScreenHeader(
+            title: title,
+            onClose: _drop,
+            actions: inline ? actions : const [],
+          );
+          if (inline) return header;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              header,
+              Padding(
+                padding: const EdgeInsets.only(right: 12, bottom: 8),
+                child: Wrap(alignment: WrapAlignment.end, children: actions),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   void _selectAll(List<Chat> chats) =>
       setState(() => _picked.addAll(chats.map((chat) => chat.id)));
 
@@ -539,60 +555,6 @@ class _AgentsScreenState extends State<AgentsScreen> {
       child: EmptyState(icon: icon, title: title, message: message),
     ),
   );
-}
-
-/// Labeled bulk actions fill the same pill as the tabs.
-class _ChatSelectionActions extends StatelessWidget {
-  final List<(IconData, String, VoidCallback?)> actions;
-
-  const _ChatSelectionActions({required this.actions});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    return Material(
-      type: MaterialType.transparency,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (icon, label, tap) in actions)
-            Expanded(
-              child: InkWell(
-                onTap: tap,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        icon,
-                        size: 22,
-                        color: tap != null ? p.text : p.faint,
-                      ),
-                      const SizedBox(height: 3),
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            style: TextStyle(
-                              color: tap != null ? p.text : p.faint,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 }
 
 /// The colour a chat's state is shown in, as quiet as the rest of the
