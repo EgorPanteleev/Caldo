@@ -4314,6 +4314,10 @@ void main() {
         expect(projectBounds.width, (island.width - 8) / 2);
         expect(tester.getRect(tabInk(allTab)).right, projectBounds.left);
         expect(projectBounds.right, island.right - 4);
+        double pillWidth(Finder tab) => tester
+            .getSize(find.ancestor(of: tab, matching: find.byType(Ink)).first)
+            .width;
+        expect(pillWidth(allTab), tester.getSize(allTab).width + 24);
         expect(projectBounds.height, greaterThanOrEqualTo(48));
         await tester.tapAt(projectBounds.topCenter + const Offset(0, 1));
         await tester.pump();
@@ -4322,6 +4326,7 @@ void main() {
         expect(selected(caldoTab), isTrue);
         expect(find.text('1'), findsNothing);
         final allBounds = tester.getRect(tabInk(allTab));
+        expect(pillWidth(caldoTab), tester.getSize(caldoTab).width + 24);
         expect(allBounds.height, greaterThanOrEqualTo(48));
         await tester.tapAt(allBounds.bottomCenter - const Offset(0, 1));
         await tester.pump();
