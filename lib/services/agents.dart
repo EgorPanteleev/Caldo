@@ -1098,15 +1098,25 @@ class Agents extends ChangeNotifier {
 
   int get listRevision => _loadRevision;
 
-  Future<int> unreadCount(String chat, int seen) async {
+  /// Count each chat's unread messages at its own device-local read position.
+  Future<Map<String, int>> unreadCounts(Map<String, int> seen) async {
     final client = _client;
-    if (client == null) return 0;
-    return await client
-        .from('chat_items')
-        .count()
-        .eq('chat_id', chat)
-        .gt('seq', seen)
-        .inFilter('kind', ChatItem.messageKinds);
+    if (client == null) return {};
+    final positions = [
+      for (final entry in seen.entries)
+        'and(chat_id.eq.${entry.key},seq.gt.${entry.value})',
+    ];
+    final rows = await client
+        .from('chats')
+        .select('id,chat_items(count)')
+        .inFilter('id', seen.keys.toList())
+        .inFilter('chat_items.kind', ChatItem.messageKinds)
+        .or(positions.join(','), referencedTable: 'chat_items');
+    return {
+      for (final row in rows)
+        row['id'] as String:
+            (row['chat_items'] as List).firstOrNull?['count'] as int? ?? 0,
+    };
   }
 
   ({String key, int seen, int count})? _lastRead;

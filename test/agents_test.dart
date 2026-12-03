@@ -4282,7 +4282,7 @@ void main() {
             tester.getSemantics(tab).flagsCollection.isSelected.toBoolOrNull();
         expect(selected(allTab), isTrue);
         expect(selected(caldoTab), isFalse);
-        expect(find.text('2'), findsOneWidget);
+        expect(find.text('2'), findsNothing);
 
         double timeRight(Finder title) => tester
             .getTopRight(
@@ -4306,7 +4306,7 @@ void main() {
         expect(ungrouped, findsNothing);
         expect(selected(allTab), isFalse);
         expect(selected(caldoTab), isTrue);
-        expect(find.text('1'), findsOneWidget);
+        expect(find.text('1'), findsNothing);
         final allBounds = tapBounds(allTab);
         expect(allBounds.height, greaterThanOrEqualTo(48));
         await tester.tapAt(allBounds.bottomCenter - const Offset(0, 1));
@@ -4996,8 +4996,12 @@ void main() {
         'prompt': 'Held chat',
         'updated_at': now,
       };
-      final ended = {...held, 'id': 'ended', 'title': 'Ended chat'}
-        ..['state'] = 'ended';
+      final ended = {
+        ...held,
+        'id': 'ended',
+        'title': 'Ended chat',
+        'project_id': 'p',
+      }..['state'] = 'ended';
       final worker = {
         'id': 'worker',
         'name': 'Desk',
@@ -5018,16 +5022,22 @@ void main() {
           ),
           httpClient: MockClient((request) async {
             final table = request.url.pathSegments.last;
-            if (table == 'chat_items') {
+            if (request.url.queryParameters['select'] ==
+                'id,chat_items(count)') {
               final query = request.url.queryParameters;
-              final count =
-                  query['chat_id'] == 'eq.ended' && query['seq'] == 'gt.-1'
-                  ? 7
-                  : 0;
+              final unread = query['chat_items.or']!.contains(
+                'chat_id.eq.ended,seq.gt.-1',
+              );
               return http.Response(
-                '',
+                jsonEncode([
+                  {
+                    'id': 'ended',
+                    'chat_items': [
+                      {'count': unread ? 7 : 0},
+                    ],
+                  },
+                ]),
                 200,
-                headers: {'content-range': '*/$count'},
                 request: request,
               );
             }
@@ -5042,6 +5052,9 @@ void main() {
               jsonEncode(switch (table) {
                 'chats' => [held, ended],
                 'workers' => [worker],
+                'agent_projects' => [
+                  {'id': 'p', 'name': 'Project'},
+                ],
                 _ => [],
               }),
               200,
@@ -5069,6 +5082,12 @@ void main() {
         find.descendant(of: find.byType(Badge), matching: find.text('7')),
         findsOneWidget,
       );
+      expect(find.text('7'), findsNWidgets(3));
+      await tester.tap(find.text('Project'));
+      await tester.pump();
+      expect(find.text('7'), findsNWidgets(3));
+      await tester.tap(find.text('All'));
+      await tester.pump();
       await agents.keepSeen('chatSeen.ended', 4, remaining: 3);
       await tester.pump();
       expect(

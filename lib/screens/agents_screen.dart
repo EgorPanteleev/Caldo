@@ -81,6 +81,8 @@ class AgentsScreen extends StatefulWidget {
   State<AgentsScreen> createState() => _AgentsScreenState();
 }
 
+typedef _UnreadPosition = ({int seen, DateTime updatedAt, int revision});
+
 class _AgentsScreenState extends State<AgentsScreen> {
   final _agents = Agents.instance;
   bool _watching = false;
@@ -121,12 +123,71 @@ class _AgentsScreenState extends State<AgentsScreen> {
 
   SharedPreferences? _prefs;
 
+  final _unread = <String, int>{};
+  final _positions = <String, _UnreadPosition>{};
+
+  void _refreshUnread() {
+    final prefs = _prefs;
+    if (prefs == null || !_watching) return;
+    final pending = <String, _UnreadPosition>{};
+    final ids = <String>{};
+    for (final chat in _agents.chats.where((chat) => chat.inChat)) {
+      ids.add(chat.id);
+      final key = 'chatSeen.${chat.id}';
+      final seen = ChatItem.seenIn(prefs, key) ?? -1;
+      final position = (
+        seen: seen,
+        updatedAt: chat.updatedAt,
+        revision: _agents.listRevision,
+      );
+      final old = _positions[chat.id];
+      if (old == position) continue;
+      _positions[chat.id] = position;
+      final local = _agents.localUnreadCount(key, seen);
+      if (local != null &&
+          old != null &&
+          old.seen != seen &&
+          old.updatedAt == position.updatedAt &&
+          old.revision == position.revision) {
+        _unread[chat.id] = local;
+      } else {
+        pending[chat.id] = position;
+      }
+    }
+    _positions.removeWhere((id, _) => !ids.contains(id));
+    _unread.removeWhere((id, _) => !ids.contains(id));
+    // Keep the per-chat filters comfortably within the request URL limit.
+    final entries = pending.entries.toList();
+    for (var i = 0; i < entries.length; i += 32) {
+      _readUnread(Map.fromEntries(entries.skip(i).take(32)));
+    }
+  }
+
+  Future<void> _readUnread(Map<String, _UnreadPosition> batch) async {
+    try {
+      final counts = await _agents.unreadCounts(
+        batch.map((id, position) => MapEntry(id, position.seen)),
+      );
+      if (!mounted) return;
+      setState(() {
+        for (final entry in batch.entries) {
+          if (_positions[entry.key] == entry.value) {
+            _unread[entry.key] = counts[entry.key] ?? 0;
+          }
+        }
+      });
+    } catch (_) {
+      // Keep the last counts while offline. The next list refresh retries.
+    }
+  }
+
   Future<void> _readFolds() async {
     final prefs = await SharedPreferences.getInstance();
     final kept = prefs.getStringList(_foldedKey) ?? const [];
     if (!mounted) return;
     setState(() {
       _prefs = prefs;
+      _refreshUnread();
       _folded.addAll(kept);
     });
   }
@@ -173,7 +234,10 @@ class _AgentsScreenState extends State<AgentsScreen> {
     if (!mounted) return;
     // A chat deleted elsewhere, or by its worker, is no longer picked.
     final there = {for (final c in _agents.chats) c.id};
-    setState(() => _picked.retainAll(there));
+    setState(() {
+      _picked.retainAll(there);
+      _refreshUnread();
+    });
   }
 
   void _follow() {
@@ -384,15 +448,9 @@ class _AgentsScreenState extends State<AgentsScreen> {
             final (chat, depth, fold) = rows[i];
             final row = _ChatRow(
               chat: chat,
-              unread: _prefs == null || !chat.inChat
-                  ? null
-                  : _UnreadBadge(
-                      key: ValueKey(chat.id),
-                      chat: chat,
-                      seen:
-                          ChatItem.seenIn(_prefs!, 'chatSeen.${chat.id}') ?? -1,
-                      revision: _agents.listRevision,
-                    ),
+              unread: (_unread[chat.id] ?? 0) > 0
+                  ? _UnreadBadge(count: _unread[chat.id]!)
+                  : null,
               depth: depth,
               inset: inset,
               fold: fold,
@@ -468,7 +526,11 @@ class _AgentsScreenState extends State<AgentsScreen> {
               children: [
                 head,
                 if (_agents.signedIn && _agents.projects.isNotEmpty)
-                  _ProjectTabs(only: only?.id, onPick: _pickProject),
+                  _ProjectTabs(
+                    only: only?.id,
+                    onPick: _pickProject,
+                    unread: _unread,
+                  ),
               ],
             ),
           ),
@@ -818,81 +880,36 @@ class _ChatLogo extends StatelessWidget {
   }
 }
 
+class _UnreadBadge extends StatelessWidget {
+  final int count;
+  const _UnreadBadge({required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 8),
+      child: Semantics(
+        label: S.of(context).chatNewSince(count),
+        excludeSemantics: true,
+        child: Badge(
+          backgroundColor: const Color(0xff455968),
+          textColor: Colors.white,
+          largeSize: 22,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          label: Text('$count'),
+        ),
+      ),
+    );
+  }
+}
+
 /// A chat in the list, as a messenger lists its chats: a row on the
 /// ground, not a card (asked 2026-12-01, after Telegram's): its logo, its
 /// name and when, then its project in the project's colour, its state and
 /// what runs it, then what it last noted. A subchat ([depth] over 0) is
 /// set in under the chat it is part of, smaller, without the project it
 /// shares with it.
-class _UnreadBadge extends StatefulWidget {
-  final Chat chat;
-  final int seen;
-  final int revision;
-
-  const _UnreadBadge({
-    super.key,
-    required this.chat,
-    required this.seen,
-    required this.revision,
-  });
-
-  @override
-  State<_UnreadBadge> createState() => _UnreadBadgeState();
-}
-
-class _UnreadBadgeState extends State<_UnreadBadge> {
-  late Future<int> _count = _read();
-
-  int? get _localCount => Agents.instance.localUnreadCount(
-    'chatSeen.${widget.chat.id}',
-    widget.seen,
-  );
-
-  Future<int> _read() =>
-      Agents.instance.unreadCount(widget.chat.id, widget.seen);
-
-  @override
-  void didUpdateWidget(_UnreadBadge old) {
-    super.didUpdateWidget(old);
-    if (old.revision != widget.revision ||
-        old.chat.updatedAt != widget.chat.updatedAt) {
-      _count = _read();
-    } else if (old.seen != widget.seen) {
-      final local = _localCount;
-      _count = local == null ? _read() : Future.value(local);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<int>(
-    key: ValueKey(widget.seen),
-    initialData: _localCount,
-    future: _count,
-    builder: (context, result) {
-      final count = result.data ?? 0;
-      if (count == 0) return const SizedBox.shrink();
-      return Padding(
-        padding: const EdgeInsetsDirectional.only(start: 8),
-        child: Semantics(
-          label: S.of(context).chatNewSince(count),
-          excludeSemantics: true,
-          child: Badge(
-            backgroundColor: const Color(0xff455968),
-            textColor: Colors.white,
-            largeSize: 22,
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            textStyle: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
-            label: Text('$count'),
-          ),
-        ),
-      );
-    },
-  );
-}
-
 class _ChatRow extends StatelessWidget {
   final Chat chat;
   final int depth;
@@ -5805,7 +5822,12 @@ class _ProjectTabs extends StatelessWidget {
   final String? only;
   final ValueChanged<String?> onPick;
 
-  const _ProjectTabs({required this.only, required this.onPick});
+  final Map<String, int> unread;
+  const _ProjectTabs({
+    required this.only,
+    required this.onPick,
+    required this.unread,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -5816,14 +5838,19 @@ class _ProjectTabs extends StatelessWidget {
       for (final project in Agents.instance.projects)
         (project.id, project.name.trim(), _projectColour(project)),
     ];
-    final count = Agents.instance.chats
-        .where((chat) => only == null || chat.projectId == only)
-        .length;
+    final totals = <String?, int>{};
+    for (final chat in Agents.instance.chats) {
+      final count = unread[chat.id] ?? 0;
+      totals[null] = (totals[null] ?? 0) + count;
+      final project = chat.projectId;
+      if (project != null) totals[project] = (totals[project] ?? 0) + count;
+    }
     const pill = StadiumBorder();
 
     Widget tab((String?, String, Color) entry) {
       final (id, name, colour) = entry;
       final selected = id == only;
+      final count = totals[id] ?? 0;
       final ink = Color.lerp(p.text, colour, 0.75)!;
       return Semantics(
         selected: selected,
@@ -5859,7 +5886,7 @@ class _ProjectTabs extends StatelessWidget {
                           color: selected ? ink : p.muted,
                         ),
                       ),
-                      if (selected) ...[
+                      if (count > 0) ...[
                         const SizedBox(width: 5),
                         DecoratedBox(
                           decoration: ShapeDecoration(color: ink, shape: pill),
