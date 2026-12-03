@@ -5879,6 +5879,8 @@ class _ProjectTabs extends StatelessWidget {
         button: true,
         child: InkWell(
           customBorder: pill,
+          splashFactory: NoSplash.splashFactory,
+          highlightColor: Colors.transparent,
           onTap: () => onPick(id),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
