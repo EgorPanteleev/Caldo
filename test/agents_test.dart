@@ -5010,6 +5010,7 @@ void main() {
           {'id': 'claude', 'label': 'Claude'},
         ],
       };
+      Completer<void>? recount;
       final patched = <Uri>[];
       final client = (await tester.runAsync(
         () async => SupabaseClient(
@@ -5024,6 +5025,7 @@ void main() {
             final table = request.url.pathSegments.last;
             if (request.url.queryParameters['select'] ==
                 'id,chat_items(count)') {
+              await recount?.future;
               final query = request.url.queryParameters;
               final unread = query['chat_items.or']!.contains(
                 'chat_id.eq.ended,seq.gt.-1',
@@ -5076,7 +5078,19 @@ void main() {
         await client.dispose();
       });
 
+      final shown = ValueNotifier(false);
+      addTearDown(shown.dispose);
+      await pump(tester, 'en', AgentsScreen(shown: shown, watchOffstage: true));
+      await tester.pumpAndSettle();
+      expect(find.text('7'), findsNWidgets(3));
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      // Reopen with the server count still in flight. The badges are local.
+      recount = Completer<void>();
       await pump(tester, 'en', const AgentsScreen());
+      await tester.pump();
+      expect(find.text('7'), findsNWidgets(3));
+      recount.complete();
       await tester.pumpAndSettle();
       expect(
         find.descendant(of: find.byType(Badge), matching: find.text('7')),

@@ -9,7 +9,6 @@ import '../db/database.dart';
 import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../services/account.dart';
-import '../services/agents.dart';
 import '../services/backup.dart';
 import '../services/reminders.dart';
 import '../services/sync.dart';
@@ -80,7 +79,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       BoardScreen(shown: _boardShown),
       DoneScreen(shown: _doneShown),
       VaultScreen(shown: _vaultShown),
-      AgentsScreen(shown: _agentsShown),
+      Selector<SettingsProvider, bool>(
+        selector: (_, settings) =>
+            !settings.hiddenScreens.contains(AppScreen.agents),
+        builder: (_, enabled, _) =>
+            AgentsScreen(shown: _agentsShown, watchOffstage: enabled),
+      ),
       const SettingsScreen(),
     ])
       KeyedSubtree(key: GlobalKey(), child: page),
@@ -156,9 +160,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final settings = context.read<SettingsProvider>();
       Backup.autoIfDue(settings);
-      if (!settings.hiddenScreens.contains(AppScreen.agents)) {
-        Agents.instance.readAhead();
-      }
     });
     DeskActions.instance
       ..newTask = _newTask

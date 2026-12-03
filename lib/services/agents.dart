@@ -1096,7 +1096,10 @@ class Agents extends ChangeNotifier {
   bool _checkingWorkers = false;
   int _loadRevision = 0;
 
-  int get listRevision => _loadRevision;
+  final _messageRevisions = <String, int>{};
+
+  int unreadRevision(String chat) =>
+      _loadRevision + (_messageRevisions[chat] ?? 0);
 
   /// Count each chat's unread messages at its own device-local read position.
   Future<Map<String, int>> unreadCounts(Map<String, int> seen) async {
@@ -1128,6 +1131,28 @@ class Agents extends ChangeNotifier {
         : null;
   }
 
+  // Keep the position with the count so an interrupted read-position write
+  // cannot restore a badge for messages already read.
+  int? savedUnread(SharedPreferences prefs, String key, int seen) {
+    final parts = prefs.getString('$key.unread')?.split('/');
+    if (parts == null || parts.length != 2 || parts.first != '$seen') {
+      return null;
+    }
+    return int.tryParse(parts.last);
+  }
+
+  Future<void> saveUnread(
+    SharedPreferences prefs,
+    String key,
+    int seen,
+    int count,
+  ) async {
+    final value = '$seen/$count';
+    if (prefs.getString('$key.unread') != value) {
+      await prefs.setString('$key.unread', value);
+    }
+  }
+
   Future<void> keepSeen(String key, int seq, {int? remaining}) async {
     final prefs = await SharedPreferences.getInstance();
     if (seq <= (ChatItem.seenIn(prefs, key) ?? -1)) return;
@@ -1135,8 +1160,12 @@ class Agents extends ChangeNotifier {
         ? null
         : (key: key, seen: seq, count: remaining);
     final saved = prefs.setInt(key, seq);
+    final badge = remaining == null
+        ? null
+        : saveUnread(prefs, key, seq, remaining);
     notifyListeners();
     await saved;
+    await badge;
   }
 
   final _drafts = <String, ValueNotifier<String>>{};
@@ -1188,13 +1217,6 @@ class Agents extends ChangeNotifier {
   Timer? _every;
   int _watching = 0;
 
-  /// The list read once ahead of being looked at, as the app opens: the
-  /// tab, first opened, then shows it at once rather than a spinner.
-  void readAhead() {
-    if (loaded || _watching > 0 || _client == null) return;
-    unawaited(load());
-  }
-
   /// Kept up to date while anything is looking: the tab, an open chat.
   void watch() {
     if (_watching++ > 0) return;
@@ -1222,6 +1244,26 @@ class Agents extends ChangeNotifier {
           schema: 'public',
           table: 'workers',
           callback: (change) => _changed(_workerRows, change),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.insert,
+          schema: 'public',
+          table: 'chat_items',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.inFilter,
+            column: 'kind',
+            value: ChatItem.messageKinds,
+          ),
+          callback: (change) {
+            final chat = change.newRecord['chat_id'];
+            if (chat is! String || !_chatRows.containsKey(chat)) return;
+            _messageRevisions.update(
+              chat,
+              (value) => value + 1,
+              ifAbsent: () => 1,
+            );
+            notifyListeners();
+          },
         )
         .subscribe();
     // A channel of its own, so a server without the table yet costs only
