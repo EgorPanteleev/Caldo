@@ -995,13 +995,13 @@ class _ChatRow extends StatelessWidget {
         ? limitBrief(context, chat.usage)
         : chat.note;
     final logo = _RowShape.logoOf(depth);
+    final info = Text.rich(
+      _infoLine(context, chat, project: project ?? depth == 0),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(color: p.muted, fontSize: 12.5),
+    );
     final details = <Widget>[
-      Text.rich(
-        _infoLine(context, chat, project: project ?? depth == 0),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: p.muted, fontSize: 12.5),
-      ),
       if (draft != null)
         Text.rich(
           TextSpan(
@@ -1039,9 +1039,7 @@ class _ChatRow extends StatelessWidget {
         ),
     ];
     final content = Row(
-      crossAxisAlignment: unread == null
-          ? CrossAxisAlignment.start
-          : CrossAxisAlignment.stretch,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
           width: _RowShape.box,
@@ -1056,16 +1054,13 @@ class _ChatRow extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(
           child: Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(
+            padding: const EdgeInsetsDirectional.fromSTEB(
               0,
               _RowShape.top - 1,
               4,
-              unread == null ? 10 : 0,
+              10,
             ),
             child: Row(
-              crossAxisAlignment: unread == null
-                  ? CrossAxisAlignment.center
-                  : CrossAxisAlignment.stretch,
               children: [
                 Expanded(
                   child: Column(
@@ -1115,30 +1110,17 @@ class _ChatRow extends StatelessWidget {
                           ),
                         ],
                       ),
-                      if (unread == null) ...[
-                        const SizedBox(height: 3),
-                        ...details,
-                      ] else
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.only(
-                                    top: 3,
-                                    bottom: 10,
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: details,
-                                  ),
-                                ),
-                              ),
-                              unread!,
-                            ],
-                          ),
+                      const SizedBox(height: 3),
+                      if (unread == null)
+                        info
+                      else
+                        Row(
+                          children: [
+                            Expanded(child: info),
+                            unread!,
+                          ],
                         ),
+                      ...details,
                     ],
                   ),
                 ),
@@ -1173,7 +1155,7 @@ class _ChatRow extends StatelessWidget {
             inset,
             0,
           ),
-          child: unread == null ? content : IntrinsicHeight(child: content),
+          child: content,
         ),
       ),
     );

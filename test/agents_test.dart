@@ -5105,11 +5105,20 @@ void main() {
         of: endedRow,
         matching: find.text(Dates.time(DateTime.parse(now))),
       );
-      final halfway =
-          (tester.getBottomRight(timestamp).dy +
-              tester.getBottomRight(endedRow).dy) /
-          2;
-      expect(tester.getCenter(find.byType(Badge)).dy, closeTo(halfway, 2));
+      final info = find.descendant(
+        of: endedRow,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Text &&
+              (widget.textSpan?.toPlainText().contains('Project') ?? false),
+        ),
+      );
+      final badge = find.byType(Badge);
+      expect(tester.getCenter(badge).dy, closeTo(tester.getCenter(info).dy, 1));
+      expect(
+        tester.getTopRight(badge).dx,
+        closeTo(tester.getTopRight(timestamp).dx, 1),
+      );
       expect(find.text('7'), findsNWidgets(3));
       await tester.tap(find.text('Project'));
       await tester.pump();
