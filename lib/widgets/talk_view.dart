@@ -72,6 +72,9 @@ class TalkView extends StatefulWidget {
   /// copy); null where nothing is offered.
   final ValueChanged<ChatItem>? onSaid;
 
+  /// Follow-ups still waiting for the worker after the chat was started.
+  final List<LaterLine> pending;
+
   const TalkView({
     super.key,
     required this.feed,
@@ -87,6 +90,7 @@ class TalkView extends StatefulWidget {
     this.seenKey,
     this.marks = const [],
     this.onSaid,
+    this.pending = const [],
   });
 
   @override
@@ -238,8 +242,13 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
     final feed = widget.feed;
     final items = feed.items;
     if (!feed.loaded) return const Center(child: CircularProgressIndicator());
+    final pending = widget.pending.isEmpty
+        ? const <LaterLine>[]
+        : widget.pending
+              .where((line) => !items.any((item) => item.id == line.itemId))
+              .toList();
     final end = _historyEnd ??= feed.latestConfirmedSeq;
-    if (items.isEmpty && !widget.working) {
+    if (items.isEmpty && pending.isEmpty && !widget.working) {
       final p = AppTheme.of(context);
       return Center(
         child: Text(
@@ -329,6 +338,17 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
                     KeyedSubtree(
                       key: ValueKey('m${mark.id}'),
                       child: mark.line,
+                    ),
+                  for (final line in pending)
+                    _Spaced(
+                      key: ValueKey(line.itemId),
+                      top: 8,
+                      child: _Said(
+                        text: line.text,
+                        files: line.files,
+                        feed: feed,
+                        at: line.at,
+                      ),
                     ),
                   for (final MapEntry(key: id, value: text) in pieces.entries)
                     _Spaced(
@@ -656,6 +676,59 @@ class _Stamped extends StatelessWidget {
   }
 }
 
+/// The messages already entered in a chat that has yet to launch.
+class HeldTalk extends StatelessWidget {
+  final String opening;
+  final DateTime? openedAt;
+  final List<Map> files;
+  final TalkFeed? feed;
+  final List<LaterLine> followUps;
+  final VoidCallback onEditOpening;
+
+  const HeldTalk({
+    super.key,
+    required this.opening,
+    required this.openedAt,
+    required this.files,
+    required this.feed,
+    required this.followUps,
+    required this.onEditOpening,
+  });
+
+  @override
+  Widget build(BuildContext context) => SelectionArea(
+    child: ListView.builder(
+      reverse: true,
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      itemCount: followUps.length + 1,
+      itemBuilder: (context, index) {
+        final i = followUps.length - index;
+        final line = i == 0 ? null : followUps[i - 1];
+        final at = line?.at ?? openedAt;
+        final previous = i < 2 ? openedAt : followUps[i - 2].at;
+        return Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (at != null && (i == 0 || !DateUtils.isSameDay(at, previous)))
+                _DayPill(day: at, first: i == 0),
+              _Said(
+                key: line == null ? const ValueKey('openingMessage') : null,
+                text: line?.text ?? opening,
+                files: line?.files ?? files,
+                feed: feed,
+                at: at,
+                onTap: line == null ? onEditOpening : null,
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
 class _Spaced extends StatelessWidget {
   final double top;
   final Widget child;
@@ -671,7 +744,7 @@ class _Spaced extends StatelessWidget {
 class _Said extends StatelessWidget {
   final String text;
   final Object? files;
-  final TalkFeed feed;
+  final TalkFeed? feed;
   final Object? sender;
 
   /// When it was said, in the corner of the user's own bubble.
@@ -687,6 +760,7 @@ class _Said extends StatelessWidget {
   final VoidCallback? onTap;
 
   const _Said({
+    super.key,
     required this.text,
     required this.feed,
     this.files,
@@ -805,13 +879,21 @@ class _Said extends StatelessWidget {
     );
     final sent = files;
     if (sent is! List || sent.isEmpty) return words;
+    final feed = this.feed;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: right
           ? CrossAxisAlignment.end
           : CrossAxisAlignment.start,
       children: [
-        _ChatAttachments(feed: feed, files: sent, right: right),
+        if (feed != null)
+          _ChatAttachments(feed: feed, files: sent, right: right)
+        else
+          for (final file in sent.whereType<Map>())
+            _FileLabel(
+              name: '${file['name']}',
+              icon: Icons.insert_drive_file_outlined,
+            ),
         if (text.trim().isNotEmpty) ...[const SizedBox(height: 2), words],
       ],
     );

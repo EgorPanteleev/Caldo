@@ -4631,12 +4631,14 @@ void main() {
 
       await pump(tester, 'en', const ChatScreen(chat: id));
       final s = S.forCode('en');
-      // Told its title, it has nothing more to do on show.
-      expect(find.text('Held chat'), findsWidgets);
-      expect(find.text(s.chatWhatToDoHint), findsOneWidget);
+      // The title is the opening message when What to do was empty.
+      final opening = find.byKey(const ValueKey('openingMessage'));
+      Finder bubble(String text) =>
+          find.descendant(of: opening, matching: find.text(text));
+      expect(bubble('Held chat'), findsOneWidget);
       final todo = find.byType(TextField).last;
       final save = find.text(s.save);
-      await tester.tap(find.byKey(const ValueKey('heldTask')));
+      await tester.tap(bubble('Held chat'));
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(todo).controller!.text, '');
       await tester.enterText(todo, '  Original message  ');
@@ -4645,18 +4647,18 @@ void main() {
 
       expect(row['state'], 'waiting');
       expect(row['prompt'], 'Original message');
-      expect(find.text(s.chatStartNow), findsOneWidget);
+      expect(find.text(s.chatStartDialog), findsOneWidget);
       expect(find.text('Original message'), findsOneWidget);
 
       // Emptied again, it is told its title once more.
-      await tester.tap(find.byKey(const ValueKey('heldTask')));
+      await tester.tap(bubble('Original message'));
       await tester.pumpAndSettle();
       await tester.enterText(todo, '');
       await tester.tap(save);
       await tester.pumpAndSettle();
       expect(row['prompt'], 'Held chat');
 
-      await tester.tap(find.byKey(const ValueKey('heldTask')));
+      await tester.tap(bubble('Held chat'));
       await tester.pumpAndSettle();
       await tester.enterText(todo, 'Too late');
       row['state'] = 'running';
@@ -4665,6 +4667,118 @@ void main() {
       expect(row['prompt'], 'Held chat');
       expect(find.text(s.chatFirstMessageClosed), findsOneWidget);
       expect(tester.widget<TextField>(todo).controller!.text, 'Too late');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('queues messages before starting from the empty composer', (
+      tester,
+    ) async {
+      final agents = Agents.instance;
+      const id = 'unstarted-chat';
+      final now = DateTime.now().toUtc().toIso8601String();
+      final row = {
+        'id': id,
+        'title': 'Calendar polish',
+        'agent': 'codex',
+        'mode': 'chat',
+        'state': 'waiting',
+        'prompt': 'Tidy up the calendar header spacing.',
+        'created_at': now,
+        'updated_at': now,
+      };
+      final queued = <Map<String, dynamic>>[];
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+            disconnectOnEmptyChannelsAfter: Duration.zero,
+          ),
+          httpClient: MockClient((request) async {
+            http.Response reply(Object data) =>
+                http.Response(jsonEncode(data), 200, request: request);
+            switch (request.url.pathSegments.last) {
+              case 'chat_later':
+                if (request.method == 'POST') {
+                  expect(row['state'], 'waiting');
+                  final line = {
+                    ...jsonDecode(request.body) as Map<String, dynamic>,
+                    'id': queued.length + 1,
+                    'created_at': now,
+                  };
+                  expect(line['chat_id'], id);
+                  expect(line['key'], startsWith(LaterLine.openingKey));
+                  queued.add(line);
+                  return reply(line);
+                }
+                return reply(queued);
+              case 'chats':
+                if (request.method == 'PATCH') {
+                  expect(request.url.queryParameters['state'], 'eq.waiting');
+                  expect(jsonDecode(request.body), {'state': 'new'});
+                  row['state'] = 'new';
+                }
+                return reply([row]);
+              case 'chat_in':
+                fail('A held message must stay queued until the chat starts');
+              default:
+                return reply([]);
+            }
+          }),
+        ),
+      ))!;
+      agents
+        ..clientForTest = client
+        ..chats = [Chat.fromJson(row)];
+      addTearDown(() async {
+        agents
+          ..clientForTest = null
+          ..chats = const [];
+        await client.dispose();
+      });
+
+      final s = S.forCode('en');
+      final start = find.text(s.chatStartDialog);
+      final send = find.byTooltip(s.chatSendNow);
+      final field = find.byType(TextField);
+      final opening = find.text('Tidy up the calendar header spacing.');
+      await pump(tester, 'en', const ChatScreen(chat: id));
+      expect(opening, findsOneWidget);
+      expect(start, findsOneWidget);
+      expect(send, findsNothing);
+      await tester.enterText(field, '  ');
+      await tester.pump();
+      expect(start, findsOneWidget);
+
+      for (final words in ['Check larger text.', 'Try landscape too.']) {
+        await tester.enterText(field, words);
+        await tester.pump();
+        expect(start, findsNothing);
+        expect(send, findsOneWidget);
+        await tester.tap(send);
+        await tester.pumpAndSettle();
+        expect(row['state'], 'waiting');
+        expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+        expect(find.text(words), findsOneWidget);
+        expect(start, findsOneWidget);
+      }
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pump(tester, 'en', const ChatScreen(chat: id));
+      await tester.pumpAndSettle();
+      expect(find.text('Check larger text.'), findsOneWidget);
+      expect(find.text('Try landscape too.'), findsOneWidget);
+      expect(queued.map((line) => line['data']), [
+        'Check larger text.',
+        'Try landscape too.',
+      ]);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(row['state'], 'new');
+      expect(start, findsNothing);
+      expect(opening, findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 

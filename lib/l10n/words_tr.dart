@@ -594,6 +594,7 @@ const Map<String, Object> tr = {
   'chatHeld': "Başlatılmadı",
   'chatWaiting': "Görevini bekliyor",
   'chatStartNow': "Şimdi başlat",
+  'chatStartDialog': "Sohbeti başlat",
   'agentWaiting': "Bekliyor",
   'agentWorking': "Çalışıyor",
   'agentAsking': "Sana ihtiyacı var",
