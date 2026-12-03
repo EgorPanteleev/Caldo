@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -129,16 +130,16 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
   Future<void> _readSeen() async {
     final key = widget.seenKey;
     if (key == null) return;
-    final seen = (await SharedPreferences.getInstance()).getInt(key);
+    final seen = ChatItem.seenIn(await SharedPreferences.getInstance(), key);
     if (mounted && seen != null) setState(() => _seen = seen);
   }
 
   /// Everything listed counted as read: on leaving the chat, or the app.
   void _keepSeen() {
     final key = widget.seenKey;
-    final last = widget.feed.items.lastOrNull?.seq;
-    if (key == null || last == null) return;
-    SharedPreferences.getInstance().then((prefs) => prefs.setInt(key, last));
+    final last = widget.feed.latestConfirmedSeq;
+    if (key == null || last < 0) return;
+    unawaited(Agents.instance.keepSeen(key, last));
   }
 
   @override
@@ -2232,7 +2233,7 @@ class _Layout {
 
   /// What is counted as new: the agent's words and its questions.
   static bool counts(ChatItem item) =>
-      item.kind == 'text' || item.kind == 'ask';
+      ChatItem.messageKinds.contains(item.kind);
 
   /// A run is open when tapped open, when one of its tools wants the user,
   /// and while it is the one under way, unless tapped shut.
