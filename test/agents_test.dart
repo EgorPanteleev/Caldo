@@ -24,6 +24,7 @@ import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/widgets/chat_usage.dart';
 import 'package:caldo/widgets/limit_ring.dart';
 import 'package:caldo/widgets/quick_add_bar.dart' show BarFoot, BarRoom;
+import 'package:caldo/widgets/screen_header.dart';
 import 'package:caldo/widgets/selection.dart';
 import 'package:caldo/widgets/task_card.dart' show ClaudeMark;
 import 'package:caldo/utils/dates.dart';
@@ -4338,6 +4339,16 @@ void main() {
       addTearDown(() => Agents.instance.signedInForTest = null);
 
       await pump(tester, 'en', const AgentsScreen());
+      final header = find.byType(ScreenHeader);
+      expect(tester.getSize(header).height, 60);
+      final island = find
+          .ancestor(of: find.text('All'), matching: find.byType(Material))
+          .first;
+      expect(tester.widget<Material>(island).type, MaterialType.transparency);
+      expect(
+        tester.getTopLeft(island).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(header).dy),
+      );
       final viewport = find.ancestor(
         of: find.text('All'),
         matching: find.byType(SingleChildScrollView),
