@@ -4670,14 +4670,16 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('queues messages before starting from the empty composer', (
-      tester,
-    ) async {
+    Future<void> checkOpeningQueue(
+      WidgetTester tester, {
+      required bool supported,
+    }) async {
       final agents = Agents.instance;
       const id = 'unstarted-chat';
       final now = DateTime.now().toUtc().toIso8601String();
       final row = {
         'id': id,
+        'worker_id': 'worker',
         'title': 'Calendar polish',
         'agent': 'codex',
         'mode': 'chat',
@@ -4685,6 +4687,20 @@ void main() {
         'prompt': 'Tidy up the calendar header spacing.',
         'created_at': now,
         'updated_at': now,
+      };
+      final worker = {
+        'id': 'worker',
+        'name': 'Desk',
+        'seen_at': now,
+        'agents': [
+          {
+            'id': 'codex',
+            'label': 'Codex',
+            'later': true,
+            'files': true,
+            if (supported) 'opening_queue': true,
+          },
+        ],
       };
       final queued = <Map<String, dynamic>>[];
       final client = (await tester.runAsync(
@@ -4702,6 +4718,7 @@ void main() {
             switch (request.url.pathSegments.last) {
               case 'chat_later':
                 if (request.method == 'POST') {
+                  expect(supported, isTrue);
                   expect(row['state'], 'waiting');
                   final line = {
                     ...jsonDecode(request.body) as Map<String, dynamic>,
@@ -4723,6 +4740,8 @@ void main() {
                 return reply([row]);
               case 'chat_in':
                 fail('A held message must stay queued until the chat starts');
+              case 'workers':
+                return reply([worker]);
               default:
                 return reply([]);
             }
@@ -4731,6 +4750,7 @@ void main() {
       ))!;
       agents
         ..clientForTest = client
+        ..workers = [AgentWorker.fromJson(worker)]
         ..chats = [Chat.fromJson(row)];
       addTearDown(() async {
         agents
@@ -4748,6 +4768,20 @@ void main() {
       expect(opening, findsOneWidget);
       expect(start, findsOneWidget);
       expect(send, findsNothing);
+      if (!supported) {
+        expect(field, findsNothing);
+        await expectLater(
+          agents.queueOpeningLine(id, 'Check larger text.'),
+          throwsStateError,
+        );
+        expect(queued, isEmpty);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(row['state'], 'new');
+        expect(start, findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+        return;
+      }
       await tester.enterText(field, '  ');
       await tester.pump();
       expect(start, findsOneWidget);
@@ -4780,7 +4814,17 @@ void main() {
       expect(start, findsNothing);
       expect(opening, findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
-    });
+    }
+
+    testWidgets(
+      'queues messages before starting from the empty composer',
+      (tester) => checkOpeningQueue(tester, supported: true),
+    );
+
+    testWidgets(
+      'launches on an older worker without exposing the pre-launch queue',
+      (tester) => checkOpeningQueue(tester, supported: false),
+    );
 
     testWidgets('starts a held chat from the list', (tester) async {
       final agents = Agents.instance;

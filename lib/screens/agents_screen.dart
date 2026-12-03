@@ -2830,7 +2830,12 @@ class _ChatScreenState extends State<ChatScreen> {
       chat.talks &&
       chat.inChat &&
       chat.canEditFirstMessage &&
-      _kindOf(chat)?.prompt != 'none';
+      _agents.kindOf(chat)?.prompt != 'none';
+
+  bool _canQueueOpening(Chat chat) =>
+      chat.state == ChatState.waiting &&
+      _heldDialog(chat) &&
+      _agents.kindOf(chat)?.openingQueue == true;
 
   @override
   void initState() {
@@ -2900,9 +2905,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (!mounted) return;
     // The row has caught up with what was broadcast, or gone past it.
     final chat = _chat;
-    if (chat == null ||
-        (!chat.live &&
-            !(chat.state == ChatState.waiting && _heldDialog(chat)))) {
+    if (chat == null || (!chat.live && !_canQueueOpening(chat))) {
       _compactComposerHeight = null;
     }
     final now = chat?.state;
@@ -3164,13 +3167,13 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// Whether the chat's worker takes files: one not reinstalled since
   /// would say the words and leave the files on the server.
-  bool get _canAttach => _kindOf(_chat)?.files ?? false;
+  bool get _canAttach => _agents.kindOf(_chat)?.files ?? false;
 
   /// Whether the chat's worker clears its context when asked.
-  bool get _canClear => _kindOf(_chat)?.clears ?? false;
+  bool get _canClear => _agents.kindOf(_chat)?.clears ?? false;
 
   /// Whether the chat's worker compacts its context when asked.
-  bool get _canCompact => _kindOf(_chat)?.compacts ?? false;
+  bool get _canCompact => _agents.kindOf(_chat)?.compacts ?? false;
 
   /// Whether the chat's computer begins subchats, with any of its agents.
   bool get _canSubchat =>
@@ -3179,14 +3182,6 @@ class _ChatScreenState extends State<ChatScreen> {
   void _subchat() => Navigator.of(context).push(
     MaterialPageRoute<void>(builder: (_) => NewChatScreen(parent: widget.chat)),
   );
-
-  AgentKind? _kindOf(Chat? chat) => chat == null
-      ? null
-      : _agents
-            .worker(chat.workerId)
-            ?.agents
-            .where((a) => a.id == chat.agent)
-            .firstOrNull;
 
   Future<void> _attach() async {
     final fits = await _pickForChat(context);
@@ -3261,7 +3256,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// Whether the chat's worker says messages left for later: one not
   /// reinstalled since would leave them unsaid.
-  bool get _canLater => _kindOf(_chat)?.later ?? false;
+  bool get _canLater => _agents.kindOf(_chat)?.later ?? false;
 
   /// Read again a little after the next is due, when its worker has said
   /// it — and every so often after, while one due is still waiting (its
@@ -3279,9 +3274,9 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     if (!mounted || revision != _laterRevision) return;
     final chat = _chat;
-    final held = chat != null && _heldDialog(chat);
-    if (_later.isEmpty && !held) return;
-    final wait = held || _later.first.beforeStart
+    final canQueue = chat != null && _canQueueOpening(chat);
+    if (_later.isEmpty && !canQueue) return;
+    final wait = canQueue || _later.first.beforeStart
         ? Duration.zero
         : _later.first.at.difference(DateTime.now());
     _laterCheck = Timer(
@@ -3623,9 +3618,9 @@ class _ChatScreenState extends State<ChatScreen> {
     final canEditFirst =
         chat != null &&
         chat.canEditFirstMessage &&
-        _kindOf(chat)?.prompt != 'none';
+        _agents.kindOf(chat)?.prompt != 'none';
     final heldDialog = chat != null && _heldDialog(chat);
-    final queueing = heldDialog && waits;
+    final queueing = chat != null && _canQueueOpening(chat);
     // Let messages pass behind the glass when the composer meets the list.
     // Standalone notices and attachment previews need their own space.
     final composerOverlap =
@@ -3673,9 +3668,7 @@ class _ChatScreenState extends State<ChatScreen> {
         onStop: state == 'running' || state == 'asking'
             ? () => _agents.interrupt(widget.chat)
             : null,
-        onAttach: (queueing ? _kindOf(chat)?.openingFiles == true : _canAttach)
-            ? _attach
-            : null,
+        onAttach: _canAttach ? _attach : null,
         onCommands: () => _actions(talks, asChat),
         files: _files,
         sending: _sending,
@@ -3796,16 +3789,19 @@ class _ChatScreenState extends State<ChatScreen> {
             if (later.isNotEmpty)
               LaterList(lines: later, onTap: _laterTapped, onDelete: _takeBack),
             if (away != null) _Away(worker: away),
-            if (heldDialog) ...[
-              if (queueing) compactComposer(),
-            ] else if (canEditFirst) ...[
-              if (waits)
+            if (canEditFirst) ...[
+              if (queueing)
+                compactComposer()
+              else if (waits)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: Center(
+                  child: Align(
+                    alignment: heldDialog
+                        ? AlignmentDirectional.centerEnd
+                        : AlignmentDirectional.center,
                     child: _StartButton(
                       chat: widget.chat,
-                      label: s.chatStartNow,
+                      label: heldDialog ? s.chatStartDialog : s.chatStartNow,
                     ),
                   ),
                 ),

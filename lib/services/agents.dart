@@ -52,8 +52,8 @@ class AgentKind {
   /// Whether its worker takes files sent with a message.
   final bool files;
 
-  /// Whether its worker takes files with messages queued before launch.
-  final bool openingFiles;
+  /// Whether its worker leaves messages queued until the chat starts.
+  final bool openingQueue;
 
   /// Whether its worker starts a chat again with settings changed here.
   final bool settings;
@@ -104,7 +104,7 @@ class AgentKind {
     this.rules = false,
     this.later = false,
     this.files = false,
-    this.openingFiles = false,
+    this.openingQueue = false,
     this.settings = false,
     this.accounts = false,
     this.events = false,
@@ -140,7 +140,7 @@ class AgentKind {
     rules: json['rules'] == true,
     later: json['later'] == true,
     files: json['files'] == true,
-    openingFiles: json['opening_files'] == true,
+    openingQueue: json['opening_queue'] == true,
     settings: json['settings'] == true,
     accounts: json['accounts'] == true,
     events: json['events'] == true,
@@ -2048,6 +2048,12 @@ class Agents extends ChangeNotifier {
   AgentWorker? worker(String? id) =>
       workers.where((w) => w.id == id).firstOrNull;
 
+  AgentKind? kindOf(Chat? chat) => chat == null
+      ? null
+      : worker(
+          chat.workerId,
+        )?.agents.where((a) => a.id == chat.agent).firstOrNull;
+
   /// A cached heartbeat can go stale while the app is out of view.
   bool checkingWorker(Chat chat) =>
       _checkingWorkers &&
@@ -2262,6 +2268,9 @@ class Agents extends ChangeNotifier {
     String text, {
     List<Attachment> files = const [],
   }) async {
+    if (kindOf(this.chat(chat))?.openingQueue != true) {
+      throw StateError('The worker cannot queue messages before launch');
+    }
     final put = await _put(chat, files);
     if (text.trim().isEmpty && put.isEmpty) {
       throw StateError('The message is empty');
