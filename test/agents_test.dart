@@ -4304,6 +4304,15 @@ void main() {
           expect(ink.highlightColor, Colors.transparent);
         }
         final projectBounds = tester.getRect(tabInk(caldoTab));
+        final island = tester.getRect(
+          find.ancestor(
+            of: allTab,
+            matching: find.byType(SingleChildScrollView),
+          ),
+        );
+        expect(projectBounds.width, (island.width - 8) / 2);
+        expect(tester.getRect(tabInk(allTab)).right, projectBounds.left);
+        expect(projectBounds.right, island.right - 4);
         expect(projectBounds.height, greaterThanOrEqualTo(48));
         await tester.tapAt(projectBounds.topCenter + const Offset(0, 1));
         await tester.pump();

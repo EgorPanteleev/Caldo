@@ -5869,7 +5869,7 @@ class _ProjectTabs extends StatelessWidget {
     }
     const pill = StadiumBorder();
 
-    Widget tab((String?, String, Color) entry) {
+    Widget tab((String?, String, Color) entry, double share) {
       final (id, name, colour) = entry;
       final selected = id == only;
       final count = totals[id] ?? 0;
@@ -5892,45 +5892,52 @@ class _ProjectTabs extends StatelessWidget {
                       : Colors.transparent,
                   shape: pill,
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 5,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        name,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          color: selected ? ink : p.muted,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minWidth: share),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          name,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            color: selected ? ink : p.muted,
+                          ),
                         ),
-                      ),
-                      if (count > 0) ...[
-                        const SizedBox(width: 5),
-                        DecoratedBox(
-                          decoration: ShapeDecoration(color: ink, shape: pill),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1,
+                        if (count > 0) ...[
+                          const SizedBox(width: 5),
+                          DecoratedBox(
+                            decoration: ShapeDecoration(
+                              color: ink,
+                              shape: pill,
                             ),
-                            child: Text(
-                              '$count',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: ListStyle.markOn(ink),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1,
+                              ),
+                              child: Text(
+                                '$count',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: ListStyle.markOn(ink),
+                                ),
                               ),
                             ),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -5946,13 +5953,18 @@ class _ProjectTabs extends StatelessWidget {
         color: p.panelHi,
         shape: pill,
         clipBehavior: Clip.antiAlias,
-        child: SizedBox(
-          width: double.infinity,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Row(children: [for (final entry in tabs) tab(entry)]),
-          ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            const inset = 4.0;
+            final share = (constraints.maxWidth - 2 * inset) / tabs.length;
+            return SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: inset),
+              child: Row(
+                children: [for (final entry in tabs) tab(entry, share)],
+              ),
+            );
+          },
         ),
       ),
     );
