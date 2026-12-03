@@ -843,22 +843,30 @@ class _UnreadBadge extends StatefulWidget {
 class _UnreadBadgeState extends State<_UnreadBadge> {
   late Future<int> _count = _read();
 
+  int? get _localCount => Agents.instance.localUnreadCount(
+    'chatSeen.${widget.chat.id}',
+    widget.seen,
+  );
+
   Future<int> _read() =>
       Agents.instance.unreadCount(widget.chat.id, widget.seen);
 
   @override
   void didUpdateWidget(_UnreadBadge old) {
     super.didUpdateWidget(old);
-    if (old.seen != widget.seen ||
-        old.revision != widget.revision ||
+    if (old.revision != widget.revision ||
         old.chat.updatedAt != widget.chat.updatedAt) {
       _count = _read();
+    } else if (old.seen != widget.seen) {
+      final local = _localCount;
+      _count = local == null ? _read() : Future.value(local);
     }
   }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<int>(
     key: ValueKey(widget.seen),
+    initialData: _localCount,
     future: _count,
     builder: (context, result) {
       final count = result.data ?? 0;
