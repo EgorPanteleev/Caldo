@@ -110,6 +110,20 @@ class Workspace {
     ]);
   }
 
+  /// A finished chat can outlive its worktree after a PR is merged. Put
+  /// its saved workspace back before resuming the program in its old cwd.
+  Future<void> restoreIfMissing(String home) async {
+    if (Directory(cwd).existsSync()) return;
+    final owner = _baseName(root);
+    if (!_uuid.hasMatch(owner) || root != rootOf(home, owner)) {
+      throw FileSystemException('Unknown chat workspace', root);
+    }
+    await make(home, owner, [for (final p in places) p.source]);
+    if (!Directory(cwd).existsSync()) {
+      throw FileSystemException('Could not restore the chat folder', cwd);
+    }
+  }
+
   /// Where chat [chat]'s folder is under [home].
   static String rootOf(String home, String chat) => '${_work(home)}/$chat';
 
