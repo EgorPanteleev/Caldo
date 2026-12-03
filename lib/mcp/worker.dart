@@ -3093,6 +3093,7 @@ class _Talker implements TalkSink {
     if (_closing || forgotten) throw StateError('The chat is closed.');
     if (talk != null) return;
     lastActivity = DateTime.now();
+    await ask.workspace?.restoreIfMissing(worker.home);
     // Its context as it is now: its notes above all, kept by its agent for
     // the program that comes after a cleared context or a quiet spell.
     ask = await worker._afresh(ask);
