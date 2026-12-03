@@ -612,6 +612,7 @@ const Map<String, Object> tr = {
   'chatPinned': "Sabitlendi",
   'chatMute': "Sessize al",
   'chatUnmute': "Sesi aç",
+  'chatDraft': "Taslak:",
   'chatMuted': "Sessizde",
   'agentsChannel': "Ajanlar",
   'agentsChannelHint': "Bir sohbet seni bekliyor ya da ajanı haber veriyor.",

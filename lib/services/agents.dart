@@ -958,24 +958,32 @@ class Chat {
   /// The list puts pinned chats and chats needing attention first. A
   /// turn ending updates the chat's timestamp, bringing it to the top
   /// of its group.
-  static List<Chat> listOrder(Iterable<Chat> chats) =>
-      chats.toList()..sort((a, b) {
-        final priority = a._listPriority.compareTo(b._listPriority);
-        if (priority != 0) return priority;
-        if (a.pinned && b.pinned) {
-          final pinned = b.pinnedAt!.compareTo(a.pinnedAt!);
-          if (pinned != 0) return pinned;
-        }
-        final recent = b.updatedAt.compareTo(a.updatedAt);
-        return recent != 0 ? recent : a.id.compareTo(b.id);
-      });
+  static List<Chat> listOrder(
+    Iterable<Chat> chats, {
+    DateTime Function(Chat)? activityAt,
+  }) => chats.toList()
+    ..sort((a, b) {
+      final priority = a._listPriority.compareTo(b._listPriority);
+      if (priority != 0) return priority;
+      if (a.pinned && b.pinned) {
+        final pinned = b.pinnedAt!.compareTo(a.pinnedAt!);
+        if (pinned != 0) return pinned;
+      }
+      final recent = (activityAt?.call(b) ?? b.updatedAt).compareTo(
+        activityAt?.call(a) ?? a.updatedAt,
+      );
+      return recent != 0 ? recent : a.id.compareTo(b.id);
+    });
 
   /// [chats], in [listOrder], with each subchat under the chat it is part
   /// of, and how deep: a family goes where its first member in that order
   /// would, so a subchat asking for the user brings its parent up with it.
   /// A subchat whose parent isn't among them stands alone.
-  static List<(Chat, int)> families(Iterable<Chat> chats) {
-    final ordered = listOrder(chats);
+  static List<(Chat, int)> families(
+    Iterable<Chat> chats, {
+    DateTime Function(Chat)? activityAt,
+  }) {
+    final ordered = listOrder(chats, activityAt: activityAt);
     final there = {for (final c in ordered) c.id};
     final under = <String, List<Chat>>{};
     final tops = <Chat>[];
@@ -1089,9 +1097,30 @@ class Agents extends ChangeNotifier {
 
   final _drafts = <String, ValueNotifier<String>>{};
 
+  final _draftTimes = <String, DateTime>{};
+  final draftRevision = ValueNotifier(0);
+
+  DateTime activityAt(Chat chat) {
+    final at = _draftTimes[chat.id];
+    return at != null && at.isAfter(chat.updatedAt) ? at : chat.updatedAt;
+  }
+
+  String? draftPreview(String id) =>
+      _draftTimes.containsKey(id) ? _drafts[id]?.value.trim() : null;
+
   /// Unsent text kept on this device while the app is open.
-  ValueNotifier<String> draftOf(String chat) =>
-      _drafts.putIfAbsent(chat, () => ValueNotifier(''));
+  ValueNotifier<String> draftOf(String chat) => _drafts.putIfAbsent(chat, () {
+    final draft = ValueNotifier('');
+    draft.addListener(() {
+      if (draft.value.trim().isEmpty) {
+        _draftTimes.remove(chat);
+      } else {
+        _draftTimes[chat] = DateTime.now();
+      }
+      draftRevision.value++;
+    });
+    return draft;
+  });
 
   SupabaseClient? get _client => clientForTest ?? Account.instance.client;
 
@@ -2501,6 +2530,7 @@ class Agents extends ChangeNotifier {
     await _client!.from('chats').delete().inFilter('id', [...gone]);
     for (final chat in gone) {
       _drafts.remove(chat);
+      _draftTimes.remove(chat);
       _chatRows.remove(chat);
       unawaited(_unput(chat));
     }

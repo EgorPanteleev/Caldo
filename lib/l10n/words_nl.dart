@@ -625,6 +625,7 @@ const Map<String, Object> nl = {
   'chatPinned': "Vastgezet",
   'chatMute': "Dempen",
   'chatUnmute': "Dempen opheffen",
+  'chatDraft': "Concept:",
   'chatMuted': "Gedempt",
   'agentsChannel': "Agenten",
   'agentsChannelHint': "Een chat wacht op je, of zijn agent meldt zich.",

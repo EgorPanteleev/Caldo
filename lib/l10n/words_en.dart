@@ -609,6 +609,7 @@ const Map<String, Object> en = {
   'chatPinned': "Pinned",
   'chatMute': "Mute",
   'chatUnmute': "Unmute",
+  'chatDraft': "Draft:",
   'chatMuted': "Muted",
   'agentsChannel': "Agents",
   'agentsChannelHint': "A chat waiting on you, or its agent's word.",

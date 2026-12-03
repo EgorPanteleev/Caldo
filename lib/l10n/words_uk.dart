@@ -660,6 +660,7 @@ const Map<String, Object> uk = {
   'chatPinned': "Закріплено",
   'chatMute': "Вимкнути звук",
   'chatUnmute': "Увімкнути звук",
+  'chatDraft': "Чернетка:",
   'chatMuted': "Без звуку",
   'agentsChannel': "Агенти",
   'agentsChannelHint': "Чат чекає на вас, або його агент повідомляє щось.",
