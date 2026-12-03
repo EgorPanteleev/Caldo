@@ -4127,12 +4127,13 @@ void main() {
         );
         // No bar beside it any more: the name carries the colour.
         expect(find.byKey(const ValueKey('projectBar')), findsNothing);
-        final allTab = find.text('All projects');
+        final allTab = find.text('All');
         final caldoTab = find.text('Caldo');
         bool? selected(Finder tab) =>
             tester.getSemantics(tab).flagsCollection.isSelected.toBoolOrNull();
         expect(selected(allTab), isTrue);
         expect(selected(caldoTab), isFalse);
+        expect(find.text('2'), findsOneWidget);
 
         double timeRight(Finder title) => tester
             .getTopRight(
@@ -4151,6 +4152,7 @@ void main() {
         expect(ungrouped, findsNothing);
         expect(selected(allTab), isFalse);
         expect(selected(caldoTab), isTrue);
+        expect(find.text('1'), findsOneWidget);
         await tester.tap(allTab);
         await tester.pump();
         expect(ungrouped, findsOneWidget);
@@ -4177,7 +4179,7 @@ void main() {
 
       await pump(tester, 'en', const AgentsScreen());
       final viewport = find.ancestor(
-        of: find.text('All projects'),
+        of: find.text('All'),
         matching: find.byType(SingleChildScrollView),
       );
       final lastTab = find.text('Translation review').hitTestable();
