@@ -4147,13 +4147,20 @@ void main() {
         expect(timeRight(grouped), timeRight(ungrouped));
 
         // A project's tab lists its chats alone, All every one again.
-        await tester.tap(caldoTab);
+        Rect tapBounds(Finder tab) => tester.getRect(
+          find.ancestor(of: tab, matching: find.byType(InkWell)),
+        );
+        final projectBounds = tapBounds(caldoTab);
+        expect(projectBounds.height, greaterThanOrEqualTo(48));
+        await tester.tapAt(projectBounds.topCenter + const Offset(0, 1));
         await tester.pump();
         expect(ungrouped, findsNothing);
         expect(selected(allTab), isFalse);
         expect(selected(caldoTab), isTrue);
         expect(find.text('1'), findsOneWidget);
-        await tester.tap(allTab);
+        final allBounds = tapBounds(allTab);
+        expect(allBounds.height, greaterThanOrEqualTo(48));
+        await tester.tapAt(allBounds.bottomCenter - const Offset(0, 1));
         await tester.pump();
         expect(ungrouped, findsOneWidget);
         expect(selected(allTab), isTrue);
