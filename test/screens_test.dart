@@ -2237,7 +2237,7 @@ void main() {
     final tabs = find.byKey(tabBarKey);
     final tabBounds = tester.getRect(tabs);
     final calendar = find.text('Calendar polish');
-    final badge = find.byIcon(Icons.check_circle_rounded);
+    final badge = find.widgetWithIcon(Container, Icons.check_rounded);
     final projectTab = find.text('Caldo project');
     final projectBounds = tester.getRect(projectTab);
     expect(tabs, findsOneWidget);
