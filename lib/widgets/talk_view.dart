@@ -166,6 +166,8 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
   final _liveStart = GlobalKey();
   int _split = 0;
   int _readThrough = -1;
+  int _reportedThrough = -1;
+  bool _foreground = true;
   bool _checkingVisible = false;
 
   void _trackUnread() {
@@ -174,6 +176,7 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkingVisible = false;
       if (!mounted || !_scroll.hasClients) return;
+      if (!_foreground || ModalRoute.isCurrentOf(context) == false) return;
       final sliver = _liveStart.currentContext?.findRenderObject();
       if (sliver is! RenderSliverMultiBoxAdaptor) return;
       final viewport = RenderAbstractViewport.of(sliver);
@@ -196,6 +199,7 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
           _readThrough = seq;
         }
       }
+      _keepSeen();
     });
   }
 
@@ -220,17 +224,32 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
     if (mounted) setState(() => _seen = seen ?? -1);
   }
 
-  /// Save the confirmed sequence reached before leaving the chat or app.
+  /// Publish the badge count while the reader is still in the conversation.
   void _keepSeen() {
     final key = widget.seenKey;
     final last = _readThrough;
-    if (_lookupFailed || !_positioned || key == null || last < 0) return;
-    unawaited(Agents.instance.keepSeen(key, last));
+    if (_lookupFailed || key == null || last <= _reportedThrough) return;
+    _reportedThrough = last;
+    final feed = widget.feed;
+    final end = _historyEnd!;
+    final confirmed = feed.latestConfirmedSeq;
+    int countBetween(int from, int to) => feed.items
+        .where(
+          (item) => item.seq > from && item.seq <= to && _Layout.counts(item),
+        )
+        .length;
+    final remaining = feed.hasLaterPage && _openingCount != null
+        ? _openingCount! -
+              countBetween(_seen!, last) +
+              countBetween(end, confirmed)
+        : countBetween(last, confirmed);
+    unawaited(Agents.instance.keepSeen(key, last, remaining: remaining));
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) _keepSeen();
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) _trackUnread();
   }
 
   @override
@@ -246,7 +265,6 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    _keepSeen();
     WidgetsBinding.instance.removeObserver(this);
     widget.feed.removeListener(_changed);
     _scroll.dispose();

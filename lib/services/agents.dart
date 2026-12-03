@@ -1080,11 +1080,24 @@ class Agents extends ChangeNotifier {
         .inFilter('kind', ChatItem.messageKinds);
   }
 
-  Future<void> keepSeen(String key, int seq) async {
+  ({String key, int seen, int count})? _lastRead;
+
+  int? localUnreadCount(String key, int seen) {
+    final last = _lastRead;
+    return last != null && last.key == key && last.seen == seen
+        ? last.count
+        : null;
+  }
+
+  Future<void> keepSeen(String key, int seq, {int? remaining}) async {
     final prefs = await SharedPreferences.getInstance();
     if (seq <= (ChatItem.seenIn(prefs, key) ?? -1)) return;
-    await prefs.setInt(key, seq);
+    _lastRead = remaining == null
+        ? null
+        : (key: key, seen: seq, count: remaining);
+    final saved = prefs.setInt(key, seq);
     notifyListeners();
+    await saved;
   }
 
   final _drafts = <String, ValueNotifier<String>>{};
