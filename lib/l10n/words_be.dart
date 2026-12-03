@@ -655,6 +655,7 @@ const Map<String, Object> be = {
   'chatPinned': "Замацаваны",
   'chatMute': "Заглушыць",
   'chatUnmute': "Уключыць гук",
+  'chatDraft': "Чарнавік:",
   'chatMuted': "Заглушаны",
   'agentsChannel': "Агенты",
   'agentsChannelHint': "Чат чакае вас, або слова яго агента.",

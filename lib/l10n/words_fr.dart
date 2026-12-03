@@ -631,6 +631,7 @@ const Map<String, Object> fr = {
   'chatPinned': "Épinglé",
   'chatMute': "Mettre en sourdine",
   'chatUnmute': "Réactiver",
+  'chatDraft': "Brouillon :",
   'chatMuted': "En sourdine",
   'agentsChannel': "Agents",
   'agentsChannelHint': "Un chat vous attend, ou son agent vous prévient.",

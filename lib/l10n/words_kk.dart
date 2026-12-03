@@ -615,6 +615,7 @@ const Map<String, Object> kk = {
   'chatPinned': "Бекітілген",
   'chatMute': "Дыбысын өшіру",
   'chatUnmute': "Дыбысын қосу",
+  'chatDraft': "Шимай:",
   'chatMuted': "Дыбысы өшірулі",
   'agentsChannel': "Агенттер",
   'agentsChannelHint': "Чат сізді күтіп тұр, немесе агенті хабарлайды.",
