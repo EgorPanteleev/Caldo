@@ -5976,7 +5976,7 @@ class _ProjectTabs extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
       child: Material(
-        type: MaterialType.transparency,
+        color: p.panelHi.withValues(alpha: 0.88),
         shape: pill,
         clipBehavior: Clip.antiAlias,
         child: LayoutBuilder(
