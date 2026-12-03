@@ -5600,49 +5600,62 @@ class _ProjectTabs extends StatelessWidget {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final tabs = <(String?, String, Color)>[
-      (null, s.allProjects, AppTheme.accentOf(context).color),
+      (null, s.allGroups, AppTheme.accentOf(context).color),
       for (final project in Agents.instance.projects)
         (project.id, project.name.trim(), _projectColour(project)),
     ];
-    final surface = p.panelHi.withValues(alpha: 0.94);
+    final count = Agents.instance.chats
+        .where((chat) => only == null || chat.projectId == only)
+        .length;
     const pill = StadiumBorder();
-    const padding = EdgeInsets.symmetric(horizontal: 18, vertical: 8);
-    final style = DefaultTextStyle.of(context).style.copyWith(
-      fontSize: 15,
-      fontWeight: MediaQuery.boldTextOf(context)
-          ? FontWeight.bold
-          : FontWeight.w600,
-    );
-    final direction = Directionality.of(context);
-    final textScaler = MediaQuery.textScalerOf(context);
 
     Widget tab((String?, String, Color) entry) {
       final (id, name, colour) = entry;
       final selected = id == only;
+      final ink = Color.lerp(p.text, colour, 0.75)!;
       return Semantics(
         selected: selected,
         button: true,
         child: Material(
-          color: selected
-              ? Color.alphaBlend(colour.withValues(alpha: 0.23), p.panelHi)
-              : Colors.transparent,
+          color: selected ? colour.withValues(alpha: 0.15) : Colors.transparent,
           shape: pill,
           child: InkWell(
             customBorder: pill,
             onTap: () => onPick(id),
             child: Padding(
-              padding: padding,
-              child: Center(
-                child: Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: style.copyWith(
-                    color: selected
-                        ? Color.lerp(p.text, colour, 0.27)
-                        : p.muted,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    name,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      color: selected ? ink : p.muted,
+                    ),
                   ),
-                ),
+                  if (selected) ...[
+                    const SizedBox(width: 5),
+                    DecoratedBox(
+                      decoration: ShapeDecoration(color: ink, shape: pill),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1,
+                        ),
+                        child: Text(
+                          '$count',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: ListStyle.markOn(ink),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
@@ -5651,50 +5664,17 @@ class _ProjectTabs extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
       child: Material(
-        color: surface,
-        shape: StadiumBorder(
-          side: BorderSide(color: p.text.withValues(alpha: 0.09)),
-        ),
+        color: p.panelHi,
+        shape: pill,
         clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.all(4),
-          child: LayoutBuilder(
-            builder: (context, box) {
-              // Share spare space after giving each label room to read.
-              double tabWidth(String name) {
-                final textWidth = TextPainter.computeWidth(
-                  text: TextSpan(text: name, style: style),
-                  textDirection: direction,
-                  textScaler: textScaler,
-                  maxLines: 1,
-                );
-                return (textWidth + padding.horizontal).clamp(
-                  0.0,
-                  box.maxWidth,
-                );
-              }
-
-              final widths = [for (final (_, name, _) in tabs) tabWidth(name)];
-              final total = widths.reduce((a, b) => a + b);
-              final extra =
-                  (box.maxWidth - total).clamp(0.0, box.maxWidth) / tabs.length;
-              return SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (var i = 0; i < tabs.length; i++)
-                      ConstrainedBox(
-                        constraints: BoxConstraints.tightFor(
-                          width: widths[i] + extra,
-                        ).copyWith(minHeight: 48),
-                        child: tab(tabs[i]),
-                      ),
-                  ],
-                ),
-              );
-            },
+        child: SizedBox(
+          width: double.infinity,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.all(4),
+            child: Row(children: [for (final entry in tabs) tab(entry)]),
           ),
         ),
       ),
