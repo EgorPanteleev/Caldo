@@ -5616,46 +5616,60 @@ class _ProjectTabs extends StatelessWidget {
       return Semantics(
         selected: selected,
         button: true,
-        child: Material(
-          color: selected ? colour.withValues(alpha: 0.15) : Colors.transparent,
-          shape: pill,
-          child: InkWell(
-            customBorder: pill,
-            onTap: () => onPick(id),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    name,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      color: selected ? ink : p.muted,
-                    ),
+        child: InkWell(
+          customBorder: pill,
+          onTap: () => onPick(id),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+            child: Center(
+              child: Ink(
+                decoration: ShapeDecoration(
+                  color: selected
+                      ? colour.withValues(alpha: 0.15)
+                      : Colors.transparent,
+                  shape: pill,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 5,
                   ),
-                  if (selected) ...[
-                    const SizedBox(width: 5),
-                    DecoratedBox(
-                      decoration: ShapeDecoration(color: ink, shape: pill),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 1,
-                        ),
-                        child: Text(
-                          '$count',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: ListStyle.markOn(ink),
-                          ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        name,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: selected ? ink : p.muted,
                         ),
                       ),
-                    ),
-                  ],
-                ],
+                      if (selected) ...[
+                        const SizedBox(width: 5),
+                        DecoratedBox(
+                          decoration: ShapeDecoration(color: ink, shape: pill),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1,
+                            ),
+                            child: Text(
+                              '$count',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: ListStyle.markOn(ink),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -5673,7 +5687,7 @@ class _ProjectTabs extends StatelessWidget {
           width: double.infinity,
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.all(4),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Row(children: [for (final entry in tabs) tab(entry)]),
           ),
         ),
