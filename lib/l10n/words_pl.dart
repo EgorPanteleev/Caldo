@@ -665,6 +665,7 @@ const Map<String, Object> pl = {
   'chatPinned': "Przypięty",
   'chatMute': "Wycisz",
   'chatUnmute': "Wyłącz wyciszenie",
+  'chatDraft': "Szkic:",
   'chatMuted': "Wyciszony",
   'agentsChannel': "Agenci",
   'agentsChannelHint': "Czat czeka na ciebie albo jego agent daje znać.",
