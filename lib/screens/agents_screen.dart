@@ -510,6 +510,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
         ? _selectionHeader(context, picked, chats)
         : ScreenHeader(
             title: s.agents,
+            padding: wide ? null : const EdgeInsets.fromLTRB(20, 8, 12, 4),
             actions: [
               if (_agents.signedIn)
                 IconButton(
@@ -550,23 +551,28 @@ class _AgentsScreenState extends State<AgentsScreen> {
         if (!didPop) scheduleMicrotask(() => mounted ? _drop() : null);
       },
       child: AppScaffold(
-        body: GlassTop(
-          fade: 0,
-          head: DeskColumn(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                head,
-                if (_agents.signedIn && _agents.projects.isNotEmpty)
-                  _ProjectTabs(
-                    only: only?.id,
-                    onPick: _pickProject,
-                    unread: _unread,
-                  ),
-              ],
-            ),
+        body: GlassTop.tall(
+          head: DeskColumn(child: head),
+          body: Builder(
+            builder: (context) {
+              if (!_agents.signedIn || _agents.projects.isEmpty) return body;
+              return Padding(
+                padding: EdgeInsets.only(top: HeadRoom.of(context)),
+                child: Column(
+                  children: [
+                    DeskColumn(
+                      child: _ProjectTabs(
+                        only: only?.id,
+                        onPick: _pickProject,
+                        unread: _unread,
+                      ),
+                    ),
+                    Expanded(child: HeadRoom(height: 0, child: body)),
+                  ],
+                ),
+              );
+            },
           ),
-          body: Builder(builder: (context) => body),
         ),
       ),
     );
@@ -585,7 +591,9 @@ class _AgentsScreenState extends State<AgentsScreen> {
     return IconTheme.merge(
       data: IconThemeData(color: p.muted),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(4, 12, 12, 8),
+        padding: Desk.wideOf(context)
+            ? const EdgeInsets.fromLTRB(4, 12, 12, 8)
+            : const EdgeInsets.fromLTRB(4, 8, 12, 4),
         child: Row(
           children: [
             IconButton(
@@ -5838,8 +5846,7 @@ class TermCleaner {
   }
 }
 
-/// The Island under the Agents title. All projects and the project tabs
-/// share a capsule, with an inset pill for the filter on show.
+/// Project filters below the Agents header, with a pill on the active tab.
 class _ProjectTabs extends StatelessWidget {
   final String? only;
   final ValueChanged<String?> onPick;
@@ -5950,7 +5957,7 @@ class _ProjectTabs extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
       child: Material(
-        color: p.panelHi,
+        type: MaterialType.transparency,
         shape: pill,
         clipBehavior: Clip.antiAlias,
         child: LayoutBuilder(

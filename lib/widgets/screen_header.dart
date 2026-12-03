@@ -18,6 +18,7 @@ class ScreenHeader extends StatelessWidget {
   final bool showBack;
   final VoidCallback? onClose;
   final List<Widget> actions;
+  final EdgeInsets? padding;
 
   /// Which of the task views this is, if it is one.
   final AppScreen? view;
@@ -29,6 +30,7 @@ class ScreenHeader extends StatelessWidget {
     this.showBack = false,
     this.onClose,
     this.actions = const [],
+    this.padding,
     this.view,
   });
 
@@ -37,12 +39,9 @@ class ScreenHeader extends StatelessWidget {
     final p = AppTheme.of(context);
     final views = view == null || showBack ? null : TaskViews.of(context);
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        showBack || onClose != null ? 4 : 20,
-        12,
-        12,
-        8,
-      ),
+      padding:
+          padding ??
+          EdgeInsets.fromLTRB(showBack || onClose != null ? 4 : 20, 12, 12, 8),
       // In a desktop's wide window every screen's title stands at one
       // height, whether or not there is a button beside it to make the row
       // that tall: the sidebar swaps one for the next where it stands, and
