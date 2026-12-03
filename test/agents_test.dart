@@ -3666,8 +3666,12 @@ IFS= read -r unused
           '$home/notes',
         ]);
         expect(again.toJson(), made.toJson());
-        Directory('$root/app').deleteSync(recursive: true);
-        await Workspace.make(home, chat, ['$home/src/app']);
+        File('$root/app/follow-up').writeAsStringSync('kept');
+        await git('$root/app', ['add', 'follow-up']);
+        await git('$root/app', ['commit', '-qm', 'chat work']);
+        await git('$home/src/app', ['worktree', 'remove', '$root/app']);
+        await Workspace.of(made.toJson())!.restoreIfMissing(home);
+        expect(File('$root/app/follow-up').readAsStringSync(), 'kept');
         expect(File('$root/app/lib/a.txt').existsSync(), isTrue);
 
         expect(Workspace.of(made.toJson())!.toJson(), made.toJson());
