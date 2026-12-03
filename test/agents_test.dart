@@ -1050,6 +1050,10 @@ void main() {
     final recent = Completer<void>.sync();
     final older = Completer<void>.sync();
     final reopen = Completer<void>.sync();
+    var unreadScenario = false;
+    var failLookup = true;
+    final lookup = Completer<void>();
+    var failedRequests = 0;
     final requested = <Map<String, String>>[];
     final client = (await tester.runAsync(() async {
       final client = SupabaseClient(
@@ -1062,6 +1066,43 @@ void main() {
         httpClient: MockClient((request) async {
           final query = request.url.queryParameters;
           requested.add(query);
+          if (unreadScenario) {
+            await reopen.future;
+            if (query['select'] == 'seq') {
+              await lookup.future;
+              if (failLookup) {
+                failedRequests++;
+                return http.Response('lookup unavailable', 400);
+              }
+              return http.Response(
+                '[{"seq":5}]',
+                200,
+                headers: {'content-range': '0-0/545'},
+                request: request,
+              );
+            }
+            final seq = query['seq'];
+            final ids = switch (seq) {
+              'gte.5' => List.generate(50, (i) => i + 5),
+              'lt.5' => List.generate(5, (i) => 4 - i),
+              'gt.54' => List.generate(50, (i) => i + 55),
+              null => List.generate(50, (i) => 549 - i),
+              _ => <int>[],
+            };
+            return http.Response(
+              jsonEncode([
+                for (final id in ids)
+                  {
+                    'id': 'item-$id',
+                    'seq': id,
+                    'kind': id < 5 ? 'user' : 'text',
+                    'body': {'text': 'Message $id'},
+                  },
+              ]),
+              200,
+              request: request,
+            );
+          }
           final backfill = query.containsKey('seq');
           await (backfill
               ? older.future
@@ -1104,11 +1145,12 @@ void main() {
 
     Future<TalkFeed> open() async =>
         (await tester.runAsync(() async => agents.talk('history')))!;
-    Future<void> show(TalkFeed feed) => tester.pumpWidget(
+    Future<void> show(TalkFeed feed, {String? seenKey}) => tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: TalkView(
             key: ObjectKey(feed),
+            seenKey: seenKey,
             feed: feed,
             working: false,
             onAnswer: (_, _, _) {},
@@ -1178,15 +1220,69 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     feed.dispose();
     firstClosed = true;
+    unreadScenario = true;
+    SharedPreferences.setMockInitialValues({});
     final cached = await open();
-    addTearDown(cached.dispose);
-    await show(cached);
+    await show(cached, seenKey: 'chatSeen.offline');
+    await tester.pumpAndSettle();
     expect(latest, findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(cached.items.length, 50);
-    expect(find.text('Another message'), findsNothing);
+
+    // Keep painting the transcript during the lookup and after a refusal.
+    await deliver(cached, reopen, 100);
+    await tester.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    lookup.complete();
+    for (var i = 0; i < 100 && failedRequests == 0; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump();
+    }
+    expect(failedRequests, 1);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('item-549')), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
-    reopen.complete();
+    cached.dispose();
+    expect(
+      (await SharedPreferences.getInstance()).getInt('chatSeen.offline'),
+      isNull,
+    );
+
+    failLookup = false;
+    requested.clear();
+    final paged = await open();
+    addTearDown(paged.dispose);
+    await show(paged, seenKey: 'chatSeen.firstVisit');
+    for (var i = 0; i < 100 && !paged.hasLaterPage; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('545 new since you left').hitTestable(), findsOneWidget);
+    expect(paged.items.length, lessThan(150));
+    expect(requested.where((q) => q['select'] == 'seq').single['limit'], '1');
+    expect(
+      requested.singleWhere((q) => q['seq'] == 'gte.5')['order'],
+      startsWith('seq.asc'),
+    );
+    expect(paged.visibleItems.last.seq, 54);
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    position.jumpTo(position.maxScrollExtent);
+    for (var i = 0; i < 100 && paged.visibleItems.last.seq == 54; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump();
+    }
+    expect(paged.visibleItems.last.seq, 104);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('shows pictures sent and received using private chat storage', (

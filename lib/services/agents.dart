@@ -3033,6 +3033,90 @@ class TalkFeed extends ChangeNotifier {
   /// Whether everything the chat has said has been read.
   bool get historyComplete => _historyComplete;
 
+  bool get recentLoaded => _before != null || _historyComplete;
+
+  // When the first unread reply precedes the recent page, show the page
+  // around it. The intervening pages are fetched as the reader moves down.
+  int? _windowStart;
+  int? _windowEnd;
+  bool _readingWindow = false;
+
+  bool get hasLaterPage => _windowEnd != null;
+  List<ChatItem> get visibleItems => _windowEnd == null
+      ? items
+      : items.takeWhile((item) => item.seq <= _windowEnd!).toList();
+
+  Future<({int seq, int count, List<Map<String, dynamic>> rows})?> unreadPage(
+    int seen,
+    int end,
+  ) async {
+    final result = await _client!
+        .from('chat_items')
+        .select('seq')
+        .eq('chat_id', chat)
+        .gt('seq', seen)
+        .lte('seq', end)
+        .inFilter('kind', ChatItem.messageKinds)
+        .order('seq', ascending: true)
+        .limit(1)
+        .count(CountOption.exact);
+    if (result.data.isEmpty) return null;
+    if (_closed) return null;
+    final seq = result.data.first['seq'] as int;
+    final rows = seq < _before!
+        ? await _rowsForChat()
+              .gte('seq', seq)
+              .order('seq', ascending: true)
+              .limit(_recentCount)
+        : <Map<String, dynamic>>[];
+    return (seq: seq, count: result.count, rows: rows);
+  }
+
+  void showUnreadPage(List<Map<String, dynamic>> rows) {
+    if (rows.isEmpty) return;
+    _windowStart = rows.first['seq'] as int;
+    final end = rows.last['seq'] as int;
+    if (end + 1 < _before!) _windowEnd = end;
+    _take(rows, history: true, announce: false);
+    if (_windowEnd == null) _before = _windowStart;
+  }
+
+  Future<void> readLaterPage() async {
+    final end = _windowEnd;
+    if (end == null || _readingWindow) return;
+    _readingWindow = true;
+    try {
+      final rows = await _rowsForChat()
+          .gt('seq', end)
+          .order('seq', ascending: true)
+          .limit(_recentCount);
+      if (_closed || _windowEnd != end) return;
+      final next = rows.isEmpty ? end : rows.last['seq'] as int;
+      if (rows.length < _recentCount || next + 1 >= _before!) {
+        _windowEnd = null;
+        _before = _windowStart;
+      } else {
+        _windowEnd = next;
+      }
+      _take(rows, history: true, announce: false);
+      notifyListeners();
+    } catch (_) {
+      // The next scroll retries the same page.
+    } finally {
+      _readingWindow = false;
+    }
+  }
+
+  void skipToRecent() {
+    if (!hasLaterPage) return;
+    _windowEnd = null;
+    _windowStart = null;
+    _historyComplete = false;
+    _wantOlder = false;
+    _byId.removeWhere((_, item) => item.seq < _before!);
+    items = items.where((item) => item.seq >= _before!).toList();
+  }
+
   bool historyReaches(int seq) =>
       _historyComplete || (_before != null && _before! <= seq + 1);
 
@@ -3151,7 +3235,7 @@ class TalkFeed extends ChangeNotifier {
     _readingHistory = true;
     try {
       while (!_closed && !_historyComplete) {
-        final before = _before;
+        final before = _windowEnd == null ? _before : _windowStart;
         // The latest page at once; one before it only when wanted.
         if (before != null && !_wantOlder) break;
         final limit = before == null ? _recentCount : 200;
@@ -3159,8 +3243,19 @@ class TalkFeed extends ChangeNotifier {
         final rows = await (before == null ? query : query.lt('seq', before))
             .order('seq', ascending: false)
             .limit(limit);
-        if (_closed) return;
-        if (rows.isNotEmpty) _before = rows.last['seq'] as int;
+        if (_closed ||
+            (before != null &&
+                before != (_windowEnd == null ? _before : _windowStart))) {
+          return;
+        }
+        if (rows.isNotEmpty) {
+          final first = rows.last['seq'] as int;
+          if (_windowEnd == null) {
+            _before = first;
+          } else {
+            _windowStart = first;
+          }
+        }
         _historyComplete = rows.length < limit;
         loaded = true;
         if (before != null) _wantOlder = false;
