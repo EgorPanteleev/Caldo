@@ -4239,6 +4239,14 @@ void main() {
               state: ChatState.ended,
               updatedAt: now,
             ),
+            for (var i = 0; i < 16; i++)
+              Chat(
+                id: 'older-$i',
+                title: 'Older chat $i',
+                agent: 'shell',
+                state: ChatState.ended,
+                updatedAt: now.subtract(Duration(days: i + 1)),
+              ),
           ];
         addTearDown(() {
           agents
@@ -4332,6 +4340,19 @@ void main() {
         await tester.pump();
         expect(ungrouped, findsOneWidget);
         expect(selected(allTab), isTrue);
+
+        // A chat can pass behind the pinned filters within the list viewport.
+        final list = Scrollable.of(tester.element(grouped));
+        expect(
+          tester.getTopLeft(find.byWidget(list.widget)).dy,
+          lessThanOrEqualTo(island.top),
+        );
+        list.position.jumpTo(tester.getCenter(grouped).dy - island.center.dy);
+        await tester.pump();
+        expect(tester.getRect(tabInk(caldoTab)), projectBounds);
+        expect(tester.getCenter(grouped).dy, closeTo(island.center.dy, 1));
+        list.position.jumpTo(0);
+        await tester.pump();
 
         await tester.longPress(grouped);
         await tester.pump();

@@ -417,6 +417,20 @@ class _AgentsScreenState extends State<AgentsScreen> {
     _lendBar(foot, canStart: canStart && !picking);
     final family = Chat.families(chats, activityAt: _agents.activityAt);
     final only = _agents.project(_only);
+    final tabs = _agents.signedIn && _agents.projects.isNotEmpty
+        ? DeskColumn(
+            child: _ProjectTabs(
+              only: only?.id,
+              onPick: _pickProject,
+              unread: _unread,
+            ),
+          )
+        : null;
+    final hasRows =
+        _agents.signedIn &&
+        _agents.loaded &&
+        _agents.workers.isNotEmpty &&
+        chats.isNotEmpty;
     final Widget body;
     if (!_agents.signedIn) {
       body = _empty(
@@ -467,42 +481,55 @@ class _AgentsScreenState extends State<AgentsScreen> {
       }
       final shown = [for (final (c, d, _) in rows) (c, d)];
       body = DeskGutter(
-        builder: (context, gutter) => ListView.builder(
-          padding: EdgeInsets.fromLTRB(
-            gutter,
-            HeadRoom.of(context),
-            gutter,
-            BarRoom.of(context) + 16,
-          ),
-          itemCount: rows.length,
-          itemBuilder: (context, i) {
-            const inset = 8.0;
-            final (chat, depth, fold) = rows[i];
-            final row = _ChatRow(
-              chat: chat,
-              unread: (_unread[chat.id] ?? 0) > 0
-                  ? _UnreadBadge(count: _unread[chat.id]!)
-                  : null,
-              depth: depth,
-              inset: inset,
-              fold: fold,
-              picking: picking,
-              picked: _picked.contains(chat.id),
-              onPick: () => _pick(chat),
-            );
-            final lines = _FamilyLines.of(shown, i, folds: fold != null);
-            if (!lines.draws) return row;
-            return Stack(
-              children: [
-                row,
-                Positioned.fill(
-                  left: inset,
-                  right: inset,
-                  child: IgnorePointer(child: lines),
+        builder: (context, gutter) => CustomScrollView(
+          slivers: [
+            if (tabs != null)
+              PinnedHeaderSliver(
+                child: Padding(
+                  padding: EdgeInsets.only(top: HeadRoom.of(context)),
+                  child: tabs,
                 ),
-              ],
-            );
-          },
+              ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                gutter,
+                tabs == null ? HeadRoom.of(context) : 0,
+                gutter,
+                BarRoom.of(context) + 16,
+              ),
+              sliver: SliverList.builder(
+                itemCount: rows.length,
+                itemBuilder: (context, i) {
+                  const inset = 8.0;
+                  final (chat, depth, fold) = rows[i];
+                  final row = _ChatRow(
+                    chat: chat,
+                    unread: (_unread[chat.id] ?? 0) > 0
+                        ? _UnreadBadge(count: _unread[chat.id]!)
+                        : null,
+                    depth: depth,
+                    inset: inset,
+                    fold: fold,
+                    picking: picking,
+                    picked: _picked.contains(chat.id),
+                    onPick: () => _pick(chat),
+                  );
+                  final lines = _FamilyLines.of(shown, i, folds: fold != null);
+                  if (!lines.draws) return row;
+                  return Stack(
+                    children: [
+                      row,
+                      Positioned.fill(
+                        left: inset,
+                        right: inset,
+                        child: IgnorePointer(child: lines),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       );
     }
@@ -555,18 +582,12 @@ class _AgentsScreenState extends State<AgentsScreen> {
           head: DeskColumn(child: head),
           body: Builder(
             builder: (context) {
-              if (!_agents.signedIn || _agents.projects.isEmpty) return body;
+              if (tabs == null || hasRows) return body;
               return Padding(
                 padding: EdgeInsets.only(top: HeadRoom.of(context)),
                 child: Column(
                   children: [
-                    DeskColumn(
-                      child: _ProjectTabs(
-                        only: only?.id,
-                        onPick: _pickProject,
-                        unread: _unread,
-                      ),
-                    ),
+                    tabs,
                     Expanded(child: HeadRoom(height: 0, child: body)),
                   ],
                 ),
