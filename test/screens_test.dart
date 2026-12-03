@@ -2295,7 +2295,7 @@ void main() {
     expect(find.text('Pin'), findsOneWidget);
     await tester.tap(find.text('Select all'));
     await tester.pumpAndSettle();
-    expect(find.text('2'), findsOneWidget);
+    expect(find.bySemanticsLabel('2 selected'), findsOneWidget);
     expect(badge, findsNWidgets(2));
     expect(stop.hitTestable(), findsOneWidget);
     expect(tester.getCenter(stop).dy, lessThan(tester.getTopLeft(calendar).dy));
