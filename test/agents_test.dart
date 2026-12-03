@@ -5000,6 +5000,7 @@ void main() {
         ...held,
         'id': 'ended',
         'title': 'Ended chat',
+        'note': 'First line\nSecond line',
         'project_id': 'p',
       }..['state'] = 'ended';
       final worker = {
@@ -5082,6 +5083,19 @@ void main() {
         find.descendant(of: find.byType(Badge), matching: find.text('7')),
         findsOneWidget,
       );
+      final endedRow = find.ancestor(
+        of: find.text('Ended chat'),
+        matching: find.byType(InkWell),
+      );
+      final timestamp = find.descendant(
+        of: endedRow,
+        matching: find.text(Dates.time(DateTime.parse(now))),
+      );
+      final halfway =
+          (tester.getBottomRight(timestamp).dy +
+              tester.getBottomRight(endedRow).dy) /
+          2;
+      expect(tester.getCenter(find.byType(Badge)).dy, closeTo(halfway, 2));
       expect(find.text('7'), findsNWidgets(3));
       await tester.tap(find.text('Project'));
       await tester.pump();
