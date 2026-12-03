@@ -3063,6 +3063,9 @@ class TalkFeed extends ChangeNotifier {
   /// Whether everything the chat has said has been read.
   bool get historyComplete => _historyComplete;
 
+  bool historyReaches(int seq) =>
+      _historyComplete || (_before != null && _before! <= seq + 1);
+
   /// The page before the earliest item read, fetched as the reader scrolls
   /// up towards it. The whole history used to be read the moment a chat
   /// opened, five hundred items a page however long it ran — a long
@@ -3089,6 +3092,7 @@ class TalkFeed extends ChangeNotifier {
         },
     ], history: true);
     loaded = true;
+    _historyComplete = true;
   }
 
   /// Words of an answer as the channel brings them: for tests.
@@ -3188,15 +3192,13 @@ class TalkFeed extends ChangeNotifier {
         if (_closed) return;
         if (rows.isNotEmpty) _before = rows.last['seq'] as int;
         _historyComplete = rows.length < limit;
-        final first = !loaded;
         loaded = true;
         if (before != null) _wantOlder = false;
-        _take(rows, history: true, announce: !first);
-        if (first) notifyListeners();
+        _take(rows, history: true, announce: false);
+        notifyListeners();
       }
     } catch (_) {
-      // Resume at the same page on the next poll, or the next scroll.
-      _wantOlder = false;
+      // Keep the requested page pending for the next poll.
     } finally {
       _readingHistory = false;
     }

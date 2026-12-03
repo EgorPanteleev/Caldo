@@ -863,18 +863,20 @@ class _UnreadBadgeState extends State<_UnreadBadge> {
     builder: (context, result) {
       final count = result.data ?? 0;
       if (count == 0) return const SizedBox.shrink();
-      final p = AppTheme.of(context);
-      final ink = widget.chat.muted
-          ? p.muted
-          : AppTheme.accentOf(context).color;
       return Padding(
-        padding: const EdgeInsetsDirectional.only(end: 5),
+        padding: const EdgeInsetsDirectional.only(start: 8),
         child: Semantics(
           label: S.of(context).chatNewSince(count),
           excludeSemantics: true,
           child: Badge(
-            backgroundColor: ink,
-            textColor: ListStyle.markOn(ink),
+            backgroundColor: const Color(0xff455968),
+            textColor: Colors.white,
+            largeSize: 22,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            textStyle: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
             label: Text('$count'),
           ),
         ),
@@ -1007,7 +1009,6 @@ class _ChatRow extends StatelessWidget {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  ?unread,
                                   if (chat.muted) ...[
                                     Icon(
                                       Icons.notifications_off_outlined,
@@ -1036,18 +1037,25 @@ class _ChatRow extends StatelessWidget {
                                 ],
                               ),
                               const SizedBox(height: 3),
-                              Text.rich(
-                                _infoLine(
-                                  context,
-                                  chat,
-                                  project: project ?? depth == 0,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: p.muted,
-                                  fontSize: 12.5,
-                                ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text.rich(
+                                      _infoLine(
+                                        context,
+                                        chat,
+                                        project: project ?? depth == 0,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: p.muted,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                  ),
+                                  ?unread,
+                                ],
                               ),
                               if (draft != null)
                                 Text.rich(
@@ -3656,6 +3664,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   ? ValueListenableBuilder(
                       valueListenable: talk.state,
                       builder: (context, heard, _) => TalkView(
+                        key: ObjectKey(talk),
                         feed: talk,
                         seenKey: 'chatSeen.${widget.chat}',
                         marks: [
