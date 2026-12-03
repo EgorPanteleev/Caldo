@@ -1545,6 +1545,42 @@ void main() {
     expect(prefs.getInt('chatSeen.c'), 8);
   });
 
+  testWidgets('opens a long conversation at its first unread reply', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'chatSeen.c': 35});
+    final feed = TalkFeed.held('c', [
+      for (var seq = 0; seq < 100; seq++)
+        ChatItem(
+          id: 'm$seq',
+          seq: seq,
+          kind: seq == 36 ? 'user' : 'text',
+          body: {'text': 'Message $seq'},
+        ),
+    ]);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TalkView(
+            feed: feed,
+            working: false,
+            onAnswer: (_, _, _) {},
+            seenKey: 'chatSeen.c',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final marker = find.text('63 new since you left');
+    expect(tester.getTopLeft(marker).dy, inInclusiveRange(0, 60));
+    expect(find.byKey(const ValueKey('m99')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('chatSeen.c'), inInclusiveRange(37, 98));
+  });
+
   testWidgets('a chat shows where its subchats were begun', (tester) async {
     final now = DateTime.now();
     DateTime at(int minute) =>
