@@ -4383,7 +4383,12 @@ void main() {
       final island = find
           .ancestor(of: find.text('All'), matching: find.byType(Material))
           .first;
-      expect(tester.widget<Material>(island).type, MaterialType.transparency);
+      final background = tester.widget<Material>(island);
+      expect(background.shape, isA<StadiumBorder>());
+      expect(
+        background.color,
+        AppTheme.of(tester.element(island)).panelHi.withValues(alpha: 0.88),
+      );
       expect(
         tester.getTopLeft(island).dy,
         greaterThanOrEqualTo(tester.getBottomLeft(header).dy),
