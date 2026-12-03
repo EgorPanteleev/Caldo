@@ -71,11 +71,12 @@ part 'chat_subscriptions.dart';
 /// plugins and skills, and the terminal itself to write in. A task handed
 /// to a Claude model is done as one of these chats, and listed here too.
 class AgentsScreen extends StatefulWidget {
-  /// Whether this is the screen on show: the chats are read, and heard
-  /// changing, only while it is.
+  /// Whether this is the screen on show.
   final ValueListenable<bool>? shown;
 
-  const AgentsScreen({super.key, this.shown});
+  final bool watchOffstage;
+
+  const AgentsScreen({super.key, this.shown, this.watchOffstage = false});
 
   @override
   State<AgentsScreen> createState() => _AgentsScreenState();
@@ -128,7 +129,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
 
   void _refreshUnread() {
     final prefs = _prefs;
-    if (prefs == null || !_watching) return;
+    if (prefs == null || !_watching || !_agents.signedIn) return;
     final pending = <String, _UnreadPosition>{};
     final ids = <String>{};
     for (final chat in _agents.chats.where((chat) => chat.inChat)) {
@@ -138,10 +139,18 @@ class _AgentsScreenState extends State<AgentsScreen> {
       final position = (
         seen: seen,
         updatedAt: chat.updatedAt,
-        revision: _agents.listRevision,
+        revision: _agents.unreadRevision(chat.id),
       );
       final old = _positions[chat.id];
       if (old == position) continue;
+      if (old == null || old.seen != seen) {
+        final saved = _agents.savedUnread(prefs, key, seen);
+        if (saved != null) {
+          _unread[chat.id] = saved;
+        } else {
+          _unread.remove(chat.id);
+        }
+      }
       _positions[chat.id] = position;
       final local = _agents.localUnreadCount(key, seen);
       if (local != null &&
@@ -172,7 +181,16 @@ class _AgentsScreenState extends State<AgentsScreen> {
       setState(() {
         for (final entry in batch.entries) {
           if (_positions[entry.key] == entry.value) {
-            _unread[entry.key] = counts[entry.key] ?? 0;
+            final count = counts[entry.key] ?? 0;
+            _unread[entry.key] = count;
+            unawaited(
+              _agents.saveUnread(
+                _prefs!,
+                'chatSeen.${entry.key}',
+                entry.value.seen,
+                count,
+              ),
+            );
           }
         }
       });
@@ -242,11 +260,23 @@ class _AgentsScreenState extends State<AgentsScreen> {
 
   void _follow() {
     final shown = widget.shown?.value ?? true;
-    if (shown == _watching) return;
-    _watching = shown;
+
     // Off the tab, what was picked is put down, as tasks' are.
     if (!shown && _picked.isNotEmpty) setState(_picked.clear);
-    shown ? _agents.watch() : _agents.unwatch();
+    final watch = shown || widget.watchOffstage;
+    if (watch == _watching) return;
+    _watching = watch;
+    watch ? _agents.watch() : _agents.unwatch();
+  }
+
+  @override
+  void didUpdateWidget(AgentsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.shown != widget.shown) {
+      oldWidget.shown?.removeListener(_follow);
+      widget.shown?.addListener(_follow);
+    }
+    _follow();
   }
 
   void _pick(Chat chat) {
@@ -349,6 +379,8 @@ class _AgentsScreenState extends State<AgentsScreen> {
 
   /// Signed in or out while on show: watched again with the new client.
   void _signedInOrOut() {
+    _positions.clear();
+    _unread.clear();
     if (!_watching) return setState(() {});
     _agents
       ..unwatch()
