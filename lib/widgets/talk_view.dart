@@ -530,9 +530,10 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
         : items.where((item) => item.seq > left && _Layout.counts(item)).length;
     final down = _far || feed.hasLaterPage || unread > 0
         ? Positioned(
-            right: 14,
+            left: 0,
+            right: 0,
             bottom: widget.padding.bottom + widget.bottomOverlap + 12,
-            child: _DownButton(count: unread, onTap: _toFoot),
+            child: Center(child: _DownButton(count: unread, onTap: _toFoot)),
           )
         : null;
     return LayoutBuilder(
@@ -2683,6 +2684,7 @@ class _DownButton extends StatelessWidget {
     return SizedBox.square(
       dimension: 48,
       child: Stack(
+        alignment: Alignment.topCenter,
         clipBehavior: Clip.none,
         children: [
           Positioned.fill(
@@ -2700,7 +2702,6 @@ class _DownButton extends StatelessWidget {
           if (count > 0)
             Positioned(
               top: -6,
-              right: -2,
               child: IgnorePointer(
                 child: Container(
                   constraints: const BoxConstraints(minWidth: 20),

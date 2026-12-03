@@ -1644,6 +1644,8 @@ void main() {
   testWidgets('opens a long conversation at its first unread reply', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     SharedPreferences.setMockInitialValues({'chatSeen.c': 35});
     final feed = TalkFeed.held('c', [
       for (var seq = 0; seq < 100; seq++)
@@ -1668,6 +1670,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(find.byIcon(Icons.keyboard_arrow_down_rounded)).dx,
+      tester.getCenter(find.byType(TalkView)).dx,
+    );
     final marker = find.text('63 new since you left');
     expect(tester.getTopLeft(marker).dy, inInclusiveRange(0, 60));
     expect(find.byKey(const ValueKey('m99')), findsNothing);
