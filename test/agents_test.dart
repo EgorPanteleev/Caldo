@@ -4902,7 +4902,9 @@ void main() {
       });
 
       final s = S.forCode('en');
-      final start = find.text(s.chatStartDialog);
+      final start = supported
+          ? find.byTooltip(s.chatStartDialog)
+          : find.text(s.chatStartDialog);
       final send = find.byTooltip(s.chatSendNow);
       final field = find.byType(TextField);
       final opening = find.text('Tidy up the calendar header spacing.');
@@ -4924,6 +4926,14 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         return;
       }
+      expect(
+        find.descendant(
+          of: start,
+          matching: find.byIcon(Icons.play_arrow_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.getSize(start).width, tester.getSize(start).height);
       await tester.enterText(field, '  ');
       await tester.pump();
       expect(start, findsOneWidget);
