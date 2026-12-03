@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase/supabase.dart';
 
 import '../l10n/strings.dart';
@@ -1065,6 +1066,26 @@ class Agents extends ChangeNotifier {
   Object? error;
   bool _checkingWorkers = false;
   int _loadRevision = 0;
+
+  int get listRevision => _loadRevision;
+
+  Future<int> unreadCount(String chat, int seen) async {
+    final client = _client;
+    if (client == null) return 0;
+    return await client
+        .from('chat_items')
+        .count()
+        .eq('chat_id', chat)
+        .gt('seq', seen)
+        .inFilter('kind', ChatItem.messageKinds);
+  }
+
+  Future<void> keepSeen(String key, int seq) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (seq <= (ChatItem.seenIn(prefs, key) ?? -1)) return;
+    await prefs.setInt(key, seq);
+    notifyListeners();
+  }
 
   final _drafts = <String, ValueNotifier<String>>{};
 
@@ -2927,6 +2948,14 @@ typedef ChatPull = ({String repo, int number, String? url, DateTime? at});
 /// tool it used (and what came of it), a question for the user, a note.
 @immutable
 class ChatItem {
+  static const messageKinds = ['text', 'ask'];
+
+  /// Older builds could save the temporary sequence of an unsent local echo.
+  static int? seenIn(SharedPreferences prefs, String key) {
+    final seq = prefs.getInt(key);
+    return seq != null && seq <= TalkFeed._maxServerSeq ? seq : null;
+  }
+
   final String id;
   final int seq;
   final String kind;

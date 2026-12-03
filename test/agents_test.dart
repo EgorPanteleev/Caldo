@@ -1538,6 +1538,7 @@ void main() {
     expect(find.text('dart'), findsOneWidget);
     // Read up to the first answer when last left: one answer came since.
     expect(find.text('1 new since you left'), findsOneWidget);
+    feed.said('One more thing', 'pending');
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
     final prefs = await SharedPreferences.getInstance();
@@ -4701,6 +4702,19 @@ void main() {
           ),
           httpClient: MockClient((request) async {
             final table = request.url.pathSegments.last;
+            if (table == 'chat_items') {
+              final query = request.url.queryParameters;
+              final count =
+                  query['chat_id'] == 'eq.ended' && query['seq'] == 'gt.-1'
+                  ? 7
+                  : 0;
+              return http.Response(
+                '',
+                200,
+                headers: {'content-range': '*/$count'},
+                request: request,
+              );
+            }
             if (request.method == 'PATCH' && table == 'chats') {
               patched.add(request.url);
               held.addAll(
@@ -4734,6 +4748,14 @@ void main() {
       });
 
       await pump(tester, 'en', const AgentsScreen());
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: find.byType(Badge), matching: find.text('7')),
+        findsOneWidget,
+      );
+      await agents.keepSeen('chatSeen.ended', 8);
+      await tester.pumpAndSettle();
+      expect(find.byType(Badge), findsNothing);
       final s = S.forCode('en');
       // Only the held one has it, on its own card.
       final start = find.byTooltip(s.chatStartNow);

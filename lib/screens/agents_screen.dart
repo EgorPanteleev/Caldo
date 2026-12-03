@@ -119,10 +119,16 @@ class _AgentsScreenState extends State<AgentsScreen> {
   final _folded = <String>{};
   static const _foldedKey = 'agentsFolded';
 
+  SharedPreferences? _prefs;
+
   Future<void> _readFolds() async {
     final prefs = await SharedPreferences.getInstance();
     final kept = prefs.getStringList(_foldedKey) ?? const [];
-    if (mounted && kept.isNotEmpty) setState(() => _folded.addAll(kept));
+    if (!mounted) return;
+    setState(() {
+      _prefs = prefs;
+      _folded.addAll(kept);
+    });
   }
 
   void _fold(Chat chat) {
@@ -376,6 +382,15 @@ class _AgentsScreenState extends State<AgentsScreen> {
             final (chat, depth, fold) = rows[i];
             final row = _ChatRow(
               chat: chat,
+              unread: _prefs == null || !chat.inChat
+                  ? null
+                  : _UnreadBadge(
+                      key: ValueKey(chat.id),
+                      chat: chat,
+                      seen:
+                          ChatItem.seenIn(_prefs!, 'chatSeen.${chat.id}') ?? -1,
+                      revision: _agents.listRevision,
+                    ),
               depth: depth,
               inset: inset,
               fold: fold,
@@ -794,6 +809,65 @@ class _ChatLogo extends StatelessWidget {
 /// what runs it, then what it last noted. A subchat ([depth] over 0) is
 /// set in under the chat it is part of, smaller, without the project it
 /// shares with it.
+class _UnreadBadge extends StatefulWidget {
+  final Chat chat;
+  final int seen;
+  final int revision;
+
+  const _UnreadBadge({
+    super.key,
+    required this.chat,
+    required this.seen,
+    required this.revision,
+  });
+
+  @override
+  State<_UnreadBadge> createState() => _UnreadBadgeState();
+}
+
+class _UnreadBadgeState extends State<_UnreadBadge> {
+  late Future<int> _count = _read();
+
+  Future<int> _read() =>
+      Agents.instance.unreadCount(widget.chat.id, widget.seen);
+
+  @override
+  void didUpdateWidget(_UnreadBadge old) {
+    super.didUpdateWidget(old);
+    if (old.seen != widget.seen ||
+        old.revision != widget.revision ||
+        old.chat.updatedAt != widget.chat.updatedAt) {
+      _count = _read();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<int>(
+    key: ValueKey(widget.seen),
+    future: _count,
+    builder: (context, result) {
+      final count = result.data ?? 0;
+      if (count == 0) return const SizedBox.shrink();
+      final p = AppTheme.of(context);
+      final ink = widget.chat.muted
+          ? p.muted
+          : AppTheme.accentOf(context).color;
+      return Padding(
+        padding: const EdgeInsetsDirectional.only(end: 5),
+        child: Semantics(
+          label: S.of(context).chatNewSince(count),
+          excludeSemantics: true,
+          child: Badge(
+            backgroundColor: ink,
+            textColor: ListStyle.markOn(ink),
+            label: Text('$count'),
+          ),
+        ),
+      );
+    },
+  );
+}
+
 class _ChatRow extends StatelessWidget {
   final Chat chat;
   final int depth;
@@ -808,6 +882,7 @@ class _ChatRow extends StatelessWidget {
 
   /// Its subchats' fold, under its logo; null for a chat with none.
   final Widget? fold;
+  final Widget? unread;
 
   /// Whether its project is named; by default, unless it is a subchat.
   final bool? project;
@@ -820,6 +895,7 @@ class _ChatRow extends StatelessWidget {
     this.depth = 0,
     this.inset = 0,
     this.fold,
+    this.unread,
     this.project,
   });
 
@@ -915,6 +991,7 @@ class _ChatRow extends StatelessWidget {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
+                                  ?unread,
                                   if (chat.muted) ...[
                                     Icon(
                                       Icons.notifications_off_outlined,
