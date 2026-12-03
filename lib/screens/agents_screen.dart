@@ -1063,9 +1063,7 @@ class _ChatRow extends StatelessWidget {
                                   children: [
                                     TextSpan(
                                       text: '${s.chatDraft} ',
-                                      style: TextStyle(
-                                        color: AppColors.danger,
-                                      ),
+                                      style: TextStyle(color: AppColors.danger),
                                     ),
                                     TextSpan(text: draft),
                                   ],
@@ -1077,8 +1075,7 @@ class _ChatRow extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               )
-                            else if (note case final note?
-                                when note.isNotEmpty)
+                            else if (note case final note? when note.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(top: 3),
                                 child: Text(
@@ -5217,42 +5214,14 @@ class _InputRow extends StatelessWidget {
                     onAttach!();
                   },
           );
-    Widget send(double maxStartWidth) => ListenableBuilder(
+    final send = ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
         final written = controller.text.trim().isNotEmpty;
         final ready = written || files.isNotEmpty;
-        if (!ready && onStart != null) {
-          return ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxStartWidth),
-            child: Tooltip(
-              message: s.chatStartDialog,
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, _buttonSize),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                ),
-                onPressed: sending ? null : onStart,
-                icon: sending
-                    ? SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: p.muted,
-                        ),
-                      )
-                    : const Icon(Icons.play_arrow_rounded, size: 20),
-                label: Text(
-                  s.chatStartDialog,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-          );
-        }
+        final start = !ready && onStart != null;
         final stop = onStop != null && !ready;
-        final emphasized = ready && !sending;
+        final emphasized = (ready || start) && !sending;
         final later = onLater != null && written && !sending
             ? () {
                 HapticFeedback.mediumImpact();
@@ -5268,12 +5237,22 @@ class _InputRow extends StatelessWidget {
                 ? null
                 : () {
                     HapticFeedback.selectionClick();
-                    stop ? onStop!() : onSend();
+                    if (start) {
+                      onStart!();
+                    } else if (stop) {
+                      onStop!();
+                    } else {
+                      onSend();
+                    }
                   },
             onLongPress: later,
             onSecondaryTap: later,
             child: Tooltip(
-              message: stop ? s.chatInterrupt : s.chatSendNow,
+              message: start
+                  ? s.chatStartDialog
+                  : stop
+                  ? s.chatInterrupt
+                  : s.chatSendNow,
               // Leave the long press to the scheduling action.
               triggerMode: later == null
                   ? TooltipTriggerMode.longPress
@@ -5291,7 +5270,11 @@ class _InputRow extends StatelessWidget {
                         ),
                       )
                     : Icon(
-                        stop ? Icons.stop_rounded : Icons.arrow_upward_rounded,
+                        start
+                            ? Icons.play_arrow_rounded
+                            : stop
+                            ? Icons.stop_rounded
+                            : Icons.arrow_upward_rounded,
                         color: emphasized
                             ? colors.onPrimary
                             : stop
@@ -5364,16 +5347,14 @@ class _InputRow extends StatelessWidget {
             ?previews,
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
-              child: LayoutBuilder(
-                builder: (context, box) => Row(
-                  children: [
-                    if (onCommands case final commands?)
-                      _SlashButton(onTap: commands),
-                    ?attach,
-                    const Spacer(),
-                    send(box.maxWidth * 0.53),
-                  ],
-                ),
+              child: Row(
+                children: [
+                  if (onCommands case final commands?)
+                    _SlashButton(onTap: commands),
+                  ?attach,
+                  const Spacer(),
+                  send,
+                ],
               ),
             ),
           ],
@@ -5392,7 +5373,7 @@ class _InputRow extends StatelessWidget {
               Expanded(child: field),
               if (attach != null)
                 SizedBox.square(dimension: _buttonSize, child: attach),
-              send(box.maxWidth * 0.53),
+              send,
             ],
           ),
           Positioned(
