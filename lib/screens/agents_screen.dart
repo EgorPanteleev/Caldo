@@ -5890,7 +5890,10 @@ class _ProjectTabs extends StatelessWidget {
           highlightColor: Colors.transparent,
           onTap: () => onPick(id),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+            constraints: BoxConstraints(
+              minHeight: 48,
+              minWidth: share.clamp(48.0, double.infinity),
+            ),
             child: Center(
               child: Ink(
                 decoration: ShapeDecoration(
@@ -5899,52 +5902,46 @@ class _ProjectTabs extends StatelessWidget {
                       : Colors.transparent,
                   shape: pill,
                 ),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minWidth: share),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 5,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          name,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: selected
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                            color: selected ? ink : p.muted,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 5,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        name,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: selected ? ink : p.muted,
+                        ),
+                      ),
+                      if (count > 0) ...[
+                        const SizedBox(width: 5),
+                        DecoratedBox(
+                          decoration: ShapeDecoration(color: ink, shape: pill),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1,
+                            ),
+                            child: Text(
+                              '$count',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: ListStyle.markOn(ink),
+                              ),
+                            ),
                           ),
                         ),
-                        if (count > 0) ...[
-                          const SizedBox(width: 5),
-                          DecoratedBox(
-                            decoration: ShapeDecoration(
-                              color: ink,
-                              shape: pill,
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1,
-                              ),
-                              child: Text(
-                                '$count',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: ListStyle.markOn(ink),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
                       ],
-                    ),
+                    ],
                   ),
                 ),
               ),
