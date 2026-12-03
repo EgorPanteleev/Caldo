@@ -591,6 +591,7 @@ const Map<String, Object> en = {
   'chatHeld': "Not started",
   'chatWaiting': "Waiting for its task",
   'chatStartNow': "Start now",
+  'chatStartDialog': "Start dialog",
   'agentWaiting': "Waiting",
   'agentWorking': "Working",
   'agentAsking': "Needs you",

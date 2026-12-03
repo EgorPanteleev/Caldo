@@ -597,6 +597,7 @@ const Map<String, Object> kk = {
   'chatHeld': "Іске қосылмаған",
   'chatWaiting': "Тапсырмасын күтуде",
   'chatStartNow': "Қазір бастау",
+  'chatStartDialog': "Диалогті бастау",
   'agentWaiting': "Күтуде",
   'agentWorking': "Жұмыста",
   'agentAsking': "Сіз керексіз",

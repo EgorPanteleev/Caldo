@@ -693,9 +693,11 @@ class Worker {
     final db = await _db;
     final rows = await db
         .from('chat_later')
-        .select('id, chat_id, data, key, send_at, chats!inner(worker_id)')
+        .select('*, chats!inner(worker_id, state)')
         .eq('chats.worker_id', state.id)
+        .not('chats.state', 'in', '(waiting,new)')
         .order('send_at', ascending: true)
+        .order('id', ascending: true)
         .limit(200);
     final now = DateTime.now();
     DateTime? next;
@@ -719,6 +721,7 @@ class Worker {
         'kind': 'line',
         'data': row['data'],
         'key': row['key'],
+        'files': row['files'],
       });
     }
     _nextLater?.cancel();

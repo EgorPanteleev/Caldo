@@ -98,6 +98,8 @@ class AgentSpec {
     'later': true,
     // It takes files sent with a message down from `chat-files`.
     'files': true,
+    // It leaves the opening queue alone until the chat has started.
+    'opening_queue': talks,
     'pictures': talks,
     // It starts a chat's program again when its settings are changed
     // (`chat_in` `settings`).

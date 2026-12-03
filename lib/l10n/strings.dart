@@ -465,6 +465,7 @@ class S {
   String get chatEditTask => _word('chatEditTask');
   String get chatWaiting => _word('chatWaiting');
   String get chatStartNow => _word('chatStartNow');
+  String get chatStartDialog => _word('chatStartDialog');
   String get agentWaiting => _word('agentWaiting');
   String get agentWorking => _word('agentWorking');
   String get agentAsking => _word('agentAsking');

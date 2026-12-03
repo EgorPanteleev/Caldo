@@ -613,6 +613,7 @@ const Map<String, Object> fr = {
   'chatHeld': "Pas lancée",
   'chatWaiting': "Attend sa tâche",
   'chatStartNow': "Démarrer maintenant",
+  'chatStartDialog': "Démarrer le dialogue",
   'agentWaiting': "En attente",
   'agentWorking': "Au travail",
   'agentAsking': "A besoin de vous",

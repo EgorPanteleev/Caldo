@@ -637,6 +637,7 @@ const Map<String, Object> be = {
   'chatHeld': "Не запушчаны",
   'chatWaiting': "Чакае сваю задачу",
   'chatStartNow': "Пачаць зараз",
+  'chatStartDialog': "Пачаць дыялог",
   'agentWaiting': "Чакае",
   'agentWorking': "Працуе",
   'agentAsking': "Патрэбны вы",

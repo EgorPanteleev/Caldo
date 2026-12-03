@@ -52,6 +52,9 @@ class AgentKind {
   /// Whether its worker takes files sent with a message.
   final bool files;
 
+  /// Whether its worker leaves messages queued until the chat starts.
+  final bool openingQueue;
+
   /// Whether its worker starts a chat again with settings changed here.
   final bool settings;
 
@@ -101,6 +104,7 @@ class AgentKind {
     this.rules = false,
     this.later = false,
     this.files = false,
+    this.openingQueue = false,
     this.settings = false,
     this.accounts = false,
     this.events = false,
@@ -136,6 +140,7 @@ class AgentKind {
     rules: json['rules'] == true,
     later: json['later'] == true,
     files: json['files'] == true,
+    openingQueue: json['opening_queue'] == true,
     settings: json['settings'] == true,
     accounts: json['accounts'] == true,
     events: json['events'] == true,
@@ -573,27 +578,43 @@ typedef ChatRule = ({String name, String body});
 /// the chat's worker says it, so it goes while the phone is away.
 @immutable
 class LaterLine {
+  static const openingKey = 'opening-';
+
   final int id;
   final String text;
   final DateTime at;
   final String key;
+  final List files;
 
   const LaterLine({
     required this.id,
     required this.text,
     required this.at,
     this.key = '',
+    this.files = const [],
   });
 
   /// The chat carrying on after the usage limit, as the user asked.
   bool get carriesOn => key.startsWith(CarryOn.key);
 
-  factory LaterLine.fromJson(Map json) => LaterLine(
-    id: json['id'] as int,
-    text: json['data'] as String? ?? '',
-    at: DateTime.parse(json['send_at'] as String).toLocal(),
-    key: json['key'] as String? ?? '',
-  );
+  bool get beforeStart => key.startsWith(openingKey);
+
+  String get itemId => 'u$key';
+
+  factory LaterLine.fromJson(Map json) {
+    final key = json['key'] as String? ?? '';
+    final sentAt = json['send_at'] as String;
+    final createdAt = json['created_at'] as String?;
+    return LaterLine(
+      id: json['id'] as int,
+      text: json['data'] as String? ?? '',
+      at: DateTime.parse(
+        key.startsWith(openingKey) ? createdAt ?? sentAt : sentAt,
+      ).toLocal(),
+      key: key,
+      files: json['files'] as List? ?? const [],
+    );
+  }
 }
 
 @immutable
@@ -2040,6 +2061,12 @@ class Agents extends ChangeNotifier {
   AgentWorker? worker(String? id) =>
       workers.where((w) => w.id == id).firstOrNull;
 
+  AgentKind? kindOf(Chat? chat) => chat == null
+      ? null
+      : worker(
+          chat.workerId,
+        )?.agents.where((a) => a.id == chat.agent).firstOrNull;
+
   /// A cached heartbeat can go stale while the app is out of view.
   bool checkingWorker(Chat chat) =>
       _checkingWorkers &&
@@ -2247,13 +2274,42 @@ class Agents extends ChangeNotifier {
     return LaterLine.fromJson(row);
   }
 
+  /// Leave a message for the worker to deliver once the chat is running.
+  /// Use an already due time so the sending device's clock cannot delay it.
+  Future<LaterLine> queueOpeningLine(
+    String chat,
+    String text, {
+    List<Attachment> files = const [],
+  }) async {
+    if (kindOf(this.chat(chat))?.openingQueue != true) {
+      throw StateError('The worker cannot queue messages before launch');
+    }
+    final put = await _put(chat, files);
+    if (text.trim().isEmpty && put.isEmpty) {
+      throw StateError('The message is empty');
+    }
+    final row = await _client!
+        .from('chat_later')
+        .insert({
+          'chat_id': chat,
+          'data': text,
+          'send_at': DateTime.utc(1970).toIso8601String(),
+          'key': '${LaterLine.openingKey}${_key()}',
+          if (put.isNotEmpty) 'files': put,
+        })
+        .select()
+        .single();
+    return LaterLine.fromJson(row);
+  }
+
   /// What is left for [chat] and not yet said, soonest first.
   Future<List<LaterLine>> laterOf(String chat) async {
     final rows = await _client!
         .from('chat_later')
-        .select('id, data, send_at, key')
+        .select()
         .eq('chat_id', chat)
-        .order('send_at', ascending: true);
+        .order('send_at', ascending: true)
+        .order('id', ascending: true);
     return [for (final row in rows) LaterLine.fromJson(row)];
   }
 
