@@ -5170,6 +5170,10 @@ void main() {
       final badge = find.byType(Badge);
       expect(tester.getCenter(badge).dy, closeTo(tester.getCenter(info).dy, 1));
       expect(
+        tester.getCenter(badge).dy - tester.getCenter(timestamp).dy,
+        closeTo(tester.getSize(badge).height * 1.25, 1.5),
+      );
+      expect(
         tester.getTopRight(badge).dx,
         closeTo(tester.getTopRight(timestamp).dx, 1),
       );

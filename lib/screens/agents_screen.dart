@@ -1140,7 +1140,7 @@ class _ChatRow extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 3),
+                      SizedBox(height: unread == null ? 3 : 7),
                       if (unread == null)
                         info
                       else
