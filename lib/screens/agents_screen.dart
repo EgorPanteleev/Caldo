@@ -482,6 +482,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
       final shown = [for (final (c, d, _) in rows) (c, d)];
       body = DeskGutter(
         builder: (context, gutter) => CustomScrollView(
+          semanticChildCount: rows.length,
           slivers: [
             if (tabs != null)
               PinnedHeaderSliver(
