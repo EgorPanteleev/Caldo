@@ -7038,6 +7038,7 @@ void main() {
       ) async {
         final s = S.forCode(code);
         final now = DateTime.now();
+        final accent = AppAccent.presets[1];
         Chat chat(String id, String title, ChatState state) => Chat(
           id: id,
           workerId: 'w',
@@ -7072,7 +7073,12 @@ void main() {
             ..signedInForTest = null
             ..chats = const [];
         });
-        await pump(tester, code, const AgentsScreen());
+        await pump(
+          tester,
+          code,
+          const AgentsScreen(),
+          theme: AppTheme.dark(accent),
+        );
         for (final word in [
           s.chatIdle,
           s.chatRunning,
@@ -7103,6 +7109,30 @@ void main() {
           expect(at.dx, greaterThan(logo.center.dx));
           expect(at.dy, greaterThan(logo.center.dy));
         }
+
+        await tester.longPress(find.text('Delta'));
+        await tester.pump();
+        final finished = find.ancestor(
+          of: find.text('Delta'),
+          matching: find.byType(InkWell),
+        );
+        final selection = find.descendant(
+          of: finished,
+          matching: find.widgetWithIcon(Container, Icons.check_rounded),
+        );
+        final status = find.descendant(
+          of: finished,
+          matching: find.byIcon(Icons.check_circle_rounded),
+        );
+        final badge = tester.widget<Container>(selection);
+        final decoration = badge.decoration! as BoxDecoration;
+        expect(decoration.color, accent.color);
+        expect(decoration.borderRadius, BorderRadius.circular(3));
+        expect(
+          tester.getCenter(selection).dy,
+          lessThan(tester.getCenter(status).dy),
+        );
+
         // Finished, it still takes a message: its program runs.
         expect(chat('d', 'Delta', ChatState.finished).live, isTrue);
         expect(chat('e', 'Echo', ChatState.yourTurn).live, isTrue);

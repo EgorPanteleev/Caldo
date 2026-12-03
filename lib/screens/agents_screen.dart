@@ -752,7 +752,6 @@ class _ChatLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
     // A profile's large logo keeps the mark in proportion.
     final mark = size >= 60
         ? size * 0.16
@@ -760,6 +759,7 @@ class _ChatLogo extends StatelessWidget {
         ? 9.0
         : 8.0;
     final corner = mark + (size >= 60 ? 10 : 6);
+    final accent = AppTheme.accentOf(context).color;
     return SizedBox.square(
       dimension: size,
       child: Stack(
@@ -778,9 +778,22 @@ class _ChatLogo extends StatelessWidget {
           ),
           if (picked)
             PositionedDirectional(
-              end: -4,
-              top: -4,
-              child: Icon(Icons.check_circle_rounded, size: 18, color: p.text),
+              end: -2,
+              top: -2,
+              child: Container(
+                width: 14,
+                height: 14,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(3),
+                ),
+                child: Icon(
+                  Icons.check_rounded,
+                  size: 12,
+                  color: ListStyle.markOn(accent),
+                ),
+              ),
             ),
         ],
       ),
