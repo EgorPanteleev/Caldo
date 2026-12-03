@@ -151,6 +151,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
     widget.shown?.addListener(_follow);
     Account.instance.email.addListener(_signedInOrOut);
     _agents.addListener(_changed);
+    _agents.draftRevision.addListener(_changed);
     Selection.elsewhere.add(_picking);
     _follow();
     _readFolds();
@@ -161,6 +162,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
     widget.shown?.removeListener(_follow);
     Account.instance.email.removeListener(_signedInOrOut);
     _agents.removeListener(_changed);
+    _agents.draftRevision.removeListener(_changed);
     Selection.elsewhere.remove(_picking);
     _foot?.detach(this);
     if (_watching) _agents.unwatch();
@@ -317,7 +319,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
     final picked = _pickedChats;
     final picking = picked.isNotEmpty;
     _lendBar(foot, canStart: canStart && !picking);
-    final family = Chat.families(chats);
+    final family = Chat.families(chats, activityAt: _agents.activityAt);
     final only = _agents.project(_only);
     final Widget body;
     if (!_agents.signedIn) {
@@ -927,7 +929,8 @@ class _ChatRow extends StatelessWidget {
     final p = AppTheme.of(context);
     final s = S.of(context);
     final now = DateTime.now();
-    final at = chat.updatedAt;
+    final at = Agents.instance.activityAt(chat);
+    final draft = Agents.instance.draftPreview(chat.id);
     final when = DateUtils.isSameDay(at, now)
         ? Dates.time(at)
         : Dates.shortDay(at);
@@ -1062,7 +1065,28 @@ class _ChatRow extends StatelessWidget {
                                   ?unread,
                                 ],
                               ),
-                              if (note case final note? when note.isNotEmpty)
+                              if (draft != null)
+                                Text.rich(
+                                  TextSpan(
+                                    children: [
+                                      TextSpan(
+                                        text: '${s.chatDraft} ',
+                                        style: TextStyle(
+                                          color: AppColors.danger,
+                                        ),
+                                      ),
+                                      TextSpan(text: draft),
+                                    ],
+                                  ),
+                                  style: TextStyle(
+                                    color: p.muted,
+                                    fontSize: 13.5,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                )
+                              else if (note case final note?
+                                  when note.isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 3),
                                   child: Text(

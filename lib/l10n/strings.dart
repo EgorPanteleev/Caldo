@@ -484,6 +484,7 @@ class S {
   String get chatPinned => _word('chatPinned');
   String get chatMute => _word('chatMute');
   String get chatUnmute => _word('chatUnmute');
+  String get chatDraft => _word('chatDraft');
   String get chatMuted => _word('chatMuted');
   String get agentsChannel => _word('agentsChannel');
   String get agentsChannelHint => _word('agentsChannelHint');

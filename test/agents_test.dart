@@ -7549,6 +7549,16 @@ void main() {
         double left(String text) => tester.getTopLeft(find.text(text)).dx;
         expect(top('Alpha one'), greaterThan(top('Alpha')));
         expect(left('Alpha one'), greaterThan(left('Alpha')));
+        final draft = Agents.instance.draftOf('a1');
+        expect(top('Bravo'), lessThan(top('Alpha')));
+        draft.value = 'Unsent words';
+        await tester.pump();
+        expect(find.text('${s.chatDraft} Unsent words'), findsOneWidget);
+        expect(top('Alpha'), lessThan(top('Bravo')));
+        draft.value = '';
+        await tester.pump();
+        expect(find.text('${s.chatDraft} Unsent words'), findsNothing);
+        expect(top('Bravo'), lessThan(top('Alpha')));
         // Tied to its chat by a line, not an arrow.
         expect(
           find.byIcon(Icons.subdirectory_arrow_right_rounded),
