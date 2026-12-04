@@ -1212,6 +1212,9 @@ class Agents extends ChangeNotifier {
   changeForTest;
 
   RealtimeChannel? _channel;
+  bool _connected = false;
+  bool get connecting => _client != null && !_connected;
+
   RealtimeChannel? _accountsChannel;
   AppLifecycleListener? _lifecycle;
   Timer? _every;
@@ -1231,8 +1234,8 @@ class Agents extends ChangeNotifier {
     _lifecycle = AppLifecycleListener(
       onResume: () => unawaited(load(recheckWorkers: true)),
     );
-    _channel = client
-        .channel('caldo-agents')
+    final channel = _channel = client.channel('caldo-agents');
+    channel
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
@@ -1265,7 +1268,13 @@ class Agents extends ChangeNotifier {
             notifyListeners();
           },
         )
-        .subscribe();
+        .subscribe((status, _) {
+          if (!identical(channel, _channel)) return;
+          final connected = status == RealtimeSubscribeStatus.subscribed;
+          if (_connected == connected) return;
+          _connected = connected;
+          notifyListeners();
+        });
     // A channel of its own, so a server without the table yet costs only
     // this.
     _accountsChannel = client
@@ -1302,10 +1311,12 @@ class Agents extends ChangeNotifier {
     _every = null;
     _lifecycle?.dispose();
     _lifecycle = null;
-    for (final channel in [_channel, _accountsChannel]) {
+    final channels = [_channel, _accountsChannel];
+    _channel = null;
+    _connected = false;
+    for (final channel in channels) {
       if (channel != null) unawaited(_client?.removeChannel(channel));
     }
-    _channel = null;
     _accountsChannel = null;
   }
 

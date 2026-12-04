@@ -480,6 +480,7 @@ const Map<String, Object> it = {
   'vaultOtherPassword': "Password principale dell'altra cassaforte",
   'vaultOtherNote':
       "Ciò che apre passa in questa cassaforte, sotto la sua password.",
+  'connecting': "Connessione in corso...",
   'agents': "Agenti",
   'newChat': "Nuova chat",
   'agentsSignIn': "Accedi per usare gli agenti",

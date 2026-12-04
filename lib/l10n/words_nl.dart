@@ -478,6 +478,7 @@ const Map<String, Object> nl = {
   'vaultOtherPassword': "Hoofdwachtwoord van de andere kluis",
   'vaultOtherNote':
       "Wat het opent, gaat naar deze kluis, onder het wachtwoord van deze kluis.",
+  'connecting': "Verbinden...",
   'agents': "Agents",
   'newChat': "Nieuwe chat",
   'agentsSignIn': "Log in om agents te gebruiken",

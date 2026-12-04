@@ -497,6 +497,7 @@ const Map<String, Object> be = {
   'vaultOtherPassword': "Майстар-пароль іншага сейфа",
   'vaultOtherNote':
       "Усё, што ён адчыніць, пяройдзе ў гэты сейф, пад пароль гэтага сейфа.",
+  'connecting': "Падключэнне...",
   'agents': "Агенты",
   'newChat': "Новы чат",
   'agentsSignIn': "Увайдзіце, каб карыстацца агентамі",

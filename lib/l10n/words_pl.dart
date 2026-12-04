@@ -498,6 +498,7 @@ const Map<String, Object> pl = {
   'vaultOtherPassword': "Hasło główne innego sejfu",
   'vaultOtherNote':
       "To, co otworzy, trafi do tego sejfu, pod hasło tego sejfu.",
+  'connecting': "Łączenie...",
   'agents': "Agenci",
   'newChat': "Nowy czat",
   'agentsSignIn': "Zaloguj się, aby korzystać z agentów",

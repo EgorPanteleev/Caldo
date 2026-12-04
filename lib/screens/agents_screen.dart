@@ -537,7 +537,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
     final head = picking
         ? _selectionHeader(context, picked, chats)
         : ScreenHeader(
-            title: s.agents,
+            title: _agents.connecting ? s.connecting : s.agents,
             padding: wide ? null : const EdgeInsets.fromLTRB(20, 8, 12, 4),
             actions: [
               if (_agents.signedIn)

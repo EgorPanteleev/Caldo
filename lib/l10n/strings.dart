@@ -265,6 +265,7 @@ class S {
   String daysInARow(int days) => _count('daysInARow', days);
 
   // ---- Agents --------------------------------------------------------------
+  String get connecting => _word('connecting');
   String get agents => _word('agents');
   String get newChat => _word('newChat');
   String get agentsSignIn => _word('agentsSignIn');
