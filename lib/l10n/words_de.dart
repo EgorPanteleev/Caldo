@@ -483,6 +483,7 @@ const Map<String, Object> de = {
   'vaultOtherPassword': "Master-Passwort des anderen Tresors",
   'vaultOtherNote':
       "Was es öffnet, kommt in diesen Tresor, unter dessen Passwort.",
+  'connecting': "Verbindung wird hergestellt...",
   'agents': "Agenten",
   'newChat': "Neuer Chat",
   'agentsSignIn': "Anmelden, um Agenten zu nutzen",

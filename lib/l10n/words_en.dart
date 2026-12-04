@@ -462,6 +462,7 @@ const Map<String, Object> en = {
   'vaultOtherPassword': "The other vault's master password",
   'vaultOtherNote':
       "What it opens moves into this vault, under this vault's password.",
+  'connecting': "Connecting...",
   'agents': "Agents",
   'newChat': "New chat",
   'agentsSignIn': "Sign in to use agents",

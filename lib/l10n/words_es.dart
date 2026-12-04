@@ -479,6 +479,7 @@ const Map<String, Object> es = {
   'vaultOtherPassword': "Contraseña maestra de la otra caja",
   'vaultOtherNote':
       "Lo que abra pasará a esta caja fuerte, con la contraseña de esta.",
+  'connecting': "Conectando...",
   'agents': "Agentes",
   'newChat': "Nuevo chat",
   'agentsSignIn': "Inicia sesión para usar agentes",

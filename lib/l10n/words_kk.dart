@@ -467,6 +467,7 @@ const Map<String, Object> kk = {
   'vaultOtherPassword': "Басқа сейфтің негізгі құпиясөзі",
   'vaultOtherNote':
       "Ол ашқанның бәрі осы сейфке, осы сейфтің құпиясөзімен көшеді.",
+  'connecting': "Қосылуда...",
   'agents': "Агенттер",
   'newChat': "Жаңа чат",
   'agentsSignIn': "Агенттерді пайдалану үшін кіріңіз",
