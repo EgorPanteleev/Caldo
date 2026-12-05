@@ -112,90 +112,79 @@ void main() {
     expect(Updates.apkFor(''), 'Caldo-universal.apk');
   });
 
-  test(
-    'the app fetches both GitHub endpoints and offers the right APK',
-    () async {
-      const releases =
-          'https://api.github.com/repos/EgorPanteleev/Caldo/releases';
-      final latest = Uri.parse('$releases/latest');
-      final recent = Uri.parse('$releases?per_page=20');
-      final client = _ReleaseClient({
-        latest: _release(
+  test('the app fetches GitHub releases and offers the right APK', () async {
+    const releases =
+        'https://api.github.com/repos/EgorPanteleev/Caldo/releases';
+    final recent = Uri.parse('$releases?per_page=20');
+    final client = _ReleaseClient({
+      recent: [
+        _release(
           'v2.52.0',
           body: 'Calendrier amélioré',
           files: ['Caldo-universal.apk', 'Caldo-arm64.apk'],
         ),
-        recent: [
-          _release('v2.51.1', body: '<!-- priority: high -->\nA skipped fix'),
-          _release('v2.51.0', body: 'Installed already'),
-        ],
+        _release('v2.51.1', body: '<!-- priority: high -->\nA skipped fix'),
+        _release('v2.51.0', body: 'Installed already'),
+      ],
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    const channel = MethodChannel('caldo/updates');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (_) async => {'version': '2.51.0+42', 'abi': 'arm64-v8a'},
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final updates = Updates.instance;
+    addTearDown(() {
+      updates.available.value = updates.offered.value = null;
+      channel.setMethodCallHandler(null);
+    });
+
+    await HttpOverrides.runZoned(() async {
+      expect(await updates.check(), isNull);
+      await updates.look();
+      expect(client.requests, isEmpty);
+
+      runZoned(
+        updates.enable,
+        zoneSpecification: ZoneSpecification(
+          createPeriodicTimer: (_, parent, zone, duration, callback) {
+            final timer = parent.createPeriodicTimer(zone, duration, callback);
+            addTearDown(timer.cancel);
+            return timer;
+          },
+        ),
+      );
+      await updates.look();
+      await updates.look();
+    }, createHttpClient: (_) => client);
+
+    expect(client.requests.map((request) => request.url), [recent]);
+    for (final request in client.requests) {
+      expect(request.headers.values, {
+        HttpHeaders.userAgentHeader: 'Caldo',
+        HttpHeaders.acceptHeader: 'application/vnd.github+json',
       });
+    }
 
-      SharedPreferences.setMockInitialValues({});
-      const channel = MethodChannel('caldo/updates');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-        channel,
-        (_) async => {'version': '2.51.0+42', 'abi': 'arm64-v8a'},
-      );
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-
-      final updates = Updates.instance;
-      addTearDown(() {
-        updates.available.value = updates.offered.value = null;
-        channel.setMethodCallHandler(null);
-      });
-
-      await HttpOverrides.runZoned(() async {
-        expect(await updates.check(), isNull);
-        await updates.look();
-        expect(client.requests, isEmpty);
-
-        runZoned(
-          updates.enable,
-          zoneSpecification: ZoneSpecification(
-            createPeriodicTimer: (_, parent, zone, duration, callback) {
-              final timer = parent.createPeriodicTimer(
-                zone,
-                duration,
-                callback,
-              );
-              addTearDown(timer.cancel);
-              return timer;
-            },
-          ),
-        );
-        await updates.look();
-        await updates.look();
-      }, createHttpClient: (_) => client);
-
-      expect(
-        client.requests.map((request) => request.url),
-        unorderedEquals([latest, recent]),
-      );
-      for (final request in client.requests) {
-        expect(request.headers.values, {
-          HttpHeaders.userAgentHeader: 'Caldo',
-          HttpHeaders.acceptHeader: 'application/vnd.github+json',
-        });
-      }
-
-      final update = updates.offered.value;
-      expect(update, isNotNull);
-      expect(updates.available.value, same(update));
-      expect(update!.version, '2.52.0');
-      expect(
-        update.file,
-        Uri.parse('https://example.com/v2.52.0/Caldo-arm64.apk'),
-      );
-      expect(update.notes.map((note) => (note.version, note.text)), [
-        ('2.52.0', 'Calendrier amélioré'),
-        ('2.51.1', 'A skipped fix'),
-      ]);
-      expect(update.urgent, isTrue);
-    },
-  );
+    final update = updates.offered.value;
+    expect(update, isNotNull);
+    expect(updates.available.value, same(update));
+    expect(update!.version, '2.52.0');
+    expect(
+      update.file,
+      Uri.parse('https://example.com/v2.52.0/Caldo-arm64.apk'),
+    );
+    expect(update.notes.map((note) => (note.version, note.text)), [
+      ('2.52.0', 'Calendrier amélioré'),
+      ('2.51.1', 'A skipped fix'),
+    ]);
+    expect(update.urgent, isTrue);
+  });
 
   test('the newest release is offered, with every skipped one\'s notes', () {
     final update = Updates.pick(
@@ -239,115 +228,6 @@ void main() {
       names: _phone,
     )!;
     expect(plain.urgent, isFalse);
-  });
-
-  test('lookup finds a release missing from the list', () async {
-    final result = await Updates.lookup(
-      getJson: (url) async => url.path.endsWith('/latest')
-          ? _release('v2.52.0', body: 'The latest release')
-          : [
-              _release('v2.51.2'),
-              _release(
-                'v2.51.1',
-                body: '<!-- priority: high -->\nA skipped fix',
-              ),
-            ],
-      installed: '2.51.0',
-      names: _phone,
-    );
-
-    expect(result.complete, isTrue);
-    final update = result.update!;
-    expect(update.file.path, '/v2.52.0/Caldo-arm64.apk');
-    expect(update.notes.map((note) => note.version), ['2.52.0', '2.51.1']);
-    expect(update.urgent, isTrue);
-  });
-
-  test('lookup finds a newer listed release when latest is stale', () async {
-    final result = await Updates.lookup(
-      getJson: (url) async => url.path.endsWith('/latest')
-          ? _release('v2.51.2')
-          : [_release('v2.52.0'), _release('v2.51.2')],
-      installed: '2.51.2',
-      names: _phone,
-    );
-
-    expect(result.complete, isTrue);
-    expect(result.update?.file.path, '/v2.52.0/Caldo-arm64.apk');
-  });
-
-  test('lookup can use either endpoint when the other fails', () async {
-    final release = _release(
-      'v2.52.0',
-      body: '<!-- priority: high -->\nThe urgent fix',
-    );
-    for (final latestFails in [false, true]) {
-      final result = await Updates.lookup(
-        getJson: (url) async {
-          final isLatest = url.path.endsWith('/latest');
-          if (isLatest == latestFails) throw StateError('GitHub unavailable');
-          return isLatest ? release : [release];
-        },
-        installed: '2.51.2',
-        names: _phone,
-      );
-
-      expect(result.complete, isFalse);
-      expect(result.update?.file.path, '/v2.52.0/Caldo-arm64.apk');
-      expect(result.update?.urgent, isTrue);
-    }
-  });
-
-  test(
-    'lookup keeps the listed APK and urgent mark for the same tag',
-    () async {
-      final result = await Updates.lookup(
-        getJson: (url) async => url.path.endsWith('/latest')
-            ? _release('v2.52.0', files: [], body: 'The current notes')
-            : [
-                _release(
-                  'v2.52.0',
-                  body: '<!-- priority: high -->\nOlder notes',
-                ),
-              ],
-        installed: '2.51.2',
-        names: _phone,
-      );
-
-      final update = result.update!;
-      expect(update.file.path, '/v2.52.0/Caldo-arm64.apk');
-      expect(update.urgent, isTrue);
-      expect(update.notes.single.text, 'The current notes');
-    },
-  );
-
-  test('lookup combines the latest APK and the listed visible notes', () async {
-    final result = await Updates.lookup(
-      getJson: (url) async => url.path.endsWith('/latest')
-          ? _release('v2.52.0', body: '<!-- priority: high -->')
-          : [_release('v2.52.0', files: [], body: 'The listed notes')],
-      installed: '2.51.2',
-      names: _phone,
-    );
-
-    final update = result.update!;
-    expect(update.file.path, '/v2.52.0/Caldo-arm64.apk');
-    expect(update.urgent, isTrue);
-    expect(update.notes.single.text, 'The listed notes');
-  });
-
-  test('lookup prefers the native APK across copies of the same tag', () async {
-    final result = await Updates.lookup(
-      getJson: (url) async => url.path.endsWith('/latest')
-          ? _release('v2.52.0', files: ['Caldo-universal.apk'])
-          : [
-              _release('v2.52.0', files: ['Caldo-arm64.apk']),
-            ],
-      installed: '2.51.2',
-      names: _phone,
-    );
-
-    expect(result.update?.file.path, '/v2.52.0/Caldo-arm64.apk');
   });
 
   test('Later puts off that version only, never an urgent one', () {

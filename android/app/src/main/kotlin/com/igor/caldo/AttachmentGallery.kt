@@ -5,13 +5,11 @@ import android.app.Activity
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.pm.PackageManager
-import android.database.Cursor
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
-import android.provider.MediaStore.MediaColumns
 import android.util.Size
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -84,61 +82,31 @@ class AttachmentGallery(
 
     private fun page(offset: Int): Map<String, Any> {
         val access = access()
-        val photos = if (access == "full" || access == "partial") {
-            recentPhotos(offset)
-        } else {
-            emptyList()
-        }
-        return mapOf("access" to access, "photos" to photos.take(PAGE_SIZE), "more" to (photos.size > PAGE_SIZE))
-    }
-
-    private fun recentPhotos(offset: Int): List<Map<String, String>> {
-        val takenDate = MediaColumns.DATE_TAKEN
-        val limit = offset + PAGE_SIZE + 1
         val photos = mutableListOf<Map<String, String>>()
-        // Merge before paging so screenshots and other images without capture
-        // metadata appear in date order among the photos that do have it.
-        datedImages(takenDate, "$takenDate > 0", limit)?.use { taken ->
-            datedImages(
-                MediaColumns.DATE_MODIFIED,
-                "$takenDate IS NULL OR $takenDate <= 0",
-                limit,
-            )?.use { modified ->
-                var hasTaken = taken.moveToNext()
-                var hasModified = modified.moveToNext()
-                var skipped = 0
-                while (photos.size <= PAGE_SIZE && (hasTaken || hasModified)) {
-                    val useTaken = hasTaken && (!hasModified || taken.isNewerThan(modified))
-                    val row = if (useTaken) taken else modified
-                    if (skipped < offset) {
-                        skipped++
-                    } else {
-                        photos.add(mapOf("id" to row.getLong(0).toString(), "name" to row.getString(1).orEmpty()))
-                    }
-                    if (useTaken) hasTaken = taken.moveToNext() else hasModified = modified.moveToNext()
+        if (access == "full" || access == "partial") {
+            val images = MediaStore.Images.Media
+                .getContentUri(MediaStore.VOLUME_EXTERNAL)
+            val fields = arrayOf(
+                MediaStore.Images.Media._ID,
+                MediaStore.Images.Media.DISPLAY_NAME,
+                MediaStore.Images.Media.DATE_ADDED,
+            )
+            val args = Bundle().apply {
+                putStringArray(
+                    ContentResolver.QUERY_ARG_SORT_COLUMNS,
+                    arrayOf(MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media._ID),
+                )
+                putInt(ContentResolver.QUERY_ARG_SORT_DIRECTION, ContentResolver.QUERY_SORT_DIRECTION_DESCENDING)
+                putInt(ContentResolver.QUERY_ARG_OFFSET, offset)
+                putInt(ContentResolver.QUERY_ARG_LIMIT, PAGE_SIZE + 1)
+            }
+            activity.contentResolver.query(images, fields, args, null)?.use { cursor ->
+                while (photos.size <= PAGE_SIZE && cursor.moveToNext()) {
+                    photos.add(mapOf("id" to cursor.getLong(0).toString(), "name" to cursor.getString(1).orEmpty()))
                 }
             }
         }
-        return photos
-    }
-
-    private fun datedImages(date: String, selection: String, limit: Int): Cursor? {
-        val images = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-        val fields = arrayOf(MediaColumns._ID, MediaColumns.DISPLAY_NAME, date)
-        val args = Bundle().apply {
-            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
-            // Give each column its own direction so older providers also sort both descending.
-            putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "$date DESC, ${MediaColumns._ID} DESC")
-            putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
-        }
-        return activity.contentResolver.query(images, fields, args, null)
-    }
-
-    private fun Cursor.isNewerThan(modified: Cursor): Boolean {
-        // DATE_TAKEN is in milliseconds, DATE_MODIFIED in seconds.
-        val takenAt = getLong(2)
-        val modifiedAt = modified.getLong(2) * 1_000
-        return takenAt > modifiedAt || (takenAt == modifiedAt && getLong(0) > modified.getLong(0))
+        return mapOf("access" to access, "photos" to photos.take(PAGE_SIZE), "more" to (photos.size > PAGE_SIZE))
     }
 
     private fun uriOf(id: Long) =

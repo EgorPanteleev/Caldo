@@ -59,8 +59,8 @@ enum InstallHitch { allow, failed, refused }
 /// Releases are the GitHub ones, read from the public API with no account
 /// and no token: the repository is public for exactly this reason, since an
 /// app that can read a private repository carries a key to it that anyone
-/// with the APK can take out. The APK fetched is the one built for this
-/// phone's processor. A release
+/// with the APK can take out. Each release carries the same three APKs, and
+/// the one fetched is the one built for this phone's processor. A release
 /// that carries [linuxFile] as well is offered to a desktop, which unpacks
 /// it over itself (`Desktop.replaceWith`); one that does not is offered to
 /// phones alone.
@@ -75,10 +75,11 @@ class Updates {
   static final instance = Updates._();
 
   static const _channel = MethodChannel('caldo/updates');
-  static const _releaseApi =
-      'https://api.github.com/repos/EgorPanteleev/Caldo/releases';
-  static final _latest = Uri.parse('$_releaseApi/latest');
-  static final _releases = Uri.parse('$_releaseApi?per_page=20');
+  // Every recent release rather than only the latest, so that notes and an
+  // urgent mark on one in between are not lost on a phone that skipped it.
+  static final _releases = Uri.parse(
+    'https://api.github.com/repos/EgorPanteleev/Caldo/releases?per_page=20',
+  );
 
   /// Written in a release's notes, marks it as one not to be put off. A
   /// comment, so GitHub's page does not show it.
@@ -91,13 +92,15 @@ class Updates {
   /// the first frame of every start until it is installed — offline too.
   static const _urgentKey = 'updateUrgent';
 
-  /// Two requests per look, at most forty an hour per running app. GitHub
-  /// allows sixty per hour per IP, shared with other devices on the network.
-  static const _lookGap = Duration(minutes: 3);
+  /// The least time between two looks. Every return to the app looks, and
+  /// some returns come close together — from the file picker, the
+  /// fingerprint prompt — while GitHub answers sixty an hour without a token.
+  static const _lookGap = Duration(minutes: 1);
 
-  /// How often the foreground timer tries a look, subject to [_lookGap].
-  /// Trying every two minutes lets a startup look be followed about four
-  /// minutes later even if the timer started just before it.
+  /// How often an app left open on screen looks again. Looking only on
+  /// starts and returns left a release unseen for as long as Caldo stayed
+  /// in front, which is most of the day on the desktop. Thirty an hour
+  /// keeps well inside GitHub's sixty.
   static const _lookEvery = Duration(minutes: 2);
 
   /// Where a release can be read about and fetched by hand.
@@ -175,8 +178,8 @@ class Updates {
   }
 
   /// Checks for a newer release and offers it — on starting, on every
-  /// return to the app, and periodically while it is on screen, subject to
-  /// [_lookGap]. One Later was pressed on is
+  /// return to the app, and every [_lookEvery] while it is on screen, so
+  /// one released is offered within minutes. One Later was pressed on is
   /// not offered again unless urgent; and nothing is while a download is
   /// under way, which a fresh offer would only disturb.
   Future<void> look() async {
@@ -198,30 +201,11 @@ class Updates {
         }
       }
 
-      Update? update;
-      bool complete;
+      final Update? update;
       try {
-        (update: update, complete: complete) = await _fetch();
+        update = await _fetch();
       } catch (_) {
         return;
-      }
-      if (!complete) {
-        // A failed endpoint may have the newer version or the urgent note.
-        // Keep what a past check found unless this one can improve on it.
-        if (update == null) return;
-        final previous = available.value;
-        if (previous != null && isNewer(previous.version, than: installed)) {
-          if (isNewer(previous.version, than: update.version)) return;
-          if (previous.urgent && !update.urgent) {
-            if (previous.version == update.version) return;
-            update = Update(
-              update.version,
-              update.file,
-              notes: update.notes,
-              urgent: true,
-            );
-          }
-        }
       }
       if (update == null) {
         // Nothing newer after all — installed, or the release taken down,
@@ -283,23 +267,27 @@ class Updates {
     offered.value = null;
   }
 
-  /// The newer release, if either endpoint reports one with a file for
-  /// this device.
+  /// The newer release, if there is one. Null on any failure at all — no
+  /// network, GitHub out of reach or rate-limited, a release with no file
+  /// for this phone — because not hearing about an update is the cost of
+  /// every one of those, and none of them is worth telling anyone about.
   Future<Update?> check() async {
     if (!_enabled) return null;
     try {
-      return (await _fetch()).update;
+      return await _fetch();
     } catch (_) {
       return null;
     }
   }
 
-  Future<({Update? update, bool complete})> _fetch() async {
+  /// The newer release, or null when there is none; throws when that can't
+  /// be found out.
+  Future<Update?> _fetch() async {
     final info = await _info();
-    if (info == null) return (update: null, complete: false);
+    if (info == null) return null;
     final installed = info['version'] as String? ?? '';
     // A build that cannot say what it is has nothing to be newer than.
-    if (installed.isEmpty) return (update: null, complete: false);
+    if (installed.isEmpty) return null;
     final abi = info['abi'] as String? ?? '';
 
     // No falling back on a desktop: the APK for every phone is still
@@ -308,100 +296,56 @@ class Updates {
     final names = onDesktop
         ? [if (Abi.current() == Abi.linuxX64) linuxFile]
         : [apkFor(abi), 'Caldo-universal.apk'];
-
-    return lookup(getJson: _getJson, installed: installed, names: names);
-  }
-
-  /// The candidate and whether both endpoints answered. Either endpoint
-  /// can lag or fail, and the list supplies notes from skipped releases.
-  @visibleForTesting
-  static Future<({Update? update, bool complete})> lookup({
-    required Future<Object?> Function(Uri) getJson,
-    required String installed,
-    required List<String> names,
-  }) async {
-    Future<T?> read<T>(Uri url) async {
-      try {
-        return await getJson(url) as T;
-      } catch (_) {
-        return null;
-      }
-    }
-
-    final (latest, releases) = await (
-      read<Map<String, dynamic>>(_latest),
-      read<List<dynamic>>(_releases),
-    ).wait;
-    return (
-      update: pick(
-        releases ?? const [],
-        installed: installed,
-        names: names,
-        latestRelease: latest,
-      ),
-      complete: latest != null && releases != null,
+    return pick(
+      await _getJson(_releases) as List<dynamic>,
+      installed: installed,
+      names: names,
     );
   }
 
-  /// The newest release newer than [installed], with the first of [names]
-  /// it carries, or null if it carries none of them. Copies of the same
-  /// version can supply assets and urgency independently.
+  /// The newest of [releases] (GitHub's list) newer than [installed], with
+  /// the first of [names] it carries, or null if it is not newer or carries
+  /// none of them. Drafts and pre-releases don't count.
   @visibleForTesting
   static Update? pick(
     List<dynamic> releases, {
     required String installed,
     required List<String> names,
-    Map<dynamic, dynamic>? latestRelease,
   }) {
-    final byVersion = <String, List<Map<dynamic, dynamic>>>{};
-    // Prefer the latest endpoint for matching assets and visible notes,
-    // while still reading both copies for missing assets and urgent marks.
-    for (final release in [?latestRelease, ...releases]) {
-      if (release is! Map ||
-          release['draft'] == true ||
-          release['prerelease'] == true) {
-        continue;
-      }
-      final version = _versionOf(release);
-      if (isNewer(version, than: installed)) {
-        (byVersion[version] ??= []).add(release);
-      }
-    }
-    final newer = byVersion.keys.toList()
-      ..sort((a, b) => isNewer(a, than: b) ? -1 : 1);
+    final newer = <(String, Map<dynamic, dynamic>)>[
+      for (final r in releases)
+        if (r is Map && r['draft'] != true && r['prerelease'] != true)
+          if (_versionOf(r) case final v when isNewer(v, than: installed))
+            (v, r),
+    ]..sort((a, b) => isNewer(a.$1, than: b.$1) ? -1 : 1);
     if (newer.isEmpty) return null;
 
-    final version = newer.first;
+    final (version, latest) = newer.first;
     final assets = [
-      for (final release in byVersion[version]!)
-        for (final asset in release['assets'] as List<dynamic>? ?? const [])
-          if (asset is Map) asset,
+      for (final a in latest['assets'] as List<dynamic>? ?? const [])
+        if (a is Map) a,
     ];
     String? url;
     for (final name in names) {
-      for (final asset in assets) {
-        final file = asset['browser_download_url'];
-        if (asset['name'] == name && file is String && file.isNotEmpty) {
-          url ??= file;
-        }
+      for (final a in assets) {
+        if (a['name'] == name) url ??= a['browser_download_url'] as String?;
       }
     }
     if (url == null) return null;
 
-    final notes = <ReleaseNotes>[];
-    var urgent = false;
-    for (final version in newer) {
-      String? text;
-      for (final release in byVersion[version]!) {
-        final body = release['body'] as String? ?? '';
-        urgent = urgent || urgentMark.hasMatch(body);
-        if (text != null) continue;
-        final cleaned = cleanNotes(body);
-        if (cleaned.isNotEmpty) text = cleaned;
-      }
-      if (text != null) notes.add(ReleaseNotes(version, text));
-    }
-    return Update(version, Uri.parse(url), notes: notes, urgent: urgent);
+    final bodies = [
+      for (final (v, r) in newer) (v, r['body'] as String? ?? ''),
+    ];
+    return Update(
+      version,
+      Uri.parse(url),
+      notes: [
+        for (final (v, body) in bodies)
+          if (cleanNotes(body) case final text when text.isNotEmpty)
+            ReleaseNotes(v, text),
+      ],
+      urgent: bodies.any((b) => urgentMark.hasMatch(b.$2)),
+    );
   }
 
   static String _versionOf(Map<dynamic, dynamic> release) {
@@ -539,13 +483,10 @@ class Updates {
       if (response.statusCode != 200) {
         throw HttpException('status ${response.statusCode}');
       }
-      final body = await response
-          .transform(utf8.decoder)
-          .join()
-          .timeout(const Duration(seconds: 10));
+      final body = await response.transform(utf8.decoder).join();
       return jsonDecode(body);
     } finally {
-      client.close(force: true);
+      client.close();
     }
   }
 

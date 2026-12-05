@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:path/path.dart' as p;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase/supabase.dart';
 
 import '../l10n/strings.dart';
@@ -51,9 +50,6 @@ class AgentKind {
 
   /// Whether its worker takes files sent with a message.
   final bool files;
-
-  /// Whether its worker leaves messages queued until the chat starts.
-  final bool openingQueue;
 
   /// Whether its worker starts a chat again with settings changed here.
   final bool settings;
@@ -104,7 +100,6 @@ class AgentKind {
     this.rules = false,
     this.later = false,
     this.files = false,
-    this.openingQueue = false,
     this.settings = false,
     this.accounts = false,
     this.events = false,
@@ -140,7 +135,6 @@ class AgentKind {
     rules: json['rules'] == true,
     later: json['later'] == true,
     files: json['files'] == true,
-    openingQueue: json['opening_queue'] == true,
     settings: json['settings'] == true,
     accounts: json['accounts'] == true,
     events: json['events'] == true,
@@ -578,43 +572,27 @@ typedef ChatRule = ({String name, String body});
 /// the chat's worker says it, so it goes while the phone is away.
 @immutable
 class LaterLine {
-  static const openingKey = 'opening-';
-
   final int id;
   final String text;
   final DateTime at;
   final String key;
-  final List files;
 
   const LaterLine({
     required this.id,
     required this.text,
     required this.at,
     this.key = '',
-    this.files = const [],
   });
 
   /// The chat carrying on after the usage limit, as the user asked.
   bool get carriesOn => key.startsWith(CarryOn.key);
 
-  bool get beforeStart => key.startsWith(openingKey);
-
-  String get itemId => 'u$key';
-
-  factory LaterLine.fromJson(Map json) {
-    final key = json['key'] as String? ?? '';
-    final sentAt = json['send_at'] as String;
-    final createdAt = json['created_at'] as String?;
-    return LaterLine(
-      id: json['id'] as int,
-      text: json['data'] as String? ?? '',
-      at: DateTime.parse(
-        key.startsWith(openingKey) ? createdAt ?? sentAt : sentAt,
-      ).toLocal(),
-      key: key,
-      files: json['files'] as List? ?? const [],
-    );
-  }
+  factory LaterLine.fromJson(Map json) => LaterLine(
+    id: json['id'] as int,
+    text: json['data'] as String? ?? '',
+    at: DateTime.parse(json['send_at'] as String).toLocal(),
+    key: json['key'] as String? ?? '',
+  );
 }
 
 @immutable
@@ -979,32 +957,24 @@ class Chat {
   /// The list puts pinned chats and chats needing attention first. A
   /// turn ending updates the chat's timestamp, bringing it to the top
   /// of its group.
-  static List<Chat> listOrder(
-    Iterable<Chat> chats, {
-    DateTime Function(Chat)? activityAt,
-  }) => chats.toList()
-    ..sort((a, b) {
-      final priority = a._listPriority.compareTo(b._listPriority);
-      if (priority != 0) return priority;
-      if (a.pinned && b.pinned) {
-        final pinned = b.pinnedAt!.compareTo(a.pinnedAt!);
-        if (pinned != 0) return pinned;
-      }
-      final recent = (activityAt?.call(b) ?? b.updatedAt).compareTo(
-        activityAt?.call(a) ?? a.updatedAt,
-      );
-      return recent != 0 ? recent : a.id.compareTo(b.id);
-    });
+  static List<Chat> listOrder(Iterable<Chat> chats) =>
+      chats.toList()..sort((a, b) {
+        final priority = a._listPriority.compareTo(b._listPriority);
+        if (priority != 0) return priority;
+        if (a.pinned && b.pinned) {
+          final pinned = b.pinnedAt!.compareTo(a.pinnedAt!);
+          if (pinned != 0) return pinned;
+        }
+        final recent = b.updatedAt.compareTo(a.updatedAt);
+        return recent != 0 ? recent : a.id.compareTo(b.id);
+      });
 
   /// [chats], in [listOrder], with each subchat under the chat it is part
   /// of, and how deep: a family goes where its first member in that order
   /// would, so a subchat asking for the user brings its parent up with it.
   /// A subchat whose parent isn't among them stands alone.
-  static List<(Chat, int)> families(
-    Iterable<Chat> chats, {
-    DateTime Function(Chat)? activityAt,
-  }) {
-    final ordered = listOrder(chats, activityAt: activityAt);
+  static List<(Chat, int)> families(Iterable<Chat> chats) {
+    final ordered = listOrder(chats);
     final there = {for (final c in ordered) c.id};
     final under = <String, List<Chat>>{};
     final tops = <Chat>[];
@@ -1096,104 +1066,11 @@ class Agents extends ChangeNotifier {
   bool _checkingWorkers = false;
   int _loadRevision = 0;
 
-  final _messageRevisions = <String, int>{};
-
-  int unreadRevision(String chat) =>
-      _loadRevision + (_messageRevisions[chat] ?? 0);
-
-  /// Count each chat's unread messages at its own device-local read position.
-  Future<Map<String, int>> unreadCounts(Map<String, int> seen) async {
-    final client = _client;
-    if (client == null) return {};
-    final positions = [
-      for (final entry in seen.entries)
-        'and(chat_id.eq.${entry.key},seq.gt.${entry.value})',
-    ];
-    final rows = await client
-        .from('chats')
-        .select('id,chat_items(count)')
-        .inFilter('id', seen.keys.toList())
-        .inFilter('chat_items.kind', ChatItem.messageKinds)
-        .or(positions.join(','), referencedTable: 'chat_items');
-    return {
-      for (final row in rows)
-        row['id'] as String:
-            (row['chat_items'] as List).firstOrNull?['count'] as int? ?? 0,
-    };
-  }
-
-  ({String key, int seen, int count})? _lastRead;
-
-  int? localUnreadCount(String key, int seen) {
-    final last = _lastRead;
-    return last != null && last.key == key && last.seen == seen
-        ? last.count
-        : null;
-  }
-
-  // Keep the position with the count so an interrupted read-position write
-  // cannot restore a badge for messages already read.
-  int? savedUnread(SharedPreferences prefs, String key, int seen) {
-    final parts = prefs.getString('$key.unread')?.split('/');
-    if (parts == null || parts.length != 2 || parts.first != '$seen') {
-      return null;
-    }
-    return int.tryParse(parts.last);
-  }
-
-  Future<void> saveUnread(
-    SharedPreferences prefs,
-    String key,
-    int seen,
-    int count,
-  ) async {
-    final value = '$seen/$count';
-    if (prefs.getString('$key.unread') != value) {
-      await prefs.setString('$key.unread', value);
-    }
-  }
-
-  Future<void> keepSeen(String key, int seq, {int? remaining}) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (seq <= (ChatItem.seenIn(prefs, key) ?? -1)) return;
-    _lastRead = remaining == null
-        ? null
-        : (key: key, seen: seq, count: remaining);
-    final saved = prefs.setInt(key, seq);
-    final badge = remaining == null
-        ? null
-        : saveUnread(prefs, key, seq, remaining);
-    notifyListeners();
-    await saved;
-    await badge;
-  }
-
   final _drafts = <String, ValueNotifier<String>>{};
 
-  final _draftTimes = <String, DateTime>{};
-  final draftRevision = ValueNotifier(0);
-
-  DateTime activityAt(Chat chat) {
-    final at = _draftTimes[chat.id];
-    return at != null && at.isAfter(chat.updatedAt) ? at : chat.updatedAt;
-  }
-
-  String? draftPreview(String id) =>
-      _draftTimes.containsKey(id) ? _drafts[id]?.value.trim() : null;
-
   /// Unsent text kept on this device while the app is open.
-  ValueNotifier<String> draftOf(String chat) => _drafts.putIfAbsent(chat, () {
-    final draft = ValueNotifier('');
-    draft.addListener(() {
-      if (draft.value.trim().isEmpty) {
-        _draftTimes.remove(chat);
-      } else {
-        _draftTimes[chat] = DateTime.now();
-      }
-      draftRevision.value++;
-    });
-    return draft;
-  });
+  ValueNotifier<String> draftOf(String chat) =>
+      _drafts.putIfAbsent(chat, () => ValueNotifier(''));
 
   SupabaseClient? get _client => clientForTest ?? Account.instance.client;
 
@@ -1216,6 +1093,13 @@ class Agents extends ChangeNotifier {
   AppLifecycleListener? _lifecycle;
   Timer? _every;
   int _watching = 0;
+
+  /// The list read once ahead of being looked at, as the app opens: the
+  /// tab, first opened, then shows it at once rather than a spinner.
+  void readAhead() {
+    if (loaded || _watching > 0 || _client == null) return;
+    unawaited(load());
+  }
 
   /// Kept up to date while anything is looking: the tab, an open chat.
   void watch() {
@@ -1244,26 +1128,6 @@ class Agents extends ChangeNotifier {
           schema: 'public',
           table: 'workers',
           callback: (change) => _changed(_workerRows, change),
-        )
-        .onPostgresChanges(
-          event: PostgresChangeEvent.insert,
-          schema: 'public',
-          table: 'chat_items',
-          filter: PostgresChangeFilter(
-            type: PostgresChangeFilterType.inFilter,
-            column: 'kind',
-            value: ChatItem.messageKinds,
-          ),
-          callback: (change) {
-            final chat = change.newRecord['chat_id'];
-            if (chat is! String || !_chatRows.containsKey(chat)) return;
-            _messageRevisions.update(
-              chat,
-              (value) => value + 1,
-              ifAbsent: () => 1,
-            );
-            notifyListeners();
-          },
         )
         .subscribe();
     // A channel of its own, so a server without the table yet costs only
@@ -2113,12 +1977,6 @@ class Agents extends ChangeNotifier {
   AgentWorker? worker(String? id) =>
       workers.where((w) => w.id == id).firstOrNull;
 
-  AgentKind? kindOf(Chat? chat) => chat == null
-      ? null
-      : worker(
-          chat.workerId,
-        )?.agents.where((a) => a.id == chat.agent).firstOrNull;
-
   /// A cached heartbeat can go stale while the app is out of view.
   bool checkingWorker(Chat chat) =>
       _checkingWorkers &&
@@ -2326,42 +2184,13 @@ class Agents extends ChangeNotifier {
     return LaterLine.fromJson(row);
   }
 
-  /// Leave a message for the worker to deliver once the chat is running.
-  /// Use an already due time so the sending device's clock cannot delay it.
-  Future<LaterLine> queueOpeningLine(
-    String chat,
-    String text, {
-    List<Attachment> files = const [],
-  }) async {
-    if (kindOf(this.chat(chat))?.openingQueue != true) {
-      throw StateError('The worker cannot queue messages before launch');
-    }
-    final put = await _put(chat, files);
-    if (text.trim().isEmpty && put.isEmpty) {
-      throw StateError('The message is empty');
-    }
-    final row = await _client!
-        .from('chat_later')
-        .insert({
-          'chat_id': chat,
-          'data': text,
-          'send_at': DateTime.utc(1970).toIso8601String(),
-          'key': '${LaterLine.openingKey}${_key()}',
-          if (put.isNotEmpty) 'files': put,
-        })
-        .select()
-        .single();
-    return LaterLine.fromJson(row);
-  }
-
   /// What is left for [chat] and not yet said, soonest first.
   Future<List<LaterLine>> laterOf(String chat) async {
     final rows = await _client!
         .from('chat_later')
-        .select()
+        .select('id, data, send_at, key')
         .eq('chat_id', chat)
-        .order('send_at', ascending: true)
-        .order('id', ascending: true);
+        .order('send_at', ascending: true);
     return [for (final row in rows) LaterLine.fromJson(row)];
   }
 
@@ -2651,7 +2480,6 @@ class Agents extends ChangeNotifier {
     await _client!.from('chats').delete().inFilter('id', [...gone]);
     for (final chat in gone) {
       _drafts.remove(chat);
-      _draftTimes.remove(chat);
       _chatRows.remove(chat);
       unawaited(_unput(chat));
     }
@@ -3099,14 +2927,6 @@ typedef ChatPull = ({String repo, int number, String? url, DateTime? at});
 /// tool it used (and what came of it), a question for the user, a note.
 @immutable
 class ChatItem {
-  static const messageKinds = ['text', 'ask'];
-
-  /// Older builds could save the temporary sequence of an unsent local echo.
-  static int? seenIn(SharedPreferences prefs, String key) {
-    final seq = prefs.getInt(key);
-    return seq != null && seq <= TalkFeed._maxServerSeq ? seq : null;
-  }
-
   final String id;
   final int seq;
   final String kind;
@@ -3184,93 +3004,6 @@ class TalkFeed extends ChangeNotifier {
   /// Whether everything the chat has said has been read.
   bool get historyComplete => _historyComplete;
 
-  bool get recentLoaded => _before != null || _historyComplete;
-
-  // When the first unread reply precedes the recent page, show the page
-  // around it. The intervening pages are fetched as the reader moves down.
-  int? _windowStart;
-  int? _windowEnd;
-  bool _readingWindow = false;
-
-  bool get hasLaterPage => _windowEnd != null;
-  List<ChatItem> get visibleItems => _windowEnd == null
-      ? items
-      : items.takeWhile((item) => item.seq <= _windowEnd!).toList();
-
-  Future<({int seq, int count, List<Map<String, dynamic>> rows})?> unreadPage(
-    int seen,
-    int end,
-  ) async {
-    final result = await _client!
-        .from('chat_items')
-        .select('seq')
-        .eq('chat_id', chat)
-        .gt('seq', seen)
-        .lte('seq', end)
-        .inFilter('kind', ChatItem.messageKinds)
-        .order('seq', ascending: true)
-        .limit(1)
-        .count(CountOption.exact);
-    if (result.data.isEmpty) return null;
-    if (_closed) return null;
-    final seq = result.data.first['seq'] as int;
-    final rows = seq < _before!
-        ? await _rowsForChat()
-              .gte('seq', seq)
-              .order('seq', ascending: true)
-              .limit(_recentCount)
-        : <Map<String, dynamic>>[];
-    return (seq: seq, count: result.count, rows: rows);
-  }
-
-  void showUnreadPage(List<Map<String, dynamic>> rows) {
-    if (rows.isEmpty) return;
-    _windowStart = rows.first['seq'] as int;
-    final end = rows.last['seq'] as int;
-    if (end + 1 < _before!) _windowEnd = end;
-    _take(rows, history: true, announce: false);
-    if (_windowEnd == null) _before = _windowStart;
-  }
-
-  Future<void> readLaterPage() async {
-    final end = _windowEnd;
-    if (end == null || _readingWindow) return;
-    _readingWindow = true;
-    try {
-      final rows = await _rowsForChat()
-          .gt('seq', end)
-          .order('seq', ascending: true)
-          .limit(_recentCount);
-      if (_closed || _windowEnd != end) return;
-      final next = rows.isEmpty ? end : rows.last['seq'] as int;
-      if (rows.length < _recentCount || next + 1 >= _before!) {
-        _windowEnd = null;
-        _before = _windowStart;
-      } else {
-        _windowEnd = next;
-      }
-      _take(rows, history: true, announce: false);
-      notifyListeners();
-    } catch (_) {
-      // The next scroll retries the same page.
-    } finally {
-      _readingWindow = false;
-    }
-  }
-
-  void skipToRecent() {
-    if (!hasLaterPage) return;
-    _windowEnd = null;
-    _windowStart = null;
-    _historyComplete = false;
-    _wantOlder = false;
-    _byId.removeWhere((_, item) => item.seq < _before!);
-    items = items.where((item) => item.seq >= _before!).toList();
-  }
-
-  bool historyReaches(int seq) =>
-      _historyComplete || (_before != null && _before! <= seq + 1);
-
   /// The page before the earliest item read, fetched as the reader scrolls
   /// up towards it. The whole history used to be read the moment a chat
   /// opened, five hundred items a page however long it ran — a long
@@ -3297,7 +3030,6 @@ class TalkFeed extends ChangeNotifier {
         },
     ], history: true);
     loaded = true;
-    _historyComplete = true;
   }
 
   /// Words of an answer as the channel brings them: for tests.
@@ -3386,7 +3118,7 @@ class TalkFeed extends ChangeNotifier {
     _readingHistory = true;
     try {
       while (!_closed && !_historyComplete) {
-        final before = _windowEnd == null ? _before : _windowStart;
+        final before = _before;
         // The latest page at once; one before it only when wanted.
         if (before != null && !_wantOlder) break;
         final limit = before == null ? _recentCount : 200;
@@ -3394,27 +3126,18 @@ class TalkFeed extends ChangeNotifier {
         final rows = await (before == null ? query : query.lt('seq', before))
             .order('seq', ascending: false)
             .limit(limit);
-        if (_closed ||
-            (before != null &&
-                before != (_windowEnd == null ? _before : _windowStart))) {
-          return;
-        }
-        if (rows.isNotEmpty) {
-          final first = rows.last['seq'] as int;
-          if (_windowEnd == null) {
-            _before = first;
-          } else {
-            _windowStart = first;
-          }
-        }
+        if (_closed) return;
+        if (rows.isNotEmpty) _before = rows.last['seq'] as int;
         _historyComplete = rows.length < limit;
+        final first = !loaded;
         loaded = true;
         if (before != null) _wantOlder = false;
-        _take(rows, history: true, announce: false);
-        notifyListeners();
+        _take(rows, history: true, announce: !first);
+        if (first) notifyListeners();
       }
     } catch (_) {
-      // Keep the requested page pending for the next poll.
+      // Resume at the same page on the next poll, or the next scroll.
+      _wantOlder = false;
     } finally {
       _readingHistory = false;
     }
