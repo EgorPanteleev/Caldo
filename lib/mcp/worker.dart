@@ -693,11 +693,9 @@ class Worker {
     final db = await _db;
     final rows = await db
         .from('chat_later')
-        .select('*, chats!inner(worker_id, state)')
+        .select('id, chat_id, data, key, send_at, chats!inner(worker_id)')
         .eq('chats.worker_id', state.id)
-        .not('chats.state', 'in', '(waiting,new)')
         .order('send_at', ascending: true)
-        .order('id', ascending: true)
         .limit(200);
     final now = DateTime.now();
     DateTime? next;
@@ -721,7 +719,6 @@ class Worker {
         'kind': 'line',
         'data': row['data'],
         'key': row['key'],
-        'files': row['files'],
       });
     }
     _nextLater?.cancel();
@@ -3093,7 +3090,6 @@ class _Talker implements TalkSink {
     if (_closing || forgotten) throw StateError('The chat is closed.');
     if (talk != null) return;
     lastActivity = DateTime.now();
-    await ask.workspace?.restoreIfMissing(worker.home);
     // Its context as it is now: its notes above all, kept by its agent for
     // the program that comes after a cleared context or a quiet spell.
     ask = await worker._afresh(ask);
