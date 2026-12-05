@@ -9,6 +9,7 @@ import '../db/database.dart';
 import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../services/account.dart';
+import '../services/agents.dart';
 import '../services/backup.dart';
 import '../services/reminders.dart';
 import '../services/sync.dart';
@@ -79,12 +80,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       BoardScreen(shown: _boardShown),
       DoneScreen(shown: _doneShown),
       VaultScreen(shown: _vaultShown),
-      Selector<SettingsProvider, bool>(
-        selector: (_, settings) =>
-            !settings.hiddenScreens.contains(AppScreen.agents),
-        builder: (_, enabled, _) =>
-            AgentsScreen(shown: _agentsShown, watchOffstage: enabled),
-      ),
+      AgentsScreen(shown: _agentsShown),
       const SettingsScreen(),
     ])
       KeyedSubtree(key: GlobalKey(), child: page),
@@ -92,7 +88,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// What the two screens with a field lend the bar: their field, for the
   /// plus, and their Undo and selection, for the bar's place. The agents
-  /// lend it the plus for a new chat.
+  /// lend it only the plus, for a new chat.
   final _feet = {
     AppScreen.schedule.index: BarFoot(),
     AppScreen.calendar.index: BarFoot(),
@@ -160,6 +156,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final settings = context.read<SettingsProvider>();
       Backup.autoIfDue(settings);
+      if (!settings.hiddenScreens.contains(AppScreen.agents)) {
+        Agents.instance.readAhead();
+      }
     });
     DeskActions.instance
       ..newTask = _newTask
@@ -700,7 +699,7 @@ class _TabBar extends StatelessWidget {
     // the board, Done and Settings it opened the form on its own, and was
     // asked off them. The agents lend it for a new chat, asked for in place
     // of the plus at their head's end, and take it back where no chat can
-    // be started or while chats are picked out.
+    // be started or while chats are picked out: then nothing is lent.
     final gone = foot?.open == null || (foot?.selection?.active ?? false);
     // The bar and the plus read one copy of the screen between them: each
     // blur reading its own was much of what a frame of a scroll cost.
@@ -796,9 +795,14 @@ class _TabBar extends StatelessWidget {
     // matched to: four points in, it was a pill floating inside a pill. A
     // seam of the bar's fill is kept, or the pill's grey runs into the rim
     // and the rim is lost round the picked tab.
-    return _pill(
-      context,
-      LayoutBuilder(
+    const inset = 1.0;
+    final pill = Container(
+      padding: const EdgeInsets.all(inset),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(_height / 2),
+        border: Border.all(color: BarRoom.rim(p), width: BarRoom.rimWidth),
+      ),
+      child: LayoutBuilder(
         builder: (context, box) {
           final width = box.maxWidth / tabs.length;
           return Stack(
@@ -836,25 +840,13 @@ class _TabBar extends StatelessWidget {
         },
       ),
     );
-  }
-
-  Widget _pill(BuildContext context, Widget child) {
-    final p = AppTheme.of(context);
-    final radius = BorderRadius.circular(_height / 2);
     // A little frosted: what scrolls under the bar shows through it,
     // blurred, rather than the bar being a solid slab over the screen.
     return EffectGlass(
       surface: Surface.tabBar,
-      radius: radius,
+      radius: BorderRadius.circular(_height / 2),
       tint: BarRoom.tint(p),
-      child: Container(
-        padding: const EdgeInsets.all(1),
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          border: Border.all(color: BarRoom.rim(p), width: BarRoom.rimWidth),
-        ),
-        child: child,
-      ),
+      child: pill,
     );
   }
 }

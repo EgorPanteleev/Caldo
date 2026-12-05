@@ -465,7 +465,6 @@ class S {
   String get chatEditTask => _word('chatEditTask');
   String get chatWaiting => _word('chatWaiting');
   String get chatStartNow => _word('chatStartNow');
-  String get chatStartDialog => _word('chatStartDialog');
   String get agentWaiting => _word('agentWaiting');
   String get agentWorking => _word('agentWorking');
   String get agentAsking => _word('agentAsking');
@@ -485,7 +484,6 @@ class S {
   String get chatPinned => _word('chatPinned');
   String get chatMute => _word('chatMute');
   String get chatUnmute => _word('chatUnmute');
-  String get chatDraft => _word('chatDraft');
   String get chatMuted => _word('chatMuted');
   String get agentsChannel => _word('agentsChannel');
   String get agentsChannelHint => _word('agentsChannelHint');
@@ -895,7 +893,6 @@ class S {
   String get attachFile => _word('attachFile');
   String get attachmentGallery => _word('attachmentGallery');
   String get attachmentBrowsePhotos => _word('attachmentBrowsePhotos');
-  String get attachmentBrowseFiles => _word('attachmentBrowseFiles');
   String get attachmentPhotoAccess => _word('attachmentPhotoAccess');
   String get attachmentMorePhotos => _word('attachmentMorePhotos');
   String get attachmentNoPhotos => _word('attachmentNoPhotos');
