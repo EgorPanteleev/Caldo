@@ -2564,56 +2564,202 @@ void main() {
       expect(shell.takesRules, isFalse);
       expect(launchOf(shell, ask), ['bash']);
     });
-
-    test('keeps Codex asking in a fresh and a resumed terminal', () {
-      const codex = AgentSpec(id: 'codex', label: 'Codex', command: ['codex']);
-      const ask = ChatAsk(id: 'x', agent: 'codex', permission: 'ask');
-      for (final resume in [null, 'thread-id']) {
-        expect(
-          launchOf(codex, ask, resume: resume),
-          containsAllInOrder([
-            '-c',
-            'approval_policy="on-request"',
-            '--sandbox',
-            'read-only',
-          ]),
-        );
-      }
-    });
   });
 
   group('reach', () {
     tearDown(() => Box.command = null);
 
     test("reads the agents' own modes a chat was given before", () {
-      expect(Reach.of(null), Reach.worktree);
-      expect(Reach.of('auto'), Reach.worktree);
-      expect(Reach.of('never'), Reach.worktree);
-      expect(Reach.of('plan'), Reach.read);
-      expect(Reach.of('read-only'), Reach.read);
-      expect(Reach.of('manual'), Reach.ask);
-      expect(Reach.of('on-request'), Reach.ask);
-      expect(Reach.of('bypassPermissions'), Reach.full);
-      expect(Reach.of('full-access'), Reach.full);
-      for (final r in Reach.values) {
-        expect(Reach.of(r.name), r);
+      const saved = {
+        Reach.read: ['read', 'plan', 'read-only'],
+        Reach.ask: [
+          'ask',
+          'manual',
+          'default',
+          'acceptEdits',
+          'untrusted',
+          'on-request',
+        ],
+        Reach.worktree: ['worktree', 'auto', 'never', null, 'unknown'],
+        Reach.full: ['full', 'bypassPermissions', 'full-access'],
+      };
+      for (final entry in saved.entries) {
+        for (final permission in entry.value) {
+          expect(Reach.of(permission), entry.key, reason: 'Saved: $permission');
+        }
       }
-      expect(Reach.ids, [for (final r in Reach.values) r.name]);
+      expect(Reach.ids, ['read', 'ask', 'worktree', 'full']);
+      expect(Reach.values.map((r) => r.name), Reach.ids);
+      expect(Reach.usual, Reach.worktree);
     });
 
-    test('is the same ladder for Claude and Codex', () {
-      expect(
-        [for (final r in Reach.values) r.claudeMode],
-        [
-          'bypassPermissions',
-          'default',
-          'bypassPermissions',
-          'bypassPermissions',
-        ],
-      );
-      expect(codexPolicy('ask'), ('on-request', 'read-only'));
-      expect(codexPolicy('full'), ('never', 'danger-full-access'));
-    });
+    const modes = [
+      ('read', true, false, 'bypassPermissions', 'never', 'danger-full-access'),
+      ('ask', false, false, 'default', 'on-request', 'read-only'),
+      (
+        'worktree',
+        true,
+        true,
+        'bypassPermissions',
+        'never',
+        'danger-full-access',
+      ),
+      (
+        'full',
+        false,
+        false,
+        'bypassPermissions',
+        'never',
+        'danger-full-access',
+      ),
+    ];
+    const claude = AgentSpec(
+      id: 'claude',
+      label: 'Claude',
+      command: ['claude'],
+    );
+    const codex = AgentSpec(id: 'codex', label: 'Codex', command: ['codex']);
+
+    List<String> valuesFor(List<String> argv, String flag) => [
+      for (var i = 0; i < argv.length; i++)
+        if (argv[i] == flag) argv[i + 1],
+    ];
+
+    for (final (permission, inBox, canWrite, mode, approval, sandbox)
+        in modes) {
+      test('$permission reaches both agents on fresh and resumed launches', () {
+        final temp = Directory.systemTemp.createTempSync('reach');
+        addTearDown(() => temp.deleteSync(recursive: true));
+        final dir = Directory('${temp.path}/chat')..createSync();
+        final home = Directory('${temp.path}/home')..createSync();
+        Box.command = '/test/bwrap';
+
+        void expectBox(ChatAsk ask, List<String> argv) {
+          final launch = boxedFor(ask, argv, home: home.path);
+          if (!inBox) {
+            expect(launch, argv);
+            return;
+          }
+          expect(launch.take(4), ['/test/bwrap', '--ro-bind', '/', '/']);
+          final command = launch.indexOf('--');
+          expect(command, greaterThan(0));
+          expect(launch.skip(command + 1), argv);
+          final mounts = launch.take(command).toList();
+          expect(
+            valuesFor(mounts, '--bind').where((p) => p.startsWith(temp.path)),
+            canWrite ? [dir.path] : isEmpty,
+          );
+        }
+
+        final claudeAsk = ChatAsk(
+          id: 'claude',
+          agent: 'claude',
+          dir: dir.path,
+          permission: permission,
+        );
+        final codexAsk = ChatAsk(
+          id: 'codex',
+          agent: 'codex',
+          dir: dir.path,
+          permission: permission,
+        );
+        for (final resume in [null, 'session-id']) {
+          for (final argv in [
+            launchOf(claude, claudeAsk, resume: resume),
+            ClaudeTalk.argv(claude, claudeAsk, resume: resume),
+          ]) {
+            expect(valuesFor(argv, '--permission-mode'), [mode]);
+            expectBox(claudeAsk, argv);
+          }
+
+          final argv = launchOf(codex, codexAsk, resume: resume);
+          expect(
+            valuesFor(
+              argv,
+              '-c',
+            ).where((v) => v.startsWith('approval_policy=')),
+            ['approval_policy="$approval"'],
+          );
+          expect(valuesFor(argv, '--sandbox'), [sandbox]);
+          expectBox(codexAsk, argv);
+        }
+      });
+
+      test('$permission reaches the Codex app server', () async {
+        final temp = Directory.systemTemp.createTempSync('reach');
+        addTearDown(() => temp.deleteSync(recursive: true));
+        final box = File('${temp.path}/bwrap')
+          ..writeAsStringSync(r'''#!/bin/sh
+printf '%s\n' "$@" > box-args
+while [ "$1" != "--" ] && [ "$#" -gt 0 ]; do shift; done
+shift
+exec "$@"
+''');
+        expect((await Process.run('chmod', ['+x', box.path])).exitCode, 0);
+        Box.command = box.path;
+
+        final ask = ChatAsk(
+          id: 'codex',
+          agent: 'codex',
+          dir: temp.path,
+          permission: permission,
+        );
+        final boxArgs = File('${temp.path}/box-args');
+        for (final (resume, fork, method) in [
+          (null, false, 'thread/start'),
+          ('session-id', false, 'thread/resume'),
+          ('session-id', true, 'thread/fork'),
+        ]) {
+          if (boxArgs.existsSync()) boxArgs.deleteSync();
+          final talk = CodexTalk(ask, _Heard(), dir: temp.path)
+            // A stand-in speaks just enough JSON-RPC to open the thread.
+            ..env = [
+              'sh',
+              '-c',
+              r'''
+reply() {
+  id=${1#*\"id\":}
+  printf '{"id":%s,"result":%s}\n' "${id%%,*}" "$2"
+}
+IFS= read -r initialize
+reply "$initialize" '{}'
+IFS= read -r initialized
+IFS= read -r thread
+printf '%s\n' "$thread" > thread-request
+reply "$thread" '{"thread":{"id":"session-id"}}'
+IFS= read -r unused
+''',
+            ];
+          try {
+            await talk.start(
+              files: '${temp.path}/codex',
+              resume: resume,
+              fork: fork,
+            );
+            final request =
+                jsonDecode(
+                      File('${temp.path}/thread-request').readAsStringSync(),
+                    )
+                    as Map;
+            expect(request['method'], method);
+            expect(request['params'], containsPair('approvalPolicy', approval));
+            expect(request['params'], containsPair('sandbox', sandbox));
+            expect(boxArgs.existsSync(), inBox);
+            if (inBox) {
+              expect(
+                valuesFor(
+                  boxArgs.readAsLinesSync(),
+                  '--bind',
+                ).contains(temp.path),
+                canWrite,
+              );
+            }
+          } finally {
+            await talk.close();
+          }
+        }
+      });
+    }
 
     test('boxes its folder and its git, the hooks kept the user\'s', () {
       final temp = Directory.systemTemp.createTempSync('reach');
