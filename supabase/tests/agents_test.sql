@@ -1,6 +1,6 @@
 -- supabase test db
 begin;
-select plan(59);
+select plan(57);
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'one@caldo.invalid'),
@@ -104,14 +104,6 @@ select lives_ok(
     ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Go on.', now() + interval '1 hour',
      'k1')$$,
   'a message is kept to be said later');
-select lives_ok(
-  $$insert into public.chat_later (chat_id, data, send_at, key, files) values
-    ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', '', '1970-01-01 00:00+00',
-     'opening-k2', '[{"name":"reference.png","mime":"image/png"}]')$$,
-  'an attachment can be kept for a chat that has yet to start');
-select is(
-  (select files->0->>'name' from public.chat_later where key = 'opening-k2'),
-  'reference.png', 'the worker can read the queued attachment');
 select lives_ok(
   $$insert into public.chat_subscriptions (chat_id, target, events, note) values
     ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'EgorPanteleev/Caldo',

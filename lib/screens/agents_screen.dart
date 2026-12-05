@@ -71,18 +71,15 @@ part 'chat_subscriptions.dart';
 /// plugins and skills, and the terminal itself to write in. A task handed
 /// to a Claude model is done as one of these chats, and listed here too.
 class AgentsScreen extends StatefulWidget {
-  /// Whether this is the screen on show.
+  /// Whether this is the screen on show: the chats are read, and heard
+  /// changing, only while it is.
   final ValueListenable<bool>? shown;
 
-  final bool watchOffstage;
-
-  const AgentsScreen({super.key, this.shown, this.watchOffstage = false});
+  const AgentsScreen({super.key, this.shown});
 
   @override
   State<AgentsScreen> createState() => _AgentsScreenState();
 }
-
-typedef _UnreadPosition = ({int seen, DateTime updatedAt, int revision});
 
 class _AgentsScreenState extends State<AgentsScreen> {
   final _agents = Agents.instance;
@@ -90,7 +87,8 @@ class _AgentsScreenState extends State<AgentsScreen> {
 
   /// The chats picked out to be pinned, stopped or deleted together, in the
   /// order they were picked. A long press picks the first; while any are,
-  /// a tap picks or puts back, and the header shows what can be done with them.
+  /// a tap picks or puts back, and the head gives its place to what can be
+  /// done with them.
   final _picked = <String>{};
 
   bool _picking() => _picked.isNotEmpty;
@@ -98,7 +96,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
   /// The project whose chats alone are listed; null for every chat.
   String? _only;
 
-  /// The tab bar's, for the new-chat plus.
+  /// The tab bar's, whose plus starts a new chat here.
   BarFoot? _foot;
 
   /// The chats listed: all, or those of the project chosen.
@@ -122,92 +120,10 @@ class _AgentsScreenState extends State<AgentsScreen> {
   final _folded = <String>{};
   static const _foldedKey = 'agentsFolded';
 
-  SharedPreferences? _prefs;
-
-  final _unread = <String, int>{};
-  final _positions = <String, _UnreadPosition>{};
-
-  void _refreshUnread() {
-    final prefs = _prefs;
-    if (prefs == null || !_watching || !_agents.signedIn) return;
-    final pending = <String, _UnreadPosition>{};
-    final ids = <String>{};
-    for (final chat in _agents.chats.where((chat) => chat.inChat)) {
-      ids.add(chat.id);
-      final key = 'chatSeen.${chat.id}';
-      final seen = ChatItem.seenIn(prefs, key) ?? -1;
-      final position = (
-        seen: seen,
-        updatedAt: chat.updatedAt,
-        revision: _agents.unreadRevision(chat.id),
-      );
-      final old = _positions[chat.id];
-      if (old == position) continue;
-      if (old == null || old.seen != seen) {
-        final saved = _agents.savedUnread(prefs, key, seen);
-        if (saved != null) {
-          _unread[chat.id] = saved;
-        } else {
-          _unread.remove(chat.id);
-        }
-      }
-      _positions[chat.id] = position;
-      final local = _agents.localUnreadCount(key, seen);
-      if (local != null &&
-          old != null &&
-          old.seen != seen &&
-          old.updatedAt == position.updatedAt &&
-          old.revision == position.revision) {
-        _unread[chat.id] = local;
-      } else {
-        pending[chat.id] = position;
-      }
-    }
-    _positions.removeWhere((id, _) => !ids.contains(id));
-    _unread.removeWhere((id, _) => !ids.contains(id));
-    // Keep the per-chat filters comfortably within the request URL limit.
-    final entries = pending.entries.toList();
-    for (var i = 0; i < entries.length; i += 32) {
-      _readUnread(Map.fromEntries(entries.skip(i).take(32)));
-    }
-  }
-
-  Future<void> _readUnread(Map<String, _UnreadPosition> batch) async {
-    try {
-      final counts = await _agents.unreadCounts(
-        batch.map((id, position) => MapEntry(id, position.seen)),
-      );
-      if (!mounted) return;
-      setState(() {
-        for (final entry in batch.entries) {
-          if (_positions[entry.key] == entry.value) {
-            final count = counts[entry.key] ?? 0;
-            _unread[entry.key] = count;
-            unawaited(
-              _agents.saveUnread(
-                _prefs!,
-                'chatSeen.${entry.key}',
-                entry.value.seen,
-                count,
-              ),
-            );
-          }
-        }
-      });
-    } catch (_) {
-      // Keep the last counts while offline. The next list refresh retries.
-    }
-  }
-
   Future<void> _readFolds() async {
     final prefs = await SharedPreferences.getInstance();
     final kept = prefs.getStringList(_foldedKey) ?? const [];
-    if (!mounted) return;
-    setState(() {
-      _prefs = prefs;
-      _refreshUnread();
-      _folded.addAll(kept);
-    });
+    if (mounted && kept.isNotEmpty) setState(() => _folded.addAll(kept));
   }
 
   void _fold(Chat chat) {
@@ -230,7 +146,6 @@ class _AgentsScreenState extends State<AgentsScreen> {
     widget.shown?.addListener(_follow);
     Account.instance.email.addListener(_signedInOrOut);
     _agents.addListener(_changed);
-    _agents.draftRevision.addListener(_changed);
     Selection.elsewhere.add(_picking);
     _follow();
     _readFolds();
@@ -241,7 +156,6 @@ class _AgentsScreenState extends State<AgentsScreen> {
     widget.shown?.removeListener(_follow);
     Account.instance.email.removeListener(_signedInOrOut);
     _agents.removeListener(_changed);
-    _agents.draftRevision.removeListener(_changed);
     Selection.elsewhere.remove(_picking);
     _foot?.detach(this);
     if (_watching) _agents.unwatch();
@@ -252,31 +166,16 @@ class _AgentsScreenState extends State<AgentsScreen> {
     if (!mounted) return;
     // A chat deleted elsewhere, or by its worker, is no longer picked.
     final there = {for (final c in _agents.chats) c.id};
-    setState(() {
-      _picked.retainAll(there);
-      _refreshUnread();
-    });
+    setState(() => _picked.retainAll(there));
   }
 
   void _follow() {
     final shown = widget.shown?.value ?? true;
-
+    if (shown == _watching) return;
+    _watching = shown;
     // Off the tab, what was picked is put down, as tasks' are.
     if (!shown && _picked.isNotEmpty) setState(_picked.clear);
-    final watch = shown || widget.watchOffstage;
-    if (watch == _watching) return;
-    _watching = watch;
-    watch ? _agents.watch() : _agents.unwatch();
-  }
-
-  @override
-  void didUpdateWidget(AgentsScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.shown != widget.shown) {
-      oldWidget.shown?.removeListener(_follow);
-      widget.shown?.addListener(_follow);
-    }
-    _follow();
+    shown ? _agents.watch() : _agents.unwatch();
   }
 
   void _pick(Chat chat) {
@@ -379,8 +278,6 @@ class _AgentsScreenState extends State<AgentsScreen> {
 
   /// Signed in or out while on show: watched again with the new client.
   void _signedInOrOut() {
-    _positions.clear();
-    _unread.clear();
     if (!_watching) return setState(() {});
     _agents
       ..unwatch()
@@ -394,10 +291,17 @@ class _AgentsScreenState extends State<AgentsScreen> {
     ).push(MaterialPageRoute<void>(builder: (_) => const NewChatScreen()));
   }
 
-  void _lendBar(BarFoot? foot, {required bool canStart}) {
+  /// The plus floating above the tab bar starts a new chat, as it brings
+  /// up the field on Schedule and the calendar; asked for in its place of
+  /// the plus at the head's end. It goes while chats are picked out, as it
+  /// does while tasks are, and where no chat can be started. Wide, there is
+  /// no tab bar, and the head keeps its plus.
+  void _lendPlus({required bool lend}) {
+    final foot = BarRoom.footOf(context);
     if (foot != _foot) _foot?.detach(this);
     _foot = foot;
-    if (canStart) {
+    // Both only tell the bar after the frame, so this is safe in build.
+    if (lend) {
       foot?.attach(this, open: _new, form: _new, undo: null, selection: null);
     } else {
       foot?.detach(this);
@@ -411,26 +315,9 @@ class _AgentsScreenState extends State<AgentsScreen> {
     final chats = _shown;
     final canStart = _agents.signedIn && _agents.workers.isNotEmpty;
     final wide = Desk.wideOf(context);
-    final foot = wide ? null : BarRoom.footOf(context);
-    final picked = _pickedChats;
-    final picking = picked.isNotEmpty;
-    _lendBar(foot, canStart: canStart && !picking);
-    final family = Chat.families(chats, activityAt: _agents.activityAt);
+    _lendPlus(lend: canStart && !wide && _picked.isEmpty);
+    final family = Chat.families(chats);
     final only = _agents.project(_only);
-    final tabs = _agents.signedIn && _agents.projects.isNotEmpty
-        ? DeskColumn(
-            child: _ProjectTabs(
-              only: only?.id,
-              onPick: _pickProject,
-              unread: _unread,
-            ),
-          )
-        : null;
-    final hasRows =
-        _agents.signedIn &&
-        _agents.loaded &&
-        _agents.workers.isNotEmpty &&
-        chats.isNotEmpty;
     final Widget body;
     if (!_agents.signedIn) {
       body = _empty(
@@ -481,64 +368,94 @@ class _AgentsScreenState extends State<AgentsScreen> {
       }
       final shown = [for (final (c, d, _) in rows) (c, d)];
       body = DeskGutter(
-        builder: (context, gutter) => CustomScrollView(
-          semanticChildCount: rows.length,
-          slivers: [
-            if (tabs != null)
-              PinnedHeaderSliver(
-                child: Padding(
-                  padding: EdgeInsets.only(top: HeadRoom.of(context)),
-                  child: tabs,
-                ),
-              ),
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                gutter,
-                tabs == null ? HeadRoom.of(context) : 0,
-                gutter,
-                BarRoom.of(context) + 16,
-              ),
-              sliver: SliverList.builder(
-                itemCount: rows.length,
-                itemBuilder: (context, i) {
-                  const inset = 8.0;
-                  final (chat, depth, fold) = rows[i];
-                  final row = _ChatRow(
-                    chat: chat,
-                    unread: (_unread[chat.id] ?? 0) > 0
-                        ? _UnreadBadge(count: _unread[chat.id]!)
-                        : null,
-                    depth: depth,
-                    inset: inset,
-                    fold: fold,
-                    picking: picking,
-                    picked: _picked.contains(chat.id),
-                    onPick: () => _pick(chat),
-                  );
-                  final lines = _FamilyLines.of(shown, i, folds: fold != null);
-                  if (!lines.draws) return row;
-                  return Stack(
-                    children: [
-                      row,
-                      Positioned.fill(
-                        left: inset,
-                        right: inset,
-                        child: IgnorePointer(child: lines),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ],
+        builder: (context, gutter) => ListView.builder(
+          padding: EdgeInsets.fromLTRB(
+            8 + gutter,
+            HeadRoom.of(context),
+            8 + gutter,
+            BarRoom.of(context) + 16,
+          ),
+          itemCount: rows.length,
+          itemBuilder: (context, i) {
+            final (chat, depth, fold) = rows[i];
+            final row = _ChatRow(
+              chat: chat,
+              depth: depth,
+              fold: fold,
+              picking: _picked.isNotEmpty,
+              picked: _picked.contains(chat.id),
+              onPick: () => _pick(chat),
+            );
+            final lines = _FamilyLines.of(shown, i, folds: fold != null);
+            if (!lines.draws) return row;
+            return Stack(
+              children: [
+                row,
+                Positioned.fill(child: IgnorePointer(child: lines)),
+              ],
+            );
+          },
         ),
       );
     }
-    final head = picking
-        ? _selectionHeader(context, picked, chats)
+    final picked = _pickedChats;
+    final head = picked.isNotEmpty
+        ? ScreenHeader(
+            title: s.selectedCount(picked.length),
+            // Its back arrow is Back's, which puts the picks down.
+            showBack: true,
+            actions: [
+              if (picked.length < chats.length)
+                IconButton(
+                  icon: Icon(Icons.select_all_rounded, color: p.muted),
+                  tooltip: s.chatSelectAll,
+                  onPressed: () => setState(
+                    () => _picked.addAll([for (final c in chats) c.id]),
+                  ),
+                ),
+              if (picked.every((c) => c.pinned))
+                IconButton(
+                  icon: Icon(Icons.push_pin, color: p.muted),
+                  tooltip: s.chatUnpin,
+                  onPressed: _pinPicked,
+                )
+              else
+                IconButton(
+                  icon: Icon(Icons.push_pin_outlined, color: p.muted),
+                  tooltip: s.chatPin,
+                  onPressed: _pinPicked,
+                ),
+              if (picked.every((c) => c.muted))
+                IconButton(
+                  icon: Icon(
+                    Icons.notifications_active_outlined,
+                    color: p.muted,
+                  ),
+                  tooltip: s.chatUnmute,
+                  onPressed: _mutePicked,
+                )
+              else
+                IconButton(
+                  icon: Icon(Icons.notifications_off_outlined, color: p.muted),
+                  tooltip: s.chatMute,
+                  onPressed: _mutePicked,
+                ),
+              if (picked.any((c) => c.live))
+                IconButton(
+                  icon: Icon(Icons.stop_circle_outlined, color: p.muted),
+                  tooltip: s.chatStop,
+                  onPressed: _stopPicked,
+                ),
+              IconButton(
+                icon: Icon(Icons.delete_outline_rounded, color: p.muted),
+                tooltip: s.delete,
+                onPressed: _deletePicked,
+              ),
+              const SizedBox(width: 6),
+            ],
+          )
         : ScreenHeader(
             title: s.agents,
-            padding: wide ? null : const EdgeInsets.fromLTRB(20, 8, 12, 4),
             actions: [
               if (_agents.signedIn)
                 IconButton(
@@ -579,101 +496,23 @@ class _AgentsScreenState extends State<AgentsScreen> {
         if (!didPop) scheduleMicrotask(() => mounted ? _drop() : null);
       },
       child: AppScaffold(
-        body: GlassTop.tall(
-          head: DeskColumn(child: head),
-          body: Builder(
-            builder: (context) {
-              if (tabs == null || hasRows) return body;
-              return Padding(
-                padding: EdgeInsets.only(top: HeadRoom.of(context)),
-                child: Column(
-                  children: [
-                    tabs,
-                    Expanded(child: HeadRoom(height: 0, child: body)),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _selectionHeader(
-    BuildContext context,
-    List<Chat> picked,
-    List<Chat> chats,
-  ) {
-    final s = S.of(context);
-    final p = AppTheme.of(context);
-    final pinned = picked.every((c) => c.pinned);
-    final muted = picked.every((c) => c.muted);
-    final canStop = picked.any((c) => c.live);
-    return IconTheme.merge(
-      data: IconThemeData(color: p.muted),
-      child: Padding(
-        padding: Desk.wideOf(context)
-            ? const EdgeInsets.fromLTRB(4, 12, 12, 8)
-            : const EdgeInsets.fromLTRB(4, 8, 12, 4),
-        child: Row(
-          children: [
-            IconButton(
-              icon: const Icon(Icons.close),
-              tooltip: s.cancel,
-              onPressed: _drop,
-            ),
-            Expanded(
-              child: Text(
-                NumberFormat.decimalPattern(s.code).format(picked.length),
-                semanticsLabel: s.selectedCount(picked.length),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            IconButton(
-              icon: Icon(
-                muted
-                    ? Icons.notifications_active_outlined
-                    : Icons.notifications_off_outlined,
-              ),
-              tooltip: muted ? s.chatUnmute : s.chatMute,
-              onPressed: _mutePicked,
-            ),
-            IconButton(
-              icon: const Icon(Icons.stop_circle_outlined),
-              tooltip: s.chatStop,
-              onPressed: canStop ? _stopPicked : null,
-            ),
-            IconButton(
-              icon: const Icon(Icons.delete_outline_rounded),
-              tooltip: s.delete,
-              onPressed: _deletePicked,
-            ),
-            PopupMenuButton<VoidCallback>(
-              icon: const Icon(Icons.more_vert),
-              onSelected: (action) => action(),
-              itemBuilder: (_) => [
-                if (chats.any((chat) => !_picked.contains(chat.id)))
-                  PopupMenuItem(
-                    value: () => _selectAll(chats),
-                    child: Text(s.chatSelectAll),
-                  ),
-                PopupMenuItem(
-                  value: _pinPicked,
-                  child: Text(pinned ? s.chatUnpin : s.chatPin),
-                ),
+        body: GlassTop(
+          fade: 0,
+          head: DeskColumn(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                head,
+                if (_agents.signedIn && _agents.projects.isNotEmpty)
+                  _ProjectTabs(only: only?.id, onPick: _pickProject),
               ],
             ),
-          ],
+          ),
+          body: Builder(builder: (context) => body),
         ),
       ),
     );
   }
-
-  void _selectAll(List<Chat> chats) =>
-      setState(() => _picked.addAll(chats.map((chat) => chat.id)));
 
   /// What a folded family's count is said in: the colour of the one most
   /// wanting the user, if any does.
@@ -879,28 +718,37 @@ class _AgentLogo extends StatelessWidget {
   }
 }
 
-/// A chat's logo with a bare state mark below and a selection check above.
+/// A chat's logo with its state in the corner, as a messenger marks who is
+/// online: the mark the list has always shown, on a disc of the ground so
+/// it reads over the logo. Picked out, a tick takes its place.
 class _ChatLogo extends StatelessWidget {
   final Chat chat;
   final double size;
+  final bool picking;
   final bool picked;
+
+  /// What it stands on, which the mark's disc is cut from; the ground's
+  /// colour unless given.
+  final Color? ground;
 
   const _ChatLogo({
     required this.chat,
     required this.size,
+    this.picking = false,
     this.picked = false,
+    this.ground,
   });
 
   @override
   Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
     // A profile's large logo keeps the mark in proportion.
     final mark = size >= 60
         ? size * 0.16
         : size >= _RowShape.logo
         ? 9.0
         : 8.0;
-    final corner = mark + (size >= 60 ? 10 : 6);
-    final accent = AppTheme.accentOf(context).color;
+    final disc = picking ? 18.0 : mark + (size >= 60 ? 10 : 6);
     return SizedBox.square(
       dimension: size,
       child: Stack(
@@ -908,59 +756,28 @@ class _ChatLogo extends StatelessWidget {
         children: [
           _AgentLogo(agent: chat.agent, size: size),
           PositionedDirectional(
-            end: -corner / 4,
-            bottom: -corner / 4,
-            child: SizedBox.square(
-              dimension: corner,
-              child: Center(
-                child: _StateMark(chat: chat, size: mark),
+            end: -disc / 4,
+            bottom: -disc / 4,
+            child: Container(
+              width: disc,
+              height: disc,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: ground ?? p.bg,
+                shape: BoxShape.circle,
               ),
+              child: picking
+                  ? Icon(
+                      picked
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      size: disc - 2,
+                      color: picked ? p.text : p.faint,
+                    )
+                  : _StateMark(chat: chat, size: mark),
             ),
           ),
-          if (picked)
-            PositionedDirectional(
-              end: -2,
-              top: -2,
-              child: Container(
-                width: 14,
-                height: 14,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: accent,
-                  borderRadius: BorderRadius.circular(3),
-                ),
-                child: Icon(
-                  Icons.check_rounded,
-                  size: 12,
-                  color: ListStyle.markOn(accent),
-                ),
-              ),
-            ),
         ],
-      ),
-    );
-  }
-}
-
-class _UnreadBadge extends StatelessWidget {
-  final int count;
-  const _UnreadBadge({required this.count});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 8),
-      child: Semantics(
-        label: S.of(context).chatNewSince(count),
-        excludeSemantics: true,
-        child: Badge(
-          backgroundColor: const Color(0xff455968),
-          textColor: Colors.white,
-          largeSize: 22,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-          label: Text('$count'),
-        ),
       ),
     );
   }
@@ -976,9 +793,6 @@ class _ChatRow extends StatelessWidget {
   final Chat chat;
   final int depth;
 
-  /// The side margins inside the row highlight.
-  final double inset;
-
   /// Whether any chat is picked out, so a tap picks rather than opens.
   final bool picking;
   final bool picked;
@@ -986,7 +800,6 @@ class _ChatRow extends StatelessWidget {
 
   /// Its subchats' fold, under its logo; null for a chat with none.
   final Widget? fold;
-  final Widget? unread;
 
   /// Whether its project is named; by default, unless it is a subchat.
   final bool? project;
@@ -997,9 +810,7 @@ class _ChatRow extends StatelessWidget {
     required this.picked,
     required this.onPick,
     this.depth = 0,
-    this.inset = 0,
     this.fold,
-    this.unread,
     this.project,
   });
 
@@ -1008,8 +819,7 @@ class _ChatRow extends StatelessWidget {
     final p = AppTheme.of(context);
     final s = S.of(context);
     final now = DateTime.now();
-    final at = Agents.instance.activityAt(chat);
-    final draft = Agents.instance.draftPreview(chat.id);
+    final at = chat.updatedAt;
     final when = DateUtils.isSameDay(at, now)
         ? Dates.time(at)
         : Dates.shortDay(at);
@@ -1025,171 +835,166 @@ class _ChatRow extends StatelessWidget {
         ? limitBrief(context, chat.usage)
         : chat.note;
     final logo = _RowShape.logoOf(depth);
-    final info = Text.rich(
-      _infoLine(context, chat, project: project ?? depth == 0),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(color: p.muted, fontSize: 12.5),
-    );
-    final details = <Widget>[
-      if (draft != null)
-        Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: '${s.chatDraft} ',
-                style: TextStyle(color: AppColors.danger),
-              ),
-              TextSpan(text: draft),
-            ],
-          ),
-          style: TextStyle(color: p.muted, fontSize: 13.5),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        )
-      else if (note case final note? when note.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.only(top: 3),
-          child: Text(
-            note,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: chat.state == ChatState.failed
-                  ? AppColors.danger
-                  : p.muted,
-              fontSize: 13.5,
-            ),
-          ),
-        ),
-      if (chat.usage case final usage? when !usage.isEmpty)
-        Padding(
-          padding: const EdgeInsets.only(top: 5),
-          child: ChatUsageBrief(usage: usage),
-        ),
-    ];
-    final content = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: _RowShape.box,
-          child: Column(
-            children: [
-              const SizedBox(height: _RowShape.top),
-              _ChatLogo(chat: chat, size: logo, picked: picked),
-              ?fold,
-            ],
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(
-              0,
-              _RowShape.top - 1,
-              4,
-              10,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          if (chat.taskUuid != null) ...[
-                            Icon(
-                              Icons.check_box_outlined,
-                              size: 14,
-                              color: p.muted,
-                              semanticLabel: s.chatFromTask,
-                            ),
-                            const SizedBox(width: 5),
-                          ],
-                          Expanded(
-                            child: Text(
-                              chat.name.isEmpty ? _lineOf(chat) : chat.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: title,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          if (chat.muted) ...[
-                            Icon(
-                              Icons.notifications_off_outlined,
-                              size: 13,
-                              color: p.faint,
-                              semanticLabel: s.chatMuted,
-                            ),
-                            const SizedBox(width: 4),
-                          ],
-                          if (chat.pinned) ...[
-                            Icon(
-                              Icons.push_pin,
-                              size: 13,
-                              color: p.faint,
-                              semanticLabel: s.chatPinned,
-                            ),
-                            const SizedBox(width: 4),
-                          ],
-                          Text(
-                            when,
-                            style: TextStyle(color: p.faint, fontSize: 12),
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: unread == null ? 3 : 7),
-                      if (unread == null)
-                        info
-                      else
-                        Row(
-                          children: [
-                            Expanded(child: info),
-                            unread!,
-                          ],
-                        ),
-                      ...details,
-                    ],
-                  ),
-                ),
-                // Keep the Start button's space in selection mode
-                // so the row and its text keep the same layout.
-                if (chat.state == ChatState.waiting) ...[
-                  const SizedBox(width: 10),
-                  Visibility(
-                    visible: !picking,
-                    maintainState: true,
-                    maintainAnimation: true,
-                    maintainSize: true,
-                    child: Center(child: _StartButton(chat: chat.id)),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-    final row = Material(
-      color: Colors.transparent,
+    return Material(
+      color: picked ? p.panelHi : Colors.transparent,
+      // Not clipped, which cut the hairline's end short: the ink alone
+      // keeps to the corners.
+      borderRadius: BorderRadius.circular(12),
       child: InkWell(
+        customBorder: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
         onTap: picking ? onPick : () => openChat(context, chat.id),
         onLongPress: onPick,
         onSecondaryTap: onPick,
         child: Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(
-            inset + _RowShape.step * depth.clamp(0, 3),
-            0,
-            inset,
-            0,
+          padding: EdgeInsetsDirectional.only(
+            start: _RowShape.step * depth.clamp(0, 3),
           ),
-          child: content,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: _RowShape.box,
+                child: Column(
+                  children: [
+                    const SizedBox(height: _RowShape.top),
+                    _ChatLogo(
+                      chat: chat,
+                      size: logo,
+                      picking: picking,
+                      picked: picked,
+                    ),
+                    ?fold,
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DecoratedBox(
+                  // A hairline under the words only, as a messenger's
+                  // list has: the logos stand clear of it.
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: p.border, width: 0.5),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: EdgeInsetsDirectional.fromSTEB(
+                      0,
+                      _RowShape.top - 1,
+                      4,
+                      10,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  if (chat.taskUuid != null) ...[
+                                    Icon(
+                                      Icons.check_box_outlined,
+                                      size: 14,
+                                      color: p.muted,
+                                      semanticLabel: s.chatFromTask,
+                                    ),
+                                    const SizedBox(width: 5),
+                                  ],
+                                  Expanded(
+                                    child: Text(
+                                      chat.name.isEmpty
+                                          ? _lineOf(chat)
+                                          : chat.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: title,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  if (chat.muted) ...[
+                                    Icon(
+                                      Icons.notifications_off_outlined,
+                                      size: 13,
+                                      color: p.faint,
+                                      semanticLabel: s.chatMuted,
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  if (chat.pinned) ...[
+                                    Icon(
+                                      Icons.push_pin,
+                                      size: 13,
+                                      color: p.faint,
+                                      semanticLabel: s.chatPinned,
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  Text(
+                                    when,
+                                    style: TextStyle(
+                                      color: p.faint,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Text.rich(
+                                _infoLine(
+                                  context,
+                                  chat,
+                                  project: project ?? depth == 0,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: p.muted,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                              if (note case final note? when note.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 3),
+                                  child: Text(
+                                    note,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: chat.state == ChatState.failed
+                                          ? AppColors.danger
+                                          : p.muted,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                ),
+                              if (chat.usage case final usage?
+                                  when !usage.isEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 5),
+                                  child: ChatUsageBrief(usage: usage),
+                                ),
+                            ],
+                          ),
+                        ),
+                        // Held for the user or for its task's day: started
+                        // from here, without opening it first.
+                        if (!picking && chat.state == ChatState.waiting) ...[
+                          const SizedBox(width: 10),
+                          _StartButton(chat: chat.id),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
-    return Semantics(selected: picking ? picked : null, child: row);
   }
 }
 
@@ -1625,7 +1430,7 @@ class _FamilyPill extends StatelessWidget {
                 ],
                 Semantics(
                   label: icon == Icons.arrow_upward_rounded ? null : label,
-                  child: _ChatLogo(chat: chat, size: 18),
+                  child: _ChatLogo(chat: chat, size: 18, ground: p.panel),
                 ),
                 const SizedBox(width: 8),
                 ConstrainedBox(
@@ -1671,7 +1476,7 @@ class _BegunLine extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _ChatLogo(chat: chat, size: 16),
+                    _ChatLogo(chat: chat, size: 16, ground: p.panelHi),
                     const SizedBox(width: 7),
                     Flexible(
                       child: Text.rich(
@@ -2896,19 +2701,12 @@ class _ChatScreenState extends State<ChatScreen> {
   /// Which side is on show, once chosen: else the side holding the chat.
   bool? _asChat;
 
+  /// The message of the user's being edited in the field, and what the
+  /// field held before, put back once it is saved or let be.
+  ChatItem? _editing;
+  String _draftBeforeEdit = '';
+
   Chat? get _chat => _agents.chat(widget.chat);
-
-  bool _heldDialog(Chat chat) =>
-      chat.taskUuid == null &&
-      chat.talks &&
-      chat.inChat &&
-      chat.canEditFirstMessage &&
-      _agents.kindOf(chat)?.prompt != 'none';
-
-  bool _canQueueOpening(Chat chat) =>
-      chat.state == ChatState.waiting &&
-      _heldDialog(chat) &&
-      _agents.kindOf(chat)?.openingQueue == true;
 
   @override
   void initState() {
@@ -2978,9 +2776,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (!mounted) return;
     // The row has caught up with what was broadcast, or gone past it.
     final chat = _chat;
-    if (chat == null || (!chat.live && !_canQueueOpening(chat))) {
-      _compactComposerHeight = null;
-    }
+    if (chat?.live != true) _compactComposerHeight = null;
     final now = chat?.state;
     final reachedLimit = now == ChatState.limited && now != _lastState;
     if (now != _lastState) {
@@ -3095,20 +2891,22 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _send() {
-    if (_sending) return;
-    final chat = _chat;
-    final beforeStart =
-        chat != null && chat.state == ChatState.waiting && _heldDialog(chat);
-    if (beforeStart || _files.isNotEmpty) {
-      if (_input.text.trim().isNotEmpty || _files.isNotEmpty) {
-        unawaited(_sendKept(beforeStart: beforeStart));
-      }
+    if (_editing case final item?) {
+      final text = _input.text.trimRight();
+      if (text.trim().isEmpty) return;
+      _stopEditing();
+      unawaited(_agents.edit(widget.chat, item, text, over: _talk));
+      return;
+    }
+    if (_files.isNotEmpty) {
+      unawaited(_sendWithFiles());
       return;
     }
     final text = _input.text;
     if (text.trim().isEmpty && (_chat?.inChat ?? false)) return;
     _input.clear();
     _closeComposerAfterSend();
+    final chat = _chat;
     // As in Claude's own: in its terminal the program reads it itself.
     if (text.trim() == '/clear' && chat != null && chat.inChat && _canClear) {
       unawaited(_agents.clear(widget.chat));
@@ -3130,29 +2928,8 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  Future<void> _startDialog() async {
-    if (_sending ||
-        _chat?.state != ChatState.waiting ||
-        _input.text.trim().isNotEmpty ||
-        _files.isNotEmpty) {
-      return;
-    }
-    HapticFeedback.selectionClick();
-    setState(() => _sending = true);
-    try {
-      await _agents.startNow(widget.chat);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.maybeOf(
-          context,
-        )?.showSnackBar(SnackBar(content: Text('$e')));
-      }
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
-  }
-
-  /// A tap on a message of the user's own offers Edit and Copy.
+  /// A tap on a message of the user's own: edited in the field, as a
+  /// messenger's are, or copied.
   Future<void> _saidTapped(ChatItem item, {required bool canEdit}) async {
     final s = S.of(context);
     final what = await choose<String>(
@@ -3173,44 +2950,27 @@ class _ChatScreenState extends State<ChatScreen> {
       )?.showSnackBar(SnackBar(content: Text(s.chatCopied)));
       return;
     }
-    var text = item.text;
-    final edited = await showDialog<String>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final trimmed = text.trimRight();
-          return AlertDialog(
-            constraints: const BoxConstraints(minWidth: 280, maxWidth: 480),
-            title: Text(s.chatEditing),
-            scrollable: true,
-            content: TextFormField(
-              decoration: InputDecoration(labelText: s.chatMessage),
-              initialValue: item.text,
-              autofocus: true,
-              minLines: 3,
-              maxLines: 8,
-              keyboardType: TextInputType.multiline,
-              textInputAction: TextInputAction.newline,
-              onChanged: (value) => setDialogState(() => text = value),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(s.cancel),
-              ),
-              FilledButton(
-                onPressed: trimmed.isEmpty || trimmed == item.text
-                    ? null
-                    : () => Navigator.pop(ctx, trimmed),
-                child: Text(s.save),
-              ),
-            ],
-          );
-        },
-      ),
+    setState(() {
+      if (_editing == null) _draftBeforeEdit = _input.text;
+      _editing = item;
+    });
+    _input.value = TextEditingValue(
+      text: item.text,
+      selection: TextSelection.collapsed(offset: item.text.length),
     );
-    if (edited == null || !mounted) return;
-    await _agents.edit(widget.chat, item, edited, over: _talk);
+    _inputFocus.requestFocus();
+  }
+
+  /// The field as it was before the edit.
+  void _stopEditing() {
+    if (_editing == null) return;
+    final draft = _draftBeforeEdit;
+    setState(() => _editing = null);
+    _draftBeforeEdit = '';
+    _input.value = TextEditingValue(
+      text: draft,
+      selection: TextSelection.collapsed(offset: draft.length),
+    );
   }
 
   void _expandComposer() {
@@ -3240,13 +3000,13 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// Whether the chat's worker takes files: one not reinstalled since
   /// would say the words and leave the files on the server.
-  bool get _canAttach => _agents.kindOf(_chat)?.files ?? false;
+  bool get _canAttach => _kindOf(_chat)?.files ?? false;
 
   /// Whether the chat's worker clears its context when asked.
-  bool get _canClear => _agents.kindOf(_chat)?.clears ?? false;
+  bool get _canClear => _kindOf(_chat)?.clears ?? false;
 
   /// Whether the chat's worker compacts its context when asked.
-  bool get _canCompact => _agents.kindOf(_chat)?.compacts ?? false;
+  bool get _canCompact => _kindOf(_chat)?.compacts ?? false;
 
   /// Whether the chat's computer begins subchats, with any of its agents.
   bool get _canSubchat =>
@@ -3255,6 +3015,14 @@ class _ChatScreenState extends State<ChatScreen> {
   void _subchat() => Navigator.of(context).push(
     MaterialPageRoute<void>(builder: (_) => NewChatScreen(parent: widget.chat)),
   );
+
+  AgentKind? _kindOf(Chat? chat) => chat == null
+      ? null
+      : _agents
+            .worker(chat.workerId)
+            ?.agents
+            .where((a) => a.id == chat.agent)
+            .firstOrNull;
 
   Future<void> _attach() async {
     final fits = await _pickForChat(context);
@@ -3267,43 +3035,27 @@ class _ChatScreenState extends State<ChatScreen> {
     _letGo(a);
   }
 
-  /// Keep the words and files in the composer until the worker can take
-  /// them, either when it starts or during the running chat.
-  Future<void> _sendKept({required bool beforeStart}) async {
+  /// The message and its files: the files up first, the words and files
+  /// kept where they are until they have gone.
+  Future<void> _sendWithFiles() async {
     if (_sending) return;
     final files = _files;
     final draft = _input.text;
     final chat = _chat;
     setState(() => _sending = true);
     try {
-      if (beforeStart) {
-        final line = await _agents.queueOpeningLine(
-          widget.chat,
-          draft.trimRight(),
-          files: files,
-        );
-        if (mounted) {
-          setState(
-            () => _later = [..._later.where((l) => l.id != line.id), line],
-          );
-          unawaited(_readLater());
-        }
-      } else {
-        await _agents.line(
-          widget.chat,
-          draft.trimRight(),
-          over: chat != null && chat.inChat ? _talk : null,
-          files: files,
-        );
-      }
-    } catch (e) {
+      await _agents.line(
+        widget.chat,
+        draft.trimRight(),
+        over: chat != null && chat.inChat ? _talk : null,
+        files: files,
+      );
+    } catch (_) {
       if (mounted) {
         setState(() => _sending = false);
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(
-            content: Text(files.isEmpty ? '$e' : S.of(context).chatFilesFailed),
-          ),
-        );
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text(S.of(context).chatFilesFailed)));
       }
       return;
     }
@@ -3329,7 +3081,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// Whether the chat's worker says messages left for later: one not
   /// reinstalled since would leave them unsaid.
-  bool get _canLater => _agents.kindOf(_chat)?.later ?? false;
+  bool get _canLater => _kindOf(_chat)?.later ?? false;
 
   /// Read again a little after the next is due, when its worker has said
   /// it — and every so often after, while one due is still waiting (its
@@ -3346,14 +3098,10 @@ class _ChatScreenState extends State<ChatScreen> {
       // Signed out, or offline: what is shown stays.
     }
     if (!mounted || revision != _laterRevision) return;
-    final chat = _chat;
-    final canQueue = chat != null && _canQueueOpening(chat);
-    if (_later.isEmpty && !canQueue) return;
-    final wait = canQueue || _later.first.beforeStart
-        ? Duration.zero
-        : _later.first.at.difference(DateTime.now());
+    if (_later.isEmpty) return;
+    final wait = _later.first.at.difference(DateTime.now());
     _laterCheck = Timer(
-      wait <= Duration.zero
+      wait.isNegative
           ? const Duration(seconds: 15)
           : wait + const Duration(seconds: 3),
       _readLater,
@@ -3683,17 +3431,11 @@ class _ChatScreenState extends State<ChatScreen> {
     final waits = chat?.state == ChatState.waiting;
     final away = chat == null ? null : _agents.away(chat);
     final checkingWorker = chat != null && _agents.checkingWorker(chat);
-    final later = _later
-        .where((line) => !line.carriesOn && !line.beforeStart)
-        .toList();
-    final pending = _later.where((line) => line.beforeStart).toList()
-      ..sort((a, b) => a.id.compareTo(b.id));
+    final later = _later.where((line) => !line.carriesOn).toList();
     final canEditFirst =
         chat != null &&
         chat.canEditFirstMessage &&
-        _agents.kindOf(chat)?.prompt != 'none';
-    final heldDialog = chat != null && _heldDialog(chat);
-    final queueing = chat != null && _canQueueOpening(chat);
+        _kindOf(chat)?.prompt != 'none';
     // Let messages pass behind the glass when the composer meets the list.
     // Standalone notices and attachment previews need their own space.
     final composerOverlap =
@@ -3702,7 +3444,8 @@ class _ChatScreenState extends State<ChatScreen> {
             live &&
             later.isEmpty &&
             away == null &&
-            _files.isEmpty
+            _files.isEmpty &&
+            _editing == null
         ? _InputRow.glassOverlap
         : 0.0;
     final again = chat != null && !live && chat.state != ChatState.asked
@@ -3721,9 +3464,8 @@ class _ChatScreenState extends State<ChatScreen> {
           )
         : null;
     final canCompose =
-        queueing ||
         live &&
-            (asChat ? chat.inChat && talk != null : !(talks && chat.inChat));
+        (asChat ? chat.inChat && talk != null : !(talks && chat.inChat));
     final expanded = canCompose && _compactComposerHeight != null;
     Widget composer() {
       Widget input(String? state) => _InputRow(
@@ -3735,19 +3477,20 @@ class _ChatScreenState extends State<ChatScreen> {
         onExpand: _expandComposer,
         onCollapse: expanded ? _collapseComposer : null,
         onSend: _send,
-        onStart: queueing ? _startDialog : null,
         // Its files could not be put back to edit it.
-        onLater: !queueing && _canLater && _files.isEmpty ? _sendLater : null,
+        onLater: _canLater && _files.isEmpty && _editing == null
+            ? _sendLater
+            : null,
         onStop: state == 'running' || state == 'asking'
             ? () => _agents.interrupt(widget.chat)
             : null,
-        onAttach: _canAttach ? _attach : null,
+        onAttach: _canAttach && _editing == null ? _attach : null,
         onCommands: () => _actions(talks, asChat),
         files: _files,
         sending: _sending,
         onUnattach: _unattach,
       );
-      if (queueing || !asChat || talk == null) return input(null);
+      if (!asChat || talk == null) return input(null);
       return ValueListenableBuilder(
         valueListenable: talk.state,
         builder: (context, heard, _) => input(heard ?? chat.state.name),
@@ -3769,7 +3512,7 @@ class _ChatScreenState extends State<ChatScreen> {
             _Head(
               chat: chat,
               onSettings: _settings,
-              asChat: talks && !heldDialog ? asChat : null,
+              asChat: talks ? asChat : null,
               onView: (chat) => setState(() => _asChat = chat),
               // Beside the field while there is one.
               onActions: canCompose ? null : () => _actions(talks, asChat),
@@ -3783,25 +3526,13 @@ class _ChatScreenState extends State<ChatScreen> {
             Expanded(
               child: chat == null && _agents.signedIn && !_agents.loaded
                   ? const Center(child: CircularProgressIndicator())
-                  : heldDialog
-                  ? FutureBuilder(
-                      future: _agents.firstFiles(chat.id),
-                      builder: (context, read) => HeldTalk(
-                        opening: chat.firstMessageText,
-                        openedAt: chat.createdAt,
-                        files: read.data ?? const [],
-                        feed: talk,
-                        followUps: pending,
-                        onEditOpening: () => _editHeld(chat),
-                      ),
-                    )
+                  // Not begun: the task it was made as, not a message.
                   : canEditFirst
                   ? _HeldTask(chat: chat, onEdit: () => _editHeld(chat))
                   : asChat && talk != null
                   ? ValueListenableBuilder(
                       valueListenable: talk.state,
                       builder: (context, heard, _) => TalkView(
-                        key: ObjectKey(talk),
                         feed: talk,
                         seenKey: 'chatSeen.${widget.chat}',
                         marks: [
@@ -3815,7 +3546,6 @@ class _ChatScreenState extends State<ChatScreen> {
                                 ),
                         ],
                         bottomOverlap: composerOverlap,
-                        pending: pending,
                         // Nobody is working on a computer that is away.
                         working:
                             away == null &&
@@ -3863,19 +3593,16 @@ class _ChatScreenState extends State<ChatScreen> {
             if (later.isNotEmpty)
               LaterList(lines: later, onTap: _laterTapped, onDelete: _takeBack),
             if (away != null) _Away(worker: away),
+            // The card above is edited by a tap on it; one its worker has
+            // claimed already is under way, with nothing left to start.
             if (canEditFirst) ...[
-              if (queueing)
-                compactComposer()
-              else if (waits)
+              if (waits)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: Align(
-                    alignment: heldDialog
-                        ? AlignmentDirectional.centerEnd
-                        : AlignmentDirectional.center,
+                  child: Center(
                     child: _StartButton(
                       chat: widget.chat,
-                      label: heldDialog ? s.chatStartDialog : s.chatStartNow,
+                      label: s.chatStartNow,
                     ),
                   ),
                 ),
@@ -3886,9 +3613,11 @@ class _ChatScreenState extends State<ChatScreen> {
                   action: s.chatToChat,
                   onTap: _toChat,
                 )
-              else if (canCompose)
-                compactComposer()
-              else
+              else if (canCompose) ...[
+                if (_editing case final item?)
+                  _EditingBar(text: item.text, onCancel: _stopEditing),
+                compactComposer(),
+              ] else
                 ?again,
             ] else if (!(talks && chat.inChat)) ...[
               if (canCompose) ...[
@@ -5155,7 +4884,6 @@ class _InputRow extends StatelessWidget {
   final VoidCallback onExpand;
   final VoidCallback? onCollapse;
   final VoidCallback onSend;
-  final VoidCallback? onStart;
 
   /// While a turn is under way: the button, with nothing written, stops it.
   final VoidCallback? onStop;
@@ -5184,7 +4912,6 @@ class _InputRow extends StatelessWidget {
     required this.onExpand,
     required this.onCollapse,
     required this.onSend,
-    this.onStart,
     this.onStop,
     this.onLater,
     this.onAttach,
@@ -5288,9 +5015,8 @@ class _InputRow extends StatelessWidget {
       builder: (context, _) {
         final written = controller.text.trim().isNotEmpty;
         final ready = written || files.isNotEmpty;
-        final start = !ready && onStart != null;
         final stop = onStop != null && !ready;
-        final emphasized = (ready || start) && !sending;
+        final emphasized = ready && !sending;
         final later = onLater != null && written && !sending
             ? () {
                 HapticFeedback.mediumImpact();
@@ -5306,22 +5032,12 @@ class _InputRow extends StatelessWidget {
                 ? null
                 : () {
                     HapticFeedback.selectionClick();
-                    if (start) {
-                      onStart!();
-                    } else if (stop) {
-                      onStop!();
-                    } else {
-                      onSend();
-                    }
+                    stop ? onStop!() : onSend();
                   },
             onLongPress: later,
             onSecondaryTap: later,
             child: Tooltip(
-              message: start
-                  ? s.chatStartDialog
-                  : stop
-                  ? s.chatInterrupt
-                  : s.chatSendNow,
+              message: stop ? s.chatInterrupt : s.chatSendNow,
               // Leave the long press to the scheduling action.
               triggerMode: later == null
                   ? TooltipTriggerMode.longPress
@@ -5339,11 +5055,7 @@ class _InputRow extends StatelessWidget {
                         ),
                       )
                     : Icon(
-                        start
-                            ? Icons.play_arrow_rounded
-                            : stop
-                            ? Icons.stop_rounded
-                            : Icons.arrow_upward_rounded,
+                        stop ? Icons.stop_rounded : Icons.arrow_upward_rounded,
                         color: emphasized
                             ? colors.onPrimary
                             : stop
@@ -5636,6 +5348,62 @@ class _FileChip extends StatelessWidget {
 
 /// The messages left for later, over the field: when each goes and its
 /// first line. A tap offers it now, to write again, or to put away.
+/// Over the field while a message of the user's is edited in it: which,
+/// and a cross that lets it be.
+class _EditingBar extends StatelessWidget {
+  final String text;
+  final VoidCallback onCancel;
+
+  const _EditingBar({required this.text, required this.onCancel});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+      child: Container(
+        height: 40,
+        decoration: BoxDecoration(
+          color: p.field,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: BarRoom.rim(p), width: BarRoom.rimWidth),
+        ),
+        child: Row(
+          children: [
+            const SizedBox(width: 12),
+            Icon(Icons.edit_outlined, size: 16, color: p.muted),
+            const SizedBox(width: 8),
+            Text(
+              S.of(context).chatEditing,
+              style: TextStyle(
+                color: p.muted,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                text.trim().split('\n').first,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: p.text, fontSize: 14),
+              ),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              iconSize: 18,
+              tooltip: MaterialLocalizations.of(context).cancelButtonLabel,
+              onPressed: onCancel,
+              icon: Icon(Icons.close_rounded, color: p.muted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class LaterList extends StatelessWidget {
   final List<LaterLine> lines;
   final ValueChanged<LaterLine> onTap;
@@ -5868,137 +5636,33 @@ class TermCleaner {
   }
 }
 
-/// Project filters below the Agents header, with a pill on the active tab.
+/// The projects as tabs under the list's title, as a messenger's folders
+/// are (asked 2026-12-01): All, then each project; the one listed lit, with
+/// a bar under it in its colour. Editing them stays the head's button.
 class _ProjectTabs extends StatelessWidget {
   final String? only;
   final ValueChanged<String?> onPick;
 
-  final Map<String, int> unread;
-  const _ProjectTabs({
-    required this.only,
-    required this.onPick,
-    required this.unread,
-  });
+  const _ProjectTabs({required this.only, required this.onPick});
 
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
-    final tabs = <(String?, String, Color)>[
-      (null, s.allGroups, AppTheme.accentOf(context).color),
-      for (final project in Agents.instance.projects)
-        (project.id, project.name.trim(), _projectColour(project)),
-    ];
-    final totals = <String?, int>{};
-    for (final chat in Agents.instance.chats) {
-      final count = unread[chat.id] ?? 0;
-      totals[null] = (totals[null] ?? 0) + count;
-      final project = chat.projectId;
-      if (project != null) totals[project] = (totals[project] ?? 0) + count;
-    }
-    const pill = StadiumBorder();
-
-    Widget tab((String?, String, Color) entry, double share) {
-      final (id, name, colour) = entry;
-      final selected = id == only;
-      final count = totals[id] ?? 0;
-      final ink = Color.lerp(p.text, colour, 0.75)!;
-      return Semantics(
-        selected: selected,
-        button: true,
-        child: InkWell(
-          customBorder: pill,
-          splashFactory: NoSplash.splashFactory,
-          highlightColor: Colors.transparent,
-          onTap: () => onPick(id),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: 48,
-              minWidth: share.clamp(48.0, double.infinity),
-            ),
-            child: Center(
-              child: Ink(
-                decoration: ShapeDecoration(
-                  color: selected
-                      ? colour.withValues(alpha: 0.15)
-                      : Colors.transparent,
-                  shape: pill,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 5,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        name,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          color: selected ? ink : p.muted,
-                        ),
-                      ),
-                      if (count > 0) ...[
-                        const SizedBox(width: 5),
-                        DecoratedBox(
-                          decoration: ShapeDecoration(color: ink, shape: pill),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1,
-                            ),
-                            child: Text(
-                              '$count',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: ListStyle.markOn(ink),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-      child: Material(
-        color: p.panelHi.withValues(alpha: 0.88),
-        shape: pill,
-        clipBehavior: Clip.antiAlias,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            const inset = 4.0;
-            final share = (constraints.maxWidth - 2 * inset) / tabs.length;
-            return SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: inset),
-              child: Row(
-                children: [for (final entry in tabs) tab(entry, share)],
-              ),
-            );
-          },
-        ),
-      ),
+    return _Tabs<String?>(
+      on: only,
+      onPick: onPick,
+      tabs: [
+        (null, s.allProjects, p.text),
+        for (final project in Agents.instance.projects)
+          (project.id, project.name.trim(), _projectColour(project)),
+      ],
     );
   }
 }
 
-/// A profile's subchats, pull requests, files and links as tabs with a bar
-/// under the one on show.
+/// Tabs as words with a bar under the one on show: the list's projects,
+/// a profile's subchats, pull requests, files and links.
 class _Tabs<T> extends StatelessWidget {
   final T on;
   final ValueChanged<T> onPick;

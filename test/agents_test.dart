@@ -24,7 +24,6 @@ import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/widgets/chat_usage.dart';
 import 'package:caldo/widgets/limit_ring.dart';
 import 'package:caldo/widgets/quick_add_bar.dart' show BarFoot, BarRoom;
-import 'package:caldo/widgets/screen_header.dart';
 import 'package:caldo/widgets/selection.dart';
 import 'package:caldo/widgets/task_card.dart' show ClaudeMark;
 import 'package:caldo/utils/dates.dart';
@@ -1051,10 +1050,6 @@ void main() {
     final recent = Completer<void>.sync();
     final older = Completer<void>.sync();
     final reopen = Completer<void>.sync();
-    var unreadScenario = false;
-    var failLookup = true;
-    final lookup = Completer<void>();
-    var failedRequests = 0;
     final requested = <Map<String, String>>[];
     final client = (await tester.runAsync(() async {
       final client = SupabaseClient(
@@ -1067,43 +1062,6 @@ void main() {
         httpClient: MockClient((request) async {
           final query = request.url.queryParameters;
           requested.add(query);
-          if (unreadScenario) {
-            await reopen.future;
-            if (query['select'] == 'seq') {
-              await lookup.future;
-              if (failLookup) {
-                failedRequests++;
-                return http.Response('lookup unavailable', 400);
-              }
-              return http.Response(
-                '[{"seq":5}]',
-                200,
-                headers: {'content-range': '0-0/545'},
-                request: request,
-              );
-            }
-            final seq = query['seq'];
-            final ids = switch (seq) {
-              'gte.5' => List.generate(50, (i) => i + 5),
-              'lt.5' => List.generate(5, (i) => 4 - i),
-              'gt.54' => List.generate(50, (i) => i + 55),
-              null => List.generate(50, (i) => 549 - i),
-              _ => <int>[],
-            };
-            return http.Response(
-              jsonEncode([
-                for (final id in ids)
-                  {
-                    'id': 'item-$id',
-                    'seq': id,
-                    'kind': id < 5 ? 'user' : 'text',
-                    'body': {'text': 'Message $id'},
-                  },
-              ]),
-              200,
-              request: request,
-            );
-          }
           final backfill = query.containsKey('seq');
           await (backfill
               ? older.future
@@ -1146,12 +1104,11 @@ void main() {
 
     Future<TalkFeed> open() async =>
         (await tester.runAsync(() async => agents.talk('history')))!;
-    Future<void> show(TalkFeed feed, {String? seenKey}) => tester.pumpWidget(
+    Future<void> show(TalkFeed feed) => tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: TalkView(
             key: ObjectKey(feed),
-            seenKey: seenKey,
             feed: feed,
             working: false,
             onAnswer: (_, _, _) {},
@@ -1221,69 +1178,15 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     feed.dispose();
     firstClosed = true;
-    unreadScenario = true;
-    SharedPreferences.setMockInitialValues({});
     final cached = await open();
-    await show(cached, seenKey: 'chatSeen.offline');
-    await tester.pumpAndSettle();
+    addTearDown(cached.dispose);
+    await show(cached);
     expect(latest, findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(cached.items.length, 50);
-
-    // Keep painting the transcript during the lookup and after a refusal.
-    await deliver(cached, reopen, 100);
-    await tester.pumpAndSettle();
-    expect(find.byType(CircularProgressIndicator), findsNothing);
-    lookup.complete();
-    for (var i = 0; i < 100 && failedRequests == 0; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 5)),
-      );
-      await tester.pump();
-    }
-    expect(failedRequests, 1);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('item-549')), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Another message'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
-    cached.dispose();
-    expect(
-      (await SharedPreferences.getInstance()).getInt('chatSeen.offline'),
-      isNull,
-    );
-
-    failLookup = false;
-    requested.clear();
-    final paged = await open();
-    addTearDown(paged.dispose);
-    await show(paged, seenKey: 'chatSeen.firstVisit');
-    for (var i = 0; i < 100 && !paged.hasLaterPage; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 5)),
-      );
-      await tester.pump();
-    }
-    await tester.pumpAndSettle();
-    expect(find.text('545 new since you left').hitTestable(), findsOneWidget);
-    expect(paged.items.length, lessThan(150));
-    expect(requested.where((q) => q['select'] == 'seq').single['limit'], '1');
-    expect(
-      requested.singleWhere((q) => q['seq'] == 'gte.5')['order'],
-      startsWith('seq.asc'),
-    );
-    expect(paged.visibleItems.last.seq, 54);
-    final position = tester
-        .state<ScrollableState>(find.byType(Scrollable).first)
-        .position;
-    position.jumpTo(position.maxScrollExtent);
-    for (var i = 0; i < 100 && paged.visibleItems.last.seq == 54; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 5)),
-      );
-      await tester.pump();
-    }
-    expect(paged.visibleItems.last.seq, 104);
-    await tester.pumpWidget(const SizedBox.shrink());
+    reopen.complete();
   });
 
   testWidgets('shows pictures sent and received using private chat storage', (
@@ -1635,63 +1538,10 @@ void main() {
     expect(find.text('dart'), findsOneWidget);
     // Read up to the first answer when last left: one answer came since.
     expect(find.text('1 new since you left'), findsOneWidget);
-    feed.said('One more thing', 'pending');
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getInt('chatSeen.c'), 8);
-  });
-
-  testWidgets('opens a long conversation at its first unread reply', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    SharedPreferences.setMockInitialValues({'chatSeen.c': 35});
-    final feed = TalkFeed.held('c', [
-      for (var seq = 0; seq < 100; seq++)
-        ChatItem(
-          id: 'm$seq',
-          seq: seq,
-          kind: seq == 36 ? 'user' : 'text',
-          body: {'text': 'Message $seq'},
-        ),
-    ]);
-    addTearDown(feed.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: TalkView(
-            feed: feed,
-            working: false,
-            onAnswer: (_, _, _) {},
-            seenKey: 'chatSeen.c',
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      tester.getCenter(find.byIcon(Icons.keyboard_arrow_down_rounded)).dx,
-      tester.getCenter(find.byType(TalkView)).dx,
-    );
-    final marker = find.text('63 new since you left');
-    expect(tester.getTopLeft(marker).dy, inInclusiveRange(0, 60));
-    expect(find.byKey(const ValueKey('m99')), findsNothing);
-    final prefs = await SharedPreferences.getInstance();
-    final firstRead = prefs.getInt('chatSeen.c')!;
-    expect(firstRead, inInclusiveRange(37, 98));
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
-    await tester.pumpAndSettle();
-    final afterScroll = prefs.getInt('chatSeen.c')!;
-    expect(afterScroll, inInclusiveRange(firstRead + 1, 98));
-    expect(
-      Agents.instance.localUnreadCount('chatSeen.c', afterScroll),
-      99 - afterScroll,
-    );
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump();
-    expect(prefs.getInt('chatSeen.c'), afterScroll);
   });
 
   testWidgets('a chat shows where its subchats were begun', (tester) async {
@@ -3306,12 +3156,8 @@ void main() {
           '$home/notes',
         ]);
         expect(again.toJson(), made.toJson());
-        File('$root/app/follow-up').writeAsStringSync('kept');
-        await git('$root/app', ['add', 'follow-up']);
-        await git('$root/app', ['commit', '-qm', 'chat work']);
-        await git('$home/src/app', ['worktree', 'remove', '$root/app']);
-        await Workspace.of(made.toJson())!.restoreIfMissing(home);
-        expect(File('$root/app/follow-up').readAsStringSync(), 'kept');
+        Directory('$root/app').deleteSync(recursive: true);
+        await Workspace.make(home, chat, ['$home/src/app']);
         expect(File('$root/app/lib/a.txt').existsSync(), isTrue);
 
         expect(Workspace.of(made.toJson())!.toJson(), made.toJson());
@@ -4243,14 +4089,6 @@ void main() {
               state: ChatState.ended,
               updatedAt: now,
             ),
-            for (var i = 0; i < 16; i++)
-              Chat(
-                id: 'older-$i',
-                title: 'Older chat $i',
-                agent: 'shell',
-                state: ChatState.ended,
-                updatedAt: now.subtract(Duration(days: i + 1)),
-              ),
           ];
         addTearDown(() {
           agents
@@ -4289,13 +4127,8 @@ void main() {
         );
         // No bar beside it any more: the name carries the colour.
         expect(find.byKey(const ValueKey('projectBar')), findsNothing);
-        final allTab = find.text('All');
-        final caldoTab = find.text('Caldo');
-        bool? selected(Finder tab) =>
-            tester.getSemantics(tab).flagsCollection.isSelected.toBoolOrNull();
-        expect(selected(allTab), isTrue);
-        expect(selected(caldoTab), isFalse);
-        expect(find.text('2'), findsNothing);
+        // A tab for each project under the title, the chats listed lit.
+        expect(find.text('All projects'), findsOneWidget);
 
         double timeRight(Finder title) => tester
             .getTopRight(
@@ -4309,99 +4142,19 @@ void main() {
         expect(timeRight(grouped), timeRight(ungrouped));
 
         // A project's tab lists its chats alone, All every one again.
-        Finder tabInk(Finder tab) =>
-            find.ancestor(of: tab, matching: find.byType(InkWell));
-        for (final tab in [allTab, caldoTab]) {
-          final ink = tester.widget<InkWell>(tabInk(tab));
-          expect(ink.splashFactory, NoSplash.splashFactory);
-          expect(ink.highlightColor, Colors.transparent);
-        }
-        final projectBounds = tester.getRect(tabInk(caldoTab));
-        final island = tester.getRect(
-          find.ancestor(
-            of: allTab,
-            matching: find.byType(SingleChildScrollView),
-          ),
-        );
-        expect(projectBounds.width, (island.width - 8) / 2);
-        expect(tester.getRect(tabInk(allTab)).right, projectBounds.left);
-        expect(projectBounds.right, island.right - 4);
-        double pillWidth(Finder tab) => tester
-            .getSize(find.ancestor(of: tab, matching: find.byType(Ink)).first)
-            .width;
-        expect(pillWidth(allTab), tester.getSize(allTab).width + 24);
-        expect(projectBounds.height, greaterThanOrEqualTo(48));
-        await tester.tapAt(projectBounds.topCenter + const Offset(0, 1));
+        await tester.tap(find.text('Caldo'));
         await tester.pump();
         expect(ungrouped, findsNothing);
-        expect(selected(allTab), isFalse);
-        expect(selected(caldoTab), isTrue);
-        expect(find.text('1'), findsNothing);
-        final allBounds = tester.getRect(tabInk(allTab));
-        expect(pillWidth(caldoTab), tester.getSize(caldoTab).width + 24);
-        expect(allBounds.height, greaterThanOrEqualTo(48));
-        await tester.tapAt(allBounds.bottomCenter - const Offset(0, 1));
+        await tester.tap(find.text('All projects'));
         await tester.pump();
         expect(ungrouped, findsOneWidget);
-        expect(selected(allTab), isTrue);
-
-        // A chat can pass behind the pinned filters within the list viewport.
-        final list = Scrollable.of(tester.element(grouped));
-        expect(
-          tester.getTopLeft(find.byWidget(list.widget)).dy,
-          lessThanOrEqualTo(island.top),
-        );
-        list.position.jumpTo(tester.getCenter(grouped).dy - island.center.dy);
-        await tester.pump();
-        expect(tester.getRect(tabInk(caldoTab)), projectBounds);
-        expect(tester.getCenter(grouped).dy, closeTo(island.center.dy, 1));
-        list.position.jumpTo(0);
-        await tester.pump();
 
         await tester.longPress(grouped);
         await tester.pump();
-        expect(background(grouped), Colors.transparent);
+        expect(background(grouped), palette.panelHi);
         expect(background(ungrouped), Colors.transparent);
       });
     }
-
-    testWidgets('scrolls the project island to reach more tabs', (
-      tester,
-    ) async {
-      Agents.instance
-        ..signedInForTest = true
-        ..projects = const [
-          AgentProject(id: 'a', name: 'Calendar planning'),
-          AgentProject(id: 'b', name: 'Desktop packaging'),
-          AgentProject(id: 'c', name: 'Translation review'),
-        ];
-      addTearDown(() => Agents.instance.signedInForTest = null);
-
-      await pump(tester, 'en', const AgentsScreen());
-      final header = find.byType(ScreenHeader);
-      expect(tester.getSize(header).height, 60);
-      final island = find
-          .ancestor(of: find.text('All'), matching: find.byType(Material))
-          .first;
-      final background = tester.widget<Material>(island);
-      expect(background.shape, isA<StadiumBorder>());
-      expect(
-        background.color,
-        AppTheme.of(tester.element(island)).panelHi.withValues(alpha: 0.88),
-      );
-      expect(
-        tester.getTopLeft(island).dy,
-        greaterThanOrEqualTo(tester.getBottomLeft(header).dy),
-      );
-      final viewport = find.ancestor(
-        of: find.text('All'),
-        matching: find.byType(SingleChildScrollView),
-      );
-      final lastTab = find.text('Translation review').hitTestable();
-      expect(lastTab, findsNothing);
-      await tester.dragUntilVisible(lastTab, viewport, const Offset(-180, 0));
-      expect(lastTab, findsOneWidget);
-    });
 
     testWidgets('names the computer only when there are two', (tester) async {
       final agents = Agents.instance;
@@ -4838,14 +4591,12 @@ void main() {
 
       await pump(tester, 'en', const ChatScreen(chat: id));
       final s = S.forCode('en');
-      // The title is the opening message when What to do was empty.
-      final opening = find.byKey(const ValueKey('openingMessage'));
-      Finder bubble(String text) =>
-          find.descendant(of: opening, matching: find.text(text));
-      expect(bubble('Held chat'), findsOneWidget);
+      // Told its title, it has nothing more to do on show.
+      expect(find.text('Held chat'), findsWidgets);
+      expect(find.text(s.chatWhatToDoHint), findsOneWidget);
       final todo = find.byType(TextField).last;
       final save = find.text(s.save);
-      await tester.tap(bubble('Held chat'));
+      await tester.tap(find.byKey(const ValueKey('heldTask')));
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(todo).controller!.text, '');
       await tester.enterText(todo, '  Original message  ');
@@ -4854,18 +4605,18 @@ void main() {
 
       expect(row['state'], 'waiting');
       expect(row['prompt'], 'Original message');
-      expect(find.text(s.chatStartDialog), findsOneWidget);
+      expect(find.text(s.chatStartNow), findsOneWidget);
       expect(find.text('Original message'), findsOneWidget);
 
       // Emptied again, it is told its title once more.
-      await tester.tap(bubble('Original message'));
+      await tester.tap(find.byKey(const ValueKey('heldTask')));
       await tester.pumpAndSettle();
       await tester.enterText(todo, '');
       await tester.tap(save);
       await tester.pumpAndSettle();
       expect(row['prompt'], 'Held chat');
 
-      await tester.tap(bubble('Held chat'));
+      await tester.tap(find.byKey(const ValueKey('heldTask')));
       await tester.pumpAndSettle();
       await tester.enterText(todo, 'Too late');
       row['state'] = 'running';
@@ -4876,172 +4627,6 @@ void main() {
       expect(tester.widget<TextField>(todo).controller!.text, 'Too late');
       await tester.pumpWidget(const SizedBox.shrink());
     });
-
-    Future<void> checkOpeningQueue(
-      WidgetTester tester, {
-      required bool supported,
-    }) async {
-      final agents = Agents.instance;
-      const id = 'unstarted-chat';
-      final now = DateTime.now().toUtc().toIso8601String();
-      final row = {
-        'id': id,
-        'worker_id': 'worker',
-        'title': 'Calendar polish',
-        'agent': 'codex',
-        'mode': 'chat',
-        'state': 'waiting',
-        'prompt': 'Tidy up the calendar header spacing.',
-        'created_at': now,
-        'updated_at': now,
-      };
-      final worker = {
-        'id': 'worker',
-        'name': 'Desk',
-        'seen_at': now,
-        'agents': [
-          {
-            'id': 'codex',
-            'label': 'Codex',
-            'later': true,
-            'files': true,
-            if (supported) 'opening_queue': true,
-          },
-        ],
-      };
-      final queued = <Map<String, dynamic>>[];
-      final client = (await tester.runAsync(
-        () async => SupabaseClient(
-          'https://example.invalid',
-          'anon',
-          authOptions: const AuthClientOptions(autoRefreshToken: false),
-          realtimeClientOptions: RealtimeClientOptions(
-            transport: (_, _) => throw StateError('Realtime unavailable'),
-            disconnectOnEmptyChannelsAfter: Duration.zero,
-          ),
-          httpClient: MockClient((request) async {
-            http.Response reply(Object data) =>
-                http.Response(jsonEncode(data), 200, request: request);
-            switch (request.url.pathSegments.last) {
-              case 'chat_later':
-                if (request.method == 'POST') {
-                  expect(supported, isTrue);
-                  expect(row['state'], 'waiting');
-                  final line = {
-                    ...jsonDecode(request.body) as Map<String, dynamic>,
-                    'id': queued.length + 1,
-                    'created_at': now,
-                  };
-                  expect(line['chat_id'], id);
-                  expect(line['key'], startsWith(LaterLine.openingKey));
-                  queued.add(line);
-                  return reply(line);
-                }
-                return reply(queued);
-              case 'chats':
-                if (request.method == 'PATCH') {
-                  expect(request.url.queryParameters['state'], 'eq.waiting');
-                  expect(jsonDecode(request.body), {'state': 'new'});
-                  row['state'] = 'new';
-                }
-                return reply([row]);
-              case 'chat_in':
-                fail('A held message must stay queued until the chat starts');
-              case 'workers':
-                return reply([worker]);
-              default:
-                return reply([]);
-            }
-          }),
-        ),
-      ))!;
-      agents
-        ..clientForTest = client
-        ..workers = [AgentWorker.fromJson(worker)]
-        ..chats = [Chat.fromJson(row)];
-      addTearDown(() async {
-        agents
-          ..clientForTest = null
-          ..chats = const [];
-        await client.dispose();
-      });
-
-      final s = S.forCode('en');
-      final start = supported
-          ? find.byTooltip(s.chatStartDialog)
-          : find.text(s.chatStartDialog);
-      final send = find.byTooltip(s.chatSendNow);
-      final field = find.byType(TextField);
-      final opening = find.text('Tidy up the calendar header spacing.');
-      await pump(tester, 'en', const ChatScreen(chat: id));
-      expect(opening, findsOneWidget);
-      expect(start, findsOneWidget);
-      expect(send, findsNothing);
-      if (!supported) {
-        expect(field, findsNothing);
-        await expectLater(
-          agents.queueOpeningLine(id, 'Check larger text.'),
-          throwsStateError,
-        );
-        expect(queued, isEmpty);
-        await tester.tap(start);
-        await tester.pumpAndSettle();
-        expect(row['state'], 'new');
-        expect(start, findsNothing);
-        await tester.pumpWidget(const SizedBox.shrink());
-        return;
-      }
-      expect(
-        find.descendant(
-          of: start,
-          matching: find.byIcon(Icons.play_arrow_rounded),
-        ),
-        findsOneWidget,
-      );
-      expect(tester.getSize(start).width, tester.getSize(start).height);
-      await tester.enterText(field, '  ');
-      await tester.pump();
-      expect(start, findsOneWidget);
-
-      for (final words in ['Check larger text.', 'Try landscape too.']) {
-        await tester.enterText(field, words);
-        await tester.pump();
-        expect(start, findsNothing);
-        expect(send, findsOneWidget);
-        await tester.tap(send);
-        await tester.pumpAndSettle();
-        expect(row['state'], 'waiting');
-        expect(tester.widget<TextField>(field).controller!.text, isEmpty);
-        expect(find.text(words), findsOneWidget);
-        expect(start, findsOneWidget);
-      }
-
-      await tester.pumpWidget(const SizedBox.shrink());
-      await pump(tester, 'en', const ChatScreen(chat: id));
-      await tester.pumpAndSettle();
-      expect(find.text('Check larger text.'), findsOneWidget);
-      expect(find.text('Try landscape too.'), findsOneWidget);
-      expect(queued.map((line) => line['data']), [
-        'Check larger text.',
-        'Try landscape too.',
-      ]);
-      await tester.tap(start);
-      await tester.pumpAndSettle();
-      expect(row['state'], 'new');
-      expect(start, findsNothing);
-      expect(opening, findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
-    }
-
-    testWidgets(
-      'queues messages before starting from the empty composer',
-      (tester) => checkOpeningQueue(tester, supported: true),
-    );
-
-    testWidgets(
-      'launches on an older worker without exposing the pre-launch queue',
-      (tester) => checkOpeningQueue(tester, supported: false),
-    );
 
     testWidgets('starts a held chat from the list', (tester) async {
       final agents = Agents.instance;
@@ -5055,13 +4640,8 @@ void main() {
         'prompt': 'Held chat',
         'updated_at': now,
       };
-      final ended = {
-        ...held,
-        'id': 'ended',
-        'title': 'Ended chat',
-        'note': 'First line\nSecond line',
-        'project_id': 'p',
-      }..['state'] = 'ended';
+      final ended = {...held, 'id': 'ended', 'title': 'Ended chat'}
+        ..['state'] = 'ended';
       final worker = {
         'id': 'worker',
         'name': 'Desk',
@@ -5070,7 +4650,6 @@ void main() {
           {'id': 'claude', 'label': 'Claude'},
         ],
       };
-      Completer<void>? recount;
       final patched = <Uri>[];
       final client = (await tester.runAsync(
         () async => SupabaseClient(
@@ -5083,26 +4662,6 @@ void main() {
           ),
           httpClient: MockClient((request) async {
             final table = request.url.pathSegments.last;
-            if (request.url.queryParameters['select'] ==
-                'id,chat_items(count)') {
-              await recount?.future;
-              final query = request.url.queryParameters;
-              final unread = query['chat_items.or']!.contains(
-                'chat_id.eq.ended,seq.gt.-1',
-              );
-              return http.Response(
-                jsonEncode([
-                  {
-                    'id': 'ended',
-                    'chat_items': [
-                      {'count': unread ? 7 : 0},
-                    ],
-                  },
-                ]),
-                200,
-                request: request,
-              );
-            }
             if (request.method == 'PATCH' && table == 'chats') {
               patched.add(request.url);
               held.addAll(
@@ -5114,9 +4673,6 @@ void main() {
               jsonEncode(switch (table) {
                 'chats' => [held, ended],
                 'workers' => [worker],
-                'agent_projects' => [
-                  {'id': 'p', 'name': 'Project'},
-                ],
                 _ => [],
               }),
               200,
@@ -5138,90 +4694,21 @@ void main() {
         await client.dispose();
       });
 
-      final shown = ValueNotifier(false);
-      addTearDown(shown.dispose);
-      await pump(tester, 'en', AgentsScreen(shown: shown, watchOffstage: true));
-      await tester.pumpAndSettle();
-      expect(find.text('7'), findsNWidgets(3));
-      await tester.pumpWidget(const SizedBox.shrink());
-
-      // Reopen with the server count still in flight. The badges are local.
-      recount = Completer<void>();
       await pump(tester, 'en', const AgentsScreen());
-      await tester.pump();
-      expect(find.text('7'), findsNWidgets(3));
-      recount.complete();
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(of: find.byType(Badge), matching: find.text('7')),
-        findsOneWidget,
-      );
-      final endedRow = find.ancestor(
-        of: find.text('Ended chat'),
-        matching: find.byType(InkWell),
-      );
-      final timestamp = find.descendant(
-        of: endedRow,
-        matching: find.text(Dates.time(DateTime.parse(now))),
-      );
-      final info = find.descendant(
-        of: endedRow,
-        matching: find.byWidgetPredicate(
-          (widget) =>
-              widget is Text &&
-              (widget.textSpan?.toPlainText().contains('Project') ?? false),
-        ),
-      );
-      final badge = find.byType(Badge);
-      expect(tester.getCenter(badge).dy, closeTo(tester.getCenter(info).dy, 1));
-      expect(
-        tester.getCenter(badge).dy - tester.getCenter(timestamp).dy,
-        closeTo(tester.getSize(badge).height * 1.25, 1.5),
-      );
-      expect(
-        tester.getTopRight(badge).dx,
-        closeTo(tester.getTopRight(timestamp).dx, 1),
-      );
-      expect(find.text('7'), findsNWidgets(3));
-      await tester.tap(find.text('Project'));
-      await tester.pump();
-      expect(find.text('7'), findsNWidgets(3));
-      await tester.tap(find.text('All'));
-      await tester.pump();
-      await agents.keepSeen('chatSeen.ended', 4, remaining: 3);
-      await tester.pump();
-      expect(
-        find.descendant(of: find.byType(Badge), matching: find.text('3')),
-        findsOneWidget,
-      );
-      await agents.keepSeen('chatSeen.ended', 8);
-      await tester.pumpAndSettle();
-      expect(find.byType(Badge), findsNothing);
       final s = S.forCode('en');
       // Only the held one has it, on its own card.
       final start = find.byTooltip(s.chatStartNow);
       expect(start, findsOneWidget);
-      final heldTitle = find.text('Held chat');
-      final heldRow = find.ancestor(
-        of: heldTitle,
-        matching: find.byType(InkWell),
-      );
       expect(
         find.descendant(
-          of: find.ancestor(of: heldTitle, matching: find.byType(Material)),
+          of: find.ancestor(
+            of: find.text('Held chat'),
+            matching: find.byType(Material),
+          ),
           matching: start,
         ),
         findsOneWidget,
       );
-
-      final bounds = tester.getRect(heldRow);
-      await tester.longPress(heldTitle);
-      await tester.pumpAndSettle();
-      expect(tester.getRect(heldRow), bounds);
-      expect(start.hitTestable(), findsNothing);
-      await tester.tap(find.byTooltip(s.cancel));
-      await tester.pumpAndSettle();
-      expect(tester.getRect(heldRow), bounds);
 
       await tester.tap(start);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
@@ -5291,124 +4778,6 @@ void main() {
       await open(ids.last);
       expect(input(), 'another chat');
       await leave();
-    });
-
-    testWidgets('edits a sent message in a dialog and keeps the draft', (
-      tester,
-    ) async {
-      final agents = Agents.instance;
-      final previous = agents.chats;
-      const id = 'edit-message';
-      const original = 'Original message';
-      const draft = 'A separate unsent draft';
-      const edited = 'Edited message\nwith another line';
-      final row = {
-        'id': id,
-        'agent': 'codex',
-        'mode': 'chat',
-        'state': 'idle',
-        'updated_at': DateTime.now().toIso8601String(),
-      };
-      final sent = <Map<String, dynamic>>[];
-      final client = (await tester.runAsync(
-        () async => SupabaseClient(
-          'https://example.invalid',
-          'anon',
-          authOptions: const AuthClientOptions(autoRefreshToken: false),
-          realtimeClientOptions: RealtimeClientOptions(
-            transport: (_, _) => throw StateError('Realtime unavailable'),
-            disconnectOnEmptyChannelsAfter: Duration.zero,
-          ),
-          httpClient: MockClient((request) async {
-            final table = request.url.pathSegments.last;
-            if (table == 'chat_in' && request.method == 'POST') {
-              sent.add(jsonDecode(request.body) as Map<String, dynamic>);
-            }
-            return http.Response(
-              jsonEncode(table == 'chats' ? [row] : []),
-              200,
-              request: request,
-            );
-          }),
-        ),
-      ))!;
-      agents
-        ..clientForTest = client
-        ..chats = [Chat.fromJson(row)]
-        ..talksForTest = (chat) => TalkFeed.held(chat, [
-          const ChatItem(
-            id: 'u1',
-            seq: 1,
-            kind: 'user',
-            body: {'text': original},
-          ),
-        ]);
-      agents.draftOf(id).value = draft;
-      addTearDown(() async {
-        agents
-          ..clientForTest = null
-          ..chats = previous
-          ..talksForTest = null;
-        agents.draftOf(id).value = '';
-        await client.dispose();
-      });
-
-      await pump(tester, 'en', const ChatScreen(chat: id));
-      final s = S.forCode('en');
-      final dialog = find.byType(AlertDialog);
-      final editor = find.descendant(
-        of: dialog,
-        matching: find.byType(TextField),
-      );
-      final save = find.widgetWithText(FilledButton, s.save);
-
-      Future<void> openEditor() async {
-        await tester.tap(find.text(original));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(s.chatEdit));
-        await tester.pumpAndSettle();
-        expect(dialog, findsOneWidget);
-        expect(tester.widget<TextField>(editor).controller!.text, original);
-      }
-
-      await openEditor();
-      expect(tester.widget<FilledButton>(save).onPressed, isNull);
-      await tester.enterText(editor, '   ');
-      await tester.pump();
-      expect(tester.widget<FilledButton>(save).onPressed, isNull);
-      await tester.enterText(editor, 'Discard this edit');
-      await tester.pump();
-      await tester.tap(find.text(s.cancel));
-      await tester.pumpAndSettle();
-      expect(dialog, findsNothing);
-      expect(find.text(original), findsOneWidget);
-      expect(agents.draftOf(id).value, draft);
-      expect(sent, isEmpty);
-
-      await openEditor();
-      tester.view.viewInsets = FakeViewPadding(
-        bottom: 240 * tester.view.devicePixelRatio,
-      );
-      await tester.enterText(editor, edited);
-      await tester.pumpAndSettle();
-      await tester.tap(save);
-      await tester.pumpAndSettle();
-      tester.view.resetViewInsets();
-      await tester.pumpAndSettle();
-      expect(dialog, findsNothing);
-      expect(find.text(edited), findsOneWidget);
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        draft,
-      );
-      expect(agents.draftOf(id).value, draft);
-      expect(sent.single, {
-        'chat_id': id,
-        'kind': 'edit',
-        'data': 'u1 $edited',
-      });
-
-      await tester.pumpWidget(const SizedBox.shrink());
     });
 
     testWidgets('expands the message editor and keeps the same draft', (
@@ -7501,7 +6870,6 @@ void main() {
       ) async {
         final s = S.forCode(code);
         final now = DateTime.now();
-        final accent = AppAccent.presets[1];
         Chat chat(String id, String title, ChatState state) => Chat(
           id: id,
           workerId: 'w',
@@ -7536,12 +6904,7 @@ void main() {
             ..signedInForTest = null
             ..chats = const [];
         });
-        await pump(
-          tester,
-          code,
-          const AgentsScreen(),
-          theme: AppTheme.dark(accent),
-        );
+        await pump(tester, code, const AgentsScreen());
         for (final word in [
           s.chatIdle,
           s.chatRunning,
@@ -7572,30 +6935,6 @@ void main() {
           expect(at.dx, greaterThan(logo.center.dx));
           expect(at.dy, greaterThan(logo.center.dy));
         }
-
-        await tester.longPress(find.text('Delta'));
-        await tester.pump();
-        final finished = find.ancestor(
-          of: find.text('Delta'),
-          matching: find.byType(InkWell),
-        );
-        final selection = find.descendant(
-          of: finished,
-          matching: find.widgetWithIcon(Container, Icons.check_rounded),
-        );
-        final status = find.descendant(
-          of: finished,
-          matching: find.byIcon(Icons.check_circle_rounded),
-        );
-        final badge = tester.widget<Container>(selection);
-        final decoration = badge.decoration! as BoxDecoration;
-        expect(decoration.color, accent.color);
-        expect(decoration.borderRadius, BorderRadius.circular(3));
-        expect(
-          tester.getCenter(selection).dy,
-          lessThan(tester.getCenter(status).dy),
-        );
-
         // Finished, it still takes a message: its program runs.
         expect(chat('d', 'Delta', ChatState.finished).live, isTrue);
         expect(chat('e', 'Echo', ChatState.yourTurn).live, isTrue);
@@ -7660,8 +6999,9 @@ void main() {
 
         await tester.longPress(find.text('Alpha'));
         await tester.pump();
-        expect(find.bySemanticsLabel(s.selectedCount(1)), findsOneWidget);
+        expect(find.text(s.selectedCount(1)), findsOneWidget);
         expect(Selection.anyActive, isTrue);
+        expect(find.byTooltip(s.chatPin), findsOneWidget);
         // Alpha's program runs: it can be stopped.
         expect(find.byTooltip(s.chatStop), findsOneWidget);
         expect(find.byTooltip(s.delete), findsOneWidget);
@@ -7669,40 +7009,24 @@ void main() {
         // A tap picks now, rather than opening the chat.
         await tester.tap(find.text('Bravo'));
         await tester.pump();
-        expect(find.bySemanticsLabel(s.selectedCount(2)), findsOneWidget);
+        expect(find.text(s.selectedCount(2)), findsOneWidget);
         expect(find.byType(ChatScreen), findsNothing);
+        expect(find.byTooltip(s.chatPin), findsOneWidget);
 
         await tester.tap(find.text('Alpha'));
         await tester.pump();
         // Only pinned ones left: they can be let go of; none to stop.
-        expect(
-          tester
-              .widget<IconButton>(
-                find.widgetWithIcon(IconButton, Icons.stop_circle_outlined),
-              )
-              .onPressed,
-          isNull,
-        );
+        expect(find.byTooltip(s.chatUnpin), findsOneWidget);
+        expect(find.byTooltip(s.chatStop), findsNothing);
 
-        final more = find.byIcon(Icons.more_vert);
-        await tester.tap(more);
-        await tester.pumpAndSettle();
-        expect(find.text(s.chatUnpin), findsOneWidget);
-        await tester.tap(find.text(s.chatSelectAll));
-        await tester.pumpAndSettle();
-        expect(find.bySemanticsLabel(s.selectedCount(3)), findsOneWidget);
-
-        await tester.tap(more);
-        await tester.pumpAndSettle();
-        expect(find.text(s.chatPin), findsOneWidget);
-        expect(find.text(s.chatSelectAll), findsNothing);
-        await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
-        expect(find.text(s.chatPin), findsNothing);
+        await tester.tap(find.byTooltip(s.chatSelectAll));
+        await tester.pump();
+        expect(find.text(s.selectedCount(3)), findsOneWidget);
+        expect(find.byTooltip(s.chatSelectAll), findsNothing);
 
         // Back puts them down, and stays on the tab.
         await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
+        await tester.pump();
         expect(find.text(s.agents), findsOneWidget);
         expect(Selection.anyActive, isFalse);
         expect(find.byTooltip(s.delete), findsNothing);
@@ -7842,16 +7166,6 @@ void main() {
         double left(String text) => tester.getTopLeft(find.text(text)).dx;
         expect(top('Alpha one'), greaterThan(top('Alpha')));
         expect(left('Alpha one'), greaterThan(left('Alpha')));
-        final draft = Agents.instance.draftOf('a1');
-        expect(top('Bravo'), lessThan(top('Alpha')));
-        draft.value = 'Unsent words';
-        await tester.pump();
-        expect(find.text('${s.chatDraft} Unsent words'), findsOneWidget);
-        expect(top('Alpha'), lessThan(top('Bravo')));
-        draft.value = '';
-        await tester.pump();
-        expect(find.text('${s.chatDraft} Unsent words'), findsNothing);
-        expect(top('Bravo'), lessThan(top('Alpha')));
         // Tied to its chat by a line, not an arrow.
         expect(
           find.byIcon(Icons.subdirectory_arrow_right_rounded),
