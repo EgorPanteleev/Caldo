@@ -622,19 +622,25 @@ class _VersionScreenState extends State<_VersionScreen> {
                       ),
                       const SizedBox(height: 10),
                       Expanded(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: p.field,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: SingleChildScrollView(
-                            padding: const EdgeInsets.all(14),
-                            child: SelectableText(
-                              v.context.isEmpty ? s.contextNothing : v.context,
-                              style: TextStyle(
-                                color: p.text,
-                                fontSize: 14,
-                                height: 1.4,
+                        child: SurfaceBox(
+                          surface: Surface.field,
+                          radius: BorderRadius.circular(12),
+                          colour: p.field,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.all(14),
+                              child: SelectableText(
+                                v.context.isEmpty
+                                    ? s.contextNothing
+                                    : v.context,
+                                style: TextStyle(
+                                  color: p.text,
+                                  fontSize: 14,
+                                  height: 1.4,
+                                ),
                               ),
                             ),
                           ),
@@ -695,64 +701,69 @@ class _ContextTile extends StatelessWidget {
     final words = body?.trim() ?? '';
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(12),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    if (dot case final colour?) ...[
-                      _Dot(colour: colour, size: 8),
-                      const SizedBox(width: 8),
-                    ] else if (icon case final icon?) ...[
-                      Icon(icon, size: 15, color: p.muted),
-                      const SizedBox(width: 8),
-                    ],
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: p.text,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
+      child: SurfaceBox(
+        surface: Surface.panel,
+        radius: BorderRadius.circular(12),
+        colour: p.panel,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      if (dot case final colour?) ...[
+                        _Dot(colour: colour, size: 8),
+                        const SizedBox(width: 8),
+                      ] else if (icon case final icon?) ...[
+                        Icon(icon, size: 15, color: p.muted),
+                        const SizedBox(width: 8),
+                      ],
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: p.text,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ),
-                    if (tokens case final n?) ...[
-                      const SizedBox(width: 8),
-                      Text(
-                        '≈${_tokenCount(n)}',
-                        style: TextStyle(
-                          color: p.faint,
-                          fontSize: 12,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                      if (tokens case final n?) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          '≈${_tokenCount(n)}',
+                          style: TextStyle(
+                            color: p.faint,
+                            fontSize: 12,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 6),
+                        const SizedBox(width: 6),
+                      ],
+                      Icon(trailing, size: 15, color: p.faint),
                     ],
-                    Icon(trailing, size: 15, color: p.faint),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  words.isEmpty ? empty : words,
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: words.isEmpty ? p.faint : p.muted,
-                    fontSize: 13,
                   ),
-                ),
-              ],
+                  const SizedBox(height: 4),
+                  Text(
+                    words.isEmpty ? empty : words,
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: words.isEmpty ? p.faint : p.muted,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -851,24 +862,29 @@ class _ContextEditorState extends State<_ContextEditor> {
                       ),
                       const SizedBox(height: 10),
                       Expanded(
-                        child: TextField(
-                          controller: _text,
-                          expands: true,
-                          maxLines: null,
-                          textAlignVertical: TextAlignVertical.top,
-                          style: TextStyle(
-                            color: p.text,
-                            fontSize: 14,
-                            height: 1.4,
-                          ),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            filled: true,
-                            fillColor: p.field,
-                            contentPadding: const EdgeInsets.all(14),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide.none,
+                        child: SurfaceBox(
+                          surface: Surface.field,
+                          radius: BorderRadius.circular(12),
+                          colour: p.field,
+                          child: TextField(
+                            controller: _text,
+                            expands: true,
+                            maxLines: null,
+                            textAlignVertical: TextAlignVertical.top,
+                            style: TextStyle(
+                              color: p.text,
+                              fontSize: 14,
+                              height: 1.4,
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              filled: false,
+
+                              contentPadding: const EdgeInsets.all(14),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide.none,
+                              ),
                             ),
                           ),
                         ),
@@ -934,36 +950,43 @@ class _StartSize extends StatelessWidget {
     }
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(14, 11, 14, 4),
-        decoration: BoxDecoration(
-          color: p.panel,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: p.muted.withValues(alpha: 0.5)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.info_outline, size: 16, color: p.text),
-                const SizedBox(width: 8),
-                Expanded(child: size),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(s.contextBig, style: TextStyle(color: p.muted, fontSize: 13)),
-            if (onShorten case final shorten?)
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: TextButton.icon(
-                  onPressed: shorten,
-                  icon: const Icon(Icons.compress, size: 18),
-                  label: Text(s.contextShorten),
-                ),
+      child: SurfaceBox(
+        surface: Surface.panel,
+        radius: BorderRadius.circular(12),
+        colour: p.panel,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 11, 14, 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: p.muted.withValues(alpha: 0.5)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.info_outline, size: 16, color: p.text),
+                  const SizedBox(width: 8),
+                  Expanded(child: size),
+                ],
               ),
-            if (onShorten == null) const SizedBox(height: 8),
-          ],
+              const SizedBox(height: 4),
+              Text(
+                s.contextBig,
+                style: TextStyle(color: p.muted, fontSize: 13),
+              ),
+              if (onShorten case final shorten?)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton.icon(
+                    onPressed: shorten,
+                    icon: const Icon(Icons.compress, size: 18),
+                    label: Text(s.contextShorten),
+                  ),
+                ),
+              if (onShorten == null) const SizedBox(height: 8),
+            ],
+          ),
         ),
       ),
     );

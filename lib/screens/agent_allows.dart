@@ -120,30 +120,32 @@ class _AllowRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
-      decoration: BoxDecoration(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: SelectableText(
-              rule,
-              style: TextStyle(
-                color: p.text,
-                fontFamily: MarkdownText.mono,
-                fontSize: 13,
+    return SurfaceBox(
+      surface: Surface.panel,
+      radius: BorderRadius.circular(14),
+      colour: p.panel,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(14)),
+        child: Row(
+          children: [
+            Expanded(
+              child: SelectableText(
+                rule,
+                style: TextStyle(
+                  color: p.text,
+                  fontFamily: MarkdownText.mono,
+                  fontSize: 13,
+                ),
               ),
             ),
-          ),
-          IconButton(
-            icon: Icon(Icons.close_rounded, color: p.muted, size: 20),
-            tooltip: S.of(context).delete,
-            onPressed: onRemove,
-          ),
-        ],
+            IconButton(
+              icon: Icon(Icons.close_rounded, color: p.muted, size: 20),
+              tooltip: S.of(context).delete,
+              onPressed: onRemove,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -220,25 +222,30 @@ class _AllowSheetState extends State<_AllowSheet> {
               ),
             ],
             const SizedBox(height: 14),
-            TextField(
-              controller: _rule,
-              autofocus: refused.isEmpty,
-              style: TextStyle(
-                color: p.text,
-                fontFamily: MarkdownText.mono,
-                fontSize: 14,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                filled: true,
-                fillColor: p.field,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
+            SurfaceBox(
+              surface: Surface.field,
+              radius: BorderRadius.circular(12),
+              colour: p.field,
+              child: TextField(
+                controller: _rule,
+                autofocus: refused.isEmpty,
+                style: TextStyle(
+                  color: p.text,
+                  fontFamily: MarkdownText.mono,
+                  fontSize: 14,
                 ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: false,
+
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
                 ),
               ),
             ),

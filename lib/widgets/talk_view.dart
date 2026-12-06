@@ -9,12 +9,14 @@ import '../mcp/allows.dart' show refusedByAuto;
 import '../mcp/usage.dart' show CarryOn, ChatUsage, CutOff;
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart' show Surface;
 import '../utils/dates.dart';
 import 'chat_usage.dart' show limitBrief, limitLifts, limitSpan;
 import 'limit_ring.dart';
 import 'markdown_text.dart';
 import 'photo_viewer.dart';
 import 'popups.dart';
+import 'surface_box.dart';
 
 /// A line of the chat's own among what was said, such as a subchat begun
 /// from it: [line] shown above the first item said after [at].
@@ -702,23 +704,24 @@ class _Said extends StatelessWidget {
     final p = AppTheme.of(context);
     final from = sender;
     if (from is! Map) {
-      final bubble = Container(
-        padding: const EdgeInsets.fromLTRB(14, 9, 14, 10),
-        decoration: BoxDecoration(
-          color: p.panelHi,
-          borderRadius: BorderRadius.circular(18),
+      final bubble = SurfaceBox(
+        surface: Surface.bubble,
+        radius: BorderRadius.circular(18),
+        colour: p.panelHi,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 9, 14, 10),
+          child: at == null && !edited
+              ? _content(p, right: true)
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    _content(p, right: true),
+                    const SizedBox(height: 2),
+                    _Sent(at: at, read: read, edited: edited),
+                  ],
+                ),
         ),
-        child: at == null && !edited
-            ? _content(p, right: true)
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  _content(p, right: true),
-                  const SizedBox(height: 2),
-                  _Sent(at: at, read: read, edited: edited),
-                ],
-              ),
       );
       return _bubble(
         right: true,
@@ -735,55 +738,65 @@ class _Said extends StatelessWidget {
     final accent = event
         ? (dark ? const Color(0xFF67C9BF) : const Color(0xFF176B64))
         : (dark ? const Color(0xFFBBA7FF) : const Color(0xFF6248AC));
-    final card = Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 11),
-      decoration: BoxDecoration(
-        color: Color.alphaBlend(accent.withValues(alpha: 0.10), p.panel),
-        borderRadius: event
-            ? const BorderRadius.all(Radius.circular(16))
-            : const BorderRadius.only(
-                topLeft: Radius.circular(5),
-                topRight: Radius.circular(16),
-                bottomLeft: Radius.circular(16),
-                bottomRight: Radius.circular(16),
-              ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: event
-            ? CrossAxisAlignment.stretch
-            : CrossAxisAlignment.start,
-        children: [
-          Row(
+    final radius = event
+        ? const BorderRadius.all(Radius.circular(16))
+        : const BorderRadius.only(
+            topLeft: Radius.circular(5),
+            topRight: Radius.circular(16),
+            bottomLeft: Radius.circular(16),
+            bottomRight: Radius.circular(16),
+          );
+    // One of the chat's cards, with the tint of where it came from laid
+    // over whatever the cards are set to.
+    final card = SurfaceBox(
+      surface: Surface.chatCards,
+      radius: radius,
+      colour: p.panel,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: 0.10),
+          borderRadius: radius,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 11),
+          child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: event
+                ? CrossAxisAlignment.stretch
+                : CrossAxisAlignment.start,
             children: [
-              Icon(
-                event ? Icons.call_merge : Icons.smart_toy_outlined,
-                size: 15,
-                color: accent,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  event
-                      ? s.chatFromEvent(title)
-                      : from['chat'] == null || title.isEmpty
-                      ? s.chatFromOutside
-                      : s.chatFrom(title),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    event ? Icons.call_merge : Icons.smart_toy_outlined,
+                    size: 15,
                     color: accent,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
                   ),
-                ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      event
+                          ? s.chatFromEvent(title)
+                          : from['chat'] == null || title.isEmpty
+                          ? s.chatFromOutside
+                          : s.chatFrom(title),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: accent,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
+              const SizedBox(height: 5),
+              _content(p, right: false),
             ],
           ),
-          const SizedBox(height: 5),
-          _content(p, right: false),
-        ],
+        ),
       ),
     );
     return event ? card : _bubble(right: false, child: card);
@@ -1059,83 +1072,90 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                   )
                 : Center(child: Icon(Icons.image_outlined, color: p.faint));
 
-            return Material(
-              color: p.panelHi,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: p.border),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: SizedBox(
-                width: hasCaption && size.width < 130
-                    ? bounds.constrainWidth(130)
-                    : size.width,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SelectionContainer.disabled(
-                      child: SizedBox(
-                        height: size.height,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            preview,
-                            if (!hasCaption && stamp != null)
-                              Positioned(
-                                right: 6,
-                                bottom: 6,
-                                child: ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    maxWidth: (size.width - 12).clamp(
-                                      0,
-                                      double.infinity,
-                                    ),
-                                  ),
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      color: Colors.black54,
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 7,
-                                        vertical: 3,
+            // The user's own in their bubble's surface, an agent's among
+            // its cards.
+            return SurfaceBox(
+              surface: widget.right ? Surface.bubble : Surface.chatCards,
+              radius: BorderRadius.circular(16),
+              colour: p.panelHi,
+              rim: BorderSide(color: p.border),
+              child: Material(
+                color: Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: SizedBox(
+                  width: hasCaption && size.width < 130
+                      ? bounds.constrainWidth(130)
+                      : size.width,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SelectionContainer.disabled(
+                        child: SizedBox(
+                          height: size.height,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              preview,
+                              if (!hasCaption && stamp != null)
+                                Positioned(
+                                  right: 6,
+                                  bottom: 6,
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: (size.width - 12).clamp(
+                                        0,
+                                        double.infinity,
                                       ),
-                                      child: stamp,
+                                    ),
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: Colors.black54,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 3,
+                                        ),
+                                        child: stamp,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    if (hasCaption)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 7, 10, 6),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (widget.right)
-                              Text(
-                                caption,
-                                style: TextStyle(
-                                  color: p.text,
-                                  fontSize: 15,
-                                  height: 1.35,
+                      if (hasCaption)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 7, 10, 6),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (widget.right)
+                                Text(
+                                  caption,
+                                  style: TextStyle(
+                                    color: p.text,
+                                    fontSize: 15,
+                                    height: 1.35,
+                                  ),
+                                )
+                              else
+                                _Answer(text: caption),
+                              if (stamp != null)
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: stamp,
                                 ),
-                              )
-                            else
-                              _Answer(text: caption),
-                            if (stamp != null)
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: stamp,
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             );
@@ -1278,26 +1298,30 @@ class _Tool extends StatelessWidget {
         if (open && (detail.isNotEmpty || output.isNotEmpty))
           Padding(
             padding: const EdgeInsets.fromLTRB(26, 6, 0, 2),
-            child: Container(
-              constraints: const BoxConstraints(maxHeight: 320),
-              decoration: BoxDecoration(
-                color: p.panel,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            child: SurfaceBox(
+              surface: Surface.chatCards,
+              radius: BorderRadius.circular(8),
+              colour: p.panel,
+              child: Container(
+                constraints: const BoxConstraints(maxHeight: 320),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                ),
                 child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Text(
-                    [
-                      if (detail.isNotEmpty) detail,
-                      if (output.isNotEmpty) output,
-                    ].join('\n\n'),
-                    style: TextStyle(
-                      fontFamily: MarkdownText.mono,
-                      fontSize: 11.5,
-                      height: 1.4,
-                      color: failed ? AppColors.danger : p.muted,
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Text(
+                      [
+                        if (detail.isNotEmpty) detail,
+                        if (output.isNotEmpty) output,
+                      ].join('\n\n'),
+                      style: TextStyle(
+                        fontFamily: MarkdownText.mono,
+                        fontSize: 11.5,
+                        height: 1.4,
+                        color: failed ? AppColors.danger : p.muted,
+                      ),
                     ),
                   ),
                 ),
@@ -1410,96 +1434,100 @@ class _Ask extends StatelessWidget {
       onAnswer(choice);
     }
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-      decoration: BoxDecoration(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: answer == null
-              ? AppColors.overdue.withValues(alpha: 0.6)
-              : p.border,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            '${body['tool']}',
-            style: TextStyle(
-              color: p.text,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-            ),
+    return SurfaceBox(
+      surface: Surface.chatCards,
+      radius: BorderRadius.circular(14),
+      colour: p.panel,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: answer == null
+                ? AppColors.overdue.withValues(alpha: 0.6)
+                : p.border,
           ),
-          if ('${body['line'] ?? ''}'.isNotEmpty) ...[
-            const SizedBox(height: 4),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Text(
-              '${body['line']}',
+              '${body['tool']}',
               style: TextStyle(
-                color: p.muted,
-                fontSize: 12.5,
-                fontFamily: MarkdownText.mono,
-                height: 1.4,
+                color: p.text,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
               ),
             ),
-          ],
-          if (detail.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 180),
-              child: SingleChildScrollView(
-                child: Text(
-                  detail,
-                  style: TextStyle(
-                    color: p.faint,
-                    fontSize: 11.5,
-                    fontFamily: MarkdownText.mono,
-                    height: 1.4,
-                  ),
+            if ('${body['line'] ?? ''}'.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                '${body['line']}',
+                style: TextStyle(
+                  color: p.muted,
+                  fontSize: 12.5,
+                  fontFamily: MarkdownText.mono,
+                  height: 1.4,
                 ),
               ),
-            ),
-          ],
-          const SizedBox(height: 10),
-          if (answer != null)
-            Text(switch (answer) {
-              'allow' => s.chatAllowed,
-              'always' => s.chatAlwaysAllowed,
-              _ => s.chatDenied,
-            }, style: TextStyle(color: p.faint, fontSize: 13))
-          else
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                if (choices.contains('deny'))
-                  OutlinedButton(
-                    onPressed: () => say('deny'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: p.text,
-                      side: BorderSide(color: p.border),
+            ],
+            if (detail.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 180),
+                child: SingleChildScrollView(
+                  child: Text(
+                    detail,
+                    style: TextStyle(
+                      color: p.faint,
+                      fontSize: 11.5,
+                      fontFamily: MarkdownText.mono,
+                      height: 1.4,
                     ),
-                    child: Text(s.chatDeny),
                   ),
-                if (choices.contains('always'))
-                  TextButton(
-                    onPressed: () => say('always'),
-                    style: TextButton.styleFrom(foregroundColor: p.muted),
-                    child: Text(s.chatAlways),
-                  ),
-                FilledButton(
-                  onPressed: () => say('allow'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: p.text,
-                    foregroundColor: p.bg,
-                  ),
-                  child: Text(s.chatAllow),
                 ),
-              ],
-            ),
-        ],
+              ),
+            ],
+            const SizedBox(height: 10),
+            if (answer != null)
+              Text(switch (answer) {
+                'allow' => s.chatAllowed,
+                'always' => s.chatAlwaysAllowed,
+                _ => s.chatDenied,
+              }, style: TextStyle(color: p.faint, fontSize: 13))
+            else
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  if (choices.contains('deny'))
+                    OutlinedButton(
+                      onPressed: () => say('deny'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: p.text,
+                        side: BorderSide(color: p.border),
+                      ),
+                      child: Text(s.chatDeny),
+                    ),
+                  if (choices.contains('always'))
+                    TextButton(
+                      onPressed: () => say('always'),
+                      style: TextButton.styleFrom(foregroundColor: p.muted),
+                      child: Text(s.chatAlways),
+                    ),
+                  FilledButton(
+                    onPressed: () => say('allow'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: p.text,
+                      foregroundColor: p.bg,
+                    ),
+                    child: Text(s.chatAllow),
+                  ),
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1666,53 +1694,57 @@ class _QuestionsState extends State<_Questions> {
       );
     }
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-      decoration: BoxDecoration(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: answer == null
-              ? AppColors.overdue.withValues(alpha: 0.6)
-              : p.border,
+    return SurfaceBox(
+      surface: Surface.chatCards,
+      radius: BorderRadius.circular(14),
+      colour: p.panel,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: answer == null
+                ? AppColors.overdue.withValues(alpha: 0.6)
+                : p.border,
+          ),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < questions.length; i++) ...[
-            if (i > 0) const SizedBox(height: 14),
-            question(i),
-          ],
-          if (answer == null) ...[
-            const SizedBox(height: 6),
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                OutlinedButton(
-                  onPressed: () => _say('deny'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: p.text,
-                    side: BorderSide(color: p.border),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < questions.length; i++) ...[
+              if (i > 0) const SizedBox(height: 14),
+              question(i),
+            ],
+            if (answer == null) ...[
+              const SizedBox(height: 6),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton(
+                    onPressed: () => _say('deny'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: p.text,
+                      side: BorderSide(color: p.border),
+                    ),
+                    child: Text(s.chatSkip),
                   ),
-                  child: Text(s.chatSkip),
-                ),
-                FilledButton(
-                  onPressed: ready ? () => _say('answer') : null,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: p.text,
-                    foregroundColor: p.bg,
-                    disabledBackgroundColor: p.border,
-                    disabledForegroundColor: p.faint,
+                  FilledButton(
+                    onPressed: ready ? () => _say('answer') : null,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: p.text,
+                      foregroundColor: p.bg,
+                      disabledBackgroundColor: p.border,
+                      disabledForegroundColor: p.faint,
+                    ),
+                    child: Text(s.chatAnswer),
                   ),
-                  child: Text(s.chatAnswer),
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -1916,102 +1948,112 @@ class _Limit extends StatelessWidget {
     final toggle = savingCarryOn ? null : onTap;
     return SelectionContainer.disabled(
       // A Material, so the switch's row inks on it.
-      child: Material(
-        color: p.panel,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: p.border),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              child: Row(
-                children: [
-                  LimitRing(
-                    from: stopped,
-                    until: limitLifts(usage, resets: resets),
-                    span: limitSpan(usage, resets: resets),
-                    size: 18,
-                  ),
-                  const SizedBox(width: 13),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          s.chatLimitTitle,
-                          style: TextStyle(
-                            color: p.text,
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        if (brief != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Text(
-                              brief,
-                              style: TextStyle(color: p.muted, fontSize: 12.5),
+      child: SurfaceBox(
+        surface: Surface.chatCards,
+        radius: BorderRadius.circular(14),
+        colour: p.panel,
+        rim: BorderSide(color: p.border),
+        child: Material(
+          color: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                child: Row(
+                  children: [
+                    LimitRing(
+                      from: stopped,
+                      until: limitLifts(usage, resets: resets),
+                      span: limitSpan(usage, resets: resets),
+                      size: 18,
+                    ),
+                    const SizedBox(width: 13),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            s.chatLimitTitle,
+                            style: TextStyle(
+                              color: p.text,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (onTap != null || status != null) ...[
-              Divider(height: 1, thickness: 1, color: p.border),
-              InkWell(
-                onTap: toggle,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Semantics(
-                          liveRegion: status != null,
-                          child: Text(
-                            status ??
-                                (resets == null
-                                    ? s.chatCarryOnSoon
-                                    : s.chatCarryOnReset),
-                            style: TextStyle(color: p.text, fontSize: 14),
-                          ),
-                        ),
-                      ),
-                      if (onTap != null) ...[
-                        const SizedBox(width: 8),
-                        if (savingCarryOn)
-                          const SizedBox(
-                            width: 52,
-                            height: 40,
-                            child: Center(
-                              child: SizedBox.square(
-                                dimension: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
+                          if (brief != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                brief,
+                                style: TextStyle(
+                                  color: p.muted,
+                                  fontSize: 12.5,
                                 ),
                               ),
                             ),
-                          )
-                        else
-                          Switch(
-                            value: at != null,
-                            onChanged: toggle == null ? null : (_) => toggle(),
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                          ),
-                      ],
-                    ],
-                  ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
+              if (onTap != null || status != null) ...[
+                Divider(height: 1, thickness: 1, color: p.border),
+                InkWell(
+                  onTap: toggle,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Semantics(
+                            liveRegion: status != null,
+                            child: Text(
+                              status ??
+                                  (resets == null
+                                      ? s.chatCarryOnSoon
+                                      : s.chatCarryOnReset),
+                              style: TextStyle(color: p.text, fontSize: 14),
+                            ),
+                          ),
+                        ),
+                        if (onTap != null) ...[
+                          const SizedBox(width: 8),
+                          if (savingCarryOn)
+                            const SizedBox(
+                              width: 52,
+                              height: 40,
+                              child: Center(
+                                child: SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            Switch(
+                              value: at != null,
+                              onChanged: toggle == null
+                                  ? null
+                                  : (_) => toggle(),
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -2288,59 +2330,64 @@ class _RunHead extends StatelessWidget {
       for (final MapEntry(key: name, value: n) in counts.entries)
         n > 1 ? '$name ×$n' : name,
     ].join(' · ');
-    return Material(
-      color: p.panel,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
+    return SurfaceBox(
+      surface: Surface.chatCards,
+      radius: BorderRadius.circular(12),
+      colour: p.panel,
+      child: Material(
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 9, 12, 9),
-          child: Row(
-            children: [
-              Icon(
-                open
-                    ? Icons.keyboard_arrow_down_rounded
-                    : Icons.keyboard_arrow_right_rounded,
-                size: 20,
-                color: p.muted,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                going
-                    ? s.chatRunningTools(tools.length)
-                    : s.chatRanTools(tools.length),
-                style: TextStyle(
-                  color: p.text,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  which,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.muted, fontSize: 12.5),
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (going)
-                SizedBox.square(
-                  dimension: 12,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 1.6,
-                    color: p.muted,
-                  ),
-                )
-              else if (failed)
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 9, 12, 9),
+            child: Row(
+              children: [
                 Icon(
-                  Icons.error_outline_rounded,
-                  size: 15,
-                  color: AppColors.danger,
+                  open
+                      ? Icons.keyboard_arrow_down_rounded
+                      : Icons.keyboard_arrow_right_rounded,
+                  size: 20,
+                  color: p.muted,
                 ),
-            ],
+                const SizedBox(width: 6),
+                Text(
+                  going
+                      ? s.chatRunningTools(tools.length)
+                      : s.chatRanTools(tools.length),
+                  style: TextStyle(
+                    color: p.text,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    which,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.muted, fontSize: 12.5),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (going)
+                  SizedBox.square(
+                    dimension: 12,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.6,
+                      color: p.muted,
+                    ),
+                  )
+                else if (failed)
+                  Icon(
+                    Icons.error_outline_rounded,
+                    size: 15,
+                    color: AppColors.danger,
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -2363,18 +2410,22 @@ class _DayPill extends StatelessWidget {
       padding: EdgeInsets.only(top: first ? 0 : 14, bottom: 4),
       child: Center(
         child: SelectionContainer.disabled(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            decoration: BoxDecoration(
-              color: p.panelHi,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              Dates.day(day),
-              style: TextStyle(
-                color: p.muted,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w500,
+          child: SurfaceBox(
+            surface: Surface.pills,
+            radius: BorderRadius.circular(12),
+            colour: p.panelHi,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                Dates.day(day),
+                style: TextStyle(
+                  color: p.muted,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
           ),
@@ -2436,14 +2487,35 @@ class _DownButton extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           Positioned.fill(
-            child: Material(
-              color: p.panelHi,
-              shape: CircleBorder(side: BorderSide(color: p.border)),
-              elevation: 2,
-              child: IconButton(
-                icon: Icon(Icons.keyboard_arrow_down_rounded, color: p.text),
-                tooltip: S.of(context).chatJumpDown,
-                onPressed: onTap,
+            child: DecoratedBox(
+              // The shadow it had as a raised Material, now under it.
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0x33000000),
+                    blurRadius: 4,
+                    offset: Offset(0, 1),
+                  ),
+                ],
+              ),
+              child: SurfaceBox(
+                surface: Surface.pills,
+                oval: true,
+                colour: p.panelHi,
+                rim: BorderSide(color: p.border),
+                child: Material(
+                  color: Colors.transparent,
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    icon: Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: p.text,
+                    ),
+                    tooltip: S.of(context).chatJumpDown,
+                    onPressed: onTap,
+                  ),
+                ),
               ),
             ),
           ),
