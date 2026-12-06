@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:caldo/services/updates.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/widgets/desk.dart';
@@ -5,6 +9,7 @@ import 'package:caldo/widgets/update_prompt.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Map<String, Object?> _release(
   String tag, {
@@ -24,7 +29,64 @@ Map<String, Object?> _release(
 
 const _phone = ['Caldo-arm64.apk', 'Caldo-universal.apk'];
 
+class _ReleaseClient extends Fake implements HttpClient {
+  _ReleaseClient(this.replies);
+
+  final Map<Uri, Object> replies;
+  final requests = <_ReleaseRequest>[];
+
+  @override
+  Duration? connectionTimeout;
+
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async {
+    final request = _ReleaseRequest(url, replies[url]);
+    requests.add(request);
+    return request;
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _ReleaseRequest extends Fake implements HttpClientRequest {
+  _ReleaseRequest(this.url, this.reply);
+
+  final Uri url;
+  final Object? reply;
+
+  @override
+  final _RequestHeaders headers = _RequestHeaders();
+
+  @override
+  Future<HttpClientResponse> close() async => _ReleaseResponse(reply);
+}
+
+class _RequestHeaders extends Fake implements HttpHeaders {
+  final values = <String, Object>{};
+
+  @override
+  void set(String name, Object value, {bool preserveHeaderCase = false}) {
+    values[name] = value;
+  }
+}
+
+class _ReleaseResponse extends StreamView<List<int>>
+    implements HttpClientResponse {
+  _ReleaseResponse(Object? reply)
+    : statusCode = reply == null ? HttpStatus.notFound : HttpStatus.ok,
+      super(Stream.value(utf8.encode(jsonEncode(reply))));
+
+  @override
+  final int statusCode;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('a release is newer by its numbers, not by its spelling', () {
     // Compared as text, 1.3.10 comes before 1.3.9 — and every release from
     // the tenth patch on would be taken for an old one.
@@ -50,10 +112,78 @@ void main() {
     expect(Updates.apkFor(''), 'Caldo-universal.apk');
   });
 
-  test('nothing is checked until the app has switched it on', () async {
-    // The widget tests drive the real shell; a check that reached the network
-    // from inside one would be a test that depends on the network.
-    expect(await Updates.instance.check(), isNull);
+  test('the app fetches GitHub releases and offers the right APK', () async {
+    const releases =
+        'https://api.github.com/repos/EgorPanteleev/Caldo/releases';
+    final recent = Uri.parse('$releases?per_page=20');
+    final client = _ReleaseClient({
+      recent: [
+        _release(
+          'v2.52.0',
+          body: 'Calendrier amélioré',
+          files: ['Caldo-universal.apk', 'Caldo-arm64.apk'],
+        ),
+        _release('v2.51.1', body: '<!-- priority: high -->\nA skipped fix'),
+        _release('v2.51.0', body: 'Installed already'),
+      ],
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    const channel = MethodChannel('caldo/updates');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (_) async => {'version': '2.51.0+42', 'abi': 'arm64-v8a'},
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final updates = Updates.instance;
+    addTearDown(() {
+      updates.available.value = updates.offered.value = null;
+      channel.setMethodCallHandler(null);
+    });
+
+    await HttpOverrides.runZoned(() async {
+      expect(await updates.check(), isNull);
+      await updates.look();
+      expect(client.requests, isEmpty);
+
+      runZoned(
+        updates.enable,
+        zoneSpecification: ZoneSpecification(
+          createPeriodicTimer: (_, parent, zone, duration, callback) {
+            final timer = parent.createPeriodicTimer(zone, duration, callback);
+            addTearDown(timer.cancel);
+            return timer;
+          },
+        ),
+      );
+      await updates.look();
+      await updates.look();
+    }, createHttpClient: (_) => client);
+
+    expect(client.requests.map((request) => request.url), [recent]);
+    for (final request in client.requests) {
+      expect(request.headers.values, {
+        HttpHeaders.userAgentHeader: 'Caldo',
+        HttpHeaders.acceptHeader: 'application/vnd.github+json',
+      });
+    }
+
+    final update = updates.offered.value;
+    expect(update, isNotNull);
+    expect(updates.available.value, same(update));
+    expect(update!.version, '2.52.0');
+    expect(
+      update.file,
+      Uri.parse('https://example.com/v2.52.0/Caldo-arm64.apk'),
+    );
+    expect(update.notes.map((note) => (note.version, note.text)), [
+      ('2.52.0', 'Calendrier amélioré'),
+      ('2.51.1', 'A skipped fix'),
+    ]);
+    expect(update.urgent, isTrue);
   });
 
   test('the newest release is offered, with every skipped one\'s notes', () {
