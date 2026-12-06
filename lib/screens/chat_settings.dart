@@ -314,7 +314,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final from = _kindOf(_was?.agent)?.label ?? _was?.agent ?? '';
     final to = _kindOf(id)?.label ?? id;
     if (id != _was?.agent) {
-      final ok = await showDialog<bool>(
+      final ok = await showAppDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           content: Text(s.chatSwitchHint(from, to)),

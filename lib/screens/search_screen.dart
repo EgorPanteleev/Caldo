@@ -10,6 +10,7 @@ import '../theme/effects.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
+import '../widgets/popups.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/task_card.dart';
 import '../widgets/tick_off.dart';
@@ -27,7 +28,7 @@ Future<void> openSearch(BuildContext context) {
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => const SearchScreen()));
   }
-  return showDialog<void>(
+  return showAppDialog<void>(
     context: context,
     barrierColor: Colors.black.withValues(alpha: 0.5),
     builder: (context) {

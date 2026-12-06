@@ -5,13 +5,15 @@ import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../services/attachments.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
+import 'popups.dart';
+import 'surface_box.dart';
 
 Future<Picked?> showChatAttachmentPicker(BuildContext context) {
-  return showModalBottomSheet<Picked>(
+  return showDimmedSheet<Picked>(
     context: context,
     isScrollControlled: true,
     enableDrag: false,
-    backgroundColor: Colors.transparent,
     builder: (_) => const _ChatAttachmentPicker(),
   );
 }
@@ -147,19 +149,33 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
         snap: true,
         snapSizes: [short ? 0.89 : 0.64],
         builder: (context, scroll) => Material(
-          color: p.panel,
+          // Clear: the sheet is one of the popups, drawn in its shape
+          // under what it holds, so a glass shows through.
+          color: Colors.transparent,
           shape: RoundedRectangleBorder(
             side: BorderSide(color: p.border),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            borderRadius: _corners,
           ),
           clipBehavior: Clip.antiAlias,
-          child: SafeArea(
-            top: false,
-            child: Column(
-              children: [
-                Expanded(child: _gallery(scroll, p, s)),
-                _footer(p, s),
-              ],
+          child: SurfaceBox(
+            surface: Surface.popups,
+            radius: _corners,
+            // Built in the panel's grey, plain, unlike the sheets on the
+            // ground: kept until the popups' own are set.
+            colour: p.panel,
+            glass: false,
+            effects: const [],
+            child: Material(
+              type: MaterialType.transparency,
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  children: [
+                    Expanded(child: _gallery(scroll, p, s)),
+                    _footer(p, s),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -167,8 +183,15 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     );
   }
 
-  Widget _header(AppPalette p, S s) => ColoredBox(
-    color: p.panel,
+  static const _corners = BorderRadius.vertical(top: Radius.circular(24));
+
+  // Pinned over the photos as they scroll: the sheet's own surface again,
+  // so they pass under it as under a head.
+  Widget _header(AppPalette p, S s) => SurfaceBox(
+    surface: Surface.popups,
+    colour: p.panel,
+    glass: false,
+    effects: const [],
     child: Column(
       children: [
         Padding(

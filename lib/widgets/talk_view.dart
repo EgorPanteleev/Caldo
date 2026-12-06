@@ -14,6 +14,7 @@ import 'chat_usage.dart' show limitBrief, limitLifts, limitSpan;
 import 'limit_ring.dart';
 import 'markdown_text.dart';
 import 'photo_viewer.dart';
+import 'popups.dart';
 
 /// A line of the chat's own among what was said, such as a subchat begun
 /// from it: [line] shown above the first item said after [at].
@@ -1560,7 +1561,7 @@ class _QuestionsState extends State<_Questions> {
   }
 
   Future<void> _other(int i) async {
-    final got = await showDialog<String>(
+    final got = await showAppDialog<String>(
       context: context,
       builder: (ctx) => _OtherAnswer(
         question: '${_questions[i]['question']}',
@@ -1741,7 +1742,7 @@ class _OtherAnswerState extends State<_OtherAnswer> {
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
-    return AlertDialog(
+    return PopupDialog(
       title: Text(widget.question),
       content: TextField(
         controller: _field,

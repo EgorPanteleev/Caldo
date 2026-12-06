@@ -348,7 +348,7 @@ class _RecordRowsState extends State<_RecordRows> {
 
 Future<void> _resetTweaks(BuildContext context) async {
   final s = S.of(context);
-  final ok = await showDialog<bool>(
+  final ok = await showAppDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text('Reset everything?'),

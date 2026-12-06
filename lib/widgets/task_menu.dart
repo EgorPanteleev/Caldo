@@ -9,6 +9,7 @@ import '../screens/task_edit_screen.dart';
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
 import 'date_time_pickers.dart';
+import 'popups.dart';
 import 'put_off.dart';
 import 'selection.dart';
 import 'tick_off.dart';
@@ -48,7 +49,7 @@ Future<void> showTaskMenu(BuildContext context, Offset at, Task task) async {
     ),
   );
 
-  final chosen = await showMenu<_Do>(
+  final chosen = await showAppMenu<_Do>(
     context: context,
     position: RelativeRect.fromRect(at & Size.zero, Offset.zero & screen.size),
     items: [
@@ -107,7 +108,7 @@ Future<void> showTaskMenu(BuildContext context, Offset at, Task task) async {
     case _Do.select:
       selection?.toggle(task);
     case _Do.delete:
-      final ok = await showDialog<bool>(
+      final ok = await showAppDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text(s.deleteTaskQuestion),

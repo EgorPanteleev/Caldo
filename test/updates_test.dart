@@ -4,7 +4,10 @@ import 'dart:io';
 
 import 'package:caldo/services/updates.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart';
 import 'package:caldo/widgets/desk.dart';
+import 'package:caldo/widgets/popups.dart';
+import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/update_prompt.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -305,12 +308,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final dialog = find.byType(AlertDialog);
+      final dialog = find.byType(PopupDialog);
       expect(dialog, findsOneWidget);
       expect(tester.getCenter(dialog), const Offset(400, 300));
+      // The screen behind blurred, by the dim as built for it.
       expect(
-        find.ancestor(
-          of: find.byType(ModalBarrier),
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is SurfaceBox && w.surface == Surface.dim,
+          ),
           matching: find.byType(BackdropFilter),
         ),
         findsOneWidget,
@@ -386,7 +392,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(attempts, 1);
       expect(updates.hitch.value, InstallHitch.failed);
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(PopupDialog), findsOneWidget);
       expect(find.text('Update').hitTestable(), findsOneWidget);
       expect(find.text('Later').hitTestable(), findsOneWidget);
     });

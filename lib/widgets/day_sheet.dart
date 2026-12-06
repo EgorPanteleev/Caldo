@@ -12,6 +12,7 @@ import '../theme/effects.dart';
 import '../utils/dates.dart';
 import 'background_surface.dart';
 import 'groups.dart';
+import 'popups.dart';
 import 'quick_add_bar.dart';
 import 'reorderable_task_list.dart';
 import 'selection.dart';
@@ -33,10 +34,9 @@ const daySheetKey = Key('day-sheet');
 /// screen, so the top of the month is still there above it; its field is
 /// where the thumb already is.
 Future<void> showDaySheet(BuildContext context, DateTime day) {
-  return showModalBottomSheet(
+  return showDimmedSheet(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.4),
     builder: (_) => SelectionScope(
       child: UndoScope(child: _DaySheet(day: day)),

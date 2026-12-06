@@ -14,6 +14,7 @@ import 'background_surface.dart';
 import 'desk.dart';
 import 'month_grid.dart';
 import 'surface_places.dart';
+import 'popups.dart';
 
 /// Asks for a date with the app's own calendar instead of the Material
 /// dialog. Returns null when the sheet is dismissed.
@@ -59,16 +60,15 @@ Future<T?> showAppSheet<T>(
   double? maxHeight,
 }) {
   if (Desk.isWide(context)) {
-    return showDialog<T>(
+    return showAppDialog<T>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.5),
       builder: (_) => _SheetDialog(child: child),
     );
   }
-  return showModalBottomSheet<T>(
+  return showDimmedSheet<T>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
     constraints: maxHeight == null
         ? null
         : BoxConstraints(maxHeight: maxHeight),

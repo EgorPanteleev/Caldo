@@ -120,7 +120,7 @@ Future<void> _chooseModel(
 
   final s = S.of(context);
   var typed = kind.models.contains(model) ? '' : model ?? '';
-  final custom = await showDialog<String>(
+  final custom = await showAppDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(s.chatModel),

@@ -50,7 +50,7 @@ class _AccountCard extends StatelessWidget {
   Future<void> _rename(BuildContext context) async {
     final s = S.of(context);
     final name = TextEditingController(text: account.name);
-    final got = await showDialog<String>(
+    final got = await showAppDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.accountRename),
@@ -80,7 +80,7 @@ class _AccountCard extends StatelessWidget {
 
   Future<void> _remove(BuildContext context) async {
     final s = S.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.accountRemoveQuestion(accountTitle(account))),
@@ -168,13 +168,16 @@ class _AccountCard extends StatelessWidget {
                 ),
                 PopupMenuButton<String>(
                   icon: Icon(Icons.more_vert, color: p.muted, size: 20),
+                  color: MenuOnSurface.color,
+                  menuPadding: MenuOnSurface.padding,
+                  clipBehavior: MenuOnSurface.clip,
                   onSelected: (v) => switch (v) {
                     'rename' => _rename(context),
                     'again' => Agents.instance.signInAgain(a.id),
                     'remove' => _remove(context),
                     _ => null,
                   },
-                  itemBuilder: (_) => [
+                  itemBuilder: (_) => onMenuSurface([
                     PopupMenuItem(
                       value: 'rename',
                       child: Text(s.accountRename),
@@ -186,7 +189,7 @@ class _AccountCard extends StatelessWidget {
                       ),
                     if (!a.main)
                       PopupMenuItem(value: 'remove', child: Text(s.delete)),
-                  ],
+                  ]),
                 ),
               ],
             ),

@@ -9,6 +9,7 @@ import '../providers/vault_provider.dart';
 import '../services/vault_device.dart';
 import '../theme/app_theme.dart';
 import 'choice_sheet.dart';
+import 'popups.dart';
 import 'date_time_pickers.dart' show SheetAction, showAppSheet;
 import 'surface_places.dart';
 import '../theme/effects.dart';
@@ -262,7 +263,7 @@ class _SecretViewState extends State<_SecretView> {
     final s = S.of(context);
     final vault = context.read<VaultProvider>();
     final navigator = Navigator.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.vaultDeleteQuestion),

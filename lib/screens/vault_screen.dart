@@ -11,6 +11,7 @@ import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
 import '../widgets/glass.dart';
 import '../widgets/quick_add_bar.dart' show BarRoom, KeyboardRoom;
+import '../widgets/popups.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/vault_sheets.dart';
 import '../widgets/surface_places.dart';
@@ -440,7 +441,7 @@ class _LockedState extends State<_Locked> {
   Future<void> _forgot() async {
     final s = S.of(context);
     final vault = context.read<VaultProvider>();
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.vaultForgotQuestion),
