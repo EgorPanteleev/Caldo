@@ -12,6 +12,7 @@ import '../providers/settings_provider.dart' show AppScreen;
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import '../theme/look.dart';
 import '../utils/dates.dart';
 import '../widgets/attachments_field.dart' show AttachmentMark;
 import '../widgets/background_surface.dart';
@@ -430,7 +431,6 @@ class _Column extends StatelessWidget {
         duration: const Duration(milliseconds: 160),
         curve: Curves.easeOut,
         decoration: BoxDecoration(
-          color: dark ? p.panel : p.sidebar,
           borderRadius: BorderRadius.circular(_Board.laneRadius),
           // Always there and only coloured in, so the ring coming and going
           // does not move the cards inside it.
@@ -439,8 +439,15 @@ class _Column extends StatelessWidget {
             width: 1.5,
           ),
         ),
-        child: BackgroundSurface(
-          surface: dark ? Surface.panel : Surface.sidebar,
+        child: SurfaceBox(
+          surface: Surface.panel,
+          // In the light the panel is the white of the board's ground:
+          // there the lanes were the sidebar's grey, until the panels'
+          // own colour is set.
+          colour:
+              dark || Look.current.colourSet(Surface.panel, Brightness.light)
+              ? null
+              : p.sidebar,
           radius: BorderRadius.circular(_Board.laneRadius - 1.5),
           child: LayoutBuilder(
             builder: (context, box) => Column(
@@ -797,42 +804,64 @@ class BoardCard extends StatelessWidget {
         ),
     ];
 
+    // The cards' surface in the board's flat grey, with none of the frost
+    // a task's card has, until the cards' effects are set; ink over it. A
+    // glass casts no shadow up through itself.
+    final glass = SurfaceBox.drawnOf(
+      context,
+      Surface.cards,
+      glass: false,
+      effects: const [],
+    ).glass;
     return Padding(
       padding: margin,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(radius),
-          child: Ink(
-            padding: const EdgeInsets.fromLTRB(padding, 13, padding, 13),
-            decoration: BoxDecoration(
-              color: dark ? p.panelHi : p.panel,
+          boxShadow: [
+            if (!glass)
+              BoxShadow(
+                color: Colors.black.withValues(alpha: dark ? 0.6 : 0.14),
+                blurRadius: 2,
+                offset: const Offset(0, 1),
+              ),
+          ],
+        ),
+        child: SurfaceBox(
+          surface: Surface.cards,
+          colour: dark ? p.panelHi : p.panel,
+          glass: false,
+          effects: const [],
+          radius: BorderRadius.circular(radius),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onTap,
               borderRadius: BorderRadius.circular(radius),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: dark ? 0.6 : 0.14),
-                  blurRadius: 2,
-                  offset: const Offset(0, 1),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(padding, 13, padding, 13),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      task.title,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: p.text,
+                        fontSize: 15.5,
+                        height: 1.35,
+                      ),
+                    ),
+                    if (labels.isNotEmpty) ...[
+                      const SizedBox(height: 9),
+                      Wrap(spacing: 6, runSpacing: 6, children: labels),
+                    ],
+                    const SizedBox(height: 11),
+                    SizedBox(height: 20, child: Row(children: foot)),
+                  ],
                 ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  task.title,
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.text, fontSize: 15.5, height: 1.35),
-                ),
-                if (labels.isNotEmpty) ...[
-                  const SizedBox(height: 9),
-                  Wrap(spacing: 6, runSpacing: 6, children: labels),
-                ],
-                const SizedBox(height: 11),
-                SizedBox(height: 20, child: Row(children: foot)),
-              ],
+              ),
             ),
           ),
         ),

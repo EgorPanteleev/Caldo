@@ -9,6 +9,8 @@ import '../utils/dates.dart';
 import '../utils/days.dart';
 import 'date_time_pickers.dart';
 import 'screen_header.dart';
+import '../theme/effects.dart';
+import 'surface_box.dart';
 
 /// Asks how a task due on [due] repeats. Returns null when the sheet is
 /// dismissed or cancelled.
@@ -283,12 +285,11 @@ class _Stepper extends StatelessWidget {
       disabledColor: p.faint,
       onPressed: enabled ? () => onChanged(to) : null,
     );
-    return Container(
-      decoration: BoxDecoration(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: p.border),
-      ),
+    return SurfaceBox(
+      surface: Surface.pills,
+      colour: p.panel,
+      radius: BorderRadius.circular(20),
+      rim: BorderSide(color: p.border),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -333,24 +334,26 @@ class _Weekday extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         customBorder: const CircleBorder(),
-        child: Container(
-          width: 40,
-          height: 40,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: selected ? p.panelHi : p.panel,
-            border: Border.all(color: selected ? p.muted : p.border),
-          ),
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.fade,
-            softWrap: false,
-            style: TextStyle(
-              color: selected ? p.text : p.muted,
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        // The pills' surface, as the quick picks are.
+        child: SurfaceBox(
+          surface: Surface.pills,
+          colour: selected ? p.panelHi : p.panel,
+          oval: true,
+          rim: BorderSide(color: selected ? p.muted : p.border),
+          child: Container(
+            width: 40,
+            height: 40,
+            alignment: Alignment.center,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.fade,
+              softWrap: false,
+              style: TextStyle(
+                color: selected ? p.text : p.muted,
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
             ),
           ),
         ),

@@ -321,7 +321,7 @@ class _TasksScreenState extends State<TasksScreen> {
                 // a slot of its own below it.
                 if (!overBar)
                   KeyboardLift(
-                    child: BackgroundSurface(color: p.bg, child: field),
+                    child: SurfaceBox(colour: p.bg, child: field),
                   ),
               ],
             ),

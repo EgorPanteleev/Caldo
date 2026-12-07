@@ -9,6 +9,8 @@ import '../models/task.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import 'task_card.dart';
+import '../theme/effects.dart';
+import 'surface_places.dart';
 
 /// Ticks [task] off, or takes its tick back, from a card — and when it was
 /// ticked off, offers a moment to take that back.
@@ -570,13 +572,16 @@ class _UndoBarState extends State<_UndoBar> with TickerProviderStateMixin {
         offset: _shown,
         child: Opacity(
           opacity: _opacity,
-          child: CustomPaint(
-            painter: _Countdown(
-              left: _left,
-              ground: p.field,
-              tint: Color.lerp(p.field, base, dark ? 0.26 : 0.2)!,
+          // The action bars' surface, and the time left tinted over it.
+          child: PillSurface(
+            surface: Surface.actionBars,
+            child: CustomPaint(
+              painter: _Countdown(
+                left: _left,
+                tint: base.withValues(alpha: dark ? 0.26 : 0.2),
+              ),
+              child: content,
             ),
-            child: content,
           ),
         ),
       ),
@@ -586,20 +591,21 @@ class _UndoBarState extends State<_UndoBar> with TickerProviderStateMixin {
 
 /// The bar's pill, with the time left drawn across all of it: the tint
 /// covers the bar at first and draws back towards the start as the four
-/// seconds run out, its leading edge a long soft ramp into the field's grey
-/// rather than a line, so it reads as the bar draining rather than as a
-/// progress bar laid on it. A finger holding the bar holds it still.
+/// seconds run out, its leading edge a long soft ramp into the bar's own
+/// ground rather than a line, so it reads as the bar draining rather than
+/// as a progress bar laid on it. A finger holding the bar holds it still.
+/// Laid over the action bars' surface (`Surface.actionBars`) at the share
+/// of the accent the bar's grey was mixed to, so it can be any colour or a
+/// glass.
 ///
 /// Drawn before, and taken out: a ring around the tick, which made it a
 /// round checkbox; a line along the foot; and the tint draining out of the
 /// Undo chip alone, which read as a smudge on it. This one was asked for.
 class _Countdown extends CustomPainter {
   final Animation<double> left;
-  final Color ground;
   final Color tint;
 
-  _Countdown({required this.left, required this.ground, required this.tint})
-    : super(repaint: left);
+  _Countdown({required this.left, required this.tint}) : super(repaint: left);
 
   /// How much of the bar's width the soft edge takes.
   static const _soft = 0.4;
@@ -622,14 +628,13 @@ class _Countdown extends CustomPainter {
         ..shader = ui.Gradient.linear(
           Offset(from, 0),
           Offset(math.max(to, from + 1), 0),
-          [tint, ground],
+          [tint, tint.withValues(alpha: 0)],
         ),
     );
   }
 
   @override
-  bool shouldRepaint(_Countdown old) =>
-      old.left != left || old.ground != ground || old.tint != tint;
+  bool shouldRepaint(_Countdown old) => old.left != left || old.tint != tint;
 }
 
 /// Undo, in the accent and on nothing — the one thing on the bar to press,

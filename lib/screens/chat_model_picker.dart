@@ -74,13 +74,15 @@ class _ModelChoicesState extends State<_ModelChoices> {
           if (kind.models.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-              child: TextField(
-                onChanged: (value) =>
-                    setState(() => _query = value.trim().toLowerCase()),
-                decoration: InputDecoration(
-                  hintText: s.search,
-                  prefixIcon: const Icon(Icons.search, size: 20),
-                  isDense: true,
+              child: FieldSurface(
+                child: TextField(
+                  onChanged: (value) =>
+                      setState(() => _query = value.trim().toLowerCase()),
+                  decoration: InputDecoration(
+                    hintText: s.search,
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    isDense: true,
+                  ),
                 ),
               ),
             ),
@@ -120,17 +122,19 @@ Future<void> _chooseModel(
 
   final s = S.of(context);
   var typed = kind.models.contains(model) ? '' : model ?? '';
-  final custom = await showDialog<String>(
+  final custom = await showAppDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(s.chatModel),
-      content: TextFormField(
-        initialValue: typed,
-        autofocus: true,
-        autocorrect: false,
-        enableSuggestions: false,
-        onChanged: (value) => typed = value,
-        onFieldSubmitted: (value) => Navigator.pop(ctx, value),
+      content: FieldSurface(
+        child: TextFormField(
+          initialValue: typed,
+          autofocus: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          onChanged: (value) => typed = value,
+          onFieldSubmitted: (value) => Navigator.pop(ctx, value),
+        ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: Text(s.cancel)),

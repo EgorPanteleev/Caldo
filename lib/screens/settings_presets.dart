@@ -169,15 +169,17 @@ class _PresetNameSheetState extends State<_PresetNameSheet> {
               ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 12),
-            TextField(
-              key: presetNameFieldKey,
-              controller: _name,
-              autofocus: true,
-              textCapitalization: TextCapitalization.sentences,
-              textInputAction: TextInputAction.done,
-              decoration: InputDecoration(labelText: s.presetName),
-              onChanged: (_) => setState(() {}),
-              onSubmitted: (_) => _save(),
+            FieldSurface(
+              child: TextField(
+                key: presetNameFieldKey,
+                controller: _name,
+                autofocus: true,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.done,
+                decoration: InputDecoration(labelText: s.presetName),
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => _save(),
+              ),
             ),
             if (replaces)
               Padding(

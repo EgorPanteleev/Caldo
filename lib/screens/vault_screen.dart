@@ -11,8 +11,11 @@ import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
 import '../widgets/glass.dart';
 import '../widgets/quick_add_bar.dart' show BarRoom, KeyboardRoom;
+import '../widgets/popups.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/vault_sheets.dart';
+import '../widgets/surface_places.dart';
+import '../theme/effects.dart';
 
 const vaultPasswordKey = Key('vault-password');
 const vaultRepeatKey = Key('vault-repeat');
@@ -438,7 +441,7 @@ class _LockedState extends State<_Locked> {
   Future<void> _forgot() async {
     final s = S.of(context);
     final vault = context.read<VaultProvider>();
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.vaultForgotQuestion),
@@ -554,47 +557,53 @@ class _OpenState extends State<_Open> {
         ),
         children: [
           if (vault.secrets.isNotEmpty)
-            TextField(
-              controller: _query,
-              onChanged: (_) => setState(() {}),
-              autocorrect: false,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: s.vaultSearch,
-                prefixIcon: Icon(Icons.search, color: p.faint),
-                suffixIcon: query.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: Icon(Icons.close_rounded, color: p.faint),
-                        onPressed: () => setState(_query.clear),
-                      ),
+            FieldSurface(
+              child: TextField(
+                controller: _query,
+                onChanged: (_) => setState(() {}),
+                autocorrect: false,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: s.vaultSearch,
+                  prefixIcon: Icon(Icons.search, color: p.faint),
+                  suffixIcon: query.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: Icon(Icons.close_rounded, color: p.faint),
+                          onPressed: () => setState(_query.clear),
+                        ),
+                ),
               ),
             ),
           if (elsewhere > 0)
             Padding(
               padding: const EdgeInsets.only(top: 12),
-              child: Material(
-                color: p.panel,
-                borderRadius: BorderRadius.circular(12),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => showOtherPassword(context),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            s.vaultSealedElsewhere(elsewhere),
-                            style: TextStyle(
-                              color: p.muted,
-                              fontSize: 13,
-                              height: 1.4,
+              child: SurfaceBox(
+                surface: Surface.panel,
+                radius: BorderRadius.circular(12),
+                child: Material(
+                  type: MaterialType.transparency,
+                  borderRadius: BorderRadius.circular(12),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => showOtherPassword(context),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              s.vaultSealedElsewhere(elsewhere),
+                              style: TextStyle(
+                                color: p.muted,
+                                fontSize: 13,
+                                height: 1.4,
+                              ),
                             ),
                           ),
-                        ),
-                        Icon(Icons.chevron_right, size: 20, color: p.faint),
-                      ],
+                          Icon(Icons.chevron_right, size: 20, color: p.faint),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -611,10 +620,14 @@ class _OpenState extends State<_Open> {
               ),
             )
           else if (shown.isNotEmpty)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(16),
+            // The panels' surface, ink over it.
+            SurfaceBox(
+              surface: Surface.panel,
+              radius: BorderRadius.circular(16),
               child: Material(
-                color: p.panel,
+                type: MaterialType.transparency,
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
                     for (var i = 0; i < shown.length; i++) ...[

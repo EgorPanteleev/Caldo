@@ -50,17 +50,19 @@ class _AccountCard extends StatelessWidget {
   Future<void> _rename(BuildContext context) async {
     final s = S.of(context);
     final name = TextEditingController(text: account.name);
-    final got = await showDialog<String>(
+    final got = await showAppDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.accountRename),
-        content: TextField(
-          controller: name,
-          autofocus: true,
-          decoration: InputDecoration(
-            hintText: _filled(account.email) ?? _agentLabel(account.agent),
+        content: FieldSurface(
+          child: TextField(
+            controller: name,
+            autofocus: true,
+            decoration: InputDecoration(
+              hintText: _filled(account.email) ?? _agentLabel(account.agent),
+            ),
+            onSubmitted: (v) => Navigator.pop(ctx, v),
           ),
-          onSubmitted: (v) => Navigator.pop(ctx, v),
         ),
         actions: [
           TextButton(
@@ -80,7 +82,7 @@ class _AccountCard extends StatelessWidget {
 
   Future<void> _remove(BuildContext context) async {
     final s = S.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.accountRemoveQuestion(accountTitle(account))),
@@ -120,128 +122,139 @@ class _AccountCard extends StatelessWidget {
       if (!a.ready) _accountState(s, a.state),
     ].join(' · ');
     final age = usage == null ? null : limitsAge(context, usage);
-    return Material(
-      color: p.panel,
-      borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 4, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                if (icon != null) ...[
-                  Image.asset(
-                    icon,
-                    width: 28,
-                    height: 28,
-                    excludeFromSemantics: true,
-                  ),
-                  const SizedBox(width: 10),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: p.text,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (line.isNotEmpty) ...[
-                        const SizedBox(height: 2),
+    return SurfaceBox(
+      surface: Surface.panel,
+      radius: BorderRadius.circular(14),
+      colour: p.panel,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 4, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  if (icon != null) ...[
+                    Image.asset(
+                      icon,
+                      width: 28,
+                      height: 28,
+                      excludeFromSemantics: true,
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          line,
+                          title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: p.muted, fontSize: 12.5),
+                          style: TextStyle(
+                            color: p.text,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
+                        if (line.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            line,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: p.muted, fontSize: 12.5),
+                          ),
+                        ],
                       ],
-                    ],
-                  ),
-                ),
-                PopupMenuButton<String>(
-                  icon: Icon(Icons.more_vert, color: p.muted, size: 20),
-                  onSelected: (v) => switch (v) {
-                    'rename' => _rename(context),
-                    'again' => Agents.instance.signInAgain(a.id),
-                    'remove' => _remove(context),
-                    _ => null,
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'rename',
-                      child: Text(s.accountRename),
                     ),
-                    if (a.state != AccountState.signingIn)
+                  ),
+                  PopupMenuButton<String>(
+                    icon: Icon(Icons.more_vert, color: p.muted, size: 20),
+                    color: MenuOnSurface.color,
+                    menuPadding: MenuOnSurface.padding,
+                    clipBehavior: MenuOnSurface.clip,
+                    onSelected: (v) => switch (v) {
+                      'rename' => _rename(context),
+                      'again' => Agents.instance.signInAgain(a.id),
+                      'remove' => _remove(context),
+                      _ => null,
+                    },
+                    itemBuilder: (_) => onMenuSurface([
                       PopupMenuItem(
-                        value: 'again',
-                        child: Text(s.accountSignInAgain),
+                        value: 'rename',
+                        child: Text(s.accountRename),
                       ),
-                    if (!a.main)
-                      PopupMenuItem(value: 'remove', child: Text(s.delete)),
-                  ],
-                ),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.only(right: 10),
-              child: switch (a.state) {
-                AccountState.ready =>
-                  usage == null || usage.limits.isEmpty
-                      ? Padding(
+                      if (a.state != AccountState.signingIn)
+                        PopupMenuItem(
+                          value: 'again',
+                          child: Text(s.accountSignInAgain),
+                        ),
+                      if (!a.main)
+                        PopupMenuItem(value: 'remove', child: Text(s.delete)),
+                    ]),
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: switch (a.state) {
+                  AccountState.ready =>
+                    usage == null || usage.limits.isEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              s.accountNoLimits,
+                              style: TextStyle(color: p.faint, fontSize: 12.5),
+                            ),
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const SizedBox(height: 6),
+                              AccountLimits(usage: usage),
+                              if (age != null)
+                                Text(
+                                  age,
+                                  style: TextStyle(
+                                    color: p.faint,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                            ],
+                          ),
+                  AccountState.asked ||
+                  AccountState.signingIn => _SignIn(account: a),
+                  AccountState.signedOut || AccountState.failed => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (a.note case final note? when note.isNotEmpty)
+                        Padding(
                           padding: const EdgeInsets.only(top: 6),
                           child: Text(
-                            s.accountNoLimits,
-                            style: TextStyle(color: p.faint, fontSize: 12.5),
-                          ),
-                        )
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const SizedBox(height: 6),
-                            AccountLimits(usage: usage),
-                            if (age != null)
-                              Text(
-                                age,
-                                style: TextStyle(color: p.faint, fontSize: 12),
-                              ),
-                          ],
-                        ),
-                AccountState.asked ||
-                AccountState.signingIn => _SignIn(account: a),
-                AccountState.signedOut || AccountState.failed => Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (a.note case final note? when note.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(
-                          note,
-                          style: TextStyle(
-                            color: a.state == AccountState.failed
-                                ? AppColors.danger
-                                : p.muted,
-                            fontSize: 12.5,
+                            note,
+                            style: TextStyle(
+                              color: a.state == AccountState.failed
+                                  ? AppColors.danger
+                                  : p.muted,
+                              fontSize: 12.5,
+                            ),
                           ),
                         ),
+                      const SizedBox(height: 8),
+                      OutlinedButton(
+                        onPressed: () => Agents.instance.signInAgain(a.id),
+                        child: Text(s.accountSignIn),
                       ),
-                    const SizedBox(height: 8),
-                    OutlinedButton(
-                      onPressed: () => Agents.instance.signInAgain(a.id),
-                      child: Text(s.accountSignIn),
-                    ),
-                  ],
-                ),
-              },
-            ),
-          ],
+                    ],
+                  ),
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );

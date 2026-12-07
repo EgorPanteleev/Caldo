@@ -17,6 +17,7 @@ import '../widgets/quick_add_bar.dart' show BarRoom;
 import '../widgets/screen_header.dart';
 import '../widgets/task_card.dart' show CheckMark, TaskCard;
 import 'task_edit_screen.dart';
+import '../theme/effects.dart';
 
 /// How far back the log reads. A year is a few hundred rows at most, and
 /// it is what a streak can be counted over.
@@ -232,41 +233,49 @@ class _Summary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
     final s = S.of(context);
     final most = stats.lastSeven.fold<int>(1, (a, b) => a > b ? a : b);
     final today = dayOf(DateTime.now());
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-      decoration: BoxDecoration(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(TaskCard.radius),
-      ),
-      child: Column(
-        children: [
-          Row(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: SurfaceBox(
+        surface: Surface.panel,
+        radius: BorderRadius.circular(TaskCard.radius),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+          child: Column(
             children: [
-              _Figure(value: stats.today, label: s.figureToday),
-              _Figure(value: stats.week, label: s.figureWeek),
-              _Figure(value: stats.streak, label: s.daysInARow(stats.streak)),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              for (var i = 0; i < 7; i++)
-                Expanded(
-                  child: _Bar(
-                    count: stats.lastSeven[i],
-                    share: stats.lastSeven[i] / most,
-                    day: DateTime(today.year, today.month, today.day - 6 + i),
-                    isToday: i == 6,
+              Row(
+                children: [
+                  _Figure(value: stats.today, label: s.figureToday),
+                  _Figure(value: stats.week, label: s.figureWeek),
+                  _Figure(
+                    value: stats.streak,
+                    label: s.daysInARow(stats.streak),
                   ),
-                ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  for (var i = 0; i < 7; i++)
+                    Expanded(
+                      child: _Bar(
+                        count: stats.lastSeven[i],
+                        share: stats.lastSeven[i] / most,
+                        day: DateTime(
+                          today.year,
+                          today.month,
+                          today.day - 6 + i,
+                        ),
+                        isToday: i == 6,
+                      ),
+                    ),
+                ],
+              ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }

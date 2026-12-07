@@ -9,7 +9,11 @@ import '../providers/vault_provider.dart';
 import '../services/vault_device.dart';
 import '../theme/app_theme.dart';
 import 'choice_sheet.dart';
+import 'popups.dart';
 import 'date_time_pickers.dart' show SheetAction, showAppSheet;
+import 'surface_places.dart';
+import '../theme/effects.dart';
+import 'surface_box.dart';
 
 /// Copies [text] for a while (`VaultDevice.copy`) and says so.
 Future<void> copySecret(BuildContext context, String text) async {
@@ -65,38 +69,42 @@ class PasswordFieldState extends State<PasswordField> {
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
-    return TextField(
-      controller: widget.controller,
-      obscureText: !_shown,
-      autofocus: widget.autofocus,
-      autocorrect: false,
-      enableSuggestions: false,
-      keyboardType: TextInputType.visiblePassword,
-      textInputAction: widget.action,
-      autofillHints: [
-        widget.newPassword ? AutofillHints.newPassword : AutofillHints.password,
-      ],
-      onSubmitted: (_) => widget.onSubmitted?.call(),
-      decoration: InputDecoration(
-        labelText: widget.label,
-        // Out of the way of the keys: Next goes to the next field, not to
-        // the eye beside this one.
-        suffixIcon: ExcludeFocus(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ?widget.extra,
-              IconButton(
-                icon: Icon(
-                  _shown
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined,
-                  color: p.faint,
+    return FieldSurface(
+      child: TextField(
+        controller: widget.controller,
+        obscureText: !_shown,
+        autofocus: widget.autofocus,
+        autocorrect: false,
+        enableSuggestions: false,
+        keyboardType: TextInputType.visiblePassword,
+        textInputAction: widget.action,
+        autofillHints: [
+          widget.newPassword
+              ? AutofillHints.newPassword
+              : AutofillHints.password,
+        ],
+        onSubmitted: (_) => widget.onSubmitted?.call(),
+        decoration: InputDecoration(
+          labelText: widget.label,
+          // Out of the way of the keys: Next goes to the next field, not to
+          // the eye beside this one.
+          suffixIcon: ExcludeFocus(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ?widget.extra,
+                IconButton(
+                  icon: Icon(
+                    _shown
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    color: p.faint,
+                  ),
+                  tooltip: _shown ? s.vaultHide : s.vaultShow,
+                  onPressed: () => setState(() => _shown = !_shown),
                 ),
-                tooltip: _shown ? s.vaultHide : s.vaultShow,
-                onPressed: () => setState(() => _shown = !_shown),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -255,7 +263,7 @@ class _SecretViewState extends State<_SecretView> {
     final s = S.of(context);
     final vault = context.read<VaultProvider>();
     final navigator = Navigator.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.vaultDeleteQuestion),
@@ -353,57 +361,61 @@ class _LineState extends State<_Line> {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final hidden = widget.hidden && !_shown;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
-      decoration: BoxDecoration(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.label,
-                  style: TextStyle(color: p.faint, fontSize: 12),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: SurfaceBox(
+        surface: Surface.panel,
+        radius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.label,
+                      style: TextStyle(color: p.faint, fontSize: 12),
+                    ),
+                    const SizedBox(height: 2),
+                    SelectableText(
+                      hidden
+                          ? '•' * min(widget.value.length, 16)
+                          : widget.value,
+                      style: TextStyle(
+                        color: p.text,
+                        fontSize: 15,
+                        // Each character apart, for reading a password out.
+                        letterSpacing: widget.hidden ? 0.6 : null,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 2),
-                SelectableText(
-                  hidden ? '•' * min(widget.value.length, 16) : widget.value,
-                  style: TextStyle(
-                    color: p.text,
-                    fontSize: 15,
-                    // Each character apart, for reading a password out.
-                    letterSpacing: widget.hidden ? 0.6 : null,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (widget.hidden)
-            IconButton(
-              icon: Icon(
-                _shown
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-                size: 20,
-                color: p.muted,
               ),
-              tooltip: _shown ? s.vaultHide : s.vaultShow,
-              onPressed: () => setState(() => _shown = !_shown),
-            ),
-          if (widget.copies)
-            IconButton(
-              icon: Icon(Icons.copy_rounded, size: 20, color: p.muted),
-              tooltip: s.vaultCopy,
-              onPressed: () => copySecret(context, widget.value),
-            )
-          else
-            const SizedBox(width: 10),
-        ],
+              if (widget.hidden)
+                IconButton(
+                  icon: Icon(
+                    _shown
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    size: 20,
+                    color: p.muted,
+                  ),
+                  tooltip: _shown ? s.vaultHide : s.vaultShow,
+                  onPressed: () => setState(() => _shown = !_shown),
+                ),
+              if (widget.copies)
+                IconButton(
+                  icon: Icon(Icons.copy_rounded, size: 20, color: p.muted),
+                  tooltip: s.vaultCopy,
+                  onPressed: () => copySecret(context, widget.value),
+                )
+              else
+                const SizedBox(width: 10),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -521,22 +533,26 @@ class _SecretFormState extends State<_SecretForm> {
           children: [
             _Title(widget.secret == null ? s.vaultNew : s.vaultEdit),
             const SizedBox(height: 12),
-            TextField(
-              key: secretTitleKey,
-              controller: _title,
-              autofocus: widget.secret == null,
-              textCapitalization: TextCapitalization.sentences,
-              textInputAction: TextInputAction.next,
-              decoration: InputDecoration(labelText: s.vaultName),
+            FieldSurface(
+              child: TextField(
+                key: secretTitleKey,
+                controller: _title,
+                autofocus: widget.secret == null,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(labelText: s.vaultName),
+              ),
             ),
             gap,
-            TextField(
-              controller: _login,
-              autocorrect: false,
-              enableSuggestions: false,
-              keyboardType: TextInputType.emailAddress,
-              textInputAction: TextInputAction.next,
-              decoration: InputDecoration(labelText: s.vaultLogin),
+            FieldSurface(
+              child: TextField(
+                controller: _login,
+                autocorrect: false,
+                enableSuggestions: false,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(labelText: s.vaultLogin),
+              ),
             ),
             gap,
             PasswordField(
@@ -553,12 +569,14 @@ class _SecretFormState extends State<_SecretForm> {
               ),
             ),
             gap,
-            TextField(
-              controller: _website,
-              autocorrect: false,
-              keyboardType: TextInputType.url,
-              textInputAction: TextInputAction.next,
-              decoration: InputDecoration(labelText: s.vaultWebsite),
+            FieldSurface(
+              child: TextField(
+                controller: _website,
+                autocorrect: false,
+                keyboardType: TextInputType.url,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(labelText: s.vaultWebsite),
+              ),
             ),
             gap,
             for (final f in _fields) ...[
@@ -567,21 +585,29 @@ class _SecretFormState extends State<_SecretForm> {
                 children: [
                   Expanded(
                     flex: 2,
-                    child: TextField(
-                      controller: f.name,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(labelText: s.vaultFieldName),
+                    child: FieldSurface(
+                      child: TextField(
+                        controller: f.name,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(
+                          labelText: s.vaultFieldName,
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     flex: 3,
-                    child: TextField(
-                      controller: f.value,
-                      obscureText: f.hidden,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      decoration: InputDecoration(labelText: s.vaultFieldValue),
+                    child: FieldSurface(
+                      child: TextField(
+                        controller: f.value,
+                        obscureText: f.hidden,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        decoration: InputDecoration(
+                          labelText: s.vaultFieldValue,
+                        ),
+                      ),
                     ),
                   ),
                   // What a press does, as the password's own eye says.
@@ -618,12 +644,14 @@ class _SecretFormState extends State<_SecretForm> {
               ),
             ),
             gap,
-            TextField(
-              controller: _notes,
-              minLines: 2,
-              maxLines: 8,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(labelText: s.vaultNotes),
+            FieldSurface(
+              child: TextField(
+                controller: _notes,
+                minLines: 2,
+                maxLines: 8,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(labelText: s.vaultNotes),
+              ),
             ),
             if (_problem != null) ...[
               const SizedBox(height: 8),
@@ -708,31 +736,31 @@ class _GeneratorState extends State<_Generator> {
         children: [
           _Title(s.vaultGenerate),
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
-            decoration: BoxDecoration(
-              color: p.panel,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: SelectableText(
-                    _made,
-                    style: TextStyle(
-                      color: p.text,
-                      fontSize: 17,
-                      letterSpacing: 0.6,
-                      height: 1.35,
+          SurfaceBox(
+            surface: Surface.panel,
+            radius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SelectableText(
+                      _made,
+                      style: TextStyle(
+                        color: p.text,
+                        fontSize: 17,
+                        letterSpacing: 0.6,
+                        height: 1.35,
+                      ),
                     ),
                   ),
-                ),
-                IconButton(
-                  icon: Icon(Icons.refresh_rounded, color: p.muted),
-                  tooltip: s.vaultGenerate,
-                  onPressed: _again,
-                ),
-              ],
+                  IconButton(
+                    icon: Icon(Icons.refresh_rounded, color: p.muted),
+                    tooltip: s.vaultGenerate,
+                    onPressed: _again,
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 8),

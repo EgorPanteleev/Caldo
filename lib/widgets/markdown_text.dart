@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
+import '../theme/effects.dart' show Surface;
+import 'surface_box.dart';
 
 /// An agent's answer, written in Markdown, drawn as it reads: paragraphs,
 /// headings, lists, quotes, code blocks set in the terminal's font, tables
@@ -251,11 +253,10 @@ class _Code extends _Block {
   const _Code(this.code, this.language);
 
   @override
-  Widget build(BuildContext context, AppPalette p, double size) => Container(
-    decoration: BoxDecoration(
-      color: p.panel,
-      borderRadius: BorderRadius.circular(8),
-    ),
+  Widget build(BuildContext context, AppPalette p, double size) => SurfaceBox(
+    surface: Surface.chatCards,
+    radius: BorderRadius.circular(8),
+    colour: p.panel,
     child: Stack(
       children: [
         if (language.isNotEmpty)
@@ -335,7 +336,17 @@ class _Table extends _Block {
         children: [
           for (final (i, r) in cells.indexed)
             TableRow(
-              decoration: i == 0 ? BoxDecoration(color: p.panel) : null,
+              // The head row in the chat cards' colour: a table row
+              // takes a colour, not their effects.
+              decoration: i == 0
+                  ? BoxDecoration(
+                      color: SurfaceBox.drawnOf(
+                        context,
+                        Surface.chatCards,
+                        colour: p.panel,
+                      ).colour,
+                    )
+                  : null,
               children: [
                 for (var c = 0; c < columns; c++)
                   Padding(

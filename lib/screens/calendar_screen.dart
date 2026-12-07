@@ -931,8 +931,8 @@ class _CalendarScreenState extends State<CalendarScreen>
                     return Row(
                       children: [
                         Expanded(
-                          child: BackgroundSurface(
-                            color: p.calendar,
+                          child: SurfaceBox(
+                            colour: p.calendar,
                             surface: Surface.calendar,
                             child: Column(
                               children: [
@@ -1005,10 +1005,9 @@ class _CalendarScreenState extends State<CalendarScreen>
                           // Ruled off from the month: in the light theme
                           // the two grounds are one white.
                           decoration: BoxDecoration(
-                            color: p.panel,
                             border: Border(left: BorderSide(color: p.border)),
                           ),
-                          child: BackgroundSurface(
+                          child: SurfaceBox(
                             surface: Surface.panel,
                             child: Material(
                               type: MaterialType.transparency,
@@ -1121,8 +1120,8 @@ class _CalendarScreenState extends State<CalendarScreen>
             bottom: false,
             child: Column(
               children: [
-                BackgroundSurface(
-                  color: p.calendar,
+                SurfaceBox(
+                  colour: p.calendar,
                   surface: Surface.calendar,
                   child: Column(
                     children: [
@@ -1237,8 +1236,8 @@ class _CalendarScreenState extends State<CalendarScreen>
                                                 offstage: !shown,
                                                 child: pager,
                                               ),
-                                          child: BackgroundSurface(
-                                            color: p.calendar,
+                                          child: SurfaceBox(
+                                            colour: p.calendar,
                                             surface: Surface.calendar,
                                             child: PageView.builder(
                                               controller: _weekController,
@@ -1318,8 +1317,8 @@ class _CalendarScreenState extends State<CalendarScreen>
                                         // ground; the day below sits on a grey of its own,
                                         // so the month and the day it is showing read as
                                         // two surfaces rather than one dark field.
-                                        BackgroundSurface(
-                                          color: p.calendar,
+                                        SurfaceBox(
+                                          colour: p.calendar,
                                           surface: Surface.calendar,
                                           child: Column(
                                             mainAxisSize: MainAxisSize.min,
@@ -1365,8 +1364,8 @@ class _CalendarScreenState extends State<CalendarScreen>
                                         // black over the day, were both
                                         // asked off.
                                         if (t > 0)
-                                          BackgroundSurface(
-                                            color: p.calendar,
+                                          SurfaceBox(
+                                            colour: p.calendar,
                                             surface: Surface.calendar,
                                             child: SizedBox(
                                               height: foot * math.min(1.0, t),
@@ -1381,8 +1380,8 @@ class _CalendarScreenState extends State<CalendarScreen>
                                           height:
                                               panelVisible +
                                               foot * (1 - t.clamp(0.0, 1.0)),
-                                          child: BackgroundSurface(
-                                            color: p.panel,
+                                          child: SurfaceBox(
+                                            colour: p.panel,
                                             surface: Surface.panel,
                                             child: ClipRect(
                                               child: OverflowBox(
@@ -1454,8 +1453,8 @@ class _CalendarScreenState extends State<CalendarScreen>
                         _expansion,
                         KeyboardGap.instance.covered,
                       ]),
-                      builder: (context, child) => BackgroundSurface(
-                        color: _groundUnderField(p, KeyboardGap.of(context)),
+                      builder: (context, child) => SurfaceBox(
+                        colour: _groundUnderField(p, KeyboardGap.of(context)),
                         child: child!,
                       ),
                       child: field,
@@ -1999,18 +1998,19 @@ class _ViewSwitch extends StatelessWidget {
         ),
       ),
     );
-    return Container(
-      padding: const EdgeInsets.all(1),
-      decoration: BoxDecoration(
-        color: p.field,
-        borderRadius: BorderRadius.circular(13),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          half(Icons.view_agenda_outlined, s.dayAsList, !hours, false),
-          half(Icons.schedule, s.dayAsHours, hours, true),
-        ],
+    return SurfaceBox(
+      surface: Surface.pills,
+      colour: p.field,
+      radius: BorderRadius.circular(13),
+      child: Padding(
+        padding: const EdgeInsets.all(1),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            half(Icons.view_agenda_outlined, s.dayAsList, !hours, false),
+            half(Icons.schedule, s.dayAsHours, hours, true),
+          ],
+        ),
       ),
     );
   }

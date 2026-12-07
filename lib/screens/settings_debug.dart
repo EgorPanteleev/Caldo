@@ -134,14 +134,6 @@ class _DebugRows extends StatelessWidget {
                   ),
                 ],
               ),
-              _Group(
-                label: 'Signals',
-                footnote: 'The same in both themes.',
-                children: [
-                  for (final (key, name, stock) in AppColors.signals)
-                    _ColourRow(tweak: key, title: name, stock: stock),
-                ],
-              ),
               if (!onDesktop)
                 _Group(
                   label: 'Keyboard',
@@ -356,7 +348,7 @@ class _RecordRowsState extends State<_RecordRows> {
 
 Future<void> _resetTweaks(BuildContext context) async {
   final s = S.of(context);
-  final ok = await showDialog<bool>(
+  final ok = await showAppDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text('Reset everything?'),

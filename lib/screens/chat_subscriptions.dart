@@ -26,54 +26,62 @@ class _SubscriptionsList extends StatelessWidget {
         for (final sub in subs)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
-            child: Material(
-              color: p.field,
-              borderRadius: BorderRadius.circular(12),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => onOpen(sub),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-                  child: Row(
-                    children: [
-                      Icon(Icons.call_merge, size: 18, color: p.muted),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              Agents.instance
-                                      .keptSubscription(sub.fromRole ?? '')
-                                      ?.name ??
-                                  s.chatSubscription,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: p.text, fontSize: 14.5),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              sub.target ?? s.chatSubThisRepo,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: p.muted, fontSize: 12.5),
-                            ),
-                            Text(
-                              sub.error ?? _eventsLine(s, sub.events),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: sub.error == null
-                                    ? p.faint
-                                    : AppColors.danger,
-                                fontSize: 12.5,
+            child: SurfaceBox(
+              surface: Surface.panel,
+              radius: BorderRadius.circular(12),
+              colour: p.field,
+              child: Material(
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => onOpen(sub),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+                    child: Row(
+                      children: [
+                        Icon(Icons.call_merge, size: 18, color: p.muted),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                Agents.instance
+                                        .keptSubscription(sub.fromRole ?? '')
+                                        ?.name ??
+                                    s.chatSubscription,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: p.text, fontSize: 14.5),
                               ),
-                            ),
-                          ],
+                              const SizedBox(height: 2),
+                              Text(
+                                sub.target ?? s.chatSubThisRepo,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: p.muted,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                              Text(
+                                sub.error ?? _eventsLine(s, sub.events),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: sub.error == null
+                                      ? p.faint
+                                      : AppColors.danger,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      Icon(Icons.chevron_right, size: 20, color: p.faint),
-                    ],
+                        Icon(Icons.chevron_right, size: 20, color: p.faint),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -209,7 +217,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   Future<void> _delete() async {
     if (widget.forRoles) {
       final s = S.of(context);
-      final ok = await showDialog<bool>(
+      final ok = await showAppDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text(s.deleteKeptSubscriptionQuestion),
@@ -289,31 +297,36 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                       _Field(controller: _name),
                     ],
                     _Section(s.chatSubRepo),
-                    Material(
-                      color: p.field,
-                      borderRadius: BorderRadius.circular(12),
-                      child: RadioGroup<bool>(
-                        groupValue: _useChatRepo,
-                        onChanged: (value) {
-                          if (value == null) return;
-                          setState(() {
-                            _useChatRepo = value;
-                            _badRepo = false;
-                          });
-                        },
-                        child: Column(
-                          children: [
-                            RadioListTile<bool>(
-                              value: true,
-                              enabled: !_saving,
-                              title: Text(s.chatSubThisRepo),
-                            ),
-                            RadioListTile<bool>(
-                              value: false,
-                              enabled: !_saving,
-                              title: Text(s.chatSubOtherRepo),
-                            ),
-                          ],
+                    SurfaceBox(
+                      surface: Surface.panel,
+                      radius: BorderRadius.circular(12),
+                      colour: p.field,
+                      child: Material(
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(12),
+                        child: RadioGroup<bool>(
+                          groupValue: _useChatRepo,
+                          onChanged: (value) {
+                            if (value == null) return;
+                            setState(() {
+                              _useChatRepo = value;
+                              _badRepo = false;
+                            });
+                          },
+                          child: Column(
+                            children: [
+                              RadioListTile<bool>(
+                                value: true,
+                                enabled: !_saving,
+                                title: Text(s.chatSubThisRepo),
+                              ),
+                              RadioListTile<bool>(
+                                value: false,
+                                enabled: !_saving,
+                                title: Text(s.chatSubOtherRepo),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -333,27 +346,33 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                         ),
                       ),
                     _Section(s.chatSubWhen),
-                    Material(
-                      color: p.field,
-                      borderRadius: BorderRadius.circular(12),
-                      child: Column(
-                        children: [
-                          for (final e in Subscription.kinds)
-                            CheckboxListTile(
-                              title: Text(_eventName(s, e)),
-                              value: _events.contains(e),
-                              controlAffinity: ListTileControlAffinity.leading,
-                              onChanged: _saving
-                                  ? null
-                                  : (selected) => setState(() {
-                                      if (selected == true) {
-                                        _events.add(e);
-                                      } else {
-                                        _events.remove(e);
-                                      }
-                                    }),
-                            ),
-                        ],
+                    SurfaceBox(
+                      surface: Surface.panel,
+                      radius: BorderRadius.circular(12),
+                      colour: p.field,
+                      child: Material(
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Column(
+                          children: [
+                            for (final e in Subscription.kinds)
+                              CheckboxListTile(
+                                title: Text(_eventName(s, e)),
+                                value: _events.contains(e),
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
+                                onChanged: _saving
+                                    ? null
+                                    : (selected) => setState(() {
+                                        if (selected == true) {
+                                          _events.add(e);
+                                        } else {
+                                          _events.remove(e);
+                                        }
+                                      }),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                     _Section(s.chatSubNote),

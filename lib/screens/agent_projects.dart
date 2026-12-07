@@ -150,54 +150,61 @@ class _ProjectRow extends StatelessWidget {
           (w) => w.isNotEmpty,
           orElse: () => project.sources.join('  '),
         );
-    return Material(
-      color: Color.alphaBlend(colour.withValues(alpha: 0.16), p.panel),
-      borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => openProject(context, project: project),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 5),
-                child: _Dot(colour: colour, size: 10),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _projectName(s, project),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: p.text,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (about.isNotEmpty) ...[
-                      const SizedBox(height: 3),
+    // A panel, with the project's colour laid over whatever the panels
+    // are set to.
+    return SurfaceBox(
+      surface: Surface.panel,
+      radius: BorderRadius.circular(14),
+      colour: p.panel,
+      child: Material(
+        color: colour.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => openProject(context, project: project),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: _Dot(colour: colour, size: 10),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        about,
-                        maxLines: 2,
+                        _projectName(s, project),
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: p.muted, fontSize: 13),
+                        style: TextStyle(
+                          color: p.text,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (about.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          about,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: p.muted, fontSize: 13),
+                        ),
+                      ],
+                      const SizedBox(height: 4),
+                      _InfoSizeLine(
+                        text: project.context,
+                        onBrief: () => briefProject(context, project),
                       ),
                     ],
-                    const SizedBox(height: 4),
-                    _InfoSizeLine(
-                      text: project.context,
-                      onBrief: () => briefProject(context, project),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -342,7 +349,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
   /// there are taken in here, so saving here doesn't put them back.
   Future<void> _delete() async {
     final s = S.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.deleteProjectQuestion),

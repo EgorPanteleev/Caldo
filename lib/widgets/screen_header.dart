@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import 'desk.dart';
+import 'surface_box.dart';
 import '../providers/settings_provider.dart';
 import 'task_views.dart';
 
@@ -74,22 +76,22 @@ class ScreenHeader extends StatelessWidget {
                   ),
                   if (count != null) ...[
                     const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: p.panel,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: p.border),
-                      ),
-                      child: Text(
-                        '$count',
-                        style: TextStyle(
-                          color: p.muted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                    SurfaceBox(
+                      surface: Surface.pills,
+                      radius: BorderRadius.circular(20),
+                      rim: BorderSide(color: p.border),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          '$count',
+                          style: TextStyle(
+                            color: p.muted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),
@@ -216,27 +218,40 @@ class DayHeader extends StatelessWidget {
       fontSize: 14.5,
       fontWeight: FontWeight.w600,
     );
+    final badge = word == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 5),
+            child: Text(
+              word!,
+              style: style.copyWith(
+                color: color == null ? p.bg : Colors.white,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                height: 1,
+              ),
+            ),
+          );
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, above, 20, 10),
       child: Row(
         children: [
           if (word != null)
-            Container(
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 5),
-              decoration: BoxDecoration(
-                color: color ?? p.text,
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Text(
-                word!,
-                style: style.copyWith(
-                  color: color == null ? p.bg : Colors.white,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  height: 1,
-                ),
-              ),
-            ),
+            // Today's is a pill; Overdue's red is a signal's, and stays.
+            color == null
+                ? SurfaceBox(
+                    surface: Surface.pills,
+                    colour: p.text,
+                    radius: BorderRadius.circular(9),
+                    child: badge!,
+                  )
+                : DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: badge!,
+                  ),
           if (word != null && label != null) const SizedBox(width: 10),
           // The date gives way before the word does: in some languages the
           // pair is longer than a narrow phone, and the word is the part
@@ -277,21 +292,25 @@ class TodayButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(9),
           child: Padding(
             padding: const EdgeInsets.all(7),
-            child: Container(
-              width: 27,
-              height: 27,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(7),
-                border: Border.all(color: p.muted, width: 1.6),
-              ),
-              child: Text(
-                '${DateTime.now().day}',
-                style: TextStyle(
-                  color: p.text,
-                  fontSize: 13,
-                  height: 1,
-                  fontWeight: FontWeight.w700,
+            // A page outlined and clear, as built: the pills' colour
+            // fills it once one is set.
+            child: SurfaceBox(
+              surface: Surface.pills,
+              colour: Colors.transparent,
+              radius: BorderRadius.circular(7),
+              rim: BorderSide(color: p.muted, width: 1.6),
+              child: Container(
+                width: 27,
+                height: 27,
+                alignment: Alignment.center,
+                child: Text(
+                  '${DateTime.now().day}',
+                  style: TextStyle(
+                    color: p.text,
+                    fontSize: 13,
+                    height: 1,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ),

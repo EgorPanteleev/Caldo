@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'effects.dart';
 import 'look.dart';
 import 'tweaks.dart';
+import '../widgets/surface_box.dart';
 
 /// Obsidian-inspired palette: refined charcoal surfaces, thin borders,
 /// muted text, and a violet→indigo accent.
@@ -41,33 +43,31 @@ class AppColors {
 
   static const lightText = Color(0xFF18181B);
 
-  /// Shared semantic colours that do not change with the accent. Getters
-  /// rather than constants so an admin can try others (`Tweaks`).
-  static Color get danger => Tweaks.instance.colour('danger') ?? _danger;
-  static Color get overdue => Tweaks.instance.colour('overdue') ?? _overdue;
+  /// The colours that say something, the same in either theme: as set on
+  /// Surfaces' Signals page ([Signal]), else as built. Getters, so what
+  /// reads the theme is drawn again with them. They were an admin's to try
+  /// in Debug; now anyone's.
+  static Color signal(Signal signal) =>
+      Look.current.signalOf(signal) ?? signal.stock;
+
+  static Color get danger => signal(Signal.danger);
+  static Color get overdue => signal(Signal.overdue);
 
   /// Saturdays, Sundays and public holidays in the calendar.
-  static Color get weekend => Tweaks.instance.colour('weekend') ?? _weekend;
-  static Color get holiday => Tweaks.instance.colour('holiday') ?? _holiday;
+  static Color get weekend => signal(Signal.weekend);
+  static Color get holiday => signal(Signal.holiday);
 
   /// A chat held by the account's usage limit: amber, as nothing else is,
   /// so it reads as neither at work (green) nor wrong (red).
-  static Color get limit => Tweaks.instance.colour('limit') ?? _limit;
+  static Color get limit => signal(Signal.limit);
 
-  static const _danger = Color(0xFFE5686B);
-  static const _overdue = Color(0xFFE05252);
-  static const _weekend = Color(0xFFE06C75);
-  static const _holiday = Color(0xFF35A06A);
-  static const _limit = Color(0xFFE0A040);
+  /// A task in progress (`InProgressBadge`).
+  static Color get inProgress => signal(Signal.inProgress);
 
-  /// The five as shipped, for the page that sets them.
-  static const signals = <(String, String, Color)>[
-    ('danger', 'Danger', _danger),
-    ('overdue', 'Overdue', _overdue),
-    ('weekend', 'Sunday', _weekend),
-    ('holiday', 'Holiday', _holiday),
-    ('limit', 'Usage limit', _limit),
-  ];
+  /// A task's priority, high to low.
+  static Color get priorityHigh => signal(Signal.priorityHigh);
+  static Color get priorityMedium => signal(Signal.priorityMedium);
+  static Color get priorityLow => signal(Signal.priorityLow);
 }
 
 /// Extra semantic colors resolved per-brightness, exposed via [AppTheme.of].
@@ -317,6 +317,7 @@ class AppTheme {
         Brightness.dark,
         paletteFor(Brightness.dark, look),
         Tweaks.instance.applyToAccent(accent),
+        look,
       );
 
   static ThemeData light(AppAccent accent, {Look look = Look.defaults}) =>
@@ -324,6 +325,7 @@ class AppTheme {
         Brightness.light,
         paletteFor(Brightness.light, look),
         Tweaks.instance.applyToAccent(accent),
+        look,
       );
 
   /// The palette of [brightness] with [look]'s colours, and an admin's
@@ -338,11 +340,58 @@ class AppTheme {
     );
   }
 
+  /// A button drawn on the pills' surface (`Surface.pills`): [built] is
+  /// the colour it was built in, kept until the surface's own is set. Ink
+  /// is painted under whatever a button's background is built of, so the
+  /// press is a wash of [ink] laid over it instead of a ripple — which is
+  /// why the stock buttons, with nothing set, keep Material's own.
+  static ButtonLayerBuilder _onPills({
+    required Color built,
+    required Color ink,
+    required BorderRadius radius,
+  }) => (context, states, child) {
+    if (states.contains(WidgetState.disabled)) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: built.a == 0 ? null : ink.withValues(alpha: 0.12),
+          borderRadius: radius,
+        ),
+        child: child,
+      );
+    }
+    final wash = states.contains(WidgetState.pressed)
+        ? 0.16
+        : states.contains(WidgetState.hovered) ||
+              states.contains(WidgetState.focused)
+        ? 0.08
+        : 0.0;
+    return SurfaceBox(
+      surface: Surface.pills,
+      colour: built,
+      radius: radius,
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          color: wash == 0 ? null : ink.withValues(alpha: wash),
+        ),
+        child: child,
+      ),
+    );
+  };
+
   static ThemeData _build(
     Brightness brightness,
     AppPalette p,
     AppAccent accent,
+    Look look,
   ) {
+    // The buttons are the pills' surface once it is set; until then as
+    // built, ink and all ([_onPills]).
+    final pills =
+        look.colourSet(Surface.pills, brightness) ||
+        look.glassSet(Surface.pills) ||
+        look.effectsSet(Surface.pills);
+    const buttonRadius = BorderRadius.all(Radius.circular(10));
     final scheme =
         ColorScheme.fromSeed(
           seedColor: accent.color,
@@ -453,14 +502,15 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: p.text,
+          backgroundColor: pills ? Colors.transparent : p.text,
           foregroundColor: p.bg,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
+          shape: const RoundedRectangleBorder(borderRadius: buttonRadius),
           textStyle: const TextStyle(fontWeight: FontWeight.w600),
+          backgroundBuilder: pills
+              ? _onPills(built: p.text, ink: p.bg, radius: buttonRadius)
+              : null,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -468,10 +518,16 @@ class AppTheme {
           foregroundColor: p.text,
           side: BorderSide(color: p.border),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
+          shape: const RoundedRectangleBorder(borderRadius: buttonRadius),
           textStyle: const TextStyle(fontWeight: FontWeight.w600),
+          // Clear as built: the pills' colour fills it once set.
+          backgroundBuilder: pills
+              ? _onPills(
+                  built: Colors.transparent,
+                  ink: p.text,
+                  radius: buttonRadius,
+                )
+              : null,
         ),
       ),
       // A desktop's menus — what a right click on a card opens — a step

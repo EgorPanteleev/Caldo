@@ -7,6 +7,8 @@ import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import 'colour_selector.dart';
 import 'date_time_pickers.dart';
+import 'surface_places.dart';
+import 'popups.dart';
 
 /// Makes a special day, or with [day] changes or deletes it.
 Future<void> showSpecialDaySheet(BuildContext context, {SpecialDay? day}) =>
@@ -92,7 +94,7 @@ class _SpecialDaySheetState extends State<_SpecialDaySheet> {
     final day = widget.day!;
     final tasks = context.read<TaskProvider>();
     final s = S.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.deleteQuestion(day.name)),
@@ -151,14 +153,16 @@ class _SpecialDaySheetState extends State<_SpecialDaySheet> {
               ],
             ),
             const SizedBox(height: 12),
-            TextField(
-              key: specialNameFieldKey,
-              controller: _name,
-              autofocus: widget.day == null,
-              textCapitalization: TextCapitalization.sentences,
-              textInputAction: TextInputAction.done,
-              decoration: InputDecoration(labelText: s.specialName),
-              onChanged: (_) => setState(() {}),
+            FieldSurface(
+              child: TextField(
+                key: specialNameFieldKey,
+                controller: _name,
+                autofocus: widget.day == null,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.done,
+                decoration: InputDecoration(labelText: s.specialName),
+                onChanged: (_) => setState(() {}),
+              ),
             ),
             const SizedBox(height: 14),
             Wrap(

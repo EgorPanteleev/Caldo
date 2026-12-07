@@ -143,41 +143,46 @@ class _AllowSetRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    return Material(
-      color: p.panel,
-      borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => openAllowSet(context, set),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                set.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: p.text,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              if (set.rules.isNotEmpty) ...[
-                const SizedBox(height: 3),
+    return SurfaceBox(
+      surface: Surface.panel,
+      radius: BorderRadius.circular(14),
+      colour: p.panel,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => openAllowSet(context, set),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  set.rules.join('  '),
-                  maxLines: 2,
+                  set.name,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: p.muted,
-                    fontFamily: MarkdownText.mono,
-                    fontSize: 12,
+                    color: p.text,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
+                if (set.rules.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    set.rules.join('  '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: p.muted,
+                      fontFamily: MarkdownText.mono,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -235,7 +240,7 @@ class _AllowSetScreenState extends State<AllowSetScreen> {
 
   Future<void> _delete() async {
     final s = S.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.deletePermissionSetQuestion),
@@ -297,29 +302,34 @@ class _AllowSetScreenState extends State<AllowSetScreen> {
                     _Section(s.permissionSetName),
                     _Field(controller: _name),
                     _Section(s.permissionSetRules),
-                    TextField(
-                      controller: _rules,
-                      minLines: 6,
-                      maxLines: 20,
-                      style: TextStyle(
-                        color: p.text,
-                        fontFamily: MarkdownText.mono,
-                        fontSize: 13.5,
-                      ),
-                      decoration: InputDecoration(
-                        hintText:
-                            'Bash(flutter test *)\nBash(git push *)\n'
-                            'WebFetch(domain:github.com)',
-                        isDense: true,
-                        filled: true,
-                        fillColor: p.field,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
+                    SurfaceBox(
+                      surface: Surface.field,
+                      radius: BorderRadius.circular(12),
+                      colour: p.field,
+                      child: TextField(
+                        controller: _rules,
+                        minLines: 6,
+                        maxLines: 20,
+                        style: TextStyle(
+                          color: p.text,
+                          fontFamily: MarkdownText.mono,
+                          fontSize: 13.5,
                         ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
+                        decoration: InputDecoration(
+                          hintText:
+                              'Bash(flutter test *)\nBash(git push *)\n'
+                              'WebFetch(domain:github.com)',
+                          isDense: true,
+                          filled: false,
+
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
                         ),
                       ),
                     ),

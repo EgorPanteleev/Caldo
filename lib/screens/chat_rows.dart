@@ -26,8 +26,10 @@ class _RowGroup extends StatelessWidget {
             ),
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
-            child: ColoredBox(
-              color: p.panel,
+            child: SurfaceBox(
+              surface: Surface.panel,
+              radius: BorderRadius.circular(16),
+              colour: p.panel,
               child: Material(
                 type: MaterialType.transparency,
                 child: Column(
@@ -168,17 +170,19 @@ class _PanelField extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 12),
-    child: TextField(
-      controller: controller,
-      autofocus: autofocus,
-      minLines: lines > 1 ? 3 : 1,
-      maxLines: lines,
-      textCapitalization: TextCapitalization.sentences,
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        hintMaxLines: 3,
-        alignLabelWithHint: lines > 1,
+    child: FieldSurface(
+      child: TextField(
+        controller: controller,
+        autofocus: autofocus,
+        minLines: lines > 1 ? 3 : 1,
+        maxLines: lines,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: InputDecoration(
+          labelText: label,
+          hintText: hint,
+          hintMaxLines: 3,
+          alignLabelWithHint: lines > 1,
+        ),
       ),
     ),
   );

@@ -7,11 +7,14 @@ import '../l10n/strings.dart';
 import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart' show addDays, dayOf;
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
 import 'background_surface.dart';
 import 'desk.dart';
 import 'month_grid.dart';
+import 'surface_places.dart';
+import 'popups.dart';
 
 /// Asks for a date with the app's own calendar instead of the Material
 /// dialog. Returns null when the sheet is dismissed.
@@ -57,16 +60,15 @@ Future<T?> showAppSheet<T>(
   double? maxHeight,
 }) {
   if (Desk.isWide(context)) {
-    return showDialog<T>(
+    return showAppDialog<T>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.5),
       builder: (_) => _SheetDialog(child: child),
     );
   }
-  return showModalBottomSheet<T>(
+  return showDimmedSheet<T>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
     constraints: maxHeight == null
         ? null
         : BoxConstraints(maxHeight: maxHeight),
@@ -93,7 +95,7 @@ class _SheetDialog extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Material(
-            color: p.bg,
+            color: Colors.transparent,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(18),
               side: BorderSide(color: p.border),
@@ -101,7 +103,8 @@ class _SheetDialog extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             elevation: 12,
             shadowColor: Colors.black,
-            child: BackgroundSurface(
+            child: SurfaceBox(
+              surface: Surface.popups,
               child: SingleChildScrollView(
                 padding: const EdgeInsets.only(top: 10),
                 child: child,
@@ -125,11 +128,11 @@ class PickerSheet extends StatelessWidget {
     final p = AppTheme.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: p.bg,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         border: Border(top: BorderSide(color: p.border)),
       ),
-      child: BackgroundSurface(
+      child: SurfaceBox(
+        surface: Surface.popups,
         radius: const BorderRadius.vertical(top: Radius.circular(19)),
         child: SafeArea(
           top: false,
@@ -405,29 +408,31 @@ class _TimeSheetState extends State<_TimeSheet> {
             padding: const EdgeInsets.only(bottom: 4),
             child: SizedBox(
               width: 150,
-              child: TextField(
-                key: timeFieldKey,
-                autofocus: true,
-                textAlign: TextAlign.center,
-                keyboardType: TextInputType.datetime,
-                style: TextStyle(
-                  color: p.text,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: Dates.clock(current, h24: _h24),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
+              child: FieldSurface(
+                child: TextField(
+                  key: timeFieldKey,
+                  autofocus: true,
+                  textAlign: TextAlign.center,
+                  keyboardType: TextInputType.datetime,
+                  style: TextStyle(
+                    color: p.text,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
                   ),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: Dates.clock(current, h24: _h24),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                  ),
+                  onChanged: (text) {
+                    final typed = parseClock(text);
+                    if (typed != null) _apply(typed);
+                  },
+                  onSubmitted: (_) => Navigator.of(context).pop(current),
                 ),
-                onChanged: (text) {
-                  final typed = parseClock(text);
-                  if (typed != null) _apply(typed);
-                },
-                onSubmitted: (_) => Navigator.of(context).pop(current),
               ),
             ),
           ),
@@ -872,19 +877,20 @@ class QuickChip extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          decoration: BoxDecoration(
-            color: selected ? p.panelHi : p.panel,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: selected ? p.muted : p.border),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: p.text,
-              fontSize: 13,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+        child: SurfaceBox(
+          surface: Surface.pills,
+          colour: selected ? p.panelHi : p.panel,
+          radius: BorderRadius.circular(20),
+          rim: BorderSide(color: selected ? p.muted : p.border),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: p.text,
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              ),
             ),
           ),
         ),

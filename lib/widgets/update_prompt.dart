@@ -1,11 +1,11 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
 import '../services/updates.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import 'background_surface.dart';
+import 'popups.dart';
 
 /// Places a regular update above whichever route the user is working in.
 class UpdatePrompt extends StatefulWidget {
@@ -67,22 +67,31 @@ class _UpdatePromptState extends State<UpdatePrompt> {
   Widget build(BuildContext context) => widget.child;
 }
 
-class _UpdateRoute extends PopupRoute<void> {
+class _UpdateRoute extends DimmedPopupRoute<void> {
   final Update initialUpdate;
 
   _UpdateRoute(this.initialUpdate)
     : super(
-        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
         requestFocus: true,
         traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
         directionalTraversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
       );
 
+  // The screen behind blurred and darkened, as built: the dim as a glass,
+  // until the dim's own is set.
   @override
-  bool get barrierDismissible => false;
+  Color get builtDim => Colors.black45;
 
   @override
-  Color get barrierColor => Colors.black45;
+  bool get builtDimGlass => true;
+
+  @override
+  List<Effect> get builtDimEffects => [
+    Effect(EffectKind.blur, const {'radius': 8.0}),
+  ];
+
+  @override
+  bool get barrierDismissible => false;
 
   @override
   String? get barrierLabel => null;
@@ -132,7 +141,7 @@ class _UpdateDialog extends StatelessWidget {
           (_, InstallHitch.refused) => s.installRefused,
           _ => s.updateReady,
         };
-        return AlertDialog(
+        return PopupDialog(
           constraints: const BoxConstraints(maxWidth: 520),
           insetPadding: const EdgeInsets.symmetric(
             horizontal: 24,

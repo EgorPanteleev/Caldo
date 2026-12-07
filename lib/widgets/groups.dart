@@ -10,7 +10,10 @@ import '../providers/events_provider.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import 'colour_selector.dart';
+import 'popups.dart';
 import 'date_time_pickers.dart' show SheetAction, showAppSheet;
+import 'surface_places.dart';
+import '../theme/effects.dart';
 
 /// What a group is called on screen. The default group is made before
 /// anyone has named anything, as "Personal" in English; until it is
@@ -246,7 +249,7 @@ class _GroupChipsState extends State<GroupChips> {
 }
 
 /// One group as a chip: its colour as a dot before its name, filled in the
-/// field's grey while it is the one chosen. Neutral rather than the accent,
+/// field's grey — the chips' surface — while it is the one chosen. Neutral rather than the accent,
 /// as every control here is; the dot is the only colour on it.
 class GroupChip extends StatelessWidget {
   final String? label;
@@ -279,13 +282,12 @@ class GroupChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    final fill = selected
-        ? p.field
-        : onGlass
-        ? p.bg
-        : Colors.transparent;
-    return Material(
-      color: fill,
+    final chip = Material(
+      color: selected
+          ? Colors.transparent
+          : onGlass
+          ? p.bg
+          : Colors.transparent,
       shape: StadiumBorder(
         side: selected ? BorderSide.none : BorderSide(color: p.border),
       ),
@@ -341,6 +343,9 @@ class GroupChip extends StatelessWidget {
         ),
       ),
     );
+    // The one chosen stands on the chips' surface (`Surface.chips`); the
+    // rest are outlines, as built.
+    return selected ? PillSurface(surface: Surface.chips, child: chip) : chip;
   }
 }
 
@@ -408,7 +413,7 @@ class _GroupSheetState extends State<_GroupSheet> {
     final tasks = context.read<TaskProvider>();
     final s = S.of(context);
     final into = tasks.lists.firstWhere((l) => l.id == tasks.defaultGroup);
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.deleteGroupQuestion(groupLabel(context, group))),
@@ -465,14 +470,16 @@ class _GroupSheetState extends State<_GroupSheet> {
               ],
             ),
             const SizedBox(height: 12),
-            TextField(
-              key: groupNameFieldKey,
-              controller: _name,
-              autofocus: group == null,
-              textCapitalization: TextCapitalization.sentences,
-              textInputAction: TextInputAction.done,
-              decoration: InputDecoration(labelText: s.groupName),
-              onSubmitted: (_) => _save(),
+            FieldSurface(
+              child: TextField(
+                key: groupNameFieldKey,
+                controller: _name,
+                autofocus: group == null,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.done,
+                decoration: InputDecoration(labelText: s.groupName),
+                onSubmitted: (_) => _save(),
+              ),
             ),
             const SizedBox(height: 18),
             ColourSelector(

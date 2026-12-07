@@ -1,3 +1,4 @@
+import '../widgets/popups.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show listEquals;
@@ -39,9 +40,11 @@ import '../widgets/quick_add_bar.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/sign_in_sheet.dart';
 import '../widgets/special_days.dart';
-import '../widgets/task_card.dart' show CardPane, CheckMark, TaskCard;
+import '../widgets/task_card.dart'
+    show CardGlass, CardPane, CheckMark, InProgressBadge, TaskCard;
 import '../widgets/theme_switcher.dart';
 import 'home_screen.dart' show screenItems;
+import '../widgets/surface_places.dart';
 
 part 'settings_debug.dart';
 part 'settings_presets.dart';
@@ -701,7 +704,7 @@ List<Widget> _tasks(BuildContext context, SettingsProvider settings, S s) => [
 
 Future<void> _clearCompleted(BuildContext context) async {
   final s = S.of(context);
-  final ok = await showDialog<bool>(
+  final ok = await showAppDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(s.clearCompletedQuestion),
@@ -864,7 +867,7 @@ Future<void> _makeInvite(BuildContext context) async {
     return;
   }
   if (!context.mounted) return;
-  await showDialog<void>(
+  await showAppDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(s.syncMakeInvite),
@@ -897,7 +900,7 @@ Future<void> _makeInvite(BuildContext context) async {
 
 Future<void> _deleteAccount(BuildContext context) async {
   final s = S.of(context);
-  final ok = await showDialog<bool>(
+  final ok = await showAppDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(s.syncDeleteQuestion),
@@ -1058,7 +1061,7 @@ Future<void> _restoreBackup(BuildContext context) async {
     return;
   }
   if (backup == null || !context.mounted) return;
-  final ok = await showDialog<bool>(
+  final ok = await showAppDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(s.restoreQuestion),
@@ -1213,8 +1216,8 @@ class _Group extends StatelessWidget {
             ),
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
-            child: BackgroundSurface(
-              color: p.panel,
+            child: SurfaceBox(
+              colour: p.panel,
               surface: Surface.panel,
               child: Material(
                 type: MaterialType.transparency,

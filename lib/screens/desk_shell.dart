@@ -9,6 +9,7 @@ import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import '../theme/look.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
@@ -16,6 +17,7 @@ import '../widgets/groups.dart';
 import '../widgets/quick_add_bar.dart' show BarRoom;
 import 'home_screen.dart' show screenItems;
 import 'task_edit_screen.dart';
+import '../widgets/surface_box.dart';
 
 /// Identifies the wide layout's sidebar, and the panel a form opens in.
 const deskSidebarKey = Key('desk-sidebar');
@@ -65,10 +67,9 @@ class DeskSidebar extends StatelessWidget {
       key: deskSidebarKey,
       width: Desk.sidebar,
       decoration: BoxDecoration(
-        color: p.sidebar,
         border: Border(right: BorderSide(color: p.border)),
       ),
-      child: BackgroundSurface(
+      child: SurfaceBox(
         surface: Surface.sidebar,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -164,36 +165,43 @@ class _NewTask extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    return Material(
+    // The add field's look in the sidebar: an action bar's surface, the
+    // tab bar's rim, ink over both.
+    return SurfaceBox(
       key: deskNewTaskKey,
-      color: p.field,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(11),
-        side: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(11, 9, 12, 9),
-          child: Row(
-            children: [
-              Icon(Icons.add_rounded, size: 21, color: p.text),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  S.of(context).newTask,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: p.text,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
+      surface: Surface.actionBars,
+      radius: BorderRadius.circular(11),
+      rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
+      child: Material(
+        type: MaterialType.transparency,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(11, 9, 12, 9),
+            child: Row(
+              children: [
+                Icon(Icons.add_rounded, size: 21, color: p.text),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    S.of(context).newTask,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: p.text,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-              Text('Ctrl N', style: TextStyle(color: p.muted, fontSize: 11.5)),
-            ],
+                Text(
+                  'Ctrl N',
+                  style: TextStyle(color: p.muted, fontSize: 11.5),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -551,7 +559,6 @@ class _DeskFormPanelState extends State<DeskFormPanel>
           key: deskFormKey,
           width: math.min(Desk.side, box.maxWidth),
           decoration: BoxDecoration(
-            color: p.bg,
             border: Border(left: BorderSide(color: p.border)),
             boxShadow: [
               BoxShadow(
@@ -563,12 +570,24 @@ class _DeskFormPanelState extends State<DeskFormPanel>
           ),
           // A form of its own for each thing opened, so one task's fields
           // are never left standing under another's name.
-          child: TaskEditScreen(
-            key: ObjectKey(shown),
-            task: shown.task,
-            initialDate: shown.date,
-            parent: shown.parent,
-            inPanel: true,
+          child: SurfaceBox(
+            // One of the side panels, with the sidebar; built in the
+            // ground's black, which it keeps until theirs is set.
+            surface: Surface.sidebar,
+            colour:
+                Look.current.colourSet(
+                  Surface.sidebar,
+                  Theme.of(context).brightness,
+                )
+                ? null
+                : p.bg,
+            child: TaskEditScreen(
+              key: ObjectKey(shown),
+              task: shown.task,
+              initialDate: shown.date,
+              parent: shown.parent,
+              inPanel: true,
+            ),
           ),
         ),
       ),

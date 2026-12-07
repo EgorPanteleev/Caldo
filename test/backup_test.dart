@@ -107,7 +107,7 @@ void main() {
     const indigo = Color(0xFF26283A);
     final look = Look.defaults
         .withColour(Surface.ground, Brightness.dark, indigo)
-        .withColour(Surface.tabBar, Brightness.light, const Color(0x80FFFFFF));
+        .withColour(Surface.bar, Brightness.light, const Color(0x80FFFFFF));
     await settings.update(look: look);
     await (await SharedPreferences.getInstance()).reload();
     final reopened = SettingsProvider();
@@ -165,13 +165,10 @@ void main() {
     await settings.load();
     expect(settings.look, Look.defaults);
 
-    final look = const Look(corners: 6, cardInk: 1.5).withEffects(
-      Surface.plus,
-      [
-        Effect(EffectKind.luminosity, {'contrast': 1.4}),
-        Effect(EffectKind.blur, {'radius': 4.0}),
-      ],
-    );
+    final look = const Look(corners: 6, cardInk: 1.5).withEffects(Surface.bar, [
+      Effect(EffectKind.luminosity, {'contrast': 1.4}),
+      Effect(EffectKind.blur, {'radius': 4.0}),
+    ]);
     await settings.update(look: look);
     expect(Look.current, look);
     await (await SharedPreferences.getInstance()).reload();
@@ -193,10 +190,10 @@ void main() {
     // The one blur kept before each glass had its own effects.
     final old = Look.fromStorage('{"blur": 34}');
     expect(old.effectsOf(Surface.head).first.number('radius'), 34);
-    expect(old.effectsOf(Surface.chatField).first.number('radius'), 24);
+    expect(old.effectsOf(Surface.field).first.number('radius'), 24);
     final unblurred = Look.fromStorage('{"blur": 0}');
-    expect(unblurred.effectsOf(Surface.tabBar), isEmpty);
-    expect(unblurred.colourOf(Surface.tabBar, Brightness.dark), isNull);
+    expect(unblurred.effectsOf(Surface.bar), isEmpty);
+    expect(unblurred.colourOf(Surface.bar, Brightness.dark), isNull);
   });
 
   test(
