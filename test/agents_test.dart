@@ -5207,6 +5207,15 @@ IFS= read -r unused
       addTearDown(() => Look.current = Look.defaults);
       final s = S.forCode('en');
       await pump(tester, 'en', const NewChatScreen());
+      for (final label in [s.chatTitle, s.chatWhatToDo]) {
+        expect(
+          find.ancestor(
+            of: find.widgetWithText(TextField, label),
+            matching: find.byType(FieldSurface),
+          ),
+          findsOneWidget,
+        );
+      }
       await tester.tap(find.text(s.chatModel));
       await tester.pumpAndSettle();
       // The search over the models is one of the fields.
