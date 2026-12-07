@@ -2651,7 +2651,9 @@ class Agents extends ChangeNotifier {
     if (talksForTest?.call(chat) case final feed?) return feed;
     late final TalkFeed feed;
     feed = TalkFeed._(_client!, chat, _hold(chat), () {
-      _talking[chat]?.remove(feed);
+      final feeds = _talking[chat];
+      feeds?.remove(feed);
+      if (feeds?.isEmpty ?? false) _talking.remove(chat);
       _release(chat);
     });
     (_talking[chat] ??= {}).add(feed);
