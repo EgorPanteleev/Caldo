@@ -448,7 +448,10 @@ class _MonthGridState extends State<MonthGrid>
   /// and closing the month stuttered. As one layer they cost one. A
   /// desktop's titles are clicked and dragged as part of their day, so they
   /// stay in it; its month does not move, and they never fade there.
-  bool get _marksApart => widget.onOpen == null && widget.onMove == null;
+  bool get _marksApart =>
+      widget.animation != null &&
+      widget.onOpen == null &&
+      widget.onMove == null;
 
   /// [cell]'s marks or titles for the layers over the grid, the same as
   /// before while the cell is.
@@ -1013,26 +1016,23 @@ class _DayCell extends StatelessWidget {
     return true;
   }
 
-  /// [task]'s colour in this day: its own, dimmed when it is done, and a
-  /// little when every task of the day is.
-  Color _colourOf(BuildContext context, Task task) {
-    final allDone = tasks.isNotEmpty && tasks.every((t) => t.done);
-    return colorOfTask(
-      task,
-      _listOf(task),
-      fallback: AppTheme.accentOf(context).color,
-    ).withValues(alpha: task.done ? 0.35 : (allDone ? 0.55 : 1));
-  }
+  /// [task]'s colour in this day, dimmed when it is done.
+  Color _colourOf(Task task, Color fallback) => colorOfTask(
+    task,
+    _listOf(task),
+    fallback: fallback,
+  ).withValues(alpha: task.done ? 0.35 : 1);
 
   /// A bar for each thing happening on the day, holidays first, in the room
   /// a compact day has under its number; null for none.
   Widget? _markers(BuildContext context) {
     if (holidays.isEmpty && events.isEmpty && tasks.isEmpty) return null;
+    final accent = AppTheme.accentOf(context).color;
     final bars = _MarkerBars(
       colors: [
         for (final holiday in holidays) holiday.color,
         for (final event in events) event.color,
-        for (final task in tasks) _colourOf(context, task),
+        for (final task in tasks) _colourOf(task, accent),
       ],
     );
     return Align(
@@ -1049,6 +1049,7 @@ class _DayCell extends StatelessWidget {
   /// The day's titles as chips, the room under the number filled with them.
   Widget _titles(BuildContext context) {
     final p = AppTheme.of(context);
+    final accent = AppTheme.accentOf(context).color;
     return _DayTitles(
       entries: [
         for (final holiday in holidays)
@@ -1058,7 +1059,7 @@ class _DayCell extends StatelessWidget {
         for (final task in tasks)
           (
             label: task.title,
-            color: _colourOf(context, task),
+            color: _colourOf(task, accent),
             done: task.done,
             task: task,
           ),
@@ -1175,7 +1176,7 @@ class _DayCell extends StatelessWidget {
                     child: number,
                   ),
                 ),
-                if (box.maxHeight > contentTop + 2)
+                if (!marksApart && box.maxHeight > contentTop + 2)
                   Positioned(
                     top: contentTop,
                     left: 0,
@@ -1183,10 +1184,10 @@ class _DayCell extends StatelessWidget {
                     bottom: 2,
                     child: Stack(
                       children: [
-                        if (markers != null && !marksApart)
+                        if (markers != null)
                           if (_markers(context) case final bars?)
                             FadeTransition(opacity: markers!, child: bars),
-                        if (titles != null && !marksApart)
+                        if (titles != null)
                           FadeTransition(
                             opacity: titles!,
                             child: _titles(context),

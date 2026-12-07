@@ -92,6 +92,7 @@ void main() {
       value: 0,
     );
     addTearDown(state.dispose);
+    DateTime? picked;
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark(AppAccent.presets.first),
@@ -117,7 +118,7 @@ void main() {
               animation: state,
               openHeight: 520,
               compactHeight: 300,
-              onSelect: (_) {},
+              onSelect: (day) => picked = day,
             ),
           ),
         ),
@@ -149,8 +150,11 @@ void main() {
     // Partway open, where the marks are going and the titles coming.
     state.value = 0.4;
     await tester.pump();
-    expect(find.text('Day 10'), findsOneWidget);
+    final title = find.text('Day 10');
+    expect(title, findsOneWidget);
     expect(partlySeen(), 2);
+    await tester.tapAt(tester.getCenter(title));
+    expect(picked, DateTime(2026, 9, 10));
   });
 
   testWidgets('only Sundays are red', (tester) async {
