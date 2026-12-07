@@ -567,6 +567,9 @@ const Map<String, Object> tr = {
   'chatAway': "Çevrimdışı",
   'chatAwayHint':
       "{name}, {when} itibarıyla çevrimdışı. Buraya gönderdiklerin, oradaki worker yeniden çalışana kadar bekler.",
+  'chatAwaySent':
+      "{name} çevrimdışı. Mesajın, worker yeniden çalıştığında ajana ulaşacak.",
+  'chatSendFailed': "Mesaj gönderilemedi. Bağlantıyı kontrol edip tekrar dene.",
   'chatOther': "Diğer…",
   'chatMessage': "Mesaj",
   'chatRanTools': ["{n} araç kullanıldı"],

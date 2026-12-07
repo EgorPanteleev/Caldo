@@ -505,6 +505,7 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
       sender: item.body['sender'],
       at: item.at,
       read: _layout.answered(i),
+      pending: TalkFeed.pending(item),
       edited: item.body['edited'] == true,
       onTap: widget.onSaid == null || item.body['sender'] is Map
           ? null
@@ -683,6 +684,9 @@ class _Said extends StatelessWidget {
   /// Whether the agent has answered it since: two ticks, not one.
   final bool read;
 
+  /// Whether it is still on its way: a clock, not a tick.
+  final bool pending;
+
   /// Whether the user has edited it since it was sent.
   final bool edited;
 
@@ -696,6 +700,7 @@ class _Said extends StatelessWidget {
     this.sender,
     this.at,
     this.read = false,
+    this.pending = false,
     this.edited = false,
     this.onTap,
   });
@@ -719,7 +724,7 @@ class _Said extends StatelessWidget {
                   children: [
                     _content(p, right: true),
                     const SizedBox(height: 2),
-                    _Sent(at: at, read: read, edited: edited),
+                    _Sent(at: at, read: read, pending: pending, edited: edited),
                   ],
                 ),
         ),
@@ -2089,15 +2094,23 @@ class _Working extends StatelessWidget {
 
 /// Under the user's words, in their bubble: when they were said, and a
 /// tick once they are with the agent — two once it has answered, as a
-/// messenger marks a message read. Kept out of a selection.
+/// messenger marks a message read; a clock while it has not reached the
+/// worker yet (one that is away takes it when it runs again). Kept out of
+/// a selection.
 class _Sent extends StatelessWidget {
   final DateTime? at;
   final bool read;
+  final bool pending;
 
   /// "edited" ahead of the time, as a messenger says it.
   final bool edited;
 
-  const _Sent({required this.at, required this.read, this.edited = false});
+  const _Sent({
+    required this.at,
+    required this.read,
+    this.pending = false,
+    this.edited = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -2116,7 +2129,11 @@ class _Sent extends StatelessWidget {
             Text(_time(context, at), style: style),
             const SizedBox(width: 3),
             Icon(
-              read ? Icons.done_all_rounded : Icons.done_rounded,
+              pending
+                  ? Icons.schedule_rounded
+                  : read
+                  ? Icons.done_all_rounded
+                  : Icons.done_rounded,
               size: 14,
               color: p.faint,
             ),

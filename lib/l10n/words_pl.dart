@@ -608,6 +608,10 @@ const Map<String, Object> pl = {
   'chatAway': "Offline",
   'chatAwayHint':
       "{name} jest offline od {when}. To, co tu wyślesz, poczeka, aż jego worker znów ruszy.",
+  'chatAwaySent':
+      "{name} jest offline. Wiadomość trafi do agenta, gdy jego worker znów ruszy.",
+  'chatSendFailed':
+      "Nie udało się wysłać wiadomości. Sprawdź połączenie i spróbuj ponownie.",
   'chatOther': "Inny…",
   'chatMessage': "Wiadomość",
   'chatRanTools': [

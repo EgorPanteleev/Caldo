@@ -4486,6 +4486,123 @@ IFS= read -r unused
       expect(find.textContaining('has been offline'), findsNothing);
     });
 
+    Future<void> sendWhileAway(
+      WidgetTester tester, {
+      required int status,
+    }) async {
+      final now = DateTime.now();
+      final agents = Agents.instance
+        ..signedInForTest = true
+        ..talksForTest = ((chat) => TalkFeed.held(chat, const []))
+        ..workers = [
+          AgentWorker(
+            id: 'worker',
+            name: 'Desk',
+            seenAt: now.subtract(const Duration(minutes: 5)),
+            dirs: const [],
+            agents: const [AgentKind(id: 'claude', label: 'Claude')],
+          ),
+        ]
+        ..chats = [
+          Chat(
+            id: 'away-talk',
+            title: 'Left working',
+            agent: 'claude',
+            workerId: 'worker',
+            inChat: true,
+            // Its worker went mid-turn: the row still says so.
+            state: ChatState.running,
+            updatedAt: now,
+          ),
+        ];
+      addTearDown(() {
+        agents
+          ..signedInForTest = null
+          ..talksForTest = null
+          ..chats = const [];
+        agents.draftOf('away-talk').value = '';
+      });
+
+      final s = S.forCode('en');
+      await pump(tester, 'en', const ChatScreen(chat: 'away-talk'));
+      // Set once the screen is up, so the list's own reads stay off.
+      final sent = <Map<String, dynamic>>[];
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          httpClient: MockClient((request) async {
+            if (request.url.path == '/rest/v1/chat_in') {
+              final row = jsonDecode(request.body) as Map<String, dynamic>;
+              if (row['kind'] == 'line') sent.add(row);
+            }
+            return http.Response('', status, request: request);
+          }),
+        ),
+      ))!;
+      agents.clientForTest = client;
+      addTearDown(() async {
+        agents.clientForTest = null;
+        await client.dispose();
+      });
+
+      // Nobody is there to stop: the button is Send, not Stop.
+      expect(find.byTooltip(s.chatInterrupt), findsNothing);
+      expect(find.byTooltip(s.chatSendNow), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'Still there?');
+      await tester.pump();
+      await tester.runAsync(() async {
+        await tester.tap(find.byTooltip(s.chatSendNow));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(sent.map((r) => r['data']), ['Still there?']);
+    }
+
+    testWidgets('sends to a chat whose worker is away, and says it waits', (
+      tester,
+    ) async {
+      await sendWhileAway(tester, status: 201);
+      expect(
+        find.text(
+          'Desk is offline. Your message will go to the agent when its '
+          'worker runs again.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+      // The note's own timer runs out.
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('puts a message that could not be sent back in the field', (
+      tester,
+    ) async {
+      await sendWhileAway(tester, status: 500);
+      expect(find.text(S.forCode('en').chatSendFailed), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Still there?',
+      );
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    test('words shown before the worker has them are pending, and can be '
+        'taken back', () {
+      final feed = TalkFeed.held('c', const []);
+      addTearDown(feed.dispose);
+      feed.said('Hello', 'k1');
+      expect(feed.items.single.id, 'uk1');
+      expect(TalkFeed.pending(feed.items.single), isTrue);
+      feed.unsaid('k1');
+      expect(feed.items, isEmpty);
+    });
+
     Future<void> checkDraftPhoto(
       WidgetTester tester, {
       required bool expanded,

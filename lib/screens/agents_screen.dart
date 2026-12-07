@@ -2957,12 +2957,36 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     unawaited(
-      _agents.line(
-        widget.chat,
-        text.trimRight(),
-        over: chat != null && chat.inChat ? _talk : null,
-      ),
+      _sendLine(text, over: chat != null && chat.inChat ? _talk : null),
     );
+  }
+
+  /// [text] sent: while the chat's computer is away it waits on the server
+  /// for its worker, and the user is told so; if even that fails, it is
+  /// put back in the field rather than lost.
+  Future<void> _sendLine(String text, {TalkFeed? over}) async {
+    final chat = _chat;
+    final away = chat == null ? null : _agents.away(chat);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final s = S.of(context);
+    try {
+      await _agents.line(widget.chat, text.trimRight(), over: over);
+    } catch (_) {
+      if (!mounted) return;
+      if (_input.text.isEmpty) {
+        _input.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
+      }
+      messenger?.showSnackBar(SnackBar(content: Text(s.chatSendFailed)));
+      return;
+    }
+    if (away != null) {
+      messenger?.showSnackBar(
+        SnackBar(content: Text(s.chatAwaySent(away.name))),
+      );
+    }
   }
 
   /// A tap on a message of the user's own: edited in the field, as a
@@ -3097,6 +3121,13 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     files.forEach(_letGo);
+    if (mounted && chat != null) {
+      if (_agents.away(chat) case final away?) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text(S.of(context).chatAwaySent(away.name))),
+        );
+      }
+    }
     // Only what was sent is cleared: words typed meanwhile stay.
     if (_draft.value == draft) _draft.value = '';
     if (!mounted) return;
@@ -3518,7 +3549,9 @@ class _ChatScreenState extends State<ChatScreen> {
         onLater: _canLater && _files.isEmpty && _editing == null
             ? _sendLater
             : null,
-        onStop: state == 'running' || state == 'asking'
+        // A worker that is away hears no Stop: the button stays Send, for
+        // what waits for it to run again.
+        onStop: away == null && (state == 'running' || state == 'asking')
             ? () => _agents.interrupt(widget.chat)
             : null,
         onAttach: _canAttach && _editing == null ? _attach : null,
