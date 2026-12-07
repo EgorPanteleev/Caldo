@@ -51,16 +51,30 @@ float box(vec2 p, vec2 half_, float r) {
   return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 
+// Six taps round a ring of radius `r`, a sixth of a turn apart: written
+// out rather than a sine and a cosine per tap per pixel.
+vec3 ring(vec2 q, float r) {
+  vec2 x = vec2(r, 0.0);
+  vec2 s = vec2(0.5, 0.8660254) * r;
+  return under(q + x).rgb + under(q - x).rgb + under(q + s).rgb +
+         under(q - s).rgb + under(q + vec2(-s.x, s.y)).rgb +
+         under(q + vec2(s.x, -s.y)).rgb;
+}
+
 vec3 seen(vec2 q) {
   if (uBlur < 0.5) return under(q).rgb;
   // Twelve taps on two rings: light, and enough for a glass's haze.
-  vec3 sum = under(q).rgb;
-  for (int i = 0; i < 12; i++) {
-    float a = float(i) * 0.5236;
-    float r = uBlur * (i < 6 ? 0.5 : 1.0);
-    sum += under(q + vec2(cos(a), sin(a)) * r).rgb;
-  }
-  return sum / 13.0;
+  return (under(q).rgb + ring(q, uBlur * 0.5) + ring(q, uBlur)) / 13.0;
+}
+
+// The way out of [box] from `p`, which is the way the bezel slopes: worked
+// out from the box itself, where four more of [box] were taken before.
+vec2 outward(vec2 p, vec2 half_, float r) {
+  vec2 q = abs(p) - half_ + r;
+  vec2 way = q.x > 0.0 && q.y > 0.0
+      ? normalize(q)
+      : (q.x > q.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
+  return way * vec2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
 }
 
 void main() {
@@ -74,17 +88,25 @@ void main() {
     fragColor = under(p);
     return;
   }
-  // The way out of the glass from here, which is the way the bezel slopes.
-  vec2 e = vec2(1.0, 0.0);
-  vec2 n = normalize(vec2(box(local + e.xy, half_, r) - box(local - e.xy, half_, r),
-                          box(local + e.yx, half_, r) - box(local - e.yx, half_, r)) + 1e-6);
   float inside = -d;
   float t = clamp(1.0 - inside / max(uBezel, 1.0), 0.0, 1.0);
+  vec2 q = centre + local / max(uZoom, 0.01);
+  // Past the bezel nothing is bent, and there is no slope to light: most
+  // of the glass, read once rather than once for each colour. Clear of the
+  // border too, which a bezel under two pixels does not cover.
+  if (t <= 0.0 && inside >= 2.0) {
+    vec3 c = seen(q);
+    vec4 below = under(p);
+    c = mix(c, uTintColour.rgb, uTint * uTintColour.a);
+    fragColor = vec4(clamp(c, 0.0, 1.0) * below.a, below.a);
+    return;
+  }
+  vec2 n = outward(local, half_, r);
   float bend = pow(t, uThickness) * uStrength * uBezel;
-  vec2 q = centre + local / max(uZoom, 0.01) - n * bend;
+  q -= n * bend;
   vec3 c;
-  if (uDispersion > 0.0) {
-    vec2 spread = n * bend * uDispersion * 0.5;
+  vec2 spread = n * bend * uDispersion * 0.5;
+  if (dot(spread, spread) > 0.0625) {
     c = vec3(seen(q - spread).r, seen(q).g, seen(q + spread).b);
   } else {
     c = seen(q);

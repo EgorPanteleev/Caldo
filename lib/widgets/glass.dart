@@ -156,6 +156,10 @@ class _FadingBlurState extends State<FadingBlur> {
   /// screen's coordinates, not the strip's. Read after each layout.
   double _top = 0, _foot = 0;
 
+  /// The filter last built, and what from.
+  ImageFilter? _filter;
+  (double, double, double)? _made;
+
   void _place(Duration _) {
     if (!mounted) return;
     final box = context.findRenderObject() as RenderBox?;
@@ -184,15 +188,25 @@ class _FadingBlurState extends State<FadingBlur> {
     if (program != null) WidgetsBinding.instance.addPostFrameCallback(_place);
     // Nothing until the shader is in and it is known where the strip is.
     if (program == null || _foot <= _top) return const SizedBox.expand();
-    final shader = program.fragmentShader()
-      ..setFloat(2, widget.most * MediaQuery.devicePixelRatioOf(context))
-      ..setFloat(3, widget.downwards ? _top : _foot)
-      ..setFloat(4, widget.downwards ? _foot : _top);
+    final most = widget.most * MediaQuery.devicePixelRatioOf(context);
+    final from = widget.downwards ? _top : _foot;
+    final to = widget.downwards ? _foot : _top;
+    // Kept while it would be the same: a new one each build was a shader
+    // made afresh and a layer drawn again on every frame of a scroll.
+    if (_filter == null || _made != (most, from, to)) {
+      _made = (most, from, to);
+      _filter = ImageFilter.shader(
+        program.fragmentShader()
+          ..setFloat(2, most)
+          ..setFloat(3, from)
+          ..setFloat(4, to),
+      );
+    }
     return IgnorePointer(
       child: ClipRect(
         child: BackdropFilter(
           backdropGroupKey: BackdropGroup.of(context)?.backdropKey,
-          filter: ImageFilter.shader(shader),
+          filter: _filter!,
           child: const SizedBox.expand(),
         ),
       ),

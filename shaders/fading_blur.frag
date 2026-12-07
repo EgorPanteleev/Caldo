@@ -43,15 +43,21 @@ void main() {
     fragColor = under(p);
     return;
   }
-  // Taps spread over three sigmas either side.
+  // Taps spread over three sigmas either side, paired about the middle.
+  // Spaced in sigmas, their weights are the same at every blur: worked
+  // out as each the last times a ratio that shrinks by a constant
+  // (Turkowski's incremental Gaussian), from constants the compiler folds,
+  // where there was an exp for each of twenty-five taps at every pixel.
   float spacing = 3.0 * sigma / float(TAPS);
-  vec4 sum = vec4(0.0);
-  float total = 0.0;
-  for (int i = -TAPS; i <= TAPS; i++) {
+  const float K = 9.0 / float(TAPS * TAPS);
+  vec3 g = vec3(1.0, exp(-0.5 * K), exp(-K));
+  vec4 sum = under(p);
+  float total = 1.0;
+  for (int i = 1; i <= TAPS; i++) {
+    g.xy *= g.yz;
     float y = float(i) * spacing;
-    float w = exp(-0.5 * y * y / (sigma * sigma));
-    sum += under(p + vec2(0.0, y)) * w;
-    total += w;
+    sum += (under(p + vec2(0.0, y)) + under(p - vec2(0.0, y))) * g.x;
+    total += 2.0 * g.x;
   }
   fragColor = sum / total;
 }

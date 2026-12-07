@@ -6,7 +6,7 @@ import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/theme/pipeline.dart';
 import 'package:flutter/material.dart'
-    show Brightness, Color, ColorFilter, ThemeMode;
+    show Brightness, Color, ColorFilter, Rect, ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -526,6 +526,48 @@ void main() {
     expect(
       Effects.stages(const [], ratio: 2, colour: const Color(0x00000000)),
       isEmpty,
+    );
+  });
+
+  test('a run asked for again is handed the filters it was before', () {
+    // A surface is built again on every frame of the calendar opening; new
+    // filters each time were new shaders and layers drawn again for nothing.
+    List<Effect> run(double radius) => [
+      Effect(EffectKind.blur, {'radius': radius}),
+      Effect(EffectKind.luminosity, {'shift': 0.2}),
+    ];
+    const tint = Color(0x80112233);
+    final first = Effects.stages(run(12), ratio: 3, colour: tint);
+    expect(first, isNotEmpty);
+    expect(
+      identical(Effects.stages(run(12), ratio: 3, colour: tint), first),
+      isTrue,
+    );
+    // Anything else of it is built apart.
+    expect(
+      identical(Effects.stages(run(13), ratio: 3, colour: tint), first),
+      isFalse,
+    );
+    expect(identical(Effects.stages(run(12), ratio: 3), first), isFalse);
+    expect(
+      identical(
+        Effects.stages(run(12), ratio: 3, colour: tint, blurShare: 0.5),
+        first,
+      ),
+      isFalse,
+    );
+    // Where it is drawn is nothing to a run without the liquid glass.
+    expect(
+      identical(
+        Effects.stages(
+          run(12),
+          ratio: 3,
+          colour: tint,
+          at: (rect: const Rect.fromLTWH(0, 0, 10, 10), radius: 2),
+        ),
+        first,
+      ),
+      isTrue,
     );
   });
 

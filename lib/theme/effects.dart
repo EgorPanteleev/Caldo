@@ -401,8 +401,10 @@ class Effect {
       other.kind == kind &&
       mapEquals(other.toJson(), toJson());
 
+  // Kept: a run is looked up by its effects on every frame it is built
+  // ([Effects.stages]), and encoding them each time was most of that.
   @override
-  int get hashCode => Object.hash(kind, jsonEncode(toJson()));
+  late final int hashCode = Object.hash(kind, jsonEncode(toJson()));
 }
 
 /// Where a run of effects is drawn, for the liquid glass: the glass's
@@ -435,8 +437,15 @@ abstract final class Effects {
         // One that will not build is passed over, the rest still drawn.
       }
     }
-    ready.value++;
+    _changed();
   }();
+
+  /// A shader or a picture has come in: what was built without it is
+  /// built again.
+  static void _changed() {
+    _built.clear();
+    ready.value++;
+  }
 
   static final _pictures = <String, ui.Image?>{};
 
@@ -452,7 +461,7 @@ abstract final class Effects {
           await File(path).readAsBytes(),
         );
         _pictures[path] = (await codec.getNextFrame()).image;
-        ready.value++;
+        _changed();
       } catch (_) {}
     }();
     return null;
@@ -500,12 +509,54 @@ abstract final class Effects {
   /// is a glass's own, laid over all of them. [ratio] is the screen's
   /// pixels to a point: the settings are in points, the shaders draw in
   /// pixels.
+  ///
+  /// The same run asked for again is handed the same filters: a surface is
+  /// built again on every frame of the calendar opening and a card painted
+  /// on every frame of a scroll, and new filters each time were a shader
+  /// made afresh for each, and a layer the renderer could not keep.
   static List<ui.ImageFilter> stages(
     List<Effect> effects, {
     required double ratio,
     double blurShare = 1,
     Color? colour,
     Placing? at,
+  }) {
+    // Only the liquid glass reads where it is: a run without it is the
+    // same wherever it is drawn.
+    final key = _StagesKey(
+      effects,
+      ratio,
+      blurShare,
+      colour,
+      placed(effects) ? at : null,
+    );
+    final kept = _built.remove(key);
+    if (kept != null) return _built[key] = kept;
+    final made = _stages(
+      effects,
+      ratio: ratio,
+      blurShare: blurShare,
+      colour: colour,
+      at: at,
+    );
+    _built[key] = made;
+    if (_built.length > _kept) _built.remove(_built.keys.first);
+    return made;
+  }
+
+  /// Runs built lately, the latest last.
+  static final _built = <_StagesKey, List<ui.ImageFilter>>{};
+
+  /// How many are kept: the head's bands, the bar, each size of card on a
+  /// screen, a liquid glass moving.
+  static const _kept = 96;
+
+  static List<ui.ImageFilter> _stages(
+    List<Effect> effects, {
+    required double ratio,
+    required double blurShare,
+    required Color? colour,
+    required Placing? at,
   }) {
     final all = <ui.ImageFilter>[];
     ui.ImageFilter? stage;
@@ -691,9 +742,12 @@ abstract final class Effects {
 
     switch (e.kind) {
       case EffectKind.noise:
+        // None at all is a copy of the screen for nothing.
+        if (e.number('noise') <= 0) return null;
         put(e.number('noise'));
         put(e.number('lightness'));
       case EffectKind.image:
+        if (e.number('mix') <= 0 || e.number('opacity') <= 0) return null;
         final picture = _picture(e['path'] as String);
         if (picture == null) return null;
         put(picture.width.toDouble());
@@ -729,6 +783,35 @@ abstract final class Effects {
     }
     return ui.ImageFilter.shader(shader);
   }
+}
+
+/// What [Effects.stages] were built from.
+@immutable
+class _StagesKey {
+  final List<Effect> effects;
+  final double ratio, blurShare;
+  final Color? colour;
+  final Placing? at;
+
+  _StagesKey(this.effects, this.ratio, this.blurShare, this.colour, this.at);
+
+  @override
+  bool operator ==(Object other) =>
+      other is _StagesKey &&
+      other.ratio == ratio &&
+      other.blurShare == blurShare &&
+      other.colour == colour &&
+      other.at == at &&
+      listEquals(other.effects, effects);
+
+  @override
+  late final int hashCode = Object.hash(
+    Object.hashAll(effects),
+    ratio,
+    blurShare,
+    colour,
+    at,
+  );
 }
 
 /// Reads one surface's run as [Look] keeps it; unreadable effects are
