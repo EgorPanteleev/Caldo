@@ -2598,17 +2598,24 @@ class Agents extends ChangeNotifier {
         if (files.isNotEmpty) 'files': files,
       });
     }
-    await _client!.from('chat_in').insert({
-      'chat_id': chat,
-      'kind': kind,
-      'data': ?data,
-      'cols': ?cols,
-      'rows': ?rows,
-      'key': ?key,
-      // Left out when none, so a server without the column still takes
-      // the rest.
-      if (files.isNotEmpty) 'files': files,
-    });
+    try {
+      await _client!.from('chat_in').insert({
+        'chat_id': chat,
+        'kind': kind,
+        'data': ?data,
+        'cols': ?cols,
+        'rows': ?rows,
+        'key': ?key,
+        // Left out when none, so a server without the column still takes
+        // the rest.
+        if (files.isNotEmpty) 'files': files,
+      });
+    } catch (_) {
+      // The row is what reaches a worker that is away, or one that missed
+      // the broadcast: without it the words shown were never sent.
+      if (key != null && kind == 'line') over?.unsaid(key);
+      rethrow;
+    }
   }
 
   static final _random = Random();
@@ -3240,6 +3247,20 @@ class TalkFeed extends ChangeNotifier {
       },
     ]);
   }
+
+  /// Words shown by [said] taken back: they could not be sent.
+  void unsaid(String key) {
+    if (_closed || _byId.remove('u$key') == null) return;
+    items = [
+      for (final i in items)
+        if (i.id != 'u$key') i,
+    ];
+    notifyListeners();
+  }
+
+  /// Whether [item] is the user's words shown by [said] and not yet
+  /// written back by the worker: still on their way to the agent.
+  static bool pending(ChatItem item) => item.seq > _maxServerSeq;
 
   /// A message of the user's shown edited at once, before the worker has
   /// written it so.

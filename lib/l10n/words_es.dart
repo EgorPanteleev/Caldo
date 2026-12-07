@@ -581,6 +581,10 @@ const Map<String, Object> es = {
   'chatAway': "Sin conexión",
   'chatAwayHint':
       "{name} está sin conexión desde {when}. Lo que envíes aquí espera a que su worker vuelva a funcionar.",
+  'chatAwaySent':
+      "{name} está sin conexión. Tu mensaje llegará al agente cuando su worker vuelva a funcionar.",
+  'chatSendFailed':
+      "No se pudo enviar el mensaje. Revisa la conexión e inténtalo de nuevo.",
   'chatOther': "Otro…",
   'chatMessage': "Mensaje",
   'chatRanTools': ["{n} herramienta usada", "{n} herramientas usadas"],
