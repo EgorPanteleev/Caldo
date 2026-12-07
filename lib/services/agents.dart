@@ -2624,7 +2624,11 @@ class Agents extends ChangeNotifier {
       rethrow;
     }
     if (key != null && kept) {
-      over?.queued(key);
+      for (final feed in {?over, ...?_talking[chat]}) {
+        feed
+          ..said(data ?? '', key, files: files)
+          ..queued(key);
+      }
       cast();
     }
   }
@@ -2643,9 +2647,21 @@ class Agents extends ChangeNotifier {
       ChatFeed._(_client!, chat, onData, _hold(chat), () => _release(chat));
 
   /// What [chat] has said as a chat, kept up as it says more.
-  TalkFeed talk(String chat) =>
-      talksForTest?.call(chat) ??
-      TalkFeed._(_client!, chat, _hold(chat), () => _release(chat));
+  TalkFeed talk(String chat) {
+    if (talksForTest?.call(chat) case final feed?) return feed;
+    late final TalkFeed feed;
+    feed = TalkFeed._(_client!, chat, _hold(chat), () {
+      _talking[chat]?.remove(feed);
+      _release(chat);
+    });
+    (_talking[chat] ??= {}).add(feed);
+    return feed;
+  }
+
+  /// Each chat's open feeds: a line kept by the server is shown in each,
+  /// one opened while it was being sent (having read the queue without
+  /// it) too.
+  final _talking = <String, Set<TalkFeed>>{};
 
   /// A chat's feed made by a test, in place of the server's.
   @visibleForTesting

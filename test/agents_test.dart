@@ -4731,68 +4731,80 @@ IFS= read -r unused
         feed.dispose();
       });
 
-      test(
-        'one that fails after its chat is left is not shown on reopening',
-        () async {
-          await client.auth.recoverSession(
-            jsonEncode({
-              'access_token': 'token',
-              'token_type': 'bearer',
-              'user': {'id': 'me'},
-            }),
-          );
-          final failure = Completer<int>();
-          final held = client;
-          client = SupabaseClient(
-            'https://example.invalid',
-            'anon',
-            authOptions: const AuthClientOptions(autoRefreshToken: false),
-            realtimeClientOptions: RealtimeClientOptions(
-              transport: (_, _) => throw StateError('Realtime unavailable'),
-            ),
-            httpClient: MockClient((request) async {
-              final path = request.url.path;
-              if (path == '/rest/v1/chat_in' && request.method == 'POST') {
-                return http.Response(
-                  '',
-                  await failure.future,
-                  request: request,
-                );
-              }
-              if (path.startsWith('/rest/v1/')) {
-                return http.Response('[]', 200, request: request);
-              }
-              return http.Response('', 202, request: request);
-            }),
-          );
-          await held.dispose();
-          await client.auth.recoverSession(
-            jsonEncode({
-              'access_token': 'token',
-              'token_type': 'bearer',
-              'user': {'id': 'me'},
-            }),
-          );
-          Agents.instance.clientForTest = client;
+      /// A line sent, its chat left and opened again (the queue read then,
+      /// without it), and only then its row kept, or refused.
+      Future<TalkFeed> reopenedWhileSending(String chat, int status) async {
+        const session = {
+          'access_token': 'token',
+          'token_type': 'bearer',
+          'user': {'id': 'me'},
+        };
+        final answer = Completer<int>();
+        final held = client;
+        client = SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+          ),
+          httpClient: MockClient((request) async {
+            final path = request.url.path;
+            if (path == '/rest/v1/chat_in' && request.method == 'POST') {
+              return http.Response('', await answer.future, request: request);
+            }
+            if (path.startsWith('/rest/v1/')) {
+              return http.Response('[]', 200, request: request);
+            }
+            return http.Response('', 202, request: request);
+          }),
+        );
+        await held.dispose();
+        await client.auth.recoverSession(jsonEncode(session));
+        Agents.instance.clientForTest = client;
 
-          final feed = Agents.instance.talk('c-left');
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-          expect(feed.loaded, isTrue);
-          final sending = Agents.instance.line('c-left', 'Hi', over: feed);
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-          expect(feed.items, hasLength(1));
-          // Left while it is being sent; then it fails.
-          feed.dispose();
-          failure.complete(500);
+        final feed = Agents.instance.talk(chat);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(feed.loaded, isTrue);
+        final sending = Agents.instance.line(chat, 'Hi', over: feed);
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(feed.items, hasLength(1));
+        feed.dispose();
+        final again = Agents.instance.talk(chat);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        answer.complete(status);
+        if (status < 300) {
+          await sending;
+        } else {
           await expectLater(sending, throwsA(anything));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        return again;
+      }
 
-          final again = Agents.instance.talk('c-left');
-          await Future<void>.delayed(const Duration(milliseconds: 50));
+      test(
+        'one refused after its chat is left is not shown on reopening',
+        () async {
+          final again = await reopenedWhileSending('c-refused', 500);
           expect(again.items, isEmpty);
           again.dispose();
+          // Nor once that feed is left and the chat opened once more.
+          final more = Agents.instance.talk('c-refused');
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          expect(more.items, isEmpty);
+          more.dispose();
         },
       );
 
+      test(
+        'one kept after its chat is left shows in the chat reopened',
+        () async {
+          final again = await reopenedWhileSending('c-kept', 201);
+          expect(again.items.single.text, 'Hi');
+          expect(TalkFeed.pending(again.items.single), isTrue);
+          again.dispose();
+        },
+      );
       test('still waiting is shown again when the chat is reopened', () async {
         final feed = Agents.instance.talk('c-away');
         await Agents.instance.line('c-away', 'Hi', over: feed);
