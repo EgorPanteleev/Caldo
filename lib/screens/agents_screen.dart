@@ -47,6 +47,7 @@ import '../widgets/quick_add_bar.dart'
     show BarFoot, BarRoom, KeyboardGap, KeyboardRoom;
 import '../widgets/screen_header.dart';
 import '../widgets/selection.dart' show Selection;
+import '../widgets/surface_places.dart';
 import '../widgets/talk_view.dart';
 import 'task_edit_screen.dart' show openTaskForm;
 

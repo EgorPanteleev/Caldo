@@ -133,13 +133,13 @@ class Look {
   /// Whether [surface] has been made a glass or solid, either way.
   bool glassSet(Surface surface) => _glass.containsKey(surface);
 
-  /// [surface] made a glass, or solid; as built is kept as not set.
+  /// [surface] made a glass, or solid, as the user picked it — kept even
+  /// where it is the surface's stock: a place built the other way (the
+  /// chat's field, built frosted among solid fields) keeps what it was built
+  /// with only while nothing is picked, so Solid picked must stay picked.
   Look withGlass(Surface surface, bool glass) {
     assert(surface.effects, '$surface is a colour alone');
-    return copyWith(
-      glass: {..._glass, surface: glass}
-        ..removeWhere((s, g) => g == s.stockGlass),
-    );
+    return copyWith(glass: {..._glass, surface: glass});
   }
 
   /// [signal]'s colour as set, or null as built.
@@ -434,8 +434,7 @@ class Look {
     final glass = <Surface, bool>{
       if (json['glass'] case final Map map)
         for (final surface in Surface.withEffects)
-          if (map[surface.name] case final bool g when g != surface.stockGlass)
-            surface: g,
+          if (map[surface.name] case final bool g) surface: g,
     };
     final look = Look(
       colours: {

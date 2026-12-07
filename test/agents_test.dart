@@ -22,6 +22,8 @@ import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart' show Surface;
+import 'package:caldo/theme/look.dart';
+import 'package:caldo/widgets/surface_places.dart';
 import 'package:caldo/widgets/chat_usage.dart';
 import 'package:caldo/widgets/limit_ring.dart';
 import 'package:caldo/widgets/quick_add_bar.dart' show BarFoot, BarRoom;
@@ -4931,6 +4933,48 @@ IFS= read -r unused
       await leave();
     });
 
+    testWidgets('the composer goes solid when the fields are picked solid', (
+      tester,
+    ) async {
+      final agents = Agents.instance;
+      final previous = agents.chats;
+      const id = 'solid-composer';
+      agents.chats = [
+        Chat(
+          id: id,
+          title: id,
+          agent: 'shell',
+          state: ChatState.idle,
+          updatedAt: DateTime.now(),
+        ),
+      ];
+      addTearDown(() {
+        agents.chats = previous;
+        Look.current = Look.defaults;
+      });
+      final frosted = find.ancestor(
+        of: find.byType(TextField),
+        matching: find.byType(BackdropFilter),
+      );
+
+      // Untouched, it is frosted as it was built.
+      Look.current = Look.defaults;
+      await pump(tester, 'en', const ChatScreen(chat: id));
+      expect(frosted, findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      // Glass, then Solid again, as on the Fields page: Solid is the
+      // fields' stock, but picked, and kept through save and reload.
+      final picked = Look.defaults
+          .withGlass(Surface.field, true)
+          .withGlass(Surface.field, false);
+      Look.current = Look.fromStorage(picked.toStorage());
+      expect(Look.current.glassSet(Surface.field), isTrue);
+      await pump(tester, 'en', const ChatScreen(chat: id));
+      expect(frosted, findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('expands the message editor and keeps the same draft', (
       tester,
     ) async {
@@ -5133,6 +5177,59 @@ IFS= read -r unused
       );
       await tester.pumpAndSettle();
       expect(find.text('custom-model'), findsOneWidget);
+    });
+
+    testWidgets('a written-in model is typed on the fields as set', (
+      tester,
+    ) async {
+      Agents.instance.workers = [
+        AgentWorker(
+          id: 'worker',
+          name: 'Worker',
+          seenAt: DateTime.now(),
+          dirs: const [],
+          agents: [
+            AgentKind.fromJson({
+              'id': 'codex',
+              'label': 'Codex',
+              'models': ['codex-fast'],
+              'default_model': 'codex-fast',
+            }),
+          ],
+        ),
+      ];
+      const red = Color(0xFFB03030);
+      Look.current = Look.defaults.withColour(
+        Surface.field,
+        Brightness.dark,
+        red,
+      );
+      addTearDown(() => Look.current = Look.defaults);
+      final s = S.forCode('en');
+      await pump(tester, 'en', const NewChatScreen());
+      await tester.tap(find.text(s.chatModel));
+      await tester.pumpAndSettle();
+      // The search over the models is one of the fields.
+      expect(
+        find.ancestor(
+          of: find.widgetWithText(TextField, s.search),
+          matching: find.byType(FieldSurface),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(s.chatOther));
+      await tester.pumpAndSettle();
+      final field = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(FieldSurface),
+      );
+      expect(field, findsOneWidget);
+      final fills = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(of: field, matching: find.byType(DecoratedBox)),
+          )
+          .map((box) => (box.decoration as BoxDecoration?)?.color);
+      expect(fills, contains(red));
     });
 
     testWidgets('offers files with the first message where they are taken', (

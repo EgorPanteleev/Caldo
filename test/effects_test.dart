@@ -250,8 +250,16 @@ void main() {
     final solid = Look.defaults.withGlass(Surface.head, false);
     expect(solid.effectsOf(Surface.head), isEmpty);
     expect(solid.stockIn(Surface.head, AppPalette.dark, Brightness.dark).a, 1);
-    // As built is kept as not set; the rest is kept and read back.
-    expect(glass.withGlass(Surface.panel, false), Look.defaults);
+    // Picked back to its stock, it stays picked — a place built the other
+    // way must follow it — and is drawn as built.
+    final back = glass.withGlass(Surface.panel, false);
+    expect(back, isNot(Look.defaults));
+    expect(back.glassSet(Surface.panel), isTrue);
+    expect(back.glassOf(Surface.panel), isFalse);
+    expect(back.effectsOf(Surface.panel), Surface.panel.stock);
+    expect(Look.fromStorage(back.toStorage()), back);
+    expect(Look.fromStorage(back.toStorage()).glassSet(Surface.panel), isTrue);
+    // Kept and read back.
     expect(Look.fromStorage(glass.toStorage()), glass);
     expect(Look.fromStorage(solid.toStorage()), solid);
   });

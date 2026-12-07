@@ -54,13 +54,15 @@ class _AccountCard extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.accountRename),
-        content: TextField(
-          controller: name,
-          autofocus: true,
-          decoration: InputDecoration(
-            hintText: _filled(account.email) ?? _agentLabel(account.agent),
+        content: FieldSurface(
+          child: TextField(
+            controller: name,
+            autofocus: true,
+            decoration: InputDecoration(
+              hintText: _filled(account.email) ?? _agentLabel(account.agent),
+            ),
+            onSubmitted: (v) => Navigator.pop(ctx, v),
           ),
-          onSubmitted: (v) => Navigator.pop(ctx, v),
         ),
         actions: [
           TextButton(

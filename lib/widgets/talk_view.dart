@@ -17,6 +17,7 @@ import 'markdown_text.dart';
 import 'photo_viewer.dart';
 import 'popups.dart';
 import 'surface_box.dart';
+import 'surface_places.dart';
 
 /// A line of the chat's own among what was said, such as a subchat begun
 /// from it: [line] shown above the first item said after [at].
@@ -1776,12 +1777,14 @@ class _OtherAnswerState extends State<_OtherAnswer> {
     final s = S.of(context);
     return PopupDialog(
       title: Text(widget.question),
-      content: TextField(
-        controller: _field,
-        autofocus: true,
-        minLines: 1,
-        maxLines: 5,
-        decoration: InputDecoration(hintText: s.chatOtherHint),
+      content: FieldSurface(
+        child: TextField(
+          controller: _field,
+          autofocus: true,
+          minLines: 1,
+          maxLines: 5,
+          decoration: InputDecoration(hintText: s.chatOtherHint),
+        ),
       ),
       actions: [
         TextButton(
