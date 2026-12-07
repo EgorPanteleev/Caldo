@@ -1173,7 +1173,10 @@ void main() {
 
     scroll.position.jumpTo(-300);
     await tester.pump();
-    feed.said('A new message', 'new');
+    feed
+      ..said('A new message', 'new')
+      // Kept by the server; the next one not yet.
+      ..queued('new');
     await tester.pump();
     expect(scroll.position.pixels, -300);
     expect(find.text('A new message').hitTestable(), findsNothing);
@@ -1191,11 +1194,11 @@ void main() {
     await show(cached);
     expect(latest, findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    // What was still on its way comes back with it, its clock on.
-    expect(cached.items.length, 52);
+    // What waits on the server comes back with it, its clock on; what
+    // was still being sent might yet fail, and is left to the server.
+    expect(cached.items.length, 51);
     expect(cached.items.where(TalkFeed.pending).map((i) => i.text), [
       'A new message',
-      'Another message',
     ]);
     await tester.pumpWidget(const SizedBox.shrink());
     reopen.complete();
@@ -4727,6 +4730,68 @@ IFS= read -r unused
         expect(feed.items, isEmpty);
         feed.dispose();
       });
+
+      test(
+        'one that fails after its chat is left is not shown on reopening',
+        () async {
+          await client.auth.recoverSession(
+            jsonEncode({
+              'access_token': 'token',
+              'token_type': 'bearer',
+              'user': {'id': 'me'},
+            }),
+          );
+          final failure = Completer<int>();
+          final held = client;
+          client = SupabaseClient(
+            'https://example.invalid',
+            'anon',
+            authOptions: const AuthClientOptions(autoRefreshToken: false),
+            realtimeClientOptions: RealtimeClientOptions(
+              transport: (_, _) => throw StateError('Realtime unavailable'),
+            ),
+            httpClient: MockClient((request) async {
+              final path = request.url.path;
+              if (path == '/rest/v1/chat_in' && request.method == 'POST') {
+                return http.Response(
+                  '',
+                  await failure.future,
+                  request: request,
+                );
+              }
+              if (path.startsWith('/rest/v1/')) {
+                return http.Response('[]', 200, request: request);
+              }
+              return http.Response('', 202, request: request);
+            }),
+          );
+          await held.dispose();
+          await client.auth.recoverSession(
+            jsonEncode({
+              'access_token': 'token',
+              'token_type': 'bearer',
+              'user': {'id': 'me'},
+            }),
+          );
+          Agents.instance.clientForTest = client;
+
+          final feed = Agents.instance.talk('c-left');
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          expect(feed.loaded, isTrue);
+          final sending = Agents.instance.line('c-left', 'Hi', over: feed);
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          expect(feed.items, hasLength(1));
+          // Left while it is being sent; then it fails.
+          feed.dispose();
+          failure.complete(500);
+          await expectLater(sending, throwsA(anything));
+
+          final again = Agents.instance.talk('c-left');
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          expect(again.items, isEmpty);
+          again.dispose();
+        },
+      );
 
       test('still waiting is shown again when the chat is reopened', () async {
         final feed = Agents.instance.talk('c-away');

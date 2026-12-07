@@ -2623,7 +2623,10 @@ class Agents extends ChangeNotifier {
       if (key != null && kept) over?.unsaid(key);
       rethrow;
     }
-    if (key != null && kept) cast();
+    if (key != null && kept) {
+      over?.queued(key);
+      cast();
+    }
   }
 
   static final _random = Random();
@@ -3075,6 +3078,10 @@ class TalkFeed extends ChangeNotifier {
         cache[chat] = saved;
         items = saved;
         _byId.addEntries(saved.map((item) => MapEntry(item.id, item)));
+        _queued.addAll([
+          for (final item in saved)
+            if (pending(item)) item.id.substring(1),
+        ]);
         loaded = true;
       }
     }
@@ -3286,11 +3293,20 @@ class TalkFeed extends ChangeNotifier {
               : const [],
           at: DateTime.tryParse(row['created_at'] as String? ?? ''),
         );
+        queued(row['key'] as String);
       }
     } catch (_) {
       // Shown when the worker writes them back.
     }
   }
+
+  /// The keys of words shown by [said] whose rows the server has kept:
+  /// only those are cached on leaving, since one still being sent may yet
+  /// fail after the feed has closed and could no longer be taken back.
+  final _queued = <String>{};
+
+  /// Words shown by [said] kept in `chat_in`: they wait there for the worker.
+  void queued(String key) => _queued.add(key);
 
   /// Words shown by [said] taken back: they could not be sent. One the
   /// worker has written back meanwhile was, and stays.
@@ -3379,7 +3395,9 @@ class TalkFeed extends ChangeNotifier {
       // writes it back.
       cache[chat] = [
         ..._latestConfirmed.take(_recentCount).toList().reversed,
-        ...items.where(pending),
+        ...items.where(
+          (i) => pending(i) && _queued.contains(i.id.substring(1)),
+        ),
       ];
       if (cache.length > 12) cache.remove(cache.keys.first);
     }
