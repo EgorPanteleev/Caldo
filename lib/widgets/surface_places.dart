@@ -34,18 +34,30 @@ class FieldSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final p = AppTheme.of(context);
-    return SurfaceBox(
-      surface: Surface.field,
-      colour: builtUnlessSet(context, Surface.field, p.panel),
-      radius: radius,
-      child: Theme(
-        data: theme.copyWith(
-          inputDecorationTheme: theme.inputDecorationTheme.copyWith(
-            filled: false,
+    // The surface is laid under the field, not round it: a glass clips
+    // what it holds, and an outlined field's floating label sits on its
+    // top edge, half of it above the box, so it was cut in two.
+    return Stack(
+      // Sized by the field, as it was when wrapped.
+      fit: StackFit.passthrough,
+      children: [
+        Positioned.fill(
+          child: SurfaceBox(
+            surface: Surface.field,
+            colour: builtUnlessSet(context, Surface.field, p.panel),
+            radius: radius,
+            child: const SizedBox.expand(),
           ),
         ),
-        child: child,
-      ),
+        Theme(
+          data: theme.copyWith(
+            inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+              filled: false,
+            ),
+          ),
+          child: child,
+        ),
+      ],
     );
   }
 }

@@ -21,7 +21,7 @@ import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/theme/app_theme.dart';
-import 'package:caldo/theme/effects.dart' show Surface;
+import 'package:caldo/theme/effects.dart' show Effect, EffectKind, Surface;
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/surface_places.dart';
 import 'package:caldo/widgets/chat_usage.dart';
@@ -5239,6 +5239,38 @@ IFS= read -r unused
           )
           .map((box) => (box.decoration as BoxDecoration?)?.color);
       expect(fills, contains(red));
+    });
+
+    testWidgets('a glass field leaves its floating label whole', (
+      tester,
+    ) async {
+      // The outlined field's label sits on its top edge, half above it:
+      // a glass laid round the field clipped it in two.
+      Look.current = Look.defaults.withGlass(Surface.field, true).withEffects(
+        Surface.field,
+        [
+          Effect(EffectKind.blur, const {'radius': 12.0}),
+        ],
+      );
+      addTearDown(() => Look.current = Look.defaults);
+      final s = S.forCode('en');
+      await pump(tester, 'en', const NewChatScreen());
+      final title = find.widgetWithText(TextField, s.chatTitle);
+      expect(
+        find.ancestor(of: title, matching: find.byType(BackdropFilter)),
+        findsNothing,
+      );
+      expect(
+        find.ancestor(of: title, matching: find.byType(ClipRRect)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.ancestor(of: title, matching: find.byType(FieldSurface)),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsWidgets,
+      );
     });
 
     testWidgets('offers files with the first message where they are taken', (
