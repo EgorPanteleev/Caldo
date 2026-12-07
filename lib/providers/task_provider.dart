@@ -320,8 +320,14 @@ class TaskProvider extends ChangeNotifier {
       _allByDay.putIfAbsent(dayOf(keep!), () => kept);
       _narrow();
     }
-    notifyListeners();
+    monthRead.value++;
   }
+
+  /// Fires when [loadMonth] has read a month in: only the calendar and the
+  /// day sheet over it show [tasksByDay], so telling every listener had
+  /// Schedule, kept built behind the calendar, rebuilt with each month
+  /// turned, in the middle of the swipe.
+  final ValueNotifier<int> monthRead = ValueNotifier<int>(0);
 
   Future<void> _readMonth(DateTime date) async {
     _month = DateTime(date.year, date.month);

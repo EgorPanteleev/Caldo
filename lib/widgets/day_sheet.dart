@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -63,8 +64,25 @@ class _DaySheetState extends State<_DaySheet> {
   /// How much of the screen the sheet may take while the keyboard is away.
   static const _most = 0.56;
 
+  /// The month read in under the sheet, which the provider tells apart
+  /// from its other changes ([TaskProvider.monthRead]).
+  ValueListenable<int>? _monthRead;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final read = Provider.of<TaskProvider>(context, listen: false).monthRead;
+    if (read != _monthRead) {
+      _monthRead?.removeListener(_reread);
+      _monthRead = read..addListener(_reread);
+    }
+  }
+
+  void _reread() => setState(() {});
+
   @override
   void dispose() {
+    _monthRead?.removeListener(_reread);
     _quickAdd.dispose();
     _below.dispose();
     super.dispose();

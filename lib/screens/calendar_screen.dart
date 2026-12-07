@@ -144,7 +144,18 @@ class _CalendarScreenState extends State<CalendarScreen>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _wide = Desk.wideOf(context);
+    final read = Provider.of<TaskProvider>(context, listen: false).monthRead;
+    if (read != _monthRead) {
+      _monthRead?.removeListener(_reread);
+      _monthRead = read..addListener(_reread);
+    }
   }
+
+  /// A month read in ([TaskProvider.monthRead]), which the provider tells
+  /// only the calendar and the day sheet of.
+  ValueListenable<int>? _monthRead;
+
+  void _reread() => setState(() {});
 
   /// What a desktop's keys ask of the calendar: the day so many days on,
   /// or the month so many months on.
@@ -165,6 +176,7 @@ class _CalendarScreenState extends State<CalendarScreen>
     DeskActions.instance
       ..step = null
       ..today = null;
+    _monthRead?.removeListener(_reread);
     _turning?.cancel();
     _hold.dispose();
     _edgeShown.dispose();
