@@ -4985,6 +4985,15 @@ IFS= read -r unused
         expect(frosted, findsNothing, reason: kept);
         await tester.pumpWidget(const SizedBox.shrink());
       }
+
+      // Unswitched, on a pipeline of a blur, it was frosted, and still is.
+      Look.current = Look.fromStorage(
+        '{"v":4,"pipelines":[{"id":1,"name":"Frost","effects":'
+        '[{"kind":"blur","radius":12}]}],"uses":{"field":1}}',
+      );
+      await pump(tester, 'en', const ChatScreen(chat: id));
+      expect(frosted, findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
 
     testWidgets('expands the message editor and keeps the same draft', (
