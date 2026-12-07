@@ -27,9 +27,13 @@ class TaskProvider extends ChangeNotifier {
     Background.changed.addListener(_changedOutside);
   }
 
+  bool _disposed = false;
+
   @override
   void dispose() {
+    _disposed = true;
     Background.changed.removeListener(_changedOutside);
+    monthRead.dispose();
     super.dispose();
   }
 
@@ -316,6 +320,7 @@ class TaskProvider extends ChangeNotifier {
   Future<void> loadMonth(DateTime date, {DateTime? keep}) async {
     final kept = keep == null ? null : _allByDay[dayOf(keep)];
     await _readMonth(date);
+    if (_disposed) return;
     if (kept != null) {
       _allByDay.putIfAbsent(dayOf(keep!), () => kept);
       _narrow();
