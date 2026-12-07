@@ -122,6 +122,7 @@ class _CalendarScreenState extends State<CalendarScreen>
       duration: const Duration(milliseconds: 280),
     );
     _expansion.addListener(_leaveWeek);
+    _expansion.addListener(_hidePanel);
     _carry.addListener(_watchEdges);
     _carry.addListener(_showWeek);
     DeskActions.instance
@@ -185,6 +186,7 @@ class _CalendarScreenState extends State<CalendarScreen>
     _dayController.dispose();
     _weekController.dispose();
     _weekShown.dispose();
+    _panelHidden.dispose();
     _expansion.dispose();
     _dayLists.dispose();
     _quickAdd.dispose();
@@ -218,6 +220,30 @@ class _CalendarScreenState extends State<CalendarScreen>
   /// the layout so the add field can tell what it is standing over once the
   /// keyboard has lifted it out of its own slot.
   double _panelVisible = 0;
+
+  /// How much of the day panel is cut off at its foot: what it is laid out
+  /// at past what shows. Between the week and the month it is laid out at
+  /// the week's height throughout, and the empty day's words are centred
+  /// in what shows by this much more room under them.
+  final _panelHidden = ValueNotifier<double>(0);
+
+  /// The grid's heights as last laid out: a week, the compact month, and
+  /// what the grid and the day share.
+  double _weekHeight = 0, _monthHeight = 0, _available = 0;
+
+  /// The day panel's height in the week, the most it ever shows.
+  double get _weekPanel => _available - _weekHeight - _handleHeight;
+
+  void _hidePanel() {
+    final t = _expansion.value;
+    _panelHidden.value = t < 0
+        ? _weekPanel - (_available - _gridAt(t) - _handleHeight)
+        : 0;
+  }
+
+  /// The grid's height at [t] of [_expansion].
+  double _gridAt(double t) =>
+      t >= 0 ? _monthHeight + _rangeUp * t : _weekHeight + _rangeDown * (1 + t);
 
   /// How far the field has climbed past the day panel and over the grid, as
   /// a fraction of the fade above it: nothing while it is over the panel or
@@ -891,6 +917,7 @@ class _CalendarScreenState extends State<CalendarScreen>
       rearranging: provider.rearranging,
       onReorder: provider.reorder,
       carry: _carry,
+      hidden: moves ? _panelHidden : null,
       hours: settings.dayAsHours,
       onHours: (on) => settings.update(dayAsHours: on),
     );
@@ -1195,6 +1222,9 @@ class _CalendarScreenState extends State<CalendarScreen>
                                 );
                                 final listHeight =
                                     available - month - _handleHeight;
+                                _available = available;
+                                _monthHeight = month;
+                                _weekHeight = week;
 
                                 // Built here rather than in the builder below, so
                                 // the same widget is handed back on every frame and
@@ -1248,44 +1278,56 @@ class _CalendarScreenState extends State<CalendarScreen>
                                                 offstage: !shown,
                                                 child: pager,
                                               ),
-                                          child: SurfaceBox(
-                                            colour: p.calendar,
-                                            surface: Surface.calendar,
-                                            child: PageView.builder(
-                                              controller: _weekController,
-                                              onPageChanged: _onWeekPageChanged,
-                                              itemBuilder: (context, i) {
-                                                final day = _dayOfWeekPage(
-                                                  i,
-                                                  mondayFirst,
-                                                );
-                                                final shown = DateTime(
-                                                  day.year,
-                                                  day.month,
-                                                );
-                                                return MonthGrid(
-                                                  month: shown,
-                                                  selected: day,
-                                                  mondayFirst: mondayFirst,
-                                                  tasksByDay:
-                                                      provider.tasksByDay,
-                                                  holidaysByDay: provider
-                                                      .daysAround(
-                                                        country,
-                                                        shown,
-                                                      ),
-                                                  eventsByDay:
-                                                      events?.byDay ?? const {},
-                                                  lists: provider.lists,
-                                                  animation:
-                                                      const AlwaysStoppedAnimation(
-                                                        -1.0,
-                                                      ),
-                                                  openHeight: opened,
-                                                  compactHeight: month,
-                                                  onSelect: _selectDay,
-                                                );
-                                              },
+                                          // Laid out at the week's height,
+                                          // the only one it is shown at:
+                                          // hidden it is still laid out, and
+                                          // followed the grid's height on
+                                          // every frame of opening.
+                                          child: OverflowBox(
+                                            alignment: Alignment.topCenter,
+                                            minHeight: week,
+                                            maxHeight: week,
+                                            child: SurfaceBox(
+                                              colour: p.calendar,
+                                              surface: Surface.calendar,
+                                              child: PageView.builder(
+                                                controller: _weekController,
+                                                onPageChanged:
+                                                    _onWeekPageChanged,
+                                                itemBuilder: (context, i) {
+                                                  final day = _dayOfWeekPage(
+                                                    i,
+                                                    mondayFirst,
+                                                  );
+                                                  final shown = DateTime(
+                                                    day.year,
+                                                    day.month,
+                                                  );
+                                                  return MonthGrid(
+                                                    month: shown,
+                                                    selected: day,
+                                                    mondayFirst: mondayFirst,
+                                                    tasksByDay:
+                                                        provider.tasksByDay,
+                                                    holidaysByDay: provider
+                                                        .daysAround(
+                                                          country,
+                                                          shown,
+                                                        ),
+                                                    eventsByDay:
+                                                        events?.byDay ??
+                                                        const {},
+                                                    lists: provider.lists,
+                                                    animation:
+                                                        const AlwaysStoppedAnimation(
+                                                          -1.0,
+                                                        ),
+                                                    openHeight: opened,
+                                                    compactHeight: month,
+                                                    onSelect: _selectDay,
+                                                  );
+                                                },
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -1312,16 +1354,18 @@ class _CalendarScreenState extends State<CalendarScreen>
                                   ),
                                   builder: (context, pager) {
                                     final t = _expansion.value;
-                                    final gridHeight = t >= 0
-                                        ? month + _rangeUp * t
-                                        : week + _rangeDown * (1 + t);
+                                    final gridHeight = _gridAt(t);
                                     final panelVisible =
                                         (available - gridHeight - _handleHeight)
                                             .clamp(0.0, available);
-                                    final panelLayout = math.max(
-                                      listHeight,
-                                      panelVisible,
-                                    );
+                                    // The week's height all the way between
+                                    // it and the month, which it is never
+                                    // taller than: laid out at the height
+                                    // it showed, the day's list was laid out
+                                    // again on every frame of the drag.
+                                    final panelLayout = t < 0
+                                        ? math.max(listHeight, _weekPanel)
+                                        : listHeight;
                                     _panelVisible = panelVisible;
                                     return Column(
                                       children: [
@@ -1764,6 +1808,9 @@ class _DayPanel extends StatelessWidget {
   final ValueChanged<List<Task>> onReorder;
   final Carry<DateTime> carry;
 
+  /// How much of the panel is cut off under what shows (`_panelHidden`).
+  final ValueListenable<double>? hidden;
+
   /// Whether the day is drawn as hours rather than as a list, and the
   /// switch on the bar that changes it.
   final bool hours;
@@ -1791,9 +1838,12 @@ class _DayPanel extends StatelessWidget {
     required this.rearranging,
     required this.onReorder,
     required this.carry,
+    this.hidden,
     required this.hours,
     required this.onHours,
   });
+
+  static final _none = ValueNotifier<double>(0);
 
   TaskList? _listOf(Task task) {
     for (final list in lists) {
@@ -1866,9 +1916,16 @@ class _DayPanel extends StatelessWidget {
                     onVerticalDragStart: onDragStart,
                     onVerticalDragUpdate: onDrag,
                     onVerticalDragEnd: onDragEnd,
-                    // Centred in what the tab bar leaves of the panel.
-                    child: Padding(
-                      padding: EdgeInsets.only(bottom: BarRoom.of(context)),
+                    // Centred in what the tab bar leaves of the panel, of
+                    // what shows of it.
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: hidden ?? _none,
+                      builder: (context, hidden, words) => Padding(
+                        padding: EdgeInsets.only(
+                          bottom: BarRoom.of(context) + hidden,
+                        ),
+                        child: words,
+                      ),
                       child: EmptyState(
                         icon: Icons.event_available_outlined,
                         title: S.of(context).nothingOnDay,

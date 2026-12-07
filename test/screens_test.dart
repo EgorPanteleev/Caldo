@@ -937,6 +937,58 @@ void main() {
     await drainDatabase(tester);
   });
 
+  testWidgets('the day is laid out once while the grid goes to the week', (
+    tester,
+  ) async {
+    // Laid out at the height it showed, the day's list was laid out again
+    // on every frame of the drag.
+    await pumpScreen(tester, const CalendarScreen());
+    final list = find.ancestor(
+      of: find.text('Ship'),
+      matching: find.byType(ReorderableTaskList),
+    );
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(calendarHandleKey)),
+    );
+    // Past the slop, then on down.
+    await gesture.moveBy(const Offset(0, -20));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, -10));
+    await tester.pump();
+    final first = tester.getSize(list);
+    await gesture.moveBy(const Offset(0, -20));
+    await tester.pump();
+    expect(tester.getSize(list), first);
+    await gesture.moveBy(const Offset(0, -200));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(tester.getSize(list), first, reason: 'the week\'s height');
+
+    // An empty day's words stay centred in what shows of it.
+    // A day beside today in the week, which has nothing on it.
+    final today = dayOf(DateTime.now());
+    final beside = [
+      for (final d in [1, -1])
+        find.text('${DateTime(today.year, today.month, today.day + d).day}'),
+    ].firstWhere((day) => day.hitTestable().evaluate().isNotEmpty);
+    await tester.tap(beside.hitTestable().first);
+    await tester.pumpAndSettle();
+    final empty = find.byType(EmptyState);
+    final foot = tester.getRect(empty).bottom;
+    final back = await tester.startGesture(
+      tester.getCenter(find.byKey(calendarHandleKey)),
+    );
+    await back.moveBy(const Offset(0, 30));
+    await tester.pump();
+    await back.moveBy(const Offset(0, 30));
+    await tester.pump();
+    expect(tester.getRect(empty).bottom, moreOrLessEquals(foot));
+    await back.up();
+    await tester.pumpAndSettle();
+    await drainDatabase(tester);
+  });
+
   testWidgets('a swipe on the week turns a week, not a month', (tester) async {
     await pumpScreen(tester, const CalendarScreen());
     final today = dayOf(DateTime.now());
