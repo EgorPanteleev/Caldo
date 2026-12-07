@@ -232,12 +232,13 @@ class _CalendarScreenState extends State<CalendarScreen>
   double _weekHeight = 0, _monthHeight = 0, _available = 0;
 
   /// The day panel's height in the week, the most it ever shows.
-  double get _weekPanel => _available - _weekHeight - _handleHeight;
+  double get _weekPanel =>
+      math.max(0.0, _available - _weekHeight - _handleHeight);
 
   void _hidePanel() {
     final t = _expansion.value;
     _panelHidden.value = t < 0
-        ? _weekPanel - (_available - _gridAt(t) - _handleHeight)
+        ? math.min(_weekPanel, _gridAt(t) - _weekHeight)
         : 0;
   }
 
@@ -1220,8 +1221,10 @@ class _CalendarScreenState extends State<CalendarScreen>
                                   1.0,
                                   double.infinity,
                                 );
-                                final listHeight =
-                                    available - month - _handleHeight;
+                                final listHeight = math.max(
+                                  0.0,
+                                  available - month - _handleHeight,
+                                );
                                 _available = available;
                                 _monthHeight = month;
                                 _weekHeight = week;
