@@ -1064,6 +1064,10 @@ void main() {
           transport: (_, _) => throw StateError('Realtime unavailable'),
         ),
         httpClient: MockClient((request) async {
+          // Lines still waiting for a worker: none.
+          if (request.url.path == '/rest/v1/chat_in') {
+            return http.Response('[]', 200, request: request);
+          }
           final query = request.url.queryParameters;
           requested.add(query);
           final backfill = query.containsKey('seq');
@@ -1187,8 +1191,12 @@ void main() {
     await show(cached);
     expect(latest, findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    expect(cached.items.length, 50);
-    expect(find.text('Another message'), findsNothing);
+    // What was still on its way comes back with it, its clock on.
+    expect(cached.items.length, 52);
+    expect(cached.items.where(TalkFeed.pending).map((i) => i.text), [
+      'A new message',
+      'Another message',
+    ]);
     await tester.pumpWidget(const SizedBox.shrink());
     reopen.complete();
   });
@@ -4488,7 +4496,8 @@ IFS= read -r unused
 
     Future<void> sendWhileAway(
       WidgetTester tester, {
-      required int status,
+      int status = 201,
+      Future<int>? answer,
     }) async {
       final now = DateTime.now();
       final agents = Agents.instance
@@ -4537,7 +4546,10 @@ IFS= read -r unused
               final row = jsonDecode(request.body) as Map<String, dynamic>;
               if (row['kind'] == 'line') sent.add(row);
             }
-            return http.Response('', status, request: request);
+            final code = request.method == 'POST' && answer != null
+                ? await answer
+                : status;
+            return http.Response('', code, request: request);
           }),
         ),
       ))!;
@@ -4558,13 +4570,13 @@ IFS= read -r unused
         await Future<void>.delayed(const Duration(milliseconds: 50));
       });
       await tester.pump();
-      expect(sent.map((r) => r['data']), ['Still there?']);
+      if (answer == null) expect(sent.map((r) => r['data']), ['Still there?']);
     }
 
     testWidgets('sends to a chat whose worker is away, and says it waits', (
       tester,
     ) async {
-      await sendWhileAway(tester, status: 201);
+      await sendWhileAway(tester);
       expect(
         find.text(
           'Desk is offline. Your message will go to the agent when its '
@@ -4592,8 +4604,39 @@ IFS= read -r unused
       await tester.pump(const Duration(seconds: 10));
     });
 
+    testWidgets('keeps a failed message ahead of what was typed since', (
+      tester,
+    ) async {
+      final failure = Completer<int>();
+      await sendWhileAway(tester, answer: failure.future);
+      await tester.enterText(find.byType(TextField), 'Next one');
+      await tester.runAsync(() async {
+        failure.complete(500);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Still there?\nNext one',
+      );
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('keeps a failed message for a chat left before it failed', (
+      tester,
+    ) async {
+      final failure = Completer<int>();
+      await sendWhileAway(tester, answer: failure.future);
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() async {
+        failure.complete(500);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      expect(Agents.instance.draftOf('away-talk').value, 'Still there?');
+    });
+
     test('words shown before the worker has them are pending, and can be '
-        'taken back', () {
+        'taken back until it writes them', () {
       final feed = TalkFeed.held('c', const []);
       addTearDown(feed.dispose);
       feed.said('Hello', 'k1');
@@ -4601,6 +4644,113 @@ IFS= read -r unused
       expect(TalkFeed.pending(feed.items.single), isTrue);
       feed.unsaid('k1');
       expect(feed.items, isEmpty);
+
+      feed
+        ..said('Again', 'k2')
+        ..hearItem({
+          'id': 'uk2',
+          'seq': 4,
+          'kind': 'user',
+          'body': {'text': 'Again'},
+        })
+        ..unsaid('k2');
+      expect(feed.items.single.id, 'uk2');
+      expect(TalkFeed.pending(feed.items.single), isFalse);
+    });
+
+    group('a line over a chat\'s channel', () {
+      late List<http.Request> requests;
+      late int insertStatus;
+      late List<Map<String, dynamic>> queued;
+      late SupabaseClient client;
+
+      setUp(() {
+        requests = [];
+        insertStatus = 201;
+        queued = [];
+        client = SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          // No socket: broadcasts fall back to REST, where they are seen.
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+          ),
+          httpClient: MockClient((request) async {
+            requests.add(request);
+            final path = request.url.path;
+            if (path == '/rest/v1/chat_in' && request.method == 'POST') {
+              return http.Response('', insertStatus, request: request);
+            }
+            if (path == '/rest/v1/chat_in') {
+              return http.Response(jsonEncode(queued), 200, request: request);
+            }
+            if (path.startsWith('/rest/v1/')) {
+              return http.Response('[]', 200, request: request);
+            }
+            return http.Response('', 202, request: request);
+          }),
+        );
+        Agents.instance.clientForTest = client;
+      });
+
+      tearDown(() async {
+        Agents.instance.clientForTest = null;
+        await client.dispose();
+      });
+
+      bool broadcast(http.Request r) => r.url.path.endsWith('/api/broadcast');
+      bool inserted(http.Request r) =>
+          r.url.path == '/rest/v1/chat_in' && r.method == 'POST';
+
+      test('is broadcast only after its row is kept', () async {
+        final feed = Agents.instance.talk('c-ok');
+        await Agents.instance.line('c-ok', 'Hi', over: feed);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        final insert = requests.indexWhere(inserted);
+        final cast = requests.indexWhere(broadcast);
+        expect(insert, isNonNegative);
+        expect(cast, greaterThan(insert));
+        expect(TalkFeed.pending(feed.items.single), isTrue);
+        feed.dispose();
+      });
+
+      test('is never broadcast, and taken back, when its row fails', () async {
+        insertStatus = 500;
+        final feed = Agents.instance.talk('c-fail');
+        await expectLater(
+          Agents.instance.line('c-fail', 'Hi', over: feed),
+          throwsA(anything),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(requests.where(broadcast), isEmpty);
+        expect(feed.items, isEmpty);
+        feed.dispose();
+      });
+
+      test('still waiting is shown again when the chat is reopened', () async {
+        final feed = Agents.instance.talk('c-away');
+        await Agents.instance.line('c-away', 'Hi', over: feed);
+        final key = feed.items.single.id.substring(1);
+        feed.dispose();
+        // The row the worker has not taken yet.
+        queued = [
+          {
+            'id': 1,
+            'chat_id': 'c-away',
+            'kind': 'line',
+            'data': 'Hi',
+            'key': key,
+            'created_at': '2026-12-07T10:00:00Z',
+          },
+        ];
+        final again = Agents.instance.talk('c-away');
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(again.items.single.text, 'Hi');
+        expect(again.items.single.id, 'u$key');
+        expect(TalkFeed.pending(again.items.single), isTrue);
+        again.dispose();
+      });
     });
 
     Future<void> checkDraftPhoto(
