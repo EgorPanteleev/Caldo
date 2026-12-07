@@ -50,6 +50,35 @@ void main() {
     return texts.first.style!.color!;
   }
 
+  testWidgets('a grid built again keeps the days that have not changed', (
+    tester,
+  ) async {
+    // The calendar is rebuilt whole by a pick, a month turned and a month
+    // read back; every day built again each time was where swipes stuttered.
+    Task task(String title, int day) => Task(
+      id: day,
+      listId: 1,
+      title: title,
+      dueAt: DateTime(2026, 9, day).millisecondsSinceEpoch,
+      createdAt: 0,
+    );
+    // Read back as new tasks of the same rows, as a month read in is.
+    Map<DateTime, List<Task>> read(String tenth) => {
+      DateTime(2026, 9, 3): [task('Call', 3)],
+      DateTime(2026, 9, 10): [task(tenth, 10)],
+    };
+    Widget cellOf(int day) =>
+        tester.widget(find.byKey(ValueKey(DateTime(2026, 9, day))));
+
+    await pumpGrid(tester, tasks: read('Pay'));
+    final third = cellOf(3);
+    final tenth = cellOf(10);
+    await pumpGrid(tester, tasks: read('Pay rent'));
+
+    expect(identical(cellOf(3), third), isTrue);
+    expect(identical(cellOf(10), tenth), isFalse);
+  });
+
   testWidgets('only Sundays are red', (tester) async {
     await pumpGrid(tester);
 

@@ -257,6 +257,20 @@ void main() {
     expect(provider.tasksForDay(today.add(const Duration(days: 1))), isEmpty);
   });
 
+  test('reading a month in tells the calendar, not every screen', () async {
+    // Schedule is kept built behind the calendar and listens to the whole
+    // provider; a month turned used to rebuild it in the middle of a swipe.
+    final provider = await seedProvider();
+    var told = 0;
+    var heard = 0;
+    provider.addListener(() => told++);
+    provider.monthRead.addListener(() => heard++);
+    await provider.loadMonth(DateTime(2026, 3));
+
+    expect(told, 0);
+    expect(heard, 1);
+  });
+
   test('the calendar keeps the months either side of it read', () async {
     // Both neighbours are on screen while the grid is swiped, and the month
     // changes halfway: the one going out lost its tasks as it went.

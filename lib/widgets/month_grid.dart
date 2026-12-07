@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -384,6 +385,21 @@ class _MonthGridState extends State<MonthGrid>
   late bool _markers;
   late bool _titles;
 
+  /// Every day's cell as last built, handed back as the same widget while
+  /// nothing it shows has changed, so Flutter skips it. The calendar is
+  /// rebuilt whole by a day picked, a month turned and a month's tasks
+  /// read back — three times for one swipe — and each time all forty-two
+  /// days of every grid on screen were built again for nothing: measured,
+  /// thousands of widgets in the frame the month changed, which is where
+  /// a swipe stuttered.
+  final _cells = <DateTime, _DayCell>{};
+
+  /// The marks' and titles' fades, kept with the animation they follow:
+  /// new ones each build would make every cell look changed.
+  Object? _fadesOf;
+  late Animation<double> _markerFade;
+  late Animation<double> _titleFade;
+
   Animation<double> get _state =>
       widget.animation ??
       AlwaysStoppedAnimation(
@@ -411,7 +427,12 @@ class _MonthGridState extends State<MonthGrid>
       _was = old.selected;
       _fade.forward(from: 0);
     }
+    if (old.month != widget.month || old.mondayFirst != widget.mondayFirst) {
+      _cells.clear();
+    }
   }
+
+  void _select(DateTime day) => widget.onSelect(day);
 
   @override
   void dispose() {
@@ -435,13 +456,51 @@ class _MonthGridState extends State<MonthGrid>
     }
   }
 
+  /// [day]'s cell: the one built before if it would show the same.
+  _DayCell _cell(
+    DateTime day, {
+    required DateTime today,
+    required double? markerRoom,
+  }) {
+    final enabled =
+        (widget.firstDate == null || !day.isBefore(widget.firstDate!)) &&
+        (widget.lastDate == null || !day.isAfter(widget.lastDate!));
+    final cell = _DayCell(
+      key: ValueKey(day),
+      day: day,
+      inMonth: day.month == widget.month.month,
+      isToday: day == today,
+      enabled: enabled,
+      markers: _markers ? _markerFade : null,
+      titles: _titles ? _titleFade : null,
+      markerRoom: markerRoom,
+      tasks: widget.tasksByDay[day] ?? const [],
+      holidays: widget.holidaysByDay[day] ?? const [],
+      events: widget.eventsByDay[day] ?? const [],
+      lists: widget.lists,
+      sizes: widget.sizes,
+      onTap: enabled ? _select : null,
+      onOpen: widget.onOpen,
+      onMove: widget.onMove,
+    );
+    final kept = _cells[day];
+    if (kept != null && kept.shows(cell)) return kept;
+    return _cells[day] = cell;
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     final today = dayOf(DateTime.now());
     final state = _state;
-    final markers = _Mapped(state, _markerOpacity);
-    final titles = _Mapped(state, _titleOpacity);
+    // A grid that does not move is handed a stopped animation made afresh
+    // each build (see [_state]), the same one only by its value.
+    final fadesOf = widget.animation ?? state.value;
+    if (fadesOf != _fadesOf) {
+      _fadesOf = fadesOf;
+      _markerFade = _Mapped(state, _markerOpacity);
+      _titleFade = _Mapped(state, _titleOpacity);
+    }
     final layout = MonthLayout(
       month: widget.month,
       mondayFirst: widget.mondayFirst,
@@ -481,33 +540,10 @@ class _MonthGridState extends State<MonthGrid>
                 children: [
                   for (var col = 0; col < 7; col++)
                     Expanded(
-                      child: Builder(
-                        builder: (context) {
-                          final day = layout.dayOfCell(row, col);
-                          final enabled =
-                              (widget.firstDate == null ||
-                                  !day.isBefore(widget.firstDate!)) &&
-                              (widget.lastDate == null ||
-                                  !day.isAfter(widget.lastDate!));
-                          return _DayCell(
-                            key: ValueKey(day),
-                            day: day,
-                            inMonth: day.month == widget.month.month,
-                            isToday: day == today,
-                            enabled: enabled,
-                            markers: _markers ? markers : null,
-                            titles: _titles ? titles : null,
-                            markerRoom: markerRoom,
-                            tasks: widget.tasksByDay[day] ?? const [],
-                            holidays: widget.holidaysByDay[day] ?? const [],
-                            events: widget.eventsByDay[day] ?? const [],
-                            lists: widget.lists,
-                            sizes: widget.sizes,
-                            onTap: enabled ? () => widget.onSelect(day) : null,
-                            onOpen: widget.onOpen,
-                            onMove: widget.onMove,
-                          );
-                        },
+                      child: _cell(
+                        layout.dayOfCell(row, col),
+                        today: today,
+                        markerRoom: markerRoom,
                       ),
                     ),
                 ],
@@ -799,7 +835,10 @@ class _DayCell extends StatelessWidget {
   final List<CalendarEvent> events;
   final List<TaskList> lists;
   final MonthSizes sizes;
-  final VoidCallback? onTap;
+
+  /// Told [day] when it is tapped: one callback for every day, so a cell
+  /// built again has the same one and can be seen to be unchanged.
+  final ValueChanged<DateTime>? onTap;
   final ValueChanged<Task>? onOpen;
   final void Function(Task task, DateTime day)? onMove;
 
@@ -842,6 +881,46 @@ class _DayCell extends StatelessWidget {
       if (list.id == task.listId) return list;
     }
     return null;
+  }
+
+  /// Whether [other] would draw what this does. A month read back hands
+  /// out new tasks of the same rows, so they are compared by what a day
+  /// shows of them — unless a title can be clicked or dragged, which hands
+  /// on the task itself and must hand on the one read last. Holidays and
+  /// events come from maps kept between builds.
+  bool shows(_DayCell other) =>
+      day == other.day &&
+      inMonth == other.inMonth &&
+      isToday == other.isToday &&
+      enabled == other.enabled &&
+      markers == other.markers &&
+      titles == other.titles &&
+      markerRoom == other.markerRoom &&
+      _sameTasks(other) &&
+      listEquals(holidays, other.holidays) &&
+      listEquals(events, other.events) &&
+      listEquals(lists, other.lists) &&
+      sizes == other.sizes &&
+      onTap == other.onTap &&
+      onOpen == other.onOpen &&
+      onMove == other.onMove;
+
+  bool _sameTasks(_DayCell other) {
+    if (onOpen != null || onMove != null) {
+      return listEquals(tasks, other.tasks);
+    }
+    if (tasks.length != other.tasks.length) return false;
+    for (var i = 0; i < tasks.length; i++) {
+      final a = tasks[i];
+      final b = other.tasks[i];
+      if (a.title != b.title ||
+          a.done != b.done ||
+          a.listId != b.listId ||
+          a.styleId != b.styleId) {
+        return false;
+      }
+    }
+    return true;
   }
 
   @override
@@ -942,7 +1021,7 @@ class _DayCell extends StatelessWidget {
 
     final contentTop = sizes.contentTop;
     final cell = GestureDetector(
-      onTap: onTap,
+      onTap: onTap == null ? null : () => onTap!(day),
       behavior: HitTestBehavior.opaque,
       child: Padding(
         padding: const EdgeInsets.all(padding + outline),
