@@ -394,6 +394,10 @@ class _MonthGridState extends State<MonthGrid>
   /// a swipe stuttered.
   final _cells = <DateTime, _DayCell>{};
 
+  /// The marks and titles laid over each of [_cells], kept with it.
+  final _markCells = <DateTime, _DayPart>{};
+  final _titleCells = <DateTime, _DayPart>{};
+
   /// The marks' and titles' fades, kept with the animation they follow:
   /// new ones each build would make every cell look changed.
   Object? _fadesOf;
@@ -429,10 +433,67 @@ class _MonthGridState extends State<MonthGrid>
     }
     if (old.month != widget.month || old.mondayFirst != widget.mondayFirst) {
       _cells.clear();
+      _markCells.clear();
+      _titleCells.clear();
     }
   }
 
   void _select(DateTime day) => widget.onSelect(day);
+
+  /// Whether the days' marks and titles are drawn in a layer each over the
+  /// grid rather than each day in its own cell. Fading in or out as the
+  /// month opens, each day's were a layer of their own, part see-through,
+  /// which the GPU may have to draw apart and lay back: one for every day
+  /// with something in it, every frame of the drag, which is where opening
+  /// and closing the month stuttered. As one layer they cost one. A
+  /// desktop's titles are clicked and dragged as part of their day, so they
+  /// stay in it; its month does not move, and they never fade there.
+  bool get _marksApart => widget.onOpen == null && widget.onMove == null;
+
+  /// [cell]'s marks or titles for the layers over the grid, the same as
+  /// before while the cell is.
+  _DayPart _partOf(_DayCell cell, {required bool titles}) {
+    final parts = titles ? _titleCells : _markCells;
+    final kept = parts[cell.day];
+    if (kept != null && identical(kept.cell, cell)) return kept;
+    return parts[cell.day] = _DayPart(cell, titles: titles);
+  }
+
+  /// A layer of every day's marks or titles, placed and clipped as their
+  /// days are and fading as one; a tap on one goes through to its day.
+  Widget _layer(
+    List<List<_DayCell>> cells,
+    _Rows grid, {
+    required bool titles,
+  }) => IgnorePointer(
+    key: ValueKey(titles),
+    child: FadeTransition(
+      opacity: titles ? _titleFade : _markerFade,
+      child: _Rows(
+        month: grid.month,
+        mondayFirst: grid.mondayFirst,
+        selected: grid.selected,
+        was: grid.was,
+        state: grid.state,
+        fade: grid.fade,
+        rowExtent: grid.rowExtent,
+        rule: grid.rule,
+        outline: grid.outline,
+        marks: false,
+        children: [
+          for (final week in cells)
+            RepaintBoundary(
+              child: Row(
+                children: [
+                  for (final cell in week)
+                    Expanded(child: _partOf(cell, titles: titles)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 
   @override
   void dispose() {
@@ -482,6 +543,7 @@ class _MonthGridState extends State<MonthGrid>
       onTap: enabled ? _select : null,
       onOpen: widget.onOpen,
       onMove: widget.onMove,
+      marksApart: _marksApart,
     );
     final kept = _cells[day];
     if (kept != null && kept.shows(cell)) return kept;
@@ -519,36 +581,51 @@ class _MonthGridState extends State<MonthGrid>
               widget.sizes.contentTop -
               2;
 
+    final cells = [
+      for (var row = 0; row < rows; row++)
+        [
+          for (var col = 0; col < 7; col++)
+            _cell(
+              layout.dayOfCell(row, col),
+              today: today,
+              markerRoom: markerRoom,
+            ),
+        ],
+    ];
+    final rowExtent = widget.openHeight == null
+        ? null
+        : widget.openHeight! / rows;
+    final grid = _Rows(
+      month: widget.month,
+      mondayFirst: widget.mondayFirst,
+      selected: widget.selected,
+      was: _was,
+      state: state,
+      fade: _fade,
+      rowExtent: rowExtent,
+      rule: p.border,
+      outline: p.muted,
+      children: [
+        // Each week painted once and kept: a frame of the calendar moving
+        // only places and clips them again, without drawing a day.
+        for (final week in cells)
+          RepaintBoundary(
+            child: Row(
+              children: [for (final cell in week) Expanded(child: cell)],
+            ),
+          ),
+      ],
+    );
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: MonthLayout.inset),
-      child: _Rows(
-        month: widget.month,
-        mondayFirst: widget.mondayFirst,
-        selected: widget.selected,
-        was: _was,
-        state: state,
-        fade: _fade,
-        rowExtent: widget.openHeight == null ? null : widget.openHeight! / rows,
-        rule: p.border,
-        outline: p.muted,
+      // Always a stack, so the grid is kept as the layers come and go.
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          // Each week painted once and kept: a frame of the calendar moving
-          // only places and clips them again, without drawing a day.
-          for (var row = 0; row < rows; row++)
-            RepaintBoundary(
-              child: Row(
-                children: [
-                  for (var col = 0; col < 7; col++)
-                    Expanded(
-                      child: _cell(
-                        layout.dayOfCell(row, col),
-                        today: today,
-                        markerRoom: markerRoom,
-                      ),
-                    ),
-                ],
-              ),
-            ),
+          grid,
+          if (_marksApart && _markers) _layer(cells, grid, titles: false),
+          if (_marksApart && _titles) _layer(cells, grid, titles: true),
         ],
       ),
     );
@@ -594,6 +671,10 @@ class _Rows extends MultiChildRenderObjectWidget {
   final Color rule;
   final Color outline;
 
+  /// Whether the rules between the weeks and the selected day's outline are
+  /// drawn: not by the layer of titles laid over the grid.
+  final bool marks;
+
   const _Rows({
     required this.month,
     required this.mondayFirst,
@@ -604,6 +685,7 @@ class _Rows extends MultiChildRenderObjectWidget {
     required this.rowExtent,
     required this.rule,
     required this.outline,
+    this.marks = true,
     required super.children,
   });
 
@@ -643,6 +725,7 @@ class _RenderRows extends RenderBox
     if (old.rowExtent != value.rowExtent ||
         old.month != value.month ||
         old.mondayFirst != value.mondayFirst ||
+        old.marks != value.marks ||
         old.selected != value.selected) {
       markNeedsLayout();
     } else {
@@ -742,6 +825,7 @@ class _RenderRows extends RenderBox
       }
       child = data.nextSibling;
     }
+    if (!_widget.marks) return;
 
     final canvas = context.canvas;
     canvas.save();
@@ -842,6 +926,10 @@ class _DayCell extends StatelessWidget {
   final ValueChanged<Task>? onOpen;
   final void Function(Task task, DateTime day)? onMove;
 
+  /// Whether the marks and titles are left out, to be drawn by [_DayPart]s
+  /// in layers over the whole grid instead (see [MonthGrid]).
+  final bool marksApart;
+
   const _DayCell({
     super.key,
     required this.day,
@@ -859,6 +947,7 @@ class _DayCell extends StatelessWidget {
     required this.onTap,
     this.onOpen,
     this.onMove,
+    this.marksApart = false,
   });
 
   /// Air around the cell, inside which the selected day's outline is drawn.
@@ -903,7 +992,8 @@ class _DayCell extends StatelessWidget {
       sizes == other.sizes &&
       onTap == other.onTap &&
       onOpen == other.onOpen &&
-      onMove == other.onMove;
+      onMove == other.onMove &&
+      marksApart == other.marksApart;
 
   bool _sameTasks(_DayCell other) {
     if (onOpen != null || onMove != null) {
@@ -923,12 +1013,68 @@ class _DayCell extends StatelessWidget {
     return true;
   }
 
+  /// [task]'s colour in this day: its own, dimmed when it is done, and a
+  /// little when every task of the day is.
+  Color _colourOf(BuildContext context, Task task) {
+    final allDone = tasks.isNotEmpty && tasks.every((t) => t.done);
+    return colorOfTask(
+      task,
+      _listOf(task),
+      fallback: AppTheme.accentOf(context).color,
+    ).withValues(alpha: task.done ? 0.35 : (allDone ? 0.55 : 1));
+  }
+
+  /// A bar for each thing happening on the day, holidays first, in the room
+  /// a compact day has under its number; null for none.
+  Widget? _markers(BuildContext context) {
+    if (holidays.isEmpty && events.isEmpty && tasks.isEmpty) return null;
+    final bars = _MarkerBars(
+      colors: [
+        for (final holiday in holidays) holiday.color,
+        for (final event in events) event.color,
+        for (final task in tasks) _colourOf(context, task),
+      ],
+    );
+    return Align(
+      alignment: Alignment.topCenter,
+      child: markerRoom == null
+          ? bars
+          : SizedBox(
+              height: math.max(0.0, markerRoom!),
+              child: Align(alignment: Alignment.topCenter, child: bars),
+            ),
+    );
+  }
+
+  /// The day's titles as chips, the room under the number filled with them.
+  Widget _titles(BuildContext context) {
+    final p = AppTheme.of(context);
+    return _DayTitles(
+      entries: [
+        for (final holiday in holidays)
+          (label: holiday.name, color: holiday.color, done: false, task: null),
+        for (final event in events)
+          (label: event.title, color: event.color, done: false, task: null),
+        for (final task in tasks)
+          (
+            label: task.title,
+            color: _colourOf(context, task),
+            done: task.done,
+            task: task,
+          ),
+      ],
+      muted: p.faint,
+      text: p.text,
+      ground: p.calendar,
+      sizes: sizes,
+      onOpen: onOpen,
+      draggable: onMove != null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    final accent = AppTheme.accentOf(context);
-    final open = tasks.where((t) => !t.done).toList();
-    final allDone = tasks.isNotEmpty && open.isEmpty;
 
     // Only Sundays are red; a holiday says so with its green mark instead.
     final isRed = Dates.isSunday(day);
@@ -954,12 +1100,6 @@ class _DayCell extends StatelessWidget {
     } else {
       numberColor = p.text;
     }
-
-    Color taskColor(Task task) => colorOfTask(
-      task,
-      _listOf(task),
-      fallback: accent.color,
-    ).withValues(alpha: task.done ? 0.35 : (allDone ? 0.55 : 1));
 
     // Today wears a badge and the selected day a thin neutral outline: the
     // accent on both was far too loud for a grid of numbers.
@@ -1012,13 +1152,6 @@ class _DayCell extends StatelessWidget {
       ),
     );
 
-    final markerColours = [
-      for (final holiday in holidays) holiday.color,
-      for (final event in events) event.color,
-      for (final task in tasks) taskColor(task),
-    ];
-    final markerBars = _MarkerBars(colors: markerColours);
-
     final contentTop = sizes.contentTop;
     final cell = GestureDetector(
       onTap: onTap == null ? null : () => onTap!(day),
@@ -1050,56 +1183,13 @@ class _DayCell extends StatelessWidget {
                     bottom: 2,
                     child: Stack(
                       children: [
-                        if (markers != null && markerColours.isNotEmpty)
-                          Align(
-                            alignment: Alignment.topCenter,
-                            child: FadeTransition(
-                              opacity: markers!,
-                              child: markerRoom == null
-                                  ? markerBars
-                                  : SizedBox(
-                                      height: math.max(0.0, markerRoom!),
-                                      child: Align(
-                                        alignment: Alignment.topCenter,
-                                        child: markerBars,
-                                      ),
-                                    ),
-                            ),
-                          ),
-                        if (titles != null)
+                        if (markers != null && !marksApart)
+                          if (_markers(context) case final bars?)
+                            FadeTransition(opacity: markers!, child: bars),
+                        if (titles != null && !marksApart)
                           FadeTransition(
                             opacity: titles!,
-                            child: _DayTitles(
-                              entries: [
-                                for (final holiday in holidays)
-                                  (
-                                    label: holiday.name,
-                                    color: holiday.color,
-                                    done: false,
-                                    task: null,
-                                  ),
-                                for (final event in events)
-                                  (
-                                    label: event.title,
-                                    color: event.color,
-                                    done: false,
-                                    task: null,
-                                  ),
-                                for (final task in tasks)
-                                  (
-                                    label: task.title,
-                                    color: taskColor(task),
-                                    done: task.done,
-                                    task: task,
-                                  ),
-                              ],
-                              muted: p.faint,
-                              text: p.text,
-                              ground: p.calendar,
-                              sizes: sizes,
-                              onOpen: onOpen,
-                              draggable: onMove != null,
-                            ),
+                            child: _titles(context),
                           ),
                       ],
                     ),
@@ -1114,6 +1204,39 @@ class _DayCell extends StatelessWidget {
     if (move == null) return cell;
     return _DropDay(day: day, onMove: move, child: cell);
   }
+}
+
+/// [cell]'s marks or its titles alone, where the cell would have drawn
+/// them: a day of the layer that fades as one (see [MonthGrid]).
+class _DayPart extends StatelessWidget {
+  final _DayCell cell;
+  final bool titles;
+
+  const _DayPart(this.cell, {required this.titles});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(_DayCell.padding + _DayCell.outline),
+    child: LayoutBuilder(
+      builder: (context, box) {
+        final part = box.maxHeight > cell.sizes.contentTop + 2
+            ? (titles ? cell._titles(context) : cell._markers(context))
+            : null;
+        return Stack(
+          children: [
+            if (part != null)
+              Positioned(
+                top: cell.sizes.contentTop,
+                left: 0,
+                right: 0,
+                bottom: 2,
+                child: part,
+              ),
+          ],
+        );
+      },
+    ),
+  );
 }
 
 /// A day of a desktop's month, as somewhere a task's title can be dragged
