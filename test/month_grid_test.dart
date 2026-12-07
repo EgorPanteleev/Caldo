@@ -4,6 +4,7 @@ import 'package:caldo/models/task_list.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/widgets/month_grid.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -77,6 +78,79 @@ void main() {
 
     expect(identical(cellOf(3), third), isTrue);
     expect(identical(cellOf(10), tenth), isFalse);
+  });
+
+  testWidgets('a moving month fades its marks and titles as one layer each', (
+    tester,
+  ) async {
+    // Each day's own fade was a layer the GPU drew apart: one per busy day,
+    // every frame of opening or closing the month, which is where it lagged.
+    final state = AnimationController(
+      vsync: const TestVSync(),
+      lowerBound: -1,
+      upperBound: 1,
+      value: 0,
+    );
+    addTearDown(state.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(AppAccent.presets.first),
+        home: Scaffold(
+          body: SizedBox(
+            height: 520,
+            child: MonthGrid(
+              month: month,
+              selected: DateTime(2026, 9, 1),
+              mondayFirst: true,
+              tasksByDay: {
+                for (var day = 1; day <= 30; day++)
+                  DateTime(2026, 9, day): [
+                    Task(
+                      listId: 1,
+                      title: 'Day $day',
+                      dueAt: DateTime(2026, 9, day).millisecondsSinceEpoch,
+                      createdAt: 0,
+                    ),
+                  ],
+              },
+              lists: [work],
+              animation: state,
+              openHeight: 520,
+              compactHeight: 300,
+              onSelect: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    int partlySeen() {
+      var count = 0;
+      void walk(Layer layer) {
+        if (layer is OpacityLayer) {
+          final alpha = layer.alpha ?? 255;
+          if (alpha > 0 && alpha < 255) count++;
+        }
+        if (layer is ContainerLayer) {
+          for (
+            var child = layer.firstChild;
+            child != null;
+            child = child.nextSibling
+          ) {
+            walk(child);
+          }
+        }
+      }
+
+      walk(tester.binding.renderViews.first.debugLayer!);
+      return count;
+    }
+
+    // Partway open, where the marks are going and the titles coming.
+    state.value = 0.4;
+    await tester.pump();
+    expect(find.text('Day 10'), findsOneWidget);
+    expect(partlySeen(), 2);
   });
 
   testWidgets('only Sundays are red', (tester) async {
