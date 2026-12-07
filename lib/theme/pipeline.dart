@@ -21,8 +21,8 @@ class Pipeline {
   /// theme without one leaves each surface its own colour.
   final Map<String, int> _colours;
 
-  /// The alpha a glass lays the base colour at over its effects; null
-  /// keeps each glass's own. An opaque surface is filled with it whole.
+  /// The alpha the base colour is laid at, over a glass's effects or as
+  /// a fill; null keeps each surface's own.
   final double? opacity;
 
   /// Drawn first to last, as a surface's own are.

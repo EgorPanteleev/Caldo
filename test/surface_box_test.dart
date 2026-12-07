@@ -58,7 +58,7 @@ void main() {
   testWidgets('a sheet is filled with the popups\' colour as set', (
     tester,
   ) async {
-    // As built: the ground's black, grained.
+    // As built: the ground's black.
     await openSheet(tester, Look.defaults);
     expect(fillsIn(tester), isNot(contains(red)));
 
@@ -79,14 +79,18 @@ void main() {
     );
   });
 
-  testWidgets('popups made a glass blur what is under the sheet', (
+  testWidgets('popups with a blur are a glass over what is under', (
     tester,
   ) async {
     await openSheet(
       tester,
       Look.defaults
-          .withColour(Surface.popups, Brightness.dark, red)
-          .withGlass(Surface.popups, true),
+          .withColour(
+            Surface.popups,
+            Brightness.dark,
+            red.withValues(alpha: 0.5),
+          )
+          .withEffects(Surface.popups, [Effect(EffectKind.blur)]),
     );
     expect(
       find.descendant(
@@ -114,8 +118,11 @@ void main() {
     );
     expect(dimOf(tester), blue);
 
-    // Made a glass, it frosts the screen behind the sheet.
-    await openSheet(tester, Look.defaults.withGlass(Surface.dim, true));
+    // With a blur, it frosts the screen behind the sheet.
+    await openSheet(
+      tester,
+      Look.defaults.withEffects(Surface.dim, [Effect(EffectKind.blur)]),
+    );
     expect(
       find.descendant(
         of: find.byType(Stack),

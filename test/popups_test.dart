@@ -59,7 +59,6 @@ void main() {
       tester.element(find.byWidget(box)),
       Surface.popups,
       colour: box.colour,
-      glass: box.glass,
       effects: box.effects,
     );
     // As built: the panel's grey, plain, and the dialog's own fill clear.
@@ -77,12 +76,9 @@ void main() {
   testWidgets('a dialog takes the popups as set: glass, with a blur', (
     tester,
   ) async {
-    Look.current = Look.defaults.withGlass(Surface.popups, true).withEffects(
-      Surface.popups,
-      [
-        Effect(EffectKind.blur, const {'radius': 20.0}),
-      ],
-    );
+    Look.current = Look.defaults.withEffects(Surface.popups, [
+      Effect(EffectKind.blur, const {'radius': 20.0}),
+    ]);
     await openDialog(tester);
     expect(find.byType(BackdropFilter), findsWidgets);
   });
@@ -96,12 +92,9 @@ void main() {
     Navigator.of(tester.element(find.text('Delete?'))).pop();
     await tester.pumpAndSettle();
 
-    Look.current = Look.defaults.withGlass(Surface.dim, true).withEffects(
-      Surface.dim,
-      [
-        Effect(EffectKind.blur, const {'radius': 12.0}),
-      ],
-    );
+    Look.current = Look.defaults.withEffects(Surface.dim, [
+      Effect(EffectKind.blur, const {'radius': 12.0}),
+    ]);
     await openDialog(tester);
     expect(boxOf(tester, Surface.dim), isNotNull);
     expect(find.byType(BackdropFilter), findsOneWidget);

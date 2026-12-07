@@ -5256,7 +5256,6 @@ class _InputRow extends StatelessWidget {
               surface: Surface.field,
               radius: radius,
               colour: p.field.withValues(alpha: 0.72),
-              glass: true,
               effects: [
                 Effect(EffectKind.blur, const {'radius': 12.0}),
               ],

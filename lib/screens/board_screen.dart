@@ -804,13 +804,12 @@ class BoardCard extends StatelessWidget {
         ),
     ];
 
-    // The cards' surface in the board's flat grey, with none of the frost
-    // a task's card has, until the cards' effects are set; ink over it. A
-    // glass casts no shadow up through itself.
+    // The cards' surface in the board's flat grey until the cards'
+    // effects are set; ink over it. A glass casts no shadow up through
+    // itself.
     final glass = SurfaceBox.drawnOf(
       context,
       Surface.cards,
-      glass: false,
       effects: const [],
     ).glass;
     return Padding(
@@ -830,7 +829,6 @@ class BoardCard extends StatelessWidget {
         child: SurfaceBox(
           surface: Surface.cards,
           colour: dark ? p.panelHi : p.panel,
-          glass: false,
           effects: const [],
           radius: BorderRadius.circular(radius),
           child: Material(

@@ -125,10 +125,9 @@ Widget _onSurface(BuildContext context, Dialog dialog) {
     child: SurfaceBox(
       surface: Surface.popups,
       radius: radius,
-      // A dialog was built in the panel's grey, plain, where a sheet is the
-      // ground with its grain: kept until the popups' own are set.
+      // A dialog was built in the panel's grey where a sheet is the
+      // ground: kept until the popups' own are set.
       colour: dialog.backgroundColor ?? theme.backgroundColor,
-      glass: false,
       effects: const [],
       child: _Inked(child: dialog.child ?? const SizedBox.shrink()),
     ),
@@ -148,15 +147,14 @@ class _Inked extends StatelessWidget {
 }
 
 /// The dim behind a popup (Surface.dim): the colour the route was built
-/// with until the dim's own is set; with effects, or as a glass, drawn by
+/// with until the dim's own is set; with effects drawn by
 /// a [SurfaceBox] over the whole screen, fading in as the route does — a
 /// blur there frosts the screen behind.
 mixin _Dims<T> on ModalRoute<T> {
   /// The colour the route was built to dim with.
   Color? get builtDim;
 
-  /// Whether it was built to dim as a glass, and with what effects.
-  bool get builtDimGlass => false;
+  /// The effects it was built to dim with.
   List<Effect> get builtDimEffects => const [];
 
   SurfaceDrawn? get _dim {
@@ -167,7 +165,6 @@ mixin _Dims<T> on ModalRoute<T> {
       context,
       Surface.dim,
       colour: built,
-      glass: builtDimGlass,
       effects: builtDimEffects,
     );
   }
@@ -178,7 +175,7 @@ mixin _Dims<T> on ModalRoute<T> {
   @override
   Widget buildModalBarrier() {
     final dim = _dim;
-    if (dim == null || (!dim.glass && dim.effects.isEmpty)) {
+    if (dim == null || dim.effects.isEmpty) {
       // A plain colour, as Flutter draws it.
       return super.buildModalBarrier();
     }
@@ -191,7 +188,6 @@ mixin _Dims<T> on ModalRoute<T> {
             child: SurfaceBox(
               surface: Surface.dim,
               colour: builtDim,
-              glass: builtDimGlass,
               effects: builtDimEffects,
               child: const SizedBox.expand(),
             ),

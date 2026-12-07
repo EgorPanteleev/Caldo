@@ -4963,13 +4963,13 @@ IFS= read -r unused
       expect(frosted, findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
 
-      // Glass, then Solid again, as on the Fields page: Solid is the
+      // A blur, then none again, as on the Fields page: none is the
       // fields' stock, but picked, and kept through save and reload.
       final picked = Look.defaults
-          .withGlass(Surface.field, true)
-          .withGlass(Surface.field, false);
+          .withEffects(Surface.field, [Effect(EffectKind.blur)])
+          .withEffects(Surface.field, const []);
       Look.current = Look.fromStorage(picked.toStorage());
-      expect(Look.current.glassSet(Surface.field), isTrue);
+      expect(Look.current.effectsSet(Surface.field), isTrue);
       await pump(tester, 'en', const ChatScreen(chat: id));
       expect(frosted, findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -5246,12 +5246,9 @@ IFS= read -r unused
     ) async {
       // The outlined field's label sits on its top edge, half above it:
       // a glass laid round the field clipped it in two.
-      Look.current = Look.defaults.withGlass(Surface.field, true).withEffects(
-        Surface.field,
-        [
-          Effect(EffectKind.blur, const {'radius': 12.0}),
-        ],
-      );
+      Look.current = Look.defaults.withEffects(Surface.field, [
+        Effect(EffectKind.blur, const {'radius': 12.0}),
+      ]);
       addTearDown(() => Look.current = Look.defaults);
       final s = S.forCode('en');
       await pump(tester, 'en', const NewChatScreen());

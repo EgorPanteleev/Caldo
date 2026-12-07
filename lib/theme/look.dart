@@ -10,8 +10,8 @@ import 'tweaks.dart';
 
 /// How the app's surfaces are drawn, as Settings › Appearance › Surfaces
 /// sets them: each surface's colour, for the dark theme and the light one,
-/// the effects each has, whether each is a glass or solid, the signals'
-/// colours, the pipelines kept and the surfaces using them, and the cards'
+/// the effects each has — a glass where they blur ([glassOf]) — the
+/// signals' colours, the pipelines kept and the surfaces using them, and the cards'
 /// ink, edge and corners. Out of the box every
 /// number is what was built and judged on the phone, so a user who never
 /// opens the page sees nothing change.
@@ -49,9 +49,6 @@ class Look {
   /// keeps its own colour and effects under it, back when it leaves.
   final Map<Surface, int> _uses;
 
-  /// Whether each surface set so is a glass or solid, where not as built.
-  final Map<Surface, bool> _glass;
-
   /// Each signal's colour away from its stock, as ARGB: the same in both
   /// themes, as they were built.
   final Map<Signal, int> _signals;
@@ -65,12 +62,10 @@ class Look {
     this.corners = 14,
     this.pipelines = const [],
     Map<Surface, int> uses = const {},
-    Map<Surface, bool> glass = const {},
     Map<Signal, int> signals = const {},
   }) : _effects = effects,
        _colours = colours,
        _uses = uses,
-       _glass = glass,
        _signals = signals;
 
   static const defaults = Look();
@@ -78,14 +73,15 @@ class Look {
   /// The look in force. Set by `SettingsProvider`, never elsewhere.
   static Look current = defaults;
 
-  /// What [toStorage] writes as `v`: 4 since the like surfaces are one
+  /// What [toStorage] writes as `v`: 5 since a surface is a glass by its
+  /// blur, not a switch of its own. At 4 the like surfaces were made one
   /// (the tab bar and the plus, the fields and the chat's, the menus for
-  /// what was the raised grey) and the sheets have one of their own. At 3
+  /// what was the raised grey) and the sheets given one of their own. At 3
   /// a surface's colour was its own and not an effect; at 2 a glass's
   /// colour was laid by a tint effect; before, the glass's fill and grain,
   /// the cards' frost and the grain's size were sliders of their own. All
   /// are read in ([Look.fromStorage]).
-  static const _version = 4;
+  static const _version = 5;
 
   static String _keyOf(Surface surface, Brightness brightness) =>
       '${brightness.name}.${surface.name}';
@@ -97,14 +93,9 @@ class Look {
     final own = _ownColourOf(surface, brightness);
     final base = pipelineOf(surface)?.baseOf(brightness);
     if (base == null || !surface.coloured) return own;
-    // A solid surface is filled with it at its own alpha — whole, but for
-    // the dim — and a glass lays it at the pipeline's opacity.
-    final glass = glassOf(surface);
+    // Laid at the pipeline's opacity, else at the surface's own.
     return base.withValues(
-      alpha:
-          (glass ? pipelineOf(surface)!.opacity : null) ??
-          own?.a ??
-          surface.fillAs(glass: glass),
+      alpha: pipelineOf(surface)!.opacity ?? own?.a ?? surface.fill,
     );
   }
 
@@ -126,21 +117,9 @@ class Look {
       if (_uses[surface] == pipeline.id) surface,
   ];
 
-  /// Whether [surface] is drawn as a glass, over what is under it, rather
-  /// than solid: as set, else as built.
-  bool glassOf(Surface surface) => _glass[surface] ?? surface.stockGlass;
-
-  /// Whether [surface] has been made a glass or solid, either way.
-  bool glassSet(Surface surface) => _glass.containsKey(surface);
-
-  /// [surface] made a glass, or solid, as the user picked it — kept even
-  /// where it is the surface's stock: a place built the other way (the
-  /// chat's field, built frosted among solid fields) keeps what it was built
-  /// with only while nothing is picked, so Solid picked must stay picked.
-  Look withGlass(Surface surface, bool glass) {
-    assert(surface.effects, '$surface is a colour alone');
-    return copyWith(glass: {..._glass, surface: glass});
-  }
+  /// Whether [surface] is drawn as a glass, its effects over what is under
+  /// it, rather than over its own fill: whether they blur.
+  bool glassOf(Surface surface) => Effects.glassy(effectsOf(surface));
 
   /// [signal]'s colour as set, or null as built.
   Color? signalOf(Signal signal) => switch (_signals[signal]) {
@@ -203,7 +182,7 @@ class Look {
     var pipeline = Pipeline(
       id: nextPipelineId,
       name: name,
-      opacity: glassOf(surface) ? colour.a : null,
+      opacity: colour.a,
       effects: effectsOf(surface),
     );
     if (surface.coloured) {
@@ -226,7 +205,7 @@ class Look {
       colourOf(surface, brightness) ?? stockIn(surface, p, brightness);
 
   /// [surface]'s colour as built, in [p], a palette of [brightness], at
-  /// the alpha it is built with as a glass or solid. One that lays its
+  /// the alpha it is built with. One that lays its
   /// colour over the palette's ([Surface.owns]) is built of the palette as
   /// shipped; the rest of [p] as it stands, so a glass over a ground set to
   /// another colour is tinted with it, and the chips follow the fields.
@@ -239,24 +218,18 @@ class Look {
         : p;
     final colour =
         surface.fixed ?? Tweaks.stockOf(from, surface.palette ?? 'panel');
-    return colour.withValues(
-      alpha: colour.a * surface.fillAs(glass: glassOf(surface)),
-    );
+    return colour.withValues(alpha: colour.a * surface.fill);
   }
 
   /// [surface] in [colour] for [brightness], or back at its stock with
   /// null. A surface on a pipeline sets the pipeline's base — with null,
-  /// none — and a glass its opacity.
+  /// none — and its opacity.
   Look withColour(Surface surface, Brightness brightness, Color? colour) {
     if (pipelineOf(surface) case final pipeline?) {
       return withPipeline(
         pipeline
             .withBase(brightness, colour)
-            .copyWith(
-              opacity: glassOf(surface) && colour != null
-                  ? () => colour.a
-                  : null,
-            ),
+            .copyWith(opacity: colour != null ? () => colour.a : null),
       );
     }
     return copyWith(
@@ -288,11 +261,7 @@ class Look {
       pipelineOf(surface)?.effects ?? _ownEffectsOf(surface);
 
   List<Effect> _ownEffectsOf(Surface surface) =>
-      _effects[surface] ?? _stockOf(surface);
-
-  /// [surface]'s effects as built, for a glass or solid as it is.
-  List<Effect> _stockOf(Surface surface) =>
-      surface.stockAs(glass: glassOf(surface));
+      _effects[surface] ?? surface.stock;
 
   /// Whether [surface]'s effects have been set, on it or by a pipeline,
   /// rather than being as built.
@@ -304,24 +273,28 @@ class Look {
   bool colourSet(Surface surface, Brightness brightness) =>
       colourOf(surface, brightness) != null;
 
-  /// [surface] with [effects]; its stock is kept as not set, so a later
-  /// stock still reaches a user who has it. A surface on a pipeline sets
-  /// the pipeline's, for every surface using it.
-  Look withEffects(Surface surface, List<Effect> effects) {
+  /// [surface] with [effects] — kept as set even at its stock: a place
+  /// built apart (the chat's frosted field among the plain ones) keeps its
+  /// own only while the surface's are not set, so none picked must stay
+  /// picked — or back as built with null, so a later stock still reaches
+  /// a user who has it. A surface on a pipeline sets the pipeline's, for
+  /// every surface using it.
+  Look withEffects(Surface surface, List<Effect>? effects) {
     if (pipelineOf(surface) case final pipeline?) {
-      return withPipeline(pipeline.copyWith(effects: effects));
+      return withPipeline(pipeline.copyWith(effects: effects ?? surface.stock));
     }
     return copyWith(
-      effects: {..._effects, surface: effects}
-        ..removeWhere((s, list) => listEquals(list, _stockOf(s))),
+      effects: {..._effects}
+        ..remove(surface)
+        ..addAll({surface: ?effects}),
     );
   }
 
   /// The effects as kept: only the surfaces not at their stock.
   Map<String, Object> get _effectsJson => {
     for (final surface in Surface.values)
-      if (!listEquals(_ownEffectsOf(surface), _stockOf(surface)))
-        surface.name: [for (final e in _ownEffectsOf(surface)) e.toJson()],
+      if (_effects[surface] case final effects?)
+        surface.name: [for (final e in effects) e.toJson()],
   };
 
   List<Object> get _pipelinesJson => [for (final p in pipelines) p.toJson()];
@@ -329,11 +302,6 @@ class Look {
   Map<String, int> get _usesJson => {
     for (final surface in Surface.values)
       if (_uses[surface] case final int id) surface.name: id,
-  };
-
-  Map<String, bool> get _glassJson => {
-    for (final surface in Surface.values)
-      if (_glass[surface] case final bool glass) surface.name: glass,
   };
 
   Map<String, int> get _signalsJson => {
@@ -361,7 +329,6 @@ class Look {
     if (_colours.isNotEmpty) 'colours': _sortedColours,
     if (pipelines.isNotEmpty) 'pipelines': _pipelinesJson,
     if (_uses.isNotEmpty) 'uses': _usesJson,
-    if (_glass.isNotEmpty) 'glass': _glassJson,
     if (_signals.isNotEmpty) 'signals': _signalsJson,
   });
 
@@ -370,11 +337,11 @@ class Look {
   };
 
   /// Reads what [toStorage] wrote; anything unreadable is as built. One
-  /// written before the fill and the grain were effects has them read in:
-  /// [groundGrain] is the ground's grain as the Background sheet had it,
-  /// 0–100, 30 as built. One written before the like surfaces were one
-  /// has them read into it ([_merge]).
-  factory Look.fromStorage(Object? value, {int? groundGrain}) {
+  /// written before the fill was an effect has it read in; one written
+  /// before the like surfaces were one has them read into it ([_merge]);
+  /// one with glass switches has them read as blurs ([_glassAsBlurs]).
+  /// Grain, gone since 2026-12-07, is passed over.
+  factory Look.fromStorage(Object? value) {
     final Map<String, Object?> json;
     try {
       json = value is String
@@ -423,19 +390,24 @@ class Look {
                 },
           ],
     };
-    if (version < 2) _readOld(json, effects, tints, groundGrain);
+    if (version < 2) _readOld(json, effects, tints);
     if (version < 3) _tintsAsColours(tints, colours);
     if (version < 4) _merge(effects, colours, uses);
+    // Those a look of before set at what they are built with, its grain
+    // gone, are kept as not set; the glass switches read in stay set.
+    if (version < 5) {
+      for (final surface in Surface.withEffects) {
+        if (listEquals(effects[surface.name], surface.stock)) {
+          effects.remove(surface.name);
+        }
+      }
+      _glassAsBlurs(json['glass'], effects, colours);
+    }
     final pipelines = <Pipeline>[
       if (json['pipelines'] case final List list)
         for (final item in list) ?Pipeline.fromJson(item),
     ];
     final ids = {for (final p in pipelines) p.id};
-    final glass = <Surface, bool>{
-      if (json['glass'] case final Map map)
-        for (final surface in Surface.withEffects)
-          if (map[surface.name] case final bool g) surface: g,
-    };
     final look = Look(
       colours: {
         for (final MapEntry(:key, :value) in colours.entries)
@@ -451,23 +423,17 @@ class Look {
           if (uses[surface.name] case final int id when ids.contains(id))
             surface: id,
       },
-      glass: glass,
       signals: {
         if (json['signals'] case final Map map)
           for (final signal in Signal.values)
             if (map[signal.name] case final int argb) signal: argb & 0xFFFFFFFF,
       },
     );
-    // Those set at what they are built with, as a glass or solid as each
-    // now is, are kept as not set.
     return look.copyWith(
-      effects:
-          {
-            for (final surface in Surface.withEffects)
-              surface: ?effects[surface.name],
-          }..removeWhere(
-            (surface, list) => listEquals(list, look._stockOf(surface)),
-          ),
+      effects: {
+        for (final surface in Surface.withEffects)
+          surface: ?effects[surface.name],
+      },
     );
   }
 
@@ -538,6 +504,48 @@ class Look {
     }
   }
 
+  /// Reads the glass switches a look had before a glass was one with a
+  /// blur into its effects and colours, as each was drawn: one switched to
+  /// a glass, its effects unset, gains the blur a glass had out of the box,
+  /// and one switched off loses its blur; unset, its colour was laid at
+  /// 60% as a glass made so and whole as one made solid.
+  static void _glassAsBlurs(
+    Object? glass,
+    Map<String, List<Effect>> effects,
+    Map<String, int> colours,
+  ) {
+    if (glass is! Map) return;
+    for (final surface in Surface.withEffects) {
+      final g = glass[surface.name];
+      if (g is! bool || g == surface.blurred) continue;
+      final run = effects[surface.name];
+      if (run == null) {
+        effects[surface.name] = g
+            ? [
+                Effect(EffectKind.blur, const {'radius': Surface.blur}),
+              ]
+            : [];
+      } else if (!g) {
+        effects[surface.name] = [
+          for (final e in run)
+            if (!Effects.glassy([e])) e,
+        ];
+      }
+      if (!surface.coloured) continue;
+      for (final (brightness, p) in [
+        (Brightness.dark, AppPalette.dark),
+        (Brightness.light, AppPalette.light),
+      ]) {
+        final colour =
+            surface.fixed ?? Tweaks.stockOf(p, surface.palette ?? 'panel');
+        colours.putIfAbsent(
+          _keyOf(surface, brightness),
+          () => colour.withValues(alpha: g ? 0.6 : 1).toARGB32(),
+        );
+      }
+    }
+  }
+
   /// Reads a glass's tints, when its colour was an effect laid at a depth,
   /// into its colour: as built (one tint, at 100%) none is set; else the
   /// colour as built at the alpha the tints came to, for either theme.
@@ -572,25 +580,17 @@ class Look {
   }
 
   /// Reads the sliders a look had before they were effects into [effects]
-  /// and [tints]: one blur for every glass (before each had its own run),
-  /// the fill laid over the glass and the grain over that, the cards'
-  /// frost, the ground's grain, and the grain's size for all of them.
+  /// and [tints]: one blur for every glass (before each had its own run)
+  /// and the fill laid over the glass. Its grains are passed over.
   static void _readOld(
     Map<String, Object?> json,
     Map<String, List<Effect>> effects,
     Map<String, List<double>> tints,
-    int? groundGrain,
   ) {
-    double read(String key, double stock, double most) => switch (json[key]) {
-      final num n => n.toDouble().clamp(0, most),
-      _ => stock,
+    final fill = switch (json['glassFill']) {
+      final num n => n.toDouble().clamp(0, 1.5),
+      _ => 1.0,
     };
-    final fill = read('glassFill', 1, 1.5);
-    final glassGrain = read('glassGrain', 0, 4);
-    final cardGrain = read('cardGrain', 1, 4);
-    final size = read('grainSize', 1, 8).clamp(1, 8).roundToDouble();
-    Effect grain(double depth) =>
-        Effect(EffectKind.grain, {'depth': depth, if (size != 1) 'size': size});
     final blur = json['blur'];
     for (final MapEntry(key: name, value: (built, _, _))
         in _oldGlasses.entries) {
@@ -602,18 +602,9 @@ class Look {
             else if (blur > 0)
               Effect(EffectKind.blur, {'radius': blur.toDouble() * built / 17}),
           ];
-      effects[name] = [
-        ...run,
-        if (glassGrain > 0) grain(Surface.cardFrost * glassGrain),
-      ];
+      effects[name] = run;
       tints[name] = [...?tints[name], if (fill > 0) fill * 100];
     }
-    effects['cards'] = [
-      if (cardGrain > 0) grain(Surface.cardFrost * cardGrain),
-    ];
-    // The ground's grain was the Background sheet's, 0.22% a step.
-    final ground = (groundGrain ?? 30).clamp(0, 100);
-    effects['ground'] = [if (ground > 0) grain(ground * 22 / 100)];
   }
 
   Look copyWith({
@@ -625,7 +616,6 @@ class Look {
     double? corners,
     List<Pipeline>? pipelines,
     Map<Surface, int>? uses,
-    Map<Surface, bool>? glass,
     Map<Signal, int>? signals,
   }) => Look(
     effects: effects ?? _effects,
@@ -636,7 +626,6 @@ class Look {
     corners: corners ?? this.corners,
     pipelines: pipelines ?? this.pipelines,
     uses: uses ?? _uses,
-    glass: glass ?? _glass,
     signals: signals ?? _signals,
   );
 
@@ -648,7 +637,6 @@ class Look {
       mapEquals(other._fields, _fields) &&
       listEquals(other.pipelines, pipelines) &&
       mapEquals(other._uses, _uses) &&
-      mapEquals(other._glass, _glass) &&
       mapEquals(other._signals, _signals);
 
   @override
@@ -658,7 +646,6 @@ class Look {
     jsonEncode(_sortedColours),
     jsonEncode(_pipelinesJson),
     jsonEncode(_usesJson),
-    jsonEncode(_glassJson),
     jsonEncode(_signalsJson),
   );
 }

@@ -3,26 +3,24 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
-import '../theme/grain.dart';
 import '../theme/look.dart';
 import 'glass.dart';
 
 /// One of Settings › Appearance › Surfaces' surfaces drawn in place under
-/// [child]: its colour and its effects, as a glass — the effects run over
-/// what passes under it, its colour laid over them — or solid — filled with
-/// its colour, the effects drawn over that alone, never over what stands on
-/// it — as the look has it ([Look.glassOf]).
+/// [child]: its colour and its effects, as a glass where they blur
+/// ([Effects.glassy]) — the effects run over what passes under it, its
+/// colour laid over them — or else filled with its colour, the effects
+/// drawn over that alone, never over what stands on it.
 ///
-/// [colour], [glass] and [effects] are what this place was built with,
-/// where it was built apart from the rest of its surface — the chat's
-/// frosted field among the plain ones, a dialog in the panel's grey among
-/// sheets on the ground. Each is kept until the surface's own is set; the
-/// effects only while it is still a glass or solid as built here. Left
-/// out, the surface's own as built.
+/// [colour] and [effects] are what this place was built with, where it
+/// was built apart from the rest of its surface — the chat's frosted field
+/// among the plain ones, a dialog in the panel's grey among sheets on the
+/// ground. Each is kept until the surface's own is set. Left out, the
+/// surface's own as built.
 ///
-/// One with nothing to draw — solid, no effects, a clear colour — costs
-/// nothing; solid with no effects is a plain fill; only a glass with
-/// effects reads a copy of the screen.
+/// One with nothing to draw — no effects, a clear colour — costs nothing;
+/// one with no effects is a plain fill; only a glass reads a copy of the
+/// screen.
 class SurfaceBox extends StatelessWidget {
   final Surface surface;
 
@@ -32,7 +30,6 @@ class SurfaceBox extends StatelessWidget {
 
   /// What this place was built with, until the surface's own is set.
   final Color? colour;
-  final bool? glass;
   final List<Effect>? effects;
 
   /// A rim drawn over it, in its shape.
@@ -46,26 +43,22 @@ class SurfaceBox extends StatelessWidget {
     this.radius = BorderRadius.zero,
     this.oval = false,
     this.colour,
-    this.glass,
     this.effects,
     this.rim,
     required this.child,
   });
 
   /// [surface] as it is drawn in [context] by the look in force: its
-  /// colour, whether a glass, and its effects, with what a place was built
-  /// with ([colour], [glass], [effects]) where its own are not set.
+  /// colour, its effects, and so whether a glass, with what a place was
+  /// built with ([colour], [effects]) where its own are not set.
   static SurfaceDrawn drawnOf(
     BuildContext context,
     Surface surface, {
     Color? colour,
-    bool? glass,
     List<Effect>? effects,
   }) {
     final look = Look.current;
     final brightness = Theme.of(context).brightness;
-    final built = glass ?? surface.stockGlass;
-    final isGlass = look.glassSet(surface) ? look.glassOf(surface) : built;
     final set = look.colourOf(surface, brightness);
     final Color drawnColour;
     if (colour != null && surface.owns) {
@@ -73,48 +66,26 @@ class SurfaceBox extends StatelessWidget {
       // (`Look.applyTo`), opaque, and maybe made something of here — the
       // ground under the add field goes to the month's as it opens: kept,
       // at the alpha set.
-      drawnColour = colour.withValues(
-        alpha:
-            set?.a ??
-            (isGlass == built ? colour.a : (isGlass ? Surface.glassFill : 1)),
-      );
-    } else if (set != null) {
-      drawnColour = set;
-    } else if (colour != null) {
-      // Made the other way than built here: at the alpha the other way
-      // is laid at.
-      drawnColour = isGlass == built
-          ? colour
-          : colour.withValues(alpha: isGlass ? Surface.glassFill : 1);
+      drawnColour = colour.withValues(alpha: set?.a ?? colour.a);
     } else {
-      // As built, at the alpha it is laid at as a glass or solid as it is
-      // here.
-      final stock = look.stockIn(surface, AppTheme.of(context), brightness);
-      final fill = surface.fillAs(glass: look.glassOf(surface));
-      drawnColour = stock.withValues(
-        alpha: stock.a / fill * surface.fillAs(glass: isGlass),
-      );
+      drawnColour =
+          set ??
+          colour ??
+          look.stockIn(surface, AppTheme.of(context), brightness);
     }
-    final List<Effect> drawnEffects;
-    if (look.effectsSet(surface)) {
-      drawnEffects = look.effectsOf(surface);
-    } else if (effects != null && isGlass == built) {
-      drawnEffects = effects;
-    } else {
-      drawnEffects = surface.stockAs(glass: isGlass);
-    }
-    return (colour: drawnColour, glass: isGlass, effects: drawnEffects);
+    final drawnEffects = look.effectsSet(surface)
+        ? look.effectsOf(surface)
+        : effects ?? surface.stock;
+    return (
+      colour: drawnColour,
+      glass: Effects.glassy(drawnEffects),
+      effects: drawnEffects,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final drawn = drawnOf(
-      context,
-      surface,
-      colour: colour,
-      glass: glass,
-      effects: effects,
-    );
+    final drawn = drawnOf(context, surface, colour: colour, effects: effects);
     var built = drawn.glass
         ? _glass(context, drawn.colour, drawn.effects)
         : _solid(context, drawn.colour, drawn.effects);
@@ -144,7 +115,6 @@ class SurfaceBox extends StatelessWidget {
               colour: colour,
               at: at,
             ),
-            radius: radius,
             // Effects drawn by a shader read a copy of the screen of their
             // own ([Effects.shaded]).
             shared: !Effects.shaded(effects),
@@ -168,24 +138,20 @@ class SurfaceBox extends StatelessWidget {
         child: child,
       );
     }
-    if (effects.any((e) => e.kind == EffectKind.grain)) Grain.load();
     final ratio = MediaQuery.devicePixelRatioOf(context);
-    final darken = Theme.of(context).brightness == Brightness.light;
-    Widget painted(Placing? at) => CustomPaint(
-      painter: _SolidPainter(
-        colour: colour,
-        radius: radius,
-        oval: oval,
-        effects: effects,
-        darken: darken,
-        pixelRatio: ratio,
+    return EffectPlace(
+      effects: effects,
+      builder: (context, at) => CustomPaint(
+        painter: _SolidPainter(
+          colour: colour,
+          radius: radius,
+          oval: oval,
+          effects: effects,
+          pixelRatio: ratio,
+        ),
+        child: child,
       ),
-      child: child,
     );
-    // Only effects other than the grain need to know that a shader or a
-    // picture has come in.
-    if (effects.every((e) => e.kind == EffectKind.grain)) return painted(null);
-    return EffectPlace(effects: effects, builder: (context, at) => painted(at));
   }
 }
 
@@ -197,7 +163,6 @@ class _SolidPainter extends CustomPainter {
   final BorderRadius radius;
   final bool oval;
   final List<Effect> effects;
-  final bool darken;
   final double pixelRatio;
 
   _SolidPainter({
@@ -205,13 +170,8 @@ class _SolidPainter extends CustomPainter {
     required this.radius,
     required this.oval,
     required this.effects,
-    required this.darken,
     required this.pixelRatio,
-  }) : super(
-         repaint: effects.any((e) => e.kind == EffectKind.grain)
-             ? Grain.repaint
-             : null,
-       );
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -236,14 +196,6 @@ class _SolidPainter extends CustomPainter {
       () {
         if (colour.a > 0) canvas.drawRRect(shape, Paint()..color = colour);
       },
-      (grain) => Grain.draw(
-        canvas,
-        shape,
-        pixelRatio,
-        grain.alpha,
-        size: grain.size,
-        darken: darken,
-      ),
     );
     canvas.restore();
   }
@@ -254,6 +206,5 @@ class _SolidPainter extends CustomPainter {
       radius != old.radius ||
       oval != old.oval ||
       !listEquals(effects, old.effects) ||
-      darken != old.darken ||
       pixelRatio != old.pixelRatio;
 }

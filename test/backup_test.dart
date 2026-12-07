@@ -138,26 +138,22 @@ void main() {
     expect(restored.look, look);
   });
 
-  test(
-    'a background kept with its grain has it read into the ground',
-    () async {
-      addTearDown(() => Look.current = Look.defaults);
-      SharedPreferences.setMockInitialValues({
-        'app_background': ['teal', '0'],
-      });
-      final settings = SettingsProvider();
-      await settings.load();
-      expect(settings.look.effectsOf(Surface.ground), isEmpty);
-      // Read in once: the background is gone, its tint with it, and the
-      // look keeps its grain.
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.containsKey('app_background'), isFalse);
-      await settings.update(look: Look.defaults);
-      final reopened = SettingsProvider();
-      await reopened.load();
-      expect(reopened.look, Look.defaults);
-    },
-  );
+  test('a background kept from before is let go, its grain with it', () async {
+    addTearDown(() => Look.current = Look.defaults);
+    SharedPreferences.setMockInitialValues({
+      'app_background': ['teal', '40'],
+    });
+    final settings = SettingsProvider();
+    await settings.load();
+    expect(settings.look.effectsOf(Surface.ground), isEmpty);
+    // The background is gone, its tint and grain with it.
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('app_background'), isFalse);
+    await settings.update(look: Look.defaults);
+    final reopened = SettingsProvider();
+    await reopened.load();
+    expect(reopened.look, Look.defaults);
+  });
 
   test('the look survives reopening and backup', () async {
     addTearDown(() => Look.current = Look.defaults);

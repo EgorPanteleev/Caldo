@@ -389,7 +389,6 @@ class AppTheme {
     // built, ink and all ([_onPills]).
     final pills =
         look.colourSet(Surface.pills, brightness) ||
-        look.glassSet(Surface.pills) ||
         look.effectsSet(Surface.pills);
     const buttonRadius = BorderRadius.all(Radius.circular(10));
     final scheme =

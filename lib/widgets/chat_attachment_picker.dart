@@ -160,10 +160,9 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
           child: SurfaceBox(
             surface: Surface.popups,
             radius: _corners,
-            // Built in the panel's grey, plain, unlike the sheets on the
-            // ground: kept until the popups' own are set.
+            // Built in the panel's grey, unlike the sheets on the ground:
+            // kept until the popups' own are set.
             colour: p.panel,
-            glass: false,
             effects: const [],
             child: Material(
               type: MaterialType.transparency,
@@ -190,7 +189,6 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   Widget _header(AppPalette p, S s) => SurfaceBox(
     surface: Surface.popups,
     colour: p.panel,
-    glass: false,
     effects: const [],
     child: Column(
       children: [

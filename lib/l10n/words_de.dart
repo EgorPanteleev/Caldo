@@ -952,10 +952,6 @@ const Map<String, Object> de = {
   'fx_surface_bubble': "Deine Nachrichten",
   'fx_surface_chatCards': "Karten im Chat",
   'fx_surface_signals': "Signalfarben",
-  'fx_glass': "Glas",
-  'fx_glassOn':
-      "Die Effekte liegen über dem, was darunter durchläuft, die Farbe darüber.",
-  'fx_glassOff': "Deckend: mit der Farbe gefüllt, die Effekte darüber.",
   'fx_signalsHint': "In beiden Designs gleich.",
   'fx_signal_danger': "Gefahr",
   'fx_signal_overdue': "Überfällig",
@@ -968,8 +964,6 @@ const Map<String, Object> de = {
   'fx_signal_priorityLow': "Niedrige Priorität",
   'fx_pipeOpacity':
       "Die Deckkraft der Farbe: über den Effekten eines Glases oder über dem, worauf eine deckende Fläche steht.",
-  'fx_e_grain': "Körnung",
-  'fx_h_grain': "Caldos Körnung, auf jedem Gerät gezeichnet",
   'fx_e_blur': "Unschärfe",
   'fx_h_blur': "Schnelle, weiche Unschärfe",
   'fx_e_color': "Farbe",
@@ -984,8 +978,6 @@ const Map<String, Object> de = {
   'fx_h_image': "Mischt ein Bild ein",
   'fx_e_refraction': "Flüssigglas",
   'fx_h_refraction': "Bricht das Licht am Rand, mit Glanz und Tönung",
-  'fx_p_depth': "Stärke",
-  'fx_p_size': "Größe",
   'fx_p_radius': "Radius",
   'fx_p_brightness': "Helligkeit",
   'fx_p_colour': "Farbe",

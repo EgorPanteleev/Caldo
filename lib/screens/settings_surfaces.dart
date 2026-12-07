@@ -284,7 +284,6 @@ class _SurfacesPreview extends StatelessWidget {
     BorderRadius? corners,
     bool oval = false,
     Color? colour,
-    bool? glass,
     List<Effect>? effects,
     BorderSide? rim,
   }) => SurfaceBox(
@@ -292,7 +291,6 @@ class _SurfacesPreview extends StatelessWidget {
     radius: corners ?? BorderRadius.circular(radius),
     oval: oval,
     colour: colour,
-    glass: glass,
     effects: effects,
     rim: rim,
     child: child,
@@ -347,7 +345,6 @@ class _SurfacesPreview extends StatelessWidget {
                 ? TaskCard.doneInkOf(TaskCard.doneInk)
                 : TaskCard.inkOf(TaskCard.ink),
           ),
-          frost: TaskCard.frostOf(done ? 0 : 1),
         ),
         foregroundDecoration: BoxDecoration(
           border: Border.all(
@@ -605,7 +602,7 @@ class _SurfacesPreview extends StatelessWidget {
             const SizedBox.expand(),
           ),
         ),
-        // A dialog, built in the panel's grey without the sheets' grain.
+        // A dialog, built in the panel's grey.
         Positioned(
           right: 14,
           top: 12,
@@ -844,7 +841,6 @@ class _SurfacesPreview extends StatelessWidget {
             Surface.field,
             radius: 22,
             colour: p.field.withValues(alpha: 0.72),
-            glass: true,
             effects: [
               Effect(EffectKind.blur, const {'radius': 12.0}),
             ],
@@ -1606,7 +1602,6 @@ const _effectIcons = {
   'blur': Icons.blur_on_rounded,
   'palette': Icons.palette_outlined,
   'brightness': Icons.brightness_6_outlined,
-  'grain': Icons.grain_rounded,
   'image': Icons.image_outlined,
   'glass': Icons.water_drop_outlined,
 };
@@ -1617,8 +1612,8 @@ String _effectsLine(S s, List<Effect> effects) => effects.isEmpty
     : effects.map((e) => e.kind.label(s)).join(' → ');
 
 /// One surface: the pipeline it uses, if any, its colour for the theme in
-/// force, picked and — for a glass, laid over what is under it — at an
-/// opacity, then its effects, as Blur my Shell's pipelines are: a run
+/// force, picked and at an opacity, then its effects — a blur among them
+/// makes it a glass — as Blur my Shell's pipelines are: a run
 /// drawn first to last ([_EffectRun]). On a pipeline, the colour and the
 /// effects set here are the pipeline's, for every surface using it. Shown
 /// on the little screen above as they change, as the sliders are.
@@ -1643,7 +1638,6 @@ class _SurfacePage extends StatelessWidget {
               if (surface.effects) ..._pipeline(context, settings),
               if (surface.coloured) ..._colour(context, settings),
               if (surface == Surface.signals) ..._signals(context, settings),
-              if (surface.effects) ..._glass(context, settings),
               if (surface.effects) ..._effects(context, settings),
             ],
           ),
@@ -1742,7 +1736,7 @@ class _SurfacePage extends StatelessWidget {
     ];
   }
 
-  /// Its colour: picked, at an opacity for a glass, and back to as built —
+  /// Its colour: picked, at an opacity, and back to as built —
   /// or, on a pipeline with a base, back to its own. Set for the theme in
   /// force, as the palette has one of each.
   List<Widget> _colour(BuildContext context, SettingsProvider settings) {
@@ -1795,8 +1789,7 @@ class _SurfacePage extends StatelessWidget {
               );
             },
           ),
-          // A glass has what is under it to show through, and a solid
-          // surface what it stands on: the dim is black at half.
+          // Let through at it, blurred or not: the dim is black at half.
           if (surface.effects)
             _LookSlider(
               icon: Icons.opacity_rounded,
@@ -1898,39 +1891,18 @@ class _SurfacePage extends StatelessWidget {
     ];
   }
 
-  /// Whether it is a glass, over what passes under it, or solid.
-  List<Widget> _glass(BuildContext context, SettingsProvider settings) {
-    final s = S.of(context);
-    final glass = settings.shownLook.glassOf(surface);
-    return [
-      _Group(
-        footnote: s.fx(glass ? 'glassOn' : 'glassOff'),
-        children: [
-          _SwitchRow(
-            icon: Icons.blur_on_rounded,
-            title: s.fx('glass'),
-            value: glass,
-            onChanged: (on) => settings.update(
-              look: settings.shownLook.withGlass(surface, on),
-            ),
-          ),
-        ],
-      ),
-    ];
-  }
-
   List<Widget> _effects(BuildContext context, SettingsProvider settings) {
     final s = S.of(context);
     final look = settings.shownLook;
     final effects = look.effectsOf(surface);
     final onPipeline = look.pipelineOf(surface) != null;
     final glass = look.glassOf(surface);
-    final stock = surface.stockAs(glass: glass);
+    final stock = surface.stock;
     final glasses = [
       for (final other in Surface.withEffects)
         if (look.glassOf(other)) other,
     ];
-    Look lookWith(List<Effect> list) =>
+    Look lookWith(List<Effect>? list) =>
         settings.shownLook.withEffects(surface, list);
     return [
       _Group(
@@ -1952,8 +1924,9 @@ class _SurfacePage extends StatelessWidget {
       if (!onPipeline)
         _Group(
           children: [
-            // A solid surface's are drawn over its own painting, not over
-            // what is under: a glass's blur there would blur nothing.
+            // One without a blur has its effects drawn over its own
+            // painting, not over what is under: copied there, they
+            // would change what it is.
             if (glass)
               _Row(
                 icon: Icons.copy_all_rounded,
@@ -1978,9 +1951,9 @@ class _SurfacePage extends StatelessWidget {
               icon: Icons.restart_alt_rounded,
               title: s.lookReset,
               value: _effectsLine(s, stock),
-              onTap: listEquals(effects, stock)
+              onTap: !look.effectsSet(surface)
                   ? null
-                  : () => settings.update(look: lookWith(stock)),
+                  : () => settings.update(look: lookWith(null)),
             ),
           ],
         ),
@@ -1989,8 +1962,8 @@ class _SurfacePage extends StatelessWidget {
 }
 
 /// A pipeline kept (Settings › Appearance › Surfaces › Pipelines): its
-/// name, its base colour for the theme in force and the opacity a glass
-/// lays it at, its effects, and the surfaces using it, each switched on or
+/// name, its base colour for the theme in force and the opacity it is
+/// laid at, its effects, and the surfaces using it, each switched on or
 /// off here. Shown on the little screen above on the first surface using
 /// it.
 class _PipelinePage extends StatelessWidget {
@@ -2099,8 +2072,8 @@ class _PipelinePage extends StatelessWidget {
     );
   }
 
-  /// Its base colour for the theme in force, or none, and the opacity a
-  /// glass lays it at, or each glass's own.
+  /// Its base colour for the theme in force, or none, and the opacity it
+  /// is laid at, or each surface's own.
   List<Widget> _colour(
     BuildContext context,
     Pipeline pipeline,
@@ -2111,7 +2084,7 @@ class _PipelinePage extends StatelessWidget {
     final p = AppTheme.of(context);
     final brightness = Theme.of(context).brightness;
     final base = pipeline.baseOf(brightness);
-    // Where a glass's colour is laid as built, the head's.
+    // Where the head's colour is laid as built.
     final fill = Surface.head.fill;
     Pipeline withOpacity(double v) =>
         pipeline.copyWith(opacity: () => v == fill ? null : v);
