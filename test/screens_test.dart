@@ -449,6 +449,33 @@ void main() {
       Surface.panel,
     ]);
 
+    // Its opacity, saved from the head at 65%, is the panel's too, though
+    // it has no blur; put back, the panel is whole again, as its own.
+    Color panel() =>
+        settings.look.colourIn(Surface.panel, AppPalette.dark, Brightness.dark);
+    expect(settings.look.pipelines.single.opacity, 0.65);
+    expect(panel().a, closeTo(0.65, 0.001));
+    await tester.scrollUntilVisible(
+      find.text("Each surface's own opacity"),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text("Each surface's own opacity"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Each surface's own opacity"));
+    await tester.pumpAndSettle();
+    expect(settings.look.pipelines.single.opacity, isNull);
+    expect(panel().a, 1);
+    // 65% picked again is the pipeline's, not each one's own.
+    await tester.pumpAndSettle();
+    final slider = tester.widget<Slider>(
+      find.byWidgetPredicate((w) => w is Slider && w.value == 0.65),
+    );
+    slider.onChangeEnd!(0.65);
+    await tester.pumpAndSettle();
+    expect(settings.look.pipelines.single.opacity, 0.65);
+    expect(panel().a, closeTo(0.65, 0.001));
+
     // Deleted, each goes back to its own.
     await tester.scrollUntilVisible(
       find.text('Delete pipeline'),

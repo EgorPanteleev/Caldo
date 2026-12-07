@@ -191,8 +191,17 @@ void main() {
         '{"v":3,"pipelines":[{"id":1,"name":"A","effects":[]},{"id":"x"}],'
         '"uses":{"head":1,"tabBar":2,"text":1}}',
       ),
+      // The head, a glass, has it read what is under it, as it did.
       Look(
-        pipelines: [Pipeline(id: 1, name: 'A')],
+        pipelines: [
+          Pipeline(
+            id: 1,
+            name: 'A',
+            effects: [
+              Effect(EffectKind.blur, {'radius': 0.0}),
+            ],
+          ),
+        ],
         uses: const {Surface.head: 1},
       ),
     );
@@ -210,8 +219,11 @@ void main() {
       '"pipelines":[{"id":1,"name":"A","effects":[]}],"uses":{"tabBar":1}}',
     );
     // The plus's run is the bar's, the tab bar's pipeline too.
-    expect(old.effectsOf(Surface.bar), Pipeline(id: 1, name: 'A').effects);
+    // A glass, it reads what is under it, by a blur of nothing.
+    final nothing = Effect(EffectKind.blur, {'radius': 0.0});
+    expect(old.effectsOf(Surface.bar), [nothing]);
     expect(old.using(Surface.bar, null).effectsOf(Surface.bar), [
+      nothing,
       Effect(EffectKind.noise),
     ]);
     expect(
@@ -262,8 +274,8 @@ void main() {
 
   test('the glass switches of before are read as blurs', () {
     final old = Look.fromStorage(
-      '{"v":4,"glass":{"panel":true,"head":false,"bar":true},'
-      '"effects":{"ground":[{"kind":"grain"}],'
+      '{"v":4,"glass":{"panel":true,"head":false,"bar":true,"chips":true},'
+      '"effects":{"ground":[{"kind":"grain"}],"chips":[{"kind":"noise"}],'
       '"pills":[{"kind":"noise"},{"kind":"blur"}]},'
       '"colours":{"dark.panel":${0xFF102030}}}',
     );
@@ -281,13 +293,74 @@ void main() {
     expect(old.effectsOf(Surface.head), isEmpty);
     expect(old.effectsSet(Surface.head), isTrue);
     expect(old.colourOf(Surface.head, Brightness.dark)!.a, 1);
-    // The bar a glass as built is as it was; the ground's grain is gone.
-    expect(old.effectsSet(Surface.bar), isFalse);
-    expect(old.effectsSet(Surface.ground), isFalse);
-    expect(old.effectsOf(Surface.pills).map((e) => e.kind), [
-      EffectKind.noise,
-      EffectKind.blur,
+    // A glass with noise alone stays a glass, over a blur of nothing.
+    expect(old.glassOf(Surface.chips), isTrue);
+    expect(old.effectsOf(Surface.chips), [
+      Effect(EffectKind.blur, {'radius': 0.0}),
+      Effect(EffectKind.noise),
     ]);
+    expect(Effects.stages(old.effectsOf(Surface.chips), ratio: 2), isEmpty);
+    // A solid one with a blur in its run stays solid, the rest kept.
+    expect(old.effectsOf(Surface.pills), [Effect(EffectKind.noise)]);
+    // The bar, a glass as built, is as it was; the ground's grain is gone.
+    expect(old.effectsOf(Surface.bar), Surface.bar.stock);
+    expect(old.effectsOf(Surface.ground), isEmpty);
+    expect(Look.fromStorage(old.toStorage()), old);
+  });
+
+  test('fields set solid keep the chat field solid, as they did', () {
+    for (final kept in [
+      '{"v":4,"glass":{"field":false}}',
+      '{"v":4,"effects":{"field":[{"kind":"grain"}]}}',
+    ]) {
+      final look = Look.fromStorage(kept);
+      expect(look.effectsSet(Surface.field), isTrue, reason: kept);
+      expect(look.effectsOf(Surface.field), isEmpty, reason: kept);
+      expect(Look.fromStorage(look.toStorage()), look);
+    }
+    // The switch had the chat field drawn whole.
+    expect(
+      Look.fromStorage(
+        '{"v":4,"glass":{"field":false}}',
+      ).colourOf(Surface.field, Brightness.dark)!.a,
+      1,
+    );
+  });
+
+  test('a pipeline is drawn on each surface as it was, split if both', () {
+    final old = Look.fromStorage(
+      '{"v":4,"glass":{"panel":false,"chips":true},'
+      '"pipelines":['
+      '{"id":1,"name":"Frost","opacity":0.4,"colours":{"dark":${0x223344}},'
+      '"effects":[{"kind":"blur","radius":20},{"kind":"noise"}]},'
+      '{"id":2,"name":"Speck","effects":[{"kind":"noise"}]}],'
+      '"uses":{"head":1,"panel":1,"bar":1,"chips":2}}',
+    );
+    // The glasses keep Frost as it was, its opacity theirs.
+    final frost = old.pipelineOf(Surface.head)!;
+    expect(frost.id, 1);
+    expect(old.pipelineOf(Surface.bar), frost);
+    expect(frost.opacity, 0.4);
+    expect(old.glassOf(Surface.head), isTrue);
+    expect(
+      old.colourOf(Surface.head, Brightness.dark),
+      const Color(0xFF223344).withValues(alpha: 0.4),
+    );
+    // The panel, set solid, has a Frost of its own without the blur or
+    // the opacity, its colour whole as it was.
+    final solid = old.pipelineOf(Surface.panel)!;
+    expect(solid.id, isNot(1));
+    expect(solid.name, 'Frost (solid)');
+    expect(solid.effects, [Effect(EffectKind.noise)]);
+    expect(solid.opacity, isNull);
+    expect(old.glassOf(Surface.panel), isFalse);
+    expect(old.colourOf(Surface.panel, Brightness.dark)!.a, 1);
+    expect(old.usersOf(frost), [Surface.head, Surface.bar]);
+    // A pipeline of noise alone, on a glass only, is made one in place.
+    final speck = old.pipelineOf(Surface.chips)!;
+    expect(speck.id, 2);
+    expect(old.glassOf(Surface.chips), isTrue);
+    expect(old.colourOf(Surface.chips, Brightness.dark)!.a, closeTo(0.6, 0.01));
     expect(Look.fromStorage(old.toStorage()), old);
   });
 
@@ -312,7 +385,10 @@ void main() {
     final stock = Look.fromStorage(
       '{"v":2,"effects":{"head":[{"kind":"noise"},{"kind":"tint"}]}}',
     );
-    expect(stock.effectsOf(Surface.head), [Effect(EffectKind.noise)]);
+    expect(stock.effectsOf(Surface.head), [
+      Effect(EffectKind.blur, {'radius': 0.0}),
+      Effect(EffectKind.noise),
+    ]);
     expect(stock.colourOf(Surface.head, Brightness.dark), isNull);
     // At half its depth, the colour at half its alpha, for either theme.
     final half = Look.fromStorage(
@@ -350,7 +426,12 @@ void main() {
       closeTo(0.65 / 2, 0.01),
     );
     expect(old.effectsOf(Surface.field).first.number('radius'), 24);
-    expect(old.effectsOf(Surface.bar), [Effect(EffectKind.noise)]);
+    // The chat field's blur is the fields', so it stays frosted.
+    expect(old.glassOf(Surface.field), isTrue);
+    expect(old.effectsOf(Surface.bar), [
+      Effect(EffectKind.blur, {'radius': 0.0}),
+      Effect(EffectKind.noise),
+    ]);
     // The grains are passed over.
     expect(old.effectsSet(Surface.cards), isFalse);
     expect(old.effectsSet(Surface.ground), isFalse);

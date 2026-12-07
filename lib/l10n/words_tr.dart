@@ -884,6 +884,7 @@ const Map<String, Object> tr = {
       "Aşağıdaki renk ve efektler hattındır: burada bir değişiklik onu kullanan her yüzeye ulaşır.",
   'fx_pipeAlso': "Onu da kullanan",
   'fx_pipeOwnColour': "Her yüzeyin kendi rengi",
+  'fx_pipeOwnOpacity': "Her yüzeyin kendi opaklığı",
   'fx_pipeOrder':
       "Baştan sona çizilir: camda altından geçenin üstüne, ekran ve panellerde kendi dolgularının üstüne; sırayı değiştirmek için tutamacından sürükleyin.",
   'fx_pipeUsedBy': "Kullananlar",

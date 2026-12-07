@@ -2084,10 +2084,10 @@ class _PipelinePage extends StatelessWidget {
     final p = AppTheme.of(context);
     final brightness = Theme.of(context).brightness;
     final base = pipeline.baseOf(brightness);
-    // Where the head's colour is laid as built.
+    // Shown, while each surface keeps its own, where the head's colour is
+    // laid as built. Any value picked is the pipeline's, 65% too.
     final fill = Surface.head.fill;
-    Pipeline withOpacity(double v) =>
-        pipeline.copyWith(opacity: () => v == fill ? null : v);
+    Pipeline withOpacity(double? v) => pipeline.copyWith(opacity: () => v);
     return [
       _Group(
         label: s.fx('colour').toUpperCase(),
@@ -2131,6 +2131,13 @@ class _PipelinePage extends StatelessWidget {
             reads: (v) => '${(v * 100).round()}%',
             onTry: (v) => tryIt(withOpacity(v)),
             onKeep: (v) => keep(withOpacity(v)),
+          ),
+          _Row(
+            icon: Icons.restart_alt_rounded,
+            title: s.fx('pipeOwnOpacity'),
+            onTap: pipeline.opacity == null
+                ? null
+                : () => keep(withOpacity(null)),
           ),
           _Row(
             icon: Icons.restart_alt_rounded,

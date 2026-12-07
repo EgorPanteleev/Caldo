@@ -52,6 +52,15 @@ class Pipeline {
       ..addAll({if (colour != null) brightness.name: colour.toARGB32()}),
   );
 
+  /// It kept again under [id] and [name].
+  Pipeline copyAs({required int id, required String name}) => Pipeline(
+    id: id,
+    name: name,
+    colours: _colours,
+    opacity: opacity,
+    effects: effects,
+  );
+
   Pipeline copyWith({
     String? name,
     Map<String, int>? colours,
