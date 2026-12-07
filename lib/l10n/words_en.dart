@@ -881,6 +881,7 @@ const Map<String, Object> en = {
       "The colour and effects below are the pipeline's: a change here reaches every surface using it.",
   'fx_pipeAlso': "Also on it",
   'fx_pipeOwnColour': "Each surface's own colour",
+  'fx_pipeOwnOpacity': "Each surface's own opacity",
   'fx_pipeOrder':
       "Drawn first to last, over what passes under a glass and over a screen's or panel's own painting; drag one by its handle to change the order.",
   'fx_pipeUsedBy': "Used by",

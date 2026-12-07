@@ -952,6 +952,7 @@ const Map<String, Object> pl = {
       "Kolor i efekty poniżej należą do potoku: zmiana tutaj dociera do każdej powierzchni, która go używa.",
   'fx_pipeAlso': "Też na nim",
   'fx_pipeOwnColour': "Własny kolor każdej powierzchni",
+  'fx_pipeOwnOpacity': "Własne krycie każdej powierzchni",
   'fx_pipeOrder':
       "Rysowane od pierwszego do ostatniego: na szkle na tym, co pod nim, na ekranach i panelach na ich własnym wypełnieniu; przeciągnij za uchwyt, by zmienić kolejność.",
   'fx_pipeUsedBy': "Używają",

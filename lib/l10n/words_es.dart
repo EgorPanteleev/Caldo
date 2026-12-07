@@ -905,6 +905,7 @@ const Map<String, Object> es = {
       "El color y los efectos de abajo son de la cadena: un cambio aquí llega a todas las superficies que la usan.",
   'fx_pipeAlso': "También en ella",
   'fx_pipeOwnColour': "Color propio de cada superficie",
+  'fx_pipeOwnOpacity': "Opacidad propia de cada superficie",
   'fx_pipeOrder':
       "Se dibujan del primero al último: en el cristal sobre lo que pasa por debajo, en pantallas y paneles sobre su propio relleno; arrastra uno por su asa para cambiar el orden.",
   'fx_pipeUsedBy': "La usan",

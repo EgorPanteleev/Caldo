@@ -4973,6 +4973,18 @@ IFS= read -r unused
       await pump(tester, 'en', const ChatScreen(chat: id));
       expect(frosted, findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
+
+      // Kept before a glass was one by its blur: Solid picked, or the
+      // fields' grain alone, kept the chat's field solid, and still does.
+      for (final kept in [
+        '{"v":4,"glass":{"field":false}}',
+        '{"v":4,"effects":{"field":[{"kind":"grain"}]}}',
+      ]) {
+        Look.current = Look.fromStorage(kept);
+        await pump(tester, 'en', const ChatScreen(chat: id));
+        expect(frosted, findsNothing, reason: kept);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
     });
 
     testWidgets('expands the message editor and keeps the same draft', (

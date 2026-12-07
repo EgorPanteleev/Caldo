@@ -902,6 +902,7 @@ const Map<String, Object> nl = {
       "De kleur en effecten hieronder zijn van de pijplijn: een wijziging hier bereikt elk vlak dat hem gebruikt.",
   'fx_pipeAlso': "Ook erop",
   'fx_pipeOwnColour': "Eigen kleur van elk vlak",
+  'fx_pipeOwnOpacity': "Eigen dekking van elk oppervlak",
   'fx_pipeOrder':
       "Van eerste tot laatste getekend: op glas over wat eronder doorgaat, op schermen en panelen over hun eigen vulling; sleep er een aan de greep om de volgorde te wijzigen.",
   'fx_pipeUsedBy': "Gebruikt door",

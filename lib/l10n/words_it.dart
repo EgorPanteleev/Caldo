@@ -908,6 +908,7 @@ const Map<String, Object> it = {
       "Il colore e gli effetti qui sotto sono della pipeline: una modifica qui raggiunge ogni superficie che la usa.",
   'fx_pipeAlso': "Anche su di essa",
   'fx_pipeOwnColour': "Colore proprio di ogni superficie",
+  'fx_pipeOwnOpacity': "Opacità propria di ogni superficie",
   'fx_pipeOrder':
       "Disegnati dal primo all’ultimo: sul vetro sopra ciò che passa sotto, su schermi e pannelli sopra il loro fondo; trascina la maniglia per cambiare l’ordine.",
   'fx_pipeUsedBy': "Usata da",

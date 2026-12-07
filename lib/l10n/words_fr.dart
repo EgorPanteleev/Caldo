@@ -908,6 +908,7 @@ const Map<String, Object> fr = {
       "La couleur et les effets ci-dessous sont ceux de la chaîne : un changement ici atteint chaque surface qui l’utilise.",
   'fx_pipeAlso': "Aussi dessus",
   'fx_pipeOwnColour': "Couleur propre à chaque surface",
+  'fx_pipeOwnOpacity': "Opacité propre à chaque surface",
   'fx_pipeOrder':
       "Dessinés du premier au dernier : sur le verre par-dessus ce qui passe dessous, sur les écrans et panneaux par-dessus leur propre fond ; faites glisser la poignée pour changer l’ordre.",
   'fx_pipeUsedBy': "Utilisée par",

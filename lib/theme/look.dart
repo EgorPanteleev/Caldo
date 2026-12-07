@@ -393,20 +393,13 @@ class Look {
     if (version < 2) _readOld(json, effects, tints);
     if (version < 3) _tintsAsColours(tints, colours);
     if (version < 4) _merge(effects, colours, uses);
-    // Those a look of before set at what they are built with, its grain
-    // gone, are kept as not set; the glass switches read in stay set.
-    if (version < 5) {
-      for (final surface in Surface.withEffects) {
-        if (listEquals(effects[surface.name], surface.stock)) {
-          effects.remove(surface.name);
-        }
-      }
-      _glassAsBlurs(json['glass'], effects, colours);
-    }
     final pipelines = <Pipeline>[
       if (json['pipelines'] case final List list)
         for (final item in list) ?Pipeline.fromJson(item),
     ];
+    if (version < 5) {
+      _glassAsBlurs(json['glass'], effects, colours, uses, pipelines);
+    }
     final ids = {for (final p in pipelines) p.id};
     final look = Look(
       colours: {
@@ -504,34 +497,74 @@ class Look {
     }
   }
 
-  /// Reads the glass switches a look had before a glass was one with a
-  /// blur into its effects and colours, as each was drawn: one switched to
-  /// a glass, its effects unset, gains the blur a glass had out of the box,
-  /// and one switched off loses its blur; unset, its colour was laid at
-  /// 60% as a glass made so and whole as one made solid.
+  /// Reads a look of before a glass was one with a blur (v4) so each
+  /// surface is drawn as it was: a glass where it was one — its switch,
+  /// else as built — and not where it was not, its own run and its
+  /// pipeline's alike. A run that does not say so already is made to: a
+  /// glass's gains a blur of nothing, which reads what is under and draws
+  /// it as it is, as a glass without a blur did; a solid one's loses its
+  /// blurs, which over its own fill drew next to nothing. A pipeline
+  /// shared by glasses and solid surfaces is split in two, as is one whose
+  /// opacity, laid by glasses alone then, would reach a solid surface. A
+  /// switch set to what the surface is built as is kept as effects set,
+  /// so a place built the other way (the chat's frosted field) follows it
+  /// as it did; and where the switch had a colour drawn at another alpha
+  /// than as built, unset, it is set at that alpha.
   static void _glassAsBlurs(
-    Object? glass,
+    Object? json,
     Map<String, List<Effect>> effects,
     Map<String, int> colours,
+    Map<String, int> uses,
+    List<Pipeline> pipelines,
   ) {
-    if (glass is! Map) return;
+    final glass = json is Map ? json : const {};
+    bool glassOf(Surface surface) => switch (glass[surface.name]) {
+      final bool g => g,
+      _ => surface.blurred,
+    };
+    List<Effect> made(List<Effect> run, bool g) =>
+        switch ((g, Effects.glassy(run))) {
+          (true, false) => [
+            Effect(EffectKind.blur, const {'radius': 0.0}),
+            ...run,
+          ],
+          (false, true) => [
+            for (final e in run)
+              if (!Effects.glassy([e])) e,
+          ],
+          _ => run,
+        };
+    Pipeline madeOf(Pipeline p, bool g) => p.copyWith(
+      effects: made(p.effects, g),
+      // A solid surface was filled at its own alpha, not the pipeline's.
+      opacity: g ? null : () => null,
+    );
+
     for (final surface in Surface.withEffects) {
-      final g = glass[surface.name];
-      if (g is! bool || g == surface.blurred) continue;
+      final g = glassOf(surface);
+      final set = glass[surface.name] is bool;
       final run = effects[surface.name];
-      if (run == null) {
-        effects[surface.name] = g
-            ? [
-                Effect(EffectKind.blur, const {'radius': Surface.blur}),
-              ]
-            : [];
-      } else if (!g) {
+      // The fields' blurs, unswitched, were the chat field's, a glass as
+      // built: kept, they keep it one, and over a field's whole colour a
+      // glass draws as the solid did.
+      if (run != null && (set || g || surface != Surface.field)) {
+        effects[surface.name] = made(run, g);
+      } else if (run == null && set) {
         effects[surface.name] = [
-          for (final e in run)
-            if (!Effects.glassy([e])) e,
+          if (g) Effect(EffectKind.blur, const {'radius': Surface.blur}),
         ];
       }
-      if (!surface.coloured) continue;
+      if (!set || !surface.coloured) continue;
+      // Laid at the alpha the other way is, or — on the field, whose
+      // chat field was built a glass — whole, as the solid ones are.
+      final double alpha;
+      if (g != surface.blurred) {
+        alpha = g ? 0.6 : 1;
+      } else if (surface == Surface.field) {
+        alpha = surface.fill;
+      } else {
+        continue;
+      }
       for (final (brightness, p) in [
         (Brightness.dark, AppPalette.dark),
         (Brightness.light, AppPalette.light),
@@ -540,8 +573,47 @@ class Look {
             surface.fixed ?? Tweaks.stockOf(p, surface.palette ?? 'panel');
         colours.putIfAbsent(
           _keyOf(surface, brightness),
-          () => colour.withValues(alpha: g ? 0.6 : 1).toARGB32(),
+          () => colour.withValues(alpha: alpha).toARGB32(),
         );
+      }
+    }
+
+    // Each pipeline made to draw each of its surfaces as it was: in place
+    // where they were all one way, else a second for those the other way.
+    for (final pipeline in [...pipelines]) {
+      final users = {
+        for (final surface in Surface.withEffects)
+          if (uses[surface.name] == pipeline.id) surface: glassOf(surface),
+      };
+      final ways = {...users.values};
+      if (ways.isEmpty) continue;
+      if (ways.length == 1) {
+        final at = pipelines.indexOf(pipeline);
+        pipelines[at] = madeOf(pipeline, ways.single);
+        continue;
+      }
+      // The way it already draws keeps it; where neither does, the first.
+      final changed = [
+        for (final g in ways)
+          if (madeOf(pipeline, g) != pipeline) g,
+      ];
+      for (final g in changed) {
+        final other = madeOf(pipeline, g);
+        if (changed.length == ways.length && g == changed.first) {
+          pipelines[pipelines.indexOf(pipeline)] = other;
+          continue;
+        }
+        final id =
+            pipelines.fold(0, (most, p) => p.id > most ? p.id : most) + 1;
+        pipelines.add(
+          other.copyAs(
+            id: id,
+            name: '${pipeline.name} (${g ? 'glass' : 'solid'})',
+          ),
+        );
+        for (final MapEntry(key: surface, value: way) in users.entries) {
+          if (way == g) uses[surface.name] = id;
+        }
       }
     }
   }
@@ -602,7 +674,13 @@ class Look {
             else if (blur > 0)
               Effect(EffectKind.blur, {'radius': blur.toDouble() * built / 17}),
           ];
-      effects[name] = run;
+      // As built, it is not set.
+      if (effects.containsKey(name) ||
+          !listEquals(run, [
+            Effect(EffectKind.blur, {'radius': built}),
+          ])) {
+        effects[name] = run;
+      }
       tints[name] = [...?tints[name], if (fill > 0) fill * 100];
     }
   }

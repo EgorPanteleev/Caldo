@@ -188,7 +188,11 @@ void main() {
     expect(old.effectsOf(Surface.head).first.number('radius'), 34);
     expect(old.effectsOf(Surface.field).first.number('radius'), 24);
     final unblurred = Look.fromStorage('{"blur": 0}');
-    expect(unblurred.effectsOf(Surface.bar), isEmpty);
+    // Still a glass, it reads what is under it unblurred.
+    expect(unblurred.effectsOf(Surface.bar), [
+      Effect(EffectKind.blur, {'radius': 0.0}),
+    ]);
+    expect(Effects.stages(unblurred.effectsOf(Surface.bar), ratio: 2), isEmpty);
     expect(unblurred.colourOf(Surface.bar, Brightness.dark), isNull);
   });
 

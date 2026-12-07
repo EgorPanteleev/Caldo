@@ -907,6 +907,7 @@ const Map<String, Object> de = {
       "Farbe und Effekte hier gehören der Pipeline: Eine Änderung erreicht jede Fläche, die sie nutzt.",
   'fx_pipeAlso': "Ebenfalls darauf",
   'fx_pipeOwnColour': "Eigene Farbe jeder Fläche",
+  'fx_pipeOwnOpacity': "Eigene Deckkraft jeder Fläche",
   'fx_pipeOrder':
       "Von der ersten zur letzten gezeichnet, auf Glas über das, was darunter liegt, auf Bildschirmen und Feldern über deren eigene Füllung; zum Umordnen am Griff ziehen.",
   'fx_pipeUsedBy': "Genutzt von",
