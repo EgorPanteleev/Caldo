@@ -2969,21 +2969,24 @@ class _ChatScreenState extends State<ChatScreen> {
     final away = chat == null ? null : _agents.away(chat);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final s = S.of(context);
+    final draft = _draft;
     try {
       await _agents.line(widget.chat, text.trimRight(), over: over);
     } catch (_) {
-      if (!mounted) return;
-      if (_input.text.isEmpty) {
-        _input.value = TextEditingValue(
-          text: text,
-          selection: TextSelection.collapsed(offset: text.length),
-        );
+      // Into the chat's draft, which outlives this screen: back in the
+      // field now or when the chat is opened again, ahead of anything
+      // written since.
+      final since = draft.value;
+      if (since != text && !since.startsWith('$text\n')) {
+        draft.value = since.isEmpty ? text : '$text\n$since';
       }
-      messenger?.showSnackBar(SnackBar(content: Text(s.chatSendFailed)));
+      if (messenger?.mounted ?? false) {
+        messenger!.showSnackBar(SnackBar(content: Text(s.chatSendFailed)));
+      }
       return;
     }
-    if (away != null) {
-      messenger?.showSnackBar(
+    if (away != null && (messenger?.mounted ?? false)) {
+      messenger!.showSnackBar(
         SnackBar(content: Text(s.chatAwaySent(away.name))),
       );
     }

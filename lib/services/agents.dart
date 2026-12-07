@@ -2577,7 +2577,9 @@ class Agents extends ChangeNotifier {
   /// broadcast on the chat's channel while the chat is open, which the
   /// worker hears a quarter of a second sooner. Their shared key says
   /// which it has taken. A line said [over] a chat's feed shows there at
-  /// once.
+  /// once, and is broadcast only once its row is kept: heard first, a
+  /// worker could say it while the row failed, and the line offered again
+  /// would reach the agent twice.
   Future<void> _in(
     String chat,
     String kind, {
@@ -2589,14 +2591,19 @@ class Agents extends ChangeNotifier {
   }) async {
     final line = _lines[chat];
     final key = line != null && _typed.contains(kind) ? _key() : null;
+    void cast() => line!.cast({
+      'kind': kind,
+      'data': data,
+      'key': key,
+      if (files.isNotEmpty) 'files': files,
+    });
+    final kept = kind == 'line';
     if (key != null) {
-      if (kind == 'line') over?.said(data ?? '', key, files: files);
-      line!.cast({
-        'kind': kind,
-        'data': data,
-        'key': key,
-        if (files.isNotEmpty) 'files': files,
-      });
+      if (kept) {
+        over?.said(data ?? '', key, files: files);
+      } else {
+        cast();
+      }
     }
     try {
       await _client!.from('chat_in').insert({
@@ -2611,11 +2618,12 @@ class Agents extends ChangeNotifier {
         if (files.isNotEmpty) 'files': files,
       });
     } catch (_) {
-      // The row is what reaches a worker that is away, or one that missed
-      // the broadcast: without it the words shown were never sent.
-      if (key != null && kind == 'line') over?.unsaid(key);
+      // The row is what reaches a worker that is away: without it the
+      // words shown were never sent.
+      if (key != null && kept) over?.unsaid(key);
       rethrow;
     }
+    if (key != null && kept) cast();
   }
 
   static final _random = Random();
@@ -3043,6 +3051,10 @@ class TalkFeed extends ChangeNotifier {
   @visibleForTesting
   void hear(Map<String, dynamic> message) => _piece(message);
 
+  /// An item as the worker writes it: for tests.
+  @visibleForTesting
+  void hearItem(Map<String, dynamic> row) => _take([row]);
+
   TalkFeed._(
     SupabaseClient client,
     this.chat,
@@ -3105,6 +3117,7 @@ class TalkFeed extends ChangeNotifier {
           },
         );
     unawaited(_readHistory());
+    unawaited(_readQueued());
     // Realtime can drop a change; the last few are read again now and then.
     // Every six seconds that was half a megabyte a minute of tools' output
     // read again, with realtime there all along: then only every thirty.
@@ -3232,6 +3245,7 @@ class TalkFeed extends ChangeNotifier {
     String text,
     String key, {
     List<Map<String, Object?>> files = const [],
+    DateTime? at,
   }) {
     if (text.trim().isEmpty && files.isEmpty) return;
     final id = 'u$key';
@@ -3244,16 +3258,50 @@ class TalkFeed extends ChangeNotifier {
         'seq': max(_maxServerSeq, items.lastOrNull?.seq ?? 0) + 1,
         'kind': 'user',
         'body': {'text': text, if (files.isNotEmpty) 'files': files},
+        if (at != null) 'at': at.toIso8601String(),
       },
     ]);
   }
 
-  /// Words shown by [said] taken back: they could not be sent.
+  /// Lines sent and still waiting in `chat_in` for a worker that is away:
+  /// shown as on their way, as they were when sent, after the app has been
+  /// closed in between. Each keeps its key, so the worker's item replaces
+  /// it.
+  Future<void> _readQueued() async {
+    try {
+      final rows = await _client!
+          .from('chat_in')
+          .select()
+          .eq('chat_id', chat)
+          .eq('kind', 'line')
+          .not('key', 'is', null)
+          .order('id', ascending: true);
+      for (final row in rows) {
+        final files = row['files'];
+        said(
+          row['data'] as String? ?? '',
+          row['key'] as String,
+          files: files is List
+              ? [for (final f in files.whereType<Map>()) f.cast()]
+              : const [],
+          at: DateTime.tryParse(row['created_at'] as String? ?? ''),
+        );
+      }
+    } catch (_) {
+      // Shown when the worker writes them back.
+    }
+  }
+
+  /// Words shown by [said] taken back: they could not be sent. One the
+  /// worker has written back meanwhile was, and stays.
   void unsaid(String key) {
-    if (_closed || _byId.remove('u$key') == null) return;
+    final id = 'u$key';
+    final item = _byId[id];
+    if (_closed || item == null || !pending(item)) return;
+    _byId.remove(id);
     items = [
       for (final i in items)
-        if (i.id != 'u$key') i,
+        if (i.id != id) i,
     ];
     notifyListeners();
   }
@@ -3327,11 +3375,12 @@ class TalkFeed extends ChangeNotifier {
     final cache = _cache;
     if (loaded && cache != null) {
       cache.remove(chat);
-      cache[chat] = _latestConfirmed
-          .take(_recentCount)
-          .toList()
-          .reversed
-          .toList();
+      // With what is still on its way: its clock stays until the worker
+      // writes it back.
+      cache[chat] = [
+        ..._latestConfirmed.take(_recentCount).toList().reversed,
+        ...items.where(pending),
+      ];
       if (cache.length > 12) cache.remove(cache.keys.first);
     }
     final rows = _rows;
