@@ -518,20 +518,31 @@ class Look {
     List<Pipeline> pipelines,
   ) {
     final glass = json is Map ? json : const {};
-    bool glassOf(Surface surface) => switch (glass[surface.name]) {
+    // Unswitched, the fields drew each run — their own or a pipeline's —
+    // as the chat's field was built, a glass where it blurs, and over a
+    // field's whole colour a glass draws as the solid ones did: each is
+    // left as it is.
+    bool? glassOf(Surface surface) => switch (glass[surface.name]) {
       final bool g => g,
+      _ when surface == Surface.field => null,
       _ => surface.blurred,
     };
-    List<Effect> made(List<Effect> run, bool g) =>
+    // A solid surface's blur drew next to nothing over its own fill, but
+    // its brightness did: kept in its place as a luminosity.
+    List<Effect> unblurred(List<Effect> run) => [
+      for (final e in run)
+        if (e.kind == EffectKind.blur && e.number('brightness') != 1)
+          Effect(EffectKind.luminosity, {'multiplier': e.number('brightness')})
+        else if (!Effects.glassy([e]))
+          e,
+    ];
+    List<Effect> made(List<Effect> run, bool? g) =>
         switch ((g, Effects.glassy(run))) {
           (true, false) => [
             Effect(EffectKind.blur, const {'radius': 0.0}),
             ...run,
           ],
-          (false, true) => [
-            for (final e in run)
-              if (!Effects.glassy([e])) e,
-          ],
+          (false, true) => unblurred(run),
           _ => run,
         };
     Pipeline madeOf(Pipeline p, bool g) => p.copyWith(
@@ -539,17 +550,17 @@ class Look {
       // A solid surface was filled at its own alpha, not the pipeline's.
       opacity: g ? null : () => null,
     );
+    // The way [surface] drew [run]: as switched or built, else by the run.
+    bool wayOf(Surface surface, List<Effect> run) =>
+        glassOf(surface) ?? Effects.glassy(run);
 
     for (final surface in Surface.withEffects) {
       final g = glassOf(surface);
-      final set = glass[surface.name] is bool;
+      final set = g != null && glass[surface.name] is bool;
       final run = effects[surface.name];
-      // The fields' blurs, unswitched, were the chat field's, a glass as
-      // built: kept, they keep it one, and over a field's whole colour a
-      // glass draws as the solid did.
-      if (run != null && (set || g || surface != Surface.field)) {
+      if (run != null) {
         effects[surface.name] = made(run, g);
-      } else if (run == null && set) {
+      } else if (set) {
         effects[surface.name] = [
           if (g) Effect(EffectKind.blur, const {'radius': Surface.blur}),
         ];
@@ -583,7 +594,8 @@ class Look {
     for (final pipeline in [...pipelines]) {
       final users = {
         for (final surface in Surface.withEffects)
-          if (uses[surface.name] == pipeline.id) surface: glassOf(surface),
+          if (uses[surface.name] == pipeline.id)
+            surface: wayOf(surface, pipeline.effects),
       };
       final ways = {...users.values};
       if (ways.isEmpty) continue;

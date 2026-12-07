@@ -308,6 +308,40 @@ void main() {
     expect(Look.fromStorage(old.toStorage()), old);
   });
 
+  test('a solid surface keeps its blur\'s brightness, in its place', () {
+    final old = Look.fromStorage(
+      '{"v":4,"effects":{"panel":[{"kind":"noise"},'
+      '{"kind":"blur","radius":0,"brightness":0.5},{"kind":"color"}]},'
+      '"pipelines":[{"id":1,"name":"Dim","effects":'
+      '[{"kind":"blur","radius":8,"brightness":0.5}]}],'
+      '"uses":{"pills":1}}',
+    );
+    expect(old.effectsOf(Surface.panel), [
+      Effect(EffectKind.noise),
+      Effect(EffectKind.luminosity, {'multiplier': 0.5}),
+      Effect(EffectKind.color),
+    ]);
+    expect(old.effectsOf(Surface.pills), [
+      Effect(EffectKind.luminosity, {'multiplier': 0.5}),
+    ]);
+    expect(old.glassOf(Surface.pills), isFalse);
+    expect(
+      Effects.stages(old.effectsOf(Surface.pills), ratio: 2),
+      hasLength(1),
+    );
+  });
+
+  test('unswitched fields on a blur pipeline stay frosted', () {
+    final old = Look.fromStorage(
+      '{"v":4,"pipelines":[{"id":1,"name":"Frost","effects":'
+      '[{"kind":"blur","radius":12}]}],"uses":{"field":1}}',
+    );
+    expect(old.pipelineOf(Surface.field)!.effects, [
+      Effect(EffectKind.blur, {'radius': 12.0}),
+    ]);
+    expect(old.glassOf(Surface.field), isTrue);
+  });
+
   test('fields set solid keep the chat field solid, as they did', () {
     for (final kept in [
       '{"v":4,"glass":{"field":false}}',
