@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -14,7 +13,6 @@ import '../providers/task_provider.dart';
 import '../services/device_calendars.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
-import '../theme/grain.dart';
 import '../theme/look.dart';
 import '../theme/tweaks.dart';
 import '../utils/dates.dart';
@@ -28,9 +26,9 @@ import 'task_menu.dart';
 /// A task as it appears under the calendar: a card inked with its list's
 /// colour, carrying a tick, the title and when it is due.
 ///
-/// The card is a pane of tinted, frosted glass: a little over a fifth of the
-/// list's colour, a rim of the colour itself, and over the fill a faint
-/// white veil with a fine grain in it, the frost. Picked from mock-ups over a deeper ink, which read as a slab of
+/// The card is a pane of tinted glass: a little under a third of the
+/// list's colour and a rim of the colour itself; its grain went with the
+/// rest (2026-12-07). Picked from mock-ups over a deeper ink, which read as a slab of
 /// muddy navy once a day held several cards of one group. Left translucent
 /// rather than mixed into one named colour, so a card is inked by the
 /// ground it actually sits on — the calendar's day panel is a grey, the
@@ -45,8 +43,7 @@ class TaskCard extends StatelessWidget {
   /// As Settings › Appearance › Surfaces cuts them; 14 as built.
   static double get radius => Look.current.corners;
 
-  /// How much of a card's colour is laid over the ground: 30%, with the
-  /// frost no more than the grain's own 3.4% white. Picked from pictures
+  /// How much of a card's colour is laid over the ground: 30%. Picked from pictures
   /// ("richer") over 22% under an 8% veil, which read as greyish.
   static const ink = 0.30;
 
@@ -63,15 +60,6 @@ class TaskCard extends StatelessWidget {
   static double doneInkOf(double ink) =>
       (ink * Look.current.doneInk * Tweaks.doneInk).clamp(0, 1);
 
-  /// The grain (`tool/make_grain.py`): white, its alpha around half.
-  static const grain = Grain.asset;
-
-  /// How much of the cards' grains ([Surface.cards]) is laid on a card
-  /// [frost] of the way frosted, with the Debug sliders': the share
-  /// [CardPane] lays them at. The frost as built is
-  /// [Surface.cardFrost].
-  static double frostOf(double frost) => Tweaks.cardFrost * frost;
-
   /// The rim round a card of [colour]: the colour itself, faint once done.
   /// 56% (18% done), taken down from 70% from the Debug sliders (0.8×).
   static Color rimOf(Color colour, {bool faded = false}) => colour.withValues(
@@ -79,12 +67,10 @@ class TaskCard extends StatelessWidget {
         .clamp(0, 1),
   );
 
-  /// Fill, grain and rim for a card that is not a task's (a holiday, a
-  /// phone event), so it stands among them as one of them.
-  static CardPane paneOf(Color colour) => CardPane(
-    ink: colour.withValues(alpha: inkOf(ink)),
-    frost: frostOf(1),
-  );
+  /// Fill and rim for a card that is not a task's (a holiday, a phone
+  /// event), so it stands among them as one of them.
+  static CardPane paneOf(Color colour) =>
+      CardPane(ink: colour.withValues(alpha: inkOf(ink)));
   static BoxDecoration rimDecoration(Color colour) => BoxDecoration(
     border: Border.all(color: rimOf(colour), width: 1.5),
     borderRadius: BorderRadius.circular(radius),
@@ -245,9 +231,6 @@ class TaskCard extends StatelessWidget {
                       ? TaskCard.doneInkOf(TaskCard.doneInk)
                       : TaskCard.inkOf(TaskCard.ink + (picked ? 0.1 : 0)),
                 ),
-                // Done, the grain goes to nothing with the ink rather than
-                // between two frames.
-                frost: TaskCard.frostOf(faded ? 0 : 1),
                 // A picked-out card is lit in its own colour: a soft glow
                 // round it, outside only — under the translucent ink a
                 // shadow would cloud the card itself.
@@ -1260,19 +1243,11 @@ class _DoneDividerState extends State<DoneDivider>
   }
 }
 
-/// The pane a card is drawn on: its ink, the grain over it and, picked out,
-/// a glow round it. A decoration of its own rather than a [BoxDecoration]
-/// with the grain as its image: that clips each card to its corners and
-/// tiles the grain into it a draw at a time, which every card on show paid
-/// for again on every frame of a scroll. Here the grain is a shader the
-/// pane's own shape is filled with, one draw and no clip.
+/// The pane a card is drawn on: its ink, the cards' effects over it and,
+/// picked out, a glow round it.
 class CardPane extends Decoration {
   /// The fill, the task's colour at its ink.
   final Color ink;
-
-  /// The share of the cards' grains it is laid with ([TaskCard.frostOf]);
-  /// 0 lays none.
-  final double frost;
 
   /// The glow round a picked-out card; transparent for none.
   final Color glow;
@@ -1282,20 +1257,16 @@ class CardPane extends Decoration {
   final double radius;
   final List<Effect> effects;
 
-  CardPane({
-    required this.ink,
-    required this.frost,
-    this.glow = Colors.transparent,
-  }) : radius = TaskCard.radius,
-       // As a glass the cards' effects are drawn under the pane, over
-       // what passes under it ([CardGlass]).
-       effects = Look.current.glassOf(Surface.cards)
-           ? const []
-           : Look.current.effectsOf(Surface.cards);
+  CardPane({required this.ink, this.glow = Colors.transparent})
+    : radius = TaskCard.radius,
+      // As a glass the cards' effects are drawn under the pane, over
+      // what passes under it ([CardGlass]).
+      effects = Look.current.glassOf(Surface.cards)
+          ? const []
+          : Look.current.effectsOf(Surface.cards);
 
   static CardPane lerp(CardPane a, CardPane b, double t) => CardPane(
     ink: Color.lerp(a.ink, b.ink, t)!,
-    frost: ui.lerpDouble(a.frost, b.frost, t)!,
     glow: Color.lerp(a.glow, b.glow, t)!,
   );
 
@@ -1322,20 +1293,18 @@ class CardPane extends Decoration {
   bool operator ==(Object other) =>
       other is CardPane &&
       other.ink == ink &&
-      other.frost == frost &&
       other.glow == glow &&
       other.radius == radius &&
       listEquals(other.effects, effects);
 
   @override
-  int get hashCode =>
-      Object.hash(ink, frost, glow, radius, Object.hashAll(effects));
+  int get hashCode => Object.hash(ink, glow, radius, Object.hashAll(effects));
 }
 
 /// [child], a card, on the cards' glass when they are made one: their
 /// effects over what passes under the card, its pane ([CardPane]) laid
-/// over them. Solid, as built, the pane draws them itself and this is
-/// [child] alone.
+/// over them. Without a blur, as built, the pane draws them itself and
+/// this is [child] alone.
 class CardGlass extends StatelessWidget {
   final Widget child;
 
@@ -1383,7 +1352,6 @@ class _CardPanePainter extends BoxPainter {
       Effects.stages(
         pane.effects,
         ratio: ratio,
-        grainShare: pane.frost,
         // A layer's shader is handed the layer, not the screen.
         at: (
           rect: Offset.zero & rect.size * ratio,
@@ -1391,18 +1359,7 @@ class _CardPanePainter extends BoxPainter {
         ),
       ),
       () => canvas.drawRRect(shape, Paint()..color = pane.ink),
-      (grain) {
-        if (!Grain.draw(canvas, shape, ratio, grain.alpha, size: grain.size)) {
-          Grain.wait(onChanged);
-        }
-      },
     );
     canvas.restore();
-  }
-
-  @override
-  void dispose() {
-    Grain.forget(onChanged);
-    super.dispose();
   }
 }

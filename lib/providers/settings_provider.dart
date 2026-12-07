@@ -28,7 +28,7 @@ class SettingsProvider extends ChangeNotifier {
   static const _kAccent = 'accent_id';
 
   /// The ground's tint, before each surface had a colour of its own.
-  /// Read only for the grain it kept before that was an effect.
+  /// Only removed.
   static const _kBackground = 'app_background';
   static const _kLook = 'app_look';
   static const _kLookPresets = 'look_presets';
@@ -400,24 +400,10 @@ class SettingsProvider extends ChangeNotifier {
     await prefs.remove(_kDefaultStyle);
   }
 
-  /// The grain, 0–100, a background kept before the grain was the
-  /// ground's effect has after its tint; null for one kept since.
-  static int? _oldGrain(Object? value) => switch (value) {
-    [String _, final String strength] => int.tryParse(strength),
-    _ => null,
-  };
-
-  /// Keeps the look as read with the ground's grain in its effects, once,
-  /// and lets the background go: the grain is read in only while it is
-  /// there, or a look set back to as built would have it read in again.
+  /// Lets go of the background kept before each surface had a colour of
+  /// its own: its grain, read into the look once, is gone too.
   Future<void> _lookAsEffects(SharedPreferences prefs) async {
-    if (!prefs.containsKey(_kBackground)) return;
-    final grained = _oldGrain(prefs.get(_kBackground)) != null;
-    await prefs.remove(_kBackground);
-    if (!grained) return;
-    _look.isDefault
-        ? await prefs.remove(_kLook)
-        : await prefs.setString(_kLook, _look.toStorage());
+    if (prefs.containsKey(_kBackground)) await prefs.remove(_kBackground);
   }
 
   void _read(SharedPreferences prefs) {
@@ -425,10 +411,7 @@ class SettingsProvider extends ChangeNotifier {
     _hiddenScreens = _screensFrom(prefs.getStringList(_kHiddenScreens));
     _themeMode = _themeModeFromString(prefs.getString(_kThemeMode));
     _accent = AppAccent.byId(prefs.getString(_kAccent));
-    _look = Look.current = Look.fromStorage(
-      prefs.get(_kLook),
-      groundGrain: _oldGrain(prefs.get(_kBackground)),
-    );
+    _look = Look.current = Look.fromStorage(prefs.get(_kLook));
     _presets = LookPreset.fromStorage(prefs.get(_kLookPresets));
     _weekStartsMonday = prefs.getBool(_kWeekStart) ?? _weekStartsMonday;
     _showCompleted = prefs.getBool(_kShowCompleted) ?? _showCompleted;

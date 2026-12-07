@@ -245,14 +245,14 @@ void main() {
     );
 
     // Each surface has its colour and its effects on a page of its own:
-    // the ground and the cards their grain, each glass a blur with its
-    // colour over, as built. There is no Background any more.
+    // each glass a blur with its colour over, as built, and no grain
+    // anywhere. There is no Background any more.
     expect(find.text('Background'), findsNothing);
     expect(find.text('Screens'), findsOneWidget);
     expect(find.text('Top of screens'), findsOneWidget);
     expect(find.text('Tab bar and plus'), findsOneWidget);
     expect(find.textContaining('· Blur'), findsNWidgets(2));
-    expect(find.textContaining('· Grain'), findsWidgets);
+    expect(find.textContaining('Grain'), findsNothing);
     await tester.ensureVisible(find.text('Top of screens'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Top of screens'));
@@ -334,7 +334,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('· Blur → Luminosity'), findsOneWidget);
 
-    // The cards' frost is their grain, and goes with it.
+    // The cards have no effects as built, and no switch to make them a
+    // glass: a blur does that.
     await tester.scrollUntilVisible(
       find.text('Cards').hitTestable(),
       200,
@@ -342,11 +343,8 @@ void main() {
     );
     await tester.tap(find.text('Cards'));
     await tester.pumpAndSettle();
-    expect(find.text('1. Grain'), findsOneWidget);
-    await tester.ensureVisible(find.byTooltip('Remove'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Remove'));
-    await tester.pumpAndSettle();
+    expect(find.text('1. Grain'), findsNothing);
+    expect(find.text('Glass'), findsNothing);
     expect(settings.look.effectsOf(Surface.cards), isEmpty);
     expect(find.text('Use on every glass'), findsNothing);
     tester.state<NavigatorState>(find.byType(Navigator).last).pop();

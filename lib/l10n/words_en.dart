@@ -926,10 +926,6 @@ const Map<String, Object> en = {
   'fx_surface_bubble': "Your messages",
   'fx_surface_chatCards': "Chat cards",
   'fx_surface_signals': "Signals",
-  'fx_glass': "Glass",
-  'fx_glassOn':
-      "Its effects run over what passes under it, its colour laid over them.",
-  'fx_glassOff': "Solid: filled with its colour, its effects drawn over that.",
   'fx_signalsHint': "The same in both themes.",
   'fx_signal_danger': "Danger",
   'fx_signal_overdue': "Overdue",
@@ -942,8 +938,6 @@ const Map<String, Object> en = {
   'fx_signal_priorityLow': "Low priority",
   'fx_pipeOpacity':
       "The opacity the colour is laid at: over a glass's effects, or over what a solid surface stands on.",
-  'fx_e_grain': "Grain",
-  'fx_h_grain': "Caldo's grain, drawn on every device",
   'fx_e_blur': "Blur",
   'fx_h_blur': "A fast, smooth blur",
   'fx_e_color': "Colour",
@@ -958,8 +952,6 @@ const Map<String, Object> en = {
   'fx_h_image': "Blends a picture in",
   'fx_e_refraction': "Liquid glass",
   'fx_h_refraction': "Bends light round the edge, with glare and tint",
-  'fx_p_depth': "Strength",
-  'fx_p_size': "Size",
   'fx_p_radius': "Radius",
   'fx_p_brightness': "Brightness",
   'fx_p_colour': "Colour",

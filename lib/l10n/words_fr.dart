@@ -953,10 +953,6 @@ const Map<String, Object> fr = {
   'fx_surface_bubble': "Vos messages",
   'fx_surface_chatCards': "Cartes du chat",
   'fx_surface_signals': "Couleurs de signal",
-  'fx_glass': "Verre",
-  'fx_glassOn':
-      "Ses effets passent sur ce qui est dessous, sa couleur posée par-dessus.",
-  'fx_glassOff': "Opaque : rempli de sa couleur, ses effets par-dessus.",
   'fx_signalsHint': "Les mêmes dans les deux thèmes.",
   'fx_signal_danger': "Danger",
   'fx_signal_overdue': "En retard",
@@ -969,8 +965,6 @@ const Map<String, Object> fr = {
   'fx_signal_priorityLow': "Priorité basse",
   'fx_pipeOpacity':
       "L'opacité de la couleur : sur les effets d'un verre, ou sur ce sur quoi repose une surface opaque.",
-  'fx_e_grain': "Grain",
-  'fx_h_grain': "Le grain de Caldo, dessiné sur tout appareil",
   'fx_e_blur': "Flou",
   'fx_h_blur': "Un flou rapide et doux",
   'fx_e_color': "Couleur",
@@ -985,8 +979,6 @@ const Map<String, Object> fr = {
   'fx_h_image': "Mêle une image",
   'fx_e_refraction': "Verre liquide",
   'fx_h_refraction': "Courbe la lumière sur le bord, avec reflet et teinte",
-  'fx_p_depth': "Intensité",
-  'fx_p_size': "Taille",
   'fx_p_radius': "Rayon",
   'fx_p_brightness': "Luminosité",
   'fx_p_colour': "Couleur",

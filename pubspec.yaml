@@ -109,7 +109,6 @@ flutter:
     - shaders/fx_refraction.frag
 
   assets:
-    - assets/grain.png
     - assets/icon/claude.png
     - assets/icon/codex.png
     - assets/icon/codex_mark.png

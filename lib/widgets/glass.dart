@@ -6,7 +6,6 @@ import 'package:flutter/rendering.dart';
 
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
-import '../theme/grain.dart';
 import '../theme/look.dart';
 import 'desk.dart';
 import 'surface_box.dart';
@@ -43,7 +42,7 @@ class GradedBlur extends StatelessWidget {
   /// What a band of blur [sigma] lays over what is under it, stage by
   /// stage ([Effects.stages]); a plain blur if none. A glass with more
   /// effects than a blur has them in each band, its blur graded.
-  final List<EffectStage> Function(double sigma)? filterOf;
+  final List<ImageFilter> Function(double sigma)? filterOf;
 
   /// Whether the bands share one copy of the screen ([BackdropGroup]):
   /// not for [filterOf]'s with a shader in it ([Effects.shaded]).
@@ -382,22 +381,16 @@ class _Glass extends StatelessWidget {
           final lead = math.min(height, fade ?? GlassTop.leadOf(height));
           final full = height - lead;
           final stops = [0.0, height > 0 ? full / height : 0.0, 1.0];
-          // The colour and the grain are laid over the rest, the grain
-          // wherever it stands in the run, and faded out with it: in the
-          // bands they would end in a line.
+          // The colour is laid over the rest and faded out with it: in the
+          // bands it would end in a line.
           final colour = Look.current.colourIn(
             Surface.head,
             p,
             Theme.of(context).brightness,
           );
-          final grain = Effects.grainOf(effects);
-          final run = [
-            for (final e in effects)
-              if (!Effects.laid(e.kind)) e,
-          ];
           Widget stack(Placing? at) => Stack(
             children: [
-              ..._blurs(context, run, at, full, lead),
+              ..._blurs(context, effects, at, full, lead),
               if (colour.a > 0)
                 Positioned.fill(
                   child: DecoratedBox(
@@ -411,34 +404,12 @@ class _Glass extends StatelessWidget {
                     ),
                   ),
                 ),
-              // Faded out with the tint, so the grain ends where the
-              // glass does rather than in a line. The mask is over the
-              // grain alone: over a blur it would draw nothing.
-              if (grain > 0)
-                Positioned.fill(
-                  child: ShaderMask(
-                    blendMode: BlendMode.dstIn,
-                    shaderCallback: (rect) => LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: const [
-                        Colors.white,
-                        Colors.white,
-                        Color(0x00FFFFFF),
-                      ],
-                      stops: stops,
-                    ).createShader(rect),
-                    child: GlassGrain(
-                      stage: GrainStage(grain, Effects.grainSizeOf(effects)),
-                    ),
-                  ),
-                ),
             ],
           );
           // Effects drawn by a shader read a copy of the screen each.
           return EffectPlace(
-            effects: run,
-            builder: (context, at) => Effects.shaded(run)
+            effects: effects,
+            builder: (context, at) => Effects.shaded(effects)
                 ? stack(at)
                 : BackdropGroup(child: stack(at)),
           );
@@ -487,7 +458,7 @@ class _Glass extends StatelessWidget {
     final most = Effects.mostBlur(effects);
     final shared = !Effects.shaded(effects);
     if (Effects.stages(effects, ratio: ratio, at: at).isEmpty) return const [];
-    List<EffectStage> band(double sigma) => Effects.stages(
+    List<ImageFilter> band(double sigma) => Effects.stages(
       effects,
       ratio: ratio,
       blurShare: most > 0 ? sigma / most : 1,
@@ -670,109 +641,33 @@ class _RenderPainted extends RenderProxyBox {
 
 /// [stages] laid one after another over what is under [child]: each
 /// filter a backdrop of its own, nested, so each reads what the one before
-/// drew, and each grain painted over what those before it drew, in
-/// [radius]'s shape. [shared] reads the [BackdropGroup]'s copy of the
-/// screen, for a single plain stage; [child] alone, for none.
+/// drew. [shared] reads the [BackdropGroup]'s copy of the screen, for a
+/// single plain stage; [child] alone, for none.
 class Staged extends StatelessWidget {
-  final List<EffectStage> stages;
+  final List<ImageFilter> stages;
   final bool shared;
-  final BorderRadius radius;
   final Widget child;
 
   const Staged({
     super.key,
     required this.stages,
     this.shared = true,
-    this.radius = BorderRadius.zero,
     required this.child,
   });
 
   @override
   Widget build(BuildContext context) {
-    final filters = stages.whereType<FilterStage>().length;
-    final key = shared && filters == 1
+    final key = shared && stages.length == 1
         ? BackdropGroup.of(context)?.backdropKey
         : null;
     var built = child;
-    for (final stage in stages.reversed) {
-      built = switch (stage) {
-        FilterStage(:final filter) => BackdropFilter(
-          filter: filter,
-          backdropGroupKey: key,
-          child: built,
-        ),
-        // Painted before what it holds, so a backdrop within reads it.
-        final GrainStage grain => GlassGrain(
-          stage: grain,
-          radius: radius,
-          child: built,
-        ),
-      };
+    for (final filter in stages.reversed) {
+      built = BackdropFilter(
+        filter: filter,
+        backdropGroupKey: key,
+        child: built,
+      );
     }
     return built;
   }
-}
-
-/// A grain ([GrainStage]) painted behind [child] in [radius]'s shape.
-class GlassGrain extends StatelessWidget {
-  final GrainStage stage;
-  final BorderRadius radius;
-  final Widget child;
-
-  const GlassGrain({
-    super.key,
-    required this.stage,
-    this.radius = BorderRadius.zero,
-    this.child = const SizedBox.expand(),
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    Grain.load();
-    return CustomPaint(
-      painter: _GlassGrainPainter(
-        radius: radius,
-        alpha: stage.alpha,
-        size: stage.size,
-        // White grain is lost on a light ground; there it is dark, as the
-        // ground's own is.
-        darken: Theme.of(context).brightness == Brightness.light,
-        pixelRatio: MediaQuery.devicePixelRatioOf(context),
-      ),
-      child: child,
-    );
-  }
-}
-
-class _GlassGrainPainter extends CustomPainter {
-  final BorderRadius radius;
-  final double alpha, size;
-  final bool darken;
-  final double pixelRatio;
-
-  _GlassGrainPainter({
-    required this.radius,
-    required this.alpha,
-    required this.size,
-    required this.darken,
-    required this.pixelRatio,
-  }) : super(repaint: Grain.repaint);
-
-  @override
-  void paint(Canvas canvas, Size box) => Grain.draw(
-    canvas,
-    radius.toRRect(Offset.zero & box),
-    pixelRatio,
-    alpha,
-    size: size,
-    darken: darken,
-  );
-
-  @override
-  bool shouldRepaint(_GlassGrainPainter old) =>
-      radius != old.radius ||
-      alpha != old.alpha ||
-      size != old.size ||
-      darken != old.darken ||
-      pixelRatio != old.pixelRatio;
 }

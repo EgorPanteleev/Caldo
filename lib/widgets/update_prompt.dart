@@ -77,13 +77,10 @@ class _UpdateRoute extends DimmedPopupRoute<void> {
         directionalTraversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
       );
 
-  // The screen behind blurred and darkened, as built: the dim as a glass,
-  // until the dim's own is set.
+  // The screen behind blurred and darkened, as built, until the dim's own
+  // is set.
   @override
   Color get builtDim => Colors.black45;
-
-  @override
-  bool get builtDimGlass => true;
 
   @override
   List<Effect> get builtDimEffects => [
