@@ -475,7 +475,15 @@ abstract final class Effects {
   /// copy of the screen of their own: in a [BackdropGroup], sharing its
   /// copy, Impeller drew nothing at all for them.
   static bool shaded(List<Effect> effects) =>
-      shaders && effects.any((e) => e.kind.shader != null);
+      shaders && effects.any(_hasShaderWork);
+
+  /// A shader with no contribution costs no backdrop copy.
+  static bool _hasShaderWork(Effect effect) => switch (effect.kind) {
+    EffectKind.noise => effect.number('noise') > 0,
+    EffectKind.image =>
+      effect.number('mix') > 0 && effect.number('opacity') > 0,
+    _ => effect.kind.shader != null,
+  };
 
   /// Whether [effects] make a glass: a blur, or the liquid glass, which
   /// has one of its own, reads what is under it — over a surface's own
@@ -725,7 +733,7 @@ abstract final class Effects {
   }
 
   static ui.ImageFilter? _shaded(Effect e, double ratio, Placing? at) {
-    if (!shaders) return null;
+    if (!shaders || !_hasShaderWork(e)) return null;
     final program = _programs[e.kind.shader];
     if (program == null) return null;
     final shader = program.fragmentShader();
@@ -742,12 +750,9 @@ abstract final class Effects {
 
     switch (e.kind) {
       case EffectKind.noise:
-        // None at all is a copy of the screen for nothing.
-        if (e.number('noise') <= 0) return null;
         put(e.number('noise'));
         put(e.number('lightness'));
       case EffectKind.image:
-        if (e.number('mix') <= 0 || e.number('opacity') <= 0) return null;
         final picture = _picture(e['path'] as String);
         if (picture == null) return null;
         put(picture.width.toDouble());
