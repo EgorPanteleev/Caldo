@@ -939,6 +939,7 @@ const Map<String, Object> it = {
   'fx_surface_muted': "Testo secondario",
   'fx_surface_faint': "Testo tenue",
   'fx_surface_lines': "Linee e bordi",
+  'fx_surface_outlines': "Contorni",
   'fx_orderOwn':
       "Disegnati dal primo all'ultimo sulla superficie stessa, non su ciò che vi sta sopra; trascina la maniglia per cambiare l'ordine.",
   'fx_surface_head': "Parte alta delle schermate",

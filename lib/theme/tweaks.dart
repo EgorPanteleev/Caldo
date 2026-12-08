@@ -122,6 +122,7 @@ class Tweaks extends ChangeNotifier {
     'muted' => p.muted,
     'faint' => p.faint,
     'calendar' => p.calendar,
+    'rim' => p.rim,
     _ => throw ArgumentError(field),
   };
 

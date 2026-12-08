@@ -983,6 +983,7 @@ const Map<String, Object> pl = {
   'fx_surface_muted': "Tekst drugorzędny",
   'fx_surface_faint': "Blady tekst",
   'fx_surface_lines': "Linie i ramki",
+  'fx_surface_outlines': "Obrysy",
   'fx_orderOwn':
       "Rysowane od pierwszego do ostatniego na samej powierzchni, nie na tym, co na niej stoi; przeciągnij za uchwyt, aby zmienić kolejność.",
   'fx_surface_head': "Góra ekranów",

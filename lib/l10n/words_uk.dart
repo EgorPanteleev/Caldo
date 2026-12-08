@@ -976,6 +976,7 @@ const Map<String, Object> uk = {
   'fx_surface_muted': "Другорядний текст",
   'fx_surface_faint': "Блідий текст",
   'fx_surface_lines': "Лінії та рамки",
+  'fx_surface_outlines': "Обведення",
   'fx_orderOwn':
       "Малюються по черзі, від першого до останнього, поверх самої поверхні, а не того, що на ній; перетягніть за ручку, щоб змінити порядок.",
   'fx_surface_head': "Верх екранів",
