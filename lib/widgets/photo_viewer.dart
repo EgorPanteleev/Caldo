@@ -1,18 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Opens a draft or sent chat photo with room to zoom and pan.
+/// Opens a draft or sent chat photo with room to zoom and pan; [action]
+/// stands at the end of its head, as the gallery's selection mark does.
 Future<void> showPhotoViewer(
   BuildContext context, {
   required ImageProvider image,
   required String name,
   String caption = '',
   String? time,
+  Widget? action,
 }) => showDialog<void>(
   context: context,
   useSafeArea: false,
   builder: (context) => Dialog.fullscreen(
-    child: _PhotoViewer(image: image, name: name, caption: caption, time: time),
+    child: _PhotoViewer(
+      image: image,
+      name: name,
+      caption: caption,
+      time: time,
+      action: action,
+    ),
   ),
 );
 
@@ -21,12 +29,14 @@ class _PhotoViewer extends StatefulWidget {
   final String name;
   final String caption;
   final String? time;
+  final Widget? action;
 
   const _PhotoViewer({
     required this.image,
     required this.name,
     required this.caption,
     required this.time,
+    required this.action,
   });
 
   @override
@@ -84,6 +94,7 @@ class _PhotoViewerState extends State<_PhotoViewer> {
                               time,
                               style: const TextStyle(color: Colors.white70),
                             ),
+                      trailing: widget.action,
                     ),
                   ),
                 ),
