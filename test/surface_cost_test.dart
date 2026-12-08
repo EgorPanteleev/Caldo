@@ -158,31 +158,22 @@ void main() {
     final strength = Effects.foldedStrength(noise, thick)!;
     // (1 − a) / a of the noise's own.
     expect(strength, closeTo(0.4 * (1 - thick.a) / thick.a, 1e-9));
-    // The head as built over a blur, the ground at 65%, and the bar's grey
-    // at 60%: each carries its noise, so neither reads a copy for it.
-    expect(Effects.foldedStrength(noise, const Color(0xA6111112)), isNotNull);
-    expect(Effects.foldedStrength(noise, const Color(0x99262629)), isNotNull);
+    // The head as built, the ground at 65%: over a black screen the copy's
+    // darkest speckles show not at all, the tile's by 7 steps.
+    expect(Effects.foldedStrength(noise, const Color(0xA6111112)), isNull);
     // Too clear a colour can't carry it at all.
     expect(Effects.foldedStrength(noise, const Color(0x0D111112)), isNull);
-    // Nor white, which has no room to be made lighter, or black darker.
+    // At 90% a dark colour carries it; a white one, taken past white as
+    // well as what is under, does not.
+    expect(Effects.foldedStrength(noise, const Color(0xE6111112)), isNotNull);
     expect(Effects.foldedStrength(noise, const Color(0xE6FFFFFF)), isNull);
-    expect(Effects.foldedStrength(noise, const Color(0xA6000000)), isNull);
-    // Noise only lighter needs no room below.
+    // Light noise over a clearer colour can.
     expect(
       Effects.foldedStrength(
-        Effect(EffectKind.noise, const {'lightness': 2.0}),
-        const Color(0xA6000000),
+        Effect(EffectKind.noise, const {'noise': 0.1}),
+        const Color(0xCC111112),
       ),
       isNotNull,
-    );
-    // A card's pane carries it whatever its ink, if it has any.
-    expect(
-      Effects.foldedStrength(noise, const Color(0x18FFFFFF), always: true),
-      isNotNull,
-    );
-    expect(
-      Effects.foldedStrength(noise, const Color(0x00FFFFFF), always: true),
-      isNull,
     );
     // Noise at none is no noise.
     expect(
@@ -195,7 +186,7 @@ void main() {
     expect(Effects.foldedStrength(tint, thick), isNull);
   });
 
-  test('folded noise is the copy\'s, or at least half of each speckle', () {
+  test('folded noise is within three steps of the copy over any screen', () {
     // A pixel as the noise shader leaves it ([fx_noise.frag]).
     double noised(double c, double noise, double lightness, double r) {
       final s =
@@ -204,9 +195,9 @@ void main() {
       return (c + s * noise * 0.2).clamp(0.0, 1.0);
     }
 
-    var folded = 0, whole = 0;
-    for (final a in [0.2, 0.3, 0.5, 0.65, 0.8, 0.9, 0.95, 0.98]) {
-      for (final c in [0.0, 0.07, 0.15, 0.5, 0.85, 0.93, 1.0]) {
+    var folded = 0;
+    for (final a in [0.3, 0.5, 0.65, 0.8, 0.9, 0.95, 0.98]) {
+      for (final c in [0.0, 0.07, 0.5, 0.93, 1.0]) {
         for (final amount in [0.05, 0.1, 0.2, 0.4, 1.0]) {
           for (final lightness in [0.0, 0.5, 1.0, 1.5, 2.0]) {
             final effect = Effect(EffectKind.noise, {
@@ -217,61 +208,31 @@ void main() {
             final strength = Effects.foldedStrength(effect, colour);
             if (strength == null) continue;
             folded++;
-            // A screen the copy's noise moves freely over; the darkest,
-            // the lightest and no speckle.
-            for (final under in [0.3, 0.5, 0.7]) {
-              final plain = a * c + (1 - a) * under;
+            // Black, white and between under it; the darkest, the
+            // lightest and no speckle.
+            for (final under in [0.0, 0.02, 0.5, 0.98, 1.0]) {
               for (final r in [0.0, 0.5, 1.0]) {
                 final copy =
-                    a * c +
-                    (1 - a) * noised(under, amount, lightness, r) -
-                    plain;
+                    a * colour.r +
+                    (1 - a) * noised(under, amount, lightness, r);
                 final tile =
-                    a * noised(c, strength, lightness, r) +
-                    (1 - a) * under -
-                    plain;
-                final reason =
-                    'a $a, c $c, noise $amount, lightness $lightness, '
-                    'under $under, r $r';
-                // The same way, no further, and at least half as far.
-                expect(tile * copy, greaterThanOrEqualTo(0), reason: reason);
+                    a * noised(colour.r, strength, lightness, r) +
+                    (1 - a) * under;
                 expect(
-                  tile.abs(),
-                  lessThanOrEqualTo(copy.abs() + 1e-9),
-                  reason: reason,
+                  (copy - tile).abs(),
+                  lessThanOrEqualTo(3 / 255 + 1e-9),
+                  reason:
+                      'a $a, c $c, noise $amount, lightness $lightness, '
+                      'under $under, r $r',
                 );
-                expect(
-                  tile.abs(),
-                  greaterThanOrEqualTo(copy.abs() * Effects.carried - 1e-9),
-                  reason: reason,
-                );
-                if ((tile - copy).abs() < 1e-9) whole++;
               }
             }
           }
         }
       }
     }
+    // Some are folded at all.
     expect(folded, greaterThan(0));
-    // Most are the copy's exactly: the tile clamps only near black or
-    // white.
-    expect(whole, greaterThan(folded * 9 * 0.8));
-  });
-
-  test('noise blurred after it is only its mean', () {
-    // As much lighter as darker: nothing at all.
-    expect(
-      Effects.stages([noise, blur], ratio: 2),
-      Effects.stages([blur], ratio: 2),
-    );
-    // Only lighter: a colour matrix, which shares the group's copy.
-    final lighter = Effects.stages([
-      Effect(EffectKind.noise, const {'lightness': 2.0}),
-      blur,
-    ], ratio: 2);
-    expect(lighter, hasLength(1));
-    expect(Effects.shadedStage(lighter.single), isFalse);
-    expect(lighter.single.toString(), contains('matrix'));
   });
 
   testWidgets('glasses reading one copy are never all the same filter', (

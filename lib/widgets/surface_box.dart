@@ -39,11 +39,6 @@ class SurfaceBox extends StatefulWidget {
   /// A rim drawn over it, in its shape.
   final BorderSide? rim;
 
-  /// Whether what stands on it carries the noise at the end of its
-  /// effects, as a glass card's pane does ([Effects.trailingNoise]): a
-  /// glass with no colour of its own has nothing to fold it into.
-  final bool noiseCarried;
-
   final Widget child;
 
   const SurfaceBox({
@@ -54,7 +49,6 @@ class SurfaceBox extends StatefulWidget {
     this.colour,
     this.effects,
     this.rim,
-    this.noiseCarried = false,
     required this.child,
   });
 
@@ -120,13 +114,7 @@ class _SurfaceBoxState extends State<SurfaceBox> {
       effects: widget.effects,
     );
     var built = drawn.glass
-        ? _glass(
-            context,
-            drawn.colour,
-            widget.noiseCarried
-                ? Effects.trailingNoise(drawn.effects).rest
-                : drawn.effects,
-          )
+        ? _glass(context, drawn.colour, drawn.effects)
         : _solid(context, drawn.colour, drawn.effects);
     if (widget.rim case final side?) {
       built = DecoratedBox(
