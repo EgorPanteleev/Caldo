@@ -2,11 +2,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 /// The effects over a fill as the renderer draws them, worked out pixel by
-/// pixel here instead: for a tile ([Effects.paintSolid]). Drawn by the GPU
-/// off the screen (`toImageSync`), some phones' tiles came back with a
-/// corner of whatever was in the memory before — coloured blocks at every
-/// tile's corner on the head and the bar (asked 2026-12-08). Pixels made
-/// here are uploaded as a decoded picture's are, off no pass of the GPU.
+/// pixel here instead: for a tile ([Effects.paintSolid]), or the one colour
+/// a fill without noise comes to. Pixels made here are uploaded as a
+/// decoded picture's are, off no pass of the GPU.
 sealed class PixelStep {
   const PixelStep();
 
@@ -205,6 +203,18 @@ class NoiseStep extends PixelStep {
 }
 
 /// [fill] (unpremultiplied red, green, blue, alpha in 0–1) run through
+/// [steps] up to the first noise, which is the same for every pixel; all
+/// of them where there is no noise.
+Float64List effectFill(List<double> fill, List<PixelStep> steps) {
+  final first = steps.indexWhere((s) => s is NoiseStep);
+  final same = Float64List.fromList(fill);
+  for (final step in first < 0 ? steps : steps.sublist(0, first)) {
+    step.apply(same, 0, 0);
+  }
+  return same;
+}
+
+/// [fill] (unpremultiplied red, green, blue, alpha in 0–1) run through
 /// [steps] in a tile [size] pixels square: its pixels, premultiplied
 /// RGBA, a byte each, as `decodeImageFromPixels` takes them.
 Uint8List effectPixels(List<double> fill, List<PixelStep> steps, int size) {
@@ -214,10 +224,7 @@ Uint8List effectPixels(List<double> fill, List<PixelStep> steps, int size) {
   // the same for every pixel, worked out once; without it, every pixel is
   // the first one's.
   final first = steps.indexWhere((s) => s is NoiseStep);
-  final same = Float64List.fromList(fill);
-  for (final step in first < 0 ? steps : steps.sublist(0, first)) {
-    step.apply(same, 0, 0);
-  }
+  final same = effectFill(fill, steps);
   final rest = first < 0 ? const <PixelStep>[] : steps.sublist(first);
   for (var y = 0; y < size; y++) {
     for (var x = 0; x < size; x++) {
@@ -237,5 +244,21 @@ Uint8List effectPixels(List<double> fill, List<PixelStep> steps, int size) {
       out[at + 3] = (a * 255).round();
     }
   }
+  return out;
+}
+
+/// [tile]'s pixels ([effectPixels], [size] square) with [pad] rows more
+/// above and below it, those of its foot above and of its head below: as
+/// it is laid edge to edge, rows it would lie beside. Drawn from the rows
+/// between ([EffectTile]), never from the first of the picture: on a phone
+/// the first block of a picture's memory came back stale on the screen,
+/// as a corner of blocks at every tile's, whether drawn or uploaded
+/// (asked 2026-12-08).
+Uint8List paddedTile(Uint8List tile, int size, int pad) {
+  final row = size * 4;
+  final out = Uint8List(row * (size + 2 * pad));
+  out.setRange(0, row * pad, tile, row * (size - pad));
+  out.setRange(row * pad, row * (pad + size), tile);
+  out.setRange(row * (pad + size), out.length, tile);
   return out;
 }

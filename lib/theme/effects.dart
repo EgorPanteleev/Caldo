@@ -705,9 +705,10 @@ abstract final class Effects {
   /// fill alone: a surface without a blur, a card's pane.
   ///
   /// A fill is the same everywhere, so what the effects make of it is too —
-  /// but for the noise, which only differs pixel by pixel. It is drawn once,
-  /// into a tile ([tileOf]), and the shape is painted with the tile laid
-  /// edge to edge: one plain draw. Run as filters over a layer of its own,
+  /// one colour, painted as it is ([fillOf]) — but for the noise, which
+  /// only differs pixel by pixel. That is drawn once, into a tile
+  /// ([tileOf]), and the shape is painted with the tile laid edge to edge:
+  /// one plain draw. Run as filters over a layer of its own,
   /// as before, each card and each solid surface cost a pass of the GPU
   /// off the screen, every frame; with noise on the cards, the ground and
   /// the calendar, those were most of what a frame of a scroll cost.
@@ -748,12 +749,25 @@ abstract final class Effects {
       }
       return;
     }
+    if (fillOf(effects, colour) case final fill?) {
+      if (fill.a > 0) {
+        canvas.drawRRect(
+          shape,
+          Paint()
+            ..color = fill.withValues(alpha: fill.a * opacity)
+            ..isAntiAlias = smooth,
+        );
+      }
+      return;
+    }
     if (tileOf(effects, colour, ratio)?.tile case final tile?) {
-      canvas.drawRRect(
+      tile.paint(
+        canvas,
         shape,
-        tile.paintAt(origin ?? shape.outerRect.topLeft, ratio)
-          ..color = Color.fromRGBO(0, 0, 0, opacity)
-          ..isAntiAlias = smooth,
+        origin: origin ?? shape.outerRect.topLeft,
+        ratio: ratio,
+        opacity: opacity,
+        smooth: smooth,
       );
       return;
     }
@@ -779,31 +793,47 @@ abstract final class Effects {
     (e) => e.kind == EffectKind.image || e.kind == EffectKind.refraction,
   );
 
+  /// The one colour [effects] make of a fill of [colour] where they have
+  /// no noise ([paintSolid]); null where they have, or are not [tiled].
+  static Color? fillOf(List<Effect> effects, Color colour) {
+    if (!tiled(effects) || shaded(effects)) return null;
+    final fill = effectFill([
+      colour.r,
+      colour.g,
+      colour.b,
+      colour.a,
+    ], pixelSteps(effects));
+    return Color.from(
+      alpha: fill[3],
+      red: fill[0],
+      green: fill[1],
+      blue: fill[2],
+    );
+  }
+
   /// The tile [effects] over a fill of [colour] are drawn from
   /// ([paintSolid]), made or being made; null for those a tile can't stand
-  /// in for ([tiled]) or that draw nothing over the fill. A painter that
-  /// listens to it is painted again when it is in, and holds it.
+  /// in for ([tiled]), that draw nothing over the fill, or that are one
+  /// colour all over ([fillOf]). A painter that listens to it is painted
+  /// again when it is in, and holds it.
   static TileSlot? tileOf(List<Effect> effects, Color colour, double ratio) {
-    if (!tiled(effects) || stages(effects, ratio: ratio).isEmpty) return null;
+    if (!tiled(effects) || !shaded(effects)) return null;
+    if (stages(effects, ratio: ratio).isEmpty) return null;
     // The noise is the only thing that differs from pixel to pixel; a
-    // tile this size repeats too far apart to be seen in it. Anything else
-    // is one colour all over.
+    // tile this size repeats too far apart to be seen in it.
     return _slot(
       _TileKey(effects, colour, folded: false),
-      shaded(effects) ? _noiseTile : 4,
       colour,
       () => pixelSteps(effects),
     );
   }
 
   /// The slot kept as [key]; else a new one, and [colour] run through
-  /// [steps]' into a tile [size] pixels square begun for it. Its pixels
-  /// are worked out here ([effectPixels]) and uploaded as a picture's are:
-  /// drawn by the GPU off the screen (`toImageSync`), on some phones every
-  /// tile came with a corner of coloured blocks (asked 2026-12-08).
+  /// [steps]' into a tile [_noiseTile] pixels square begun for it. Its
+  /// pixels are worked out here ([effectPixels]) and uploaded as a
+  /// picture's are, with rows to spare above and below ([paddedTile]).
   static TileSlot _slot(
     _TileKey key,
-    int size,
     Color colour,
     List<PixelStep> Function() steps,
   ) {
@@ -816,10 +846,15 @@ abstract final class Effects {
     _letGo(slot);
     _making++;
     _begun++;
+    const size = _noiseTile, pad = EffectTile.pad;
     ui.decodeImageFromPixels(
-      effectPixels([colour.r, colour.g, colour.b, colour.a], steps(), size),
+      paddedTile(
+        effectPixels([colour.r, colour.g, colour.b, colour.a], steps(), size),
+        size,
+        pad,
+      ),
       size,
-      size,
+      size + 2 * pad,
       ui.PixelFormat.rgba8888,
       (image) {
         _making--;
@@ -980,7 +1015,6 @@ abstract final class Effects {
     if (strength == null) return null;
     return _slot(
       _TileKey([noise], colour, folded: true),
-      _noiseTile,
       colour,
       () => [NoiseStep(strength, noise.number('lightness'))],
     );
@@ -1074,8 +1108,7 @@ abstract final class Effects {
     return (run: run, over: over);
   }
 
-  /// How many tiles nothing holds are kept: a quarter of a megabyte each
-  /// with noise. Those held are kept however many: a screen of cards of
+  /// How many tiles nothing holds are kept: a third of a megabyte each. Those held are kept however many: a screen of cards of
   /// fifty colours drawn again on each tile's coming in, letting go of
   /// another to draw it, made them again and again (asked 2026-12-08).
   static const _keptTiles = 48;
@@ -1368,29 +1401,104 @@ class TileSlot extends ChangeNotifier {
 }
 
 /// A fill with its effects drawn over it, a pixel of the screen to a pixel
-/// of [image], to be laid edge to edge.
+/// of [image], to be laid edge to edge: [Effects._noiseTile] square,
+/// between [pad] rows above and below ([paddedTile]).
 class EffectTile {
   final ui.Image image;
 
   EffectTile._(this.image);
 
-  /// Paints it from [origin] on, for a screen of [ratio] pixels to a
-  /// point. Taken pixel for pixel, never smoothed: the noise is a pixel's.
-  Paint paintAt(Offset origin, double ratio) {
-    final scale = 1 / ratio;
-    return Paint()
-      ..shader = ImageShader(
-        image,
-        TileMode.repeated,
-        TileMode.repeated,
-        Float64List.fromList([
-          scale, 0, 0, 0, //
-          0, scale, 0, 0,
-          0, 0, 1, 0,
-          origin.dx, origin.dy, 0, 1,
-        ]),
-        filterQuality: FilterQuality.none,
-      );
+  /// The rows spared above and below the tile. On a phone the first block
+  /// of a picture's memory, 64 × 16 pixels, came back stale on the screen:
+  /// laid edge to edge by an [ImageShader], which draws every pixel of
+  /// its picture, the tile had a corner of blocks every 256 pixels across
+  /// the head and the bar, whether it was drawn off the screen or its
+  /// pixels uploaded (asked 2026-12-08). Twice as many as that block, each
+  /// way, should the memory start at the picture's foot.
+  static const pad = 32;
+
+  /// Paints [shape] laid with it from [origin] on, for a screen of [ratio]
+  /// pixels to a point, at [opacity]: as sprites, each the part of a tile
+  /// that lies in the shape's bounds, all in one draw. A rounded shape is
+  /// clipped to, [smooth] at its edge; a rectangle needs no clip.
+  void paint(
+    Canvas canvas,
+    RRect shape, {
+    required Offset origin,
+    required double ratio,
+    double opacity = 1,
+    bool smooth = true,
+  }) {
+    final sprites = spritesOf(shape.outerRect, origin, ratio, image.width, pad);
+    if (sprites.isEmpty) return;
+    final rounded = !shape.isRect;
+    if (rounded) {
+      canvas.save();
+      canvas.clipRRect(shape, doAntiAlias: smooth);
+    }
+    canvas.drawAtlas(
+      image,
+      [for (final s in sprites) s.at],
+      [for (final s in sprites) s.from],
+      null,
+      null,
+      null,
+      // Taken pixel for pixel, never smoothed: the noise is a pixel's.
+      Paint()
+        ..color = Color.fromRGBO(0, 0, 0, opacity)
+        ..filterQuality = FilterQuality.none,
+    );
+    if (rounded) canvas.restore();
+  }
+
+  /// The sprites [bounds] is laid with from a tile [size] pixels square,
+  /// [pad] rows down its picture, laid edge to edge from [origin] on a
+  /// screen of [ratio] pixels to a point: where each goes, and the part of
+  /// the picture it is.
+  @visibleForTesting
+  static List<({RSTransform at, Rect from})> spritesOf(
+    Rect bounds,
+    Offset origin,
+    double ratio,
+    int size,
+    int pad,
+  ) {
+    final side = size / ratio;
+    // Fractions of a pixel off a tile's edge count as on it.
+    const near = 1e-6;
+    int first(double from, double o) => ((from - o) / side + near).floor();
+    int end(double to, double o) => ((to - o) / side - near).ceil();
+    final sprites = <({RSTransform at, Rect from})>[];
+    for (
+      var j = first(bounds.top, origin.dy);
+      j < end(bounds.bottom, origin.dy);
+      j++
+    ) {
+      final tileTop = origin.dy + j * side;
+      final top = math.max(bounds.top, tileTop);
+      final bottom = math.min(bounds.bottom, tileTop + side);
+      if (bottom - top <= near) continue;
+      for (
+        var i = first(bounds.left, origin.dx);
+        i < end(bounds.right, origin.dx);
+        i++
+      ) {
+        final tileLeft = origin.dx + i * side;
+        final left = math.max(bounds.left, tileLeft);
+        final right = math.min(bounds.right, tileLeft + side);
+        if (right - left <= near) continue;
+        sprites.add((
+          at: RSTransform(1 / ratio, 0, left, top),
+          from: Rect.fromLTRB(
+            (left - tileLeft) * ratio,
+            pad + (top - tileTop) * ratio,
+            (right - tileLeft) * ratio,
+            pad + (bottom - tileTop) * ratio,
+          ),
+        ));
+      }
+    }
+    return sprites;
   }
 }
 

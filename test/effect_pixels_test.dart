@@ -6,10 +6,12 @@ import 'package:caldo/theme/effects.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// A tile's pixels are worked out in Dart ([effectPixels]), no longer drawn
-/// by the GPU off the screen, which left blocks of garbage at each tile's
-/// corner on some phones: they must come out as the renderer's own
-/// filters draw them.
+/// A tile's pixels are worked out in Dart ([effectPixels]), and the colour
+/// a fill without noise comes to ([Effects.fillOf]): they must come out as
+/// the renderer's own filters draw them. A tile is drawn from rows spared
+/// above and below it ([paddedTile], [EffectTile]): on a phone the first
+/// block of a picture's memory showed stale, as a corner of blocks at
+/// every tile's.
 void main() {
   /// [fill] drawn through [filter] by the renderer, premultiplied RGBA.
   Future<List<int>> drawn(Color fill, ColorFilter filter) async {
@@ -165,5 +167,93 @@ void main() {
       // Premultiplied.
       expect(pixels.sublist(i, i + 4), [128, 0, 0, 128]);
     }
+  });
+
+  test('a fill without noise is drawn as the colour its pixels are', () {
+    final multiply = Effect(EffectKind.color, const {
+      'colour': 0x30406080,
+      'blend': 1,
+    });
+    final luminosity = Effect(EffectKind.luminosity, const {'shift': 0.1});
+    for (final fill in fills) {
+      final colour = Effects.fillOf([multiply, luminosity], fill)!;
+      final a = colour.a;
+      expect([
+        for (final c in [colour.r, colour.g, colour.b]) (c * a * 255).round(),
+        (a * 255).round(),
+      ], worked(fill, [multiply, luminosity]));
+    }
+    // A picture or the liquid glass are no one colour.
+    expect(Effects.fillOf([Effect(EffectKind.image)], fills.first), isNull);
+  });
+
+  test('a tile is padded with the rows it lies beside', () {
+    const size = 8, pad = 3;
+    // Each row its own number.
+    final tile = Uint8List.fromList([
+      for (var y = 0; y < size; y++)
+        for (var x = 0; x < size * 4; x++) y,
+    ]);
+    final padded = paddedTile(tile, size, pad);
+    expect(padded.length, size * 4 * (size + 2 * pad));
+    final rows = [
+      for (var y = 0; y < size + 2 * pad; y++) padded[y * size * 4],
+    ];
+    expect(rows, [5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2]);
+  });
+
+  test('a tile is laid from below its padding, edge to edge', () {
+    const ratio = 2.0, size = 256, pad = EffectTile.pad;
+    // 300 × 200 points from (10, 20), laid from (0, 0): 600 × 400 pixels
+    // from (20, 40), across tiles of 256.
+    final sprites = EffectTile.spritesOf(
+      const Rect.fromLTWH(10, 20, 300, 200),
+      Offset.zero,
+      ratio,
+      size,
+      pad,
+    );
+    // Tiles 0–2 across, 0–1 down.
+    expect(sprites, hasLength(6));
+    var covered = 0.0;
+    for (final s in sprites) {
+      // A pixel of the picture to a pixel of the screen, never above the
+      // tile's own rows nor below them.
+      expect(s.at.scos, 1 / ratio);
+      expect(s.at.ssin, 0);
+      expect(s.from.top, greaterThanOrEqualTo(pad));
+      expect(s.from.bottom, lessThanOrEqualTo(pad + size));
+      expect(s.from.left, greaterThanOrEqualTo(0));
+      expect(s.from.right, lessThanOrEqualTo(size));
+      // Where it goes is where that part of the tile lies.
+      expect((s.at.tx * ratio - s.from.left) % size, closeTo(0, 1e-9));
+      expect((s.at.ty * ratio - (s.from.top - pad)) % size, closeTo(0, 1e-9));
+      covered += s.from.width * s.from.height;
+    }
+    expect(covered, closeTo(600 * 400, 1e-6));
+    expect(sprites.first.at.tx, 10);
+    expect(sprites.first.at.ty, 20);
+    expect(
+      sprites.first.from,
+      const Rect.fromLTRB(20, pad + 40.0, 256, pad + 256.0),
+    );
+
+    // Laid from the shape's own corner, on a tile's edges: whole tiles.
+    final whole = EffectTile.spritesOf(
+      const Rect.fromLTWH(5, 5, 128, 128),
+      const Offset(5, 5),
+      ratio,
+      size,
+      pad,
+    );
+    expect(whole, hasLength(1));
+    expect(
+      whole.single.from,
+      const Rect.fromLTRB(0, pad + 0.0, 256, pad + 256.0),
+    );
+    expect(
+      EffectTile.spritesOf(Rect.zero, Offset.zero, ratio, size, pad),
+      isEmpty,
+    );
   });
 }

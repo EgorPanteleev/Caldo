@@ -10,7 +10,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// What the surfaces' effects cost a frame: a solid surface or a card is a
-/// plain draw of a tile, never a layer off the screen; glass cards read one
+/// plain draw of the colour its effects come to, or of a tile with noise,
+/// never a layer off the screen; glass cards read one
 /// copy of the screen between them; a glass's noise is folded into its
 /// colour where the colour can carry it.
 void main() {
@@ -47,10 +48,10 @@ void main() {
     expect(Effects.makingTiles, isFalse);
   }
 
-  /// Whether [paint] is laid from a tile.
-  bool tiled(Object? paint) => paint is Paint && paint.shader is ImageShader;
+  /// Whether [paint] is a colour, drawn from no picture.
+  bool plain(Object? paint) => paint is Paint && paint.shader == null;
 
-  testWidgets('a solid surface with effects is one draw of a tile', (
+  testWidgets('a solid surface with effects is one draw of their colour', (
     tester,
   ) async {
     await pumpIn(
@@ -72,7 +73,7 @@ void main() {
       painted,
       paints..something((method, args) {
         if (method != #drawRRect) return false;
-        expect(tiled(args[1]), isTrue);
+        expect(plain(args[1]), isTrue);
         return true;
       }),
     );
@@ -96,18 +97,17 @@ void main() {
       pane,
       paints..something((method, args) {
         if (method != #drawRRect) return false;
-        expect(tiled(args[1]), isTrue);
+        expect(plain(args[1]), isTrue);
         return true;
       }),
     );
   });
 
-  testWidgets('a screen of more tiles than are kept makes each once', (
-    tester,
-  ) async {
-    // Cards of sixty colours, each its own tile: more than are kept
-    // unheld. Each coming in once let go of another still on the screen,
-    // drawn again from a new one, again and again.
+  testWidgets('panes of one colour each begin no tile', (tester) async {
+    // Cards of sixty colours were each a tile of their own, more than are
+    // kept unheld: each coming in let go of another still on the screen,
+    // drawn again from a new one, again and again. Without noise each is
+    // its colour, with no picture to make.
     final begun = Effects.tilesBegun;
     await pumpIn(
       tester,
@@ -122,7 +122,7 @@ void main() {
         ],
       ),
     );
-    expect(Effects.tilesBegun - begun, 60);
+    expect(Effects.tilesBegun, begun);
     for (var i = 0; i < 10; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
@@ -130,8 +130,7 @@ void main() {
       await tester.pump();
     }
     expect(Effects.makingTiles, isFalse);
-    expect(Effects.tilesBegun - begun, 60);
-    // Every pane is drawn from its tile.
+    expect(Effects.tilesBegun, begun);
     for (final pane in tester.renderObjectList(find.byType(DecoratedBox))) {
       expect(pane, paintsExactlyCountTimes(#saveLayer, 0));
     }
