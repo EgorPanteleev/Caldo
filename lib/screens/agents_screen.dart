@@ -19,6 +19,7 @@ import '../mcp/project_files.dart';
 import '../mcp/reach.dart' show Reach;
 import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
+import '../mcp/wire.dart' show Wire;
 import '../mcp/workspace.dart' show bigContext, roughTokens;
 import '../models/task.dart';
 import '../models/task_list.dart';
@@ -818,10 +819,7 @@ class _ChatLogo extends StatelessWidget {
               // The state mark stands bare on the logo, on no disc of its
               // own (asked 2026-12-08); the picked mark keeps its ring.
               decoration: picked
-                  ? BoxDecoration(
-                      color: ground ?? p.bg,
-                      shape: BoxShape.circle,
-                    )
+                  ? BoxDecoration(color: ground ?? p.bg, shape: BoxShape.circle)
                   : null,
               child: picked
                   ? Container(
@@ -2841,7 +2839,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (!mounted) return;
     // The row has caught up with what was broadcast, or gone past it.
     final chat = _chat;
-    if (chat?.live != true) _compactComposerHeight = null;
+    if (chat?.live != true && !_held(chat)) _compactComposerHeight = null;
     final now = chat?.state;
     final reachedLimit = now == ChatState.limited && now != _lastState;
     if (now != _lastState) {
@@ -2884,6 +2882,7 @@ class _ChatScreenState extends State<ChatScreen> {
         // Signed out meanwhile.
       }
     }
+    _showOpening();
     // A chat in its chat has no terminal to read until it is moved there.
     if (_feed != null || (chat.talks && chat.inChat)) return;
     if (!chat.live || _viewSize == null) {
@@ -2955,7 +2954,7 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
-  void _send() {
+  Future<void> _send() async {
     if (_editing case final item?) {
       final text = _input.text.trimRight();
       if (text.trim().isEmpty) return;
@@ -2963,15 +2962,13 @@ class _ChatScreenState extends State<ChatScreen> {
       unawaited(_agents.edit(widget.chat, item, text, over: _talk));
       return;
     }
-    if (_files.isNotEmpty) {
-      unawaited(_sendWithFiles());
-      return;
-    }
+    if (_files.isNotEmpty) return _sendWithFiles();
     final text = _input.text;
-    if (text.trim().isEmpty && (_chat?.inChat ?? false)) return;
+    final chat = _chat;
+    final held = _held(chat);
+    if (text.trim().isEmpty && ((chat?.inChat ?? false) || held)) return;
     _input.clear();
     _closeComposerAfterSend();
-    final chat = _chat;
     // As in Claude's own: in its terminal the program reads it itself.
     if (text.trim() == '/clear' && chat != null && chat.inChat && _canClear) {
       unawaited(_agents.clear(widget.chat));
@@ -2984,8 +2981,10 @@ class _ChatScreenState extends State<ChatScreen> {
       unawaited(_agents.compact(widget.chat));
       return;
     }
-    unawaited(
-      _sendLine(text, over: chat != null && chat.inChat ? _talk : null),
+    // A held chat's, in its terminal or not, wait under its first message.
+    await _sendLine(
+      text,
+      over: chat != null && (chat.inChat || held) ? _talk : null,
     );
   }
 
@@ -3116,6 +3115,52 @@ class _ChatScreenState extends State<ChatScreen> {
             .where((a) => a.id == chat.agent)
             .firstOrNull;
 
+  /// Not begun yet, with a first message to edit: shown as said, with the
+  /// field under it for more, said after it once the chat begins.
+  bool _held(Chat? chat) =>
+      chat != null &&
+      chat.canEditFirstMessage &&
+      _kindOf(chat)?.prompt != 'none';
+
+  /// A held chat's first message in its feed, as it is now: shown again
+  /// after each edit of it, until its worker says it back.
+  void _showOpening() {
+    final chat = _chat;
+    final talk = _talk;
+    if (talk == null || chat == null || !_held(chat)) return;
+    final said = chat.firstMessageText.trim();
+    // A task's chat given no words of its own is told its task.
+    final text = said.isNotEmpty ? said : chat.prompt.trim();
+    _agents.firstFiles(chat.id).then((files) {
+      if (!mounted || _talk != talk || !_held(_chat)) return;
+      talk.opening(
+        text,
+        files: [for (final f in files) f.cast()],
+        at: chat.createdAt,
+      );
+    }, onError: (Object _) {});
+  }
+
+  /// A held chat begun from its field: what is written there is said
+  /// first, after its first message, then it is started.
+  Future<void> _startHeld() async {
+    HapticFeedback.selectionClick();
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _starting = true);
+    try {
+      if (_input.text.trim().isNotEmpty || _files.isNotEmpty) await _send();
+      if (_input.text.trim().isNotEmpty || _files.isNotEmpty) return;
+      await _agents.startNow(widget.chat);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
+  }
+
+  /// From the field's Start until the chat's row says it began.
+  bool _starting = false;
+
   Future<void> _attach() async {
     final fits = await _pickForChat(context);
     if (!mounted) return fits.forEach(_letGo);
@@ -3139,7 +3184,7 @@ class _ChatScreenState extends State<ChatScreen> {
       await _agents.line(
         widget.chat,
         draft.trimRight(),
-        over: chat != null && chat.inChat ? _talk : null,
+        over: chat != null && (chat.inChat || _held(chat)) ? _talk : null,
         files: files,
       );
     } catch (_) {
@@ -3531,16 +3576,18 @@ class _ChatScreenState extends State<ChatScreen> {
     final away = chat == null ? null : _agents.away(chat);
     final checkingWorker = chat != null && _agents.checkingWorker(chat);
     final later = _later.where((line) => !line.carriesOn).toList();
+    // As [_held], written out so that it says [chat] is there.
     final canEditFirst =
         chat != null &&
         chat.canEditFirstMessage &&
         _kindOf(chat)?.prompt != 'none';
+    // Not begun, and spoken to in messages: its first message stands as
+    // said, with the field under it for more.
+    final heldTalk = canEditFirst && talk != null;
     // Let messages pass behind the glass when the composer meets the list.
     // Standalone notices and attachment previews need their own space.
     final composerOverlap =
-        asChat &&
-            chat.inChat &&
-            live &&
+        (heldTalk || asChat && chat.inChat && live) &&
             later.isEmpty &&
             away == null &&
             _files.isEmpty &&
@@ -3563,8 +3610,9 @@ class _ChatScreenState extends State<ChatScreen> {
           )
         : null;
     final canCompose =
+        heldTalk ||
         live &&
-        (asChat ? chat.inChat && talk != null : !(talks && chat.inChat));
+            (asChat ? chat.inChat && talk != null : !(talks && chat.inChat));
     final expanded = canCompose && _compactComposerHeight != null;
     Widget composer() {
       Widget input(String? state) => _InputRow(
@@ -3576,10 +3624,14 @@ class _ChatScreenState extends State<ChatScreen> {
         onExpand: _expandComposer,
         onCollapse: expanded ? _collapseComposer : null,
         onSend: _send,
-        // Its files could not be put back to edit it.
-        onLater: _canLater && _files.isEmpty && _editing == null
+        // Its files could not be put back to edit it. Nothing is said
+        // later to a chat not begun.
+        onLater: _canLater && _files.isEmpty && _editing == null && !heldTalk
             ? _sendLater
             : null,
+        // One the user is to start; once asked, its worker is taking it.
+        onStart: heldTalk && waits ? _startHeld : null,
+        starting: _starting,
         // A worker that is away hears no Stop: the button stays Send, for
         // what waits for it to run again.
         onStop: away == null && (state == 'running' || state == 'asking')
@@ -3627,10 +3679,11 @@ class _ChatScreenState extends State<ChatScreen> {
             Expanded(
               child: chat == null && _agents.signedIn && !_agents.loaded
                   ? const Center(child: CircularProgressIndicator())
-                  // Not begun: the task it was made as, not a message.
-                  : canEditFirst
+                  // Not begun, and no feed to show it in: the task it was
+                  // made as.
+                  : canEditFirst && talk == null
                   ? _HeldTask(chat: chat, onEdit: () => _editHeld(chat))
-                  : asChat && talk != null
+                  : (asChat || heldTalk) && talk != null
                   ? ValueListenableBuilder(
                       valueListenable: talk.state,
                       builder: (context, heard, _) => TalkView(
@@ -3673,10 +3726,19 @@ class _ChatScreenState extends State<ChatScreen> {
                         // The chat's own: the account's, newer, would
                         // no longer show the limit spent once it resets.
                         usage: talk.usage.value ?? chat.usage,
-                        onSaid: (item) => _saidTapped(
-                          item,
-                          canEdit: canCompose && item.text.trim().isNotEmpty,
-                        ),
+                        // A held chat's first message is edited as the task
+                        // it was made as; what was said after it waits in
+                        // the server for its worker, and is only copied.
+                        onSaid: (item) =>
+                            heldTalk && item.id == 'u${Wire.openingKey}'
+                            ? _editHeld(chat)
+                            : _saidTapped(
+                                item,
+                                canEdit:
+                                    canCompose &&
+                                    !heldTalk &&
+                                    item.text.trim().isNotEmpty,
+                              ),
                       ),
                     )
                   : talks && chat.inChat
@@ -3694,9 +3756,12 @@ class _ChatScreenState extends State<ChatScreen> {
             if (later.isNotEmpty)
               LaterList(lines: later, onTap: _laterTapped, onDelete: _takeBack),
             if (away != null) _Away(worker: away),
+            // Started from the field's own button.
+            if (heldTalk)
+              compactComposer()
             // The card above is edited by a tap on it; one its worker has
             // claimed already is under way, with nothing left to start.
-            if (canEditFirst) ...[
+            else if (canEditFirst) ...[
               if (waits)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
@@ -5014,6 +5079,11 @@ class _InputRow extends StatelessWidget {
 
   final VoidCallback? onAttach;
 
+  /// A chat not begun yet: a play button beside Send starts it, saying
+  /// first what is written; [starting] until it has.
+  final VoidCallback? onStart;
+  final bool starting;
+
   /// What is done to the chat, from a `/` at the field's start.
   final VoidCallback? onCommands;
 
@@ -5035,6 +5105,8 @@ class _InputRow extends StatelessWidget {
     this.onStop,
     this.onLater,
     this.onAttach,
+    this.onStart,
+    this.starting = false,
     this.onCommands,
     this.files = const [],
     this.sending = false,
@@ -5188,6 +5260,37 @@ class _InputRow extends StatelessWidget {
         );
       },
     );
+    final start = onStart == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Material(
+              color: p.panelHi,
+              shape: const CircleBorder(),
+              child: InkWell(
+                key: const ValueKey('heldStart'),
+                customBorder: const CircleBorder(),
+                onTap: sending || starting ? null : onStart,
+                child: Tooltip(
+                  message: s.chatStartNow,
+                  child: SizedBox.square(
+                    dimension: _buttonSize,
+                    child: starting
+                        ? Center(
+                            child: SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: p.muted,
+                              ),
+                            ),
+                          )
+                        : Icon(Icons.play_arrow_rounded, color: p.text),
+                  ),
+                ),
+              ),
+            ),
+          );
     final previews = files.isEmpty
         ? null
         : SizedBox(
@@ -5254,6 +5357,7 @@ class _InputRow extends StatelessWidget {
                     _SlashButton(onTap: commands),
                   ?attach,
                   const Spacer(),
+                  ?start,
                   send,
                 ],
               ),
@@ -5274,6 +5378,7 @@ class _InputRow extends StatelessWidget {
               Expanded(child: field),
               if (attach != null)
                 SizedBox.square(dimension: _buttonSize, child: attach),
+              ?start,
               send,
             ],
           ),
@@ -5286,7 +5391,10 @@ class _InputRow extends StatelessWidget {
               listenable: controller,
               builder: (context, _) {
                 final buttons =
-                    1 + (attach == null ? 0 : 1) + (onCommands == null ? 0 : 1);
+                    1 +
+                    (attach == null ? 0 : 1) +
+                    (start == null ? 0 : 1) +
+                    (onCommands == null ? 0 : 1);
                 final fieldWidth = box.maxWidth - buttons * _buttonSize;
                 if (!_canExpand(context, style, fieldWidth)) {
                   return const SizedBox.shrink();
