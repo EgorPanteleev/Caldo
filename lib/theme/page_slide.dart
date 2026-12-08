@@ -15,9 +15,6 @@ class PageSlide extends PageTransitionsBuilder {
   @override
   Duration get reverseTransitionDuration => const Duration(milliseconds: 180);
 
-  static final _in = Tween(begin: const Offset(1, 0), end: Offset.zero);
-  static final _aside = Tween(begin: Offset.zero, end: const Offset(-0.25, 0));
-
   @override
   Widget buildTransitions<T>(
     PageRoute<T> route,
@@ -25,26 +22,86 @@ class PageSlide extends PageTransitionsBuilder {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) => SlideTransition(
-    position: _in.animate(_eased(animation)),
-    child: SlideTransition(
-      position: _aside.animate(_eased(secondaryAnimation)),
-      child: child,
-    ),
-  );
-
-  /// Fast out and settling in, either way: going back plays the curve
-  /// backwards, so it is flipped to settle at its end too.
-  static Animation<double> _eased(Animation<double> parent) => CurvedAnimation(
-    parent: parent,
-    curve: Curves.easeOutCubic,
-    reverseCurve: Curves.easeOutCubic.flipped,
+  ) => _Slide(
+    animation: animation,
+    secondaryAnimation: secondaryAnimation,
+    child: child,
   );
 
   /// For every platform.
   static final theme = PageTransitionsTheme(
     builders: {
-      for (final platform in TargetPlatform.values) platform: PageSlide(),
+      for (final platform in TargetPlatform.values) platform: const PageSlide(),
     },
+  );
+}
+
+/// The slide itself. Stateful for its eased animations: each listens to
+/// the route's, and made afresh at every build of the route — the home
+/// page's is built again and again — they were never let go of.
+class _Slide extends StatefulWidget {
+  final Animation<double> animation;
+  final Animation<double> secondaryAnimation;
+  final Widget child;
+
+  const _Slide({
+    required this.animation,
+    required this.secondaryAnimation,
+    required this.child,
+  });
+
+  @override
+  State<_Slide> createState() => _SlideState();
+}
+
+class _SlideState extends State<_Slide> {
+  static final _in = Tween(begin: const Offset(1, 0), end: Offset.zero);
+  static final _aside = Tween(begin: Offset.zero, end: const Offset(-0.25, 0));
+
+  late CurvedAnimation _coming;
+  late CurvedAnimation _covered;
+
+  /// Fast out and settling in, either way: going back plays the curve
+  /// backwards, so it is flipped to settle at its end too.
+  static CurvedAnimation _eased(Animation<double> parent) => CurvedAnimation(
+    parent: parent,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeOutCubic.flipped,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _coming = _eased(widget.animation);
+    _covered = _eased(widget.secondaryAnimation);
+  }
+
+  @override
+  void didUpdateWidget(_Slide old) {
+    super.didUpdateWidget(old);
+    if (widget.animation != old.animation) {
+      _coming.dispose();
+      _coming = _eased(widget.animation);
+    }
+    if (widget.secondaryAnimation != old.secondaryAnimation) {
+      _covered.dispose();
+      _covered = _eased(widget.secondaryAnimation);
+    }
+  }
+
+  @override
+  void dispose() {
+    _coming.dispose();
+    _covered.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SlideTransition(
+    position: _in.animate(_coming),
+    child: SlideTransition(
+      position: _aside.animate(_covered),
+      child: widget.child,
+    ),
   );
 }

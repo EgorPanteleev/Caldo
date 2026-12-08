@@ -80,11 +80,11 @@ const sheetMotion = AnimationStyle(
   reverseDuration: Duration(milliseconds: 150),
 );
 
-/// How fast a menu opens and closes, in place of Material's 300ms.
-const menuMotion = AnimationStyle(
-  duration: Duration(milliseconds: 160),
-  reverseDuration: Duration(milliseconds: 120),
-);
+/// How fast a menu opens and closes, in place of Material's 300ms: 160ms
+/// both ways. Flutter 3.38's menu route takes one duration for both and
+/// passes a reverse one over; closing, it holds the menu whole for the
+/// first third, then fades it out.
+const menuMotion = AnimationStyle(duration: Duration(milliseconds: 160));
 
 /// [dialog] on the popups' surface: an `AlertDialog`, as it lays itself
 /// out, or a `Dialog`, with its fill made clear and the surface drawn in

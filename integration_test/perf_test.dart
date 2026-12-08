@@ -19,8 +19,9 @@ import 'package:provider/provider.dart';
 import 'package:supabase/supabase.dart';
 
 /// Frame times of every tab, and of the popups opening and closing, on a
-/// device in profile mode: built with `flutter build apk --profile -t
-/// integration_test/perf_test.dart`, run by `tool/perf.sh`, compared by
+/// device in profile mode: built with `flutter build apk --profile
+/// -P caldoBenchmark=true -t integration_test/perf_test.dart`, an app of
+/// its own beside Caldo, run by `tool/perf.sh`, compared by
 /// `tool/perf_table.py`.
 ///
 /// Each part is a scroll, a swipe or a popup gone through as a finger

@@ -1,6 +1,7 @@
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
+import 'package:caldo/theme/page_slide.dart';
 import 'package:caldo/widgets/popups.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:flutter/material.dart';
@@ -202,7 +203,64 @@ void main() {
     await tester.pump();
     final menu = routeOf(find.text('One'))!;
     expect(menu.transitionDuration, const Duration(milliseconds: 160));
-    Navigator.of(context).pop();
+    expect(menu.reverseTransitionDuration, const Duration(milliseconds: 160));
     await tester.pumpAndSettle();
+    Navigator.of(context).pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.text('One'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(find.text('One'), findsNothing);
   });
+
+  testWidgets("a page's slide lets go of the route's animations", (
+    tester,
+  ) async {
+    final coming = _Counted(tester);
+    final covered = _Counted(tester);
+    Widget slide(int n) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: Builder(
+        builder: (context) => const PageSlide().buildTransitions(
+          MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+          context,
+          coming,
+          covered,
+          Text('$n'),
+        ),
+      ),
+    );
+    await tester.pumpWidget(slide(0));
+    final listening = (coming.heard, covered.heard);
+    // Built again, as the home page's route is, it takes no more.
+    for (var i = 1; i < 6; i++) {
+      await tester.pumpWidget(slide(i));
+    }
+    expect((coming.heard, covered.heard), listening);
+    // Gone, it lets go of every one.
+    await tester.pumpWidget(const SizedBox());
+    expect(coming.heard, 0);
+    expect(covered.heard, 0);
+    coming.dispose();
+    covered.dispose();
+  });
+}
+
+/// An animation that counts who listens to its status.
+class _Counted extends AnimationController {
+  int heard = 0;
+
+  _Counted(TickerProvider vsync) : super(vsync: vsync, value: 1);
+
+  @override
+  void addStatusListener(AnimationStatusListener listener) {
+    heard++;
+    super.addStatusListener(listener);
+  }
+
+  @override
+  void removeStatusListener(AnimationStatusListener listener) {
+    heard--;
+    super.removeStatusListener(listener);
+  }
 }

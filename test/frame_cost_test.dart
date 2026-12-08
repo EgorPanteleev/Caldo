@@ -6,6 +6,7 @@ import 'package:caldo/screens/home_screen.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
+import 'package:caldo/widgets/surface_box.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -180,6 +181,39 @@ void main() {
     final keys = {for (final b in still.backdrops) b.backdropKey};
     expect(keys, hasLength(1));
     expect(keys.single, isNotNull);
+    await drain(tester);
+  });
+
+  testWidgets("the calendar's own glass keeps its copy apart from the bar's", (
+    tester,
+  ) async {
+    Look.current = Look.defaults
+        .withEffects(Surface.calendar, [Effect(EffectKind.blur)])
+        .withEffects(Surface.bar, [Effect(EffectKind.blur)]);
+    await pumpHome(tester);
+    await open(tester, 'Calendar');
+    final [_, still] = await scrolled(tester);
+    expect(still.backdrops, isNotEmpty);
+    BackdropKey? keyIn(Finder blurs) =>
+        tester.widgetList<BackdropFilter>(blurs).first.backdropGroupKey;
+    final bar = keyIn(
+      find.descendant(
+        of: find.byKey(tabBarKey),
+        matching: find.byType(BackdropFilter),
+      ),
+    );
+    final calendar = keyIn(
+      find.descendant(
+        of: find.byWidgetPredicate(
+          (w) => w is SurfaceBox && w.surface == Surface.calendar,
+        ),
+        matching: find.byType(BackdropFilter),
+      ),
+    );
+    // The calendar runs on behind the bar: on one copy, Flutter would
+    // draw only one of the two blurs where they overlap.
+    expect(bar, isNotNull);
+    expect(calendar, isNot(bar));
     await drain(tester);
   });
 }
