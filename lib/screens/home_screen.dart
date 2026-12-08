@@ -22,6 +22,7 @@ import '../widgets/desk.dart';
 import '../widgets/glass.dart';
 import '../widgets/quick_add_bar.dart' show BarFoot, BarRoom, KeyboardGap;
 import '../widgets/selection.dart';
+import '../widgets/task_card.dart' show CardsCopy;
 import '../widgets/task_views.dart';
 import '../widgets/sign_in_sheet.dart' show showJoinSheet;
 import '../widgets/tick_off.dart' show UndoSlot, withdrawUndo;
@@ -402,32 +403,35 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             return ClipRect(
                               child: Stack(
                                 children: [
-                                  IndexedStack(
-                                    index: _index,
-                                    children: [
-                                      for (var i = 0; i < _pages.length; i++)
-                                        BarRoom(
-                                          height: 0,
-                                          foot: _feet[i],
-                                          child: _behind(
-                                            i,
-                                            i == AppScreen.calendar.index
-                                                ? _pages[i]
-                                                : AnimatedPadding(
-                                                    duration: const Duration(
-                                                      milliseconds: 220,
+                                  CardsCopy(
+                                    child: IndexedStack(
+                                      index: _index,
+                                      children: [
+                                        for (var i = 0; i < _pages.length; i++)
+                                          BarRoom(
+                                            height: 0,
+                                            foot: _feet[i],
+                                            child: _behind(
+                                              i,
+                                              i == AppScreen.calendar.index
+                                                  ? _pages[i]
+                                                  : AnimatedPadding(
+                                                      duration: const Duration(
+                                                        milliseconds: 220,
+                                                      ),
+                                                      curve:
+                                                          Curves.easeOutCubic,
+                                                      padding: EdgeInsets.only(
+                                                        right: beside
+                                                            ? Desk.side
+                                                            : 0,
+                                                      ),
+                                                      child: _pages[i],
                                                     ),
-                                                    curve: Curves.easeOutCubic,
-                                                    padding: EdgeInsets.only(
-                                                      right: beside
-                                                          ? Desk.side
-                                                          : 0,
-                                                    ),
-                                                    child: _pages[i],
-                                                  ),
+                                            ),
                                           ),
-                                        ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                   const Positioned(
                                     top: 0,
@@ -484,9 +488,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           if (!hidden.contains(view)) view,
       ],
       onSelected: _selectView,
-      child: IndexedStack(
-        index: _index,
-        children: [for (var i = 0; i < _pages.length; i++) _room(i)],
+      child: CardsCopy(
+        child: IndexedStack(
+          index: _index,
+          children: [for (var i = 0; i < _pages.length; i++) _room(i)],
+        ),
       ),
     );
     // The gesture bar's height, which the shell keeps clear below it.

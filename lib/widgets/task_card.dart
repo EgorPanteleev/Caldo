@@ -1313,13 +1313,52 @@ class CardGlass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!Look.current.glassOf(Surface.cards)) return child;
-    return SurfaceBox(
+    final glass = SurfaceBox(
       surface: Surface.cards,
       radius: BorderRadius.circular(TaskCard.radius),
       colour: Colors.transparent,
       child: child,
     );
+    final copy = CardsCopy._of(context);
+    return copy == null
+        ? glass
+        : BackdropGroup(backdropKey: copy, child: glass);
   }
+}
+
+/// One copy of the screen that the glass cards under it read between them
+/// ([CardGlass]), for their blur: what is under a card is the ground, the
+/// calendar or the day's panel, all drawn before the first card, never
+/// another card. A copy each was a pass of the GPU off the screen for each
+/// card in sight, on every frame of a scroll. What comes after the blur —
+/// the noise — still reads one of its own (`Staged`).
+class CardsCopy extends StatefulWidget {
+  final Widget child;
+
+  const CardsCopy({super.key, required this.child});
+
+  static BackdropKey? _of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_CardsCopyKey>()?.copy;
+
+  @override
+  State<CardsCopy> createState() => _CardsCopyState();
+}
+
+class _CardsCopyState extends State<CardsCopy> {
+  final _key = BackdropKey();
+
+  @override
+  Widget build(BuildContext context) =>
+      _CardsCopyKey(copy: _key, child: widget.child);
+}
+
+class _CardsCopyKey extends InheritedWidget {
+  final BackdropKey copy;
+
+  const _CardsCopyKey({required this.copy, required super.child});
+
+  @override
+  bool updateShouldNotify(_CardsCopyKey old) => old.copy != copy;
 }
 
 class _CardPanePainter extends BoxPainter {
@@ -1349,24 +1388,13 @@ class _CardPanePainter extends BoxPainter {
       canvas.drawRRect(shape, Paint()..color = pane.ink);
       return;
     }
-    final ratio = configuration.devicePixelRatio ?? 1;
-    canvas.save();
-    canvas.clipRRect(shape);
     // The cards' effects, over the pane alone: its words stand on it.
-    Effects.paintThrough(
+    Effects.paintSolid(
       canvas,
-      rect,
-      Effects.stages(
-        pane.effects,
-        ratio: ratio,
-        // A layer's shader is handed the layer, not the screen.
-        at: (
-          rect: Offset.zero & rect.size * ratio,
-          radius: pane.radius * ratio,
-        ),
-      ),
-      () => canvas.drawRRect(shape, Paint()..color = pane.ink),
+      shape,
+      pane.ink,
+      pane.effects,
+      configuration.devicePixelRatio ?? 1,
     );
-    canvas.restore();
   }
 }

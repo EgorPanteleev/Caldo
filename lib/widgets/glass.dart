@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show FragmentProgram, ImageFilter;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -451,12 +452,11 @@ class _Glass extends StatelessWidget {
                 ),
             ],
           );
-          // Effects drawn by a shader read a copy of the screen each.
+          // The bands read one copy of the screen; a stage drawn by a
+          // shader reads its own ([Staged]).
           return EffectPlace(
             effects: effects,
-            builder: (context, at) => Effects.shaded(effects)
-                ? stack(at)
-                : sharingCopy(context, stack(at)),
+            builder: (context, at) => sharingCopy(context, stack(at)),
           );
         },
       ),
@@ -464,45 +464,53 @@ class _Glass extends StatelessWidget {
   }
 
   /// Made solid: its colour with its effects over it, faded out at its
-  /// foot as the glass is — by a mask, which over a blur would draw
-  /// nothing, but over a painting of its own draws it.
-  Widget _solid(BuildContext context) => IgnorePointer(
-    child: LayoutBuilder(
-      builder: (context, box) {
-        final height = box.maxHeight;
-        final lead = math.min(height, fade ?? GlassTop.leadOf(height));
-        final full = height > 0 ? (height - lead) / height : 0.0;
-        // A colour alone fades out as a gradient of it: the mask is a
-        // layer drawn aside and laid back on every frame of a scroll.
-        if (Look.current.effectsOf(Surface.head).isEmpty) {
-          final colour = SurfaceBox.drawnOf(context, Surface.head).colour;
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [colour, colour, colour.withValues(alpha: 0)],
-                stops: [0, full, 1],
+  /// foot as the glass is ([_FadingSolid]); a colour alone, as built, as
+  /// a gradient of it.
+  Widget _solid(BuildContext context) {
+    final drawn = SurfaceBox.drawnOf(context, Surface.head);
+    if (drawn.effects.isEmpty) {
+      return IgnorePointer(
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final height = box.maxHeight;
+            final lead = math.min(height, fade ?? GlassTop.leadOf(height));
+            final full = height > 0 ? (height - lead) / height : 0.0;
+            final colour = drawn.colour;
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [colour, colour, colour.withValues(alpha: 0)],
+                  stops: [0, full, 1],
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    }
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    return IgnorePointer(
+      child: EffectPlace(
+        effects: drawn.effects,
+        builder: (context, _) => LayoutBuilder(
+          builder: (context, box) => CustomPaint(
+            size: box.biggest,
+            painter: _FadingSolid(
+              colour: drawn.colour,
+              effects: drawn.effects,
+              ratio: ratio,
+              lead: math.min(
+                box.maxHeight,
+                fade ?? GlassTop.leadOf(box.maxHeight),
               ),
             ),
-          );
-        }
-        return ShaderMask(
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (rect) => LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: const [Colors.white, Colors.white, Color(0x00FFFFFF)],
-            stops: [0, full, 1],
-          ).createShader(rect),
-          child: const SurfaceBox(
-            surface: Surface.head,
-            child: SizedBox.expand(),
           ),
-        );
-      },
-    ),
-  );
+        ),
+      ),
+    );
+  }
 
   /// What the effects draw: the bands, then the smooth part. None at all
   /// for effects that draw nothing, so no copy of the screen is read.
@@ -514,53 +522,76 @@ class _Glass extends StatelessWidget {
     double lead,
   ) {
     final ratio = MediaQuery.devicePixelRatioOf(context);
-    final plain = Effects.plainBlur(effects);
     final most = Effects.mostBlur(effects);
-    final shared = !Effects.shaded(effects);
-    if (Effects.stages(effects, ratio: ratio, at: at).isEmpty) return const [];
-    List<ImageFilter> band(double sigma) => Effects.stages(
-      effects,
-      ratio: ratio,
-      blurShare: most > 0 ? sigma / most : 1,
-      at: at,
-    );
+    final all = Effects.stages(effects, ratio: ratio, at: at);
+    if (all.isEmpty) return const [];
     // Nothing to fade by: the effects over the whole glass, square.
     if (most <= 0) {
       return [
         Positioned.fill(
           child: ClipRect(
-            child: Staged(
-              stages: band(0),
-              shared: shared,
-              child: const SizedBox.expand(),
-            ),
+            child: Staged(stages: all, child: const SizedBox.expand()),
           ),
         ),
       ];
     }
+    // What comes after the blur — a colour, the noise — is the same however
+    // much it is blurred, so it is drawn once over all the bands rather
+    // than in each: in each, it was a pass off the screen a band, and the
+    // noise a copy of the screen a band. Colours laid over in the normal
+    // blend at the end are only painted over. With more blurs than one,
+    // each band has the whole run.
+    final graded = Effects.gradedBlur(effects);
+    final after = graded == null ? null : Effects.laidOver(graded.after);
+    final once = after == null
+        ? const <ImageFilter>[]
+        : Effects.stages(after.run, ratio: ratio, at: at);
+    final plain = graded == null
+        ? Effects.plainBlur(effects)
+        : Effects.plainBlur([graded.blur]);
+    List<ImageFilter> band(double sigma) => Effects.stages(
+      graded == null ? effects : [graded.blur],
+      ratio: ratio,
+      blurShare: sigma / most,
+      at: at,
+    );
+    Widget over(Widget child) => Positioned(
+      left: 0,
+      right: 0,
+      top: 0,
+      height: full + lead / 2,
+      child: child,
+    );
     return [
-      Positioned(
-        left: 0,
-        right: 0,
-        top: 0,
-        height: full + lead / 2,
-        child: lead > 0
+      over(
+        lead > 0
             ? GradedBlur(
                 most: most,
                 least: math.min(_light, most),
                 downwards: false,
                 hold: full,
                 filterOf: plain ? null : band,
-                shared: shared,
               )
             : ClipRect(
                 child: Staged(
                   stages: band(most),
-                  shared: shared,
                   child: const SizedBox.expand(),
                 ),
               ),
       ),
+      // Read off the screen as the bands left it, not the bands' copy.
+      if (once.isNotEmpty)
+        over(
+          ClipRect(
+            child: Staged(
+              stages: once,
+              shared: false,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      for (final colour in after?.over ?? const <Color>[])
+        over(ColoredBox(color: colour)),
       if (lead > 0)
         Positioned(
           left: 0,
@@ -571,6 +602,62 @@ class _Glass extends StatelessWidget {
         ),
     ];
   }
+}
+
+/// The head made solid ([_Glass._solid]): its fill and effects, whole down
+/// to [lead] above its foot, then fading out to none at it in strips, each
+/// let through a little less. A mask over it, as before, was a layer of
+/// the head's size drawn off the screen on every frame; strips a pixel or
+/// two high are a few plain draws, and too fine to show as steps.
+class _FadingSolid extends CustomPainter {
+  final Color colour;
+  final List<Effect> effects;
+  final double ratio;
+  final double lead;
+
+  _FadingSolid({
+    required this.colour,
+    required this.effects,
+    required this.ratio,
+    required this.lead,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    void strip(double top, double bottom, double opacity) {
+      if (bottom <= top || opacity <= 0) return;
+      Effects.paintSolid(
+        canvas,
+        RRect.fromLTRBR(0, top, size.width, bottom, Radius.zero),
+        colour,
+        effects,
+        ratio,
+        opacity: opacity,
+        origin: Offset.zero,
+        // Smoothed, each strip's edges would show as lines between them.
+        smooth: false,
+      );
+    }
+
+    final full = size.height - lead;
+    strip(0, full, 1);
+    // Two pixels a strip.
+    final steps = (lead * ratio / 2).ceil();
+    for (var i = 0; i < steps; i++) {
+      strip(
+        full + lead * i / steps,
+        full + lead * (i + 1) / steps,
+        1 - (i + 0.5) / steps,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FadingSolid old) =>
+      colour != old.colour ||
+      ratio != old.ratio ||
+      lead != old.lead ||
+      !listEquals(effects, old.effects);
 }
 
 /// Builds glass drawn with [effects] knowing what those need to: where on
@@ -701,8 +788,10 @@ class _RenderPainted extends RenderProxyBox {
 
 /// [stages] laid one after another over what is under [child]: each
 /// filter a backdrop of its own, nested, so each reads what the one before
-/// drew. [shared] reads the [BackdropGroup]'s copy of the screen, for a
-/// single plain stage; [child] alone, for none.
+/// drew. [shared], the first reads the [BackdropGroup]'s copy of the
+/// screen, unless it has a shader of ours in it ([Effects.shadedStage]),
+/// which drew nothing from a shared copy; those after it read what it
+/// drew, which no copy taken before it has. [child] alone, for none.
 class Staged extends StatelessWidget {
   final List<ImageFilter> stages;
   final bool shared;
@@ -717,14 +806,15 @@ class Staged extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final key = shared && stages.length == 1
+    final key =
+        shared && stages.isNotEmpty && !Effects.shadedStage(stages.first)
         ? BackdropGroup.of(context)?.backdropKey
         : null;
     var built = child;
-    for (final filter in stages.reversed) {
+    for (final (i, filter) in stages.indexed.toList().reversed) {
       built = BackdropFilter(
         filter: filter,
-        backdropGroupKey: key,
+        backdropGroupKey: i == 0 ? key : null,
         child: built,
       );
     }

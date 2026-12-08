@@ -108,17 +108,24 @@ class SurfaceBox extends StatelessWidget {
         effects: effects,
         radius: radius.topLeft.x,
         builder: (context, at) {
+          final drawn = Effects.glassOf(
+            effects,
+            colour,
+            ratio: MediaQuery.devicePixelRatioOf(context),
+            at: at,
+          );
           final glass = Staged(
-            stages: Effects.stages(
-              effects,
-              ratio: MediaQuery.devicePixelRatioOf(context),
-              colour: colour,
-              at: at,
-            ),
-            // Effects drawn by a shader read a copy of the screen of their
-            // own ([Effects.shaded]).
-            shared: !Effects.shaded(effects),
-            child: child,
+            stages: drawn.stages,
+            child: drawn.over.isEmpty && drawn.tile == null
+                ? child
+                : CustomPaint(
+                    painter: _LaidOver(
+                      drawn.over,
+                      drawn.tile,
+                      MediaQuery.devicePixelRatioOf(context),
+                    ),
+                    child: child,
+                  ),
           );
           return oval
               ? ClipOval(child: glass)
@@ -179,25 +186,7 @@ class _SolidPainter extends CustomPainter {
     final shape = oval
         ? RRect.fromRectXY(rect, size.width / 2, size.height / 2)
         : radius.toRRect(rect);
-    canvas.save();
-    canvas.clipRRect(shape);
-    Effects.paintThrough(
-      canvas,
-      rect,
-      Effects.stages(
-        effects,
-        ratio: pixelRatio,
-        // A layer's shader is handed the layer, not the screen.
-        at: (
-          rect: Offset.zero & size * pixelRatio,
-          radius: radius.topLeft.x * pixelRatio,
-        ),
-      ),
-      () {
-        if (colour.a > 0) canvas.drawRRect(shape, Paint()..color = colour);
-      },
-    );
-    canvas.restore();
+    Effects.paintSolid(canvas, shape, colour, effects, pixelRatio);
   }
 
   @override
@@ -207,4 +196,31 @@ class _SolidPainter extends CustomPainter {
       oval != old.oval ||
       !listEquals(effects, old.effects) ||
       pixelRatio != old.pixelRatio;
+}
+
+/// What a glass lays over its effects rather than run among them
+/// ([Effects.glassOf]): colours, then its own with its noise folded in.
+class _LaidOver extends CustomPainter {
+  final List<Color> colours;
+  final EffectTile? tile;
+  final double ratio;
+
+  _LaidOver(this.colours, this.tile, this.ratio);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    for (final colour in colours) {
+      canvas.drawRect(rect, Paint()..color = colour);
+    }
+    if (tile case final tile?) {
+      canvas.drawRect(rect, tile.paintAt(Offset.zero, ratio));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LaidOver old) =>
+      tile != old.tile ||
+      ratio != old.ratio ||
+      !listEquals(colours, old.colours);
 }
