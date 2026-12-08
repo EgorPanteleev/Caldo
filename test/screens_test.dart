@@ -564,6 +564,66 @@ void main() {
     expect(settings.presets, isEmpty);
   });
 
+  testWidgets('a way back in Appearance goes back to the preset in force', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    final settings = Provider.of<SettingsProvider>(
+      tester.element(find.byType(SettingsScreen, skipOffstage: false)),
+      listen: false,
+    );
+    final round = Look.defaults
+        .copyWith(corners: 24)
+        .withColour(Surface.panel, Brightness.dark, const Color(0xFF3366CC));
+    await tester.runAsync(() async {
+      await settings.update(look: round);
+      await settings.savePreset('Round');
+      // Changed since, the preset is no longer in force but still the one
+      // to go back to.
+      await settings.update(
+        look: round
+            .copyWith(corners: 6)
+            .withColour(
+              Surface.panel,
+              Brightness.dark,
+              const Color(0xFFCC3333),
+            ),
+      );
+    });
+    await tester.pumpAndSettle();
+    expect(settings.presetInForce, isNull);
+    expect(settings.basePreset?.name, 'Round');
+
+    await tester.tap(find.text('Surfaces'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Back to Round'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Back to Round'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Back to Round'));
+    await tester.pumpAndSettle();
+    expect(settings.look, round);
+    expect(Look.current, round);
+
+    // Renamed, the way back follows it; deleted, it goes back to as built.
+    await tester.runAsync(
+      () => settings.renamePreset(settings.presets.single, 'Soft'),
+    );
+    await tester.runAsync(
+      () => settings.update(look: round.copyWith(corners: 6)),
+    );
+    expect(settings.basePreset?.name, 'Soft');
+    await tester.runAsync(() => settings.deletePreset(settings.presets.single));
+    expect(settings.basePreset, isNull);
+    expect(settings.baseLook, Look.defaults);
+  });
+
   testWidgets('each surface is shown on its own page, in its own place', (
     tester,
   ) async {

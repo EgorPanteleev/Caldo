@@ -8,6 +8,7 @@ part of 'settings_screen.dart';
 /// a blur by.
 List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
   final look = settings.shownLook;
+  final base = settings.baseLook;
   final brightness = Theme.of(context).brightness;
   final p = AppTheme.of(context);
   String share(double v) => '${(v * 100).round()}%';
@@ -25,7 +26,7 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
     icon: icon,
     title: title,
     value: read(look),
-    stock: read(Look.defaults),
+    stock: read(base),
     least: least,
     most: most,
     divisions: divisions,
@@ -102,16 +103,22 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
       children: [
         _Row(
           icon: Icons.restart_alt_rounded,
-          title: s.lookReset,
-          // The pipelines are kept: they are things made, not settings.
-          onTap: look == look.reset
+          title: _backTo(settings, s),
+          onTap: look == look.resetTo(base)
               ? null
-              : () => settings.update(look: look.reset),
+              : () => settings.update(look: look.resetTo(base)),
         ),
       ],
     ),
   ];
 }
+
+/// What a way back in Appearance is called: back to the preset it puts
+/// back ([SettingsProvider.basePreset]), else to as built.
+String _backTo(SettingsProvider settings, S s) => switch (settings.basePreset) {
+  final preset? => s.lookResetTo(preset.name),
+  null => s.lookReset,
+};
 
 /// The pipelines kept, each opened on a page of its own, and a new one.
 List<Widget> _pipelines(BuildContext context, SettingsProvider settings, S s) {
@@ -1747,7 +1754,10 @@ class _SurfacePage extends StatelessWidget {
     final pipeline = look.pipelineOf(surface);
     final colour = look.colourIn(surface, p, brightness);
     final stock = look.stockIn(surface, p, brightness);
-    final set = look.colourOf(surface, brightness) != null;
+    final base = settings.baseLook;
+    // Where the way back goes: the preset's colour, else as built.
+    final back = base.colourOf(surface, brightness) ?? stock;
+    final set = !look.colourAs(base, surface, brightness);
     Look lookWith(Color c) => settings.shownLook.withColour(
       surface,
       brightness,
@@ -1795,7 +1805,7 @@ class _SurfacePage extends StatelessWidget {
               icon: Icons.opacity_rounded,
               title: s.fx('p_opacity'),
               value: colour.a,
-              stock: stock.a,
+              stock: back.a,
               most: 1,
               divisions: 100,
               reads: (v) => '${(v * 100).round()}%',
@@ -1807,14 +1817,14 @@ class _SurfacePage extends StatelessWidget {
           if (pipeline == null)
             _Row(
               icon: Icons.restart_alt_rounded,
-              title: s.lookReset,
-              value: ListStyle.idOf(stock),
+              title: _backTo(settings, s),
+              value: ListStyle.idOf(back),
               onTap: set
                   ? () => settings.update(
-                      look: settings.shownLook.withColour(
+                      look: settings.shownLook.withColourOf(
+                        base,
                         surface,
                         brightness,
-                        null,
                       ),
                     )
                   : null,
@@ -1842,6 +1852,7 @@ class _SurfacePage extends StatelessWidget {
   List<Widget> _signals(BuildContext context, SettingsProvider settings) {
     final s = S.of(context);
     final look = settings.shownLook;
+    final base = settings.baseLook;
     return [
       _Group(
         footnote: s.fx('signalsHint'),
@@ -1875,16 +1886,12 @@ class _SurfacePage extends StatelessWidget {
         children: [
           _Row(
             icon: Icons.restart_alt_rounded,
-            title: s.lookReset,
-            onTap: Signal.values.every((g) => look.signalOf(g) == null)
+            title: _backTo(settings, s),
+            onTap: look.signalsAs(base)
                 ? null
-                : () {
-                    var next = settings.shownLook;
-                    for (final signal in Signal.values) {
-                      next = next.withSignal(signal, null);
-                    }
-                    settings.update(look: next);
-                  },
+                : () => settings.update(
+                    look: settings.shownLook.withSignalsOf(base),
+                  ),
           ),
         ],
       ),
@@ -1897,7 +1904,7 @@ class _SurfacePage extends StatelessWidget {
     final effects = look.effectsOf(surface);
     final onPipeline = look.pipelineOf(surface) != null;
     final glass = look.glassOf(surface);
-    final stock = surface.stock;
+    final base = settings.baseLook;
     final glasses = [
       for (final other in Surface.withEffects)
         if (look.glassOf(other)) other,
@@ -1919,8 +1926,8 @@ class _SurfacePage extends StatelessWidget {
           ),
         ],
       ),
-      // On a pipeline there is no stock to go back to, and the rest are
-      // put on it from the pipeline's page.
+      // On a pipeline there is nothing of its own to go back to, and the
+      // rest are put on it from the pipeline's page.
       if (!onPipeline)
         _Group(
           children: [
@@ -1949,11 +1956,13 @@ class _SurfacePage extends StatelessWidget {
               ),
             _Row(
               icon: Icons.restart_alt_rounded,
-              title: s.lookReset,
-              value: _effectsLine(s, stock),
-              onTap: !look.effectsSet(surface)
+              title: _backTo(settings, s),
+              value: _effectsLine(s, base.effectsOf(surface)),
+              onTap: look.effectsAs(base, surface)
                   ? null
-                  : () => settings.update(look: lookWith(null)),
+                  : () => settings.update(
+                      look: settings.shownLook.withEffectsOf(base, surface),
+                    ),
             ),
           ],
         ),

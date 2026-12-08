@@ -117,6 +117,7 @@ const Map<String, Object> it = {
   'lookCardRim': "Bordo",
   'lookCorners': "Angoli",
   'lookReset': "Ripristina",
+  'lookResetTo': "Torna a «{name}»",
   'presets': "Preimpostazioni",
   'presetsHint': "Salva aspetti e passa dall’uno all’altro",
   'presetSave': "Salva l’aspetto attuale",

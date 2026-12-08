@@ -750,6 +750,7 @@ class S {
   String get lookCardRim => _word('lookCardRim');
   String get lookCorners => _word('lookCorners');
   String get lookReset => _word('lookReset');
+  String lookResetTo(String name) => _fill('lookResetTo', {'name': name});
   String get presets => _word('presets');
   String get presetsHint => _word('presetsHint');
   String get presetSave => _word('presetSave');

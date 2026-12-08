@@ -196,8 +196,52 @@ class Look {
     return withPipeline(pipeline).using(surface, pipeline);
   }
 
-  /// The look as built, the pipelines still kept but none in use.
-  Look get reset => Look(pipelines: pipelines);
+  /// [base] — the preset last put in force, or the look as built — with
+  /// the pipelines made here still kept, as they are things made, not
+  /// settings: [base]'s own in their place, and one of an id [base] gives
+  /// another name to under a fresh id, so none is lost.
+  Look resetTo(Look base) {
+    var out = base;
+    for (final pipeline in pipelines) {
+      final theirs = out.pipelines
+          .where((p) => p.id == pipeline.id)
+          .firstOrNull;
+      if (theirs == null) {
+        out = out.withPipeline(pipeline);
+      } else if (theirs.name != pipeline.name) {
+        out = out.withPipeline(pipeline.copyWith(id: out.nextPipelineId));
+      }
+    }
+    return out;
+  }
+
+  /// [surface]'s colour for [brightness] as [base] draws it — kept as its
+  /// own, so it reads the same here off [base]'s pipeline.
+  Look withColourOf(Look base, Surface surface, Brightness brightness) =>
+      withColour(surface, brightness, base.colourOf(surface, brightness));
+
+  /// Whether [surface]'s colour for [brightness] is drawn as in [base].
+  bool colourAs(Look base, Surface surface, Brightness brightness) =>
+      colourOf(surface, brightness)?.toARGB32() ==
+      base.colourOf(surface, brightness)?.toARGB32();
+
+  /// [surface]'s effects as [base] has them: set if set there, else as
+  /// built.
+  Look withEffectsOf(Look base, Surface surface) => withEffects(
+    surface,
+    base.effectsSet(surface) ? base.effectsOf(surface) : null,
+  );
+
+  /// Whether [surface]'s effects are as in [base], set or as built alike.
+  bool effectsAs(Look base, Surface surface) =>
+      effectsSet(surface) == base.effectsSet(surface) &&
+      listEquals(effectsOf(surface), base.effectsOf(surface));
+
+  /// Every signal's colour as [base] has it.
+  Look withSignalsOf(Look base) => copyWith(signals: base._signals);
+
+  /// Whether every signal is coloured as in [base].
+  bool signalsAs(Look base) => mapEquals(_signals, base._signals);
 
   /// [surface]'s colour as drawn in [p], a palette of [brightness]: as set,
   /// else as built.

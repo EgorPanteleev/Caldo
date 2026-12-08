@@ -62,12 +62,13 @@ class Pipeline {
   );
 
   Pipeline copyWith({
+    int? id,
     String? name,
     Map<String, int>? colours,
     double? Function()? opacity,
     List<Effect>? effects,
   }) => Pipeline(
-    id: id,
+    id: id ?? this.id,
     name: name ?? this.name,
     colours: colours ?? _colours,
     opacity: opacity == null ? this.opacity : opacity(),

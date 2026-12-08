@@ -119,6 +119,7 @@ const Map<String, Object> pl = {
   'lookCardRim': "Krawędź",
   'lookCorners': "Rogi",
   'lookReset': "Przywróć domyślne",
+  'lookResetTo': "Wróć do „{name}”",
   'presets': "Presety",
   'presetsHint': "Zapisuj wygląd i przełączaj się",
   'presetSave': "Zapisz bieżący wygląd",

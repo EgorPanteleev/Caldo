@@ -114,6 +114,7 @@ const Map<String, Object> kk = {
   'lookCardRim': "Жиек",
   'lookCorners': "Бұрыштар",
   'lookReset': "Бастапқыға қайтару",
+  'lookResetTo': "«{name}» күйіне қайтару",
   'presets': "Үлгілер",
   'presetsHint': "Безендірулерді сақтап, ауыстырыңыз",
   'presetSave': "Қазіргі безендіруді сақтау",

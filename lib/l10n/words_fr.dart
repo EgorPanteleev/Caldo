@@ -116,6 +116,7 @@ const Map<String, Object> fr = {
   'lookCardRim': "Bord",
   'lookCorners': "Coins",
   'lookReset': "Rétablir",
+  'lookResetTo': "Revenir à « {name} »",
   'presets': "Préréglages",
   'presetsHint': "Enregistrer des apparences et en changer",
   'presetSave': "Enregistrer l’apparence actuelle",
