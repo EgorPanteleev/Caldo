@@ -1801,7 +1801,7 @@ class _SurfacePage extends StatelessWidget {
             },
           ),
           // Let through at it, blurred or not: the dim is black at half.
-          if (surface.effects)
+          if (surface.effects || surface == Surface.outlines)
             _LookSlider(
               icon: Icons.opacity_rounded,
               title: s.fx('p_opacity'),

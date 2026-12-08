@@ -209,10 +209,7 @@ void main() {
       0.26,
     );
     expect(AppPalette.dark.rim, built);
-    expect(
-      Look.defaults.applyTo(AppPalette.dark, Brightness.dark).rim,
-      built,
-    );
+    expect(Look.defaults.applyTo(AppPalette.dark, Brightness.dark).rim, built);
     const red = Color(0xFFCC2222);
     expect(
       Look.defaults
@@ -230,6 +227,12 @@ void main() {
     );
     final dark = look.applyTo(AppPalette.dark, Brightness.dark);
     expect(dark.rim, faded);
+    expect(dark.defaultRim, built);
+    final recoloured = dark.copyWith(field: red);
+    expect(
+      look.stockIn(Surface.outlines, recoloured, Brightness.dark),
+      Color.lerp(red, AppPalette.dark.muted, 0.26),
+    );
     expect(dark.copyWith(panel: red).rim, faded);
     expect(dark.lerp(dark, 0.5).rim, faded);
     expect(

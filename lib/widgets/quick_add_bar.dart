@@ -358,7 +358,7 @@ class _QuickAddBarState extends State<QuickAddBar> {
               tooltip: s.addTask,
               onTap: _submit,
               size: 38,
-              fill: BarRoom.rim(p),
+              fill: p.defaultRim,
               rimmed: false,
             ),
           ],
