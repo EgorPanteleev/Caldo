@@ -44,6 +44,12 @@ fun firebaseStrings(file: File): Map<String, String> {
     )
 }
 
+// The frame-time benchmark (integration_test/perf_test.dart), built with
+// -P caldoBenchmark=true, is an app of its own beside Caldo: tool/perf.sh
+// clears its data before every run, and over Caldo itself that would be
+// someone's tasks and vault. No Firebase: its client is Caldo's alone.
+val benchmark = project.findProperty("caldoBenchmark") == "true"
+
 android {
     namespace = "com.igor.caldo"
     compileSdk = flutter.compileSdkVersion
@@ -65,7 +71,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.igor.caldo"
+        applicationId = if (benchmark) "com.igor.caldo.benchmark" else "com.igor.caldo"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -77,7 +83,7 @@ android {
         // build adds 2000 again, which only makes it newer still.
         versionCode = 2000 + flutter.versionCode
         versionName = flutter.versionName
-        if (firebaseConfig.exists()) {
+        if (firebaseConfig.exists() && !benchmark) {
             firebaseStrings(firebaseConfig).forEach { (name, value) -> resValue("string", name, value) }
         }
     }

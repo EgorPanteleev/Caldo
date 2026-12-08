@@ -97,6 +97,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   BarFoot? get _foot => _feet[_index];
 
+  /// The copy of the screen the heads, the bar and the plus share.
+  final _shellCopy = BackdropKey();
+
   /// A page told the room the bar takes at its foot ([BarRoom]). Every
   /// page runs on under the bar, so what scrolls is seen through its
   /// frosting, and leaves that much room at the end of its scroll; the two
@@ -503,10 +506,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       // at once rather than as it slides in, so the screen under it doesn't
       // jump up first.
       top: false,
-      // Every glass in the shell — a screen's head, the tab bar, the plus —
+      // The shell's own glass — a screen's head, the tab bar, the plus —
       // reads the one copy of the screen: two copies a frame were most of
       // what a phone's GPU did on Schedule.
-      child: BackdropGroup(
+      child: ShellCopy(
+        copy: _shellCopy,
         child: Stack(
           // The bar's ground runs on below, under the gesture bar.
           clipBehavior: Clip.none,
@@ -706,40 +710,34 @@ class _TabBar extends StatelessWidget {
     // of the plus at their head's end, and take it back where no chat can
     // be started or while chats are picked out: then nothing is lent.
     final gone = foot?.open == null || (foot?.selection?.active ?? false);
-    // The bar and the plus read one copy of the screen between them, the
-    // shell's, as the screens' heads do: each blur reading its own was
-    // much of what a frame of a scroll cost.
-    return sharingCopy(
-      context,
-      Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(right: BarRoom.tabsSide, bottom: 10),
-            child: IgnorePointer(
-              ignoring: gone,
-              child: AnimatedScale(
-                scale: gone ? 0.6 : 1,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(right: BarRoom.tabsSide, bottom: 10),
+          child: IgnorePointer(
+            ignoring: gone,
+            child: AnimatedScale(
+              scale: gone ? 0.6 : 1,
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              child: AnimatedOpacity(
+                opacity: gone ? 0 : 1,
                 duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOutCubic,
-                child: AnimatedOpacity(
-                  opacity: gone ? 0 : 1,
-                  duration: const Duration(milliseconds: 200),
-                  child: _AddButton(
-                    label: index == AppScreen.agents.index
-                        ? S.of(context).newChat
-                        : S.of(context).newTask,
-                    onTap: onAdd,
-                    onLongPress: onAddInFull,
-                  ),
+                child: _AddButton(
+                  label: index == AppScreen.agents.index
+                      ? S.of(context).newChat
+                      : S.of(context).newTask,
+                  onTap: onAdd,
+                  onLongPress: onAddInFull,
                 ),
               ),
             ),
           ),
-          _bar(context),
-        ],
-      ),
+        ),
+        _bar(context),
+      ],
     );
   }
 
@@ -847,13 +845,16 @@ class _TabBar extends StatelessWidget {
         },
       ),
     );
-    // A little frosted: what scrolls under the bar shows through it,
-    // blurred, rather than the bar being a solid slab over the screen.
-    return SurfaceBox(
-      surface: Surface.bar,
-      radius: BorderRadius.circular(_height / 2),
-      colour: BarRoom.tint(p),
-      child: pill,
+    // Solid as built; given a blur, it reads the shell's one copy of the
+    // screen, as the plus and the screens' heads do.
+    return sharingCopy(
+      context,
+      SurfaceBox(
+        surface: Surface.bar,
+        radius: BorderRadius.circular(_height / 2),
+        colour: BarRoom.tint(p),
+        child: pill,
+      ),
     );
   }
 }
@@ -924,31 +925,35 @@ class _AddButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
-      child: SurfaceBox(
-        surface: Surface.bar,
-        oval: true,
-        radius: BorderRadius.circular(28),
-        colour: BarRoom.tint(p),
-        child: Material(
-          key: barAddKey,
-          color: Colors.transparent,
-          shape: CircleBorder(
-            side: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              onTap();
-            },
-            onLongPress: () {
-              HapticFeedback.mediumImpact();
-              onLongPress();
-            },
-            customBorder: const CircleBorder(),
-            child: SizedBox.square(
-              dimension: 56,
-              child: Icon(Icons.add_rounded, color: p.text, size: 28),
+      // On the shell's copy of the screen, as the bar is.
+      child: sharingCopy(
+        context,
+        SurfaceBox(
+          surface: Surface.bar,
+          oval: true,
+          radius: BorderRadius.circular(28),
+          colour: BarRoom.tint(p),
+          child: Material(
+            key: barAddKey,
+            color: Colors.transparent,
+            shape: CircleBorder(
+              side: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                onTap();
+              },
+              onLongPress: () {
+                HapticFeedback.mediumImpact();
+                onLongPress();
+              },
+              customBorder: const CircleBorder(),
+              child: SizedBox.square(
+                dimension: 56,
+                child: Icon(Icons.add_rounded, color: p.text, size: 28),
+              ),
             ),
           ),
         ),

@@ -210,13 +210,39 @@ class _FadingBlurState extends State<FadingBlur> {
   }
 }
 
-/// [child]'s blurs reading one copy of the screen between them: the
-/// copy of the group they are already in, if any — the shell's, which
-/// the head, the tab bar and the plus all read — else one of their own.
+/// The one copy of the screen the shell's own glass reads: a screen's
+/// head, the tab bar and the plus, which never overlap ([sharingCopy]).
 /// Each copy is the screen drawn so far set aside and drawn back, and on
 /// a phone's GPU each was a quarter of what a frame cost.
-Widget sharingCopy(BuildContext context, Widget child) =>
-    BackdropGroup.of(context) != null ? child : BackdropGroup(child: child);
+///
+/// Not a [BackdropGroup] over the shell: the glass of what is on a screen
+/// would read the same copy, and filters that overlap on one copy are
+/// drawn as one — a blurred calendar behind a blurred tab bar lost one of
+/// its blurs where they met.
+class ShellCopy extends InheritedWidget {
+  final BackdropKey copy;
+
+  const ShellCopy({super.key, required this.copy, required super.child});
+
+  static BackdropKey? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ShellCopy>()?.copy;
+
+  @override
+  bool updateShouldNotify(ShellCopy old) => copy != old.copy;
+}
+
+/// [child]'s blurs reading one copy of the screen between them: the
+/// shell's, for its head, bar and plus, which alone may call this inside
+/// it ([ShellCopy]); else the group's they already stand in, if any, or
+/// one of their own.
+Widget sharingCopy(BuildContext context, Widget child) {
+  if (ShellCopy.of(context) case final copy?) {
+    return BackdropGroup(backdropKey: copy, child: child);
+  }
+  return BackdropGroup.of(context) != null
+      ? child
+      : BackdropGroup(child: child);
+}
 
 /// How much of a screen's top its head covers, which a scroll under
 /// [GlassTop] starts with as room, as it ends with the tab bar's. None
