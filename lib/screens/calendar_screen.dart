@@ -1454,16 +1454,20 @@ class _CalendarScreenState extends State<CalendarScreen>
                                             height:
                                                 panelVisible +
                                                 foot * (1 - t.clamp(0.0, 1.0)),
-                                            child: SurfaceBox(
-                                              colour: p.panel,
-                                              surface: Surface.panel,
-                                              child: ClipRect(
-                                                child: OverflowBox(
-                                                  alignment:
-                                                      Alignment.topCenter,
-                                                  minHeight: panelLayout + foot,
-                                                  maxHeight: panelLayout + foot,
-                                                  child: pager,
+                                            child: _OnGround(
+                                              child: SurfaceBox(
+                                                colour: p.panel,
+                                                surface: Surface.panel,
+                                                child: ClipRect(
+                                                  child: OverflowBox(
+                                                    alignment:
+                                                        Alignment.topCenter,
+                                                    minHeight:
+                                                        panelLayout + foot,
+                                                    maxHeight:
+                                                        panelLayout + foot,
+                                                    child: pager,
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -1542,6 +1546,29 @@ class _CalendarScreenState extends State<CalendarScreen>
         ),
       ),
     );
+  }
+}
+
+/// The day panel's own ground, under it where it lets what is under show:
+/// a colour set below full opacity, or a glass. The calendar's surface runs
+/// behind the whole screen, and without this a see-through panel showed the
+/// month's colour, so the day read as one field with the month; it stood
+/// on the ground, as on Schedule, before. An opaque panel hides it, so
+/// nothing is drawn.
+class _OnGround extends StatelessWidget {
+  final Widget child;
+
+  const _OnGround({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final panel = SurfaceBox.drawnOf(
+      context,
+      Surface.panel,
+      colour: AppTheme.of(context).panel,
+    );
+    if (!panel.glass && panel.colour.a == 1) return child;
+    return SurfaceBox(child: child);
   }
 }
 
