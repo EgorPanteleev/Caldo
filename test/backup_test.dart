@@ -8,6 +8,7 @@ import 'package:caldo/services/backup.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
+import 'package:caldo/theme/look_preset.dart';
 import 'package:flutter/material.dart' show Brightness, Color, ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -137,6 +138,65 @@ void main() {
     await backup.restore(restored, TaskProvider());
     expect(restored.look, look);
   });
+
+  test(
+    'the preset to go back to survives upgrade, backup and restore',
+    () async {
+      addTearDown(() => Look.current = Look.defaults);
+      final round = Look.defaults.copyWith(corners: 24);
+      final preset = LookPreset(
+        name: 'Round',
+        themeMode: ThemeMode.dark,
+        accent: AppAccent.presets.first,
+        look: round,
+      );
+      // Drawn as Round by a version that kept no preset to go back to.
+      SharedPreferences.setMockInitialValues({
+        'app_look': round.toStorage(),
+        'look_presets': LookPreset.toStorage([preset]),
+      });
+      final settings = SettingsProvider();
+      await settings.load();
+      expect(settings.presetInForce?.name, 'Round');
+      // Changed without Round put in force again, it is still the one.
+      await settings.update(look: round.copyWith(corners: 6));
+      expect(settings.presetInForce, isNull);
+      expect(settings.baseLook, round);
+      await (await SharedPreferences.getInstance()).reload();
+      final reopened = SettingsProvider();
+      await reopened.load();
+      expect(reopened.basePreset?.name, 'Round');
+      // Another setting changed leaves it be.
+      await reopened.update(weekStartsMonday: false);
+      expect(reopened.basePreset?.name, 'Round');
+
+      // Carried by a backup to a phone that never had it.
+      final backup = Backup.decode((await Backup.take()).encode());
+      SharedPreferences.setMockInitialValues({});
+      final restored = SettingsProvider();
+      await backup.restore(restored, TaskProvider());
+      expect(restored.look.corners, 6);
+      expect(restored.basePreset?.name, 'Round');
+      await restored.update(look: restored.look.resetTo(restored.baseLook));
+      expect(restored.look, round);
+
+      // A backup without one takes away the one kept here.
+      SharedPreferences.setMockInitialValues({
+        'look_presets': LookPreset.toStorage([preset]),
+        'look_preset_base': 'Round',
+      });
+      final other = SettingsProvider();
+      await other.load();
+      await other.restore({
+        'look_presets': LookPreset.toStorage([preset]),
+      });
+      expect(other.basePreset, isNull);
+      expect(
+        (await SharedPreferences.getInstance()).containsKey('look_preset_base'),
+        isFalse,
+      );
+    },
+  );
 
   test('a background kept from before is let go, its grain with it', () async {
     addTearDown(() => Look.current = Look.defaults);
