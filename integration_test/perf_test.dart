@@ -1,0 +1,340 @@
+import 'dart:convert';
+
+import 'package:caldo/db/database.dart';
+import 'package:caldo/main.dart' as app;
+import 'package:caldo/models/task.dart';
+import 'package:caldo/models/task_list.dart';
+import 'package:caldo/providers/settings_provider.dart';
+import 'package:caldo/screens/home_screen.dart';
+import 'package:caldo/services/agents.dart';
+import 'package:caldo/theme/effects.dart';
+import 'package:caldo/utils/days.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:provider/provider.dart';
+import 'package:supabase/supabase.dart';
+
+/// Frame times of every tab, and of the popups opening and closing, on a
+/// device in profile mode: built with `flutter build apk --profile -t
+/// integration_test/perf_test.dart`, run by `tool/perf.sh`, compared by
+/// `tool/perf_table.py`.
+///
+/// Each part is a scroll, a swipe or a popup gone through as a finger
+/// would, its frames' build and raster times kept apart; the driver
+/// writes them to `build/perf.json`. Built with `--dart-define=PERF_AB=true`
+/// it goes on to run Schedule, the vault and the calendar again with the
+/// head's and the bar's blurs taken out one by one.
+void main() {
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+
+  testWidgets('frame times', (tester) async {
+    await _seed();
+    Agents.instance.clientForTest = _agents();
+    app.main();
+    await _settle(tester, seconds: 4);
+
+    final parts = <String, Object>{};
+    Future<void> part(String name, Future<void> Function() run) async {
+      final timings = <FrameTiming>[];
+      void heard(List<FrameTiming> t) => timings.addAll(t);
+      final from = DateTime.now().millisecondsSinceEpoch;
+      SchedulerBinding.instance.addTimingsCallback(heard);
+      await run();
+      // The last frames' timings come in a moment after they are drawn.
+      await tester.pump(const Duration(milliseconds: 200));
+      SchedulerBinding.instance.removeTimingsCallback(heard);
+      parts[name] = {
+        'from': from,
+        'to': DateTime.now().millisecondsSinceEpoch,
+        ..._summary(timings),
+      };
+    }
+
+    Future<void> tab(String label) async {
+      await tester.tap(find.text(label).last);
+      await _settle(tester);
+    }
+
+    Future<void> view(String label) async {
+      await tester.tap(find.text(label).first);
+      await _settle(tester);
+    }
+
+    final middle = tester.getCenter(find.byType(Scaffold).first);
+
+    await part('schedule scroll', () => _scroll(tester, middle));
+    await tab('Calendar');
+    await part('calendar open month', () async {
+      // The grip's drag: week, month, opened month and back, twice.
+      for (var i = 0; i < 2; i++) {
+        await _drag(tester, middle.translate(0, -150), const Offset(0, 300));
+        await _drag(tester, middle.translate(0, 150), const Offset(0, -300));
+      }
+    });
+    await part('calendar swipe days', () async {
+      for (var i = 0; i < 3; i++) {
+        await _drag(tester, middle.translate(150, 200), const Offset(-300, 0));
+      }
+      for (var i = 0; i < 3; i++) {
+        await _drag(tester, middle.translate(-150, 200), const Offset(300, 0));
+      }
+    });
+    await part('calendar swipe months', () async {
+      for (var i = 0; i < 2; i++) {
+        await _drag(tester, middle.translate(150, -150), const Offset(-300, 0));
+      }
+      for (var i = 0; i < 2; i++) {
+        await _drag(tester, middle.translate(-150, -150), const Offset(300, 0));
+      }
+    });
+    await part('tab switching', () async {
+      for (final label in [
+        'Tasks',
+        'Calendar',
+        'Vault',
+        'Agents',
+        'Settings',
+      ]) {
+        await tester.tap(find.text(label).last);
+        await _frames(tester, 30);
+      }
+    });
+    await tab('Tasks');
+    await view('Board');
+    await part('board scroll', () async {
+      await _scroll(tester, middle);
+      await _drag(tester, middle, const Offset(-300, 0));
+      await _drag(tester, middle, const Offset(300, 0));
+    });
+    await view('Done');
+    await part('done scroll', () => _scroll(tester, middle));
+    await view('Schedule');
+    await tab('Agents');
+    await part('agents scroll', () => _scroll(tester, middle));
+    await tab('Vault');
+    await part('vault idle', () => _frames(tester, 60));
+    await tab('Settings');
+    await part('settings scroll', () => _scroll(tester, middle));
+    await part('popup page', () async {
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.text('Appearance').first);
+        await _frames(tester, 40);
+        await _back(tester);
+      }
+    });
+    await tester.tap(find.text('Appearance').first);
+    await _settle(tester);
+    await part('popup sheet', () async {
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.text('Theme').first);
+        await _frames(tester, 40);
+        await _back(tester);
+      }
+    });
+    await _back(tester);
+    await tab('Tasks');
+    await part('popup search', () async {
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.byIcon(Icons.search).first);
+        await _frames(tester, 40);
+        await _back(tester);
+      }
+    });
+
+    if (const bool.fromEnvironment('PERF_AB')) {
+      await _ab(tester, part);
+    }
+
+    binding.reportData = {'parts': parts};
+    Agents.instance.clientForTest = null;
+  });
+}
+
+/// The same scroll and idle with the glass's parts taken out one by one,
+/// to tell what each costs.
+Future<void> _ab(
+  WidgetTester tester,
+  Future<void> Function(String, Future<void> Function()) part,
+) async {
+  final settings = Provider.of<SettingsProvider>(
+    tester.element(find.byType(HomeScreen)),
+    listen: false,
+  );
+  final stock = settings.look;
+  final middle = tester.getCenter(find.byType(Scaffold).first);
+  Effect blur(double r) => Effect(EffectKind.blur, {'radius': r});
+  final looks = {
+    'stock': stock,
+    'no head blur': stock.withEffects(Surface.head, const []),
+    'no bar blur': stock.withEffects(Surface.bar, const []),
+    'no blur': stock
+        .withEffects(Surface.head, const [])
+        .withEffects(Surface.bar, const []),
+    'blur 6': stock.withEffects(Surface.head, [blur(6)]).withEffects(
+      Surface.bar,
+      [blur(6)],
+    ),
+  };
+  for (final MapEntry(key: name, value: look) in looks.entries) {
+    await settings.update(look: look);
+    await tester.tap(find.text('Tasks').last);
+    await _settle(tester);
+    await part('$name: schedule', () => _scroll(tester, middle));
+    await tester.tap(find.text('Vault').last);
+    await _settle(tester);
+    await part('$name: vault', () => _frames(tester, 60));
+    await tester.tap(find.text('Calendar').last);
+    await _settle(tester);
+    await part('$name: calendar', () async {
+      await _drag(tester, middle.translate(150, 200), const Offset(-300, 0));
+      await _drag(tester, middle.translate(-150, 200), const Offset(300, 0));
+    });
+  }
+  await settings.update(look: stock);
+}
+
+/// Frames' build and raster times, in milliseconds: their middle, the
+/// worst tenth, the worst, and how many went over the phone's 120 Hz.
+Map<String, Object> _summary(List<FrameTiming> timings) {
+  double ms(Duration d) => d.inMicroseconds / 1000;
+  Map<String, double> of(List<double> all) {
+    if (all.isEmpty) return const {};
+    all.sort();
+    double at(double q) => all[((all.length - 1) * q).round()];
+    return {'p50': at(0.5), 'p90': at(0.9), 'p99': at(0.99), 'worst': all.last};
+  }
+
+  final build = [for (final t in timings) ms(t.buildDuration)];
+  final raster = [for (final t in timings) ms(t.rasterDuration)];
+  return {
+    'frames': timings.length,
+    'build': of(build),
+    'raster': of(raster),
+    'over 8.3ms': timings
+        .where((t) => ms(t.buildDuration) > 8.3 || ms(t.rasterDuration) > 8.3)
+        .length,
+  };
+}
+
+Future<void> _settle(WidgetTester tester, {int seconds = 1}) =>
+    tester.pump(Duration(seconds: seconds));
+
+/// [count] frames drawn as they come.
+Future<void> _frames(WidgetTester tester, int count) async {
+  for (var i = 0; i < count; i++) {
+    await tester.pump(const Duration(milliseconds: 8));
+  }
+}
+
+/// A finger dragging [by] from [from] over a third of a second, then let
+/// go and what it set going let run out.
+Future<void> _drag(WidgetTester tester, Offset from, Offset by) async {
+  final gesture = await tester.startGesture(from);
+  const steps = 20;
+  for (var i = 0; i < steps; i++) {
+    await gesture.moveBy(by / steps.toDouble());
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  await gesture.up();
+  await _frames(tester, 50);
+}
+
+/// Up and down a list, slowly then flung.
+Future<void> _scroll(WidgetTester tester, Offset middle) async {
+  for (var i = 0; i < 2; i++) {
+    await _drag(tester, middle.translate(0, 200), const Offset(0, -400));
+  }
+  for (var i = 0; i < 2; i++) {
+    await _drag(tester, middle.translate(0, -200), const Offset(0, 400));
+  }
+}
+
+Future<void> _back(WidgetTester tester) async {
+  final navigator = tester.state<NavigatorState>(find.byType(Navigator).last);
+  navigator.pop();
+  await _frames(tester, 40);
+}
+
+/// A month of tasks round today: some timed, some all day, a few done,
+/// in three groups.
+Future<void> _seed() async {
+  final db = AppDatabase.instance;
+  if ((await db.getTasks()).length > 100) return;
+  final lists = await db.getLists();
+  final now = DateTime.now().millisecondsSinceEpoch;
+  final today = dayOf(DateTime.now());
+  final groups = [
+    lists.first.id!,
+    for (final (name, style) in [('Work', 'blue'), ('Home', 'green')])
+      (await db.insertList(
+        TaskList(name: name, styleId: style, createdAt: now),
+      )).id!,
+  ];
+  for (var i = 0; i < 160; i++) {
+    final day = today.add(Duration(days: i % 40 - 10));
+    final task = await db.insert(
+      Task(
+        listId: groups[i % 3],
+        title: 'Task number $i ${i.isEven ? 'with a longer title' : ''}',
+        notes: i % 4 == 0 ? 'Some notes' : '',
+        dueAt: day.add(Duration(hours: 8 + i % 10)).millisecondsSinceEpoch,
+        hasTime: i % 3 != 0,
+        createdAt: now,
+      ),
+    );
+    if (i % 5 == 0 && i < 50) await db.complete(task, now - i * 60000);
+  }
+}
+
+/// The agents' server, in memory: a worker and sixty chats.
+SupabaseClient _agents() {
+  final now = DateTime.now().toUtc();
+  String at(int minutes) =>
+      now.subtract(Duration(minutes: minutes)).toIso8601String();
+  final states = ['idle', 'running', 'finished', 'your_turn', 'asking'];
+  final chats = [
+    for (var i = 0; i < 60; i++)
+      {
+        'id': 'chat-$i',
+        'worker_id': 'pc',
+        'agent': i % 4 == 0 ? 'codex' : 'claude',
+        'state': states[i % states.length],
+        'title': 'Chat about thing number $i',
+        'context': 'What it was about',
+        'updated_at': at(i * 17),
+        'created_at': at(i * 17 + 60),
+        'mode': 'chat',
+        'project_name': i % 3 == 0 ? 'Caldo' : null,
+        'project_colour': i % 3 == 0 ? '#336699' : null,
+      },
+  ];
+  final client = SupabaseClient(
+    'https://example.invalid',
+    'anon',
+    authOptions: const AuthClientOptions(autoRefreshToken: false),
+    realtimeClientOptions: RealtimeClientOptions(
+      transport: (_, _) => throw StateError('Realtime unavailable'),
+    ),
+    httpClient: MockClient((request) async {
+      final rows = switch (request.url.path) {
+        '/rest/v1/workers' => [
+          {
+            'id': 'pc',
+            'name': 'Desktop',
+            'agents': const [],
+            'seen_at': now.toIso8601String(),
+          },
+        ],
+        '/rest/v1/chats' => chats,
+        _ => <Object>[],
+      };
+      return http.Response(jsonEncode(rows), 200, request: request);
+    }),
+  );
+  return client;
+}

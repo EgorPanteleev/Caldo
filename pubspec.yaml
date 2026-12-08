@@ -71,6 +71,10 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  # The frame-time benchmark (`integration_test/perf_test.dart`), run in
+  # profile mode on a device.
+  integration_test:
+    sdk: flutter
   http: ^1.6.0
 
   # The "flutter_lints" package below contains a set of recommended lints to

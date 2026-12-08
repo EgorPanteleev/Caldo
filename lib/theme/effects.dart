@@ -31,13 +31,26 @@ enum Surface {
   /// Every screen.
   ground(SurfaceGroup.everywhere, palette: 'bg', owns: true),
 
-  /// The glass over the top of every screen: the status bar, the header,
-  /// the row of groups. The ground at 65% over its blur, as built.
-  head(SurfaceGroup.everywhere, palette: 'bg', blurred: true, fill: 0.65),
+  /// What stands over the top of every screen: the status bar, the
+  /// header, the row of groups. The ground, whole, as built; at 65% over a
+  /// blur, once one is set.
+  head(
+    SurfaceGroup.everywhere,
+    palette: 'bg',
+    blurred: true,
+    fill: 0.65,
+    solidFill: 1,
+  ),
 
-  /// The floating tab bar and the plus above its end: the raised grey at
-  /// 60%, over a blur.
-  bar(SurfaceGroup.everywhere, palette: 'panelHi', blurred: true, fill: 0.6),
+  /// The floating tab bar and the plus above its end: the raised grey,
+  /// whole, as built; at 60% over a blur, once one is set.
+  bar(
+    SurfaceGroup.everywhere,
+    palette: 'panelHi',
+    blurred: true,
+    fill: 0.6,
+    solidFill: 1,
+  ),
 
   /// A desktop's menu down the side, and its task form on the other.
   sidebar(SurfaceGroup.everywhere, palette: 'sidebar', owns: true),
@@ -110,11 +123,17 @@ enum Surface {
   /// reads the palette — what no surface draws yet — follows it.
   final bool owns;
 
-  /// Whether it is built with a blur, and so a glass.
+  /// Whether it was built with a blur, and so a glass, until 2.66: what a
+  /// look kept from before then read it as ([Look]'s `_glassAsBlurs`).
   final bool blurred;
 
-  /// The alpha its colour is laid at as built.
+  /// The alpha its colour is laid at as built, as a glass.
   final double fill;
+
+  /// The alpha its colour is laid at as built with no blur under it: the
+  /// head and the bar, which were glass, are whole without one. At 94%
+  /// the cards passing under still read through the words on them.
+  final double? solidFill;
 
   /// Whether it has effects at all.
   final bool effects;
@@ -126,10 +145,15 @@ enum Surface {
     this.owns = false,
     this.blurred = false,
     this.fill = 1,
+    this.solidFill,
     this.effects = true,
   });
 
-  /// The blur a glass is built with.
+  /// The alpha its colour is laid at as built, as a [glass] or not.
+  double fillAs({required bool glass}) => glass ? fill : solidFill ?? fill;
+
+  /// The blur a glass was built with, and the one a look kept from before
+  /// one was a glass's own is read with.
   static const blur = 17.0;
 
   /// Whether it has a colour of its own to set: all but the cards, whose
@@ -145,11 +169,12 @@ enum Surface {
 
   String label(S s) => s.fx('surface_$name');
 
-  /// What it has out of the box: a blur for those built as a glass, else
-  /// nothing.
-  List<Effect> get stock => [
-    if (blurred) Effect(EffectKind.blur, const {'radius': blur}),
-  ];
+  /// What it has out of the box: nothing. The head and the bar were a
+  /// blur each until 2.66; any blur reads a copy of the screen drawn so
+  /// far, and on a phone that copy was most of what each frame cost the
+  /// GPU — Schedule at 110 frames a second, the calendar at 50. A blur is
+  /// still there to be set, at that price.
+  List<Effect> get stock => const [];
 }
 
 /// The colours that say something, set on the Signals page: the same in

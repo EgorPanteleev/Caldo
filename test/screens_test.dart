@@ -33,6 +33,10 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'support/test_db.dart';
 
+/// The head and the bar each a blur, as built until 2.66.
+const _glassLook =
+    '{"v":5,"effects":{"head":[{"kind":"blur"}],"bar":[{"kind":"blur"}]}}';
+
 /// Renders the real screens on a phone-sized surface against a database that
 /// has been seeded for real, which also catches layout overflows.
 void main() {
@@ -234,7 +238,15 @@ void main() {
     tester,
   ) async {
     addTearDown(() => Look.current = Look.defaults);
+    // The head and the bar as glass, as they were built until 2.66.
     await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    await tester.runAsync(
+      () => Provider.of<SettingsProvider>(
+        tester.element(find.byType(SettingsScreen)),
+        listen: false,
+      ).update(look: Look.fromStorage(_glassLook)),
+    );
+    await tester.pump();
     await tester.tap(find.text('Appearance'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Surfaces'));
@@ -313,7 +325,7 @@ void main() {
       EffectKind.blur,
       EffectKind.luminosity,
     ]);
-    expect(Surface.bar.stock, settings.look.effectsOf(Surface.bar));
+    expect(settings.look.effectsOf(Surface.bar), [Effect(EffectKind.blur)]);
 
     // Used on every glass, then the head put back as built.
     await tester.scrollUntilVisible(
@@ -330,7 +342,7 @@ void main() {
     // The effects' way back, under the colour's.
     await tester.tap(find.text('Back to default').last);
     await tester.pumpAndSettle();
-    expect(settings.look.effectsOf(Surface.head), Surface.head.stock);
+    expect(settings.look.effectsOf(Surface.head), isEmpty);
     tester.state<NavigatorState>(find.byType(Navigator).last).pop();
     await tester.pumpAndSettle();
     expect(find.textContaining('· Blur → Luminosity'), findsOneWidget);
@@ -365,7 +377,15 @@ void main() {
     tester,
   ) async {
     addTearDown(() => Look.current = Look.defaults);
+    // The head and the bar as glass, as they were built until 2.66.
     await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    await tester.runAsync(
+      () => Provider.of<SettingsProvider>(
+        tester.element(find.byType(SettingsScreen)),
+        listen: false,
+      ).update(look: Look.fromStorage(_glassLook)),
+    );
+    await tester.pump();
     await tester.tap(find.text('Appearance'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Surfaces'));

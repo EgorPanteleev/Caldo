@@ -177,6 +177,7 @@ class _AccountCard extends StatelessWidget {
                     color: MenuOnSurface.color,
                     menuPadding: MenuOnSurface.padding,
                     clipBehavior: MenuOnSurface.clip,
+                    popUpAnimationStyle: menuMotion,
                     onSelected: (v) => switch (v) {
                       'rename' => _rename(context),
                       'again' => Agents.instance.signInAgain(a.id),

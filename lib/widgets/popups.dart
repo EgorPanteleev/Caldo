@@ -68,9 +68,23 @@ Future<T?> showDimmedSheet<T>({
       constraints: constraints,
       modalBarrierColor: barrierColor,
       enableDrag: enableDrag,
+      sheetAnimationStyle: sheetMotion,
     ),
   );
 }
+
+/// How fast a sheet rises and falls: Material's quarter and fifth of a
+/// second felt slow.
+const sheetMotion = AnimationStyle(
+  duration: Duration(milliseconds: 200),
+  reverseDuration: Duration(milliseconds: 150),
+);
+
+/// How fast a menu opens and closes, in place of Material's 300ms.
+const menuMotion = AnimationStyle(
+  duration: Duration(milliseconds: 160),
+  reverseDuration: Duration(milliseconds: 120),
+);
 
 /// [dialog] on the popups' surface: an `AlertDialog`, as it lays itself
 /// out, or a `Dialog`, with its fill made clear and the surface drawn in
@@ -232,6 +246,7 @@ class _SheetRoute<T> extends ModalBottomSheetRoute<T> with _Dims<T> {
     super.constraints,
     super.modalBarrierColor,
     super.enableDrag,
+    super.sheetAnimationStyle,
   });
 
   @override
@@ -267,6 +282,7 @@ Future<T?> showAppMenu<T>({
   color: MenuOnSurface.color,
   menuPadding: MenuOnSurface.padding,
   clipBehavior: MenuOnSurface.clip,
+  popUpAnimationStyle: menuMotion,
 );
 
 /// [items] as one entry of a Material menu (`showMenu`, `PopupMenuButton`)
