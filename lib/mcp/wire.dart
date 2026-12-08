@@ -46,4 +46,9 @@ abstract final class Wire {
 
   /// `chat_items.kind`: what a chat's transcript is made of.
   static const itemKinds = {'user', 'text', 'thinking', 'tool', 'ask', 'note'};
+
+  /// The key a chat's first message is shown under in the app while the
+  /// chat is not begun: once its worker says it, its item — `u` and the
+  /// key, as each of the user's messages is — takes that one's place.
+  static const openingKey = 'opening';
 }

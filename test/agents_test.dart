@@ -13,6 +13,7 @@ import 'package:caldo/mcp/talk.dart';
 import 'package:caldo/mcp/terminal.dart';
 import 'package:caldo/mcp/usage.dart';
 import 'package:caldo/mcp/workspace.dart';
+import 'package:caldo/mcp/wire.dart';
 import 'package:caldo/mcp/worker.dart' show answerOf, editOf, withoutNul;
 import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
@@ -1045,6 +1046,33 @@ void main() {
     // Its echo, without the server's stamp.
     feed.said('Go on', 'k');
     expect(feed.items.last.at, heard);
+  });
+
+  test("a held chat's first message stands ahead until its worker says it", () {
+    final feed = TalkFeed.held('c', const []);
+    addTearDown(feed.dispose);
+    const opening = 'u${Wire.openingKey}';
+    List<String> texts() => [for (final i in feed.items) i.text];
+    // Lines read from the queue before the first message is known.
+    feed.said('One more', 'k');
+    feed.opening('Do it', at: DateTime(2026, 12, 8));
+    expect(texts(), ['Do it', 'One more']);
+    expect(feed.items.every(TalkFeed.pending), isTrue);
+    // Edited while held: shown anew in its place.
+    feed.opening('Do it well');
+    expect(texts(), ['Do it well', 'One more']);
+    // Said by its worker under the same id: the server's takes its place.
+    feed.hearItem({
+      'id': opening,
+      'seq': 0,
+      'kind': 'user',
+      'body': {'text': 'Do it well'},
+    });
+    expect(texts(), ['Do it well', 'One more']);
+    expect(TalkFeed.pending(feed.items.first), isFalse);
+    // No longer held: a late echo of the edit leaves it be.
+    feed.opening('Something else');
+    expect(texts(), ['Do it well', 'One more']);
   });
 
   testWidgets('opens at the latest page and holds it steady as history loads', (
@@ -5032,7 +5060,9 @@ IFS= read -r unused
       expect(edit, findsNothing);
     });
 
-    testWidgets('edits a held chat as a task before starting', (tester) async {
+    testWidgets('shows a held chat as its first message sent, and takes more', (
+      tester,
+    ) async {
       final agents = Agents.instance;
       const id = 'held-chat';
       final row = {
@@ -5044,6 +5074,9 @@ IFS= read -r unused
         'prompt': 'Held chat',
         'updated_at': DateTime.now().toIso8601String(),
       };
+      // What reached the server, in order: input left for the worker and
+      // changes to the chat's row.
+      final sent = <String>[];
       final client = (await tester.runAsync(
         () async => SupabaseClient(
           'https://example.invalid',
@@ -5055,17 +5088,28 @@ IFS= read -r unused
           ),
           httpClient: MockClient((request) async {
             final table = request.url.pathSegments.last;
+            if (request.method == 'POST' && table == 'chat_in') {
+              final fields = jsonDecode(request.body) as Map<String, dynamic>;
+              expect(fields['chat_id'], id);
+              sent.add('${fields['kind']} ${fields['data']}');
+              return http.Response('', 201, request: request);
+            }
             if (request.method == 'PATCH') {
               expect(table, 'chats');
               expect(request.url.queryParameters['id'], 'eq.$id');
-              expect(
-                request.url.queryParameters['state'],
-                'in.("waiting","new")',
-              );
               final fields = jsonDecode(request.body) as Map<String, dynamic>;
-              expect(fields.keys, ['prompt']);
-              if (row['state'] == 'running') {
-                return http.Response('[]', 200, request: request);
+              if (fields.containsKey('state')) {
+                expect(request.url.queryParameters['state'], 'eq.waiting');
+                sent.add('state ${fields['state']}');
+              } else {
+                expect(
+                  request.url.queryParameters['state'],
+                  'in.("waiting","new")',
+                );
+                expect(fields.keys, ['prompt']);
+                if (row['state'] == 'running') {
+                  return http.Response('[]', 200, request: request);
+                }
               }
               row.addAll(fields.cast<String, String>());
             }
@@ -5087,34 +5131,48 @@ IFS= read -r unused
         await client.dispose();
       });
 
+      Future<void> settle() async {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pumpAndSettle();
+      }
+
       await pump(tester, 'en', const ChatScreen(chat: id));
+      await settle();
       final s = S.forCode('en');
-      // Told its title, it has nothing more to do on show.
-      expect(find.text('Held chat'), findsWidgets);
-      expect(find.text(s.chatWhatToDoHint), findsOneWidget);
+      Finder said(String text) =>
+          find.descendant(of: find.byType(TalkView), matching: find.text(text));
+      // Told its title, that is the message it stands as having been sent.
+      expect(find.byKey(const ValueKey('heldTask')), findsNothing);
+      expect(said('Held chat'), findsOneWidget);
+      expect(find.byKey(const ValueKey('heldStart')), findsOneWidget);
+
+      // A tap on it edits it as the task it was made as.
       final todo = find.byType(TextField).last;
       final save = find.text(s.save);
-      await tester.tap(find.byKey(const ValueKey('heldTask')));
+      await tester.tap(said('Held chat'));
       await tester.pumpAndSettle();
+      expect(find.text(s.chatEditTask), findsOneWidget);
       expect(tester.widget<TextField>(todo).controller!.text, '');
       await tester.enterText(todo, '  Original message  ');
       await tester.tap(save);
-      await tester.pumpAndSettle();
-
+      await settle();
       expect(row['state'], 'waiting');
       expect(row['prompt'], 'Original message');
-      expect(find.text(s.chatStartNow), findsOneWidget);
-      expect(find.text('Original message'), findsOneWidget);
+      expect(said('Original message'), findsOneWidget);
+      expect(said('Held chat'), findsNothing);
 
       // Emptied again, it is told its title once more.
-      await tester.tap(find.byKey(const ValueKey('heldTask')));
+      await tester.tap(said('Original message'));
       await tester.pumpAndSettle();
       await tester.enterText(todo, '');
       await tester.tap(save);
-      await tester.pumpAndSettle();
+      await settle();
       expect(row['prompt'], 'Held chat');
+      expect(said('Held chat'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('heldTask')));
+      await tester.tap(said('Held chat'));
       await tester.pumpAndSettle();
       await tester.enterText(todo, 'Too late');
       row['state'] = 'running';
@@ -5123,6 +5181,34 @@ IFS= read -r unused
       expect(row['prompt'], 'Held chat');
       expect(find.text(s.chatFirstMessageClosed), findsOneWidget);
       expect(tester.widget<TextField>(todo).controller!.text, 'Too late');
+      Navigator.of(tester.element(todo)).pop();
+      ScaffoldMessenger.of(tester.element(todo)).removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+      row['state'] = 'waiting';
+
+      // One more message: left for its worker, shown after the first.
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'One more');
+      await tester.tap(find.byTooltip(s.chatSendNow));
+      await settle();
+      expect(sent, ['line One more']);
+      expect(said('One more'), findsOneWidget);
+      expect(
+        tester.getTopLeft(said('Held chat')).dy,
+        lessThan(tester.getTopLeft(said('One more')).dy),
+      );
+      expect(row['state'], 'waiting');
+
+      // Start with something written says it, then begins the chat.
+      await tester.enterText(field, 'And go');
+      await tester.tap(find.byKey(const ValueKey('heldStart')));
+      await settle();
+      expect(sent, ['line One more', 'line And go', 'state new']);
+      expect(said('And go'), findsOneWidget);
+      expect(agents.chat(id)?.state, ChatState.asked);
+      // Asked of its worker: nothing left to start, still to be written to.
+      expect(find.byKey(const ValueKey('heldStart')), findsNothing);
+      expect(find.byTooltip(s.chatSendNow), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -7668,8 +7754,7 @@ IFS= read -r unused
           (w) =>
               w is Container &&
               w.decoration is BoxDecoration &&
-              (w.decoration as BoxDecoration).color ==
-                  const Color(0xFF78BF55),
+              (w.decoration as BoxDecoration).color == const Color(0xFF78BF55),
         );
         expect(ticks, findsNothing);
         await tester.longPress(find.text('Alpha'));

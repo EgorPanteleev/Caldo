@@ -22,6 +22,7 @@ import 'tools.dart';
 import 'usage.dart';
 import 'watch.dart';
 import 'worker_usage.dart';
+import 'wire.dart';
 import 'project_files.dart';
 import 'workspace.dart';
 
@@ -579,11 +580,15 @@ class Worker {
     await _startDue();
     final typed = await db
         .from('chat_in')
-        .select('*, chats!inner(worker_id)')
+        .select('*, chats!inner(worker_id, state)')
         .eq('chats.worker_id', state.id)
         .order('id', ascending: true)
         .limit(500);
-    await _take(typed);
+    // What is said to a chat not begun yet waits for it ([_takeHeld]).
+    await _take([
+      for (final row in typed)
+        if (!_held.contains((row['chats'] as Map?)?['state'])) row,
+    ]);
     await _sayLater();
   }
 
@@ -614,6 +619,33 @@ class Worker {
       () async =>
           ask.mode == 'chat' ? await _startTalk(ask) : await _start(ask),
     );
+    await _guard(() => _takeHeld(ask.id));
+  }
+
+  /// The states of a chat not begun yet: waiting for the user's Start or
+  /// its task's day, or asked and not yet taken.
+  static const _held = {'waiting', 'new'};
+
+  /// What the user said to [chat] while it waited to be begun, left in
+  /// `chat_in` by [_look]: put in now, after its first message, as they
+  /// were sent. Their ids may be below input since put in for other
+  /// chats, so [_applied] is not asked; their keys keep each to once.
+  Future<void> _takeHeld(String chat) async {
+    // Not begun after all: nothing here to say them to.
+    if (!_talks.containsKey(chat) && !_live.containsKey(chat)) return;
+    final db = await _db;
+    final rows = await db
+        .from('chat_in')
+        .select()
+        .eq('chat_id', chat)
+        .order('id', ascending: true);
+    if (rows.isEmpty) return;
+    for (final row in rows) {
+      await _apply(chat, row);
+    }
+    await db.from('chat_in').delete().inFilter('id', [
+      for (final row in rows) row['id'],
+    ]);
   }
 
   /// What a task's chat sent with a preface is told first, from its task
@@ -2055,7 +2087,15 @@ class Worker {
     log('[${_short(ask.id)}] ${spec.label} in $dir (chat)');
     if (first.isNotEmpty || files.isNotEmpty) {
       _name(ask, first);
-      await talker.say(first, files: files);
+      // By the id the app shows it under while the chat is not begun, so
+      // its item takes that one's place.
+      await talker.say(
+        first,
+        files: files,
+        id: prompt == null && resume == null && ask.session == null
+            ? 'u${Wire.openingKey}'
+            : null,
+      );
     } else {
       await _set(ask.id, 'idle', null);
     }

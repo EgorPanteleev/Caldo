@@ -13,6 +13,7 @@ import '../l10n/strings.dart';
 import '../mcp/context_files.dart';
 import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
+import '../mcp/wire.dart' show Wire;
 import '../mcp/workspace.dart' show bigContext, contextText, roughTokens;
 import '../models/task.dart';
 import '../utils/platform.dart';
@@ -3279,10 +3280,37 @@ class TalkFeed extends ChangeNotifier {
       {
         'id': id,
         // The server uses a 32-bit integer. Put unconfirmed sends after any
-        // server rows, even if the transcript has yet to arrive.
-        'seq': max(_maxServerSeq, items.lastOrNull?.seq ?? 0) + 1,
+        // server rows, even if the transcript has yet to arrive, and after
+        // the [opening]'s place.
+        'seq': max(_maxServerSeq + 1, items.lastOrNull?.seq ?? 0) + 1,
         'kind': 'user',
         'body': {'text': text, if (files.isNotEmpty) 'files': files},
+        if (at != null) 'at': at.toIso8601String(),
+      },
+    ]);
+  }
+
+  /// A chat not begun yet: its first message, [text] with [files], shown
+  /// as the user's words on their way, ahead of anything said since, and
+  /// shown again as it is edited. Its worker says it back by the same id
+  /// ([Wire.openingKey]) once begun.
+  void opening(
+    String text, {
+    List<Map<String, Object?>> files = const [],
+    DateTime? at,
+  }) {
+    const key = Wire.openingKey;
+    final was = _byId['u$key'];
+    if (_closed || (was != null && !pending(was))) return;
+    if (text.trim().isEmpty && files.isEmpty) return unsaid(key);
+    final body = {'text': text, if (files.isNotEmpty) 'files': files};
+    if (was != null && jsonEncode(was.body) == jsonEncode(body)) return;
+    _take([
+      {
+        'id': 'u$key',
+        'seq': _maxServerSeq + 1,
+        'kind': 'user',
+        'body': body,
         if (at != null) 'at': at.toIso8601String(),
       },
     ]);
