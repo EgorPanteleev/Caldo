@@ -880,8 +880,7 @@ class _ChatRow extends StatelessWidget {
     final logo = _RowShape.logoOf(depth);
     return Material(
       color: Colors.transparent,
-      // Not clipped, which cut the hairline's end short: the ink alone
-      // keeps to the corners.
+      // Only the ink follows the rounded corners.
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         customBorder: RoundedRectangleBorder(
