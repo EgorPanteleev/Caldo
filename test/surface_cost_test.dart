@@ -103,26 +103,39 @@ void main() {
     );
   });
 
+  Widget colouredPanes() => Wrap(
+    children: [
+      for (var i = 0; i < 60; i++)
+        DecoratedBox(
+          decoration: TaskCard.paneOf(Color.fromARGB(255, i * 4, 90, 200)),
+          child: const SizedBox(width: 20, height: 20),
+        ),
+    ],
+  );
+
   testWidgets('panes of one colour each begin no tile', (tester) async {
-    // Cards of sixty colours were each a tile of their own, more than are
-    // kept unheld: each coming in let go of another still on the screen,
-    // drawn again from a new one, again and again. Without noise each is
-    // its colour, with no picture to make.
     final begun = Effects.tilesBegun;
     await pumpIn(
       tester,
       Look.defaults.withEffects(Surface.cards, [tint]),
-      () => Wrap(
-        children: [
-          for (var i = 0; i < 60; i++)
-            DecoratedBox(
-              decoration: TaskCard.paneOf(Color.fromARGB(255, i * 4, 90, 200)),
-              child: const SizedBox(width: 20, height: 20),
-            ),
-        ],
-      ),
+      colouredPanes,
     );
     expect(Effects.tilesBegun, begun);
+    for (final pane in tester.renderObjectList(find.byType(DecoratedBox))) {
+      expect(pane, paintsExactlyCountTimes(#saveLayer, 0));
+    }
+  });
+
+  // Run with flutter test --enable-impeller to exercise actual noise tiles.
+  testWidgets('visible noise tiles outlive the reuse cache', (tester) async {
+    await tester.runAsync(Effects.load);
+    final begun = Effects.tilesBegun;
+    await pumpIn(
+      tester,
+      Look.defaults.withEffects(Surface.cards, [tint, noise]),
+      colouredPanes,
+    );
+    expect(Effects.tilesBegun - begun, 60);
     for (var i = 0; i < 10; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
@@ -130,11 +143,12 @@ void main() {
       await tester.pump();
     }
     expect(Effects.makingTiles, isFalse);
-    expect(Effects.tilesBegun, begun);
+    expect(Effects.tilesBegun - begun, 60);
     for (final pane in tester.renderObjectList(find.byType(DecoratedBox))) {
+      expect(pane, paintsExactlyCountTimes(#drawAtlas, 1));
       expect(pane, paintsExactlyCountTimes(#saveLayer, 0));
     }
-  });
+  }, skip: !Effects.shaders);
 
   testWidgets('a solid head fades out without a mask', (tester) async {
     await pumpIn(
