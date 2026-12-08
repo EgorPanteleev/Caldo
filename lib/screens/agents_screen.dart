@@ -772,17 +772,17 @@ class _PickedTick extends CustomPainter {
 }
 
 /// A chat's logo with its state in the corner, as a messenger marks who is
-/// online: the mark the list has always shown, on a disc of the ground so
-/// it reads over the logo. Picked out, a white tick on green takes its
-/// place, a little larger, as Telegram marks a picked chat; the rest
+/// online: the mark the list has always shown, bare. Picked out, a white
+/// tick on green, ringed in the ground, takes its place, a little larger,
+/// as Telegram marks a picked chat; the rest
 /// keep their marks, and the row no colour (asked 2026-12-08).
 class _ChatLogo extends StatelessWidget {
   final Chat chat;
   final double size;
   final bool picked;
 
-  /// What it stands on, which the mark's disc is cut from; the ground's
-  /// colour unless given.
+  /// What it stands on, which the picked mark's ring is cut from; the
+  /// ground's colour unless given.
   final Color? ground;
 
   const _ChatLogo({
@@ -815,10 +815,14 @@ class _ChatLogo extends StatelessWidget {
               width: disc,
               height: disc,
               alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: ground ?? p.bg,
-                shape: BoxShape.circle,
-              ),
+              // The state mark stands bare on the logo, on no disc of its
+              // own (asked 2026-12-08); the picked mark keeps its ring.
+              decoration: picked
+                  ? BoxDecoration(
+                      color: ground ?? p.bg,
+                      shape: BoxShape.circle,
+                    )
+                  : null,
               child: picked
                   ? Container(
                       width: disc - 3,
