@@ -37,6 +37,14 @@ void main() {
         home: Scaffold(body: child()),
       ),
     );
+    // The tiles are made apart from the frame, and drawn once in.
+    for (var i = 0; i < 50 && Effects.makingTiles; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(Effects.makingTiles, isFalse);
   }
 
   /// Whether [paint] is laid from a tile.

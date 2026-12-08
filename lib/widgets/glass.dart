@@ -669,13 +669,14 @@ class _FadingSolid extends CustomPainter {
   final double ratio;
   final double lead;
 
+  // Drawn again from its tile once that is in ([Effects.paintSolid]).
   _FadingSolid({
     required this.colour,
     required this.effects,
     this.tile,
     required this.ratio,
     required this.lead,
-  });
+  }) : super(repaint: Effects.ready);
 
   @override
   void paint(Canvas canvas, Size size) {
