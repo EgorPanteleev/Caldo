@@ -7569,7 +7569,7 @@ IFS= read -r unused
         // question asked does.
         expect(find.textContaining('${s.chatAsking} · '), findsNWidgets(2));
         for (final (title, mark) in [
-          ('Delta', find.byIcon(Icons.check_circle_rounded)),
+          ('Delta', find.byIcon(Icons.done_all_rounded)),
           ('Foxtrot', find.byType(LimitRing)),
         ]) {
           final card = find.ancestor(
