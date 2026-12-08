@@ -257,7 +257,12 @@ class _LaidOver extends CustomPainter {
       canvas.drawRect(rect, Paint()..color = colour);
     }
     if (tile case final tile?) {
-      canvas.drawRect(rect, tile.paintAt(Offset.zero, ratio));
+      tile.paint(
+        canvas,
+        RRect.fromRectAndRadius(rect, Radius.zero),
+        origin: Offset.zero,
+        ratio: ratio,
+      );
     }
   }
 

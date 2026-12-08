@@ -694,11 +694,12 @@ class _FadingSolid extends CustomPainter {
     void strip(double top, double bottom, double opacity) {
       if (bottom <= top || opacity <= 0) return;
       if (tile case final tile?) {
-        canvas.drawRect(
-          Rect.fromLTRB(0, top, size.width, bottom),
-          tile.paintAt(Offset.zero, ratio)
-            ..color = Color.fromRGBO(0, 0, 0, opacity)
-            ..isAntiAlias = false,
+        tile.paint(
+          canvas,
+          RRect.fromLTRBR(0, top, size.width, bottom, Radius.zero),
+          origin: Offset.zero,
+          ratio: ratio,
+          opacity: opacity,
         );
         return;
       }
