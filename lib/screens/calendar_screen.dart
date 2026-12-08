@@ -1161,8 +1161,8 @@ class _CalendarScreenState extends State<CalendarScreen>
             colour: p.calendar,
             surface: Surface.calendar,
             child: SafeArea(
-              // Under the status bar only the screens whose head is glass
-              // ([GlassTop]); nothing scrolls under the month's.
+              // The backdrop covers the status bar, and the header's
+              // controls sit below it.
               left: false,
               right: false,
               bottom: false,
@@ -1251,29 +1251,41 @@ class _CalendarScreenState extends State<CalendarScreen>
                                       child: Stack(
                                         fit: StackFit.expand,
                                         children: [
-                                          PageView.builder(
-                                            controller: _controller,
-                                            onPageChanged: _onMonthPageChanged,
-                                            itemBuilder: (context, i) =>
-                                                MonthGrid(
-                                                  month: _monthOfPage(i),
-                                                  selected: _selected,
-                                                  mondayFirst: mondayFirst,
-                                                  tasksByDay:
-                                                      provider.tasksByDay,
-                                                  holidaysByDay: provider
-                                                      .daysAround(
-                                                        country,
-                                                        _monthOfPage(i),
-                                                      ),
-                                                  eventsByDay:
-                                                      events?.byDay ?? const {},
-                                                  lists: provider.lists,
-                                                  animation: _expansion,
-                                                  openHeight: opened,
-                                                  compactHeight: month,
-                                                  onSelect: _selectDay,
+                                          // Keep both pagers laid out while showing only
+                                          // the one that owns the grid in this state.
+                                          ValueListenableBuilder<bool>(
+                                            valueListenable: _weekShown,
+                                            builder: (context, shown, pager) =>
+                                                Offstage(
+                                                  offstage: shown,
+                                                  child: pager,
                                                 ),
+                                            child: PageView.builder(
+                                              controller: _controller,
+                                              onPageChanged:
+                                                  _onMonthPageChanged,
+                                              itemBuilder: (context, i) =>
+                                                  MonthGrid(
+                                                    month: _monthOfPage(i),
+                                                    selected: _selected,
+                                                    mondayFirst: mondayFirst,
+                                                    tasksByDay:
+                                                        provider.tasksByDay,
+                                                    holidaysByDay: provider
+                                                        .daysAround(
+                                                          country,
+                                                          _monthOfPage(i),
+                                                        ),
+                                                    eventsByDay:
+                                                        events?.byDay ??
+                                                        const {},
+                                                    lists: provider.lists,
+                                                    animation: _expansion,
+                                                    openHeight: opened,
+                                                    compactHeight: month,
+                                                    onSelect: _selectDay,
+                                                  ),
+                                            ),
                                           ),
                                           // Over the month while the grid rests on
                                           // the week, so a swipe there turns a week.
@@ -1295,47 +1307,43 @@ class _CalendarScreenState extends State<CalendarScreen>
                                               alignment: Alignment.topCenter,
                                               minHeight: week,
                                               maxHeight: week,
-                                              child: SurfaceBox(
-                                                colour: p.calendar,
-                                                surface: Surface.calendar,
-                                                child: PageView.builder(
-                                                  controller: _weekController,
-                                                  onPageChanged:
-                                                      _onWeekPageChanged,
-                                                  itemBuilder: (context, i) {
-                                                    final day = _dayOfWeekPage(
-                                                      i,
-                                                      mondayFirst,
-                                                    );
-                                                    final shown = DateTime(
-                                                      day.year,
-                                                      day.month,
-                                                    );
-                                                    return MonthGrid(
-                                                      month: shown,
-                                                      selected: day,
-                                                      mondayFirst: mondayFirst,
-                                                      tasksByDay:
-                                                          provider.tasksByDay,
-                                                      holidaysByDay: provider
-                                                          .daysAround(
-                                                            country,
-                                                            shown,
-                                                          ),
-                                                      eventsByDay:
-                                                          events?.byDay ??
-                                                          const {},
-                                                      lists: provider.lists,
-                                                      animation:
-                                                          const AlwaysStoppedAnimation(
-                                                            -1.0,
-                                                          ),
-                                                      openHeight: opened,
-                                                      compactHeight: month,
-                                                      onSelect: _selectDay,
-                                                    );
-                                                  },
-                                                ),
+                                              child: PageView.builder(
+                                                controller: _weekController,
+                                                onPageChanged:
+                                                    _onWeekPageChanged,
+                                                itemBuilder: (context, i) {
+                                                  final day = _dayOfWeekPage(
+                                                    i,
+                                                    mondayFirst,
+                                                  );
+                                                  final shown = DateTime(
+                                                    day.year,
+                                                    day.month,
+                                                  );
+                                                  return MonthGrid(
+                                                    month: shown,
+                                                    selected: day,
+                                                    mondayFirst: mondayFirst,
+                                                    tasksByDay:
+                                                        provider.tasksByDay,
+                                                    holidaysByDay: provider
+                                                        .daysAround(
+                                                          country,
+                                                          shown,
+                                                        ),
+                                                    eventsByDay:
+                                                        events?.byDay ??
+                                                        const {},
+                                                    lists: provider.lists,
+                                                    animation:
+                                                        const AlwaysStoppedAnimation(
+                                                          -1.0,
+                                                        ),
+                                                    openHeight: opened,
+                                                    compactHeight: month,
+                                                    onSelect: _selectDay,
+                                                  );
+                                                },
                                               ),
                                             ),
                                           ),
