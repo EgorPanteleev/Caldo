@@ -153,20 +153,25 @@ void main() {
   });
 
   test('a glass\'s noise is folded into a colour that can carry it', () {
-    // The head as built: the ground at 65%.
-    const ground = Color(0xA6111112);
-    final strength = Effects.foldedStrength(noise, ground)!;
+    // Nearly opaque: what is under shows at 5%.
+    const thick = Color(0xF2111112);
+    final strength = Effects.foldedStrength(noise, thick)!;
     // (1 − a) / a of the noise's own.
-    expect(strength, closeTo(0.4 * (1 - ground.a) / ground.a, 1e-9));
-    // Too clear a colour can't darken what is under it by enough.
+    expect(strength, closeTo(0.4 * (1 - thick.a) / thick.a, 1e-9));
+    // The head as built, the ground at 65%: over a black screen the copy's
+    // darkest speckles show not at all, the tile's by 7 steps.
+    expect(Effects.foldedStrength(noise, const Color(0xA6111112)), isNull);
+    // Too clear a colour can't carry it at all.
     expect(Effects.foldedStrength(noise, const Color(0x0D111112)), isNull);
-    // Nor a white one lighten it.
-    expect(Effects.foldedStrength(noise, const Color(0xA6FFFFFF)), isNull);
-    // Only lighter, a black one can.
+    // At 90% a dark colour carries it; a white one, taken past white as
+    // well as what is under, does not.
+    expect(Effects.foldedStrength(noise, const Color(0xE6111112)), isNotNull);
+    expect(Effects.foldedStrength(noise, const Color(0xE6FFFFFF)), isNull);
+    // Light noise over a clearer colour can.
     expect(
       Effects.foldedStrength(
-        Effect(EffectKind.noise, const {'lightness': 2.0}),
-        ground,
+        Effect(EffectKind.noise, const {'noise': 0.1}),
+        const Color(0xCC111112),
       ),
       isNotNull,
     );
@@ -174,11 +179,60 @@ void main() {
     expect(
       Effects.foldedStrength(
         Effect(EffectKind.noise, const {'noise': 0.0}),
-        ground,
+        thick,
       ),
       isNull,
     );
-    expect(Effects.foldedStrength(tint, ground), isNull);
+    expect(Effects.foldedStrength(tint, thick), isNull);
+  });
+
+  test('folded noise is within three steps of the copy over any screen', () {
+    // A pixel as the noise shader leaves it ([fx_noise.frag]).
+    double noised(double c, double noise, double lightness, double r) {
+      final s =
+          (lightness - 2).clamp(-1.0, 0.0) +
+          ((lightness.clamp(0.0, 1.0) - (lightness - 2).clamp(-1.0, 0.0)) * r);
+      return (c + s * noise * 0.2).clamp(0.0, 1.0);
+    }
+
+    var folded = 0;
+    for (final a in [0.3, 0.5, 0.65, 0.8, 0.9, 0.95, 0.98]) {
+      for (final c in [0.0, 0.07, 0.5, 0.93, 1.0]) {
+        for (final amount in [0.05, 0.1, 0.2, 0.4, 1.0]) {
+          for (final lightness in [0.0, 0.5, 1.0, 1.5, 2.0]) {
+            final effect = Effect(EffectKind.noise, {
+              'noise': amount,
+              'lightness': lightness,
+            });
+            final colour = Color.from(alpha: a, red: c, green: c, blue: c);
+            final strength = Effects.foldedStrength(effect, colour);
+            if (strength == null) continue;
+            folded++;
+            // Black, white and between under it; the darkest, the
+            // lightest and no speckle.
+            for (final under in [0.0, 0.02, 0.5, 0.98, 1.0]) {
+              for (final r in [0.0, 0.5, 1.0]) {
+                final copy =
+                    a * colour.r +
+                    (1 - a) * noised(under, amount, lightness, r);
+                final tile =
+                    a * noised(colour.r, strength, lightness, r) +
+                    (1 - a) * under;
+                expect(
+                  (copy - tile).abs(),
+                  lessThanOrEqualTo(3 / 255 + 1e-9),
+                  reason:
+                      'a $a, c $c, noise $amount, lightness $lightness, '
+                      'under $under, r $r',
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+    // Some are folded at all.
+    expect(folded, greaterThan(0));
   });
 
   test('the head draws what follows its one blur once, over its bands', () {
