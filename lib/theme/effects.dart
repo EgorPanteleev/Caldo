@@ -578,6 +578,21 @@ abstract final class Effects {
     return made;
   }
 
+  /// The blur, as a share of its own, of the [serial]th glass: a hair
+  /// short of it, each of eight in turn a hair further. Where every glass
+  /// reading one copy of the screen ([BackdropGroup]) has the same filter,
+  /// Impeller filters the whole copy once for them all — the whole screen,
+  /// for a head, a bar and a plus that cover a fifth of it, or the cards
+  /// in sight; that cost a frame on Agents a third more than filtering
+  /// each glass's own (2.66.3). Glasses made one after another are never
+  /// the same, so no copy is filtered whole; a ten-thousandth of a blur
+  /// apart is not to be seen.
+  static double apart(int serial) => 1 - (serial % 8 + 1) / 10000;
+
+  /// The head's, apart from every other glass's ([apart]): it reads the
+  /// shell's copy with the tab bar and the plus.
+  static const headApart = 0.998;
+
   /// Runs built lately, the latest last.
   static final _built = <_StagesKey, List<ui.ImageFilter>>{};
 
@@ -652,7 +667,21 @@ abstract final class Effects {
       withShader = false;
     }
 
-    for (final effect in blurFirst(effects)) {
+    final run = blurFirst(effects);
+    for (final (i, effect) in run.indexed) {
+      if (effect.kind == EffectKind.noise &&
+          _blurredAway(run.skip(i + 1), ratio, blurShare)) {
+        // Noise blurred after it is its mean by then: no shader, so no
+        // copy of the screen of its own.
+        if (_meanOf(effect) case final mean?) {
+          final one = ColorFilter.matrix(_offset(mean));
+          stage = switch (stage) {
+            final inner? => ui.ImageFilter.compose(outer: one, inner: inner),
+            null => one,
+          };
+        }
+        continue;
+      }
       final one = _filter(effect, ratio, blurShare, at);
       if (one == null) continue;
       if (stage != null && blurred && effect.kind.shader != null) close();
@@ -673,6 +702,39 @@ abstract final class Effects {
     close();
     return all;
   }
+
+  /// Whether a blur among [after] spreads each pixel over enough of its
+  /// neighbours that noise before it is only its mean: two pixels each
+  /// way, as the screen has them.
+  static bool _blurredAway(
+    Iterable<Effect> after,
+    double ratio,
+    double blurShare,
+  ) => after.any(
+    (e) =>
+        e.kind == EffectKind.blur &&
+        e.number('radius') * blurShare * ratio >= 2,
+  );
+
+  /// How far [noise] moves a pixel on average, on 0–1; null for none. Its
+  /// speckles are spread evenly between the darkest and the lightest
+  /// ([fx_noise.frag]), so as much lighter as darker, at the stock
+  /// lightness, is nothing at all.
+  static double? _meanOf(Effect noise) {
+    final lightness = noise.number('lightness');
+    final mean =
+        (lightness - 2).clamp(-1.0, 0.0) / 2 + lightness.clamp(0.0, 1.0) / 2;
+    final moved = mean * noise.number('noise') * 0.2;
+    return moved == 0 ? null : moved;
+  }
+
+  /// A colour matrix adding [by] to each channel.
+  static List<double> _offset(double by) => [
+    1, 0, 0, 0, by * 255, //
+    0, 1, 0, 0, by * 255,
+    0, 0, 1, 0, by * 255,
+    0, 0, 0, 1, 0,
+  ];
 
   /// Stages ([stages]) with a shader of ours in them.
   static final _withShaders = Expando<bool>();
@@ -803,89 +865,134 @@ abstract final class Effects {
   }
 
   /// How strong [noise] is drawn over a glass's [colour] when folded into
-  /// it ([foldedNoise]): (1 − a) / a of its own. Null where the colour
-  /// can't carry it, or it is not noise that draws anything.
-  static double? foldedStrength(Effect noise, Color colour) {
+  /// it ([foldNoise]): (1 − a) / a of its own. Null where the colour can't
+  /// carry it, or it is not noise that draws anything.
+  ///
+  /// The tile can't move its colour past black or white, so a colour near
+  /// either, or too clear to be moved far enough, carries less of each
+  /// speckle than the copy would show. Folded where it carries at least
+  /// half of the darkest and of the lightest, in every channel ([carried]);
+  /// [always], wherever it has a colour at all — a card's pane, which
+  /// can't hand its noise back to the glass under it. It was folded only
+  /// within three steps of the copy, which no glass of 60–65% met; the
+  /// copy each kept was most of what a frame cost the GPU (2.66.3).
+  static double? foldedStrength(
+    Effect noise,
+    Color colour, {
+    bool always = false,
+  }) {
     if (noise.kind != EffectKind.noise || !_hasShaderWork(noise)) return null;
     final alpha = colour.a;
     if (alpha <= 0) return null;
     final strength = noise.number('noise') * (1 - alpha) / alpha;
+    if (always) return strength;
     final lightness = noise.number('lightness');
-    // How far the noise moves a pixel each way, as the shader has it: its
-    // own, and folded.
-    final down = -(lightness - 2).clamp(-1.0, 0.0) * 0.2;
-    final up = lightness.clamp(0.0, 1.0) * 0.2;
-    final darkest = -down * strength, lightest = up * strength;
-    // The tile is as the copy was but where either would be taken past
-    // black or white. The copy stops short at what is under: over black
-    // its darkening shows not at all, where the tile's still shows, by
-    // (1 − a) of the noise's own. The tile stops short at its colour, by
-    // what it is taken past, at a. The two add up at worst, each way.
-    // Three steps of the screen's are let pass.
-    const steps = 3 / 255;
-    final under = (1 - alpha) * noise.number('noise');
+    // How far the noise moves a pixel each way, as the shader has it.
+    final down = -(lightness - 2).clamp(-1.0, 0.0) * 0.2 * strength;
+    final up = lightness.clamp(0.0, 1.0) * 0.2 * strength;
     for (final c in [colour.r, colour.g, colour.b]) {
-      final darker = under * down + math.max(0, -(c + darkest)) * alpha;
-      final lighter = under * up + math.max(0, c + lightest - 1) * alpha;
-      if (math.max(darker, lighter) > steps) return null;
+      if (c < down * carried || 1 - c < up * carried) return null;
     }
     return strength;
   }
 
+  /// How much of each speckle a colour must carry for its noise to be
+  /// folded into it ([foldedStrength]).
+  @visibleForTesting
+  static const carried = 0.5;
+
+  /// [noise] folded into [colour] ([foldedStrength]): the colour, its
+  /// speckles in it, a tile to be laid over a glass in the colour's place.
+  /// Null where it can't be.
+  static EffectTile? foldedTile(
+    Effect noise,
+    Color colour, {
+    bool always = false,
+  }) {
+    final program = _programs[EffectKind.noise.shader];
+    if (!shaders || program == null) return null;
+    final strength = foldedStrength(noise, colour, always: always);
+    if (strength == null) return null;
+    return _baked(_TileKey([noise], colour, folded: true), _noiseTile, colour, [
+      ui.ImageFilter.shader(
+        program.fragmentShader()
+          ..setFloat(2, strength)
+          ..setFloat(3, noise.number('lightness')),
+      ),
+    ]);
+  }
+
+  /// [effects] of a glass in [colour] as they are drawn ([blurFirst]),
+  /// their noise at the end folded into the colour as a [tile]
+  /// ([foldedTile]) and left out of the [rest] where it can be: it comes
+  /// after a blur, so it read a copy of the screen of its own, after the
+  /// blur's — the tab bar's, the plus's, the head's, each glass card's.
+  /// But it only moves each pixel lighter or darker by a little, and the
+  /// glass's colour is laid over it at its alpha a: so what shows is the
+  /// colour at a, over what is under at 1 − a, moved by (1 − a) of the
+  /// noise — the same as the colour, moved by (1 − a) / a of the noise,
+  /// laid over what is under. That is a tile, drawn once.
+  static ({List<Effect> rest, EffectTile? tile}) foldNoise(
+    List<Effect> effects,
+    Color colour,
+  ) {
+    final run = blurFirst(effects);
+    if (run.isNotEmpty) {
+      if (foldedTile(run.last, colour) case final tile?) {
+        return (rest: run.sublist(0, run.length - 1), tile: tile);
+      }
+    }
+    return (rest: run, tile: null);
+  }
+
+  /// [effects] without the noise at their end, which a card's pane
+  /// carries rather than the glass under it ([CardPane]), and that noise.
+  static ({List<Effect> rest, Effect? noise}) trailingNoise(
+    List<Effect> effects,
+  ) {
+    final run = blurFirst(effects);
+    if (run.isNotEmpty &&
+        run.last.kind == EffectKind.noise &&
+        shaders &&
+        _hasShaderWork(run.last)) {
+      return (rest: run.sublist(0, run.length - 1), noise: run.last);
+    }
+    return (rest: run, noise: null);
+  }
+
   /// A glass of [effects] and [colour] as it is drawn: the stages to run
   /// over what is under it ([stages]), the colours then laid [over] what
-  /// they draw, first to last, and a [tile] over those.
+  /// they draw, first to last, and a [tile] over those: its own colour
+  /// with its noise folded in ([foldNoise]).
   ///
   /// Colours laid over in the normal blend at the end of the run are laid
   /// over as they are, as the glass's own is: run as a filter, each was a
   /// pass of the GPU off the screen.
-  ///
-  /// Noise at the end is folded into the glass's colour, as a tile
-  /// ([foldedStrength]). It comes after a blur, so it read a copy of the
-  /// screen of its own, after the blur's: the tab bar's, the plus's, each
-  /// glass card's. But it only moves each pixel lighter or darker by a
-  /// little, and the glass's colour is laid over it at its alpha a: so
-  /// what shows is the colour at a, over what is under at 1 − a, moved by
-  /// (1 − a) of the noise — the same as the colour, moved by (1 − a) / a of
-  /// the noise, laid over what is under. That is a tile, drawn once.
   static ({List<ui.ImageFilter> stages, List<Color> over, EffectTile? tile})
   glassOf(
     List<Effect> effects,
     Color colour, {
     required double ratio,
+    double blurShare = 1,
     Placing? at,
   }) {
-    var rest = blurFirst(effects);
-    EffectTile? tile;
-    final program = _programs[EffectKind.noise.shader];
-    if (shaders && rest.isNotEmpty && program != null) {
-      final noise = rest.last;
-      if (foldedStrength(noise, colour) case final strength?) {
-        tile = _baked(
-          _TileKey([noise], colour, folded: true),
-          _noiseTile,
-          colour,
-          [
-            ui.ImageFilter.shader(
-              program.fragmentShader()
-                ..setFloat(2, strength)
-                ..setFloat(3, noise.number('lightness')),
-            ),
-          ],
-        );
-        rest = rest.sublist(0, rest.length - 1);
-      }
-    }
+    final (:rest, :tile) = foldNoise(effects, colour);
     final (:run, :over) = laidOver(rest);
     if (tile == null && over.isEmpty) {
       return (
-        stages: stages(effects, ratio: ratio, colour: colour, at: at),
+        stages: stages(
+          effects,
+          ratio: ratio,
+          blurShare: blurShare,
+          colour: colour,
+          at: at,
+        ),
         over: const [],
         tile: null,
       );
     }
     return (
-      stages: stages(run, ratio: ratio, at: at),
+      stages: stages(run, ratio: ratio, blurShare: blurShare, at: at),
       over: [...over, if (tile == null && colour.a > 0) colour],
       tile: tile,
     );
@@ -924,8 +1031,9 @@ abstract final class Effects {
   static final _tiles = <_TileKey, EffectTile>{};
 
   /// How many are kept: a quarter of a megabyte each with noise. The
-  /// ground, the head and the panels, and a card of each colour on screen.
-  static const _keptTiles = 48;
+  /// ground, the head and the panels, and a card of each colour on screen,
+  /// done or not.
+  static const _keptTiles = 64;
 
   /// A noisy tile's side, in pixels.
   static const _noiseTile = 256;
@@ -1154,7 +1262,7 @@ class _StagesKey {
 }
 
 /// What an [EffectTile] was drawn from: [effects] over [colour], or, as a
-/// glass's, its noise [folded] into it ([Effects.foldedNoise]).
+/// glass's, its noise [folded] into it ([Effects.foldedTile]).
 @immutable
 class _TileKey {
   final List<Effect> effects;

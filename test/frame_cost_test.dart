@@ -181,6 +181,10 @@ void main() {
     final keys = {for (final b in still.backdrops) b.backdropKey};
     expect(keys, hasLength(1));
     expect(keys.single, isNotNull);
+    // Never all the same filter, which Impeller runs over the whole copy
+    // once for them all ([Effects.apart]).
+    final filters = {for (final b in still.backdrops) b.filter};
+    expect(filters.length, still.backdrops.length);
     await drain(tester);
   });
 

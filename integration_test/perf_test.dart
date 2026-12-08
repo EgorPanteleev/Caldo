@@ -8,6 +8,7 @@ import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/screens/home_screen.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/theme/effects.dart';
+import 'package:caldo/theme/look.dart';
 import 'package:caldo/utils/days.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -28,7 +29,9 @@ import 'package:supabase/supabase.dart';
 /// would, its frames' build and raster times kept apart; the driver
 /// writes them to `build/perf.json`. Built with `--dart-define=PERF_AB=true`
 /// it goes on to run Schedule, the vault and the calendar again with the
-/// head's and the bar's blurs taken out one by one.
+/// head's and the bar's blurs taken out one by one. Last, Agents, Schedule
+/// and the calendar in a heavy look ([heavyLook]); with
+/// `--dart-define=PERF_HEAVY_ONLY=true`, those alone.
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
@@ -67,6 +70,15 @@ void main() {
     }
 
     final middle = tester.getCenter(find.byType(Scaffold).first);
+
+    // Only the heavy look's parts, to measure a change to the effects
+    // quickly.
+    if (const bool.fromEnvironment('PERF_HEAVY_ONLY')) {
+      await _heavy(tester, part);
+      binding.reportData = {'parts': parts};
+      Agents.instance.clientForTest = null;
+      return;
+    }
 
     await part('schedule scroll', () => _scroll(tester, middle));
     await tab('Calendar');
@@ -150,10 +162,79 @@ void main() {
     if (const bool.fromEnvironment('PERF_AB')) {
       await _ab(tester, part);
     }
+    await _heavy(tester, part);
 
     binding.reportData = {'parts': parts};
     Agents.instance.clientForTest = null;
   });
+}
+
+/// A look as heavy as a user's: the ground a colour in a blend and noise
+/// over it, and the rest a colour in a blend, a blur and noise — the shell
+/// and everything on a screen glass.
+Look heavyLook(Look from) {
+  Effect colour(int argb, String blend) => Effect(EffectKind.color, {
+    'colour': argb,
+    'blend': blendModes.indexOf(blend),
+  });
+  final noise = Effect(EffectKind.noise, {'noise': 0.3});
+  Effect blur(double r) => Effect(EffectKind.blur, {'radius': r});
+  var look = from.withEffects(Surface.ground, [
+    colour(0x30FF8040, 'overlay'),
+    noise,
+  ]);
+  for (final surface in [Surface.head, Surface.bar]) {
+    look = look.withEffects(surface, [
+      colour(0x40336699, 'softLight'),
+      blur(20),
+      noise,
+    ]);
+  }
+  for (final surface in [
+    Surface.cards,
+    Surface.panel,
+    Surface.pills,
+    Surface.chips,
+    Surface.field,
+    Surface.actionBars,
+    Surface.bubble,
+    Surface.chatCards,
+  ]) {
+    look = look.withEffects(surface, [
+      colour(0x30406080, 'softLight'),
+      blur(12),
+      noise,
+    ]);
+  }
+  return look;
+}
+
+/// Agents, Schedule and the calendar in [heavyLook].
+Future<void> _heavy(
+  WidgetTester tester,
+  Future<void> Function(String, Future<void> Function()) part,
+) async {
+  final settings = Provider.of<SettingsProvider>(
+    tester.element(find.byType(HomeScreen)),
+    listen: false,
+  );
+  final stock = settings.look;
+  final middle = tester.getCenter(find.byType(Scaffold).first);
+  await settings.update(look: heavyLook(stock));
+  await tester.tap(find.text('Agents').last);
+  await _settle(tester);
+  await part('heavy: agents scroll', () => _scroll(tester, middle));
+  await part('heavy: agents idle', () => _frames(tester, 60));
+  await tester.tap(find.text('Tasks').last);
+  await _settle(tester);
+  await part('heavy: schedule scroll', () => _scroll(tester, middle));
+  await tester.tap(find.text('Calendar').last);
+  await _settle(tester);
+  await part('heavy: calendar swipe', () async {
+    await _drag(tester, middle.translate(150, 200), const Offset(-300, 0));
+    await _drag(tester, middle.translate(-150, 200), const Offset(300, 0));
+  });
+  await settings.update(look: stock);
 }
 
 /// The same scroll and idle with the glass's parts taken out one by one,

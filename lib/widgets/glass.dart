@@ -419,7 +419,7 @@ class _Glass extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     if (!Look.current.glassOf(Surface.head)) return _solid(context);
-    final effects = Look.current.effectsOf(Surface.head);
+    final set = Look.current.effectsOf(Surface.head);
     return IgnorePointer(
       child: LayoutBuilder(
         builder: (context, box) {
@@ -434,28 +434,47 @@ class _Glass extends StatelessWidget {
             p,
             Theme.of(context).brightness,
           );
-          Widget stack(Placing? at) => Stack(
-            children: [
-              ..._blurs(context, effects, at, full, lead),
-              if (colour.a > 0)
-                Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [colour, colour, colour.withValues(alpha: 0)],
-                        stops: stops,
+          Widget stack(Placing? at) {
+            // Noise at the end is carried by the colour, as a tile faded
+            // out with it ([Effects.foldNoise]), not a copy of the screen
+            // of its own. Folded here, built again as the shader comes in.
+            final (rest: effects, :tile) = Effects.foldNoise(set, colour);
+            return Stack(
+              children: [
+                ..._blurs(context, effects, at, full, lead),
+                if (tile != null)
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: _FadingSolid(
+                        colour: colour,
+                        effects: const [],
+                        tile: tile,
+                        ratio: MediaQuery.devicePixelRatioOf(context),
+                        lead: lead,
+                      ),
+                    ),
+                  )
+                else if (colour.a > 0)
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [colour, colour, colour.withValues(alpha: 0)],
+                          stops: stops,
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
-          );
+              ],
+            );
+          }
+
           // The bands read one copy of the screen; a stage drawn by a
           // shader reads its own ([Staged]).
           return EffectPlace(
-            effects: effects,
+            effects: set,
             builder: (context, at) => sharingCopy(context, stack(at)),
           );
         },
@@ -601,7 +620,9 @@ class _Glass extends StatelessWidget {
               )
             : ClipRect(
                 child: Staged(
-                  stages: band(most),
+                  // Told apart from the tab bar's and the plus's, which
+                  // read the same copy ([Effects.apart]).
+                  stages: band(most * Effects.headApart),
                   child: const SizedBox.expand(),
                 ),
               ),
@@ -635,16 +656,19 @@ class _Glass extends StatelessWidget {
 /// to [lead] above its foot, then fading out to none at it in strips, each
 /// let through a little less. A mask over it, as before, was a layer of
 /// the head's size drawn off the screen on every frame; strips a pixel or
-/// two high are a few plain draws, and too fine to show as steps.
+/// two high are a few plain draws, and too fine to show as steps. A glass
+/// head lays its colour so, as a [tile] with its noise folded in.
 class _FadingSolid extends CustomPainter {
   final Color colour;
   final List<Effect> effects;
+  final EffectTile? tile;
   final double ratio;
   final double lead;
 
   _FadingSolid({
     required this.colour,
     required this.effects,
+    this.tile,
     required this.ratio,
     required this.lead,
   });
@@ -653,6 +677,15 @@ class _FadingSolid extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     void strip(double top, double bottom, double opacity) {
       if (bottom <= top || opacity <= 0) return;
+      if (tile case final tile?) {
+        canvas.drawRect(
+          Rect.fromLTRB(0, top, size.width, bottom),
+          tile.paintAt(Offset.zero, ratio)
+            ..color = Color.fromRGBO(0, 0, 0, opacity)
+            ..isAntiAlias = false,
+        );
+        return;
+      }
       Effects.paintSolid(
         canvas,
         RRect.fromLTRBR(0, top, size.width, bottom, Radius.zero),
@@ -682,6 +715,7 @@ class _FadingSolid extends CustomPainter {
   @override
   bool shouldRepaint(_FadingSolid old) =>
       colour != old.colour ||
+      tile != old.tile ||
       ratio != old.ratio ||
       lead != old.lead ||
       !listEquals(effects, old.effects);
