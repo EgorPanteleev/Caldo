@@ -946,6 +946,7 @@ const Map<String, Object> es = {
   'fx_group_content': "Contenido",
   'fx_group_colours': "Solo colores",
   'fx_surface_bar': "Barra de pestañas y más",
+  'fx_surface_selection': "Pestaña seleccionada",
   'fx_surface_sidebar': "Paneles laterales",
   'fx_surface_popups': "Hojas y diálogos",
   'fx_surface_menus': "Menús y avisos",

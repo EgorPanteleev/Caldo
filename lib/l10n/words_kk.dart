@@ -928,6 +928,7 @@ const Map<String, Object> kk = {
   'fx_group_content': "Мазмұн",
   'fx_group_colours': "Тек түстер",
   'fx_surface_bar': "Қойындылар жолағы мен плюс",
+  'fx_surface_selection': "Таңдалған қойынды",
   'fx_surface_sidebar': "Бүйірлік панельдер",
   'fx_surface_popups': "Парақтар мен диалогтар",
   'fx_surface_menus': "Мәзірлер мен хабарламалар",

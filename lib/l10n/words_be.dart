@@ -981,6 +981,7 @@ const Map<String, Object> be = {
   'fx_group_content': "Змесціва",
   'fx_group_colours': "Толькі колеры",
   'fx_surface_bar': "Панэль укладак і плюс",
+  'fx_surface_selection': "Выбраная ўкладка",
   'fx_surface_sidebar': "Бакавыя панэлі",
   'fx_surface_popups': "Аркушы і дыялогі",
   'fx_surface_menus': "Меню і апавяшчэнні",

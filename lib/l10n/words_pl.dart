@@ -993,6 +993,7 @@ const Map<String, Object> pl = {
   'fx_group_content': "Treść",
   'fx_group_colours': "Tylko kolory",
   'fx_surface_bar': "Pasek kart i plus",
+  'fx_surface_selection': "Wybrana karta",
   'fx_surface_sidebar': "Panele boczne",
   'fx_surface_popups': "Arkusze i okna dialogowe",
   'fx_surface_menus': "Menu i powiadomienia",

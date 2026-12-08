@@ -923,6 +923,7 @@ const Map<String, Object> tr = {
   'fx_group_content': "İçerik",
   'fx_group_colours': "Yalnızca renkler",
   'fx_surface_bar': "Sekme çubuğu ve artı",
+  'fx_surface_selection': "Seçili sekme",
   'fx_surface_sidebar': "Yan paneller",
   'fx_surface_popups': "Sayfalar ve iletişim kutuları",
   'fx_surface_menus': "Menüler ve bildirimler",

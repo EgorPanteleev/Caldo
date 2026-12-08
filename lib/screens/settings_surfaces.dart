@@ -440,17 +440,30 @@ class _SurfacesPreview extends StatelessWidget {
             radius: 26,
             colour: bar,
             rim: rim,
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                for (final icon in [
-                  Icons.check_circle_outline_rounded,
-                  Icons.calendar_month_outlined,
-                  Icons.smart_toy_outlined,
-                  Icons.settings_outlined,
-                ])
-                  Icon(icon, color: p.text, size: 22),
-              ],
+            // The first tab picked, on its pill, as the bar draws it.
+            Padding(
+              padding: const EdgeInsets.all(1 + BarRoom.rimWidth),
+              child: Row(
+                children: [
+                  for (final (i, icon) in const [
+                    Icons.check_circle_outline_rounded,
+                    Icons.calendar_month_outlined,
+                    Icons.smart_toy_outlined,
+                    Icons.settings_outlined,
+                  ].indexed)
+                    Expanded(
+                      child: i == 0
+                          ? _on(
+                              Surface.selection,
+                              radius: 26,
+                              Center(
+                                child: Icon(icon, color: p.text, size: 22),
+                              ),
+                            )
+                          : Icon(icon, color: p.muted, size: 22),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1584,6 +1597,7 @@ const _surfaceIcons = {
   Surface.ground: Icons.texture_rounded,
   Surface.head: Icons.web_asset_rounded,
   Surface.bar: Icons.space_bar_rounded,
+  Surface.selection: Icons.radio_button_checked_rounded,
   Surface.sidebar: Icons.view_sidebar_outlined,
   Surface.popups: Icons.web_stories_outlined,
   Surface.menus: Icons.layers_outlined,

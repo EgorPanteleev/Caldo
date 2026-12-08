@@ -978,6 +978,7 @@ const Map<String, Object> ru = {
   'fx_group_content': "Содержимое",
   'fx_group_colours': "Только цвета",
   'fx_surface_bar': "Панель вкладок и плюс",
+  'fx_surface_selection': "Выбранная вкладка",
   'fx_surface_sidebar': "Боковые панели",
   'fx_surface_popups': "Листы и диалоги",
   'fx_surface_menus': "Меню и уведомления",

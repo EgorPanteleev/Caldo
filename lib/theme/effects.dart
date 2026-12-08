@@ -54,6 +54,11 @@ enum Surface {
     solidFill: 1,
   ),
 
+  /// The pill behind the picked tab in the tab bar: the field's grey a
+  /// little toward the muted words ([AppPalette.tabSelection]), whole, as
+  /// built; at 60% over a blur, as the bar is, once one is set.
+  selection(SurfaceGroup.everywhere, fill: 0.6, solidFill: 1),
+
   /// A desktop's menu down the side, and its task form on the other.
   sidebar(SurfaceGroup.everywhere, palette: 'sidebar', owns: true),
 

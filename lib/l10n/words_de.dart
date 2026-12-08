@@ -948,6 +948,7 @@ const Map<String, Object> de = {
   'fx_group_content': "Inhalt",
   'fx_group_colours': "Nur Farben",
   'fx_surface_bar': "Tableiste und Plus",
+  'fx_surface_selection': "Gewählter Tab",
   'fx_surface_sidebar': "Seitenleisten",
   'fx_surface_popups': "Blätter und Dialoge",
   'fx_surface_menus': "Menüs und Hinweise",

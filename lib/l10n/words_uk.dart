@@ -986,6 +986,7 @@ const Map<String, Object> uk = {
   'fx_group_content': "Вміст",
   'fx_group_colours': "Лише кольори",
   'fx_surface_bar': "Панель вкладок і плюс",
+  'fx_surface_selection': "Вибрана вкладка",
   'fx_surface_sidebar': "Бічні панелі",
   'fx_surface_popups': "Аркуші й діалоги",
   'fx_surface_menus': "Меню та сповіщення",
