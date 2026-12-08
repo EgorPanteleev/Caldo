@@ -7667,7 +7667,8 @@ IFS= read -r unused
         final ticks = find.byWidgetPredicate(
           (w) =>
               w is Container &&
-              (w.decoration as BoxDecoration?)?.color ==
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).color ==
                   const Color(0xFF78BF55),
         );
         expect(ticks, findsNothing);
