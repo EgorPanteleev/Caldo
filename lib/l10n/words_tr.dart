@@ -114,6 +114,7 @@ const Map<String, Object> tr = {
   'lookCardRim': "Kenar",
   'lookCorners': "Köşeler",
   'lookReset': "Varsayılana dön",
+  'lookResetTo': "{name} görünümüne dön",
   'presets': "Hazır ayarlar",
   'presetsHint': "Görünümleri kaydedip aralarında geçiş yapın",
   'presetSave': "Geçerli görünümü kaydet",

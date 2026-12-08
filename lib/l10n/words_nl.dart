@@ -116,6 +116,7 @@ const Map<String, Object> nl = {
   'lookCardRim': "Rand",
   'lookCorners': "Hoeken",
   'lookReset': "Herstellen",
+  'lookResetTo': "Terug naar {name}",
   'presets': "Voorinstellingen",
   'presetsHint': "Weergaven bewaren en wisselen",
   'presetSave': "Huidige weergave bewaren",

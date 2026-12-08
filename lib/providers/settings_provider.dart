@@ -32,6 +32,7 @@ class SettingsProvider extends ChangeNotifier {
   static const _kBackground = 'app_background';
   static const _kLook = 'app_look';
   static const _kLookPresets = 'look_presets';
+  static const _kLookBase = 'look_preset_base';
   static const _kWeekStart = 'week_starts_monday';
   static const _kShowCompleted = 'show_completed';
   static const _kHolidayCountry = 'holiday_country';
@@ -101,6 +102,10 @@ class SettingsProvider extends ChangeNotifier {
 
   /// The appearances kept under a name, in the order they were saved.
   List<LookPreset> _presets = const [];
+
+  /// The name of the preset last put in force or saved, changed since or
+  /// not.
+  String? _baseName;
 
   /// Whether calendar weeks start on Monday (false = Sunday).
   bool _weekStartsMonday = true;
@@ -262,6 +267,16 @@ class SettingsProvider extends ChangeNotifier {
   LookPreset? get presetInForce =>
       _presets.where((p) => p.matches(_themeMode, _accent, _look)).firstOrNull;
 
+  /// The preset Appearance's ways back go back to: the one the app is
+  /// drawn as, else the one last put in force or saved, however changed
+  /// since. None goes back to as built.
+  LookPreset? get basePreset =>
+      presetInForce ?? _presets.where((p) => p.name == _baseName).firstOrNull;
+
+  /// The look a way back in Appearance puts back: [basePreset]'s, else as
+  /// built.
+  Look get baseLook => basePreset?.look ?? Look.defaults;
+
   /// Keeps the theme, accent and look in force as [name], in the place of
   /// a preset already of that name.
   Future<void> savePreset(String name) async {
@@ -272,30 +287,50 @@ class SettingsProvider extends ChangeNotifier {
       look: _look,
     );
     final at = _presets.indexWhere((p) => p.name == preset.name);
+    await _keepBase(preset.name);
     await _keepPresets(
       at < 0 ? [..._presets, preset] : ([..._presets]..[at] = preset),
     );
   }
 
   /// Puts [preset]'s theme, accent and look in force.
-  Future<void> applyPreset(LookPreset preset) => update(
-    themeMode: preset.themeMode,
-    accent: preset.accent,
-    look: preset.look,
-  );
+  Future<void> applyPreset(LookPreset preset) async {
+    await _keepBase(preset.name);
+    await update(
+      themeMode: preset.themeMode,
+      accent: preset.accent,
+      look: preset.look,
+    );
+  }
 
   /// Names [preset] [name]; one already of that name gives way to it.
   Future<void> renamePreset(LookPreset preset, String name) async {
     name = name.trim();
     if (name.isEmpty || name == preset.name) return;
+    if (_baseName == preset.name) {
+      await _keepBase(name);
+    } else if (_baseName == name) {
+      // The one of that name gives way, and with it the way back to it.
+      await _keepBase(null);
+    }
     await _keepPresets([
       for (final p in _presets)
         if (p.name == preset.name) p.named(name) else if (p.name != name) p,
     ]);
   }
 
-  Future<void> deletePreset(LookPreset preset) =>
-      _keepPresets([..._presets.where((p) => p.name != preset.name)]);
+  Future<void> deletePreset(LookPreset preset) async {
+    if (_baseName == preset.name) await _keepBase(null);
+    await _keepPresets([..._presets.where((p) => p.name != preset.name)]);
+  }
+
+  Future<void> _keepBase(String? name) async {
+    _baseName = name;
+    final prefs = await SharedPreferences.getInstance();
+    name == null
+        ? await prefs.remove(_kLookBase)
+        : await prefs.setString(_kLookBase, name);
+  }
 
   Future<void> _keepPresets(List<LookPreset> presets) async {
     _presets = presets;
@@ -413,6 +448,7 @@ class SettingsProvider extends ChangeNotifier {
     _accent = AppAccent.byId(prefs.getString(_kAccent));
     _look = Look.current = Look.fromStorage(prefs.get(_kLook));
     _presets = LookPreset.fromStorage(prefs.get(_kLookPresets));
+    _baseName = prefs.getString(_kLookBase);
     _weekStartsMonday = prefs.getBool(_kWeekStart) ?? _weekStartsMonday;
     _showCompleted = prefs.getBool(_kShowCompleted) ?? _showCompleted;
     _showHolidays = prefs.getBool(_kShowHolidays) ?? _showHolidays;

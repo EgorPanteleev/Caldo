@@ -10,6 +10,75 @@ import 'package:flutter/material.dart'
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('a way back goes back to the preset, keeping the pipelines made', () {
+    const blue = Color(0xFF3366CC);
+    const red = Color(0xFFCC3333);
+    final run = [
+      Effect(EffectKind.blur, const {'radius': 12.0}),
+    ];
+    final preset = Look.defaults
+        .withColour(Surface.panel, Brightness.dark, blue)
+        .withEffects(Surface.cards, run)
+        .withSignal(Signal.values.first, red)
+        .copyWith(corners: 22)
+        .withPipeline(Pipeline(id: 1, name: 'Frost', effects: run));
+    // Changed since: other colours and effects, and pipelines of its own —
+    // one of an id the preset gives another name.
+    final changed = preset
+        .withColour(Surface.panel, Brightness.dark, red)
+        .withColour(Surface.head, Brightness.dark, red)
+        .withEffects(Surface.cards, const [])
+        .withSignal(Signal.values.first, null)
+        .copyWith(corners: 8)
+        .withPipeline(Pipeline(id: 1, name: 'Frost', effects: const []))
+        .withPipeline(Pipeline(id: 2, name: 'Mist', effects: run));
+    final other = Look.defaults.withPipeline(
+      Pipeline(id: 1, name: 'Haze', effects: run),
+    );
+
+    final back = changed.resetTo(preset);
+    expect(back.colourOf(Surface.panel, Brightness.dark), blue);
+    expect(back.colourOf(Surface.head, Brightness.dark), isNull);
+    expect(back.effectsOf(Surface.cards), run);
+    expect(back.signalOf(Signal.values.first), red);
+    expect(back.corners, 22);
+    expect(back.pipelines.map((p) => (p.id, p.name)), [
+      (1, 'Frost'),
+      (2, 'Mist'),
+    ]);
+    // The preset's pipeline as it has it, edits since undone.
+    expect(back.pipelines.first.effects, run);
+    expect(back.resetTo(preset), back);
+    // One made here under an id the preset gives another is kept apart.
+    expect(other.resetTo(preset).pipelines.map((p) => (p.id, p.name)), [
+      (1, 'Frost'),
+      (2, 'Haze'),
+    ]);
+
+    // One part at a time.
+    expect(changed.colourAs(preset, Surface.panel, Brightness.dark), isFalse);
+    final colour = changed.withColourOf(preset, Surface.panel, Brightness.dark);
+    expect(colour.colourOf(Surface.panel, Brightness.dark), blue);
+    expect(colour.colourAs(preset, Surface.panel, Brightness.dark), isTrue);
+    expect(colour.colourOf(Surface.head, Brightness.dark), red);
+
+    expect(changed.effectsAs(preset, Surface.cards), isFalse);
+    final effects = changed.withEffectsOf(preset, Surface.cards);
+    expect(effects.effectsOf(Surface.cards), run);
+    expect(effects.effectsAs(preset, Surface.cards), isTrue);
+    // Set to none, back as built when the preset has them as built.
+    final none = Look.defaults.withEffects(Surface.head, const []);
+    expect(none.effectsAs(Look.defaults, Surface.head), isFalse);
+    expect(
+      none.withEffectsOf(Look.defaults, Surface.head).effectsSet(Surface.head),
+      isFalse,
+    );
+
+    expect(changed.signalsAs(preset), isFalse);
+    expect(changed.withSignalsOf(preset).signalOf(Signal.values.first), red);
+    expect(changed.withSignalsOf(preset).signalsAs(preset), isTrue);
+  });
+
   test('presets keep theme, accent and look, and skip what is unreadable', () {
     final look = Look.defaults
         .withColour(Surface.panel, Brightness.light, const Color(0xFF336699))
@@ -180,9 +249,10 @@ void main() {
     expect(gone.colourOf(Surface.panel, Brightness.dark), isNull);
 
     // Reset puts every surface back but keeps the pipelines made.
-    expect(look.reset.pipelines, look.pipelines);
-    expect(look.reset.pipelineOf(Surface.head), isNull);
-    expect(look.reset.effectsOf(Surface.head), Surface.head.stock);
+    final reset = look.resetTo(Look.defaults);
+    expect(reset.pipelines, look.pipelines);
+    expect(reset.pipelineOf(Surface.head), isNull);
+    expect(reset.effectsOf(Surface.head), Surface.head.stock);
 
     // A use of one not kept, or by a surface without effects, is dropped;
     // so is a pipeline past reading.

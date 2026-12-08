@@ -116,6 +116,7 @@ const Map<String, Object> en = {
   'lookCardRim': "Edge",
   'lookCorners': "Corners",
   'lookReset': "Back to default",
+  'lookResetTo': "Back to {name}",
   'presets': "Presets",
   'presetsHint': "Save and switch between looks",
   'presetSave': "Save current appearance",

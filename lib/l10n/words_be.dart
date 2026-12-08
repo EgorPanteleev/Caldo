@@ -118,6 +118,7 @@ const Map<String, Object> be = {
   'lookCardRim': "Край",
   'lookCorners': "Вуглы",
   'lookReset': "Вярнуць як было",
+  'lookResetTo': "Вярнуць як у «{name}»",
   'presets': "Прэсэты",
   'presetsHint': "Захоўвайце афармленні і пераключайцеся",
   'presetSave': "Захаваць бягучае афармленне",
