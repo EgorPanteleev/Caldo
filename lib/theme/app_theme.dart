@@ -117,7 +117,10 @@ class AppPalette extends ThemeExtension<AppPalette> {
   /// it, and about a point and a half wide. Made of the field and the muted
   /// words as built, so it follows them when they are set; its own once
   /// set, at its own alpha, so it can be faded or taken away.
-  Color get rim => rimSet ?? Color.lerp(field, muted, 0.26)!;
+  Color get rim => rimSet ?? defaultRim;
+
+  /// The outline's unset colour, also used to fill the inner add button.
+  Color get defaultRim => Color.lerp(field, muted, 0.26)!;
 
   static const dark = AppPalette(
     bg: AppColors.darkBg,

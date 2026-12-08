@@ -645,6 +645,37 @@ void main() {
     expect(settings.baseLook, Look.defaults);
   });
 
+  testWidgets('outline opacity can be set to zero from Appearance', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    final settings = Provider.of<SettingsProvider>(
+      tester.element(find.byType(SettingsScreen)),
+      listen: false,
+    );
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Surfaces'));
+    await tester.pumpAndSettle();
+    final outlines = find.text('Outlines');
+    await tester.scrollUntilVisible(
+      outlines,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(outlines);
+    await tester.pumpAndSettle();
+    await tester.tap(outlines);
+    await tester.pumpAndSettle();
+
+    final slider = find.byType(Slider);
+    expect(slider, findsOneWidget);
+    await tester.drag(slider, const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    expect(settings.look.colourOf(Surface.outlines, Brightness.dark)?.a, 0);
+  });
+
   testWidgets('each surface is shown on its own page, in its own place', (
     tester,
   ) async {
