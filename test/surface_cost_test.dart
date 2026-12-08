@@ -235,7 +235,7 @@ void main() {
     expect(folded, greaterThan(0));
   });
 
-  testWidgets('glasses reading one copy are never all the same filter', (
+  testWidgets('consecutive glasses on one copy have distinct filters', (
     tester,
   ) async {
     await pumpIn(
