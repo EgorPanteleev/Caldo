@@ -465,7 +465,8 @@ class _Glass extends StatelessWidget {
 
   /// Made solid: its colour with its effects over it, faded out at its
   /// foot as the glass is ([_FadingSolid]); a colour alone, as built, as
-  /// a gradient of it.
+  /// a gradient of it; effects that can't be drawn from a tile
+  /// ([Effects.tiled]), by a mask.
   Widget _solid(BuildContext context) {
     final drawn = SurfaceBox.drawnOf(context, Surface.head);
     if (drawn.effects.isEmpty) {
@@ -490,6 +491,7 @@ class _Glass extends StatelessWidget {
         ),
       );
     }
+    if (!Effects.tiled(drawn.effects)) return _masked();
     final ratio = MediaQuery.devicePixelRatioOf(context);
     return IgnorePointer(
       child: EffectPlace(
@@ -511,6 +513,31 @@ class _Glass extends StatelessWidget {
       ),
     );
   }
+
+  /// Faded out by a mask, which over a blur would draw nothing, but over a
+  /// painting of its own draws it: a layer of the head's size each frame.
+  Widget _masked() => IgnorePointer(
+    child: LayoutBuilder(
+      builder: (context, box) {
+        final height = box.maxHeight;
+        final lead = math.min(height, fade ?? GlassTop.leadOf(height));
+        final full = height > 0 ? (height - lead) / height : 0.0;
+        return ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (rect) => LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: const [Colors.white, Colors.white, Color(0x00FFFFFF)],
+            stops: [0, full, 1],
+          ).createShader(rect),
+          child: const SurfaceBox(
+            surface: Surface.head,
+            child: SizedBox.expand(),
+          ),
+        );
+      },
+    ),
+  );
 
   /// What the effects draw: the bands, then the smooth part. None at all
   /// for effects that draw nothing, so no copy of the screen is read.

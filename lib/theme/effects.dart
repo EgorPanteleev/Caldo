@@ -750,19 +750,21 @@ abstract final class Effects {
     canvas.restore();
   }
 
+  /// Whether [effects] over a fill are drawn from a tile ([paintSolid]):
+  /// all but a picture, laid out by the surface's size, and the liquid
+  /// glass, which reads where it is.
+  static bool tiled(List<Effect> effects) => !effects.any(
+    (e) => e.kind == EffectKind.image || e.kind == EffectKind.refraction,
+  );
+
   /// [effects] over a fill of [colour], drawn once through [stages] and
-  /// kept; null for those a tile can't stand in for: a picture, laid out by
-  /// the surface's size, and the liquid glass, which reads where it is.
+  /// kept; null for those a tile can't stand in for ([tiled]).
   static EffectTile? _tileOf(
     List<Effect> effects,
     Color colour,
     List<ui.ImageFilter> stages,
   ) {
-    if (effects.any(
-      (e) => e.kind == EffectKind.image || e.kind == EffectKind.refraction,
-    )) {
-      return null;
-    }
+    if (!tiled(effects)) return null;
     // The noise is the only thing that differs from pixel to pixel; a
     // tile this size repeats too far apart to be seen in it. Anything else
     // is one colour all over.
