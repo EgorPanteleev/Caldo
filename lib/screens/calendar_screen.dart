@@ -1435,10 +1435,16 @@ class _CalendarScreenState extends State<CalendarScreen>
                                           // month, or the foot recoloured
                                           // black over the day, were both
                                           // asked off.
-                                          if (t > 0)
-                                            SizedBox(
-                                              height: foot * math.min(1.0, t),
-                                            ),
+                                          // Always there, if empty: put in
+                                          // only once the month opened, it
+                                          // took the day's place in the
+                                          // column, and the day pager was
+                                          // built anew on its first page —
+                                          // the list below showed another
+                                          // day than the one picked.
+                                          SizedBox(
+                                            height: foot * t.clamp(0.0, 1.0),
+                                          ),
                                           // Laid out at the larger of its compact and visible
                                           // sizes, so it fills the extra room a week view leaves
                                           // and clips away instead of overflowing as it shrinks.
