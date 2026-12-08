@@ -1053,6 +1053,46 @@ void main() {
     await drainDatabase(tester);
   });
 
+  testWidgets('a see-through day panel stands on the ground, not the month', (
+    tester,
+  ) async {
+    // The calendar's surface runs behind the whole screen; a panel set
+    // below full opacity showed the month's colour through it, so the day
+    // read as one field with the month rather than on the ground.
+    addTearDown(() => Look.current = Look.defaults);
+    final calendar = find.byWidgetPredicate(
+      (w) => w is SurfaceBox && w.surface == Surface.calendar,
+    );
+    final panel = find.byWidgetPredicate(
+      (w) => w is SurfaceBox && w.surface == Surface.panel,
+    );
+    // Ground boxes between the calendar's and the day panel's.
+    int groundsUnder() => find
+        .ancestor(
+          of: panel,
+          matching: find.descendant(
+            of: calendar,
+            matching: find.byWidgetPredicate(
+              (w) => w is SurfaceBox && w.surface == Surface.ground,
+            ),
+          ),
+        )
+        .evaluate()
+        .length;
+
+    await pumpScreen(tester, const CalendarScreen());
+    expect(panel, findsOneWidget);
+    expect(groundsUnder(), 0, reason: 'an opaque panel hides it: not drawn');
+
+    Look.current = Look.defaults
+        .withColour(Surface.panel, Brightness.dark, const Color(0x40336699))
+        .withColour(Surface.panel, Brightness.light, const Color(0x40336699));
+    await tester.pumpWidget(const SizedBox());
+    await pumpScreen(tester, const CalendarScreen());
+    expect(groundsUnder(), 1);
+    await drainDatabase(tester);
+  });
+
   testWidgets('the day is laid out once while the grid goes to the week', (
     tester,
   ) async {
