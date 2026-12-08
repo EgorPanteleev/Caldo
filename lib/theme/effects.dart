@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -470,10 +471,10 @@ abstract final class Effects {
   /// built again.
   static void _changed() {
     _built.clear();
-    _tiles.clear();
-    // Tiles still being made were made without it.
-    _making.clear();
-    _round++;
+    // Tiles, made or still being made, were made without it: let go of,
+    // their holders built or painted again from new ones.
+    _slots.clear();
+    _idle.clear();
     ready.value++;
   }
 
@@ -705,14 +706,14 @@ abstract final class Effects {
   ///
   /// A fill is the same everywhere, so what the effects make of it is too —
   /// but for the noise, which only differs pixel by pixel. It is drawn once,
-  /// into a tile ([_tileOf]), and the shape is painted with the tile laid
+  /// into a tile ([tileOf]), and the shape is painted with the tile laid
   /// edge to edge: one plain draw. Run as filters over a layer of its own,
   /// as before, each card and each solid surface cost a pass of the GPU
   /// off the screen, every frame; with noise on the cards, the ground and
   /// the calendar, those were most of what a frame of a scroll cost.
   /// [ratio] is the screen's pixels to a point: the tile is drawn a pixel
   /// of it to a pixel of the screen. Until the tile is made, the effects
-  /// are run over a layer as they were; [ready] ticks when it is in.
+  /// are run over a layer as they were; its [TileSlot] tells when it is in.
   /// [opacity] lets it through at that much; [origin], where the tile is
   /// laid from, is the shape's corner unless a surface painted in parts
   /// lays them all from one; those parts are not [smooth]ed at their
@@ -747,7 +748,7 @@ abstract final class Effects {
       }
       return;
     }
-    if (_tileOf(effects, colour) case final tile?) {
+    if (tileOf(effects, colour, ratio)?.tile case final tile?) {
       canvas.drawRRect(
         shape,
         tile.paintAt(origin ?? shape.outerRect.topLeft, ratio)
@@ -778,15 +779,16 @@ abstract final class Effects {
     (e) => e.kind == EffectKind.image || e.kind == EffectKind.refraction,
   );
 
-  /// [effects] over a fill of [colour] as a tile, once it is made
-  /// ([_baked]); null until then, and for those a tile can't stand in for
-  /// ([tiled]).
-  static EffectTile? _tileOf(List<Effect> effects, Color colour) {
-    if (!tiled(effects)) return null;
+  /// The tile [effects] over a fill of [colour] are drawn from
+  /// ([paintSolid]), made or being made; null for those a tile can't stand
+  /// in for ([tiled]) or that draw nothing over the fill. A painter that
+  /// listens to it is painted again when it is in, and holds it.
+  static TileSlot? tileOf(List<Effect> effects, Color colour, double ratio) {
+    if (!tiled(effects) || stages(effects, ratio: ratio).isEmpty) return null;
     // The noise is the only thing that differs from pixel to pixel; a
     // tile this size repeats too far apart to be seen in it. Anything else
     // is one colour all over.
-    return _baked(
+    return _slot(
       _TileKey(effects, colour, folded: false),
       shaded(effects) ? _noiseTile : 4,
       colour,
@@ -794,55 +796,94 @@ abstract final class Effects {
     );
   }
 
-  /// The tile kept as [key]; else null, and [colour] run through [steps]'
-  /// into one [size] pixels square is begun, to be kept and [ready] ticked
-  /// when it is in. Its pixels are worked out here ([effectPixels]) and
-  /// handed over as a picture's are: drawn by the GPU off the screen
-  /// (`toImageSync`), on some phones every tile came with a corner of
-  /// coloured blocks (asked 2026-12-08).
-  static EffectTile? _baked(
+  /// The slot kept as [key]; else a new one, and [colour] run through
+  /// [steps]' into a tile [size] pixels square begun for it. Its pixels
+  /// are worked out here ([effectPixels]) and uploaded as a picture's are:
+  /// drawn by the GPU off the screen (`toImageSync`), on some phones every
+  /// tile came with a corner of coloured blocks (asked 2026-12-08).
+  static TileSlot _slot(
     _TileKey key,
     int size,
     Color colour,
     List<PixelStep> Function() steps,
   ) {
-    final kept = _tiles.remove(key);
-    if (kept != null) return _tiles[key] = kept;
-    if (_making.contains(key)) return null;
-    final round = _round;
-    _making.add(key);
+    if (_slots[key] case final kept?) {
+      if (_idle.remove(key)) _idle.add(key);
+      return kept;
+    }
+    final slot = TileSlot._(key);
+    _slots[key] = slot;
+    _letGo(slot);
+    _making++;
+    _begun++;
     ui.decodeImageFromPixels(
       effectPixels([colour.r, colour.g, colour.b, colour.a], steps(), size),
       size,
       size,
       ui.PixelFormat.rgba8888,
       (image) {
-        // Made for shaders since come in ([_changed]): made again.
-        if (round != _round) {
+        _making--;
+        // Let go of while it was made: nothing will draw it.
+        if (!identical(_slots[key], slot)) {
           image.dispose();
           return;
         }
-        _making.remove(key);
-        _tiles[key] = EffectTile._(image);
-        // Let go of, not disposed: a painter may hold one yet. Its image
-        // goes when nothing does.
-        if (_tiles.length > _keptTiles) _tiles.remove(_tiles.keys.first);
-        ready.value++;
+        slot._in(EffectTile._(image));
       },
     );
-    return null;
+    return slot;
   }
 
-  /// Tiles being made ([_baked]).
-  static final _making = <_TileKey>{};
+  /// Every slot held, and those kept unheld, by what they draw.
+  static final _slots = <_TileKey, TileSlot>{};
 
-  /// Counts the shaders' and pictures' comings in ([_changed]): a tile
-  /// begun before the last is not kept.
-  static var _round = 0;
+  /// The slots nothing holds, the latest last: kept for a while, to be
+  /// taken up again.
+  static final _idle = <_TileKey>{};
+
+  /// [slot] is held: kept however many others are.
+  static void _held(TileSlot slot) {
+    if (identical(_slots[slot._key], slot)) _idle.remove(slot._key);
+  }
+
+  /// [slot] is held no longer, or never was: kept among the latest
+  /// [_keptTiles] unheld. Those over are let go of once the frame is
+  /// done, not at once: a painter made in a build holds its slot only as
+  /// it is set in place, after the build has made every other.
+  static void _letGo(TileSlot slot) {
+    if (!identical(_slots[slot._key], slot)) return;
+    _idle
+      ..remove(slot._key)
+      ..add(slot._key);
+    if (_idle.length > _keptTiles && !_trimming) {
+      _trimming = true;
+      scheduleMicrotask(() {
+        _trimming = false;
+        while (_idle.length > _keptTiles) {
+          // Let go of, not disposed: a painter may hold its tile yet. Its
+          // image goes when nothing does.
+          _slots.remove(_idle.first);
+          _idle.remove(_idle.first);
+        }
+      });
+    }
+  }
+
+  static var _trimming = false;
+
+  /// Tiles begun and not yet in.
+  static var _making = 0;
+
+  /// Tiles begun so far.
+  static var _begun = 0;
 
   /// Whether a tile begun is not in yet.
   @visibleForTesting
-  static bool get makingTiles => _making.isNotEmpty;
+  static bool get makingTiles => _making > 0;
+
+  /// How many tiles have been begun so far.
+  @visibleForTesting
+  static int get tilesBegun => _begun;
 
   /// [effects] as [_filter] draws them over a fill, pixel by pixel: a blur
   /// of one colour all over is that colour.
@@ -923,15 +964,21 @@ abstract final class Effects {
     return strength;
   }
 
-  /// [noise] folded into [colour] ([foldedStrength]): the colour, its
-  /// speckles in it, a tile to be laid over a glass in the colour's place.
-  /// Null where it can't be.
-  static EffectTile? foldedTile(Effect noise, Color colour) {
-    final program = _programs[EffectKind.noise.shader];
-    if (!shaders || program == null) return null;
+  /// The noise at the end of a glass's [effects] folded into its [colour]
+  /// ([foldedStrength]): the colour, its speckles in it, a tile to be laid
+  /// over the glass in the colour's place, made or being made. Null where
+  /// it can't be. Whatever builds the glass ([foldNoise]) listens to it,
+  /// to be built again with it when it is in.
+  static TileSlot? foldedSlot(List<Effect> effects, Color colour) {
+    if (!shaders || !_programs.containsKey(EffectKind.noise.shader)) {
+      return null;
+    }
+    final run = blurFirst(effects);
+    if (run.isEmpty) return null;
+    final noise = run.last;
     final strength = foldedStrength(noise, colour);
     if (strength == null) return null;
-    return _baked(
+    return _slot(
       _TileKey([noise], colour, folded: true),
       _noiseTile,
       colour,
@@ -941,7 +988,7 @@ abstract final class Effects {
 
   /// [effects] of a glass in [colour] as they are drawn ([blurFirst]),
   /// their noise at the end folded into the colour as a [tile]
-  /// ([foldedTile]) and left out of the [rest] where it can be: it comes
+  /// ([foldedSlot]), once it is made, and left out of the [rest] where it can be: it comes
   /// after a blur, so it read a copy of the screen of its own, after the
   /// blur's — for example, the tab bar's, the plus's or the head's.
   /// But it only moves each pixel lighter or darker by a little, and the
@@ -954,10 +1001,8 @@ abstract final class Effects {
     Color colour,
   ) {
     final run = blurFirst(effects);
-    if (run.isNotEmpty) {
-      if (foldedTile(run.last, colour) case final tile?) {
-        return (rest: run.sublist(0, run.length - 1), tile: tile);
-      }
+    if (foldedSlot(effects, colour)?.tile case final tile?) {
+      return (rest: run.sublist(0, run.length - 1), tile: tile);
     }
     return (rest: run, tile: null);
   }
@@ -1029,11 +1074,10 @@ abstract final class Effects {
     return (run: run, over: over);
   }
 
-  /// Tiles drawn lately, the latest last.
-  static final _tiles = <_TileKey, EffectTile>{};
-
-  /// How many are kept: a quarter of a megabyte each with noise. The
-  /// ground, the head and the panels, and a card of each colour on screen.
+  /// How many tiles nothing holds are kept: a quarter of a megabyte each
+  /// with noise. Those held are kept however many: a screen of cards of
+  /// fifty colours drawn again on each tile's coming in, letting go of
+  /// another to draw it, made them again and again (asked 2026-12-08).
   static const _keptTiles = 48;
 
   /// A noisy tile's side, in pixels.
@@ -1271,7 +1315,7 @@ class _StagesKey {
 }
 
 /// What an [EffectTile] was drawn from: [effects] over [colour], or, as a
-/// glass's, its noise [folded] into it ([Effects.foldedTile]).
+/// glass's, its noise [folded] into it ([Effects.foldedSlot]).
 @immutable
 class _TileKey {
   final List<Effect> effects;
@@ -1289,6 +1333,38 @@ class _TileKey {
 
   @override
   int get hashCode => Object.hash(Object.hashAll(effects), colour, folded);
+}
+
+/// A tile ([EffectTile]) as it is made and once it is in ([tile]): tells
+/// those listening when it comes in, and is kept while any listen — the
+/// painters drawn from it, as their `repaint`, and the glasses built with
+/// it ([Effects.foldNoise]).
+class TileSlot extends ChangeNotifier {
+  final _TileKey _key;
+  EffectTile? _tile;
+
+  TileSlot._(this._key);
+
+  /// The tile, once it is in.
+  EffectTile? get tile => _tile;
+
+  void _in(EffectTile tile) {
+    _tile = tile;
+    notifyListeners();
+  }
+
+  @override
+  void addListener(VoidCallback listener) {
+    final held = hasListeners;
+    super.addListener(listener);
+    if (!held) Effects._held(this);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) Effects._letGo(this);
+  }
 }
 
 /// A fill with its effects drawn over it, a pixel of the screen to a pixel

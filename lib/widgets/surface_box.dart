@@ -134,33 +134,45 @@ class _SurfaceBoxState extends State<SurfaceBox> {
       EffectPlace(
         effects: effects,
         radius: radius.topLeft.x,
-        builder: (context, at) {
-          final drawn = Effects.glassOf(
-            effects,
-            colour,
-            ratio: MediaQuery.devicePixelRatioOf(context),
-            // Told apart from the others reading its copy ([Effects.apart]).
-            blurShare: _apart,
-            at: at,
-          );
-          final glass = Staged(
-            stages: drawn.stages,
-            child: drawn.over.isEmpty && drawn.tile == null
-                ? child
-                : CustomPaint(
-                    painter: _LaidOver(
-                      drawn.over,
-                      drawn.tile,
-                      MediaQuery.devicePixelRatioOf(context),
-                    ),
-                    child: child,
-                  ),
-          );
-          return oval
-              ? ClipOval(child: glass)
-              : ClipRRect(borderRadius: radius, child: glass);
-        },
+        // Built again with its noise folded in once that is in, and
+        // holding it ([Effects.foldedSlot]).
+        builder: (context, at) => ListenableBuilder(
+          listenable: Effects.foldedSlot(effects, colour) ?? Effects.ready,
+          builder: (context, _) => _glassAt(context, colour, effects, at),
+        ),
       );
+
+  Widget _glassAt(
+    BuildContext context,
+    Color colour,
+    List<Effect> effects,
+    Placing? at,
+  ) {
+    final drawn = Effects.glassOf(
+      effects,
+      colour,
+      ratio: MediaQuery.devicePixelRatioOf(context),
+      // Told apart from the others reading its copy ([Effects.apart]).
+      blurShare: _apart,
+      at: at,
+    );
+    final glass = Staged(
+      stages: drawn.stages,
+      child: drawn.over.isEmpty && drawn.tile == null
+          ? child
+          : CustomPaint(
+              painter: _LaidOver(
+                drawn.over,
+                drawn.tile,
+                MediaQuery.devicePixelRatioOf(context),
+              ),
+              child: child,
+            ),
+    );
+    return oval
+        ? ClipOval(child: glass)
+        : ClipRRect(borderRadius: radius, child: glass);
+  }
 
   Widget _solid(BuildContext context, Color colour, List<Effect> effects) {
     if (effects.isEmpty) {
@@ -201,14 +213,15 @@ class _SolidPainter extends CustomPainter {
   final List<Effect> effects;
   final double pixelRatio;
 
-  // Drawn again from its tile once that is in ([Effects.paintSolid]).
+  // Drawn again from its tile once that is in, and holding it
+  // ([Effects.tileOf]).
   _SolidPainter({
     required this.colour,
     required this.radius,
     required this.oval,
     required this.effects,
     required this.pixelRatio,
-  }) : super(repaint: Effects.ready);
+  }) : super(repaint: Effects.tileOf(effects, colour, pixelRatio));
 
   @override
   void paint(Canvas canvas, Size size) {

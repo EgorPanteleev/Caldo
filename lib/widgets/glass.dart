@@ -434,15 +434,7 @@ class _Glass extends StatelessWidget {
             p,
             Theme.of(context).brightness,
           );
-          Widget stack(Placing? at) {
-            // Noise at the end is carried by the colour, as a tile
-            // ([Effects.foldNoise]), not a copy of the screen of its own —
-            // on a head that ends square: fading out with the colour, the
-            // tile's noise would fade where the copy's stays. Folded here,
-            // built again as the shader comes in.
-            final (rest: effects, :tile) = lead > 0
-                ? (rest: set, tile: null)
-                : Effects.foldNoise(set, colour);
+          Widget layers(Placing? at, List<Effect> effects, EffectTile? tile) {
             return Stack(
               children: [
                 ..._blurs(context, effects, at, full, lead),
@@ -472,6 +464,22 @@ class _Glass extends StatelessWidget {
                     ),
                   ),
               ],
+            );
+          }
+
+          Widget stack(Placing? at) {
+            // Noise at the end is carried by the colour, as a tile
+            // ([Effects.foldNoise]), not a copy of the screen of its own —
+            // on a head that ends square: fading out with the colour, the
+            // tile's noise would fade where the copy's stays. Folded here,
+            // built again as the shader and the tile come in.
+            if (lead > 0) return layers(at, set, null);
+            return ListenableBuilder(
+              listenable: Effects.foldedSlot(set, colour) ?? Effects.ready,
+              builder: (context, _) {
+                final (rest: effects, :tile) = Effects.foldNoise(set, colour);
+                return layers(at, effects, tile);
+              },
             );
           }
 
@@ -669,14 +677,17 @@ class _FadingSolid extends CustomPainter {
   final double ratio;
   final double lead;
 
-  // Drawn again from its tile once that is in ([Effects.paintSolid]).
+  // Drawn again from its tile once that is in, and holding it
+  // ([Effects.tileOf]); a glass's own [tile] is held by its builder.
   _FadingSolid({
     required this.colour,
     required this.effects,
     this.tile,
     required this.ratio,
     required this.lead,
-  }) : super(repaint: Effects.ready);
+  }) : super(
+         repaint: tile == null ? Effects.tileOf(effects, colour, ratio) : null,
+       );
 
   @override
   void paint(Canvas canvas, Size size) {

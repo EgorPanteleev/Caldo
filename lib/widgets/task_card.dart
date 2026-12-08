@@ -1365,12 +1365,27 @@ class _CardPanePainter extends BoxPainter {
   final CardPane pane;
 
   _CardPanePainter(this.pane, super.onChanged) {
-    // Drawn again from its tile once that is in ([Effects.paintSolid]).
+    // Drawn again with the tiles made for a shader come in.
     if (onChanged case final changed?) Effects.ready.addListener(changed);
+  }
+
+  /// The tile it was last drawn from, held, and listened to for it to be
+  /// drawn again once it is in ([Effects.tileOf]).
+  TileSlot? _slot;
+
+  void _hold(TileSlot? slot) {
+    if (identical(slot, _slot)) return;
+    final changed = onChanged;
+    if (changed != null) {
+      _slot?.removeListener(changed);
+      slot?.addListener(changed);
+    }
+    _slot = slot;
   }
 
   @override
   void dispose() {
+    _hold(null);
     if (onChanged case final changed?) Effects.ready.removeListener(changed);
     super.dispose();
   }
@@ -1397,13 +1412,9 @@ class _CardPanePainter extends BoxPainter {
       canvas.drawRRect(shape, Paint()..color = pane.ink);
       return;
     }
+    final ratio = configuration.devicePixelRatio ?? 1;
+    _hold(Effects.tileOf(pane.effects, pane.ink, ratio));
     // The cards' effects, over the pane alone: its words stand on it.
-    Effects.paintSolid(
-      canvas,
-      shape,
-      pane.ink,
-      pane.effects,
-      configuration.devicePixelRatio ?? 1,
-    );
+    Effects.paintSolid(canvas, shape, pane.ink, pane.effects, ratio);
   }
 }

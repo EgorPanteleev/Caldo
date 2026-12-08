@@ -102,6 +102,41 @@ void main() {
     );
   });
 
+  testWidgets('a screen of more tiles than are kept makes each once', (
+    tester,
+  ) async {
+    // Cards of sixty colours, each its own tile: more than are kept
+    // unheld. Each coming in once let go of another still on the screen,
+    // drawn again from a new one, again and again.
+    final begun = Effects.tilesBegun;
+    await pumpIn(
+      tester,
+      Look.defaults.withEffects(Surface.cards, [tint]),
+      () => Wrap(
+        children: [
+          for (var i = 0; i < 60; i++)
+            DecoratedBox(
+              decoration: TaskCard.paneOf(Color.fromARGB(255, i * 4, 90, 200)),
+              child: const SizedBox(width: 20, height: 20),
+            ),
+        ],
+      ),
+    );
+    expect(Effects.tilesBegun - begun, 60);
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(Effects.makingTiles, isFalse);
+    expect(Effects.tilesBegun - begun, 60);
+    // Every pane is drawn from its tile.
+    for (final pane in tester.renderObjectList(find.byType(DecoratedBox))) {
+      expect(pane, paintsExactlyCountTimes(#saveLayer, 0));
+    }
+  });
+
   testWidgets('a solid head fades out without a mask', (tester) async {
     await pumpIn(
       tester,
