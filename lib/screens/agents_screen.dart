@@ -618,10 +618,11 @@ class _StateMark extends StatelessWidget {
       );
     }
     if (state == ChatState.finished) {
-      // The glyph's circle is five sixths of its box.
+      // A double tick, as a message read: a ticked circle looked like the
+      // mark of a picked chat (asked 2026-12-08).
       return larger(
         1.6,
-        Icon(Icons.check_circle_rounded, size: size * 1.6, color: colour),
+        Icon(Icons.done_all_rounded, size: size * 1.6, color: colour),
       );
     }
     return SizedBox.square(
