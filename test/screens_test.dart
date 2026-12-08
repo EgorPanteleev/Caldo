@@ -1070,6 +1070,35 @@ void main() {
     await drainDatabase(tester);
   });
 
+  testWidgets('the day below stays the picked one as the month opens', (
+    tester,
+  ) async {
+    // Opening past the compact month put a spacer in ahead of the day, which
+    // took its place in the column: the day pager was built anew on its
+    // first page, and the list showed today's day under the one picked.
+    await pumpScreen(tester, const CalendarScreen());
+    final days = find.byType(PageView).last;
+    PageController controller() => tester.widget<PageView>(days).controller!;
+    final first = controller().page!;
+    // On a day: the next one along, swiped to.
+    await tester.fling(days, const Offset(-300, 0), 1000);
+    await tester.pumpAndSettle();
+    final picked = controller().page!;
+    expect(picked, first + 1);
+    final pager = tester.state(days);
+    for (final dy in [200.0, -200.0, -200.0, 200.0]) {
+      await tester.drag(find.byKey(calendarHandleKey), Offset(0, dy));
+      await tester.pumpAndSettle();
+      expect(
+        tester.state(days),
+        same(pager),
+        reason: 'the day pager is kept, not built anew',
+      );
+      expect(controller().page, picked);
+    }
+    await drainDatabase(tester);
+  });
+
   testWidgets('the day bar switches the day to hours and back', (tester) async {
     await pumpScreen(tester, const CalendarScreen());
     expect(find.byType(DayHours), findsNothing);
