@@ -584,9 +584,9 @@ abstract final class Effects {
   /// Impeller filters the whole copy once for them all — the whole screen,
   /// for a head, a bar and a plus that cover a fifth of it, or the cards
   /// in sight; that cost a frame on Agents a third more than filtering
-  /// each glass's own (2.66.3). Glasses made one after another are never
-  /// the same, so no copy is filtered whole; a ten-thousandth of a blur
-  /// apart is not to be seen.
+  /// each glass's own. Consecutive glasses with the same blur settings
+  /// get different filters, so a group containing both can filter each
+  /// glass's area separately. The eight values repeat to reuse filters.
   static double apart(int serial) => 1 - (serial % 8 + 1) / 10000;
 
   /// The head's, apart from every other glass's ([apart]): it reads the
@@ -868,7 +868,7 @@ abstract final class Effects {
   /// their noise at the end folded into the colour as a [tile]
   /// ([foldedTile]) and left out of the [rest] where it can be: it comes
   /// after a blur, so it read a copy of the screen of its own, after the
-  /// blur's — the tab bar's, the plus's, the head's, each glass card's.
+  /// blur's — for example, the tab bar's, the plus's or the head's.
   /// But it only moves each pixel lighter or darker by a little, and the
   /// glass's colour is laid over it at its alpha a: so what shows is the
   /// colour at a, over what is under at 1 − a, moved by (1 − a) of the
