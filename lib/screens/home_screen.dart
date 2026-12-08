@@ -503,58 +503,63 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       // at once rather than as it slides in, so the screen under it doesn't
       // jump up first.
       top: false,
-      child: Stack(
-        // The bar's ground runs on below, under the gesture bar.
-        clipBehavior: Clip.none,
-        children: [
-          Column(
-            children: [
-              if (offerFullScreen)
-                SizedBox(height: MediaQuery.paddingOf(context).top),
-              fullScreenBanner,
-              Expanded(
-                child: MediaQuery.removePadding(
-                  context: context,
-                  removeTop: offerFullScreen,
-                  child: pages,
+      // Every glass in the shell — a screen's head, the tab bar, the plus —
+      // reads the one copy of the screen: two copies a frame were most of
+      // what a phone's GPU did on Schedule.
+      child: BackdropGroup(
+        child: Stack(
+          // The bar's ground runs on below, under the gesture bar.
+          clipBehavior: Clip.none,
+          children: [
+            Column(
+              children: [
+                if (offerFullScreen)
+                  SizedBox(height: MediaQuery.paddingOf(context).top),
+                fullScreenBanner,
+                Expanded(
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeTop: offerFullScreen,
+                    child: pages,
+                  ),
                 ),
-              ),
-            ],
-          ),
-          // What the bar stands on: the foot of the screen greyed more and
-          // more towards the bottom, so the bar isn't a pill pasted on top
-          // of bright cards. Goes with the bar. It runs on under the
-          // gesture bar, or it would stop on a line where the screen does.
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: -below,
-            child: _WhileKeyboardDown(child: _BarGround(below: below)),
-          ),
-          // Over the screen rather than under it, so the ground the screen
-          // stands on runs on beneath the bar. It goes while the keyboard is
-          // up: the screen's field is brought up in its place and rides the
-          // keys, and the bar stays behind them.
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: _WhileKeyboardDown(
-              child: ListenableBuilder(
-                listenable: Listenable.merge([?_foot, ?_foot?.selection]),
-                builder: (context, _) => _TabBar(
-                  index: _index,
-                  tasksTab: _tasksTab(hidden),
-                  hidden: hidden,
-                  foot: _foot,
-                  onSelected: _select,
-                  onAdd: _add,
-                  onAddInFull: _addInFull,
+              ],
+            ),
+            // What the bar stands on: the foot of the screen greyed more and
+            // more towards the bottom, so the bar isn't a pill pasted on top
+            // of bright cards. Goes with the bar. It runs on under the
+            // gesture bar, or it would stop on a line where the screen does.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: -below,
+              child: _WhileKeyboardDown(child: _BarGround(below: below)),
+            ),
+            // Over the screen rather than under it, so the ground the screen
+            // stands on runs on beneath the bar. It goes while the keyboard is
+            // up: the screen's field is brought up in its place and rides the
+            // keys, and the bar stays behind them.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _WhileKeyboardDown(
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([?_foot, ?_foot?.selection]),
+                  builder: (context, _) => _TabBar(
+                    index: _index,
+                    tasksTab: _tasksTab(hidden),
+                    hidden: hidden,
+                    foot: _foot,
+                    onSelected: _select,
+                    onAdd: _add,
+                    onAddInFull: _addInFull,
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
 
@@ -701,10 +706,12 @@ class _TabBar extends StatelessWidget {
     // of the plus at their head's end, and take it back where no chat can
     // be started or while chats are picked out: then nothing is lent.
     final gone = foot?.open == null || (foot?.selection?.active ?? false);
-    // The bar and the plus read one copy of the screen between them: each
-    // blur reading its own was much of what a frame of a scroll cost.
-    return BackdropGroup(
-      child: Column(
+    // The bar and the plus read one copy of the screen between them, the
+    // shell's, as the screens' heads do: each blur reading its own was
+    // much of what a frame of a scroll cost.
+    return sharingCopy(
+      context,
+      Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [

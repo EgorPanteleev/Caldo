@@ -105,11 +105,7 @@ class GradedBlur extends StatelessWidget {
         );
       },
     );
-    return IgnorePointer(
-      child: !shared || BackdropGroup.of(context) != null
-          ? bands
-          : BackdropGroup(child: bands),
-    );
+    return IgnorePointer(child: shared ? sharingCopy(context, bands) : bands);
   }
 }
 
@@ -214,6 +210,14 @@ class _FadingBlurState extends State<FadingBlur> {
   }
 }
 
+/// [child]'s blurs reading one copy of the screen between them: the
+/// copy of the group they are already in, if any — the shell's, which
+/// the head, the tab bar and the plus all read — else one of their own.
+/// Each copy is the screen drawn so far set aside and drawn back, and on
+/// a phone's GPU each was a quarter of what a frame cost.
+Widget sharingCopy(BuildContext context, Widget child) =>
+    BackdropGroup.of(context) != null ? child : BackdropGroup(child: child);
+
 /// How much of a screen's top its head covers, which a scroll under
 /// [GlassTop] starts with as room, as it ends with the tab bar's. None
 /// outside one.
@@ -258,10 +262,11 @@ class GlassTop extends StatelessWidget {
     : fade = 0,
       _minHeadHeight = 60;
 
-  /// How much of the ground is laid over the blur as built, so the title
-  /// reads over whatever passes under it; the head's tint is a share of
-  /// it.
-  static const fill = 0.65;
+  /// How much of the ground is laid over what passes under as built, so
+  /// the title reads over it: all of it, or 65% over a blur
+  /// ([Surface.fillAs]).
+  static double get fill =>
+      Surface.head.fillAs(glass: Look.current.glassOf(Surface.head));
 
   /// How far up from the head's foot the blur takes to come to its full:
   /// a third of the head, within bounds. Over 24 points, under the groups,
@@ -425,7 +430,7 @@ class _Glass extends StatelessWidget {
             effects: effects,
             builder: (context, at) => Effects.shaded(effects)
                 ? stack(at)
-                : BackdropGroup(child: stack(at)),
+                : sharingCopy(context, stack(at)),
           );
         },
       ),
@@ -441,6 +446,21 @@ class _Glass extends StatelessWidget {
         final height = box.maxHeight;
         final lead = math.min(height, fade ?? GlassTop.leadOf(height));
         final full = height > 0 ? (height - lead) / height : 0.0;
+        // A colour alone fades out as a gradient of it: the mask is a
+        // layer drawn aside and laid back on every frame of a scroll.
+        if (Look.current.effectsOf(Surface.head).isEmpty) {
+          final colour = SurfaceBox.drawnOf(context, Surface.head).colour;
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [colour, colour, colour.withValues(alpha: 0)],
+                stops: [0, full, 1],
+              ),
+            ),
+          );
+        }
         return ShaderMask(
           blendMode: BlendMode.dstIn,
           shaderCallback: (rect) => LinearGradient(

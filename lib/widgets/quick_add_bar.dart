@@ -13,6 +13,7 @@ import '../providers/task_provider.dart';
 import '../services/attachments.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import '../theme/look.dart';
 import '../theme/tweaks.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
@@ -1473,9 +1474,11 @@ class BarRoom extends InheritedWidget {
 
   static const rimWidth = 1.4;
 
-  /// The tab bar's and its plus's own grey at the alpha it is tinted over
-  /// their blur as built: 60%.
-  static Color tint(AppPalette p) => p.panelHi.withValues(alpha: 0.6);
+  /// The tab bar's and its plus's own grey at the alpha it is built
+  /// with: whole, or 60% over a blur ([Surface.fillAs]).
+  static Color tint(AppPalette p) => p.panelHi.withValues(
+    alpha: Surface.bar.fillAs(glass: Look.current.glassOf(Surface.bar)),
+  );
 
   /// The height the bar takes at the foot of a screen, gaps included.
   static const room = above + pill + below;

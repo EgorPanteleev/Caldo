@@ -1342,6 +1342,13 @@ class _CardPanePainter extends BoxPainter {
           ..maskFilter = MaskFilter.blur(BlurStyle.outer, _glowSigma),
       );
     }
+    // A pane with no effects is its shape filled, which needs no clip:
+    // a clip is drawn into the stencil and drawn out again, for each card
+    // on every frame of a scroll.
+    if (pane.effects.isEmpty) {
+      canvas.drawRRect(shape, Paint()..color = pane.ink);
+      return;
+    }
     final ratio = configuration.devicePixelRatio ?? 1;
     canvas.save();
     canvas.clipRRect(shape);

@@ -146,4 +146,63 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SurfaceBox), findsNothing);
   });
+
+  testWidgets('pages, sheets and menus come and go quickly, only moved', (
+    tester,
+  ) async {
+    final context = await pump(tester);
+    ModalRoute<void>? routeOf(Finder finder) =>
+        ModalRoute.of(tester.element(finder));
+
+    // A page slides in within a fifth of a second and a bit, and is never
+    // faded: nothing it is drawn through is drawn aside.
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const Text('Page')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final page = routeOf(find.text('Page'))!;
+    expect(page.transitionDuration, const Duration(milliseconds: 220));
+    expect(page.reverseTransitionDuration, const Duration(milliseconds: 180));
+    expect(
+      find.ancestor(
+        of: find.text('Page'),
+        matching: find.byType(FadeTransition),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.ancestor(
+        of: find.text('Page'),
+        matching: find.byType(SlideTransition),
+      ),
+      findsWidgets,
+    );
+    await tester.pump(const Duration(milliseconds: 130));
+    expect(page.animation!.isCompleted, isTrue);
+    Navigator.of(context).pop();
+    await tester.pumpAndSettle();
+
+    showDimmedSheet<void>(
+      context: context,
+      builder: (_) => const Text('Sheet'),
+    );
+    await tester.pump();
+    final sheet = routeOf(find.text('Sheet'))!;
+    expect(sheet.transitionDuration, const Duration(milliseconds: 200));
+    expect(sheet.reverseTransitionDuration, const Duration(milliseconds: 150));
+    Navigator.of(context).pop();
+    await tester.pumpAndSettle();
+
+    showAppMenu<int>(
+      context: context,
+      position: RelativeRect.fill,
+      items: const [PopupMenuItem(value: 1, child: Text('One'))],
+    );
+    await tester.pump();
+    final menu = routeOf(find.text('One'))!;
+    expect(menu.transitionDuration, const Duration(milliseconds: 160));
+    Navigator.of(context).pop();
+    await tester.pumpAndSettle();
+  });
 }

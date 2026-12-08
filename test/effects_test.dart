@@ -172,6 +172,12 @@ void main() {
     // follows the colour it is made of.
     expect(
       Look.defaults.colourIn(Surface.head, AppPalette.dark, Brightness.dark),
+      AppPalette.dark.bg,
+    );
+    expect(
+      Look.defaults
+          .withEffects(Surface.head, [Effect(EffectKind.blur)])
+          .colourIn(Surface.head, AppPalette.dark, Brightness.dark),
       AppPalette.dark.bg.withValues(alpha: 0.65),
     );
     final glass = Look.defaults.withColour(
@@ -334,7 +340,10 @@ void main() {
   });
 
   test('a surface with a blur is a glass, at any opacity', () {
-    expect(Look.defaults.glassOf(Surface.head), isTrue);
+    // None is, as built: a blur reads a copy of the screen every frame.
+    for (final surface in Surface.values) {
+      expect(Look.defaults.glassOf(surface), isFalse);
+    }
     expect(Look.defaults.glassOf(Surface.panel), isFalse);
     // A blur makes the panel a glass; its colour stays as it was.
     final glass = Look.defaults.withEffects(Surface.panel, [
@@ -345,13 +354,19 @@ void main() {
     // So does the liquid glass; other effects alone do not.
     expect(Effects.glassy([Effect(EffectKind.refraction)]), isTrue);
     expect(Effects.glassy([Effect(EffectKind.noise)]), isFalse);
-    // The head without its blur is not, and keeps its opacity.
-    final plain = Look.defaults.withEffects(Surface.head, const []);
-    expect(plain.glassOf(Surface.head), isFalse);
+    // The head, a glass with a blur, is built at 65% over it; without
+    // one, whole, or what passes under shows through its words.
+    final frosted = Look.defaults.withEffects(Surface.head, [
+      Effect(EffectKind.blur),
+    ]);
+    expect(frosted.glassOf(Surface.head), isTrue);
     expect(
-      plain.stockIn(Surface.head, AppPalette.dark, Brightness.dark).a,
+      frosted.stockIn(Surface.head, AppPalette.dark, Brightness.dark).a,
       closeTo(0.65, 0.01),
     );
+    final plain = frosted.withEffects(Surface.head, const []);
+    expect(plain.glassOf(Surface.head), isFalse);
+    expect(plain.stockIn(Surface.head, AppPalette.dark, Brightness.dark).a, 1);
     expect(Look.fromStorage(glass.toStorage()), glass);
     expect(Look.fromStorage(plain.toStorage()), plain);
   });
@@ -364,7 +379,9 @@ void main() {
       '"colours":{"dark.panel":${0xFF102030}}}',
     );
     // Made a glass, the panel had the blur and, unset, a 60% colour.
-    expect(old.effectsOf(Surface.panel), Surface.head.stock);
+    expect(old.effectsOf(Surface.panel), [
+      Effect(EffectKind.blur, const {'radius': Surface.blur}),
+    ]);
     expect(
       old.colourOf(Surface.panel, Brightness.dark),
       const Color(0xFF102030),
@@ -386,8 +403,10 @@ void main() {
     expect(Effects.stages(old.effectsOf(Surface.chips), ratio: 2), isEmpty);
     // A solid one with a blur in its run stays solid, the rest kept.
     expect(old.effectsOf(Surface.pills), [Effect(EffectKind.noise)]);
-    // The bar, a glass as built, is as it was; the ground's grain is gone.
-    expect(old.effectsOf(Surface.bar), Surface.bar.stock);
+    // The bar, switched a glass, is as it was; the ground's grain is gone.
+    expect(old.effectsOf(Surface.bar), [
+      Effect(EffectKind.blur, const {'radius': Surface.blur}),
+    ]);
     expect(old.effectsOf(Surface.ground), isEmpty);
     expect(Look.fromStorage(old.toStorage()), old);
   });
@@ -512,7 +531,9 @@ void main() {
     final half = Look.fromStorage(
       '{"v":2,"effects":{"plus":[{"kind":"blur"},{"kind":"tint","depth":50}]}}',
     );
-    expect(half.effectsOf(Surface.bar), Surface.bar.stock);
+    expect(half.effectsOf(Surface.bar), [
+      Effect(EffectKind.blur, const {'radius': Surface.blur}),
+    ]);
     expect(half.colourOf(Surface.bar, Brightness.dark)!.a, closeTo(0.3, 0.01));
     expect(
       half.colourOf(Surface.bar, Brightness.light)!.toARGB32() & 0xFFFFFF,
@@ -664,14 +685,16 @@ void main() {
       [Effect(EffectKind.blur)],
     );
     for (final surface in Surface.values) {
-      expect(surface.stock.length, surface.blurred ? 1 : 0);
+      expect(surface.stock, isEmpty);
     }
   });
 
   test('a shader after a blur starts a stage of its own', () {
     expect(
       Effects.stages(
-        Surface.head.stock,
+        [
+          Effect(EffectKind.blur, const {'radius': Surface.blur}),
+        ],
         ratio: 2,
         colour: const Color(0xA6111112),
       ),
@@ -690,7 +713,12 @@ void main() {
   });
 
   test('the head fades a plain blur, and grades the rest', () {
-    expect(Effects.plainBlur(Surface.head.stock), isTrue);
+    expect(
+      Effects.plainBlur([
+        Effect(EffectKind.blur, const {'radius': Surface.blur}),
+      ]),
+      isTrue,
+    );
     expect(
       Effects.plainBlur([
         Effect(EffectKind.blur, {'brightness': 0.5}),

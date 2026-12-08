@@ -95,7 +95,10 @@ class Look {
     if (base == null || !surface.coloured) return own;
     // Laid at the pipeline's opacity, else at the surface's own.
     return base.withValues(
-      alpha: pipelineOf(surface)!.opacity ?? own?.a ?? surface.fill,
+      alpha:
+          pipelineOf(surface)!.opacity ??
+          own?.a ??
+          surface.fillAs(glass: glassOf(surface)),
     );
   }
 
@@ -267,7 +270,9 @@ class Look {
         : p;
     final colour =
         surface.fixed ?? Tweaks.stockOf(from, surface.palette ?? 'panel');
-    return colour.withValues(alpha: colour.a * surface.fill);
+    return colour.withValues(
+      alpha: colour.a * surface.fillAs(glass: glassOf(surface)),
+    );
   }
 
   /// [surface] in [colour] for [brightness], or back at its stock with

@@ -424,6 +424,11 @@ class _Column extends StatelessWidget {
       letterSpacing: 0.5,
       height: 1.25,
     );
+    final laneColour =
+        dark || Look.current.colourSet(Surface.panel, Brightness.light)
+        ? null
+        : p.sidebar;
+    final lane = SurfaceBox.drawnOf(context, Surface.panel, colour: laneColour);
     return DragTarget<Task>(
       onWillAcceptWithDetails: (d) => d.data.stage != stage,
       onAcceptWithDetails: (d) => onDrop(d.data),
@@ -444,10 +449,7 @@ class _Column extends StatelessWidget {
           // In the light the panel is the white of the board's ground:
           // there the lanes were the sidebar's grey, until the panels'
           // own colour is set.
-          colour:
-              dark || Look.current.colourSet(Surface.panel, Brightness.light)
-              ? null
-              : p.sidebar,
+          colour: laneColour,
           radius: BorderRadius.circular(_Board.laneRadius - 1.5),
           child: LayoutBuilder(
             builder: (context, box) => Column(
@@ -475,6 +477,11 @@ class _Column extends StatelessWidget {
                 ),
                 Expanded(
                   child: _FadeFoot(
+                    // A lane of one colour, whole, fades its cards into
+                    // it by that colour laid over them.
+                    ground: lane.effects.isEmpty && lane.colour.a == 1
+                        ? lane.colour
+                        : null,
                     child: ListView.builder(
                       // Room to scroll the last card clear of the fade, and
                       // of the tab bar the lanes run on under.
@@ -575,9 +582,13 @@ abstract final class _Board {
 /// elsewhere. A mask rather than the ground painted over the cards, since
 /// the lane's ground is not the screen's.
 class _FadeFoot extends StatelessWidget {
+  /// The lane's colour, when it is one colour and whole: the fade is then
+  /// that colour laid over the foot. The mask, a layer the lane's size
+  /// drawn aside and laid back on every frame, is for any other lane.
+  final Color? ground;
   final Widget child;
 
-  const _FadeFoot({required this.child});
+  const _FadeFoot({this.ground, required this.child});
 
   static const _height = 32.0;
 
@@ -588,6 +599,33 @@ class _FadeFoot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (ground case final ground?) {
+      return Stack(
+        children: [
+          child,
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: _height,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: _stops,
+                    colors: [
+                      for (final a in _alphas) ground.withValues(alpha: a),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     return ShaderMask(
       blendMode: BlendMode.dstIn,
       shaderCallback: (bounds) {

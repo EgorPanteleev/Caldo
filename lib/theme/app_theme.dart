@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'effects.dart';
 import 'look.dart';
+import 'page_slide.dart';
 import 'tweaks.dart';
 import '../widgets/surface_box.dart';
 
@@ -427,6 +428,7 @@ class AppTheme {
       extensions: [AccentColors.from(accent), p],
       scaffoldBackgroundColor: p.bg,
       canvasColor: p.bg,
+      pageTransitionsTheme: PageSlide.theme,
       textTheme: baseText,
       dividerColor: p.border,
       dividerTheme: DividerThemeData(color: p.border, thickness: 1, space: 1),
