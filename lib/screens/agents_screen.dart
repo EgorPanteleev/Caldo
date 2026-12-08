@@ -371,10 +371,12 @@ class _AgentsScreenState extends State<AgentsScreen> {
       final shown = [for (final (c, d, _) in rows) (c, d)];
       body = DeskGutter(
         builder: (context, gutter) => ListView.builder(
+          // The rows keep their own 8pt sides, so a press lights the
+          // row from edge to edge.
           padding: EdgeInsets.fromLTRB(
-            8 + gutter,
+            gutter,
             HeadRoom.of(context),
-            8 + gutter,
+            gutter,
             BarRoom.of(context) + 16,
           ),
           itemCount: rows.length,
@@ -393,7 +395,13 @@ class _AgentsScreenState extends State<AgentsScreen> {
             return Stack(
               children: [
                 row,
-                Positioned.fill(child: IgnorePointer(child: lines)),
+                PositionedDirectional(
+                  start: _RowShape.side,
+                  end: _RowShape.side,
+                  top: 0,
+                  bottom: 0,
+                  child: IgnorePointer(child: lines),
+                ),
               ],
             );
           },
@@ -679,6 +687,9 @@ abstract final class _RowShape {
   /// The column a logo stands in, as wide at every depth.
   static const box = 44.0;
 
+  /// Inside a row, either side; its ink goes to the screen's edges.
+  static const side = 8.0;
+
   /// A chat's logo, and a subchat's, smaller.
   static const logo = 40.0;
   static const subLogo = 30.0;
@@ -880,18 +891,16 @@ class _ChatRow extends StatelessWidget {
     final logo = _RowShape.logoOf(depth);
     return Material(
       color: Colors.transparent,
-      // Only the ink follows the rounded corners.
-      borderRadius: BorderRadius.circular(12),
+      // A press lights a plain rectangle across the screen, as a
+      // messenger's list does (asked 2026-12-08: "It must be rectangular").
       child: InkWell(
-        customBorder: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
         onTap: picking ? onPick : () => openChat(context, chat.id),
         onLongPress: onPick,
         onSecondaryTap: onPick,
         child: Padding(
           padding: EdgeInsetsDirectional.only(
-            start: _RowShape.step * depth.clamp(0, 3),
+            start: _RowShape.side + _RowShape.step * depth.clamp(0, 3),
+            end: _RowShape.side,
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
