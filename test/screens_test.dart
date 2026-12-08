@@ -24,6 +24,7 @@ import 'package:caldo/widgets/task_card.dart';
 import 'package:caldo/widgets/tick_off.dart';
 import 'package:caldo/widgets/month_grid.dart';
 import 'package:caldo/widgets/screen_header.dart';
+import 'package:caldo/widgets/surface_box.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -934,6 +935,32 @@ void main() {
     await tester.tap(find.byKey(calendarHandleKey));
     await tester.pumpAndSettle();
     expect(find.text('Ship'), findsOneWidget);
+    await drainDatabase(tester);
+  });
+
+  testWidgets('the calendar is one surface from the status bar down', (
+    tester,
+  ) async {
+    // Each part on a box of its own, a colour or effects set for the
+    // calendar left the status bar on the ground and ended at every box's
+    // edge: the strip under the tab bar read as a band of another colour.
+    tester.view.padding = const FakeViewPadding(top: 72);
+    addTearDown(tester.view.resetPadding);
+    await pumpScreen(tester, const CalendarScreen());
+    final screen = tester.getRect(find.byType(CalendarScreen));
+    Iterable<Rect> calendars() => find
+        .byWidgetPredicate(
+          (w) => w is SurfaceBox && w.surface == Surface.calendar,
+        )
+        .hitTestable()
+        .evaluate()
+        .map((e) => tester.getRect(find.byWidget(e.widget)));
+    expect(calendars(), [screen]);
+
+    // Opened, still the one: the month runs on to the foot on it.
+    await tester.drag(find.byKey(calendarHandleKey), const Offset(0, 320));
+    await tester.pumpAndSettle();
+    expect(calendars(), [screen]);
     await drainDatabase(tester);
   });
 
