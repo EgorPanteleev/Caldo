@@ -124,6 +124,10 @@ class Attachments {
   Future<Uint8List?> thumbnailOf(GalleryPhoto photo, int side) =>
       _ask<Uint8List>('galleryThumbnail', {'id': photo.id, 'side': side});
 
+  /// The photo itself, its longer side at most [side] pixels.
+  Future<Uint8List?> imageOf(GalleryPhoto photo, int side) =>
+      _ask<Uint8List>('galleryImage', {'id': photo.id, 'side': side});
+
   Future<Picked> pickFromGallery(List<String> ids) async => Picked.fromPlatform(
     await _ask<Map<Object?, Object?>>('galleryPick', {'ids': ids}),
   );
