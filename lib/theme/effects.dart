@@ -811,16 +811,23 @@ abstract final class Effects {
     if (alpha <= 0) return null;
     final strength = noise.number('noise') * (1 - alpha) / alpha;
     final lightness = noise.number('lightness');
-    // How far the noise moves a pixel each way, as the shader has it.
-    final darkest = (lightness - 2).clamp(-1.0, 0.0) * strength * 0.2;
-    final lightest = lightness.clamp(0.0, 1.0) * strength * 0.2;
-    // Taken past black or white, the tile stops short where the copy
-    // would have gone on to what is under: by that much at the colour's
-    // alpha. Three steps of the screen's are let pass.
+    // How far the noise moves a pixel each way, as the shader has it: its
+    // own, and folded.
+    final down = -(lightness - 2).clamp(-1.0, 0.0) * 0.2;
+    final up = lightness.clamp(0.0, 1.0) * 0.2;
+    final darkest = -down * strength, lightest = up * strength;
+    // The tile is as the copy was but where either would be taken past
+    // black or white. The copy stops short at what is under: over black
+    // its darkening shows not at all, where the tile's still shows, by
+    // (1 − a) of the noise's own. The tile stops short at its colour, by
+    // what it is taken past, at a. The two add up at worst, each way.
+    // Three steps of the screen's are let pass.
     const steps = 3 / 255;
+    final under = (1 - alpha) * noise.number('noise');
     for (final c in [colour.r, colour.g, colour.b]) {
-      final past = math.max(-(c + darkest), c + lightest - 1);
-      if (past * alpha > steps) return null;
+      final darker = under * down + math.max(0, -(c + darkest)) * alpha;
+      final lighter = under * up + math.max(0, c + lightest - 1) * alpha;
+      if (math.max(darker, lighter) > steps) return null;
     }
     return strength;
   }
