@@ -21,7 +21,11 @@ import 'glass.dart';
 /// One with nothing to draw — no effects, a clear colour — costs nothing;
 /// one with no effects is a plain fill; only a glass reads a copy of the
 /// screen.
-class SurfaceBox extends StatelessWidget {
+///
+/// What stands on it keeps its place as the look turns it from one of
+/// these to another: built in another place, a day's pager or a whole
+/// screen under the ground was built anew, back on its first page.
+class SurfaceBox extends StatefulWidget {
   final Surface surface;
 
   /// The shape it is cut to: [radius]'s corners, or an oval.
@@ -84,12 +88,29 @@ class SurfaceBox extends StatelessWidget {
   }
 
   @override
+  State<SurfaceBox> createState() => _SurfaceBoxState();
+}
+
+class _SurfaceBoxState extends State<SurfaceBox> {
+  /// Where [SurfaceBox.child] stands, whatever is drawn around it.
+  final _child = GlobalKey();
+
+  BorderRadius get radius => widget.radius;
+  bool get oval => widget.oval;
+  Widget get child => KeyedSubtree(key: _child, child: widget.child);
+
+  @override
   Widget build(BuildContext context) {
-    final drawn = drawnOf(context, surface, colour: colour, effects: effects);
+    final drawn = SurfaceBox.drawnOf(
+      context,
+      widget.surface,
+      colour: widget.colour,
+      effects: widget.effects,
+    );
     var built = drawn.glass
         ? _glass(context, drawn.colour, drawn.effects)
         : _solid(context, drawn.colour, drawn.effects);
-    if (rim case final side?) {
+    if (widget.rim case final side?) {
       built = DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: oval

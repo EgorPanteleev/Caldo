@@ -278,4 +278,33 @@ void main() {
     expect(Effects.blurFirst([tint, dimmed]), [tint, dimmed]);
     expect(Effects.blurFirst([blur, tint]), [blur, tint]);
   });
+
+  testWidgets('what stands on a surface keeps its place as the look turns', (
+    tester,
+  ) async {
+    // Built in another place as the surface turned glass, filled or clear,
+    // the day below the calendar went back to its first page, and a whole
+    // screen under the ground would.
+    final text = TextEditingController();
+    addTearDown(text.dispose);
+    Widget box() => SurfaceBox(
+      surface: Surface.panel,
+      child: TextField(controller: text),
+    );
+    await pumpIn(tester, Look.defaults, box);
+    final state = tester.state(find.byType(TextField));
+    for (final look in [
+      Look.defaults.withEffects(Surface.panel, [blur]),
+      Look.defaults.withColour(
+        Surface.panel,
+        Brightness.dark,
+        const Color(0x00000000),
+      ),
+      Look.defaults.withEffects(Surface.panel, [tint, noise]),
+      Look.defaults,
+    ]) {
+      await pumpIn(tester, look, box);
+      expect(tester.state(find.byType(TextField)), same(state));
+    }
+  });
 }

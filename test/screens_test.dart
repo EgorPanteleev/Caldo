@@ -1032,7 +1032,6 @@ void main() {
         .byWidgetPredicate(
           (w) => w is SurfaceBox && w.surface == Surface.calendar,
         )
-        .hitTestable()
         .evaluate()
         .map((e) => tester.getRect(find.byWidget(e.widget)));
     expect(calendars(), [screen]);
@@ -1053,43 +1052,102 @@ void main() {
     await drainDatabase(tester);
   });
 
-  testWidgets('a see-through day panel stands on the ground, not the month', (
+  testWidgets('the day panel shows the ground, never the month through it', (
     tester,
   ) async {
-    // The calendar's surface runs behind the whole screen; a panel set
-    // below full opacity showed the month's colour through it, so the day
-    // read as one field with the month rather than on the ground.
+    // The calendar's surface runs behind the whole screen. Under a
+    // see-through panel the month's colour read through it, and the day
+    // read as one field with the month, where it had stood on the ground.
     addTearDown(() => Look.current = Look.defaults);
-    final calendar = find.byWidgetPredicate(
-      (w) => w is SurfaceBox && w.surface == Surface.calendar,
-    );
     final panel = find.byWidgetPredicate(
       (w) => w is SurfaceBox && w.surface == Surface.panel,
     );
-    // Ground boxes between the calendar's and the day panel's.
-    int groundsUnder() => find
-        .ancestor(
-          of: panel,
-          matching: find.descendant(
-            of: calendar,
-            matching: find.byWidgetPredicate(
-              (w) => w is SurfaceBox && w.surface == Surface.ground,
+
+    /// The screen's pixels at [points], drawn with the calendar in
+    /// [calendar] over a see-through ground, under a see-through panel.
+    Future<List<int>> pixels(Color calendar, List<Offset> Function() at) async {
+      final look = Look.defaults
+          .withColour(Surface.ground, Brightness.dark, const Color(0x80204060))
+          .withColour(Surface.calendar, Brightness.dark, calendar)
+          .withColour(Surface.panel, Brightness.dark, const Color(0x40808080));
+      Look.current = look;
+      await tester.pumpWidget(const SizedBox());
+      await pumpScreen(
+        tester,
+        const CalendarScreen(),
+        theme: AppTheme.dark(AppAccent.presets.first, look: look),
+      );
+      final points = at();
+      final bytes = await tester.runAsync(() async {
+        final image = await captureImage(
+          tester.element(find.byType(Scaffold).first),
+        );
+        final data = await image.toByteData();
+        final width = image.width;
+        image.dispose();
+        return [
+          for (final point in points)
+            data!.getUint32(
+              // Taken a pixel to a point.
+              (point.dy.round() * width + point.dx.round()) * 4,
             ),
-          ),
-        )
-        .evaluate()
-        .length;
+        ];
+      });
+      return bytes!;
+    }
 
-    await pumpScreen(tester, const CalendarScreen());
-    expect(panel, findsOneWidget);
-    expect(groundsUnder(), 0, reason: 'an opaque panel hides it: not drawn');
+    // Inside the panel beside its cards, and the status bar above the month.
+    List<Offset> at() {
+      final day = tester.getRect(panel);
+      return [Offset(day.left + 2, day.center.dy), const Offset(2, 2)];
+    }
 
-    Look.current = Look.defaults
-        .withColour(Surface.panel, Brightness.dark, const Color(0x40336699))
-        .withColour(Surface.panel, Brightness.light, const Color(0x40336699));
-    await tester.pumpWidget(const SizedBox());
+    final red = await pixels(const Color(0xFFFF0000), at);
+    final green = await pixels(const Color(0xFF00FF00), at);
+    expect(red[0], green[0], reason: 'the panel shows no calendar');
+    expect(red[1], isNot(green[1]), reason: 'the head is the calendar');
+    await drainDatabase(tester);
+  });
+
+  testWidgets('a look changed live keeps the day picked below the month', (
+    tester,
+  ) async {
+    // The panel's ground was put in or taken out as the panel turned
+    // see-through or glass, and the day pager under it was built anew on
+    // its first page.
+    addTearDown(() => Look.current = Look.defaults);
     await pumpScreen(tester, const CalendarScreen());
-    expect(groundsUnder(), 1);
+    final today = dayOf(DateTime.now());
+    final tomorrow = today.add(const Duration(days: 1));
+    await tester.drag(
+      find.text(Dates.weekdayShort(today)),
+      const Offset(-400, 0),
+    );
+    await tester.pumpAndSettle();
+    final pager = find.ancestor(
+      of: find.text(Dates.weekdayShort(tomorrow)),
+      matching: find.byType(PageView),
+    );
+    final state = tester.state(pager);
+    final settings = Provider.of<SettingsProvider>(
+      tester.element(find.byType(CalendarScreen)),
+      listen: false,
+    );
+
+    for (final look in [
+      Look.defaults.withColour(
+        Surface.panel,
+        Brightness.dark,
+        const Color(0x40336699),
+      ),
+      Look.defaults.withEffects(Surface.panel, [Effect(EffectKind.blur)]),
+      Look.defaults,
+    ]) {
+      await tester.runAsync(() => settings.update(look: look));
+      await tester.pumpAndSettle();
+      expect(find.text(Dates.weekdayShort(tomorrow)), findsOneWidget);
+      expect(tester.state(pager), same(state));
+    }
     await drainDatabase(tester);
   });
 
