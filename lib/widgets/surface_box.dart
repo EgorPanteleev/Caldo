@@ -39,6 +39,11 @@ class SurfaceBox extends StatefulWidget {
   /// A rim drawn over it, in its shape.
   final BorderSide? rim;
 
+  /// Whether what stands on it carries the noise at the end of its
+  /// effects, as a glass card's pane does ([Effects.trailingNoise]): a
+  /// glass with no colour of its own has nothing to fold it into.
+  final bool noiseCarried;
+
   final Widget child;
 
   const SurfaceBox({
@@ -49,6 +54,7 @@ class SurfaceBox extends StatefulWidget {
     this.colour,
     this.effects,
     this.rim,
+    this.noiseCarried = false,
     required this.child,
   });
 
@@ -92,6 +98,12 @@ class SurfaceBox extends StatefulWidget {
 }
 
 class _SurfaceBoxState extends State<SurfaceBox> {
+  /// How many have been made, each told apart from those made just before
+  /// and after it ([Effects.apart]).
+  static var _made = 0;
+
+  final _apart = Effects.apart(_made++);
+
   /// Where [SurfaceBox.child] stands, whatever is drawn around it.
   final _child = GlobalKey();
 
@@ -108,7 +120,13 @@ class _SurfaceBoxState extends State<SurfaceBox> {
       effects: widget.effects,
     );
     var built = drawn.glass
-        ? _glass(context, drawn.colour, drawn.effects)
+        ? _glass(
+            context,
+            drawn.colour,
+            widget.noiseCarried
+                ? Effects.trailingNoise(drawn.effects).rest
+                : drawn.effects,
+          )
         : _solid(context, drawn.colour, drawn.effects);
     if (widget.rim case final side?) {
       built = DecoratedBox(
@@ -133,6 +151,8 @@ class _SurfaceBoxState extends State<SurfaceBox> {
             effects,
             colour,
             ratio: MediaQuery.devicePixelRatioOf(context),
+            // Told apart from the others reading its copy ([Effects.apart]).
+            blurShare: _apart,
             at: at,
           );
           final glass = Staged(
