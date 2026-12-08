@@ -70,6 +70,7 @@ class SettingsProvider extends ChangeNotifier {
     _kAccent,
     _kLook,
     _kLookPresets,
+    _kLookBase,
     _kWeekStart,
     _kShowCompleted,
     _kHolidayCountry,
@@ -295,12 +296,13 @@ class SettingsProvider extends ChangeNotifier {
 
   /// Puts [preset]'s theme, accent and look in force.
   Future<void> applyPreset(LookPreset preset) async {
-    await _keepBase(preset.name);
+    // After: [update] holds the one in force before it.
     await update(
       themeMode: preset.themeMode,
       accent: preset.accent,
       look: preset.look,
     );
+    await _keepBase(preset.name);
   }
 
   /// Names [preset] [name]; one already of that name gives way to it.
@@ -322,6 +324,15 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> deletePreset(LookPreset preset) async {
     if (_baseName == preset.name) await _keepBase(null);
     await _keepPresets([..._presets.where((p) => p.name != preset.name)]);
+  }
+
+  /// Takes the preset the app is drawn as for the one to go back to,
+  /// before anything changes it: one put in force before this was kept
+  /// ([_kLookBase]) is known only while it still matches.
+  Future<void> _holdBase() async {
+    if (presetInForce case final preset? when preset.name != _baseName) {
+      await _keepBase(preset.name);
+    }
   }
 
   Future<void> _keepBase(String? name) async {
@@ -408,6 +419,7 @@ class SettingsProvider extends ChangeNotifier {
     _read(prefs);
     await _taskColourToGroup(prefs);
     await _lookAsEffects(prefs);
+    await _holdBase();
     S.use(languageInForce);
     Dates.use24Hour = use24Hour;
     await _tellReminders();
@@ -519,6 +531,7 @@ class SettingsProvider extends ChangeNotifier {
     }
     _read(prefs);
     await _lookAsEffects(prefs);
+    await _holdBase();
     S.use(languageInForce);
     Dates.use24Hour = use24Hour;
     await _tellReminders();
@@ -617,6 +630,9 @@ class SettingsProvider extends ChangeNotifier {
     /// Go back to following the device's country.
     bool clearHolidayCountry = false,
   }) async {
+    if (themeMode != null || accent != null || look != null) {
+      await _holdBase();
+    }
     final prefs = await SharedPreferences.getInstance();
     if (startScreen != null) {
       _startScreen = startScreen;

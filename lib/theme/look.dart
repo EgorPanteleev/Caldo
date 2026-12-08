@@ -199,17 +199,22 @@ class Look {
   /// [base] — the preset last put in force, or the look as built — with
   /// the pipelines made here still kept, as they are things made, not
   /// settings: [base]'s own in their place, and one of an id [base] gives
-  /// another name to under a fresh id, so none is lost.
+  /// another name to under a fresh id, past every id of both looks so it
+  /// takes the place of none.
   Look resetTo(Look base) {
     var out = base;
+    var fresh = [
+      ...base.pipelines,
+      ...pipelines,
+    ].fold(0, (most, p) => p.id > most ? p.id : most);
     for (final pipeline in pipelines) {
-      final theirs = out.pipelines
+      final theirs = base.pipelines
           .where((p) => p.id == pipeline.id)
           .firstOrNull;
       if (theirs == null) {
         out = out.withPipeline(pipeline);
       } else if (theirs.name != pipeline.name) {
-        out = out.withPipeline(pipeline.copyWith(id: out.nextPipelineId));
+        out = out.withPipeline(pipeline.copyWith(id: ++fresh));
       }
     }
     return out;

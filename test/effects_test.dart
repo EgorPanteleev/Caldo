@@ -55,6 +55,20 @@ void main() {
       (2, 'Haze'),
     ]);
 
+    // Two of one name, both past the preset's id, are both kept, each
+    // with its own settings.
+    final twins = Look.defaults
+        .withPipeline(Pipeline(id: 1, name: 'Custom', opacity: 0.25))
+        .withPipeline(Pipeline(id: 2, name: 'Custom', opacity: 0.75));
+    final kept = twins.resetTo(
+      Look.defaults.withPipeline(Pipeline(id: 1, name: 'Preset')),
+    );
+    expect(kept.pipelines.map((p) => (p.id, p.name, p.opacity)), [
+      (1, 'Preset', null),
+      (3, 'Custom', 0.25),
+      (2, 'Custom', 0.75),
+    ]);
+
     // One part at a time.
     expect(changed.colourAs(preset, Surface.panel, Brightness.dark), isFalse);
     final colour = changed.withColourOf(preset, Surface.panel, Brightness.dark);
