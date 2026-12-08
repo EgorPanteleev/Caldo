@@ -730,13 +730,43 @@ class _AgentLogo extends StatelessWidget {
   }
 }
 
+/// Telegram's green behind a picked chat's tick, whatever the accent
+/// (asked 2026-12-08, from its screenshot).
+const _pickedGreen = Color(0xFF78BF55);
+
+/// The picked mark's tick, drawn bolder than the icon's, as Telegram's.
+class _PickedTick extends CustomPainter {
+  const _PickedTick();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    canvas.drawPath(
+      Path()
+        ..moveTo(w * 0.28, w * 0.52)
+        ..lineTo(w * 0.44, w * 0.67)
+        ..lineTo(w * 0.73, w * 0.37),
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w * 0.13
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PickedTick old) => false;
+}
+
 /// A chat's logo with its state in the corner, as a messenger marks who is
 /// online: the mark the list has always shown, on a disc of the ground so
-/// it reads over the logo. Picked out, a tick takes its place.
+/// it reads over the logo. Picked out, a white tick on green takes its
+/// place, a little larger, as Telegram marks a picked chat; the rest
+/// keep their marks, and the row no colour (asked 2026-12-08).
 class _ChatLogo extends StatelessWidget {
   final Chat chat;
   final double size;
-  final bool picking;
   final bool picked;
 
   /// What it stands on, which the mark's disc is cut from; the ground's
@@ -746,7 +776,6 @@ class _ChatLogo extends StatelessWidget {
   const _ChatLogo({
     required this.chat,
     required this.size,
-    this.picking = false,
     this.picked = false,
     this.ground,
   });
@@ -760,7 +789,7 @@ class _ChatLogo extends StatelessWidget {
         : size >= _RowShape.logo
         ? 9.0
         : 8.0;
-    final disc = picking ? 18.0 : mark + (size >= 60 ? 10 : 6);
+    final disc = picked ? 22.0 : mark + (size >= 60 ? 10 : 6);
     return SizedBox.square(
       dimension: size,
       child: Stack(
@@ -778,13 +807,15 @@ class _ChatLogo extends StatelessWidget {
                 color: ground ?? p.bg,
                 shape: BoxShape.circle,
               ),
-              child: picking
-                  ? Icon(
-                      picked
-                          ? Icons.check_circle_rounded
-                          : Icons.radio_button_unchecked_rounded,
-                      size: disc - 2,
-                      color: picked ? p.text : p.faint,
+              child: picked
+                  ? Container(
+                      width: disc - 4,
+                      height: disc - 4,
+                      decoration: BoxDecoration(
+                        color: _pickedGreen,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const CustomPaint(painter: _PickedTick()),
                     )
                   : _StateMark(chat: chat, size: mark),
             ),
@@ -848,7 +879,7 @@ class _ChatRow extends StatelessWidget {
         : chat.note;
     final logo = _RowShape.logoOf(depth);
     return Material(
-      color: picked ? p.panelHi : Colors.transparent,
+      color: Colors.transparent,
       // Not clipped, which cut the hairline's end short: the ink alone
       // keeps to the corners.
       borderRadius: BorderRadius.circular(12),
@@ -871,134 +902,118 @@ class _ChatRow extends StatelessWidget {
                 child: Column(
                   children: [
                     const SizedBox(height: _RowShape.top),
-                    _ChatLogo(
-                      chat: chat,
-                      size: logo,
-                      picking: picking,
-                      picked: picked,
-                    ),
+                    _ChatLogo(chat: chat, size: logo, picked: picked),
                     ?fold,
                   ],
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: DecoratedBox(
-                  // A hairline under the words only, as a messenger's
-                  // list has: the logos stand clear of it.
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(color: p.border, width: 0.5),
-                    ),
+                // No hairline between chats (asked 2026-12-08).
+                child: Padding(
+                  padding: EdgeInsetsDirectional.fromSTEB(
+                    0,
+                    _RowShape.top - 1,
+                    4,
+                    10,
                   ),
-                  child: Padding(
-                    padding: EdgeInsetsDirectional.fromSTEB(
-                      0,
-                      _RowShape.top - 1,
-                      4,
-                      10,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  if (chat.taskUuid != null) ...[
-                                    Icon(
-                                      Icons.check_box_outlined,
-                                      size: 14,
-                                      color: p.muted,
-                                      semanticLabel: s.chatFromTask,
-                                    ),
-                                    const SizedBox(width: 5),
-                                  ],
-                                  Expanded(
-                                    child: Text(
-                                      chat.name.isEmpty
-                                          ? _lineOf(chat)
-                                          : chat.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: title,
-                                    ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                if (chat.taskUuid != null) ...[
+                                  Icon(
+                                    Icons.check_box_outlined,
+                                    size: 14,
+                                    color: p.muted,
+                                    semanticLabel: s.chatFromTask,
                                   ),
-                                  const SizedBox(width: 8),
-                                  if (chat.muted) ...[
-                                    Icon(
-                                      Icons.notifications_off_outlined,
-                                      size: 13,
-                                      color: p.faint,
-                                      semanticLabel: s.chatMuted,
-                                    ),
-                                    const SizedBox(width: 4),
-                                  ],
-                                  if (chat.pinned) ...[
-                                    Icon(
-                                      Icons.push_pin,
-                                      size: 13,
-                                      color: p.faint,
-                                      semanticLabel: s.chatPinned,
-                                    ),
-                                    const SizedBox(width: 4),
-                                  ],
-                                  Text(
-                                    when,
-                                    style: TextStyle(
-                                      color: p.faint,
-                                      fontSize: 12,
-                                    ),
-                                  ),
+                                  const SizedBox(width: 5),
                                 ],
-                              ),
-                              const SizedBox(height: 3),
-                              Text.rich(
-                                _infoLine(
-                                  context,
-                                  chat,
-                                  project: project ?? depth == 0,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: p.muted,
-                                  fontSize: 12.5,
-                                ),
-                              ),
-                              if (note case final note? when note.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 3),
+                                Expanded(
                                   child: Text(
-                                    note,
-                                    maxLines: 2,
+                                    chat.name.isEmpty
+                                        ? _lineOf(chat)
+                                        : chat.name,
+                                    maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: chat.state == ChatState.failed
-                                          ? AppColors.danger
-                                          : p.muted,
-                                      fontSize: 13.5,
-                                    ),
+                                    style: title,
                                   ),
                                 ),
-                              if (chat.usage case final usage?
-                                  when !usage.isEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 5),
-                                  child: ChatUsageBrief(usage: usage),
+                                const SizedBox(width: 8),
+                                if (chat.muted) ...[
+                                  Icon(
+                                    Icons.notifications_off_outlined,
+                                    size: 13,
+                                    color: p.faint,
+                                    semanticLabel: s.chatMuted,
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
+                                if (chat.pinned) ...[
+                                  Icon(
+                                    Icons.push_pin,
+                                    size: 13,
+                                    color: p.faint,
+                                    semanticLabel: s.chatPinned,
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
+                                Text(
+                                  when,
+                                  style: TextStyle(
+                                    color: p.faint,
+                                    fontSize: 12,
+                                  ),
                                 ),
-                            ],
-                          ),
+                              ],
+                            ),
+                            const SizedBox(height: 3),
+                            Text.rich(
+                              _infoLine(
+                                context,
+                                chat,
+                                project: project ?? depth == 0,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: p.muted, fontSize: 12.5),
+                            ),
+                            if (note case final note? when note.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Text(
+                                  note,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: chat.state == ChatState.failed
+                                        ? AppColors.danger
+                                        : p.muted,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                              ),
+                            if (chat.usage case final usage?
+                                when !usage.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 5),
+                                child: ChatUsageBrief(usage: usage),
+                              ),
+                          ],
                         ),
-                        // Held for the user or for its task's day: started
-                        // from here, without opening it first.
-                        if (!picking && chat.state == ChatState.waiting) ...[
-                          const SizedBox(width: 10),
-                          _StartButton(chat: chat.id),
-                        ],
+                      ),
+                      // Held for the user or for its task's day: started
+                      // from here, without opening it first.
+                      if (!picking && chat.state == ChatState.waiting) ...[
+                        const SizedBox(width: 10),
+                        _StartButton(chat: chat.id),
                       ],
-                    ),
+                    ],
                   ),
                 ),
               ),
