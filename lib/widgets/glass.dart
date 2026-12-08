@@ -435,10 +435,14 @@ class _Glass extends StatelessWidget {
             Theme.of(context).brightness,
           );
           Widget stack(Placing? at) {
-            // Noise at the end is carried by the colour, as a tile faded
-            // out with it ([Effects.foldNoise]), not a copy of the screen
-            // of its own. Folded here, built again as the shader comes in.
-            final (rest: effects, :tile) = Effects.foldNoise(set, colour);
+            // Noise at the end is carried by the colour, as a tile
+            // ([Effects.foldNoise]), not a copy of the screen of its own —
+            // on a head that ends square: fading out with the colour, the
+            // tile's noise would fade where the copy's stays. Folded here,
+            // built again as the shader comes in.
+            final (rest: effects, :tile) = lead > 0
+                ? (rest: set, tile: null)
+                : Effects.foldNoise(set, colour);
             return Stack(
               children: [
                 ..._blurs(context, effects, at, full, lead),

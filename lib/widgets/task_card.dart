@@ -1257,20 +1257,13 @@ class CardPane extends Decoration {
   final double radius;
   final List<Effect> effects;
 
-  /// As a glass, the noise at the end of the cards' effects, which the
-  /// pane carries in its ink rather than the glass under it ([CardGlass]).
-  final Effect? noise;
-
   CardPane({required this.ink, this.glow = Colors.transparent})
     : radius = TaskCard.radius,
       // As a glass the cards' effects are drawn under the pane, over
       // what passes under it ([CardGlass]).
       effects = Look.current.glassOf(Surface.cards)
           ? const []
-          : Look.current.effectsOf(Surface.cards),
-      noise = Look.current.glassOf(Surface.cards)
-          ? Effects.trailingNoise(Look.current.effectsOf(Surface.cards)).noise
-          : null;
+          : Look.current.effectsOf(Surface.cards);
 
   static CardPane lerp(CardPane a, CardPane b, double t) => CardPane(
     ink: Color.lerp(a.ink, b.ink, t)!,
@@ -1302,12 +1295,10 @@ class CardPane extends Decoration {
       other.ink == ink &&
       other.glow == glow &&
       other.radius == radius &&
-      other.noise == noise &&
       listEquals(other.effects, effects);
 
   @override
-  int get hashCode =>
-      Object.hash(ink, glow, radius, noise, Object.hashAll(effects));
+  int get hashCode => Object.hash(ink, glow, radius, Object.hashAll(effects));
 }
 
 /// [child], a card, on the cards' glass when they are made one: their
@@ -1326,9 +1317,6 @@ class CardGlass extends StatelessWidget {
       surface: Surface.cards,
       radius: BorderRadius.circular(TaskCard.radius),
       colour: Colors.transparent,
-      // Each card's noise a copy of the screen of its own was most of
-      // what a frame of a scroll cost: its pane carries it.
-      noiseCarried: true,
       child: child,
     );
     final copy = CardsCopy._of(context);
@@ -1342,8 +1330,8 @@ class CardGlass extends StatelessWidget {
 /// ([CardGlass]), for their blur: what is under a card is the ground, the
 /// calendar or the day's panel, all drawn before the first card, never
 /// another card. A copy each was a pass of the GPU off the screen for each
-/// card in sight, on every frame of a scroll. The noise after the blur is
-/// carried by each card's pane ([CardPane.noise]).
+/// card in sight, on every frame of a scroll. What comes after the blur —
+/// the noise — still reads one of its own (`Staged`).
 class CardsCopy extends StatefulWidget {
   final Widget child;
 
@@ -1376,18 +1364,7 @@ class _CardsCopyKey extends InheritedWidget {
 class _CardPanePainter extends BoxPainter {
   final CardPane pane;
 
-  _CardPanePainter(this.pane, super.onChanged) {
-    // Its noise drawn again once the shader that folds it is in.
-    if (pane.noise != null) Effects.ready.addListener(_ready);
-  }
-
-  void _ready() => onChanged?.call();
-
-  @override
-  void dispose() {
-    Effects.ready.removeListener(_ready);
-    super.dispose();
-  }
+  _CardPanePainter(this.pane, super.onChanged);
 
   /// As a [BoxShadow] of blur radius 14 would have it.
   static final _glowSigma = Shadow.convertRadiusToSigma(14);
@@ -1408,19 +1385,7 @@ class _CardPanePainter extends BoxPainter {
     // a clip is drawn into the stencil and drawn out again, for each card
     // on every frame of a scroll.
     if (pane.effects.isEmpty) {
-      // A glass card's noise, folded into its ink: under an ink of alpha
-      // a, noise over what is under shows as the ink moved by (1 − a) / a
-      // of it ([Effects.foldNoise]). Laid from the card's layer's corner,
-      // a pixel of the tile to one of the screen's.
-      final tile = switch (pane.noise) {
-        final noise? => Effects.foldedTile(noise, pane.ink, always: true),
-        null => null,
-      };
-      canvas.drawRRect(
-        shape,
-        tile?.paintAt(Offset.zero, configuration.devicePixelRatio ?? 1) ??
-            (Paint()..color = pane.ink),
-      );
+      canvas.drawRRect(shape, Paint()..color = pane.ink);
       return;
     }
     // The cards' effects, over the pane alone: its words stand on it.
