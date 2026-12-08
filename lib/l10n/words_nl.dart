@@ -943,6 +943,7 @@ const Map<String, Object> nl = {
   'fx_group_content': "Inhoud",
   'fx_group_colours': "Alleen kleuren",
   'fx_surface_bar': "Tabbalk en plus",
+  'fx_surface_selection': "Gekozen tab",
   'fx_surface_sidebar': "Zijpanelen",
   'fx_surface_popups': "Bladen en dialogen",
   'fx_surface_menus': "Menu's en meldingen",

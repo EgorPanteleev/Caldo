@@ -261,9 +261,15 @@ class Look {
   /// colour over the palette's ([Surface.owns]) is built of the palette as
   /// shipped; the rest of [p] as it stands, so a glass over a ground set to
   /// another colour is tinted with it, and the chips follow the fields.
-  /// The outline's unset colour follows the effective field and muted text.
+  /// The outline's unset colour follows the effective field and muted text,
+  /// and so does the picked tab's.
   Color stockIn(Surface surface, AppPalette p, Brightness brightness) {
     if (surface == Surface.outlines) return p.defaultRim;
+    if (surface == Surface.selection) {
+      return p.tabSelection.withValues(
+        alpha: surface.fillAs(glass: glassOf(surface)),
+      );
+    }
     final from = surface.owns
         ? Tweaks.instance.applyTo(
             brightness == Brightness.dark ? AppPalette.dark : AppPalette.light,

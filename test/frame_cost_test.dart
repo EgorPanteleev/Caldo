@@ -188,6 +188,32 @@ void main() {
     await drain(tester);
   });
 
+  testWidgets("the picked tab's glass keeps its copy apart from the bar's", (
+    tester,
+  ) async {
+    Look.current = Look.defaults
+        .withEffects(Surface.selection, [Effect(EffectKind.blur)])
+        .withEffects(Surface.bar, [Effect(EffectKind.blur)]);
+    await pumpHome(tester);
+    BackdropKey? keyIn(Finder of) => tester
+        .widgetList<BackdropFilter>(
+          find.descendant(of: of, matching: find.byType(BackdropFilter)),
+        )
+        .first
+        .backdropGroupKey;
+    final pill = find.byWidgetPredicate(
+      (w) => w is SurfaceBox && w.surface == Surface.selection,
+    );
+    expect(pill, findsOneWidget);
+    // It lies over the bar: on the bar's copy, Flutter would draw only
+    // one of the two blurs.
+    final bar = keyIn(find.byKey(tabBarKey));
+    expect(bar, isNotNull);
+    expect(keyIn(pill), isNotNull);
+    expect(keyIn(pill), isNot(bar));
+    await drain(tester);
+  });
+
   testWidgets("the calendar's own glass keeps its copy apart from the bar's", (
     tester,
   ) async {

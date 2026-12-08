@@ -122,6 +122,10 @@ class AppPalette extends ThemeExtension<AppPalette> {
   /// The outline's unset colour, also used to fill the inner add button.
   Color get defaultRim => Color.lerp(field, muted, 0.26)!;
 
+  /// The pill behind the picked tab, as built: a step quieter than the
+  /// rim round it, so the rim still reads round the picked tab.
+  Color get tabSelection => Color.lerp(field, muted, 0.18)!;
+
   static const dark = AppPalette(
     bg: AppColors.darkBg,
     sidebar: AppColors.darkSidebar,

@@ -922,6 +922,7 @@ const Map<String, Object> en = {
   'fx_group_content': "Content",
   'fx_group_colours': "Colours only",
   'fx_surface_bar': "Tab bar and plus",
+  'fx_surface_selection': "Tab bar selection",
   'fx_surface_sidebar': "Side panels",
   'fx_surface_popups': "Sheets and dialogs",
   'fx_surface_menus': "Menus and notices",

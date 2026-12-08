@@ -949,6 +949,7 @@ const Map<String, Object> fr = {
   'fx_group_content': "Contenu",
   'fx_group_colours': "Couleurs seules",
   'fx_surface_bar': "Barre d'onglets et plus",
+  'fx_surface_selection': "Onglet sélectionné",
   'fx_surface_sidebar': "Panneaux latéraux",
   'fx_surface_popups': "Volets et dialogues",
   'fx_surface_menus': "Menus et avis",

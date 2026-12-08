@@ -250,6 +250,49 @@ void main() {
     expect(Look.fromStorage(look.toStorage()), look);
   });
 
+  test('the tab bar selection is a surface of its own, on a pipeline too', () {
+    // As built, the grey it always was, whole, following the field.
+    final p = AppPalette.dark;
+    expect(
+      Look.defaults.stockIn(Surface.selection, p, Brightness.dark),
+      Color.lerp(p.field, p.muted, 0.18),
+    );
+    const red = Color(0xFFCC2222);
+    expect(
+      Look.defaults.stockIn(
+        Surface.selection,
+        p.copyWith(field: red),
+        Brightness.dark,
+      ),
+      Color.lerp(red, p.muted, 0.18),
+    );
+    // A blur makes it a glass at the bar's 60%, its colour untouched.
+    final glass = Look.defaults.withEffects(Surface.selection, [
+      Effect(EffectKind.blur),
+    ]);
+    expect(glass.glassOf(Surface.selection), isTrue);
+    expect(glass.stockIn(Surface.selection, p, Brightness.dark).a, 0.6);
+    expect(glass.colourOf(Surface.selection, Brightness.dark), isNull);
+
+    // On the bar's pipeline it is drawn with the bar's run and colour,
+    // and kept so.
+    const blue = Color(0x8C2244AA);
+    final run = [Effect(EffectKind.blur, {'radius': 24.0})];
+    var look = Look.defaults
+        .withEffects(Surface.bar, run)
+        .withColour(Surface.bar, Brightness.dark, blue)
+        .savePipeline(
+          'Bar',
+          surface: Surface.bar,
+          brightness: Brightness.dark,
+          colour: blue,
+        );
+    look = look.using(Surface.selection, look.pipelines.single);
+    expect(look.effectsOf(Surface.selection), run);
+    expect(look.colourOf(Surface.selection, Brightness.dark), blue);
+    expect(Look.fromStorage(look.toStorage()), look);
+  });
+
   test('a pipeline is shared by the surfaces using it, and kept', () {
     const blue = Color(0x8C2244AA);
     final run = [

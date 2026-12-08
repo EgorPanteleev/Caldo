@@ -826,10 +826,15 @@ class _TabBar extends StatelessWidget {
                   top: 0,
                   bottom: 0,
                   width: width,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Color.lerp(p.field, p.muted, 0.18),
-                      borderRadius: BorderRadius.circular(_height / 2),
+                  // Its own surface, so it can be given a colour and
+                  // effects apart from the bar's. A glass reads its own
+                  // copy of the screen, not the shell's: it lies over the
+                  // bar, and overlapping filters on one copy draw only one.
+                  child: BackdropGroup(
+                    child: SurfaceBox(
+                      surface: Surface.selection,
+                      radius: BorderRadius.circular(_height / 2),
+                      child: const SizedBox.expand(),
                     ),
                   ),
                 ),
