@@ -1364,7 +1364,16 @@ class _CardsCopyKey extends InheritedWidget {
 class _CardPanePainter extends BoxPainter {
   final CardPane pane;
 
-  _CardPanePainter(this.pane, super.onChanged);
+  _CardPanePainter(this.pane, super.onChanged) {
+    // Drawn again from its tile once that is in ([Effects.paintSolid]).
+    if (onChanged case final changed?) Effects.ready.addListener(changed);
+  }
+
+  @override
+  void dispose() {
+    if (onChanged case final changed?) Effects.ready.removeListener(changed);
+    super.dispose();
+  }
 
   /// As a [BoxShadow] of blur radius 14 would have it.
   static final _glowSigma = Shadow.convertRadiusToSigma(14);

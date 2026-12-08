@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
 import '../l10n/strings.dart';
+import 'effect_pixels.dart';
 
 /// Where a [Surface] is listed in Settings › Appearance › Surfaces, like
 /// with like: what is everywhere, what pops up, what is touched, what is
@@ -470,6 +471,9 @@ abstract final class Effects {
   static void _changed() {
     _built.clear();
     _tiles.clear();
+    // Tiles still being made were made without it.
+    _making.clear();
+    _round++;
     ready.value++;
   }
 
@@ -707,10 +711,12 @@ abstract final class Effects {
   /// off the screen, every frame; with noise on the cards, the ground and
   /// the calendar, those were most of what a frame of a scroll cost.
   /// [ratio] is the screen's pixels to a point: the tile is drawn a pixel
-  /// of it to a pixel of the screen. [opacity] lets it through at that
-  /// much; [origin], where the tile is laid from, is the shape's corner
-  /// unless a surface painted in parts lays them all from one; those
-  /// parts are not [smooth]ed at their edges.
+  /// of it to a pixel of the screen. Until the tile is made, the effects
+  /// are run over a layer as they were; [ready] ticks when it is in.
+  /// [opacity] lets it through at that much; [origin], where the tile is
+  /// laid from, is the shape's corner unless a surface painted in parts
+  /// lays them all from one; those parts are not [smooth]ed at their
+  /// edges.
   static void paintSolid(
     Canvas canvas,
     RRect shape,
@@ -741,7 +747,7 @@ abstract final class Effects {
       }
       return;
     }
-    if (_tileOf(effects, colour, stages) case final tile?) {
+    if (_tileOf(effects, colour) case final tile?) {
       canvas.drawRRect(
         shape,
         tile.paintAt(origin ?? shape.outerRect.topLeft, ratio)
@@ -772,13 +778,10 @@ abstract final class Effects {
     (e) => e.kind == EffectKind.image || e.kind == EffectKind.refraction,
   );
 
-  /// [effects] over a fill of [colour], drawn once through [stages] and
-  /// kept; null for those a tile can't stand in for ([tiled]).
-  static EffectTile? _tileOf(
-    List<Effect> effects,
-    Color colour,
-    List<ui.ImageFilter> stages,
-  ) {
+  /// [effects] over a fill of [colour] as a tile, once it is made
+  /// ([_baked]); null until then, and for those a tile can't stand in for
+  /// ([tiled]).
+  static EffectTile? _tileOf(List<Effect> effects, Color colour) {
     if (!tiled(effects)) return null;
     // The noise is the only thing that differs from pixel to pixel; a
     // tile this size repeats too far apart to be seen in it. Anything else
@@ -787,34 +790,107 @@ abstract final class Effects {
       _TileKey(effects, colour, folded: false),
       shaded(effects) ? _noiseTile : 4,
       colour,
-      stages,
+      () => pixelSteps(effects),
     );
   }
 
-  /// The tile kept as [key], else [colour] drawn through [stages] into one
-  /// [size] pixels square, and kept.
-  static EffectTile _baked(
+  /// The tile kept as [key]; else null, and [colour] run through [steps]'
+  /// into one [size] pixels square is begun, to be kept and [ready] ticked
+  /// when it is in. Its pixels are worked out here ([effectPixels]) and
+  /// handed over as a picture's are: drawn by the GPU off the screen
+  /// (`toImageSync`), on some phones every tile came with a corner of
+  /// coloured blocks (asked 2026-12-08).
+  static EffectTile? _baked(
     _TileKey key,
     int size,
     Color colour,
-    List<ui.ImageFilter> stages,
+    List<PixelStep> Function() steps,
   ) {
     final kept = _tiles.remove(key);
     if (kept != null) return _tiles[key] = kept;
-    final rect = Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble());
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    paintThrough(canvas, rect, stages, () {
-      if (colour.a > 0) canvas.drawRect(rect, Paint()..color = colour);
-    });
-    final picture = recorder.endRecording();
-    final made = EffectTile._(picture.toImageSync(size, size));
-    picture.dispose();
-    _tiles[key] = made;
-    // Let go of, not disposed: a painter may hold one yet. Its image goes
-    // when nothing does.
-    if (_tiles.length > _keptTiles) _tiles.remove(_tiles.keys.first);
-    return made;
+    if (_making.contains(key)) return null;
+    final round = _round;
+    _making.add(key);
+    ui.decodeImageFromPixels(
+      effectPixels([colour.r, colour.g, colour.b, colour.a], steps(), size),
+      size,
+      size,
+      ui.PixelFormat.rgba8888,
+      (image) {
+        // Made for shaders since come in ([_changed]): made again.
+        if (round != _round) {
+          image.dispose();
+          return;
+        }
+        _making.remove(key);
+        _tiles[key] = EffectTile._(image);
+        // Let go of, not disposed: a painter may hold one yet. Its image
+        // goes when nothing does.
+        if (_tiles.length > _keptTiles) _tiles.remove(_tiles.keys.first);
+        ready.value++;
+      },
+    );
+    return null;
+  }
+
+  /// Tiles being made ([_baked]).
+  static final _making = <_TileKey>{};
+
+  /// Counts the shaders' and pictures' comings in ([_changed]): a tile
+  /// begun before the last is not kept.
+  static var _round = 0;
+
+  /// Whether a tile begun is not in yet.
+  @visibleForTesting
+  static bool get makingTiles => _making.isNotEmpty;
+
+  /// [effects] as [_filter] draws them over a fill, pixel by pixel: a blur
+  /// of one colour all over is that colour.
+  @visibleForTesting
+  static List<PixelStep> pixelSteps(List<Effect> effects) => [
+    for (final e in blurFirst(effects))
+      ?switch (e.kind) {
+        EffectKind.blur when e.number('brightness') != 1 => MatrixStep(
+          _scale(
+            e.number('brightness'),
+            e.number('brightness'),
+            e.number('brightness'),
+          ),
+        ),
+        EffectKind.color => _colourStep(
+          Color(e['colour'] as int),
+          e['blend'] as int,
+        ),
+        EffectKind.luminosity => MatrixStep(
+          luminosity(
+            shift: e.number('shift'),
+            multiplier: e.number('multiplier'),
+            contrast: e.number('contrast'),
+            centre: e.number('centre'),
+            saturation: e.number('saturation'),
+          ),
+        ),
+        // Drawn as the shader is, and only where it would be.
+        EffectKind.noise
+            when shaders &&
+                _hasShaderWork(e) &&
+                _programs.containsKey(e.kind.shader) =>
+          NoiseStep(e.number('noise'), e.number('lightness')),
+        _ => null,
+      },
+  ];
+
+  /// The colour effect as [colourFilter] draws it, pixel by pixel.
+  static PixelStep _colourStep(Color colour, int blend) {
+    if (_blendOf(blend) case final mode?) {
+      return BlendStep([
+        colour.r,
+        colour.g,
+        colour.b,
+        colour.a,
+      ], PixelBlend.values.byName(mode.name));
+    }
+    return MatrixStep(_plusDarker(colour));
   }
 
   /// How strong [noise] is drawn over a glass's [colour] when folded into
@@ -855,13 +931,12 @@ abstract final class Effects {
     if (!shaders || program == null) return null;
     final strength = foldedStrength(noise, colour);
     if (strength == null) return null;
-    return _baked(_TileKey([noise], colour, folded: true), _noiseTile, colour, [
-      ui.ImageFilter.shader(
-        program.fragmentShader()
-          ..setFloat(2, strength)
-          ..setFloat(3, noise.number('lightness')),
-      ),
-    ]);
+    return _baked(
+      _TileKey([noise], colour, folded: true),
+      _noiseTile,
+      colour,
+      () => [NoiseStep(strength, noise.number('lightness'))],
+    );
   }
 
   /// [effects] of a glass in [colour] as they are drawn ([blurFirst]),
@@ -1025,35 +1100,43 @@ abstract final class Effects {
   /// mode. All but "plus darker" are the renderer's own; that one is the
   /// colour less one added on, which a matrix does.
   static ColorFilter colourFilter(Color colour, int blend) {
-    final mode = switch (blendModes[blend]) {
-      'normal' => BlendMode.srcOver,
-      'multiply' => BlendMode.multiply,
-      'screen' => BlendMode.screen,
-      'overlay' => BlendMode.overlay,
-      'darken' => BlendMode.darken,
-      'lighten' => BlendMode.lighten,
-      'plusLighter' => BlendMode.plus,
-      'colorDodge' => BlendMode.colorDodge,
-      'colorBurn' => BlendMode.colorBurn,
-      'hardLight' => BlendMode.hardLight,
-      'softLight' => BlendMode.softLight,
-      'difference' => BlendMode.difference,
-      'exclusion' => BlendMode.exclusion,
-      'hue' => BlendMode.hue,
-      'saturation' => BlendMode.saturation,
-      'color' => BlendMode.color,
-      'luminosity' => BlendMode.luminosity,
-      _ => null,
-    };
-    if (mode != null) return ColorFilter.mode(colour, mode);
+    if (_blendOf(blend) case final mode?) return ColorFilter.mode(colour, mode);
+    return ColorFilter.matrix(_plusDarker(colour));
+  }
+
+  /// The renderer's blend for Blur my Shell's [blend]; null for "plus
+  /// darker", which it has none of.
+  static BlendMode? _blendOf(int blend) => switch (blendModes[blend]) {
+    'normal' => BlendMode.srcOver,
+    'multiply' => BlendMode.multiply,
+    'screen' => BlendMode.screen,
+    'overlay' => BlendMode.overlay,
+    'darken' => BlendMode.darken,
+    'lighten' => BlendMode.lighten,
+    'plusLighter' => BlendMode.plus,
+    'colorDodge' => BlendMode.colorDodge,
+    'colorBurn' => BlendMode.colorBurn,
+    'hardLight' => BlendMode.hardLight,
+    'softLight' => BlendMode.softLight,
+    'difference' => BlendMode.difference,
+    'exclusion' => BlendMode.exclusion,
+    'hue' => BlendMode.hue,
+    'saturation' => BlendMode.saturation,
+    'color' => BlendMode.color,
+    'luminosity' => BlendMode.luminosity,
+    _ => null,
+  };
+
+  /// "Plus darker": [colour] less one added on.
+  static List<double> _plusDarker(Color colour) {
     final a = colour.a;
     double less(double c) => (c - 1) * a * 255;
-    return ColorFilter.matrix([
+    return [
       1, 0, 0, 0, less(colour.r), //
       0, 1, 0, 0, less(colour.g),
       0, 0, 1, 0, less(colour.b),
       0, 0, 0, 1, 0,
-    ]);
+    ];
   }
 
   static List<double> _scale(double r, double g, double b) => [

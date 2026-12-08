@@ -201,13 +201,14 @@ class _SolidPainter extends CustomPainter {
   final List<Effect> effects;
   final double pixelRatio;
 
+  // Drawn again from its tile once that is in ([Effects.paintSolid]).
   _SolidPainter({
     required this.colour,
     required this.radius,
     required this.oval,
     required this.effects,
     required this.pixelRatio,
-  });
+  }) : super(repaint: Effects.ready);
 
   @override
   void paint(Canvas canvas, Size size) {
