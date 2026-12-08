@@ -4315,7 +4315,8 @@ IFS= read -r unused
 
         await tester.longPress(grouped);
         await tester.pump();
-        expect(background(grouped), palette.panelHi);
+        // Picked, a row keeps its colour: only its logo is marked.
+        expect(background(grouped), Colors.transparent);
         expect(background(ungrouped), Colors.transparent);
       });
     }
@@ -7648,10 +7649,50 @@ IFS= read -r unused
         );
         expect(find.byIcon(Icons.push_pin), findsOneWidget);
 
+        // No hairlines between the chats.
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is DecoratedBox &&
+                w.decoration is BoxDecoration &&
+                (w.decoration as BoxDecoration).shape != BoxShape.circle &&
+                (w.decoration as BoxDecoration).border != null,
+          ),
+          findsNothing,
+        );
+
+        // A picked chat is marked as Telegram marks one: a tick on green
+        // in its logo's corner, its row left uncoloured; the rest keep
+        // their state marks.
+        final ticks = find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              (w.decoration as BoxDecoration?)?.color ==
+                  const Color(0xFF78BF55),
+        );
+        expect(ticks, findsNothing);
         await tester.longPress(find.text('Alpha'));
         await tester.pump();
         expect(find.text(s.selectedCount(1)), findsOneWidget);
         expect(Selection.anyActive, isTrue);
+        expect(ticks, findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.ancestor(
+              of: find.text('Alpha'),
+              matching: find.byType(InkWell),
+            ),
+            matching: ticks,
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .element(find.text('Alpha'))
+              .findAncestorWidgetOfExactType<Material>()!
+              .color,
+          Colors.transparent,
+        );
         expect(find.byTooltip(s.chatPin), findsOneWidget);
         // Alpha's program runs: it can be stopped.
         expect(find.byTooltip(s.chatStop), findsOneWidget);
@@ -7673,6 +7714,7 @@ IFS= read -r unused
         await tester.tap(find.byTooltip(s.chatSelectAll));
         await tester.pump();
         expect(find.text(s.selectedCount(3)), findsOneWidget);
+        expect(ticks, findsNWidgets(3));
         expect(find.byTooltip(s.chatSelectAll), findsNothing);
 
         // Back puts them down, and stays on the tab.
