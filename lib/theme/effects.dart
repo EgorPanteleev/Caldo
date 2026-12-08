@@ -469,6 +469,7 @@ abstract final class Effects {
   /// built again.
   static void _changed() {
     _built.clear();
+    _tiles.clear();
     ready.value++;
   }
 
@@ -584,6 +585,53 @@ abstract final class Effects {
   /// screen, a liquid glass moving.
   static const _kept = 96;
 
+  /// [effects] with each colour just before a blur that can as well come
+  /// after it ([_passesBlur]) put after it, for the same picture at less
+  /// cost: before, the colour is laid over every pixel the blur reads, at
+  /// the screen's own size, in each of the head's bands; after, over the
+  /// blur's small copy of what it covers.
+  @visibleForTesting
+  static List<Effect> blurFirst(List<Effect> effects) {
+    if (!effects.any(_passesBlur)) return effects;
+    final ordered = <Effect>[];
+    final waiting = <Effect>[];
+    for (final effect in effects) {
+      if (_passesBlur(effect)) {
+        waiting.add(effect);
+        continue;
+      }
+      // A blur that dims or brightens does so after it, which a colour
+      // laid over does not pass.
+      if (effect.kind == EffectKind.blur && effect.number('brightness') == 1) {
+        ordered
+          ..add(effect)
+          ..addAll(waiting);
+      } else {
+        ordered
+          ..addAll(waiting)
+          ..add(effect);
+      }
+      waiting.clear();
+    }
+    return ordered..addAll(waiting);
+  }
+
+  /// Whether [effect] makes the same of a blur of what is under as a blur
+  /// makes of it: a colour laid over in a blend that is a sum of each
+  /// pixel's own, never past black or white — the same weighted sum the
+  /// blur takes, taken before or after. What is under a glass is the
+  /// screen, whole. The rest of the blends bend at a pixel's own
+  /// brightness, and plus lighter and darker clip there.
+  static bool _passesBlur(Effect effect) =>
+      effect.kind == EffectKind.color &&
+      const {
+        'normal',
+        'multiply',
+        'screen',
+        'hardLight',
+        'exclusion',
+      }.contains(blendModes[effect['blend'] as int]);
+
   static List<ui.ImageFilter> _stages(
     List<Effect> effects, {
     required double ratio,
@@ -593,14 +641,18 @@ abstract final class Effects {
   }) {
     final all = <ui.ImageFilter>[];
     ui.ImageFilter? stage;
-    var blurred = false;
+    var blurred = false, withShader = false;
     void close() {
-      if (stage case final filter?) all.add(filter);
+      if (stage case final filter?) {
+        all.add(filter);
+        if (withShader) _withShaders[filter] = true;
+      }
       stage = null;
       blurred = false;
+      withShader = false;
     }
 
-    for (final effect in effects) {
+    for (final effect in blurFirst(effects)) {
       final one = _filter(effect, ratio, blurShare, at);
       if (one == null) continue;
       if (stage != null && blurred && effect.kind.shader != null) close();
@@ -609,6 +661,7 @@ abstract final class Effects {
         null => one,
       };
       if (effect.kind == EffectKind.blur) blurred = true;
+      if (effect.kind.shader != null) withShader = true;
     }
     if (colour != null && colour.a > 0) {
       final over = ColorFilter.mode(colour, BlendMode.srcOver);
@@ -620,6 +673,253 @@ abstract final class Effects {
     close();
     return all;
   }
+
+  /// Stages ([stages]) with a shader of ours in them.
+  static final _withShaders = Expando<bool>();
+
+  /// Whether [stage], one of [stages]', has a shader of ours in it, and so
+  /// must read a copy of the screen of its own ([shaded]).
+  static bool shadedStage(ui.ImageFilter stage) => _withShaders[stage] ?? false;
+
+  /// Paints [shape] filled with [colour] and [effects] drawn over that
+  /// fill alone: a surface without a blur, a card's pane.
+  ///
+  /// A fill is the same everywhere, so what the effects make of it is too —
+  /// but for the noise, which only differs pixel by pixel. It is drawn once,
+  /// into a tile ([_tileOf]), and the shape is painted with the tile laid
+  /// edge to edge: one plain draw. Run as filters over a layer of its own,
+  /// as before, each card and each solid surface cost a pass of the GPU
+  /// off the screen, every frame; with noise on the cards, the ground and
+  /// the calendar, those were most of what a frame of a scroll cost.
+  /// [ratio] is the screen's pixels to a point: the tile is drawn a pixel
+  /// of it to a pixel of the screen. [opacity] lets it through at that
+  /// much; [origin], where the tile is laid from, is the shape's corner
+  /// unless a surface painted in parts lays them all from one; those
+  /// parts are not [smooth]ed at their edges.
+  static void paintSolid(
+    Canvas canvas,
+    RRect shape,
+    Color colour,
+    List<Effect> effects,
+    double ratio, {
+    double opacity = 1,
+    Offset? origin,
+    bool smooth = true,
+  }) {
+    final stages = Effects.stages(
+      effects,
+      ratio: ratio,
+      // A layer's shader is handed the layer, not the screen.
+      at: (
+        rect: Offset.zero & shape.outerRect.size * ratio,
+        radius: shape.tlRadiusX * ratio,
+      ),
+    );
+    if (stages.isEmpty) {
+      if (colour.a > 0) {
+        canvas.drawRRect(
+          shape,
+          Paint()
+            ..color = colour.withValues(alpha: colour.a * opacity)
+            ..isAntiAlias = smooth,
+        );
+      }
+      return;
+    }
+    if (_tileOf(effects, colour, stages) case final tile?) {
+      canvas.drawRRect(
+        shape,
+        tile.paintAt(origin ?? shape.outerRect.topLeft, ratio)
+          ..color = Color.fromRGBO(0, 0, 0, opacity)
+          ..isAntiAlias = smooth,
+      );
+      return;
+    }
+    canvas.save();
+    canvas.clipRRect(shape);
+    if (opacity < 1) {
+      canvas.saveLayer(
+        shape.outerRect,
+        Paint()..color = Color.fromRGBO(0, 0, 0, opacity),
+      );
+    }
+    paintThrough(canvas, shape.outerRect, stages, () {
+      if (colour.a > 0) canvas.drawRRect(shape, Paint()..color = colour);
+    });
+    if (opacity < 1) canvas.restore();
+    canvas.restore();
+  }
+
+  /// [effects] over a fill of [colour], drawn once through [stages] and
+  /// kept; null for those a tile can't stand in for: a picture, laid out by
+  /// the surface's size, and the liquid glass, which reads where it is.
+  static EffectTile? _tileOf(
+    List<Effect> effects,
+    Color colour,
+    List<ui.ImageFilter> stages,
+  ) {
+    if (effects.any(
+      (e) => e.kind == EffectKind.image || e.kind == EffectKind.refraction,
+    )) {
+      return null;
+    }
+    // The noise is the only thing that differs from pixel to pixel; a
+    // tile this size repeats too far apart to be seen in it. Anything else
+    // is one colour all over.
+    return _baked(
+      _TileKey(effects, colour, folded: false),
+      shaded(effects) ? _noiseTile : 4,
+      colour,
+      stages,
+    );
+  }
+
+  /// The tile kept as [key], else [colour] drawn through [stages] into one
+  /// [size] pixels square, and kept.
+  static EffectTile _baked(
+    _TileKey key,
+    int size,
+    Color colour,
+    List<ui.ImageFilter> stages,
+  ) {
+    final kept = _tiles.remove(key);
+    if (kept != null) return _tiles[key] = kept;
+    final rect = Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble());
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    paintThrough(canvas, rect, stages, () {
+      if (colour.a > 0) canvas.drawRect(rect, Paint()..color = colour);
+    });
+    final picture = recorder.endRecording();
+    final made = EffectTile._(picture.toImageSync(size, size));
+    picture.dispose();
+    _tiles[key] = made;
+    // Let go of, not disposed: a painter may hold one yet. Its image goes
+    // when nothing does.
+    if (_tiles.length > _keptTiles) _tiles.remove(_tiles.keys.first);
+    return made;
+  }
+
+  /// How strong [noise] is drawn over a glass's [colour] when folded into
+  /// it ([foldedNoise]): (1 − a) / a of its own. Null where the colour
+  /// can't carry it, or it is not noise that draws anything.
+  static double? foldedStrength(Effect noise, Color colour) {
+    if (noise.kind != EffectKind.noise || !_hasShaderWork(noise)) return null;
+    final alpha = colour.a;
+    if (alpha <= 0) return null;
+    final strength = noise.number('noise') * (1 - alpha) / alpha;
+    final lightness = noise.number('lightness');
+    // How far the noise moves a pixel each way, as the shader has it.
+    final darkest = (lightness - 2).clamp(-1.0, 0.0) * strength * 0.2;
+    final lightest = lightness.clamp(0.0, 1.0) * strength * 0.2;
+    // Taken past black or white, the tile stops short where the copy
+    // would have gone on to what is under: by that much at the colour's
+    // alpha. Three steps of the screen's are let pass.
+    const steps = 3 / 255;
+    for (final c in [colour.r, colour.g, colour.b]) {
+      final past = math.max(-(c + darkest), c + lightest - 1);
+      if (past * alpha > steps) return null;
+    }
+    return strength;
+  }
+
+  /// A glass of [effects] and [colour] as it is drawn: the stages to run
+  /// over what is under it ([stages]), the colours then laid [over] what
+  /// they draw, first to last, and a [tile] over those.
+  ///
+  /// Colours laid over in the normal blend at the end of the run are laid
+  /// over as they are, as the glass's own is: run as a filter, each was a
+  /// pass of the GPU off the screen.
+  ///
+  /// Noise at the end is folded into the glass's colour, as a tile
+  /// ([foldedStrength]). It comes after a blur, so it read a copy of the
+  /// screen of its own, after the blur's: the tab bar's, the plus's, each
+  /// glass card's. But it only moves each pixel lighter or darker by a
+  /// little, and the glass's colour is laid over it at its alpha a: so
+  /// what shows is the colour at a, over what is under at 1 − a, moved by
+  /// (1 − a) of the noise — the same as the colour, moved by (1 − a) / a of
+  /// the noise, laid over what is under. That is a tile, drawn once.
+  static ({List<ui.ImageFilter> stages, List<Color> over, EffectTile? tile})
+  glassOf(
+    List<Effect> effects,
+    Color colour, {
+    required double ratio,
+    Placing? at,
+  }) {
+    var rest = blurFirst(effects);
+    EffectTile? tile;
+    final program = _programs[EffectKind.noise.shader];
+    if (shaders && rest.isNotEmpty && program != null) {
+      final noise = rest.last;
+      if (foldedStrength(noise, colour) case final strength?) {
+        tile = _baked(
+          _TileKey([noise], colour, folded: true),
+          _noiseTile,
+          colour,
+          [
+            ui.ImageFilter.shader(
+              program.fragmentShader()
+                ..setFloat(2, strength)
+                ..setFloat(3, noise.number('lightness')),
+            ),
+          ],
+        );
+        rest = rest.sublist(0, rest.length - 1);
+      }
+    }
+    final (:run, :over) = laidOver(rest);
+    if (tile == null && over.isEmpty) {
+      return (
+        stages: stages(effects, ratio: ratio, colour: colour, at: at),
+        over: const [],
+        tile: null,
+      );
+    }
+    return (
+      stages: stages(run, ratio: ratio, at: at),
+      over: [...over, if (tile == null && colour.a > 0) colour],
+      tile: tile,
+    );
+  }
+
+  /// Whether [effect] is a colour laid over in the normal blend: over what
+  /// is under a glass, which is whole, the same as painting it over.
+  static bool _laidOver(Effect effect) =>
+      effect.kind == EffectKind.color && effect['blend'] == 0;
+
+  /// [effects], of a glass whose blur is graded — the head's — as its one
+  /// blur and what comes after it ([after]), which is the same however much
+  /// it is blurred: drawn once over the bands, not again in each. Null
+  /// where it has more blurs than one, or anything that must come before.
+  static ({Effect blur, List<Effect> after})? gradedBlur(List<Effect> effects) {
+    final run = blurFirst(effects);
+    if (run.isEmpty || run.first.kind != EffectKind.blur) return null;
+    final after = run.sublist(1);
+    if (after.any((e) => e.kind == EffectKind.blur)) return null;
+    return (blur: run.first, after: after);
+  }
+
+  /// The colours at the end of [effects] laid over in the normal blend,
+  /// which are painted over rather than run ([glassOf]), and the rest.
+  static ({List<Effect> run, List<Color> over}) laidOver(List<Effect> effects) {
+    var run = effects;
+    final over = <Color>[];
+    while (run.isNotEmpty && _laidOver(run.last)) {
+      over.insert(0, Color(run.last['colour'] as int));
+      run = run.sublist(0, run.length - 1);
+    }
+    return (run: run, over: over);
+  }
+
+  /// Tiles drawn lately, the latest last.
+  static final _tiles = <_TileKey, EffectTile>{};
+
+  /// How many are kept: a quarter of a megabyte each with noise. The
+  /// ground, the head and the panels, and a card of each colour on screen.
+  static const _keptTiles = 48;
+
+  /// A noisy tile's side, in pixels.
+  static const _noiseTile = 256;
 
   /// Paints [paint] through [stages] on [canvas] within [bounds]: each
   /// filter a layer over what came before it. For the surfaces without a
@@ -842,6 +1142,54 @@ class _StagesKey {
     colour,
     at,
   );
+}
+
+/// What an [EffectTile] was drawn from: [effects] over [colour], or, as a
+/// glass's, its noise [folded] into it ([Effects.foldedNoise]).
+@immutable
+class _TileKey {
+  final List<Effect> effects;
+  final Color colour;
+  final bool folded;
+
+  const _TileKey(this.effects, this.colour, {required this.folded});
+
+  @override
+  bool operator ==(Object other) =>
+      other is _TileKey &&
+      other.colour == colour &&
+      other.folded == folded &&
+      listEquals(other.effects, effects);
+
+  @override
+  int get hashCode => Object.hash(Object.hashAll(effects), colour, folded);
+}
+
+/// A fill with its effects drawn over it, a pixel of the screen to a pixel
+/// of [image], to be laid edge to edge.
+class EffectTile {
+  final ui.Image image;
+
+  EffectTile._(this.image);
+
+  /// Paints it from [origin] on, for a screen of [ratio] pixels to a
+  /// point. Taken pixel for pixel, never smoothed: the noise is a pixel's.
+  Paint paintAt(Offset origin, double ratio) {
+    final scale = 1 / ratio;
+    return Paint()
+      ..shader = ImageShader(
+        image,
+        TileMode.repeated,
+        TileMode.repeated,
+        Float64List.fromList([
+          scale, 0, 0, 0, //
+          0, scale, 0, 0,
+          0, 0, 1, 0,
+          origin.dx, origin.dy, 0, 1,
+        ]),
+        filterQuality: FilterQuality.none,
+      );
+  }
 }
 
 /// Reads one surface's run as [Look] keeps it; unreadable effects are
