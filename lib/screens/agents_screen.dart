@@ -749,7 +749,7 @@ class _PickedTick extends CustomPainter {
       Paint()
         ..color = Colors.white
         ..style = PaintingStyle.stroke
-        ..strokeWidth = w * 0.13
+        ..strokeWidth = w * 0.1
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
@@ -789,7 +789,7 @@ class _ChatLogo extends StatelessWidget {
         : size >= _RowShape.logo
         ? 9.0
         : 8.0;
-    final disc = picked ? 22.0 : mark + (size >= 60 ? 10 : 6);
+    final disc = picked ? 18.0 : mark + (size >= 60 ? 10 : 6);
     return SizedBox.square(
       dimension: size,
       child: Stack(
@@ -809,8 +809,8 @@ class _ChatLogo extends StatelessWidget {
               ),
               child: picked
                   ? Container(
-                      width: disc - 4,
-                      height: disc - 4,
+                      width: disc - 3,
+                      height: disc - 3,
                       decoration: BoxDecoration(
                         color: _pickedGreen,
                         shape: BoxShape.circle,
