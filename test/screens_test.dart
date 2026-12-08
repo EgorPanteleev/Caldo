@@ -957,8 +957,17 @@ void main() {
         .map((e) => tester.getRect(find.byWidget(e.widget)));
     expect(calendars(), [screen]);
 
-    // Opened, still the one: the month runs on to the foot on it.
-    await tester.drag(find.byKey(calendarHandleKey), const Offset(0, 320));
+    // The week pager shares the same backdrop as the rest of the screen.
+    final handle = find.byKey(calendarHandleKey);
+    await tester.drag(handle, const Offset(0, -320));
+    await tester.pumpAndSettle();
+    expect(calendars(), [screen]);
+    expect(find.byType(MonthGrid).hitTestable(), findsOneWidget);
+    await tester.drag(handle, const Offset(0, 320));
+    await tester.pumpAndSettle();
+
+    // The opened month runs on to the foot of the same backdrop.
+    await tester.drag(handle, const Offset(0, 320));
     await tester.pumpAndSettle();
     expect(calendars(), [screen]);
     await drainDatabase(tester);
