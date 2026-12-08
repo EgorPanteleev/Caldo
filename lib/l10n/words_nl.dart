@@ -933,6 +933,7 @@ const Map<String, Object> nl = {
   'fx_surface_muted': "Bijtekst",
   'fx_surface_faint': "Vage tekst",
   'fx_surface_lines': "Lijnen en randen",
+  'fx_surface_outlines': "Omtrekken",
   'fx_orderOwn':
       "Van eerste tot laatste over het vlak zelf getekend, niet over wat erop staat; sleep er een aan de greep om de volgorde te wijzigen.",
   'fx_surface_head': "Bovenkant van schermen",

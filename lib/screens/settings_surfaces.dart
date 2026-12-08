@@ -1601,6 +1601,7 @@ const _surfaceIcons = {
   Surface.muted: Icons.short_text_rounded,
   Surface.faint: Icons.notes_rounded,
   Surface.lines: Icons.horizontal_rule_rounded,
+  Surface.outlines: Icons.rounded_corner_rounded,
   Surface.signals: Icons.traffic_outlined,
 };
 

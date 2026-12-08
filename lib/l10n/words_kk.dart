@@ -918,6 +918,7 @@ const Map<String, Object> kk = {
   'fx_surface_muted': "Қосымша мәтін",
   'fx_surface_faint': "Бозғылт мәтін",
   'fx_surface_lines': "Сызықтар мен жиектер",
+  'fx_surface_outlines': "Контурлар",
   'fx_orderOwn':
       "Бірінен соң бірі беттің өзіне салынады, оның үстіндегіге емес; ретін өзгерту үшін тұтқасынан сүйреңіз.",
   'fx_surface_head': "Экрандардың жоғарғы жағы",

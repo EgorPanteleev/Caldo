@@ -298,13 +298,17 @@ class Look {
   /// [p], a palette of [brightness], with the colours set here of the
   /// surfaces that own one of its colours ([Surface.owns]) laid over it,
   /// opaque: what reads the palette rather than drawing a surface follows
-  /// them.
+  /// them. The outlines keep their alpha: one is only ever drawn, never
+  /// laid under anything, and faded is how it is made quieter or gone.
   AppPalette applyTo(AppPalette p, Brightness brightness) {
     var out = p;
     for (final surface in Surface.values) {
       if (!surface.owns) continue;
       if (colourOf(surface, brightness) case final colour?) {
-        out = out.withField(surface.palette!, colour.withValues(alpha: 1));
+        out = out.withField(
+          surface.palette!,
+          surface == Surface.outlines ? colour : colour.withValues(alpha: 1),
+        );
       }
     }
     return out;

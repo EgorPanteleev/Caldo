@@ -1465,12 +1465,9 @@ class BarRoom extends InheritedWidget {
   /// where one 12 points from either edge read as a band across it.
   static const tabsSide = 23.0;
 
-  /// The rim round the tab bar, its plus, and the add field and its button.
-  /// In the field's grey it was a step off the bar's own fill and all but
-  /// gone on a phone; measured off another app's bar the user pointed at,
-  /// the edge there is two and a half times as bright as the fill inside
-  /// it, and about a point and a half wide.
-  static Color rim(AppPalette p) => Color.lerp(p.field, p.muted, 0.26)!;
+  /// The rim round the tab bar, its plus, and the add field and its button
+  /// ([AppPalette.rim], set on Surfaces' Outlines page).
+  static Color rim(AppPalette p) => p.rim;
 
   static const rimWidth = 1.4;
 

@@ -109,6 +109,10 @@ enum Surface {
   /// Hairlines and the rims of sheets and dialogs.
   lines(SurfaceGroup.colours, palette: 'border', owns: true, effects: false),
 
+  /// The outline round the tab bar and its plus, and the fields and bars
+  /// that take their place or match them (`AppPalette.rim`).
+  outlines(SurfaceGroup.colours, palette: 'rim', owns: true, effects: false),
+
   /// The colours that say something: danger, overdue, Sundays, holidays,
   /// a usage limit, a task in progress, the priorities ([Signal]).
   signals(SurfaceGroup.colours, effects: false);

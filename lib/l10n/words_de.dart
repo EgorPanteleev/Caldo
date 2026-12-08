@@ -938,6 +938,7 @@ const Map<String, Object> de = {
   'fx_surface_muted': "Nebentext",
   'fx_surface_faint': "Blasser Text",
   'fx_surface_lines': "Linien und Ränder",
+  'fx_surface_outlines': "Umrisse",
   'fx_orderOwn':
       "Der Reihe nach über die Fläche selbst gezeichnet, nicht über das, was darauf steht; zum Umordnen am Griff ziehen.",
   'fx_surface_head': "Oben auf den Seiten",

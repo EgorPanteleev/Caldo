@@ -971,6 +971,7 @@ const Map<String, Object> be = {
   'fx_surface_muted': "Другасны тэкст",
   'fx_surface_faint': "Бледны тэкст",
   'fx_surface_lines': "Лініі і рамкі",
+  'fx_surface_outlines': "Абводкі",
   'fx_orderOwn':
       "Малююцца па чарзе, ад першага да апошняга, па-над самой паверхняй, а не тым, што на ёй; перацягніце за ручку, каб змяніць парадак.",
   'fx_surface_head': "Верх экранаў",

@@ -6,7 +6,7 @@ import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/theme/pipeline.dart';
 import 'package:flutter/material.dart'
-    show Brightness, Color, ColorFilter, Rect, ThemeMode;
+    show Brightness, Color, ColorFilter, Colors, Rect, ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -199,6 +199,52 @@ void main() {
       Look.fromStorage('{"v":3,"colours":{"dark.cards":1,"dark.nope":1}}'),
       Look.defaults,
     );
+  });
+
+  test('the outlines are set per theme, at their own alpha', () {
+    // As built, made of the field and the muted words, and following them.
+    final built = Color.lerp(
+      AppPalette.dark.field,
+      AppPalette.dark.muted,
+      0.26,
+    );
+    expect(AppPalette.dark.rim, built);
+    expect(
+      Look.defaults.applyTo(AppPalette.dark, Brightness.dark).rim,
+      built,
+    );
+    const red = Color(0xFFCC2222);
+    expect(
+      Look.defaults
+          .withColour(Surface.field, Brightness.dark, red)
+          .applyTo(AppPalette.dark, Brightness.dark)
+          .rim,
+      Color.lerp(red, AppPalette.dark.muted, 0.26),
+    );
+    // Set, it is the colour as picked, faded or not, in that theme alone.
+    const faded = Color(0x40CC2222);
+    final look = Look.defaults.withColour(
+      Surface.outlines,
+      Brightness.dark,
+      faded,
+    );
+    final dark = look.applyTo(AppPalette.dark, Brightness.dark);
+    expect(dark.rim, faded);
+    expect(dark.copyWith(panel: red).rim, faded);
+    expect(dark.lerp(dark, 0.5).rim, faded);
+    expect(
+      look.applyTo(AppPalette.light, Brightness.light).rim,
+      AppPalette.light.rim,
+    );
+    expect(
+      look
+          .withColour(Surface.outlines, Brightness.dark, Colors.transparent)
+          .applyTo(AppPalette.dark, Brightness.dark)
+          .rim
+          .a,
+      0,
+    );
+    expect(Look.fromStorage(look.toStorage()), look);
   });
 
   test('a pipeline is shared by the surfaces using it, and kept', () {

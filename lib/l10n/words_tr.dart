@@ -913,6 +913,7 @@ const Map<String, Object> tr = {
   'fx_surface_muted': "İkincil metin",
   'fx_surface_faint': "Soluk metin",
   'fx_surface_lines': "Çizgiler ve kenarlıklar",
+  'fx_surface_outlines': "Dış çizgiler",
   'fx_orderOwn':
       "Yüzeyin kendisinin üzerine, üstünde duranın değil, ilkten sona çizilir; sırayı değiştirmek için tutamacından sürükleyin.",
   'fx_surface_head': "Ekranların üstü",

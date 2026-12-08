@@ -912,6 +912,7 @@ const Map<String, Object> en = {
   'fx_surface_muted': "Secondary text",
   'fx_surface_faint': "Faint text",
   'fx_surface_lines': "Lines and borders",
+  'fx_surface_outlines': "Outlines",
   'fx_orderOwn':
       "Drawn first to last over the surface itself, not over what stands on it; drag one by its handle to change the order.",
   'fx_surface_head': "Top of screens",

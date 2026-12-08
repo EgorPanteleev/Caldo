@@ -92,6 +92,10 @@ class AppPalette extends ThemeExtension<AppPalette> {
   /// The calendar's own ground, set apart from the rest of the app.
   final Color calendar;
 
+  /// The outline set on Surfaces' Outlines page, at its own alpha, or null
+  /// as built ([rim]).
+  final Color? rimSet;
+
   const AppPalette({
     required this.bg,
     required this.sidebar,
@@ -103,7 +107,17 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.muted,
     required this.faint,
     required this.calendar,
+    this.rimSet,
   });
+
+  /// The rim round the tab bar, its plus, and the add field and its button.
+  /// In the field's grey it was a step off the bar's own fill and all but
+  /// gone on a phone; measured off another app's bar the user pointed at,
+  /// the edge there is two and a half times as bright as the fill inside
+  /// it, and about a point and a half wide. Made of the field and the muted
+  /// words as built, so it follows them when they are set; its own once
+  /// set, at its own alpha, so it can be faded or taken away.
+  Color get rim => rimSet ?? Color.lerp(field, muted, 0.26)!;
 
   static const dark = AppPalette(
     bg: AppColors.darkBg,
@@ -143,6 +157,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     Color? muted,
     Color? faint,
     Color? calendar,
+    Color? rim,
   }) => AppPalette(
     bg: bg ?? this.bg,
     sidebar: sidebar ?? this.sidebar,
@@ -154,6 +169,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     muted: muted ?? this.muted,
     faint: faint ?? this.faint,
     calendar: calendar ?? this.calendar,
+    rimSet: rim ?? rimSet,
   );
 
   /// This with the colour named [field], as [Tweaks.palette] names them,
@@ -169,6 +185,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     'muted' => copyWith(muted: colour),
     'faint' => copyWith(faint: colour),
     'calendar' => copyWith(calendar: colour),
+    'rim' => copyWith(rim: colour),
     _ => throw ArgumentError(field),
   };
 
@@ -186,6 +203,9 @@ class AppPalette extends ThemeExtension<AppPalette> {
       muted: Color.lerp(muted, other.muted, t)!,
       faint: Color.lerp(faint, other.faint, t)!,
       calendar: Color.lerp(calendar, other.calendar, t)!,
+      rimSet: rimSet == null && other.rimSet == null
+          ? null
+          : Color.lerp(rim, other.rim, t),
     );
   }
 }
