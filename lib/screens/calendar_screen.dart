@@ -101,6 +101,11 @@ class _CalendarScreenState extends State<CalendarScreen>
   /// The grid's box, for finding the day a carried card is held over.
   final _grid = GlobalKey();
 
+  /// The day panel's box and the calendar's surface behind the screen: the
+  /// surface is cut away where the panel stands ([_AroundPanel]).
+  final _panel = GlobalKey();
+  final _backdrop = GlobalKey();
+
   /// A card carried up out of the day's list, perhaps onto another day.
   late final _carry = Carry<DateTime>(resolve: _dayUnder, shrinkTo: _dayTile);
 
@@ -1156,305 +1161,328 @@ class _CalendarScreenState extends State<CalendarScreen>
           // the status bar, the header, the month and the strip under the
           // tab bar are one piece of it. Drawn in a box of its own each, a
           // colour or effects set for it left the status bar on the ground
-          // and each box's effects ending at its edges.
-          body: SurfaceBox(
-            colour: p.calendar,
-            surface: Surface.calendar,
-            child: SafeArea(
-              // The backdrop covers the status bar, and the header's
-              // controls sit below it.
-              left: false,
-              right: false,
-              bottom: false,
-              child: Column(
-                children: [
-                  Column(
-                    children: [
-                      _MonthBar(
-                        title: Dates.monthTitle(shownMonth),
-                        onToday: _jumpToToday,
-                        onSearch: () => openSearch(context),
-                      ),
-                      AnimatedBuilder(
-                        animation: _expansion,
-                        builder: (context, _) => WeekdayRow(
-                          mondayFirst: mondayFirst,
-                          expansion: math.max(0.0, _expansion.value),
-                        ),
-                      ),
-                    ],
+          // and each box's effects ending at its edges. It is cut away
+          // where the day stands, which is on the ground as on Schedule:
+          // under a see-through panel the month's colour read through, and
+          // the day and the month as one field.
+          body: Stack(
+            children: [
+              Positioned.fill(
+                child: ClipPath(
+                  key: _backdrop,
+                  clipper: _AroundPanel(
+                    panel: _panel,
+                    backdrop: _backdrop,
+                    reclip: _expansion,
                   ),
-                  Expanded(
-                    child: Stack(
+                  child: SurfaceBox(
+                    colour: p.calendar,
+                    surface: Surface.calendar,
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ),
+              SafeArea(
+                // The backdrop covers the status bar, and the header's
+                // controls sit below it.
+                left: false,
+                right: false,
+                bottom: false,
+                child: Column(
+                  children: [
+                    Column(
                       children: [
-                        // A card picked up in the day's list can be carried up onto
-                        // the month and let go on another day. The calendar is its
-                        // box rather than the list, and the day it would land on is
-                        // outlined over everything, the card included.
-                        CarryArea<DateTime>(
-                          carry: _carry,
-                          onDrop: _onCarried,
-                          child: CarryMark<DateTime>(
+                        _MonthBar(
+                          title: Dates.monthTitle(shownMonth),
+                          onToday: _jumpToToday,
+                          onSearch: () => openSearch(context),
+                        ),
+                        AnimatedBuilder(
+                          animation: _expansion,
+                          builder: (context, _) => WeekdayRow(
+                            mondayFirst: mondayFirst,
+                            expansion: math.max(0.0, _expansion.value),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Expanded(
+                      child: Stack(
+                        children: [
+                          // A card picked up in the day's list can be carried up onto
+                          // the month and let go on another day. The calendar is its
+                          // box rather than the list, and the day it would land on is
+                          // outlined over everything, the card included.
+                          CarryArea<DateTime>(
                             carry: _carry,
-                            mark: _cellOf,
-                            line: false,
-                            child: DragWithin(
-                              child: LayoutBuilder(
-                                builder: (context, box) {
-                                  // Three heights: one week, the compact month, and the month
-                                  // opened to the whole area. Whatever the grid leaves goes to the
-                                  // selected day's tasks.
-                                  // The day runs on under the tab bar; the grid
-                                  // is sized to what the bar leaves.
-                                  final available = box.maxHeight - foot;
-                                  // Enough height that a day can show a couple of lines under its
-                                  // number, without taking the list's half of the screen.
-                                  final month = (available * 0.52).clamp(
-                                    240.0,
-                                    340.0,
-                                  );
-                                  final rows = _rowsOf(shownMonth, mondayFirst);
-                                  final week =
-                                      month / rows * MonthLayout.weekScale;
-                                  final opened = available - _handleHeight;
-                                  _rangeUp = (opened - month).clamp(
-                                    1.0,
-                                    double.infinity,
-                                  );
-                                  _rangeDown = (month - week).clamp(
-                                    1.0,
-                                    double.infinity,
-                                  );
-                                  final listHeight = math.max(
-                                    0.0,
-                                    available - month - _handleHeight,
-                                  );
-                                  _available = available;
-                                  _monthHeight = month;
-                                  _weekHeight = week;
+                            onDrop: _onCarried,
+                            child: CarryMark<DateTime>(
+                              carry: _carry,
+                              mark: _cellOf,
+                              line: false,
+                              child: DragWithin(
+                                child: LayoutBuilder(
+                                  builder: (context, box) {
+                                    // Three heights: one week, the compact month, and the month
+                                    // opened to the whole area. Whatever the grid leaves goes to the
+                                    // selected day's tasks.
+                                    // The day runs on under the tab bar; the grid
+                                    // is sized to what the bar leaves.
+                                    final available = box.maxHeight - foot;
+                                    // Enough height that a day can show a couple of lines under its
+                                    // number, without taking the list's half of the screen.
+                                    final month = (available * 0.52).clamp(
+                                      240.0,
+                                      340.0,
+                                    );
+                                    final rows = _rowsOf(
+                                      shownMonth,
+                                      mondayFirst,
+                                    );
+                                    final week =
+                                        month / rows * MonthLayout.weekScale;
+                                    final opened = available - _handleHeight;
+                                    _rangeUp = (opened - month).clamp(
+                                      1.0,
+                                      double.infinity,
+                                    );
+                                    _rangeDown = (month - week).clamp(
+                                      1.0,
+                                      double.infinity,
+                                    );
+                                    final listHeight = math.max(
+                                      0.0,
+                                      available - month - _handleHeight,
+                                    );
+                                    _available = available;
+                                    _monthHeight = month;
+                                    _weekHeight = week;
 
-                                  // Built here rather than in the builder below, so
-                                  // the same widget is handed back on every frame and
-                                  // the month is never rebuilt to follow the drag: it
-                                  // follows `_expansion` itself (see MonthGrid).
-                                  final monthPager = GestureDetector(
-                                    // Vertical drags open the grid; the PageView keeps
-                                    // the horizontal ones for changing month. Opaque,
-                                    // so a drag that starts on the padding around a day
-                                    // cell is caught too rather than falling through.
-                                    behavior: HitTestBehavior.opaque,
-                                    onVerticalDragStart: _onDragStart,
-                                    onVerticalDragUpdate: _onDrag,
-                                    onVerticalDragEnd: _onDragEnd,
-                                    child: Listener(
-                                      onPointerSignal: _onWheel,
-                                      child: Stack(
-                                        fit: StackFit.expand,
-                                        children: [
-                                          // Keep both pagers laid out while showing only
-                                          // the one that owns the grid in this state.
-                                          ValueListenableBuilder<bool>(
-                                            valueListenable: _weekShown,
-                                            builder: (context, shown, pager) =>
-                                                Offstage(
-                                                  offstage: shown,
-                                                  child: pager,
-                                                ),
-                                            child: PageView.builder(
-                                              controller: _controller,
-                                              onPageChanged:
-                                                  _onMonthPageChanged,
-                                              itemBuilder: (context, i) =>
-                                                  MonthGrid(
-                                                    month: _monthOfPage(i),
-                                                    selected: _selected,
-                                                    mondayFirst: mondayFirst,
-                                                    tasksByDay:
-                                                        provider.tasksByDay,
-                                                    holidaysByDay: provider
-                                                        .daysAround(
-                                                          country,
-                                                          _monthOfPage(i),
-                                                        ),
-                                                    eventsByDay:
-                                                        events?.byDay ??
-                                                        const {},
-                                                    lists: provider.lists,
-                                                    animation: _expansion,
-                                                    openHeight: opened,
-                                                    compactHeight: month,
-                                                    onSelect: _selectDay,
-                                                  ),
-                                            ),
-                                          ),
-                                          // Over the month while the grid rests on
-                                          // the week, so a swipe there turns a week.
-                                          // Kept in the tree when hidden, so it can be
-                                          // driven to the selected week at any time.
-                                          ValueListenableBuilder<bool>(
-                                            valueListenable: _weekShown,
-                                            builder: (context, shown, pager) =>
-                                                Offstage(
-                                                  offstage: !shown,
-                                                  child: pager,
-                                                ),
-                                            // Laid out at the week's height,
-                                            // the only one it is shown at:
-                                            // hidden it is still laid out, and
-                                            // followed the grid's height on
-                                            // every frame of opening.
-                                            child: OverflowBox(
-                                              alignment: Alignment.topCenter,
-                                              minHeight: week,
-                                              maxHeight: week,
+                                    // Built here rather than in the builder below, so
+                                    // the same widget is handed back on every frame and
+                                    // the month is never rebuilt to follow the drag: it
+                                    // follows `_expansion` itself (see MonthGrid).
+                                    final monthPager = GestureDetector(
+                                      // Vertical drags open the grid; the PageView keeps
+                                      // the horizontal ones for changing month. Opaque,
+                                      // so a drag that starts on the padding around a day
+                                      // cell is caught too rather than falling through.
+                                      behavior: HitTestBehavior.opaque,
+                                      onVerticalDragStart: _onDragStart,
+                                      onVerticalDragUpdate: _onDrag,
+                                      onVerticalDragEnd: _onDragEnd,
+                                      child: Listener(
+                                        onPointerSignal: _onWheel,
+                                        child: Stack(
+                                          fit: StackFit.expand,
+                                          children: [
+                                            // Keep both pagers laid out while showing only
+                                            // the one that owns the grid in this state.
+                                            ValueListenableBuilder<bool>(
+                                              valueListenable: _weekShown,
+                                              builder:
+                                                  (context, shown, pager) =>
+                                                      Offstage(
+                                                        offstage: shown,
+                                                        child: pager,
+                                                      ),
                                               child: PageView.builder(
-                                                controller: _weekController,
+                                                controller: _controller,
                                                 onPageChanged:
-                                                    _onWeekPageChanged,
-                                                itemBuilder: (context, i) {
-                                                  final day = _dayOfWeekPage(
-                                                    i,
-                                                    mondayFirst,
-                                                  );
-                                                  final shown = DateTime(
-                                                    day.year,
-                                                    day.month,
-                                                  );
-                                                  return MonthGrid(
-                                                    month: shown,
-                                                    selected: day,
-                                                    mondayFirst: mondayFirst,
-                                                    tasksByDay:
-                                                        provider.tasksByDay,
-                                                    holidaysByDay: provider
-                                                        .daysAround(
-                                                          country,
-                                                          shown,
-                                                        ),
-                                                    eventsByDay:
-                                                        events?.byDay ??
-                                                        const {},
-                                                    lists: provider.lists,
-                                                    animation:
-                                                        const AlwaysStoppedAnimation(
-                                                          -1.0,
-                                                        ),
-                                                    openHeight: opened,
-                                                    compactHeight: month,
-                                                    onSelect: _selectDay,
-                                                  );
-                                                },
+                                                    _onMonthPageChanged,
+                                                itemBuilder: (context, i) =>
+                                                    MonthGrid(
+                                                      month: _monthOfPage(i),
+                                                      selected: _selected,
+                                                      mondayFirst: mondayFirst,
+                                                      tasksByDay:
+                                                          provider.tasksByDay,
+                                                      holidaysByDay: provider
+                                                          .daysAround(
+                                                            country,
+                                                            _monthOfPage(i),
+                                                          ),
+                                                      eventsByDay:
+                                                          events?.byDay ??
+                                                          const {},
+                                                      lists: provider.lists,
+                                                      animation: _expansion,
+                                                      openHeight: opened,
+                                                      compactHeight: month,
+                                                      onSelect: _selectDay,
+                                                    ),
                                               ),
                                             ),
-                                          ),
-                                        ],
+                                            // Over the month while the grid rests on
+                                            // the week, so a swipe there turns a week.
+                                            // Kept in the tree when hidden, so it can be
+                                            // driven to the selected week at any time.
+                                            ValueListenableBuilder<bool>(
+                                              valueListenable: _weekShown,
+                                              builder:
+                                                  (context, shown, pager) =>
+                                                      Offstage(
+                                                        offstage: !shown,
+                                                        child: pager,
+                                                      ),
+                                              // Laid out at the week's height,
+                                              // the only one it is shown at:
+                                              // hidden it is still laid out, and
+                                              // followed the grid's height on
+                                              // every frame of opening.
+                                              child: OverflowBox(
+                                                alignment: Alignment.topCenter,
+                                                minHeight: week,
+                                                maxHeight: week,
+                                                child: PageView.builder(
+                                                  controller: _weekController,
+                                                  onPageChanged:
+                                                      _onWeekPageChanged,
+                                                  itemBuilder: (context, i) {
+                                                    final day = _dayOfWeekPage(
+                                                      i,
+                                                      mondayFirst,
+                                                    );
+                                                    final shown = DateTime(
+                                                      day.year,
+                                                      day.month,
+                                                    );
+                                                    return MonthGrid(
+                                                      month: shown,
+                                                      selected: day,
+                                                      mondayFirst: mondayFirst,
+                                                      tasksByDay:
+                                                          provider.tasksByDay,
+                                                      holidaysByDay: provider
+                                                          .daysAround(
+                                                            country,
+                                                            shown,
+                                                          ),
+                                                      eventsByDay:
+                                                          events?.byDay ??
+                                                          const {},
+                                                      lists: provider.lists,
+                                                      animation:
+                                                          const AlwaysStoppedAnimation(
+                                                            -1.0,
+                                                          ),
+                                                      openHeight: opened,
+                                                      compactHeight: month,
+                                                      onSelect: _selectDay,
+                                                    );
+                                                  },
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                  );
+                                    );
 
-                                  return AnimatedBuilder(
-                                    animation: _expansion,
-                                    // Hoisted out of the rebuild: nothing inside the day
-                                    // pager depends on how far the month is open, only the
-                                    // box it is given. Left in the builder, every card of
-                                    // every day was being rebuilt on every frame of the drag.
-                                    child: PageView.builder(
-                                      controller: _dayController,
-                                      onPageChanged: _onDayPageChanged,
-                                      itemBuilder: (context, i) => _dayPanel(
-                                        _dayOfPage(i),
-                                        provider,
-                                        settings,
-                                        events,
+                                    return AnimatedBuilder(
+                                      animation: _expansion,
+                                      // Hoisted out of the rebuild: nothing inside the day
+                                      // pager depends on how far the month is open, only the
+                                      // box it is given. Left in the builder, every card of
+                                      // every day was being rebuilt on every frame of the drag.
+                                      child: PageView.builder(
+                                        controller: _dayController,
+                                        onPageChanged: _onDayPageChanged,
+                                        itemBuilder: (context, i) => _dayPanel(
+                                          _dayOfPage(i),
+                                          provider,
+                                          settings,
+                                          events,
+                                        ),
                                       ),
-                                    ),
-                                    builder: (context, pager) {
-                                      final t = _expansion.value;
-                                      final gridHeight = _gridAt(t);
-                                      final panelVisible =
-                                          (available -
-                                                  gridHeight -
-                                                  _handleHeight)
-                                              .clamp(0.0, available);
-                                      // The week's height all the way between
-                                      // it and the month, which it is never
-                                      // taller than: laid out at the height
-                                      // it showed, the day's list was laid out
-                                      // again on every frame of the drag.
-                                      final panelLayout = t < 0
-                                          ? math.max(listHeight, _weekPanel)
-                                          : listHeight;
-                                      _panelVisible = panelVisible;
-                                      return Column(
-                                        children: [
-                                          // The grid and its grip stand on the
-                                          // calendar's own ground, under the
-                                          // whole screen; the day below sits on
-                                          // a grey of its own, so the month and
-                                          // the day it is showing read as two
-                                          // surfaces rather than one dark field.
-                                          Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Stack(
-                                                children: [
-                                                  SizedBox(
-                                                    key: _grid,
-                                                    height: gridHeight,
-                                                    child: monthPager,
-                                                  ),
-                                                  // Where holding a carried task turns the month.
-                                                  Positioned.fill(
-                                                    child: IgnorePointer(
-                                                      child: _EdgeHints(
-                                                        carry: _carry,
-                                                        edge: _edgeShown,
-                                                        hold: _hold,
+                                      builder: (context, pager) {
+                                        final t = _expansion.value;
+                                        final gridHeight = _gridAt(t);
+                                        final panelVisible =
+                                            (available -
+                                                    gridHeight -
+                                                    _handleHeight)
+                                                .clamp(0.0, available);
+                                        // The week's height all the way between
+                                        // it and the month, which it is never
+                                        // taller than: laid out at the height
+                                        // it showed, the day's list was laid out
+                                        // again on every frame of the drag.
+                                        final panelLayout = t < 0
+                                            ? math.max(listHeight, _weekPanel)
+                                            : listHeight;
+                                        _panelVisible = panelVisible;
+                                        return Column(
+                                          children: [
+                                            // The grid and its grip stand on the
+                                            // calendar's own ground, under the
+                                            // whole screen; the day below sits on
+                                            // a grey of its own, so the month and
+                                            // the day it is showing read as two
+                                            // surfaces rather than one dark field.
+                                            Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Stack(
+                                                  children: [
+                                                    SizedBox(
+                                                      key: _grid,
+                                                      height: gridHeight,
+                                                      child: monthPager,
+                                                    ),
+                                                    // Where holding a carried task turns the month.
+                                                    Positioned.fill(
+                                                      child: IgnorePointer(
+                                                        child: _EdgeHints(
+                                                          carry: _carry,
+                                                          edge: _edgeShown,
+                                                          hold: _hold,
+                                                        ),
                                                       ),
                                                     ),
-                                                  ),
-                                                ],
-                                              ),
-                                              _DragHandle(
-                                                key: calendarHandleKey,
-                                                height: _handleHeight,
-                                                expansion: t.abs(),
-                                                onDragStart: _onDragStart,
-                                                onDrag: _onDrag,
-                                                onDragEnd: _onDragEnd,
-                                                onTap: _toggleExpansion,
-                                              ),
-                                            ],
-                                          ),
-                                          // Opening, the month's black runs on
-                                          // down under the tab bar, and the day
-                                          // slides away beneath it until it is
-                                          // off the screen: the bar's strip
-                                          // stands on whatever is really there.
-                                          // A grey band left under an opened
-                                          // month, or the foot recoloured
-                                          // black over the day, were both
-                                          // asked off.
-                                          // Always there, if empty: put in
-                                          // only once the month opened, it
-                                          // took the day's place in the
-                                          // column, and the day pager was
-                                          // built anew on its first page —
-                                          // the list below showed another
-                                          // day than the one picked.
-                                          SizedBox(
-                                            height: foot * t.clamp(0.0, 1.0),
-                                          ),
-                                          // Laid out at the larger of its compact and visible
-                                          // sizes, so it fills the extra room a week view leaves
-                                          // and clips away instead of overflowing as it shrinks.
-                                          // Taller by the bar's room, which it
-                                          // runs on under.
-                                          SizedBox(
-                                            height:
-                                                panelVisible +
-                                                foot * (1 - t.clamp(0.0, 1.0)),
-                                            child: _OnGround(
+                                                  ],
+                                                ),
+                                                _DragHandle(
+                                                  key: calendarHandleKey,
+                                                  height: _handleHeight,
+                                                  expansion: t.abs(),
+                                                  onDragStart: _onDragStart,
+                                                  onDrag: _onDrag,
+                                                  onDragEnd: _onDragEnd,
+                                                  onTap: _toggleExpansion,
+                                                ),
+                                              ],
+                                            ),
+                                            // Opening, the month's black runs on
+                                            // down under the tab bar, and the day
+                                            // slides away beneath it until it is
+                                            // off the screen: the bar's strip
+                                            // stands on whatever is really there.
+                                            // A grey band left under an opened
+                                            // month, or the foot recoloured
+                                            // black over the day, were both
+                                            // asked off.
+                                            // Always there, if empty: put in
+                                            // only once the month opened, it
+                                            // took the day's place in the
+                                            // column, and the day pager was
+                                            // built anew on its first page —
+                                            // the list below showed another
+                                            // day than the one picked.
+                                            SizedBox(
+                                              height: foot * t.clamp(0.0, 1.0),
+                                            ),
+                                            // Laid out at the larger of its compact and visible
+                                            // sizes, so it fills the extra room a week view leaves
+                                            // and clips away instead of overflowing as it shrinks.
+                                            // Taller by the bar's room, which it
+                                            // runs on under.
+                                            SizedBox(
+                                              key: _panel,
+                                              height:
+                                                  panelVisible +
+                                                  foot *
+                                                      (1 - t.clamp(0.0, 1.0)),
                                               child: SurfaceBox(
                                                 colour: p.panel,
                                                 surface: Surface.panel,
@@ -1471,77 +1499,80 @@ class _CalendarScreenState extends State<CalendarScreen>
                                                 ),
                                               ),
                                             ),
-                                          ),
-                                        ],
-                                      );
-                                    },
-                                  );
-                                },
+                                          ],
+                                        );
+                                      },
+                                    );
+                                  },
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        // With the tab bar, the field rests in the bar's room
-                        // over the foot of the day, which runs on under the bar
-                        // — the same as on Schedule — and stands on nothing.
-                        if (foot > 0)
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            child: FieldInBarRoom(child: field),
-                          )
-                        else
-                          // Whatever is above the field fades into it rather than
-                          // being sliced off square by it — the last card in a
-                          // full day used to end in a straight cut across the
-                          // middle of a word. The fade belongs to the field, so it
-                          // goes up with it: left at the foot of the screen it
-                          // would fade the day into a strip the keyboard is
-                          // sitting on, and the field, now halfway up the panel,
-                          // would be back to slicing cards in half.
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            child: KeyboardLift(
-                              child: AnimatedBuilder(
-                                animation: Listenable.merge([
-                                  _expansion,
-                                  KeyboardGap.instance.covered,
-                                ]),
-                                builder: (context, _) {
-                                  final lift = KeyboardGap.of(context);
-                                  return GroundFade(
-                                    ground: _groundUnderField(p, lift),
-                                    strength: _fadeStrength(lift),
-                                  );
-                                },
+                          // With the tab bar, the field rests in the bar's room
+                          // over the foot of the day, which runs on under the bar
+                          // — the same as on Schedule — and stands on nothing.
+                          if (foot > 0)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              child: FieldInBarRoom(child: field),
+                            )
+                          else
+                            // Whatever is above the field fades into it rather than
+                            // being sliced off square by it — the last card in a
+                            // full day used to end in a straight cut across the
+                            // middle of a word. The fade belongs to the field, so it
+                            // goes up with it: left at the foot of the screen it
+                            // would fade the day into a strip the keyboard is
+                            // sitting on, and the field, now halfway up the panel,
+                            // would be back to slicing cards in half.
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              child: KeyboardLift(
+                                child: AnimatedBuilder(
+                                  animation: Listenable.merge([
+                                    _expansion,
+                                    KeyboardGap.instance.covered,
+                                  ]),
+                                  builder: (context, _) {
+                                    final lift = KeyboardGap.of(context);
+                                    return GroundFade(
+                                      ground: _groundUnderField(p, lift),
+                                      strength: _fadeStrength(lift),
+                                    );
+                                  },
+                                ),
                               ),
                             ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  // The strip the field sits on belongs to whatever it is over: see
-                  // _groundUnderField.
-                  if (foot == 0)
-                    KeyboardLift(
-                      child: AnimatedBuilder(
-                        animation: Listenable.merge([
-                          _expansion,
-                          KeyboardGap.instance.covered,
-                        ]),
-                        builder: (context, child) => SurfaceBox(
-                          colour: _groundUnderField(p, KeyboardGap.of(context)),
-                          child: child!,
-                        ),
-                        child: field,
+                        ],
                       ),
                     ),
-                ],
+                    // The strip the field sits on belongs to whatever it is over: see
+                    // _groundUnderField.
+                    if (foot == 0)
+                      KeyboardLift(
+                        child: AnimatedBuilder(
+                          animation: Listenable.merge([
+                            _expansion,
+                            KeyboardGap.instance.covered,
+                          ]),
+                          builder: (context, child) => SurfaceBox(
+                            colour: _groundUnderField(
+                              p,
+                              KeyboardGap.of(context),
+                            ),
+                            child: child!,
+                          ),
+                          child: field,
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
@@ -1549,27 +1580,42 @@ class _CalendarScreenState extends State<CalendarScreen>
   }
 }
 
-/// The day panel's own ground, under it where it lets what is under show:
-/// a colour set below full opacity, or a glass. The calendar's surface runs
-/// behind the whole screen, and without this a see-through panel showed the
-/// month's colour, so the day read as one field with the month; it stood
-/// on the ground, as on Schedule, before. An opaque panel hides it, so
-/// nothing is drawn.
-class _OnGround extends StatelessWidget {
-  final Widget child;
+/// The calendar's surface behind the whole screen but for where the day
+/// panel stands, which shows the ground under the screen, as the day did on
+/// a ground of its own. Read off the panel's box as laid out; again on
+/// every frame the month opens or closes ([reclip]), and on every build.
+class _AroundPanel extends CustomClipper<Path> {
+  final GlobalKey panel;
+  final GlobalKey backdrop;
 
-  const _OnGround({required this.child});
+  _AroundPanel({
+    required this.panel,
+    required this.backdrop,
+    required super.reclip,
+  });
 
   @override
-  Widget build(BuildContext context) {
-    final panel = SurfaceBox.drawnOf(
-      context,
-      Surface.panel,
-      colour: AppTheme.of(context).panel,
-    );
-    if (!panel.glass && panel.colour.a == 1) return child;
-    return SurfaceBox(child: child);
+  Path getClip(Size size) {
+    final whole = Offset.zero & size;
+    final day = panel.currentContext?.findRenderObject();
+    final behind = backdrop.currentContext?.findRenderObject();
+    final cut = day is RenderBox && behind is RenderBox && day.hasSize
+        ? (day.localToGlobal(Offset.zero) - behind.localToGlobal(Offset.zero) &
+                  day.size)
+              .intersect(whole)
+        : Rect.zero;
+    // The panel's rect inside the screen's, even-odd: a hole.
+    final path = Path()..addRect(whole);
+    if (!cut.isEmpty) {
+      path
+        ..fillType = PathFillType.evenOdd
+        ..addRect(cut);
+    }
+    return path;
   }
+
+  @override
+  bool shouldReclip(_AroundPanel old) => true;
 }
 
 /// Identifies the calendar's expand/collapse grip.
