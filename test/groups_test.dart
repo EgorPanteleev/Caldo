@@ -4,9 +4,11 @@ import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/widgets/folder_bar.dart';
 import 'package:caldo/widgets/groups.dart';
 import 'package:caldo/widgets/quick_add_bar.dart';
 import 'package:caldo/widgets/selection.dart';
+import 'package:caldo/widgets/surface_places.dart';
 import 'package:caldo/widgets/tick_off.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -168,6 +170,28 @@ void main() {
         'University',
       ]);
       expect(find.byKey(groupNameFieldKey), findsNothing);
+    });
+
+    testWidgets('the groups are folders in one track, only the one on show '
+        'on a pill', (tester) async {
+      final provider = await pumpChips(tester);
+      expect(find.byType(FolderTrack), findsOneWidget);
+      // All, the three groups and the plus, and the plus has no words.
+      expect(find.byType(FolderTab), findsNWidgets(5));
+      Finder pillOf(String name) => find.ancestor(
+        of: find.text(name),
+        matching: find.byType(PillSurface),
+      );
+      expect(pillOf('All'), findsOneWidget);
+      expect(pillOf('University'), findsNothing);
+      expect(find.byType(PillSurface), findsOneWidget);
+
+      await tester.tap(find.text('University'));
+      await tester.pumpAndSettle();
+      expect(provider.group, provider.lists[1].id);
+      expect(pillOf('University'), findsOneWidget);
+      expect(pillOf('All'), findsNothing);
+      expect(find.byType(PillSurface), findsOneWidget);
     });
 
     testWidgets('a chip held and let go where it was opens it', (tester) async {

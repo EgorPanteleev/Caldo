@@ -39,6 +39,7 @@ import '../widgets/choice_sheet.dart';
 import '../widgets/colour_selector.dart';
 import '../widgets/date_time_pickers.dart';
 import '../widgets/desk.dart';
+import '../widgets/folder_bar.dart';
 import '../widgets/form_actions.dart';
 import '../widgets/glass.dart';
 import '../widgets/limit_ring.dart';
@@ -3783,9 +3784,7 @@ class _ChatScreenState extends State<ChatScreen> {
               if (waits)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: Center(
-                    child: _StartButton(chat: widget.chat),
-                  ),
+                  child: Center(child: _StartButton(chat: widget.chat)),
                 ),
             ] else if (asChat) ...[
               if (!chat.inChat)
@@ -5403,9 +5402,7 @@ class _InputRow extends StatelessWidget {
               listenable: controller,
               builder: (context, _) {
                 final buttons =
-                    1 +
-                    (attach == null ? 0 : 1) +
-                    (onCommands == null ? 0 : 1);
+                    1 + (attach == null ? 0 : 1) + (onCommands == null ? 0 : 1);
                 final fieldWidth = box.maxWidth - buttons * _buttonSize;
                 if (!_canExpand(context, style, fieldWidth)) {
                   return const SizedBox.shrink();
@@ -5892,9 +5889,10 @@ class TermCleaner {
   }
 }
 
-/// The projects as tabs under the list's title, as a messenger's folders
-/// are (asked 2026-12-01): All, then each project; the one listed lit, with
-/// a bar under it in its colour. Editing them stays the head's button.
+/// The projects as folders under the list's title, as a messenger's are
+/// (asked 2026-12-01; in a track as the groups are, 2026-12-09): All, then
+/// each project, after a dot in its colour. Editing them stays the head's
+/// button.
 class _ProjectTabs extends StatelessWidget {
   final String? only;
   final ValueChanged<String?> onPick;
@@ -5904,21 +5902,34 @@ class _ProjectTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
-    final p = AppTheme.of(context);
-    return _Tabs<String?>(
-      on: only,
-      onPick: onPick,
-      tabs: [
-        (null, s.allProjects, p.text),
-        for (final project in Agents.instance.projects)
-          (project.id, project.name.trim(), _projectColour(project)),
-      ],
+    return Padding(
+      padding: const EdgeInsets.only(top: 2, bottom: 8),
+      child: FolderTrack(
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: FolderTrack.inset),
+          children: [
+            FolderTab(
+              label: s.allProjects,
+              selected: only == null,
+              onTap: () => onPick(null),
+            ),
+            for (final project in Agents.instance.projects)
+              FolderTab(
+                label: project.name.trim(),
+                color: _projectColour(project),
+                selected: only == project.id,
+                onTap: () => onPick(project.id),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
 
-/// Tabs as words with a bar under the one on show: the list's projects,
-/// a profile's subchats, pull requests, files and links.
+/// Tabs as words with a bar under the one on show: a profile's subchats,
+/// pull requests, files and links.
 class _Tabs<T> extends StatelessWidget {
   final T on;
   final ValueChanged<T> onPick;
