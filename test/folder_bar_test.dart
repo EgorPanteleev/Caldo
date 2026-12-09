@@ -1,7 +1,9 @@
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/folder_bar.dart';
 import 'package:caldo/widgets/glass.dart';
+import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/surface_places.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,22 +13,32 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   tearDown(() => Look.current = Look.defaults);
 
-  Future<void> pump(WidgetTester tester, Widget child) async {
+  Future<void> pump(
+    WidgetTester tester,
+    Widget child, {
+    Look? look,
+  }) async {
+    Look.current = look ?? Look.defaults;
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 2.625;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.dark(AppAccent.presets.first),
+        theme: AppTheme.dark(AppAccent.presets.first, look: Look.current),
         home: Scaffold(body: child),
       ),
     );
     await tester.pumpAndSettle();
   }
 
-  Widget track(List<String> names, {String? picked}) => Align(
+  Widget track(
+    List<String> names, {
+    String? picked,
+    bool onGround = false,
+  }) => Align(
     alignment: Alignment.topCenter,
     child: FolderTrack(
+      onGround: onGround,
       child: FolderRow(
         children: [
           for (final name in names)
@@ -83,6 +95,87 @@ void main() {
     await tester.drag(find.byType(FolderRow), const Offset(-400, 0));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(find.text('Project 0')).dx, lessThan(0));
+  });
+
+  /// The fields' surface drawn as the track (the first [SurfaceBox] in it
+  /// of [Surface.field]): what it is drawn with.
+  SurfaceDrawn trackOf(WidgetTester tester) {
+    final box = find
+        .descendant(
+          of: find.byType(FolderTrack),
+          matching: find.byWidgetPredicate(
+            (w) => w is SurfaceBox && w.surface == Surface.field,
+          ),
+        )
+        .first;
+    final widget = tester.widget<SurfaceBox>(box);
+    return SurfaceBox.drawnOf(
+      tester.element(box),
+      Surface.field,
+      colour: widget.colour,
+      effects: widget.effects,
+    );
+  }
+
+  testWidgets('the track is drawn as Appearance › Fields shows a field', (
+    tester,
+  ) async {
+    // As built: the fields' grey let half through, no effects.
+    await pump(tester, track(['All', 'Caldo'], picked: 'All'));
+    final built = trackOf(tester);
+    expect(built.colour, AppPalette.dark.field.withValues(alpha: 0.45));
+    expect(built.effects, isEmpty);
+
+    // A colour and its opacity set on the fields, and a tint as an effect:
+    // the track takes them all, as the fields' own preview does.
+    const navy = Color(0xB31E2A44);
+    final tint = Effect(EffectKind.color, const {'colour': 0x40203060});
+    await pump(
+      tester,
+      track(['All', 'Caldo'], picked: 'All', onGround: true),
+      look: Look.defaults
+          .withColour(Surface.field, Brightness.dark, navy)
+          .withEffects(Surface.field, [tint]),
+    );
+    final set = trackOf(tester);
+    expect(set.colour, navy);
+    expect(set.effects, [tint]);
+  });
+
+  testWidgets('a track on the ground is laid on the ground as set', (
+    tester,
+  ) async {
+    const navy = Color(0xFF1E2A44);
+    final noise = Effect(EffectKind.noise);
+    await pump(
+      tester,
+      track(['All', 'Caldo'], picked: 'All', onGround: true),
+      look: Look.defaults
+          .withColour(Surface.ground, Brightness.dark, navy)
+          .withEffects(Surface.ground, [noise]),
+    );
+    // Under the fields' surface, the ground's own, effects and all, on
+    // its colour made whole.
+    final ground = find.descendant(
+      of: find.byType(FolderTrack),
+      matching: find.byWidgetPredicate(
+        (w) => w is SurfaceBox && w.surface == Surface.ground,
+      ),
+    );
+    expect(ground, findsOneWidget);
+    expect(
+      SurfaceBox.drawnOf(tester.element(ground), Surface.ground).effects,
+      [noise],
+    );
+    final fills = tester
+        .widgetList<DecoratedBox>(
+          find.descendant(
+            of: find.byType(FolderTrack),
+            matching: find.byType(DecoratedBox),
+          ),
+        )
+        .map((box) => (box.decoration as BoxDecoration?)?.color);
+    expect(fills, contains(navy));
   });
 
   testWidgets('what stands below the head floats off its glass', (
