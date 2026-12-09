@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../theme/effects.dart';
 import '../theme/look.dart';
@@ -284,6 +287,158 @@ Future<T?> showAppMenu<T>({
   clipBehavior: MenuOnSurface.clip,
   popUpAnimationStyle: menuMotion,
 );
+
+/// A menu dropping over [anchor] (a rect on the screen), its top right
+/// corner on the anchor's, and growing out of that corner as it opens
+/// (asked 2026-12-09 for the chat's ⋮): scaled up from it, never faded.
+/// [items] as in [showAppMenu], on the menus' surface; a tap on one pops
+/// the menu with its value.
+Future<T?> showCornerMenu<T>({
+  required BuildContext context,
+  required Rect anchor,
+  required List<PopupMenuEntry<T>> items,
+}) {
+  final navigator = Navigator.of(context);
+  return navigator.push(
+    _CornerMenuRoute<T>(
+      anchor: anchor,
+      items: items,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+      barrierLabel: MaterialLocalizations.of(context).menuDismissLabel,
+    ),
+  );
+}
+
+class _CornerMenuRoute<T> extends PopupRoute<T> {
+  final Rect anchor;
+  final List<PopupMenuEntry<T>> items;
+  final CapturedThemes themes;
+
+  _CornerMenuRoute({
+    required this.anchor,
+    required this.items,
+    required this.themes,
+    required this.barrierLabel,
+  });
+
+  @override
+  final String barrierLabel;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  Duration get transitionDuration => menuMotion.duration!;
+
+  @override
+  Animation<double> createAnimation() => CurvedAnimation(
+    parent: super.createAnimation(),
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInCubic,
+  );
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    final theme = PopupMenuTheme.of(context);
+    final menu = Material(
+      color: Colors.transparent,
+      type: MaterialType.card,
+      shape: theme.shape,
+      elevation: theme.elevation ?? 8,
+      shadowColor: theme.shadowColor,
+      surfaceTintColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
+      // Material's own bounds for a menu's width, in its steps.
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 112, maxWidth: 280),
+        child: IntrinsicWidth(
+          stepWidth: 56,
+          child: Semantics(
+            role: SemanticsRole.menu,
+            scopesRoute: true,
+            namesRoute: true,
+            explicitChildNodes: true,
+            label: MaterialLocalizations.of(context).popupMenuLabel,
+            child: SingleChildScrollView(child: _MenuSurface<T>(items)),
+          ),
+        ),
+      ),
+    );
+    return themes.wrap(
+      MediaQuery.removePadding(
+        context: context,
+        removeTop: true,
+        removeBottom: true,
+        removeLeft: true,
+        removeRight: true,
+        child: CustomSingleChildLayout(
+          delegate: _CornerLayout(anchor, MediaQuery.paddingOf(context)),
+          // Only while it moves: a scale at rest is a layer for nothing.
+          child: AnimatedBuilder(
+            animation: animation,
+            builder: (context, child) => animation.value == 1
+                ? child!
+                : Transform.scale(
+                    scale: animation.value,
+                    alignment: AlignmentDirectional.topEnd.resolve(
+                      Directionality.of(context),
+                    ),
+                    child: child,
+                  ),
+            child: menu,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A menu's top right corner on its anchor's, kept on the screen clear of
+/// its sides and foot and below the status bar.
+class _CornerLayout extends SingleChildLayoutDelegate {
+  final Rect anchor;
+  final EdgeInsets padding;
+
+  _CornerLayout(this.anchor, this.padding);
+
+  static const _edge = 8.0;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.loose(
+        (padding + const EdgeInsets.all(_edge)).deflateSize(
+          constraints.biggest,
+        ),
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    final left = padding.left + _edge;
+    // Only clear of the status bar: a head's islands stand closer to it
+    // than the sides' margin.
+    final top = padding.top;
+    final x = (anchor.right - child.width).clamp(
+      left,
+      math.max(left, size.width - padding.right - _edge - child.width),
+    );
+    final y = anchor.top.clamp(
+      top,
+      math.max(top, size.height - padding.bottom - _edge - child.height),
+    );
+    return Offset(x.toDouble(), y.toDouble());
+  }
+
+  @override
+  bool shouldRelayout(_CornerLayout old) =>
+      anchor != old.anchor || padding != old.padding;
+}
 
 /// [items] as one entry of a Material menu (`showMenu`, `PopupMenuButton`)
 /// drawn on the menus' surface. Shown with [MenuOnSurface]'s settings, the
