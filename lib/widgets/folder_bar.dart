@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
@@ -19,7 +20,12 @@ class FolderTrack extends StatelessWidget {
   /// The row of [FolderTab]s, scrolling sideways.
   final Widget child;
 
-  const FolderTrack({super.key, required this.child});
+  /// What the track's tint is laid on, making it whole, for a track that
+  /// floats over a list rather than standing in a head: what passes under
+  /// it is not to show through, nor to be blurred.
+  final Color? ground;
+
+  const FolderTrack({super.key, required this.child, this.ground});
 
   /// A tab's height: its words' at the text size in force, so a larger
   /// font is not cut off.
@@ -45,7 +51,13 @@ class FolderTrack extends StatelessWidget {
         height: height,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: tintOf(AppTheme.of(context)),
+            color: switch (ground) {
+              final ground? => Color.alphaBlend(
+                tintOf(AppTheme.of(context)),
+                ground,
+              ),
+              null => tintOf(AppTheme.of(context)),
+            },
             borderRadius: shape,
           ),
           // Tabs run out under the round ends rather than past them.
@@ -54,6 +66,100 @@ class FolderTrack extends StatelessWidget {
       ),
     );
   }
+}
+
+/// [FolderTab]s across a [FolderTrack] from end to end while they fit
+/// (asked 2026-12-09, as Telegram's are): each as wide as the next if the
+/// widest fits so, else each its own width and the room left shared out;
+/// past the track, each its own width, scrolling.
+class FolderRow extends StatelessWidget {
+  final List<Widget> children;
+
+  const FolderRow({super.key, required this.children});
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: FolderTrack.inset),
+      child: _Spread(
+        width: math.max(0, box.maxWidth - 2 * FolderTrack.inset),
+        children: children,
+      ),
+    ),
+  );
+}
+
+class _Spread extends MultiChildRenderObjectWidget {
+  final double width;
+
+  const _Spread({required this.width, required super.children});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderSpread(width);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderSpread spread) =>
+      spread.width = width;
+}
+
+class _SpreadData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderSpread extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _SpreadData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _SpreadData> {
+  _RenderSpread(this._width);
+
+  double _width;
+  set width(double width) {
+    if (width == _width) return;
+    _width = width;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _SpreadData) child.parentData = _SpreadData();
+  }
+
+  @override
+  void performLayout() {
+    final height = constraints.maxHeight;
+    final tabs = getChildrenAsList();
+    // Each laid out at its own width first (a tab's pill builds by its
+    // constraints, so has no intrinsic width to ask), then again at its
+    // share.
+    final own = [
+      for (final tab in tabs)
+        (tab..layout(BoxConstraints(maxHeight: height), parentUsesSize: true))
+            .size
+            .width,
+    ];
+    final whole = own.fold(0.0, (a, b) => a + b);
+    final widest = own.fold(0.0, math.max);
+    final even = tabs.isEmpty ? 0.0 : _width / tabs.length;
+    var x = 0.0;
+    for (final (i, tab) in tabs.indexed) {
+      final width = widest <= even
+          ? even
+          : whole < _width
+          ? own[i] + (_width - whole) / tabs.length
+          : own[i];
+      tab.layout(BoxConstraints.tightFor(width: width, height: height));
+      (tab.parentData! as _SpreadData).offset = Offset(x, 0);
+      x += width;
+    }
+    size = constraints.constrain(Size(x, height));
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
 }
 
 /// One folder in a [FolderTrack]: its words, after a dot in its colour if
@@ -113,6 +219,7 @@ class FolderTab extends StatelessWidget {
                   )
                 : Row(
                     mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       if (color != null) ...[
                         Container(
@@ -145,8 +252,16 @@ class FolderTab extends StatelessWidget {
     return Semantics(
       selected: selected,
       button: true,
-      child: Center(
-        child: selected ? PillSurface(surface: Surface.chips, child: tab) : tab,
+      // As wide as it is made, in a [FolderRow]; its own width in a list.
+      child: LayoutBuilder(
+        builder: (context, box) => Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: box.minWidth),
+            child: selected
+                ? PillSurface(surface: Surface.chips, child: tab)
+                : tab,
+          ),
+        ),
       ),
     );
   }

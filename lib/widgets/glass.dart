@@ -275,18 +275,30 @@ class GlassTop extends StatelessWidget {
   final Widget body;
   final double _minHeadHeight;
 
+  /// What stands right under the head, over the body, but not on the
+  /// glass: Agents' projects were asked to float over the chats with no
+  /// blur behind them, as Telegram's folders do. The body is kept clear of
+  /// it at rest as of the head.
+  final Widget? below;
+
   /// How long the blur takes to fade out, ending at the head's foot; else
   /// [leadOf]. The groups under Schedule's title were asked to stand on the
   /// full blur, as the title does, and a strip fading out below them was
   /// asked off, so there it is 0 and the glass ends square.
   final double? fade;
 
-  const GlassTop({super.key, required this.head, required this.body, this.fade})
-    : _minHeadHeight = 0;
+  const GlassTop({
+    super.key,
+    required this.head,
+    required this.body,
+    this.fade,
+    this.below,
+  }) : _minHeadHeight = 0;
 
   /// A 60-point minimum below the status bar with a sharp lower edge.
   const GlassTop.tall({super.key, required this.head, required this.body})
     : fade = 0,
+      below = null,
       _minHeadHeight = 60;
 
   /// How much of the ground is laid over what passes under as built, so
@@ -307,6 +319,7 @@ class GlassTop extends StatelessWidget {
       return Column(
         children: [
           head,
+          ?below,
           Expanded(child: body),
         ],
       );
@@ -344,16 +357,18 @@ class GlassTop extends StatelessWidget {
               ),
             ),
           ),
+          if (below != null) LayoutId(id: _Part.below, child: below!),
         ],
       ),
     );
   }
 }
 
-enum _Part { body, glass, head }
+enum _Part { body, glass, head, below }
 
-/// The head at its own height, then the body the full height told how much
-/// of it the head covers, then the glass under the head.
+/// The head at its own height and what stands under it, then the body the
+/// full height told how much of it the two cover, then the glass under the
+/// head alone.
 class _GlassLayout extends MultiChildLayoutDelegate {
   _GlassLayout();
 
@@ -367,14 +382,25 @@ class _GlassLayout extends MultiChildLayoutDelegate {
         maxHeight: size.height,
       ),
     ).height;
-    layoutChild(_Part.body, _UnderHead(size, head));
+    final below = hasChild(_Part.below)
+        ? layoutChild(
+            _Part.below,
+            BoxConstraints(
+              minWidth: size.width,
+              maxWidth: size.width,
+              maxHeight: math.max(0, size.height - head),
+            ),
+          ).height
+        : 0.0;
+    layoutChild(_Part.body, _UnderHead(size, head + below));
     layoutChild(
       _Part.glass,
       BoxConstraints.tight(Size(size.width, math.min(size.height, head))),
     );
-    for (final part in _Part.values) {
+    for (final part in [_Part.body, _Part.glass, _Part.head]) {
       positionChild(part, Offset.zero);
     }
+    if (hasChild(_Part.below)) positionChild(_Part.below, Offset(0, head));
   }
 
   @override
