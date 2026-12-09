@@ -20,6 +20,7 @@ import '../utils/platform.dart';
 import 'account.dart';
 import 'attachments.dart';
 import 'chat_files.dart';
+import 'chat_unread.dart';
 import 'desktop.dart';
 import 'sealing.dart' show Sealing;
 
@@ -1067,6 +1068,9 @@ class Agents extends ChangeNotifier {
   bool _checkingWorkers = false;
   int _loadRevision = 0;
 
+  /// How much of each chat is unread on this device, for the list.
+  late final unread = ChatUnread(notifyListeners);
+
   final _drafts = <String, ValueNotifier<String>>{};
 
   /// Unsent text kept on this device while the app is open.
@@ -1205,6 +1209,7 @@ class Agents extends ChangeNotifier {
         rows[id] = {...?was, ...row};
       }
       _fromRows();
+      unawaited(unread.update(_client, chats));
       notifyListeners();
     } catch (_) {
       // A row this app cannot read: the whole list, read afresh, says.
@@ -1321,6 +1326,7 @@ class Agents extends ChangeNotifier {
         ..clear()
         ..addAll({for (final r in rows) r['id'] as String: r});
       _chatsFromRows();
+      unawaited(unread.update(client, chats, live: true));
       accounts = readAccounts;
       error = null;
     } catch (e) {
@@ -3029,7 +3035,9 @@ class TalkFeed extends ChangeNotifier {
   final VoidCallback? _release;
   Timer? _poll;
   bool _closed = false;
-  bool _readingHistory = false;
+
+  /// The page of history being read, for whoever else wants it read.
+  Future<void>? _historyRead;
   bool _readingRecent = false;
   bool _historyComplete = false;
   int? _before;
@@ -3159,9 +3167,39 @@ class TalkFeed extends ChangeNotifier {
   PostgrestFilterBuilder<List<Map<String, dynamic>>> _rowsForChat() =>
       _client!.from('chat_items').select().eq('chat_id', chat);
 
-  Future<void> _readHistory() async {
-    if (_readingHistory || _historyComplete) return;
-    _readingHistory = true;
+  Future<void> _readHistory() {
+    if (_historyComplete) return Future.value();
+    return _historyRead ??= _readHistoryNow().whenComplete(
+      () => _historyRead = null,
+    );
+  }
+
+  /// Whether this session's pages reach back to the item [seq], or to what
+  /// was said by [since]: everything said after is among [items]. Items
+  /// kept from the chat's last opening may leave a gap before the newest
+  /// page, so only what was read now counts.
+  bool reaches({int? seq, DateTime? since}) {
+    if (_historyComplete) return true;
+    final before = _before;
+    if (before == null) return false;
+    if (seq != null) return before <= seq + 1;
+    if (since == null) return true;
+    final at = _byId.values.where((item) => item.seq == before).firstOrNull?.at;
+    return at == null || !at.isAfter(since);
+  }
+
+  /// Pages read back, up to [pages] of them, until they [reaches] [seq] or
+  /// [since]: so a chat opens at the first thing unread.
+  Future<void> readBack({int? seq, DateTime? since, int pages = 5}) async {
+    if (_client == null) return;
+    if (_before == null) await _readHistory();
+    while (!_closed && pages-- > 0 && !reaches(seq: seq, since: since)) {
+      _wantOlder = true;
+      await _readHistory();
+    }
+  }
+
+  Future<void> _readHistoryNow() async {
     try {
       while (!_closed && !_historyComplete) {
         final before = _before;
@@ -3184,8 +3222,6 @@ class TalkFeed extends ChangeNotifier {
     } catch (_) {
       // Resume at the same page on the next poll, or the next scroll.
       _wantOlder = false;
-    } finally {
-      _readingHistory = false;
     }
   }
 

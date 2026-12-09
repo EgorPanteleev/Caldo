@@ -984,15 +984,27 @@ class _ChatRow extends StatelessWidget {
                               ],
                             ),
                             const SizedBox(height: 3),
-                            Text.rich(
-                              _infoLine(
-                                context,
-                                chat,
-                                project: project ?? depth == 0,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: p.muted, fontSize: 12.5),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text.rich(
+                                    _infoLine(
+                                      context,
+                                      chat,
+                                      project: project ?? depth == 0,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: p.muted,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ),
+                                if (Agents.instance.unread.of(chat.id)
+                                    case final unread when unread > 0)
+                                  _UnreadBadge(count: unread),
+                              ],
                             ),
                             if (note case final note? when note.isNotEmpty)
                               Padding(
@@ -1034,6 +1046,39 @@ class _ChatRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// How many of the agent's words and questions came since the chat was
+/// last read here: under its time, on the right, as a messenger's list
+/// has it — slate with white figures, as asked against Telegram's.
+class _UnreadBadge extends StatelessWidget {
+  final int count;
+
+  const _UnreadBadge({required this.count});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsetsDirectional.only(start: 8),
+    child: Container(
+      constraints: const BoxConstraints(minWidth: 22),
+      height: 22,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      alignment: Alignment.center,
+      decoration: const ShapeDecoration(
+        color: Color(0xff455968),
+        shape: StadiumBorder(),
+      ),
+      child: Text(
+        count > 999 ? '999+' : '$count',
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          height: 1,
+        ),
+      ),
+    ),
+  );
 }
 
 /// "Caldo · Waiting for you · Claude · opus": [chat]'s project in the
@@ -3688,7 +3733,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       valueListenable: talk.state,
                       builder: (context, heard, _) => TalkView(
                         feed: talk,
-                        seenKey: 'chatSeen.${widget.chat}',
+                        unread: _agents.unread,
                         marks: [
                           for (final sub in _agents.chats)
                             if (sub.parentId == chat.id)
