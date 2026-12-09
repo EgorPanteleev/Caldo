@@ -953,6 +953,9 @@ const Map<String, Object> es = {
   'fx_surface_dim': "Oscurecer tras ventanas",
   'fx_surface_field': "Campos",
   'fx_surface_chips': "Chips",
+  'fx_surface_folders': "Pestañas de carpetas",
+  'fx_frost':
+      "Aquí un desenfoque no lee lo que hay bajo el campo: se dibuja como un esmerilado sobre el color de la pantalla y no cuesta nada.",
   'fx_surface_pills': "Píldoras y botones",
   'fx_surface_actionBars': "Barras de acción",
   'fx_surface_bubble': "Tus mensajes",

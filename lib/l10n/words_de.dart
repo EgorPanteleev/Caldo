@@ -955,6 +955,9 @@ const Map<String, Object> de = {
   'fx_surface_dim': "Abdunkeln hinter Einblendungen",
   'fx_surface_field': "Felder",
   'fx_surface_chips': "Chips",
+  'fx_surface_folders': "Ordner-Tabs",
+  'fx_frost':
+      "Eine Unschärfe liest hier nicht, was unter dem Feld liegt: Sie wird als Milchglas über der Farbe des Bildschirms gezeichnet und kostet nichts.",
   'fx_surface_pills': "Pillen und Knöpfe",
   'fx_surface_actionBars': "Aktionsleisten",
   'fx_surface_bubble': "Deine Nachrichten",

@@ -73,12 +73,21 @@ enum Surface {
   /// it frosts the screen behind.
   dim(SurfaceGroup.popups, fixed: Color(0xFF000000), fill: 0.5),
 
-  /// Every text field: the add field, the search, the chat's.
-  field(SurfaceGroup.controls, palette: 'field', owns: true),
+  /// Every text field: the add field, the search, the chat's. A blur set
+  /// on them is a frost drawn over the screen's colour, never a glass
+  /// ([frosts]).
+  field(SurfaceGroup.controls, palette: 'field', owns: true, frosts: false),
 
   /// The group chips, a message's files waiting to go, what is to be sent
   /// later.
   chips(SurfaceGroup.controls, palette: 'field'),
+
+  /// The tracks the folders run in: the groups over Schedule, the calendar
+  /// and the board, the projects over Agents. The fields' grey let half
+  /// through, as built. Drawn as the fields until set apart (asked
+  /// 2026-12-09): a track floating over the chats is a glass worth
+  /// its blur, a field is not.
+  folders(SurfaceGroup.controls, palette: 'field', fill: 0.45),
 
   /// Pills and buttons: Today, the counts, buttons, a chat's day and
   /// subchats, the switches between views.
@@ -149,6 +158,13 @@ enum Surface {
   /// Whether it has effects at all.
   final bool effects;
 
+  /// Whether a blur set on it reads what passes under it, as a glass.
+  /// The fields' does not (asked 2026-12-09: no need for a true blur
+  /// there): each read a copy of the screen for a frost hardly seen, so
+  /// theirs is drawn as a frost over the screen's own colour, made whole
+  /// (`SurfaceBox.drawnOf`).
+  final bool frosts;
+
   const Surface(
     this.group, {
     this.palette,
@@ -158,6 +174,7 @@ enum Surface {
     this.fill = 1,
     this.solidFill,
     this.effects = true,
+    this.frosts = true,
   });
 
   /// The alpha its colour is laid at as built, as a [glass] or not.

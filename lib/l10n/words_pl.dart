@@ -1000,6 +1000,9 @@ const Map<String, Object> pl = {
   'fx_surface_dim': "Przyciemnienie pod oknami",
   'fx_surface_field': "Pola",
   'fx_surface_chips': "Etykiety",
+  'fx_surface_folders': "Karty folderów",
+  'fx_frost':
+      "Rozmycie nie czyta tu tego, co pod polem: jest rysowane jak matowe szkło na kolorze ekranu i nic nie kosztuje.",
   'fx_surface_pills': "Pigułki i przyciski",
   'fx_surface_actionBars': "Paski działań",
   'fx_surface_bubble': "Twoje wiadomości",

@@ -15,11 +15,11 @@ import 'surface_places.dart';
 /// lighter pill. The groups over Schedule, the calendar and the board and
 /// the projects over Agents are all this, so they look one.
 ///
-/// The track is the fields' surface (`Surface.field`), drawn as Settings ›
-/// Appearance › Fields shows it — its colour, its opacity, its effects —
-/// and only built fainter: a colour mixed here from the palette left the
-/// effects and the opacity out, so a look made of them showed one field
-/// there and another track here.
+/// The track is a surface of its own (`Surface.folders`), drawn as Settings
+/// › Appearance › Folder tabs shows it — its colour, its opacity, its
+/// effects: a colour mixed here from the palette left the effects and the
+/// opacity out. It was the fields' until they were set apart (asked
+/// 2026-12-09): a glass is worth its blur over the chats, not in a field.
 class FolderTrack extends StatelessWidget {
   /// How far the picked pill stands in from the track's edge.
   static const inset = 4.0;
@@ -29,7 +29,7 @@ class FolderTrack extends StatelessWidget {
 
   /// Whether the track floats over a list rather than standing in a head,
   /// and so is laid on the ground, made whole: what passes under it is not
-  /// to show through. Unless the fields are a glass: then it blurs what
+  /// to show through. Unless the track is a glass: then it blurs what
   /// passes under as the bar does, as the look set on both asks for —
   /// laid on the ground it blurred the ground's flat colour alone, and the
   /// same look showed a frosted bar and a track hardly there.
@@ -47,20 +47,11 @@ class FolderTrack extends StatelessWidget {
   static double heightOf(BuildContext context) =>
       tabHeightOf(context) + 2 * inset;
 
-  /// The track's tint as built, laid over whatever the head is: the chips'
-  /// grey let half through, a step under the picked pill's whole. Once the
-  /// fields' colour is set, it is drawn at the opacity set.
-  static Color tintOf(AppPalette p) => p.field.withValues(alpha: 0.45);
-
   /// The one colour the track comes to over [ground], for what has to stand
   /// in for it — a group carried over its neighbours hides them with it.
-  /// Near enough where the fields' effects are a noise or a glass.
+  /// Near enough where its effects are a noise or a glass.
   static Color colourOver(BuildContext context, Color ground) {
-    final drawn = SurfaceBox.drawnOf(
-      context,
-      Surface.field,
-      colour: tintOf(AppTheme.of(context)),
-    );
+    final drawn = SurfaceBox.drawnOf(context, Surface.folders);
     final colour = drawn.glass
         ? drawn.colour
         : Effects.fillOf(drawn.effects, drawn.colour) ?? drawn.colour;
@@ -71,16 +62,13 @@ class FolderTrack extends StatelessWidget {
   Widget build(BuildContext context) {
     final height = heightOf(context);
     final shape = BorderRadius.circular(height / 2);
-    final tint = tintOf(AppTheme.of(context));
     Widget track = SurfaceBox(
-      surface: Surface.field,
-      colour: tint,
+      surface: Surface.folders,
       radius: shape,
       // Tabs run out under the round ends rather than past them.
       child: ClipRRect(borderRadius: shape, child: child),
     );
-    if (onGround &&
-        !SurfaceBox.drawnOf(context, Surface.field, colour: tint).glass) {
+    if (onGround && !SurfaceBox.drawnOf(context, Surface.folders).glass) {
       track = _OnGround(shape: shape, child: track);
     }
     return Padding(

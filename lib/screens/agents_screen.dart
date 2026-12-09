@@ -5889,7 +5889,7 @@ class TermCleaner {
 /// (asked 2026-12-01; in a track as the groups are, 2026-12-09): All, then
 /// each project, after a dot in its colour, across the whole track. It
 /// floats over the chats off the head's glass ([GlassTop.below]), whole, or
-/// frosting them where the fields are a glass ([FolderTrack.onGround]).
+/// frosting them where the track is a glass ([FolderTrack.onGround]).
 /// Editing them stays the head's button.
 class _ProjectTabs extends StatelessWidget {
   final String? only;

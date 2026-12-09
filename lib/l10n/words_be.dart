@@ -988,6 +988,9 @@ const Map<String, Object> be = {
   'fx_surface_dim': "Зацямненне пад вокнамі",
   'fx_surface_field': "Палі",
   'fx_surface_chips': "Меткі",
+  'fx_surface_folders': "Укладкі тэчак",
+  'fx_frost':
+      "Размыццё тут не чытае тое, што пад полем: яно малюецца як матавае шкло над колерам экрана і нічога не каштуе.",
   'fx_surface_pills': "Кнопкі і пілюлі",
   'fx_surface_actionBars': "Панэлі дзеянняў",
   'fx_surface_bubble': "Вашы паведамленні",

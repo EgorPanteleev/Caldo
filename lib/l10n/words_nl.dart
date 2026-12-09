@@ -950,6 +950,9 @@ const Map<String, Object> nl = {
   'fx_surface_dim': "Dimmen achter pop-ups",
   'fx_surface_field': "Velden",
   'fx_surface_chips': "Chips",
+  'fx_surface_folders': "Maptabbladen",
+  'fx_frost':
+      "Een vervaging leest hier niet wat onder een veld ligt: ze wordt als matglas over de kleur van het scherm getekend en kost niets.",
   'fx_surface_pills': "Pillen en knoppen",
   'fx_surface_actionBars': "Actiebalken",
   'fx_surface_bubble': "Jouw berichten",

@@ -5671,9 +5671,10 @@ IFS= read -r unused
       }
 
       await open(ids.first);
+      // Frosted as built, by a frost that reads nothing of the screen.
       expect(
         find.ancestor(of: field, matching: find.byType(BackdropFilter)),
-        findsOneWidget,
+        findsNothing,
       );
       await tester.enterText(field, 'first line\nsecond line  ');
       await leave();
@@ -5718,10 +5719,28 @@ IFS= read -r unused
         matching: find.byType(BackdropFilter),
       );
 
-      // Untouched, it is frosted as it was built.
+      // Untouched, it is frosted as it was built: a frost over the
+      // screen's colour, made whole, never a glass reading the chat.
       Look.current = Look.defaults;
       await pump(tester, 'en', const ChatScreen(chat: id));
-      expect(frosted, findsOneWidget);
+      expect(frosted, findsNothing);
+      final composer = find
+          .ancestor(
+            of: find.byType(TextField),
+            matching: find.byWidgetPredicate(
+              (w) => w is SurfaceBox && w.surface == Surface.field,
+            ),
+          )
+          .first;
+      final box = tester.widget<SurfaceBox>(composer);
+      final drawn = SurfaceBox.drawnOf(
+        tester.element(composer),
+        Surface.field,
+        colour: box.colour,
+        effects: box.effects,
+      );
+      expect(drawn.glass, isFalse);
+      expect(drawn.colour.a, 1);
       await tester.pumpWidget(const SizedBox.shrink());
 
       // A blur, then none again, as on the Fields page: none is the
@@ -5747,13 +5766,14 @@ IFS= read -r unused
         await tester.pumpWidget(const SizedBox.shrink());
       }
 
-      // Unswitched, on a pipeline of a blur, it was frosted, and still is.
+      // Unswitched, on a pipeline of a blur, it was frosted, and still is,
+      // by a frost that reads nothing.
       Look.current = Look.fromStorage(
         '{"v":4,"pipelines":[{"id":1,"name":"Frost","effects":'
         '[{"kind":"blur","radius":12}]}],"uses":{"field":1}}',
       );
       await pump(tester, 'en', const ChatScreen(chat: id));
-      expect(frosted, findsOneWidget);
+      expect(frosted, findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -6023,11 +6043,12 @@ IFS= read -r unused
       expect(fills, contains(red));
     });
 
-    testWidgets('a glass field leaves its floating label whole', (
+    testWidgets('a blurred field leaves its floating label whole', (
       tester,
     ) async {
       // The outlined field's label sits on its top edge, half above it:
-      // a glass laid round the field clipped it in two.
+      // a glass laid round the field clipped it in two. A field's blur is
+      // a frost now, reading nothing of the screen.
       Look.current = Look.defaults.withEffects(Surface.field, [
         Effect(EffectKind.blur, const {'radius': 12.0}),
       ]);
@@ -6048,7 +6069,7 @@ IFS= read -r unused
           of: find.ancestor(of: title, matching: find.byType(FieldSurface)),
           matching: find.byType(BackdropFilter),
         ),
-        findsWidgets,
+        findsNothing,
       );
     });
 
