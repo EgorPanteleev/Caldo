@@ -1018,12 +1018,6 @@ class _ChatRow extends StatelessWidget {
                           ],
                         ),
                       ),
-                      // Held for the user or for its task's day: started
-                      // from here, without opening it first.
-                      if (!picking && chat.state == ChatState.waiting) ...[
-                        const SizedBox(width: 10),
-                        _StartButton(chat: chat.id),
-                      ],
                     ],
                   ),
                 ),
@@ -1125,14 +1119,12 @@ class _Fold extends StatelessWidget {
   }
 }
 
-/// Starts a held chat now: a round play button on its card in the list,
-/// a pill under it in the chat ([label]). Neutral, as the app's controls
-/// are; busy from the tap until the row comes back.
+/// Starts a held chat now: a pill under it in the chat, for one with no
+/// field. Busy from the tap until the row comes back.
 class _StartButton extends StatefulWidget {
   final String chat;
-  final String? label;
 
-  const _StartButton({required this.chat, this.label});
+  const _StartButton({required this.chat});
 
   @override
   State<_StartButton> createState() => _StartButtonState();
@@ -1158,39 +1150,23 @@ class _StartButtonState extends State<_StartButton> {
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
-    final icon = _busy
-        ? SizedBox.square(
-            dimension: 16,
-            child: CircularProgressIndicator(strokeWidth: 1.8, color: p.muted),
-          )
-        : const Icon(Icons.play_arrow_rounded, size: 22);
-    if (widget.label case final label?) {
-      return FilledButton.icon(
-        onPressed: _busy ? null : _start,
-        style: FilledButton.styleFrom(
-          shape: const StadiumBorder(),
-          minimumSize: const Size(0, 44),
-          padding: const EdgeInsets.fromLTRB(18, 0, 24, 0),
-        ),
-        icon: icon,
-        label: Text(label),
-      );
-    }
-    return SurfaceBox(
-      surface: Surface.pills,
-      oval: true,
-      colour: p.field,
-      child: IconButton(
-        onPressed: _busy ? null : _start,
-        tooltip: s.chatStartNow,
-        icon: icon,
-        style: IconButton.styleFrom(
-          foregroundColor: p.text,
-          fixedSize: const Size.square(38),
-          minimumSize: const Size.square(38),
-          padding: EdgeInsets.zero,
-        ),
+    return FilledButton.icon(
+      onPressed: _busy ? null : _start,
+      style: FilledButton.styleFrom(
+        shape: const StadiumBorder(),
+        minimumSize: const Size(0, 44),
+        padding: const EdgeInsets.fromLTRB(18, 0, 24, 0),
       ),
+      icon: _busy
+          ? SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.8,
+                color: p.muted,
+              ),
+            )
+          : const Icon(Icons.play_arrow_rounded, size: 22),
+      label: Text(s.chatStartNow),
     );
   }
 }
@@ -3141,15 +3117,12 @@ class _ChatScreenState extends State<ChatScreen> {
     }, onError: (Object _) {});
   }
 
-  /// A held chat begun from its field: what is written there is said
-  /// first, after its first message, then it is started.
+  /// A held chat begun from its empty field's play button.
   Future<void> _startHeld() async {
     HapticFeedback.selectionClick();
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _starting = true);
     try {
-      if (_input.text.trim().isNotEmpty || _files.isNotEmpty) await _send();
-      if (_input.text.trim().isNotEmpty || _files.isNotEmpty) return;
       await _agents.startNow(widget.chat);
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('$e')));
@@ -3766,10 +3739,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                   child: Center(
-                    child: _StartButton(
-                      chat: widget.chat,
-                      label: s.chatStartNow,
-                    ),
+                    child: _StartButton(chat: widget.chat),
                   ),
                 ),
             ] else if (asChat) ...[
@@ -5079,8 +5049,8 @@ class _InputRow extends StatelessWidget {
 
   final VoidCallback? onAttach;
 
-  /// A chat not begun yet: a play button beside Send starts it, saying
-  /// first what is written; [starting] until it has.
+  /// A chat not begun yet: Send is a play button that starts it while
+  /// nothing is written; [starting] until it has.
   final VoidCallback? onStart;
   final bool starting;
 
@@ -5207,6 +5177,36 @@ class _InputRow extends StatelessWidget {
       builder: (context, _) {
         final written = controller.text.trim().isNotEmpty;
         final ready = written || files.isNotEmpty;
+        // A chat not begun has one button: Start while the field is
+        // empty, Send once something is in it.
+        if (onStart case final onStart? when !ready) {
+          return Material(
+            color: p.panelHi,
+            shape: const CircleBorder(),
+            child: InkWell(
+              key: const ValueKey('heldStart'),
+              customBorder: const CircleBorder(),
+              onTap: sending || starting ? null : onStart,
+              child: Tooltip(
+                message: s.chatStartNow,
+                child: SizedBox.square(
+                  dimension: _buttonSize,
+                  child: starting
+                      ? Center(
+                          child: SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: p.muted,
+                            ),
+                          ),
+                        )
+                      : Icon(Icons.play_arrow_rounded, color: p.text),
+                ),
+              ),
+            ),
+          );
+        }
         final stop = onStop != null && !ready;
         final emphasized = ready && !sending;
         final later = onLater != null && written && !sending
@@ -5260,37 +5260,6 @@ class _InputRow extends StatelessWidget {
         );
       },
     );
-    final start = onStart == null
-        ? null
-        : Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: Material(
-              color: p.panelHi,
-              shape: const CircleBorder(),
-              child: InkWell(
-                key: const ValueKey('heldStart'),
-                customBorder: const CircleBorder(),
-                onTap: sending || starting ? null : onStart,
-                child: Tooltip(
-                  message: s.chatStartNow,
-                  child: SizedBox.square(
-                    dimension: _buttonSize,
-                    child: starting
-                        ? Center(
-                            child: SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: p.muted,
-                              ),
-                            ),
-                          )
-                        : Icon(Icons.play_arrow_rounded, color: p.text),
-                  ),
-                ),
-              ),
-            ),
-          );
     final previews = files.isEmpty
         ? null
         : SizedBox(
@@ -5357,7 +5326,6 @@ class _InputRow extends StatelessWidget {
                     _SlashButton(onTap: commands),
                   ?attach,
                   const Spacer(),
-                  ?start,
                   send,
                 ],
               ),
@@ -5378,7 +5346,6 @@ class _InputRow extends StatelessWidget {
               Expanded(child: field),
               if (attach != null)
                 SizedBox.square(dimension: _buttonSize, child: attach),
-              ?start,
               send,
             ],
           ),
@@ -5393,7 +5360,6 @@ class _InputRow extends StatelessWidget {
                 final buttons =
                     1 +
                     (attach == null ? 0 : 1) +
-                    (start == null ? 0 : 1) +
                     (onCommands == null ? 0 : 1);
                 final fieldWidth = box.maxWidth - buttons * _buttonSize;
                 if (!_canExpand(context, style, fieldWidth)) {

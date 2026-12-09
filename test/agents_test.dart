@@ -5189,6 +5189,7 @@ IFS= read -r unused
       // One more message: left for its worker, shown after the first.
       final field = find.byType(TextField);
       await tester.enterText(field, 'One more');
+      await tester.pump();
       await tester.tap(find.byTooltip(s.chatSendNow));
       await settle();
       expect(sent, ['line One more']);
@@ -5199,12 +5200,18 @@ IFS= read -r unused
       );
       expect(row['state'], 'waiting');
 
-      // Start with something written says it, then begins the chat.
+      // One button: Send while something is written, Start once empty.
       await tester.enterText(field, 'And go');
+      await tester.pump();
+      expect(find.byKey(const ValueKey('heldStart')), findsNothing);
+      await tester.tap(find.byTooltip(s.chatSendNow));
+      await settle();
+      expect(sent, ['line One more', 'line And go']);
+      expect(said('And go'), findsOneWidget);
+      expect(find.byTooltip(s.chatSendNow), findsNothing);
       await tester.tap(find.byKey(const ValueKey('heldStart')));
       await settle();
       expect(sent, ['line One more', 'line And go', 'state new']);
-      expect(said('And go'), findsOneWidget);
       expect(agents.chat(id)?.state, ChatState.asked);
       // Asked of its worker: nothing left to start, still to be written to.
       expect(find.byKey(const ValueKey('heldStart')), findsNothing);
@@ -5212,7 +5219,9 @@ IFS= read -r unused
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('starts a held chat from the list', (tester) async {
+    testWidgets('a held chat has no start button in the list', (
+      tester,
+    ) async {
       final agents = Agents.instance;
       final now = DateTime.now().toIso8601String();
       final held = {
@@ -5234,7 +5243,6 @@ IFS= read -r unused
           {'id': 'claude', 'label': 'Claude'},
         ],
       };
-      final patched = <Uri>[];
       final client = (await tester.runAsync(
         () async => SupabaseClient(
           'https://example.invalid',
@@ -5246,13 +5254,6 @@ IFS= read -r unused
           ),
           httpClient: MockClient((request) async {
             final table = request.url.pathSegments.last;
-            if (request.method == 'PATCH' && table == 'chats') {
-              patched.add(request.url);
-              held.addAll(
-                (jsonDecode(request.body) as Map).cast<String, String>(),
-              );
-              return http.Response(jsonEncode([held]), 200, request: request);
-            }
             return http.Response(
               jsonEncode(switch (table) {
                 'chats' => [held, ended],
@@ -5279,32 +5280,9 @@ IFS= read -r unused
       });
 
       await pump(tester, 'en', const AgentsScreen());
-      final s = S.forCode('en');
-      // Only the held one has it, on its own card.
-      final start = find.byTooltip(s.chatStartNow);
-      expect(start, findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.ancestor(
-            of: find.text('Held chat'),
-            matching: find.byType(Material),
-          ),
-          matching: start,
-        ),
-        findsOneWidget,
-      );
-
-      await tester.tap(start);
-      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      await tester.pumpAndSettle();
-      expect(patched, hasLength(1));
-      expect(patched.single.queryParameters['id'], 'eq.held');
-      expect(patched.single.queryParameters['state'], 'eq.waiting');
-      expect(held['state'], 'new');
-      // Taken in at once, it is no longer to be started; still in the list.
-      expect(start, findsNothing);
+      // Started from its own field, not from its card.
       expect(find.text('Held chat'), findsOneWidget);
-      expect(find.byType(ChatScreen), findsNothing);
+      expect(find.byTooltip(S.forCode('en').chatStartNow), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
