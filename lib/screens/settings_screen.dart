@@ -509,7 +509,10 @@ List<Widget> _appearance(
       _Row(
         icon: Icons.bookmarks_outlined,
         title: s.presets,
-        value: settings.presetInForce?.name ?? s.presetsHint,
+        value: switch (settings.presetInForce) {
+          final preset? => _presetName(preset, s),
+          null => s.presetsHint,
+        },
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => _Page(title: (s) => s.presets, rows: _presets),

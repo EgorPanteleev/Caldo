@@ -125,6 +125,8 @@ const Map<String, Object> tr = {
   'presetReplaces': "Bu addaki hazır ayarın yerini alır",
   'presetsNone':
       "Hazır ayar temayı, vurgu rengini ve her yüzeyi saklar; bir dokunuşla geri dönersiniz.",
+  'presetsBuiltIn': "Yerleşik",
+  'presetIndigo': "Çivit",
   'lookSampleTask': "Çiçekleri sula",
   'lookSampleNext': "Dişçiyi ara",
   'lookSampleDone': "Ekmek al",

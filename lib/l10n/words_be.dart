@@ -129,6 +129,8 @@ const Map<String, Object> be = {
   'presetReplaces': "Заменіць прэсэт з гэтай назвай",
   'presetsNone':
       "Прэсэт захоўвае тэму, акцэнт і ўсе паверхні — вярнуцца да іх можна адным дотыкам.",
+  'presetsBuiltIn': "Убудаваныя",
+  'presetIndigo': "Індыга",
   'lookSampleTask': "Паліць кветкі",
   'lookSampleNext': "Патэлефанаваць стаматолагу",
   'lookSampleDone': "Купіць хлеб",

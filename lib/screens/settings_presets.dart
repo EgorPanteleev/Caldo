@@ -35,6 +35,28 @@ List<Widget> _presets(BuildContext context, SettingsProvider settings, S s) {
     }
   }
 
+  Widget row(LookPreset preset) => _Row(
+    leading: _PresetMark(preset.accent),
+    title: _presetName(preset, s),
+    value: _themeNames(s)[preset.themeMode],
+    onTap: () => apply(preset),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (preset == inForce)
+          Icon(Icons.check_rounded, size: 20, color: AppTheme.of(context).text),
+        // The app's own are not renamed or deleted, only put in force.
+        if (!preset.isBuiltIn)
+          IconButton(
+            icon: const Icon(Icons.more_horiz_rounded, size: 20),
+            color: AppTheme.of(context).muted,
+            tooltip: s.presetRename,
+            onPressed: () => more(preset),
+          ),
+      ],
+    ),
+  );
+
   return [
     _Group(
       footnote: settings.presets.isEmpty ? s.presetsNone : null,
@@ -52,35 +74,24 @@ List<Widget> _presets(BuildContext context, SettingsProvider settings, S s) {
     if (settings.presets.isNotEmpty)
       _Group(
         label: s.presets.toUpperCase(),
-        children: [
-          for (final preset in settings.presets)
-            _Row(
-              leading: _PresetMark(preset.accent),
-              title: preset.name,
-              value: _themeNames(s)[preset.themeMode],
-              onTap: () => apply(preset),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (preset == inForce)
-                    Icon(
-                      Icons.check_rounded,
-                      size: 20,
-                      color: AppTheme.of(context).text,
-                    ),
-                  IconButton(
-                    icon: const Icon(Icons.more_horiz_rounded, size: 20),
-                    color: AppTheme.of(context).muted,
-                    tooltip: s.presetRename,
-                    onPressed: () => more(preset),
-                  ),
-                ],
-              ),
-            ),
-        ],
+        children: [for (final preset in settings.presets) row(preset)],
       ),
+    _Group(
+      label: s.presetsBuiltIn.toUpperCase(),
+      children: [for (final preset in LookPreset.builtIn) row(preset)],
+    ),
   ];
 }
+
+/// [preset]'s name as shown: one the app comes with in the words of the
+/// language in force, one kept as it was named.
+String _presetName(LookPreset preset, S s) => !preset.isBuiltIn
+    ? preset.name
+    : switch (preset.name) {
+        'Dark' => s.themeDark,
+        'Light' => s.themeLight,
+        _ => s.presetIndigo,
+      };
 
 /// The preset's accent in a little round, where a row has its icon.
 class _PresetMark extends StatelessWidget {

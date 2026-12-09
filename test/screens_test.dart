@@ -13,6 +13,7 @@ import 'package:caldo/services/account.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
+import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/theme/tweaks.dart';
 import 'package:caldo/utils/dates.dart';
 import 'package:caldo/widgets/day_sheet.dart';
@@ -583,6 +584,46 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(settings.presets, isEmpty);
+  });
+
+  testWidgets('a built-in preset is put in force with a tap and gone back to', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    final settings = Provider.of<SettingsProvider>(
+      tester.element(find.byType(SettingsScreen, skipOffstage: false)),
+      listen: false,
+    );
+    await tester.tap(find.text('Presets'));
+    await tester.pumpAndSettle();
+    expect(find.text('BUILT IN'), findsOneWidget);
+    expect(find.text('Indigo'), findsOneWidget);
+    // Not renamed or deleted: no menu of its own.
+    expect(find.byIcon(Icons.more_horiz_rounded), findsNothing);
+
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Indigo'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    final indigo = LookPreset.builtIn.last;
+    expect(settings.look, indigo.look);
+    expect(settings.accent.id, 'blue');
+    expect(settings.themeMode, ThemeMode.dark);
+    expect(settings.presetInForce, indigo);
+    expect(settings.presets, isEmpty);
+    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+
+    // Changed since, a way back still goes back to it.
+    await tester.runAsync(
+      () => settings.update(look: indigo.look.copyWith(corners: 6)),
+    );
+    expect(settings.presetInForce, isNull);
+    expect(settings.basePreset, indigo);
+    expect(settings.baseLook, indigo.look);
   });
 
   testWidgets('a way back in Appearance goes back to the preset in force', (

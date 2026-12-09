@@ -127,6 +127,8 @@ const Map<String, Object> en = {
   'presetReplaces': "Replaces the preset of this name",
   'presetsNone':
       "A preset keeps the theme, the accent and every surface, to come back to with a tap.",
+  'presetsBuiltIn': "Built in",
+  'presetIndigo': "Indigo",
   'lookSampleTask': "Water the plants",
   'lookSampleNext': "Call the dentist",
   'lookSampleDone': "Buy bread",

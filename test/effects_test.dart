@@ -93,6 +93,41 @@ void main() {
     expect(changed.withSignalsOf(preset).signalsAs(preset), isTrue);
   });
 
+  test('the built-in presets keep and draw what floats as glass', () {
+    expect(LookPreset.builtIn.map((p) => (p.name, p.themeMode, p.accent.id)), [
+      ('Dark', ThemeMode.dark, 'violet'),
+      ('Light', ThemeMode.light, 'violet'),
+      ('Indigo', ThemeMode.dark, 'blue'),
+    ]);
+    for (final preset in LookPreset.builtIn) {
+      // Read back as kept, as a backup or a save of it would be.
+      final back = LookPreset.fromJson(preset.toJson())!;
+      expect(back.look, preset.look, reason: preset.name);
+      expect(back.isBuiltIn, isFalse);
+      expect(preset.isBuiltIn, isTrue);
+      final brightness = preset.themeMode == ThemeMode.light
+          ? Brightness.light
+          : Brightness.dark;
+      for (final surface in LookPreset.floating) {
+        expect(preset.look.glassOf(surface), isTrue, reason: '$surface');
+        // Let through, or the blur under it would not be seen.
+        final colour = preset.look.colourOf(surface, brightness)!;
+        expect(colour.a, inInclusiveRange(0.5, 0.9), reason: '$surface');
+      }
+      expect(preset.look.glassOf(Surface.field), isFalse);
+      expect(preset.look.glassOf(Surface.cards), isFalse);
+    }
+    // Indigo's glass blends a colour and lays noise over its blur.
+    final indigo = LookPreset.builtIn.last.look.pipelineOf(Surface.bar)!;
+    expect(indigo.effects.map((e) => e.kind), [
+      EffectKind.blur,
+      EffectKind.color,
+      EffectKind.noise,
+    ]);
+    expect(blendModes[indigo.effects[1]['blend'] as int], isNot('normal'));
+    expect(Effects.blurFirst(indigo.effects), indigo.effects);
+  });
+
   test('presets keep theme, accent and look, and skip what is unreadable', () {
     final look = Look.defaults
         .withColour(Surface.panel, Brightness.light, const Color(0xFF336699))

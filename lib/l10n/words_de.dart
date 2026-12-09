@@ -127,6 +127,8 @@ const Map<String, Object> de = {
   'presetReplaces': "Ersetzt die Vorlage dieses Namens",
   'presetsNone':
       "Eine Vorlage hält Design, Akzent und jede Fläche fest – mit einem Tippen wieder da.",
+  'presetsBuiltIn': "Mitgeliefert",
+  'presetIndigo': "Indigo",
   'lookSampleTask': "Blumen gießen",
   'lookSampleNext': "Zahnarzt anrufen",
   'lookSampleDone': "Brot kaufen",

@@ -130,6 +130,8 @@ const Map<String, Object> pl = {
   'presetReplaces': "Zastąpi preset o tej nazwie",
   'presetsNone':
       "Preset zachowuje motyw, akcent i każdą powierzchnię – wrócisz do nich jednym dotknięciem.",
+  'presetsBuiltIn': "Wbudowane",
+  'presetIndigo': "Indygo",
   'lookSampleTask': "Podlać kwiaty",
   'lookSampleNext': "Zadzwonić do dentysty",
   'lookSampleDone': "Kupić chleb",

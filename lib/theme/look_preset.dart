@@ -4,7 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 
 import 'app_theme.dart';
+import 'effects.dart';
 import 'look.dart';
+import 'pipeline.dart';
 
 /// An appearance kept under a name (Settings › Appearance › Presets): the
 /// theme, the accent and the whole [Look]. The theme goes with it because a
@@ -23,6 +25,118 @@ class LookPreset {
     required this.accent,
     required this.look,
   });
+
+  /// The presets the app comes with, listed apart from those kept and never
+  /// renamed or deleted: Dark and Light, the app's own greys, and Indigo,
+  /// Telegram's night blue. Each draws what floats over the screen — the
+  /// head, the tab bar and its plus, the folders' tracks, the bars in the
+  /// add field's place, menus and popups — as a glass, on one pipeline, so
+  /// one edit to it reaches them all. Only looks, nothing drawn apart for
+  /// them: what one sets can be set by hand on the Surfaces pages.
+  static final builtIn = [
+    LookPreset(
+      name: 'Dark',
+      themeMode: ThemeMode.dark,
+      accent: AppAccent.byId('violet'),
+      look: _frosted,
+    ),
+    LookPreset(
+      name: 'Light',
+      themeMode: ThemeMode.light,
+      accent: AppAccent.byId('violet'),
+      look: _frosted,
+    ),
+    LookPreset(
+      name: 'Indigo',
+      themeMode: ThemeMode.dark,
+      accent: AppAccent.byId('blue'),
+      look: _indigo,
+    ),
+  ];
+
+  /// Whether it is one the app comes with ([builtIn]).
+  bool get isBuiltIn => builtIn.contains(this);
+
+  /// What floats over the screen, the surfaces on a built-in preset's
+  /// glass. The fields are left out: a blur on them is never a glass.
+  static const floating = [
+    Surface.head,
+    Surface.bar,
+    Surface.folders,
+    Surface.actionBars,
+    Surface.menus,
+    Surface.popups,
+  ];
+
+  /// Dark's and Light's: a plain blur on a pipeline without a colour of its
+  /// own, so each surface is laid in its own grey, let through enough to
+  /// see what passes under — the menus and popups least, as words stand
+  /// on them. The grey of a surface that lays its own over the palette
+  /// (the menus') is the palette's own, so nothing else reading it moves.
+  static final _frosted = Look(
+    pipelines: [
+      Pipeline(
+        id: 1,
+        name: 'Frost',
+        effects: [
+          Effect(EffectKind.blur, const {'radius': 24.0}),
+        ],
+      ),
+    ],
+    uses: {for (final surface in floating) surface: 1},
+    colours: const {
+      'dark.head': 0xB8111112,
+      'dark.bar': 0xAD26262A,
+      'dark.folders': 0x8C2C2C31,
+      'dark.actionBars': 0xCC2C2C31,
+      'dark.menus': 0xD626262A,
+      'dark.popups': 0xDB18181A,
+      'light.head': 0xBFF7F7F8,
+      'light.bar': 0xB8FFFFFF,
+      'light.folders': 0x99E6E6EB,
+      'light.actionBars': 0xD1E6E6EB,
+      'light.menus': 0xDBF1F1F3,
+      'light.popups': 0xE0F7F7F8,
+    },
+  );
+
+  /// Indigo: Telegram's night blue for the ground, the greys and the
+  /// words, its blue for what the user wrote and the picked tab. Its glass
+  /// blurs, then multiplies what is under by a steel blue — a blend that
+  /// passes the blur, laid on its small copy ([Effects.blurFirst]) — and
+  /// lays a little noise over, under one navy for every surface on it.
+  static final _indigo = Look(
+    pipelines: [
+      Pipeline(
+        id: 1,
+        name: 'Indigo glass',
+        colours: const {'dark': 0x232F3D},
+        opacity: 0.62,
+        effects: [
+          Effect(EffectKind.blur, const {'radius': 26.0}),
+          Effect(EffectKind.color, {
+            'colour': 0xFF7FA3CC,
+            'blend': blendModes.indexOf('multiply'),
+          }),
+          Effect(EffectKind.noise, const {'noise': 0.12}),
+        ],
+      ),
+    ],
+    uses: {for (final surface in floating) surface: 1},
+    colours: const {
+      'dark.ground': 0xFF17212B,
+      'dark.sidebar': 0xFF1D2733,
+      'dark.panel': 0xFF1F2B38,
+      'dark.calendar': 0xFF17212B,
+      'dark.field': 0xFF263445,
+      'dark.text': 0xFFF5F7FA,
+      'dark.muted': 0xFF7F91A4,
+      'dark.faint': 0xFF566779,
+      'dark.lines': 0xFF253242,
+      'dark.selection': 0xFF2B4A6B,
+      'dark.bubble': 0xFF2B5278,
+    },
+  );
 
   /// Whether the app is drawn as this preset has it.
   bool matches(ThemeMode themeMode, AppAccent accent, Look look) =>

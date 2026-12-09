@@ -116,7 +116,7 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
 /// What a way back in Appearance is called: back to the preset it puts
 /// back ([SettingsProvider.basePreset]), else to as built.
 String _backTo(SettingsProvider settings, S s) => switch (settings.basePreset) {
-  final preset? => s.lookResetTo(preset.name),
+  final preset? => s.lookResetTo(_presetName(preset, s)),
   null => s.lookReset,
 };
 
