@@ -128,6 +128,12 @@ const Map<String, Object> pl = {
   'presetRename': "Zmień nazwę",
   'presetApply': "Zastosuj",
   'presetReplaces': "Zastąpi preset o tej nazwie",
+  'presetCopy': "Kopiuj",
+  'presetsCopy': "Kopiuj wszystkie presety",
+  'presetsCopied': "Skopiowano: wklej do czatu lub innego Caldo",
+  'presetPaste': "Wklej preset",
+  'presetPasteNone': "Brak presetu w schowku",
+  'presetsPasted': "Dodano: {names}",
   'presetsNone':
       "Preset zachowuje motyw, akcent i każdą powierzchnię – wrócisz do nich jednym dotknięciem.",
   'presetsBuiltIn': "Wbudowane",

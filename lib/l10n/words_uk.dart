@@ -127,6 +127,12 @@ const Map<String, Object> uk = {
   'presetRename': "Перейменувати",
   'presetApply': "Застосувати",
   'presetReplaces': "Замінить пресет із цією назвою",
+  'presetCopy': "Копіювати",
+  'presetsCopy': "Копіювати всі пресети",
+  'presetsCopied': "Скопійовано: вставте в чат або в інший Caldo",
+  'presetPaste': "Вставити пресет",
+  'presetPasteNone': "У буфері обміну немає пресета",
+  'presetsPasted': "Додано: {names}",
   'presetsNone':
       "Пресет зберігає тему, акцент і всі поверхні — повернутися до них можна одним дотиком.",
   'presetsBuiltIn': "Вбудовані",

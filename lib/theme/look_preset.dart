@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
@@ -168,6 +169,49 @@ class LookPreset {
       accent: AppAccent.byId(json['accent'] as String?),
       look: Look.fromStorage(json['look']),
     );
+  }
+
+  /// [presets] as text to hand on — pasted into a chat with an agent, or
+  /// into another Caldo ([fromText]). The look is spelled out rather than
+  /// kept as a string within, so it reads. A picture an Image effect lays
+  /// is a path on this device and does not go with it.
+  static String toText(List<LookPreset> presets) =>
+      const JsonEncoder.withIndent('  ').convert({
+        'caldo': 'presets',
+        'presets': [
+          for (final preset in presets)
+            {...preset.toJson(), 'look': jsonDecode(preset.look.toStorage())},
+        ],
+      });
+
+  /// The presets in [text]: as [toText] wrote it, or one or a list of them
+  /// bare. Words around (a chat's, a code fence) are passed over, and so
+  /// is anything without a name and a look.
+  static List<LookPreset> fromText(String text) {
+    final start = text.indexOf(RegExp(r'[{\[]'));
+    final end = max(text.lastIndexOf('}'), text.lastIndexOf(']'));
+    if (start < 0 || end < start) return const [];
+    final Object? json;
+    try {
+      json = jsonDecode(text.substring(start, end + 1));
+    } catch (_) {
+      return const [];
+    }
+    final List<Object?> items = switch (json) {
+      {'presets': final List list} => list,
+      final List list => list,
+      final Map one => [one],
+      _ => const [],
+    };
+    return [
+      for (final item in items)
+        if (item is Map && item.containsKey('look'))
+          ?fromJson({
+            ...item,
+            // [Look.fromStorage] reads the string it keeps.
+            if (item['look'] is Map) 'look': jsonEncode(item['look']),
+          }),
+    ];
   }
 
   /// The presets as one string, so a backup carries them as it does any

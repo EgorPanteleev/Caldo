@@ -123,6 +123,12 @@ const Map<String, Object> kk = {
   'presetRename': "Атын өзгерту",
   'presetApply': "Қолдану",
   'presetReplaces': "Осы атаудағы үлгіні ауыстырады",
+  'presetCopy': "Көшіру",
+  'presetsCopy': "Барлық үлгілерді көшіру",
+  'presetsCopied': "Көшірілді: чатқа не басқа Caldo-ға қойыңыз",
+  'presetPaste': "Үлгіні қою",
+  'presetPasteNone': "Алмасу буферінде үлгі жоқ",
+  'presetsPasted': "Қосылды: {names}",
   'presetsNone':
       "Үлгі тақырыпты, екпін түсін және барлық беттерді сақтайды — оларға бір түртумен оралуға болады.",
   'presetsBuiltIn': "Кірістірілген",

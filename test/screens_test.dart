@@ -28,6 +28,7 @@ import 'package:caldo/widgets/screen_header.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -584,6 +585,72 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(settings.presets, isEmpty);
+  });
+
+  testWidgets('presets are copied as text and pasted back', (tester) async {
+    addTearDown(() => Look.current = Look.defaults);
+    String? clipboard;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboard = (call.arguments as Map)['text'] as String?;
+        } else if (call.method == 'Clipboard.getData') {
+          return clipboard == null ? null : {'text': clipboard};
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    final settings = Provider.of<SettingsProvider>(
+      tester.element(find.byType(SettingsScreen, skipOffstage: false)),
+      listen: false,
+    );
+    final round = Look.defaults.copyWith(corners: 24);
+    await tester.runAsync(() async {
+      await settings.update(accent: AppAccent.byId('teal'), look: round);
+      await settings.savePreset('Round');
+    });
+    await tester.tap(find.text('Presets'));
+    await tester.pumpAndSettle();
+
+    // Nothing to paste yet.
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Paste preset'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('No preset on the clipboard'), findsOneWidget);
+
+    // Copied from its menu, as text an agent can read.
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Copy').last);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(clipboard, contains('"name": "Round"'));
+
+    // Pasted back under another name, it is kept beside the first.
+    clipboard = clipboard!.replaceFirst('"Round"', '"Round too"');
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Paste preset'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(settings.presets.map((p) => p.name), ['Round', 'Round too']);
+    expect(settings.presets.last.look, round);
+    expect(settings.presets.last.accent.id, 'teal');
+    expect(find.text('Copy all presets'), findsOneWidget);
   });
 
   testWidgets('a built-in preset is put in force with a tap and gone back to', (

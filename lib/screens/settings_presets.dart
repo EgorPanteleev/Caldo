@@ -20,6 +20,7 @@ List<Widget> _presets(BuildContext context, SettingsProvider settings, S s) {
       options: [
         Option('apply', s.presetApply, icon: Icons.check_rounded),
         Option('rename', s.presetRename, icon: Icons.edit_outlined),
+        Option('copy', s.presetCopy, icon: Icons.copy_rounded),
         Option('delete', s.delete, icon: Icons.delete_outline),
       ],
     );
@@ -30,6 +31,8 @@ List<Widget> _presets(BuildContext context, SettingsProvider settings, S s) {
       case 'rename':
         final name = await _namePreset(context, settings, preset: preset);
         if (name != null) await settings.renamePreset(preset, name);
+      case 'copy':
+        await _copyPresets(context, [preset]);
       case 'delete':
         await settings.deletePreset(preset);
     }
@@ -69,6 +72,17 @@ List<Widget> _presets(BuildContext context, SettingsProvider settings, S s) {
             if (name != null) await settings.savePreset(name);
           },
         ),
+        _Row(
+          icon: Icons.content_paste_rounded,
+          title: s.presetPaste,
+          onTap: () => _pastePresets(context, settings),
+        ),
+        if (settings.presets.length > 1)
+          _Row(
+            icon: Icons.copy_rounded,
+            title: s.presetsCopy,
+            onTap: () => _copyPresets(context, settings.presets),
+          ),
       ],
     ),
     if (settings.presets.isNotEmpty)
@@ -81,6 +95,37 @@ List<Widget> _presets(BuildContext context, SettingsProvider settings, S s) {
       children: [for (final preset in LookPreset.builtIn) row(preset)],
     ),
   ];
+}
+
+/// Puts [presets] on the clipboard as text ([LookPreset.toText]), to be
+/// pasted into a chat with an agent or into another Caldo.
+Future<void> _copyPresets(
+  BuildContext context,
+  List<LookPreset> presets,
+) async {
+  final s = S.of(context);
+  await Clipboard.setData(ClipboardData(text: LookPreset.toText(presets)));
+  if (context.mounted) _say(context, s.presetsCopied);
+}
+
+/// Keeps the presets on the clipboard, as [_copyPresets] puts them there
+/// or an agent writes them, among those kept.
+Future<void> _pastePresets(
+  BuildContext context,
+  SettingsProvider settings,
+) async {
+  final s = S.of(context);
+  final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+  final presets = LookPreset.fromText(text ?? '');
+  if (!context.mounted) return;
+  if (presets.isEmpty) {
+    _say(context, s.presetPasteNone);
+    return;
+  }
+  await settings.addPresets(presets);
+  if (context.mounted) {
+    _say(context, s.presetsPasted(presets.map((p) => p.name).join(', ')));
+  }
 }
 
 /// [preset]'s name as shown: one the app comes with in the words of the

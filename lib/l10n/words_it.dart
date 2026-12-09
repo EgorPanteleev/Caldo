@@ -126,6 +126,12 @@ const Map<String, Object> it = {
   'presetRename': "Rinomina",
   'presetApply': "Applica",
   'presetReplaces': "Sostituisce la preimpostazione con questo nome",
+  'presetCopy': "Copia",
+  'presetsCopy': "Copia tutte le preimpostazioni",
+  'presetsCopied': "Copiato: incollalo in una chat o in un altro Caldo",
+  'presetPaste': "Incolla preimpostazione",
+  'presetPasteNone': "Nessuna preimpostazione negli appunti",
+  'presetsPasted': "Aggiunto: {names}",
   'presetsNone':
       "Una preimpostazione conserva il tema, l’accento e ogni superficie, da ritrovare con un tocco.",
   'presetsBuiltIn': "Incluse",

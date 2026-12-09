@@ -125,6 +125,12 @@ const Map<String, Object> nl = {
   'presetRename': "Hernoemen",
   'presetApply': "Toepassen",
   'presetReplaces': "Vervangt de voorinstelling met deze naam",
+  'presetCopy': "Kopiëren",
+  'presetsCopy': "Alle voorinstellingen kopiëren",
+  'presetsCopied': "Gekopieerd: plak het in een chat of een andere Caldo",
+  'presetPaste': "Voorinstelling plakken",
+  'presetPasteNone': "Geen voorinstelling op het klembord",
+  'presetsPasted': "Toegevoegd: {names}",
   'presetsNone':
       "Een voorinstelling bewaart het thema, het accent en elk vlak, terug met één tik.",
   'presetsBuiltIn': "Ingebouwd",
