@@ -3140,22 +3140,35 @@ class _ChatScreenState extends State<ChatScreen> {
       chat.canEditFirstMessage &&
       _kindOf(chat)?.prompt != 'none';
 
+  /// Taken by its worker, which says its first message back only once
+  /// its folder is made and its program started: seconds.
+  bool _beginning(Chat? chat) =>
+      chat != null &&
+      chat.state == ChatState.running &&
+      chat.session == null &&
+      chat.talks &&
+      chat.inChat &&
+      _kindOf(chat)?.prompt != 'none';
+
   /// A held chat's first message in its feed, as it is now: shown again
-  /// after each edit of it, until its worker says it back.
+  /// after each edit of it, and on its way while its chat begins, until
+  /// its worker says it back.
   void _showOpening() {
     final chat = _chat;
     final talk = _talk;
-    if (talk == null || chat == null || !_held(chat)) return;
+    if (talk == null || chat == null) return;
+    if (!_held(chat) && !_beginning(chat)) return;
     final said = chat.firstMessageText.trim();
     // A task's chat given no words of its own is told its task.
     final text = said.isNotEmpty ? said : chat.prompt.trim();
     _agents.firstFiles(chat.id).then((files) {
-      if (!mounted || _talk != talk || !_held(_chat)) return;
-      talk.opening(
-        text,
-        files: [for (final f in files) f.cast()],
-        at: chat.createdAt,
-      );
+      if (!mounted || _talk != talk) return;
+      final shown = [for (final f in files) f.cast<String, Object?>()];
+      if (_held(_chat)) {
+        talk.opening(text, files: shown, at: chat.createdAt);
+      } else if (_beginning(_chat)) {
+        unawaited(talk.openingOnItsWay(text, files: shown, at: chat.createdAt));
+      }
     }, onError: (Object _) {});
   }
 

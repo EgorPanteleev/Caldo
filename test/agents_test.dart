@@ -1049,6 +1049,24 @@ void main() {
     expect(feed.items.last.at, heard);
   });
 
+  test("a begun chat's first message shows on its way only before it has "
+      "said the user's words", () async {
+    final fresh = TalkFeed.held('c', [
+      const ChatItem(id: 'p1', seq: 0, kind: 'note', body: {'text': 'Begun'}),
+    ]);
+    addTearDown(fresh.dispose);
+    await fresh.openingOnItsWay('Do it');
+    expect([for (final i in fresh.items) i.text], ['Begun', 'Do it']);
+    expect(TalkFeed.pending(fresh.items.last), isTrue);
+
+    final talked = TalkFeed.held('c', [
+      const ChatItem(id: 'u1', seq: 0, kind: 'user', body: {'text': 'Hi'}),
+    ]);
+    addTearDown(talked.dispose);
+    await talked.openingOnItsWay('Do it');
+    expect([for (final i in talked.items) i.text], ['Hi']);
+  });
+
   test("a held chat's first message stands ahead until its worker says it", () {
     final feed = TalkFeed.held('c', const []);
     addTearDown(feed.dispose);
@@ -5186,6 +5204,69 @@ IFS= read -r unused
           again.dispose();
         },
       );
+      test('one kept after its chat is left shows when opened later, its row '
+          'taken by its worker meanwhile', () async {
+        const chat = 'c-taken';
+        final answer = Completer<int>();
+        final held = client;
+        client = SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+          ),
+          httpClient: MockClient((request) async {
+            final path = request.url.path;
+            if (path == '/rest/v1/chat_in' && request.method == 'POST') {
+              return http.Response('', await answer.future, request: request);
+            }
+            // The queue read on opening: its row is gone already.
+            if (path.startsWith('/rest/v1/')) {
+              return http.Response('[]', 200, request: request);
+            }
+            return http.Response('', 202, request: request);
+          }),
+        );
+        await held.dispose();
+        await client.auth.recoverSession(
+          jsonEncode({
+            'access_token': 'token',
+            'token_type': 'bearer',
+            'user': {'id': 'me'},
+          }),
+        );
+        Agents.instance.clientForTest = client;
+
+        final feed = Agents.instance.talk(chat);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        final sending = Agents.instance.line(chat, 'Hi', over: feed);
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        final key = feed.items.single.id.substring(1);
+        // Left before its row was kept: nothing of it to keep.
+        feed.dispose();
+        answer.complete(201);
+        await sending;
+
+        final again = Agents.instance.talk(chat);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(again.items.single.id, 'u$key');
+        expect(TalkFeed.pending(again.items.single), isTrue);
+        // Written back: once only, and not on its way any more.
+        again.hearItem({
+          'id': 'u$key',
+          'seq': 3,
+          'kind': 'user',
+          'body': {'text': 'Hi'},
+        });
+        again.dispose();
+        final more = Agents.instance.talk(chat);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(more.items.single.id, 'u$key');
+        expect(TalkFeed.pending(more.items.single), isFalse);
+        more.dispose();
+      });
+
       test('still waiting is shown again when the chat is reopened', () async {
         final feed = Agents.instance.talk('c-away');
         await Agents.instance.line('c-away', 'Hi', over: feed);
@@ -5571,9 +5652,95 @@ IFS= read -r unused
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('a held chat has no start button in the list', (
+    Future<void> openBegun(
+      WidgetTester tester, {
+      List<Map<String, dynamic>> items = const [],
+    }) async {
+      final agents = Agents.instance;
+      const id = 'begun-chat';
+      final row = {
+        'id': id,
+        'title': 'Begun chat',
+        'agent': 'codex',
+        'mode': 'chat',
+        // Taken by its worker, which has not said it back yet.
+        'state': 'running',
+        'prompt': 'Do it',
+        'created_at': DateTime.now().toIso8601String(),
+        'updated_at': DateTime.now().toIso8601String(),
+      };
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+            disconnectOnEmptyChannelsAfter: Duration.zero,
+          ),
+          httpClient: MockClient((request) async {
+            final table = request.url.pathSegments.last;
+            return http.Response(
+              jsonEncode(switch (table) {
+                'chats' => [row],
+                'chat_items' => items,
+                _ => [],
+              }),
+              200,
+              request: request,
+            );
+          }),
+        ),
+      ))!;
+      agents
+        ..clientForTest = client
+        ..chats = [Chat.fromJson(row)];
+      addTearDown(() async {
+        agents
+          ..clientForTest = null
+          ..chats = const [];
+        await client.dispose();
+      });
+      await pump(tester, 'en', const ChatScreen(chat: id));
+      // Running, it shows a spinner that never settles.
+      for (var i = 0; i < 3; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Finder saidInTalk(String text) =>
+        find.descendant(of: find.byType(TalkView), matching: find.text(text));
+
+    testWidgets("shows a begun chat's first message until its worker says it", (
       tester,
     ) async {
+      await openBegun(tester);
+      expect(saidInTalk('Do it'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('shows no first message on its way for a chat that has said '
+        'the user\'s words', (tester) async {
+      await openBegun(
+        tester,
+        items: [
+          {
+            'id': 'u1',
+            'seq': 0,
+            'kind': 'user',
+            'body': {'text': 'Something else'},
+          },
+        ],
+      );
+      expect(saidInTalk('Something else'), findsOneWidget);
+      expect(saidInTalk('Do it'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a held chat has no start button in the list', (tester) async {
       final agents = Agents.instance;
       final now = DateTime.now().toIso8601String();
       final held = {

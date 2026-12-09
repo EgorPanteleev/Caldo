@@ -2107,7 +2107,10 @@ class Agents extends ChangeNotifier {
       rethrow;
     }
     final chat = Chat.fromJson(row);
-    if (put.isNotEmpty) _firstFiles[chat.id] = Future.value(put);
+    // Known here, none or some: its opening shows the moment its chat
+    // opens, not a read later — by which its worker may have begun it,
+    // and an opening begun is no longer shown as held.
+    _firstFiles[chat.id] = Future.value(put);
     _chatRows[chat.id] = row;
     chats = Chat.listOrder([chat, ...chats]);
     notifyListeners();
@@ -2487,6 +2490,7 @@ class Agents extends ChangeNotifier {
     await _client!.from('chats').delete().inFilter('id', [...gone]);
     for (final chat in gone) {
       _drafts.remove(chat);
+      _unheard.remove(chat);
       _chatRows.remove(chat);
       unawaited(_unput(chat));
     }
@@ -2631,6 +2635,11 @@ class Agents extends ChangeNotifier {
       rethrow;
     }
     if (key != null && kept) {
+      (_unheard[chat] ??= {})[key] = (
+        text: data ?? '',
+        files: files,
+        at: DateTime.now(),
+      );
       for (final feed in {?over, ...?_talking[chat]}) {
         feed
           ..said(data ?? '', key, files: files)
@@ -2657,15 +2666,46 @@ class Agents extends ChangeNotifier {
   TalkFeed talk(String chat) {
     if (talksForTest?.call(chat) case final feed?) return feed;
     late final TalkFeed feed;
-    feed = TalkFeed._(_client!, chat, _hold(chat), () {
-      final feeds = _talking[chat];
-      feeds?.remove(feed);
-      if (feeds?.isEmpty ?? false) _talking.remove(chat);
-      _release(chat);
-    });
+    feed = TalkFeed._(
+      _client!,
+      chat,
+      _hold(chat),
+      () {
+        final feeds = _talking[chat];
+        feeds?.remove(feed);
+        if (feeds?.isEmpty ?? false) _talking.remove(chat);
+        _release(chat);
+      },
+      writtenBack: (key) {
+        final lines = _unheard[chat];
+        if (lines?.remove(key) != null && lines!.isEmpty) {
+          _unheard.remove(chat);
+        }
+      },
+    );
     (_talking[chat] ??= {}).add(feed);
+    for (final MapEntry(:key, :value) in [...?_unheard[chat]?.entries]) {
+      feed
+        ..said(value.text, key, files: value.files, at: value.at)
+        ..queued(key);
+    }
     return feed;
   }
+
+  /// Lines kept for each chat, by key, that no feed has yet heard its
+  /// worker write back: shown in a feed opened meanwhile. Left before its
+  /// row was kept, a chat had none of them to keep, and its worker may
+  /// have taken the row before it was opened again — while it woke its
+  /// program, seconds — so the queue read then had it neither: the
+  /// message was gone until written back.
+  final _unheard =
+      <
+        String,
+        Map<
+          String,
+          ({String text, List<Map<String, Object?>> files, DateTime at})
+        >
+      >{};
 
   /// Each chat's open feeds: a line kept by the server is shown in each,
   /// one opened while it was being sent (having read the queue without
@@ -3033,6 +3073,9 @@ class TalkFeed extends ChangeNotifier {
   /// Whether realtime is bringing [_rows]' changes as they happen.
   bool _heard = false;
   final VoidCallback? _release;
+
+  /// Told the key of each line of the user's the worker has written back.
+  final void Function(String key)? _writtenBack;
   Timer? _poll;
   bool _closed = false;
 
@@ -3063,7 +3106,8 @@ class TalkFeed extends ChangeNotifier {
   @visibleForTesting
   TalkFeed.held(this.chat, List<ChatItem> items, {SupabaseClient? client})
     : _client = client,
-      _release = null {
+      _release = null,
+      _writtenBack = null {
     _take([
       for (final i in items)
         {
@@ -3089,9 +3133,11 @@ class TalkFeed extends ChangeNotifier {
     SupabaseClient client,
     this.chat,
     RealtimeChannel line,
-    VoidCallback release,
-  ) : _client = client,
-      _release = release {
+    VoidCallback release, {
+    void Function(String key)? writtenBack,
+  }) : _client = client,
+       _release = release,
+       _writtenBack = writtenBack {
     final user = client.auth.currentUser?.id;
     if (user != null) {
       var recent = _recent[client];
@@ -3262,6 +3308,10 @@ class TalkFeed extends ChangeNotifier {
     var writing = pieces.value;
     for (final row in rows) {
       var item = ChatItem.fromJson(row);
+      // Even one already here: it may have come before its line was kept.
+      if (item.kind == 'user' && !pending(item) && item.id.startsWith('u')) {
+        _writtenBack?.call(item.id.substring(1));
+      }
       final was = _byId[item.id];
       // A broadcast comes without the server's stamp, ahead of the row
       // that has it: heard now, then set right by the row. One already
@@ -3350,6 +3400,27 @@ class TalkFeed extends ChangeNotifier {
         if (at != null) 'at': at.toIso8601String(),
       },
     ]);
+  }
+
+  /// A chat begun and not yet heard from: its first message, [text] with
+  /// [files], shown on its way as [opening] shows it while held. Its
+  /// worker says it back only once it has made the chat's folder and
+  /// started its program — seconds after taking it — and the chat showed
+  /// nothing meanwhile if opened, or opened again, once taken. Not for a
+  /// chat that has said anything of the user's already: one begun anew
+  /// without its opening, or from before openings were said back so.
+  Future<void> openingOnItsWay(
+    String text, {
+    List<Map<String, Object?>> files = const [],
+    DateTime? at,
+  }) async {
+    if (_byId.containsKey('u${Wire.openingKey}')) return;
+    if (_client != null) {
+      await _readHistory();
+      if (!_historyComplete) return;
+    }
+    if (_closed || items.any((i) => i.kind == 'user' && !pending(i))) return;
+    opening(text, files: files, at: at);
   }
 
   /// Lines sent and still waiting in `chat_in` for a worker that is away:
@@ -3474,11 +3545,14 @@ class TalkFeed extends ChangeNotifier {
     if (loaded && cache != null) {
       cache.remove(chat);
       // With what is still on its way: its clock stays until the worker
-      // writes it back.
+      // writes it back. The opening is kept on the server with its chat.
       cache[chat] = [
         ..._latestConfirmed.take(_recentCount).toList().reversed,
         ...items.where(
-          (i) => pending(i) && _queued.contains(i.id.substring(1)),
+          (i) =>
+              pending(i) &&
+              (_queued.contains(i.id.substring(1)) ||
+                  i.id == 'u${Wire.openingKey}'),
         ),
       ];
       if (cache.length > 12) cache.remove(cache.keys.first);
