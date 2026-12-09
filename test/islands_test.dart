@@ -1,7 +1,7 @@
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
-import 'package:caldo/widgets/folder_bar.dart';
+import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/glass.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/surface_places.dart';
@@ -30,12 +30,12 @@ void main() {
   Widget track(List<String> names, {String? picked, bool onGround = false}) =>
       Align(
         alignment: Alignment.topCenter,
-        child: FolderTrack(
+        child: Island(
           onGround: onGround,
-          child: FolderRow(
+          child: IslandRow(
             children: [
               for (final name in names)
-                FolderTab(label: name, selected: name == picked, onTap: () {}),
+                IslandTab(label: name, selected: name == picked, onTap: () {}),
             ],
           ),
         ),
@@ -43,14 +43,14 @@ void main() {
 
   double widthOf(WidgetTester tester, String name) => tester
       .getSize(
-        find.ancestor(of: find.text(name), matching: find.byType(FolderTab)),
+        find.ancestor(of: find.text(name), matching: find.byType(IslandTab)),
       )
       .width;
 
   testWidgets('a few folders share the whole track evenly', (tester) async {
     await pump(tester, track(['All', 'Caldo'], picked: 'All'));
     final inside =
-        tester.getSize(find.byType(FolderRow)).width - 2 * FolderTrack.inset;
+        tester.getSize(find.byType(IslandRow)).width - 2 * Island.inset;
     expect(widthOf(tester, 'All'), moreOrLessEquals(inside / 2));
     expect(widthOf(tester, 'Caldo'), moreOrLessEquals(inside / 2));
     // The picked one's pill is as wide as its share.
@@ -67,7 +67,7 @@ void main() {
     const long = 'A longer name';
     await pump(tester, track(['All', long]));
     final inside =
-        tester.getSize(find.byType(FolderRow)).width - 2 * FolderTrack.inset;
+        tester.getSize(find.byType(IslandRow)).width - 2 * Island.inset;
     final all = widthOf(tester, 'All');
     final named = widthOf(tester, long);
     expect(all + named, moreOrLessEquals(inside));
@@ -80,37 +80,37 @@ void main() {
     final names = [for (var i = 0; i < 12; i++) 'Project $i'];
     await pump(tester, track(names));
     final inside =
-        tester.getSize(find.byType(FolderRow)).width - 2 * FolderTrack.inset;
+        tester.getSize(find.byType(IslandRow)).width - 2 * Island.inset;
     final whole = [
       for (final name in names) widthOf(tester, name),
     ].fold(0.0, (a, b) => a + b);
     expect(whole, greaterThan(inside));
-    await tester.drag(find.byType(FolderRow), const Offset(-400, 0));
+    await tester.drag(find.byType(IslandRow), const Offset(-400, 0));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(find.text('Project 0')).dx, lessThan(0));
   });
 
   /// The folders' surface drawn as the track (the first [SurfaceBox] in it
-  /// of [Surface.folders]): what it is drawn with.
+  /// of [Surface.islands]): what it is drawn with.
   SurfaceDrawn trackOf(WidgetTester tester) {
     final box = find
         .descendant(
-          of: find.byType(FolderTrack),
+          of: find.byType(Island),
           matching: find.byWidgetPredicate(
-            (w) => w is SurfaceBox && w.surface == Surface.folders,
+            (w) => w is SurfaceBox && w.surface == Surface.islands,
           ),
         )
         .first;
     final widget = tester.widget<SurfaceBox>(box);
     return SurfaceBox.drawnOf(
       tester.element(box),
-      Surface.folders,
+      Surface.islands,
       colour: widget.colour,
       effects: widget.effects,
     );
   }
 
-  testWidgets('the track is drawn as Appearance › Folder tabs sets it', (
+  testWidgets('the track is drawn as Appearance › Islands sets it', (
     tester,
   ) async {
     // As built: the fields' grey let half through, no effects.
@@ -127,8 +127,8 @@ void main() {
       tester,
       track(['All', 'Caldo'], picked: 'All', onGround: true),
       look: Look.defaults
-          .withColour(Surface.folders, Brightness.dark, navy)
-          .withEffects(Surface.folders, [tint]),
+          .withColour(Surface.islands, Brightness.dark, navy)
+          .withEffects(Surface.islands, [tint]),
     );
     final set = trackOf(tester);
     expect(set.colour, navy);
@@ -150,7 +150,7 @@ void main() {
     // Under the track's surface, the ground's own, effects and all, on
     // its colour made whole.
     final ground = find.descendant(
-      of: find.byType(FolderTrack),
+      of: find.byType(Island),
       matching: find.byWidgetPredicate(
         (w) => w is SurfaceBox && w.surface == Surface.ground,
       ),
@@ -162,7 +162,7 @@ void main() {
     final fills = tester
         .widgetList<DecoratedBox>(
           find.descendant(
-            of: find.byType(FolderTrack),
+            of: find.byType(Island),
             matching: find.byType(DecoratedBox),
           ),
         )
@@ -182,14 +182,14 @@ void main() {
       tester,
       track(['All', 'Caldo'], picked: 'All', onGround: true),
       look: Look.defaults
-          .withColour(Surface.folders, Brightness.dark, navy)
-          .withEffects(Surface.folders, [blur])
+          .withColour(Surface.islands, Brightness.dark, navy)
+          .withEffects(Surface.islands, [blur])
           .withColour(Surface.ground, Brightness.dark, const Color(0xFF1E2A44)),
     );
     expect(trackOf(tester).glass, isTrue);
     expect(
       find.descendant(
-        of: find.byType(FolderTrack),
+        of: find.byType(Island),
         matching: find.byWidgetPredicate(
           (w) => w is SurfaceBox && w.surface == Surface.ground,
         ),
@@ -199,10 +199,10 @@ void main() {
     // Nothing filled under the track's surface hides what it is to blur.
     expect(
       find.descendant(
-        of: find.byType(FolderTrack),
+        of: find.byType(Island),
         matching: find.ancestor(
           of: find.byWidgetPredicate(
-            (w) => w is SurfaceBox && w.surface == Surface.folders,
+            (w) => w is SurfaceBox && w.surface == Surface.islands,
           ),
           matching: find.byType(DecoratedBox),
         ),

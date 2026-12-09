@@ -463,7 +463,6 @@ class S {
   String get chatWhere => _word('chatWhere');
   String get chatWhatToDo => _word('chatWhatToDo');
   String get chatWhatToDoHint => _word('chatWhatToDoHint');
-  String get chatActions => _word('chatActions');
   String get chatEditTask => _word('chatEditTask');
   String get chatWaiting => _word('chatWaiting');
   String get chatStartNow => _word('chatStartNow');

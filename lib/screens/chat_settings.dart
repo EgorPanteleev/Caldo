@@ -575,7 +575,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   }
 
   /// What is done to it most, as tiles: stop or start again, mute,
-  /// compact and a new subchat. The rest stays in its `/`.
+  /// compact and a new subchat. The rest stays in its head's ⋮.
   List<(IconData, String, VoidCallback)> _tiles(S s, Chat chat) {
     final kind = _kind;
     final say = ScaffoldMessenger.maybeOf(context);

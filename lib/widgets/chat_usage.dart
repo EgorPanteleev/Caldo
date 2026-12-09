@@ -61,7 +61,7 @@ class ChatUsageStrip extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 2, 14, 6),
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 9, 12, 9),
         child: Row(
           children: [
             if (filled != null) ...[

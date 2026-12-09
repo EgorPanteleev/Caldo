@@ -73,8 +73,9 @@ class Look {
   /// The look in force. Set by `SettingsProvider`, never elsewhere.
   static Look current = defaults;
 
-  /// What [toStorage] writes as `v`: 6 since the folders' tracks are a
-  /// surface of their own, not the fields'. At 5 a surface became a glass
+  /// What [toStorage] writes as `v`: 7 since the folders' tracks are the
+  /// islands, read in from `folders`. At 6 they became a surface of their
+  /// own, not the fields'. At 5 a surface became a glass
   /// by its blur, not a switch of its own. At 4 the like surfaces were made one
   /// (the tab bar and the plus, the fields and the chat's, the menus for
   /// what was the raised grey) and the sheets given one of their own. At 3
@@ -82,7 +83,7 @@ class Look {
   /// colour was laid by a tint effect; before, the glass's fill and grain,
   /// the cards' frost and the grain's size were sliders of their own. All
   /// are read in ([Look.fromStorage]).
-  static const _version = 6;
+  static const _version = 7;
 
   static String _keyOf(Surface surface, Brightness brightness) =>
       '${brightness.name}.${surface.name}';
@@ -264,8 +265,8 @@ class Look {
   /// colour over the palette's ([Surface.owns]) is built of the palette as
   /// shipped; the rest of [p] as it stands, so a glass over a ground set to
   /// another colour is tinted with it, and the chips follow the fields.
-  /// The folders' tracks are built of it as shipped too: they were set
-  /// apart from the fields, so a field's colour is not theirs.
+  /// The islands are built of it as shipped too: they were set apart
+  /// from the fields, so a field's colour is not theirs.
   /// The outline's unset colour follows the effective field and muted text,
   /// and so does the picked tab's.
   Color stockIn(Surface surface, AppPalette p, Brightness brightness) {
@@ -275,7 +276,7 @@ class Look {
         alpha: surface.fillAs(glass: glassOf(surface)),
       );
     }
-    final from = surface.owns || surface == Surface.folders
+    final from = surface.owns || surface == Surface.islands
         ? Tweaks.instance.applyTo(
             brightness == Brightness.dark ? AppPalette.dark : AppPalette.light,
             brightness.name,
@@ -472,6 +473,7 @@ class Look {
       _glassAsBlurs(json['glass'], effects, colours, uses, pipelines);
     }
     if (version < 6) _foldersOfFields(effects, colours, uses);
+    if (version < 7) _islandsOfFolders(effects, colours, uses);
     final ids = {for (final p in pipelines) p.id};
     final look = Look(
       colours: {
@@ -585,6 +587,22 @@ class Look {
     for (final b in Brightness.values) {
       if (colours['${b.name}.field'] case final int colour) {
         colours.putIfAbsent('${b.name}.folders', () => colour);
+      }
+    }
+  }
+
+  /// Reads a look of before the folders' tracks were named the islands
+  /// (v6): what was set on `folders` is the islands'.
+  static void _islandsOfFolders(
+    Map<String, List<Effect>> effects,
+    Map<String, int> colours,
+    Map<String, int> uses,
+  ) {
+    if (effects.remove('folders') case final list?) effects['islands'] = list;
+    if (uses.remove('folders') case final id?) uses['islands'] = id;
+    for (final b in Brightness.values) {
+      if (colours.remove('${b.name}.folders') case final colour?) {
+        colours['${b.name}.islands'] = colour;
       }
     }
   }

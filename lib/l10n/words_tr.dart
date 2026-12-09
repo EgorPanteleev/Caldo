@@ -727,7 +727,6 @@ const Map<String, Object> tr = {
   'chatWhere': "Nerede çalışır",
   'chatWhatToDo': "Yapılacak",
   'chatWhatToDoHint': "Başlattığınızda ilk mesaj olarak gönderilir",
-  'chatActions': "Eylemler",
   'chatEditTask': "Düzenle",
   'chatSettingsHint':
       "{agent} bunları aynı konuşmada kullanır: süren turdan sonra, bir sonraki mesajınızdan itibaren.",
@@ -939,7 +938,7 @@ const Map<String, Object> tr = {
   'fx_surface_dim': "Açılırların ardındaki karartma",
   'fx_surface_field': "Alanlar",
   'fx_surface_chips': "Etiketler",
-  'fx_surface_folders': "Klasör sekmeleri",
+  'fx_surface_islands': "Adacıklar",
   'fx_frost':
       "Burada bulanıklık alanın altındakini okumaz: ekranın renginin üzerine buzlu cam gibi çizilir ve hiçbir şeye mal olmaz.",
   'fx_surface_pills': "Haplar ve düğmeler",

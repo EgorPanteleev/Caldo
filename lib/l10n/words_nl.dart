@@ -742,7 +742,6 @@ const Map<String, Object> nl = {
   'chatWhere': "Waar hij draait",
   'chatWhatToDo': "Wat te doen",
   'chatWhatToDoHint': "Verstuurd als eerste bericht wanneer je hem start",
-  'chatActions': "Acties",
   'chatEditTask': "Bewerken",
   'chatSettingsHint':
       "{agent} neemt ze over in hetzelfde gesprek: na de lopende beurt, vanaf je volgende bericht.",
@@ -958,7 +957,7 @@ const Map<String, Object> nl = {
   'fx_surface_dim': "Dimmen achter pop-ups",
   'fx_surface_field': "Velden",
   'fx_surface_chips': "Chips",
-  'fx_surface_folders': "Maptabbladen",
+  'fx_surface_islands': "Eilandjes",
   'fx_frost':
       "Een vervaging leest hier niet wat onder een veld ligt: ze wordt als matglas over de kleur van het scherm getekend en kost niets.",
   'fx_surface_pills': "Pillen en knoppen",

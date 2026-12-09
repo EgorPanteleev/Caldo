@@ -9,22 +9,25 @@ import '../theme/effects.dart';
 import 'surface_box.dart';
 import 'surface_places.dart';
 
-/// A row of folders as a messenger shows them (Telegram's, asked
-/// 2026-12-09): one rounded track, faintly lighter than the head it lies
-/// in, its tabs bare words scrolling inside it, the one on show on a
-/// lighter pill. The groups over Schedule, the calendar and the board and
-/// the projects over Agents are all this, so they look one.
+/// An island: a rounded area, faintly lighter than what it lies on, as a
+/// messenger's head and folders are drawn (Telegram's, asked 2026-12-09).
+/// Named for the area, not what is on it (asked 2026-12-09: not only
+/// folders): tabs as bare words scrolling inside it, the one on show on a
+/// lighter pill — the groups over Schedule, the calendar and the board and
+/// the projects over Agents, so they look one — or, made [Island.around],
+/// a piece of a chat's head.
 ///
-/// The track is a surface of its own (`Surface.folders`), drawn as Settings
-/// › Appearance › Folder tabs shows it — its colour, its opacity, its
+/// The island is a surface of its own (`Surface.islands`), drawn as
+/// Settings › Appearance › Islands shows it — its colour, its opacity, its
 /// effects: a colour mixed here from the palette left the effects and the
 /// opacity out. It was the fields' until they were set apart (asked
 /// 2026-12-09): a glass is worth its blur over the chats, not in a field.
-class FolderTrack extends StatelessWidget {
+class Island extends StatelessWidget {
   /// How far the picked pill stands in from the track's edge.
   static const inset = 4.0;
 
-  /// The row of [FolderTab]s, scrolling sideways.
+  /// The row of [IslandTab]s, scrolling sideways; or, [Island.around],
+  /// what it holds.
   final Widget child;
 
   /// Whether the track floats over a list rather than standing in a head,
@@ -35,7 +38,17 @@ class FolderTrack extends StatelessWidget {
   /// same look showed a frosted bar and a track hardly there.
   final bool onGround;
 
-  const FolderTrack({super.key, required this.child, this.onGround = false});
+  /// Whether it is a track of tabs: a tab's height ([heightOf]), standing
+  /// in from the screen's sides. Else as big as [child], from end to end.
+  final bool _track;
+
+  const Island({super.key, required this.child, this.onGround = false})
+    : _track = true;
+
+  /// An island as big as [child], round at its ends: a circle around a
+  /// square, else a pill.
+  const Island.around({super.key, required this.child, this.onGround = false})
+    : _track = false;
 
   /// A tab's height: its words' at the text size in force, so a larger
   /// font is not cut off.
@@ -51,7 +64,7 @@ class FolderTrack extends StatelessWidget {
   /// in for it — a group carried over its neighbours hides them with it.
   /// Near enough where its effects are a noise or a glass.
   static Color colourOver(BuildContext context, Color ground) {
-    final drawn = SurfaceBox.drawnOf(context, Surface.folders);
+    final drawn = SurfaceBox.drawnOf(context, Surface.islands);
     final colour = drawn.glass
         ? drawn.colour
         : Effects.fillOf(drawn.effects, drawn.colour) ?? drawn.colour;
@@ -60,21 +73,29 @@ class FolderTrack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Round past any height a piece of a head comes to, as the pills are.
+    if (!_track) return _shaped(context, BorderRadius.circular(99));
     final height = heightOf(context);
-    final shape = BorderRadius.circular(height / 2);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: SizedBox(
+        height: height,
+        child: _shaped(context, BorderRadius.circular(height / 2)),
+      ),
+    );
+  }
+
+  Widget _shaped(BuildContext context, BorderRadius shape) {
     Widget track = SurfaceBox(
-      surface: Surface.folders,
+      surface: Surface.islands,
       radius: shape,
       // Tabs run out under the round ends rather than past them.
       child: ClipRRect(borderRadius: shape, child: child),
     );
-    if (onGround && !SurfaceBox.drawnOf(context, Surface.folders).glass) {
+    if (onGround && !SurfaceBox.drawnOf(context, Surface.islands).glass) {
       track = _OnGround(shape: shape, child: track);
     }
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: SizedBox(height: height, child: track),
-    );
+    return track;
   }
 }
 
@@ -107,22 +128,22 @@ class _OnGround extends StatelessWidget {
   }
 }
 
-/// [FolderTab]s across a [FolderTrack] from end to end while they fit
+/// [IslandTab]s across an [Island] from end to end while they fit
 /// (asked 2026-12-09, as Telegram's are): each as wide as the next if the
 /// widest fits so, else each its own width and the room left shared out;
 /// past the track, each its own width, scrolling.
-class FolderRow extends StatelessWidget {
+class IslandRow extends StatelessWidget {
   final List<Widget> children;
 
-  const FolderRow({super.key, required this.children});
+  const IslandRow({super.key, required this.children});
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) => SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: FolderTrack.inset),
+      padding: const EdgeInsets.symmetric(horizontal: Island.inset),
       child: _Spread(
-        width: math.max(0, box.maxWidth - 2 * FolderTrack.inset),
+        width: math.max(0, box.maxWidth - 2 * Island.inset),
         children: children,
       ),
     ),
@@ -201,10 +222,10 @@ class _RenderSpread extends RenderBox
       defaultPaint(context, offset);
 }
 
-/// One folder in a [FolderTrack]: its words, after a dot in its colour if
+/// One tab on an [Island]: its words, after a dot in its colour if
 /// it has one, with nothing under them — no outline, no fill — but on the
 /// chips' surface (`Surface.chips`) while it is the one on show.
-class FolderTab extends StatelessWidget {
+class IslandTab extends StatelessWidget {
   /// The words; none for the plus that makes a new one.
   final String? label;
   final Color? color;
@@ -214,7 +235,7 @@ class FolderTab extends StatelessWidget {
   /// Said for the plus, which has no words of its own.
   final String? semanticLabel;
 
-  const FolderTab({
+  const IslandTab({
     super.key,
     required String this.label,
     this.color,
@@ -222,8 +243,8 @@ class FolderTab extends StatelessWidget {
     required this.onTap,
   }) : semanticLabel = null;
 
-  /// The tab that makes a new folder: a plus and nothing else.
-  const FolderTab.add({
+  /// The tab that makes a new one: a plus and nothing else.
+  const IslandTab.add({
     super.key,
     required this.onTap,
     required String this.semanticLabel,
@@ -244,7 +265,7 @@ class FolderTab extends StatelessWidget {
           onTap();
         },
         child: SizedBox(
-          height: FolderTrack.tabHeightOf(context),
+          height: Island.tabHeightOf(context),
           child: Padding(
             padding: label == null
                 ? const EdgeInsets.symmetric(horizontal: 10)
@@ -291,7 +312,7 @@ class FolderTab extends StatelessWidget {
     return Semantics(
       selected: selected,
       button: true,
-      // As wide as it is made, in a [FolderRow]; its own width in a list.
+      // As wide as it is made, in a [IslandRow]; its own width in a list.
       child: LayoutBuilder(
         builder: (context, box) => Center(
           child: ConstrainedBox(

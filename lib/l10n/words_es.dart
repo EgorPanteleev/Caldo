@@ -745,7 +745,6 @@ const Map<String, Object> es = {
   'chatWhere': "Dónde funciona",
   'chatWhatToDo': "Qué hacer",
   'chatWhatToDoHint': "Se envía como primer mensaje cuando lo inicies",
-  'chatActions': "Acciones",
   'chatEditTask': "Editar",
   'chatSettingsHint':
       "{agent} los adopta en la misma conversación: tras el turno en curso, desde tu próximo mensaje.",
@@ -961,7 +960,7 @@ const Map<String, Object> es = {
   'fx_surface_dim': "Oscurecer tras ventanas",
   'fx_surface_field': "Campos",
   'fx_surface_chips': "Chips",
-  'fx_surface_folders': "Pestañas de carpetas",
+  'fx_surface_islands': "Islas",
   'fx_frost':
       "Aquí un desenfoque no lee lo que hay bajo el campo: se dibuja como un esmerilado sobre el color de la pantalla y no cuesta nada.",
   'fx_surface_pills': "Píldoras y botones",

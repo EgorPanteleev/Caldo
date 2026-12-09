@@ -787,7 +787,6 @@ const Map<String, Object> pl = {
   'chatWhatToDo': "Co zrobić",
   'chatWhatToDoHint':
       "Zostanie wysłane jako pierwsza wiadomość, gdy go uruchomisz",
-  'chatActions': "Działania",
   'chatEditTask': "Edytuj",
   'chatSettingsHint':
       "{agent} przejmie je w tej samej rozmowie: po bieżącej turze, od twojej następnej wiadomości.",
@@ -1008,7 +1007,7 @@ const Map<String, Object> pl = {
   'fx_surface_dim': "Przyciemnienie pod oknami",
   'fx_surface_field': "Pola",
   'fx_surface_chips': "Etykiety",
-  'fx_surface_folders': "Karty folderów",
+  'fx_surface_islands': "Wyspy",
   'fx_frost':
       "Rozmycie nie czyta tu tego, co pod polem: jest rysowane jak matowe szkło na kolorze ekranu i nic nie kosztuje.",
   'fx_surface_pills': "Pigułki i przyciski",

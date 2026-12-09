@@ -10,7 +10,7 @@ import '../theme/app_theme.dart';
 import 'colour_selector.dart';
 import 'popups.dart';
 import 'date_time_pickers.dart' show SheetAction, showAppSheet;
-import 'folder_bar.dart';
+import 'islands.dart';
 import 'surface_places.dart';
 import '../theme/effects.dart';
 
@@ -52,7 +52,7 @@ class GroupChipsOnGlass extends StatelessWidget {
 /// The row under the Schedule and calendar headers that picks which group
 /// is on show: All, then each group in the order the user has put them in,
 /// then a plus for a new one — folders in a messenger's track
-/// ([FolderTrack]). Always there, even with only the default group, because
+/// ([Island]). Always there, even with only the default group, because
 /// it is where groups are found to exist at all.
 ///
 /// One row for both screens, reading one choice from the provider, so the
@@ -71,7 +71,7 @@ class GroupChips extends StatefulWidget {
 
   /// The row's height, which a screen laying it over its contents has to
   /// leave room for.
-  static double heightOf(BuildContext context) => FolderTrack.heightOf(context);
+  static double heightOf(BuildContext context) => Island.heightOf(context);
 
   @override
   State<GroupChips> createState() => _GroupChipsState();
@@ -146,17 +146,17 @@ class _GroupChipsState extends State<GroupChips> {
     final p = AppTheme.of(context);
     // The track as it looks where it stands, for a group carried over its
     // neighbours to hide them.
-    final ground = FolderTrack.colourOver(context, widget.ground ?? p.bg);
+    final ground = Island.colourOver(context, widget.ground ?? p.bg);
     return Listener(
       onPointerDown: _pressed,
       onPointerMove: _moving,
       onPointerUp: _let,
       onPointerCancel: _let,
-      child: FolderTrack(
+      child: Island(
         child: ReorderableListView(
           key: groupChipsKey,
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: FolderTrack.inset),
+          padding: const EdgeInsets.symmetric(horizontal: Island.inset),
           // A group is lifted as a card is, with a little scale rather than
           // the shadowed slab a reorderable list puts under it.
           proxyDecorator: (child, _, animation) => AnimatedBuilder(
@@ -177,12 +177,12 @@ class _GroupChipsState extends State<GroupChips> {
             _dropped(i);
           },
           onReorder: (from, to) => _reorder(lists, from, to),
-          header: FolderTab(
+          header: IslandTab(
             label: S.of(context).allGroups,
             selected: shown == null,
             onTap: () => tasks.showGroup(null),
           ),
-          footer: FolderTab.add(
+          footer: IslandTab.add(
             semanticLabel: S.of(context).newGroup,
             onTap: () async {
               final made = await showGroupSheet(context);
@@ -208,7 +208,7 @@ class _GroupChipsState extends State<GroupChips> {
                       ),
                       child: tab,
                     ),
-                    child: FolderTab(
+                    child: IslandTab(
                       label: groupLabel(context, list),
                       color: list.style.color,
                       selected: shown == list.id,

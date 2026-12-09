@@ -776,7 +776,6 @@ const Map<String, Object> be = {
   'chatWhatToDo': "Што зрабіць",
   'chatWhatToDoHint':
       "Будзе адпраўлена першым паведамленнем, калі вы запусціце чат",
-  'chatActions': "Дзеянні",
   'chatEditTask': "Змяніць",
   'chatSettingsHint':
       "{agent} працягне тую ж размову з імі: пасля бягучага ходу, з вашага наступнага паведамлення.",
@@ -996,7 +995,7 @@ const Map<String, Object> be = {
   'fx_surface_dim': "Зацямненне пад вокнамі",
   'fx_surface_field': "Палі",
   'fx_surface_chips': "Меткі",
-  'fx_surface_folders': "Укладкі тэчак",
+  'fx_surface_islands': "Астраўкі",
   'fx_frost':
       "Размыццё тут не чытае тое, што пад полем: яно малюецца як матавае шкло над колерам экрана і нічога не каштуе.",
   'fx_surface_pills': "Кнопкі і пілюлі",

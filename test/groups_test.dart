@@ -4,7 +4,7 @@ import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/theme/app_theme.dart';
-import 'package:caldo/widgets/folder_bar.dart';
+import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/groups.dart';
 import 'package:caldo/widgets/quick_add_bar.dart';
 import 'package:caldo/widgets/selection.dart';
@@ -175,9 +175,9 @@ void main() {
     testWidgets('the groups are folders in one track, only the one on show '
         'on a pill', (tester) async {
       final provider = await pumpChips(tester);
-      expect(find.byType(FolderTrack), findsOneWidget);
+      expect(find.byType(Island), findsOneWidget);
       // All, the three groups and the plus, and the plus has no words.
-      expect(find.byType(FolderTab), findsNWidgets(5));
+      expect(find.byType(IslandTab), findsNWidgets(5));
       Finder pillOf(String name) => find.ancestor(
         of: find.text(name),
         matching: find.byType(PillSurface),

@@ -267,7 +267,7 @@ class _SurfacesPreview extends StatelessWidget {
     Surface.menus => _menus(context, p),
     Surface.field => _fields(context, p),
     Surface.chips => _chips(context, p),
-    Surface.folders => _folders(context, p),
+    Surface.islands => _islands(context, p),
     Surface.pills => _pills(context, p),
     Surface.actionBars => _actionBars(context, p),
     Surface.sendButton => _sendButtons(context, p),
@@ -812,18 +812,18 @@ class _SurfacesPreview extends StatelessWidget {
     );
   }
 
-  /// The groups' track in a head over the cards, and the projects' floating
+  /// The groups' island in a head over the cards, and the projects' floating
   /// over them, as on Agents: the real tracks, so what is set is what they
   /// show.
-  Widget _folders(BuildContext context, AppPalette p) {
+  Widget _islands(BuildContext context, AppPalette p) {
     final s = S.of(context);
     Widget track(List<(String, Color?)> tabs, {bool onGround = false}) =>
-        FolderTrack(
+        Island(
           onGround: onGround,
-          child: FolderRow(
+          child: IslandRow(
             children: [
               for (final (i, (name, dot)) in tabs.indexed)
-                FolderTab(
+                IslandTab(
                   label: name,
                   color: dot,
                   selected: i == 0,
@@ -1743,7 +1743,7 @@ const _surfaceIcons = {
   Surface.dim: Icons.gradient_rounded,
   Surface.field: Icons.input_rounded,
   Surface.chips: Icons.label_outline_rounded,
-  Surface.folders: Icons.folder_outlined,
+  Surface.islands: Icons.panorama_wide_angle_outlined,
   Surface.pills: Icons.smart_button_outlined,
   Surface.actionBars: Icons.undo_rounded,
   Surface.sendButton: Icons.arrow_circle_up_rounded,

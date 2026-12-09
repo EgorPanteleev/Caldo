@@ -30,7 +30,7 @@ class LookPreset {
   /// The presets the app comes with, listed apart from those kept and never
   /// renamed or deleted: Dark and Light, the app's own greys, and Indigo,
   /// Telegram's night blue. Each draws what floats over the screen — the
-  /// head, the tab bar and its plus, the folders' tracks, the bars in the
+  /// head, the tab bar and its plus, the islands, the bars in the
   /// add field's place, menus and popups — as a glass, on one pipeline, so
   /// one edit to it reaches them all. Only looks, nothing drawn apart for
   /// them: what one sets can be set by hand on the Surfaces pages.
@@ -63,7 +63,7 @@ class LookPreset {
   static const floating = [
     Surface.head,
     Surface.bar,
-    Surface.folders,
+    Surface.islands,
     Surface.actionBars,
     Surface.menus,
     Surface.popups,
@@ -88,13 +88,13 @@ class LookPreset {
     colours: const {
       'dark.head': 0xB8111112,
       'dark.bar': 0xAD26262A,
-      'dark.folders': 0x8C2C2C31,
+      'dark.islands': 0x8C2C2C31,
       'dark.actionBars': 0xCC2C2C31,
       'dark.menus': 0xD626262A,
       'dark.popups': 0xDB18181A,
       'light.head': 0xBFF7F7F8,
       'light.bar': 0xB8FFFFFF,
-      'light.folders': 0x99E6E6EB,
+      'light.islands': 0x99E6E6EB,
       'light.actionBars': 0xD1E6E6EB,
       'light.menus': 0xDBF1F1F3,
       'light.popups': 0xE0F7F7F8,

@@ -200,7 +200,7 @@ void main() {
     for (final surface in Surface.values) {
       expect(Look.defaults.effectsOf(surface), surface.stock);
     }
-    expect(Look.defaults.toStorage(), '{"v":6}');
+    expect(Look.defaults.toStorage(), '{"v":7}');
     final look = Look.defaults.withEffects(Surface.head, [
       Effect(EffectKind.luminosity),
       Effect(EffectKind.blur, {'radius': 30.0}),
@@ -214,7 +214,7 @@ void main() {
     ]);
     expect(back.effectsOf(Surface.bar), Surface.bar.stock);
     // Reset, it is not kept at all.
-    expect(look.withEffects(Surface.head, null).toStorage(), '{"v":6}');
+    expect(look.withEffects(Surface.head, null).toStorage(), '{"v":7}');
     // Picked at its stock, it stays picked: a place built apart follows.
     final none = Look.defaults.withEffects(Surface.field, const []);
     expect(none.effectsSet(Surface.field), isTrue);
@@ -265,7 +265,7 @@ void main() {
     // Back to its stock, nothing is kept.
     expect(
       look.withColour(Surface.panel, Brightness.dark, null).toStorage(),
-      '{"v":6}',
+      '{"v":7}',
     );
     // Only those that are coloured are read.
     expect(
@@ -939,11 +939,11 @@ void main() {
     final fields = Look.defaults
         .withColour(Surface.field, Brightness.dark, const Color(navy))
         .withEffects(Surface.field, [blur]);
-    expect(fields.colourOf(Surface.folders, Brightness.dark), isNull);
-    expect(fields.effectsOf(Surface.folders), isEmpty);
+    expect(fields.colourOf(Surface.islands, Brightness.dark), isNull);
+    expect(fields.effectsOf(Surface.islands), isEmpty);
     expect(
       fields.stockIn(
-        Surface.folders,
+        Surface.islands,
         fields.applyTo(AppPalette.dark, Brightness.dark),
         Brightness.dark,
       ),
@@ -953,8 +953,8 @@ void main() {
     expect(fields.glassOf(Surface.field), isFalse);
     expect(
       Look.defaults
-          .withEffects(Surface.folders, [blur])
-          .glassOf(Surface.folders),
+          .withEffects(Surface.islands, [blur])
+          .glassOf(Surface.islands),
       isTrue,
     );
 
@@ -966,16 +966,36 @@ void main() {
       '"pipelines":[{"id":1,"name":"Frost","effects":[]}],'
       '"uses":{"field":1}}',
     );
-    expect(old.effectsOf(Surface.folders), old.effectsOf(Surface.field));
-    expect(old.pipelineOf(Surface.folders)!.id, 1);
+    expect(old.effectsOf(Surface.islands), old.effectsOf(Surface.field));
+    expect(old.pipelineOf(Surface.islands)!.id, 1);
     expect(
-      old.colourOf(Surface.folders, Brightness.dark),
+      old.colourOf(Surface.islands, Brightness.dark),
       old.colourOf(Surface.field, Brightness.dark),
     );
     expect(Look.fromStorage(old.toStorage()), old);
     // Set apart once read, the tracks are left as they are.
     final since = Look.fromStorage(fields.toStorage());
-    expect(since.effectsOf(Surface.folders), isEmpty);
+    expect(since.effectsOf(Surface.islands), isEmpty);
+  });
+
+  test('what was set on the folders is the islands\'', () {
+    const navy = 0xB31E2A44;
+    final old = Look.fromStorage(
+      '{"v":6,"effects":{"folders":[{"kind":"blur","radius":20}]},'
+      '"colours":{"dark.folders":$navy}}',
+    );
+    expect(old.colourOf(Surface.islands, Brightness.dark), const Color(navy));
+    expect(old.effectsOf(Surface.islands), [
+      Effect(EffectKind.blur, const {'radius': 20.0}),
+    ]);
+    expect(old.toStorage(), isNot(contains('folders')));
+    expect(Look.fromStorage(old.toStorage()), old);
+    // And the pipeline they were on.
+    final piped = Look.fromStorage(
+      '{"v":6,"pipelines":[{"id":1,"name":"Frost","effects":[]}],'
+      '"uses":{"folders":1}}',
+    );
+    expect(piped.pipelineOf(Surface.islands)!.id, 1);
   });
 
   test('every effect, setting and choice has its words', () {
