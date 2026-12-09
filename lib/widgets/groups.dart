@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -12,6 +10,7 @@ import '../theme/app_theme.dart';
 import 'colour_selector.dart';
 import 'popups.dart';
 import 'date_time_pickers.dart' show SheetAction, showAppSheet;
+import 'folder_bar.dart';
 import 'surface_places.dart';
 import '../theme/effects.dart';
 
@@ -34,10 +33,7 @@ EventsProvider? eventsOnShow(BuildContext context) {
 const groupChipsKey = Key('group-chips');
 
 /// The row of groups in a head laid over the top of a list that scrolls up
-/// under it ([GlassTop]), on the full blur as the title is. The chips are
-/// solid, as they were before there was glass: let through in part, or
-/// each a blur of its own, they were asked back to their grey and black.
-/// (Each a blur, they also cost more between them than the whole head.)
+/// under it ([GlassTop]), on the full blur as the title is.
 class GroupChipsOnGlass extends StatelessWidget {
   /// The room under the chips before the list's first line.
   static const foot = 8.0;
@@ -48,15 +44,16 @@ class GroupChipsOnGlass extends StatelessWidget {
   Widget build(BuildContext context) {
     return const Padding(
       padding: EdgeInsets.only(bottom: foot),
-      child: SizedBox(width: double.infinity, child: GroupChips(onGlass: true)),
+      child: SizedBox(width: double.infinity, child: GroupChips()),
     );
   }
 }
 
 /// The row under the Schedule and calendar headers that picks which group
 /// is on show: All, then each group in the order the user has put them in,
-/// then a plus for a new one. Always there, even with only the default
-/// group, because it is where groups are found to exist at all.
+/// then a plus for a new one — folders in a messenger's track
+/// ([FolderTrack]). Always there, even with only the default group, because
+/// it is where groups are found to exist at all.
 ///
 /// One row for both screens, reading one choice from the provider, so the
 /// two cannot come to show different groups. A long press on a group picks
@@ -65,22 +62,16 @@ class GroupChipsOnGlass extends StatelessWidget {
 /// held and let go is picked out — there is no list of groups to manage
 /// anywhere else.
 class GroupChips extends StatefulWidget {
-  /// What the row stands on, painted under a chip while it is carried: the
-  /// screen's ground unless said otherwise. A chip not chosen is only an
-  /// outline, and carried over its neighbours, their names showed through it.
+  /// What the row stands on, painted under a group while it is carried:
+  /// the screen's ground unless said otherwise. A group not chosen is only
+  /// words, and carried over its neighbours, their names showed through it.
   final Color? ground;
 
-  /// Whether the row stands on glass ([GroupChipsOnGlass]), where a chip
-  /// not chosen is filled with the ground rather than left clear.
-  final bool onGlass;
+  const GroupChips({super.key, this.ground});
 
-  const GroupChips({super.key, this.ground, this.onGlass = false});
-
-  /// The row's height: the chips' own at the text size in force, so a
-  /// larger font is not cut off. A list has to be told it, and a screen
-  /// that lays the row over its contents has to leave room for it.
-  static double heightOf(BuildContext context) =>
-      math.max(32.0, MediaQuery.textScalerOf(context).scale(14) * 1.3 + 12);
+  /// The row's height, which a screen laying it over its contents has to
+  /// leave room for.
+  static double heightOf(BuildContext context) => FolderTrack.heightOf(context);
 
   @override
   State<GroupChips> createState() => _GroupChipsState();
@@ -99,7 +90,7 @@ class _GroupChipsState extends State<GroupChips> {
   /// The group held and let go in place, opened as it is dropped.
   TaskList? _open;
 
-  /// Where the chip being carried was picked up from, if one is.
+  /// Where the group being carried was picked up from, if one is.
   final _carried = ValueNotifier<int?>(null);
 
   @override
@@ -131,7 +122,7 @@ class _GroupChipsState extends State<GroupChips> {
     _lifted = null;
   }
 
-  // Called as the chip is let go, before it has settled: the sheet rises
+  // Called as the group is let go, before it has settled: the sheet rises
   // while it does, rather than after a pause.
   void _dropped(int _) {
     final open = _open;
@@ -152,20 +143,24 @@ class _GroupChipsState extends State<GroupChips> {
     final lists = context.select<TaskProvider, List<TaskList>>((t) => t.lists);
     final shown = context.select<TaskProvider, int?>((t) => t.group);
     final tasks = context.read<TaskProvider>();
-    final ground = widget.ground ?? AppTheme.of(context).bg;
-    final height = GroupChips.heightOf(context);
+    final p = AppTheme.of(context);
+    // The track as it looks where it stands, for a group carried over its
+    // neighbours to hide them.
+    final ground = Color.alphaBlend(
+      FolderTrack.tintOf(p),
+      widget.ground ?? p.bg,
+    );
     return Listener(
       onPointerDown: _pressed,
       onPointerMove: _moving,
       onPointerUp: _let,
       onPointerCancel: _let,
-      child: SizedBox(
-        height: height,
+      child: FolderTrack(
         child: ReorderableListView(
           key: groupChipsKey,
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          // A chip is lifted as a card is, with a little scale rather than
+          padding: const EdgeInsets.symmetric(horizontal: FolderTrack.inset),
+          // A group is lifted as a card is, with a little scale rather than
           // the shadowed slab a reorderable list puts under it.
           proxyDecorator: (child, _, animation) => AnimatedBuilder(
             animation: animation,
@@ -185,58 +180,42 @@ class _GroupChipsState extends State<GroupChips> {
             _dropped(i);
           },
           onReorder: (from, to) => _reorder(lists, from, to),
-          header: Center(
-            child: GroupChip(
-              label: S.of(context).allGroups,
-              selected: shown == null,
-              onGlass: widget.onGlass,
-              onTap: () => tasks.showGroup(null),
-            ),
+          header: FolderTab(
+            label: S.of(context).allGroups,
+            selected: shown == null,
+            onTap: () => tasks.showGroup(null),
           ),
-          footer: Padding(
-            padding: const EdgeInsets.only(left: 8),
-            child: Center(
-              child: GroupChip.add(
-                onGlass: widget.onGlass,
-                onTap: () async {
-                  final made = await showGroupSheet(context);
-                  if (made != null) tasks.showGroup(made.id);
-                },
-              ),
-            ),
+          footer: FolderTab.add(
+            semanticLabel: S.of(context).newGroup,
+            onTap: () async {
+              final made = await showGroupSheet(context);
+              if (made != null) tasks.showGroup(made.id);
+            },
           ),
           // Picked up by a long press on a desktop as on a phone. Left to
           // itself the list gives a desktop a grip to drag by instead, laid
-          // over the end of every chip.
+          // over the end of every group.
           buildDefaultDragHandles: false,
           children: [
             for (final (i, list) in lists.indexed)
               ReorderableDelayedDragStartListener(
                 key: ValueKey(list.id),
                 index: i,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Center(
-                    // The ground it stands on, while it is carried: a chip
-                    // not chosen is only an outline off the glass, and
-                    // carried over its neighbours, their names showed
-                    // through it.
-                    child: ValueListenableBuilder<int?>(
-                      valueListenable: _carried,
-                      builder: (context, carried, chip) => DecoratedBox(
-                        decoration: ShapeDecoration(
-                          color: carried == i ? ground : null,
-                          shape: const StadiumBorder(),
-                        ),
-                        child: chip,
+                child: Center(
+                  child: ValueListenableBuilder<int?>(
+                    valueListenable: _carried,
+                    builder: (context, carried, tab) => DecoratedBox(
+                      decoration: ShapeDecoration(
+                        color: carried == i ? ground : null,
+                        shape: const StadiumBorder(),
                       ),
-                      child: GroupChip(
-                        label: groupLabel(context, list),
-                        color: list.style.color,
-                        selected: shown == list.id,
-                        onGlass: widget.onGlass,
-                        onTap: () => tasks.showGroup(list.id),
-                      ),
+                      child: tab,
+                    ),
+                    child: FolderTab(
+                      label: groupLabel(context, list),
+                      color: list.style.color,
+                      selected: shown == list.id,
+                      onTap: () => tasks.showGroup(list.id),
                     ),
                   ),
                 ),
