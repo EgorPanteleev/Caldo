@@ -82,15 +82,16 @@ enum Surface {
   /// later.
   chips(SurfaceGroup.controls, palette: 'field'),
 
-  /// The tracks the folders run in: the groups over Schedule, the calendar
-  /// and the board, the projects over Agents. The fields' grey let half
-  /// through, as built. Drawn as the fields until set apart (asked
-  /// 2026-12-09): a track floating over the chats is a glass worth
-  /// its blur, a field is not.
-  folders(SurfaceGroup.controls, palette: 'field', fill: 0.45),
+  /// The islands: the tracks tabs run in (the groups over Schedule, the
+  /// calendar and the board, the projects over Agents) and the pieces of a
+  /// chat's head (asked 2026-12-09, as Telegram's). The fields' grey let
+  /// half through, as built. Drawn as the fields until set apart (asked
+  /// 2026-12-09): a track floating over the chats is a glass worth its
+  /// blur, a field is not. Stored as `folders` before v7.
+  islands(SurfaceGroup.controls, palette: 'field', fill: 0.45),
 
-  /// Pills and buttons: Today, the counts, buttons, a chat's day and
-  /// subchats, the switches between views.
+  /// Pills and buttons: Today, the counts, buttons, a chat's day, the
+  /// switches between views.
   pills(SurfaceGroup.controls, palette: 'panel'),
 
   /// The bars that stand in for the add field: Undo, what is picked out,

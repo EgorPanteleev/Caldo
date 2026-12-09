@@ -27,6 +27,7 @@ import 'package:caldo/theme/effects.dart' show Effect, EffectKind, Surface;
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/surface_places.dart';
 import 'package:caldo/widgets/chat_usage.dart';
+import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/limit_ring.dart';
 import 'package:caldo/widgets/quick_add_bar.dart' show BarFoot, BarRoom;
 import 'package:caldo/widgets/selection.dart';
@@ -8545,13 +8546,43 @@ IFS= read -r unused
         expect(find.text('Alpha one'), findsOneWidget);
         // Another begun beside them, not from the menu.
         expect(find.text(s.newSubchat), findsOneWidget);
-        await tester.tap(find.byTooltip(s.chatActions));
+        // Its head three islands: back, its name, its settings and ⋮.
+        expect(
+          find.ancestor(
+            of: find.byTooltip(s.chatSettings),
+            matching: find.byType(Island),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.ancestor(of: find.text('Alpha'), matching: find.byType(Island)),
+          findsOneWidget,
+        );
+        // What is done to it, from the ⋮: a menu dropping from the top
+        // right, not a sheet from below.
+        await tester.tap(find.byTooltip(s.chatMore));
         await tester.pumpAndSettle();
-        // Ended: started again from the sheet, as from under the chat.
+        // Ended: started again from the menu, as from under the chat.
         expect(find.text(s.chatAgain), findsNWidgets(2));
         expect(find.text(s.chatMute), findsOneWidget);
-        expect(find.text(s.chatTextSize), findsOneWidget);
+        expect(find.textContaining(s.chatTextSize), findsOneWidget);
         expect(find.text(s.chatDelete), findsOneWidget);
+        final screen = tester.getSize(find.byType(ChatScreen));
+        final mute = tester.getRect(
+          find.ancestor(
+            of: find.text(s.chatMute),
+            matching: find.byType(PopupMenuItem<VoidCallback>),
+          ),
+        );
+        expect(mute.top, lessThan(screen.height / 3));
+        expect(mute.right, greaterThan(screen.width - 24));
+        // The text size steps there without closing it.
+        final size = find.textContaining(s.chatTextSize);
+        final was = tester.widget<Text>(size).data;
+        // By its icon: in Ukrainian Bigger and More are one word.
+        await tester.tap(find.widgetWithIcon(IconButton, Icons.add_rounded));
+        await tester.pumpAndSettle();
+        expect(tester.widget<Text>(size).data, isNot(was));
         await tester.tapAt(const Offset(10, 10));
         await tester.pumpAndSettle();
         // What it runs with, under its name, opens the three most changed.

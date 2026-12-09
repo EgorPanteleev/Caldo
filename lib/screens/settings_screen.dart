@@ -34,7 +34,7 @@ import '../widgets/choice_sheet.dart';
 import '../widgets/colour_selector.dart';
 import '../widgets/date_time_pickers.dart';
 import '../widgets/desk.dart';
-import '../widgets/folder_bar.dart';
+import '../widgets/islands.dart';
 import '../widgets/glass.dart';
 import '../widgets/perf_hud.dart';
 import '../widgets/quick_add_bar.dart';

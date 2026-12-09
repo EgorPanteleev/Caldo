@@ -732,7 +732,6 @@ const Map<String, Object> kk = {
   'chatWhere': "Қайда жұмыс істейді",
   'chatWhatToDo': "Не істеу керек",
   'chatWhatToDoHint': "Іске қосқанда бірінші хабарлама ретінде жіберіледі",
-  'chatActions': "Әрекеттер",
   'chatEditTask': "Өзгерту",
   'chatSettingsHint':
       "{agent} сол әңгімені солармен жалғастырады: ағымдағы жүрістен кейін, келесі хабарламаңыздан бастап.",
@@ -943,7 +942,7 @@ const Map<String, Object> kk = {
   'fx_surface_dim': "Терезелер астындағы күңгірттеу",
   'fx_surface_field': "Өрістер",
   'fx_surface_chips': "Белгілер",
-  'fx_surface_folders': "Қалта қойындылары",
+  'fx_surface_islands': "Аралшықтар",
   'fx_frost':
       "Мұнда бұлыңғырлық өрістің астындағыны оқымайды: ол экран түсінің үстіне күңгірт әйнек ретінде салынады және ештеңе тұрмайды.",
   'fx_surface_pills': "Түймелер",

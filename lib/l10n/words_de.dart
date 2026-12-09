@@ -747,7 +747,6 @@ const Map<String, Object> de = {
   'chatWhere': "Wo er läuft",
   'chatWhatToDo': "Was zu tun ist",
   'chatWhatToDoHint': "Wird als erste Nachricht gesendet, wenn du ihn startest",
-  'chatActions': "Aktionen",
   'chatEditTask': "Bearbeiten",
   'chatSettingsHint':
       "{agent} übernimmt sie im selben Gespräch: nach dem laufenden Zug, ab deiner nächsten Nachricht.",
@@ -963,7 +962,7 @@ const Map<String, Object> de = {
   'fx_surface_dim': "Abdunkeln hinter Einblendungen",
   'fx_surface_field': "Felder",
   'fx_surface_chips': "Chips",
-  'fx_surface_folders': "Ordner-Tabs",
+  'fx_surface_islands': "Inseln",
   'fx_frost':
       "Eine Unschärfe liest hier nicht, was unter dem Feld liegt: Sie wird als Milchglas über der Farbe des Bildschirms gezeichnet und kostet nichts.",
   'fx_surface_pills': "Pillen und Knöpfe",

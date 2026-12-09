@@ -774,7 +774,6 @@ const Map<String, Object> ru = {
   'chatWhatToDo': "Что сделать",
   'chatWhatToDoHint':
       "Будет отправлено первым сообщением, когда вы запустите чат",
-  'chatActions': "Действия",
   'chatEditTask': "Изменить",
   'chatSettingsHint':
       "{agent} продолжит тот же разговор с ними: после текущего хода, с вашего следующего сообщения.",
@@ -993,7 +992,7 @@ const Map<String, Object> ru = {
   'fx_surface_dim': "Затемнение под окнами",
   'fx_surface_field': "Поля",
   'fx_surface_chips': "Метки",
-  'fx_surface_folders': "Вкладки папок",
+  'fx_surface_islands': "Островки",
   'fx_frost':
       "Размытие здесь не читает то, что под полем: оно рисуется как матовое стекло поверх цвета экрана и ничего не стоит.",
   'fx_surface_pills': "Кнопки и пилюли",
