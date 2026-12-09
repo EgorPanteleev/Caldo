@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/theme/app_theme.dart';
@@ -207,4 +209,65 @@ void main() {
       expect(find.text(s.attachmentBrowsePhotos), findsOne);
     },
   );
+
+  testWidgets('a photo scrolled back to is not read from the phone again', (
+    tester,
+  ) async {
+    // A PNG of one pixel.
+    final pixel = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==',
+    );
+    final asked = <String, int>{};
+    final ids = [for (var i = 0; i < 60; i++) '$i'];
+    await show(tester, (call) async {
+      switch (call.method) {
+        case 'galleryPage':
+          return galleryOf(ids);
+        case 'galleryThumbnail':
+          final id = call.arguments['id'] as String;
+          asked[id] = (asked[id] ?? 0) + 1;
+          return pixel;
+        default:
+          return null;
+      }
+    }, (_) {});
+    expect(asked['0'], 1);
+    final grid = find.byType(CustomScrollView);
+    for (var i = 0; i < 6; i++) {
+      await tester.drag(grid, const Offset(0, -400));
+      await tester.pumpAndSettle();
+    }
+    expect(tile('0'), findsNothing);
+    for (var i = 0; i < 8; i++) {
+      await tester.drag(grid, const Offset(0, 400));
+      await tester.pumpAndSettle();
+    }
+    expect(tile('0'), findsOne);
+    expect(asked.values.toSet(), {1});
+  });
+
+  testWidgets('letting a photo go numbers those picked after it again', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      (call) async =>
+          call.method == 'galleryPage' ? galleryOf(['1', '2', '3']) : null,
+      (_) {},
+    );
+    Finder numberIn(String id, String number) =>
+        find.descendant(of: markIn(tile(id)), matching: find.text(number));
+    for (final id in ['2', '3', '1']) {
+      await tester.tap(markIn(tile(id)));
+      await tester.pump();
+    }
+    expect(numberIn('3', '2'), findsOne);
+    expect(numberIn('1', '3'), findsOne);
+    await tester.tap(markIn(tile('2')));
+    await tester.pump();
+    expect(numberIn('2', '1'), findsNothing);
+    expect(numberIn('3', '1'), findsOne);
+    expect(numberIn('1', '2'), findsOne);
+    expect(find.text('${s.chatAttachFiles} (2)'), findsOne);
+  });
 }

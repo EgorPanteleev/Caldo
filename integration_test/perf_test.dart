@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:caldo/db/database.dart';
@@ -10,6 +11,7 @@ import 'package:caldo/services/agents.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/utils/days.dart';
+import 'package:caldo/widgets/chat_attachment_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,7 +33,9 @@ import 'package:supabase/supabase.dart';
 /// it goes on to run Schedule, the vault and the calendar again with the
 /// head's and the bar's blurs taken out one by one. Last, Agents, Schedule
 /// and the calendar in a heavy look ([heavyLook]); with
-/// `--dart-define=PERF_HEAVY_ONLY=true`, those alone.
+/// `--dart-define=PERF_HEAVY_ONLY=true`, those alone. The chat's photo
+/// picker over the phone's own photos ([_photos]; `tool/perf_photos.sh`
+/// puts some there) alone with `--dart-define=PERF_PHOTOS_ONLY=true`.
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
@@ -75,6 +79,12 @@ void main() {
     // quickly.
     if (const bool.fromEnvironment('PERF_HEAVY_ONLY')) {
       await _heavy(tester, part);
+      binding.reportData = {'parts': parts};
+      Agents.instance.clientForTest = null;
+      return;
+    }
+    if (const bool.fromEnvironment('PERF_PHOTOS_ONLY')) {
+      await _photos(tester, part);
       binding.reportData = {'parts': parts};
       Agents.instance.clientForTest = null;
       return;
@@ -159,6 +169,8 @@ void main() {
       }
     });
 
+    await _photos(tester, part);
+
     if (const bool.fromEnvironment('PERF_AB')) {
       await _ab(tester, part);
     }
@@ -167,6 +179,50 @@ void main() {
     binding.reportData = {'parts': parts};
     Agents.instance.clientForTest = null;
   });
+}
+
+/// The chat's photo picker over the phone's photos: opened, scrolled
+/// through as thumbnails come in, and photos picked and let go.
+Future<void> _photos(
+  WidgetTester tester,
+  Future<void> Function(String, Future<void> Function()) part,
+) async {
+  final context = tester.element(find.byType(HomeScreen));
+  await part('photos open', () async {
+    unawaited(showChatAttachmentPicker(context));
+    await _frames(tester, 80);
+  });
+  final sheet = find.byType(DraggableScrollableSheet);
+  final top = tester.getTopLeft(sheet);
+  final width = tester.getSize(sheet).width;
+  // The sheet first opens all the way, then its photos scroll.
+  await part('photos scroll', () async {
+    for (var i = 0; i < 3; i++) {
+      await _drag(tester, top.translate(width / 2, 300), const Offset(0, -260));
+    }
+    for (var i = 0; i < 3; i++) {
+      await _drag(tester, top.translate(width / 2, 120), const Offset(0, 260));
+    }
+  });
+  await _settle(tester);
+  final marks = find
+      .byWidgetPredicate(
+        (widget) =>
+            widget is Semantics &&
+            widget.properties.button == true &&
+            widget.properties.label == 'Select',
+      )
+      .hitTestable();
+  final count = marks.evaluate().length.clamp(0, 9);
+  await part('photos select', () async {
+    for (final _ in [1, 2]) {
+      for (var i = 0; i < count; i++) {
+        await tester.tap(marks.at(i));
+        await _frames(tester, 12);
+      }
+    }
+  });
+  await _back(tester);
 }
 
 /// A look as heavy as a user's: the ground a colour in a blend and noise
