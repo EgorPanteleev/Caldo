@@ -5,6 +5,7 @@ import 'package:caldo/services/agents.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase/supabase.dart';
 
 Map<String, dynamic> _chat(String id, {String state = 'idle', String? at}) => {
@@ -32,6 +33,9 @@ PostgresChangePayload _change(
 );
 
 void main() {
+  // The list counts each chat's unread items, kept in prefs.
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   late SupabaseClient client;
   final asked = <String>[];
   // How many of the latest chats the server has.
