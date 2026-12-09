@@ -264,15 +264,22 @@ class SettingsProvider extends ChangeNotifier {
 
   List<LookPreset> get presets => _presets;
 
+  /// The presets kept, then those the app comes with
+  /// ([LookPreset.builtIn]): one kept under a built-in's name comes first.
+  Iterable<LookPreset> get _allPresets =>
+      _presets.followedBy(LookPreset.builtIn);
+
   /// The preset the app is drawn as, if any.
-  LookPreset? get presetInForce =>
-      _presets.where((p) => p.matches(_themeMode, _accent, _look)).firstOrNull;
+  LookPreset? get presetInForce => _allPresets
+      .where((p) => p.matches(_themeMode, _accent, _look))
+      .firstOrNull;
 
   /// The preset Appearance's ways back go back to: the one the app is
   /// drawn as, else the one last put in force or saved, however changed
   /// since. None goes back to as built.
   LookPreset? get basePreset =>
-      presetInForce ?? _presets.where((p) => p.name == _baseName).firstOrNull;
+      presetInForce ??
+      _allPresets.where((p) => p.name == _baseName).firstOrNull;
 
   /// The look a way back in Appearance puts back: [basePreset]'s, else as
   /// built.
