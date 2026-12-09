@@ -299,35 +299,56 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
     // Its first page come: where it opens can be told now.
     if (!_placed) unawaited(_openUnread());
     setState(() {});
-    // History that does not yet fill the screen leaves nothing to scroll.
+    // What came or went can bring the foot to the reader, or take it away,
+    // with nothing scrolled; and history that does not yet fill the screen
+    // leaves nothing to scroll.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _nearTop();
+      if (mounted) _scrolled();
     });
   }
 
   void _scrolled() {
     if (!_scroll.hasClients) return;
     final at = _scroll.position;
-    _atFoot = at.pixels >= at.maxScrollExtent - 24;
+    final foot = at.pixels >= at.maxScrollExtent - 24;
     final far = at.pixels < at.maxScrollExtent - at.viewportDimension / 2;
-    if (far != _far) setState(() => _far = far);
+    // Reaching the foot hides the count on the button down, so it is drawn
+    // again even when the button was not far enough up to change.
+    if (foot != _atFoot || far != _far) {
+      setState(() {
+        _atFoot = foot;
+        _far = far;
+      });
+    }
     _trackRead();
     _nearTop();
   }
 
   /// Down to the newest, a long way jumped most of, the rest glided.
-  void _toFoot() {
+  Future<void> _toFoot() async {
     if (!_scroll.hasClients) return;
     final at = _scroll.position;
-    final end = at.maxScrollExtent;
+    var end = at.maxScrollExtent;
     if (end - at.pixels > at.viewportDimension * 2) {
       _scroll.jumpTo(end - at.viewportDimension);
     }
-    _scroll.animateTo(
-      end,
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOutCubic,
-    );
+    var glide = const Duration(milliseconds: 280);
+    // Items laid out on the way down are seldom as tall as guessed, so the
+    // foot may have moved on from where the glide set out for: followed
+    // until reached, unless the reader took over on the way.
+    for (var tries = 0; tries < 4; tries++) {
+      await _scroll.animateTo(end, duration: glide, curve: Curves.easeOutCubic);
+      if (!mounted || !_scroll.hasClients) return;
+      final now = _scroll.position;
+      if ((now.pixels - end).abs() > 0.5 ||
+          now.maxScrollExtent - now.pixels <= 0.5) {
+        break;
+      }
+      end = now.maxScrollExtent;
+      glide = const Duration(milliseconds: 160);
+    }
+    // Brought back from past the foot in layout, unheard by the listener.
+    _scrolled();
   }
 
   /// Within a screen and a half of the earliest item read, the page before
@@ -792,8 +813,13 @@ class _TalkScrollPosition extends ScrollPositionWithSingleContext {
     }
     // Set the visible end during layout, before any frame can paint the
     // previous offset. A reader farther up keeps their existing offset.
-    if (followsFoot() &&
-        (!hasContentDimensions || this.maxScrollExtent != maxScrollExtent) &&
+    // Past the foot, as when the items jumped down to are shorter than
+    // guessed, it is brought back to it: the list clamps, so nothing else
+    // would, and the empty room under the latest would stay.
+    if ((followsFoot() &&
+                (!hasContentDimensions ||
+                    this.maxScrollExtent != maxScrollExtent) ||
+            pixels > maxScrollExtent) &&
         (pixels - maxScrollExtent).abs() > 0.01) {
       correctPixels(maxScrollExtent);
       return false;
