@@ -29,7 +29,10 @@ class FolderTrack extends StatelessWidget {
 
   /// Whether the track floats over a list rather than standing in a head,
   /// and so is laid on the ground, made whole: what passes under it is not
-  /// to show through, nor to be blurred.
+  /// to show through. Unless the fields are a glass: then it blurs what
+  /// passes under as the bar does, as the look set on both asks for —
+  /// laid on the ground it blurred the ground's flat colour alone, and the
+  /// same look showed a frosted bar and a track hardly there.
   final bool onGround;
 
   const FolderTrack({super.key, required this.child, this.onGround = false});
@@ -68,14 +71,18 @@ class FolderTrack extends StatelessWidget {
   Widget build(BuildContext context) {
     final height = heightOf(context);
     final shape = BorderRadius.circular(height / 2);
+    final tint = tintOf(AppTheme.of(context));
     Widget track = SurfaceBox(
       surface: Surface.field,
-      colour: tintOf(AppTheme.of(context)),
+      colour: tint,
       radius: shape,
       // Tabs run out under the round ends rather than past them.
       child: ClipRRect(borderRadius: shape, child: child),
     );
-    if (onGround) track = _OnGround(shape: shape, child: track);
+    if (onGround &&
+        !SurfaceBox.drawnOf(context, Surface.field, colour: tint).glass) {
+      track = _OnGround(shape: shape, child: track);
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: SizedBox(height: height, child: track),
