@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/l10n/words_en.dart';
 import 'package:caldo/theme/app_theme.dart';
@@ -156,6 +158,42 @@ void main() {
     );
     expect(LookPreset.fromStorage('nonsense'), isEmpty);
     expect(LookPreset.fromStorage(null), isEmpty);
+  });
+
+  test('presets go out as text and are read back from it', () {
+    final indigo = LookPreset.builtIn.last;
+    final day = LookPreset(
+      name: 'Day',
+      themeMode: ThemeMode.light,
+      accent: AppAccent.byId('amber'),
+      look: Look.defaults.copyWith(corners: 20),
+    );
+    final text = LookPreset.toText([indigo, day]);
+    // The look spelled out, so it reads where it is pasted.
+    expect(text, contains('"pipelines": ['));
+    final back = LookPreset.fromText(text);
+    expect(back.map((p) => p.name), ['Indigo', 'Day']);
+    expect(
+      back.first.matches(ThemeMode.dark, indigo.accent, indigo.look),
+      isTrue,
+    );
+    expect(back.last.matches(ThemeMode.light, day.accent, day.look), isTrue);
+
+    // As an agent writes one back: bare, in a code fence among words.
+    final one = jsonEncode({...day.toJson(), 'name': 'Dusk'});
+    expect(
+      LookPreset.fromText(
+        'Here it is:\n```json\n$one\n```\nEnjoy.',
+      ).single.name,
+      'Dusk',
+    );
+    expect(
+      LookPreset.fromText('[$one, {"name": "No look"}]').single.name,
+      'Dusk',
+    );
+    expect(LookPreset.fromText('{"name": "No look"}'), isEmpty);
+    expect(LookPreset.fromText('just words'), isEmpty);
+    expect(LookPreset.fromText('{broken'), isEmpty);
   });
 
   test('each surface is as built, and keeps only what differs', () {

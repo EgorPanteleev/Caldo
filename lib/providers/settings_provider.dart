@@ -301,6 +301,21 @@ class SettingsProvider extends ChangeNotifier {
     );
   }
 
+  /// Keeps [presets] handed on from elsewhere ([LookPreset.fromText]), each
+  /// in the place of one already of its name.
+  Future<void> addPresets(List<LookPreset> presets) async {
+    final kept = [..._presets];
+    for (final preset in presets) {
+      final at = kept.indexWhere((p) => p.name == preset.name);
+      if (at < 0) {
+        kept.add(preset);
+      } else {
+        kept[at] = preset;
+      }
+    }
+    await _keepPresets(kept);
+  }
+
   /// Puts [preset]'s theme, accent and look in force.
   Future<void> applyPreset(LookPreset preset) async {
     // After: [update] holds the one in force before it.

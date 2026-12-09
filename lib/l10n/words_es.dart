@@ -125,6 +125,12 @@ const Map<String, Object> es = {
   'presetRename': "Renombrar",
   'presetApply': "Aplicar",
   'presetReplaces': "Sustituye al ajuste con este nombre",
+  'presetCopy': "Copiar",
+  'presetsCopy': "Copiar todos los ajustes",
+  'presetsCopied': "Copiado: pégalo en un chat u otro Caldo",
+  'presetPaste': "Pegar ajuste",
+  'presetPasteNone': "No hay ningún ajuste en el portapapeles",
+  'presetsPasted': "Añadido: {names}",
   'presetsNone':
       "Un ajuste guarda el tema, el acento y cada superficie, para volver a ellos con un toque.",
   'presetsBuiltIn': "Incluidos",

@@ -127,6 +127,12 @@ const Map<String, Object> ru = {
   'presetRename': "Переименовать",
   'presetApply': "Применить",
   'presetReplaces': "Заменит пресет с этим названием",
+  'presetCopy': "Копировать",
+  'presetsCopy': "Копировать все пресеты",
+  'presetsCopied': "Скопировано: вставьте в чат или в другой Caldo",
+  'presetPaste': "Вставить пресет",
+  'presetPasteNone': "В буфере обмена нет пресета",
+  'presetsPasted': "Добавлено: {names}",
   'presetsNone':
       "Пресет хранит тему, акцент и все поверхности — вернуться к ним можно одним касанием.",
   'presetsBuiltIn': "Встроенные",

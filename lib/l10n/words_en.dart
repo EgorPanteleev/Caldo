@@ -125,6 +125,12 @@ const Map<String, Object> en = {
   'presetRename': "Rename",
   'presetApply': "Apply",
   'presetReplaces': "Replaces the preset of this name",
+  'presetCopy': "Copy",
+  'presetsCopy': "Copy all presets",
+  'presetsCopied': "Copied: paste it into a chat or another Caldo",
+  'presetPaste': "Paste preset",
+  'presetPasteNone': "No preset on the clipboard",
+  'presetsPasted': "Added: {names}",
   'presetsNone':
       "A preset keeps the theme, the accent and every surface, to come back to with a tap.",
   'presetsBuiltIn': "Built in",

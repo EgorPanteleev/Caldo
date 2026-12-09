@@ -125,6 +125,12 @@ const Map<String, Object> fr = {
   'presetRename': "Renommer",
   'presetApply': "Appliquer",
   'presetReplaces': "Remplace le préréglage de ce nom",
+  'presetCopy': "Copier",
+  'presetsCopy': "Copier tous les préréglages",
+  'presetsCopied': "Copié : collez-le dans une discussion ou un autre Caldo",
+  'presetPaste': "Coller un préréglage",
+  'presetPasteNone': "Aucun préréglage dans le presse-papiers",
+  'presetsPasted': "Ajouté : {names}",
   'presetsNone':
       "Un préréglage garde le thème, l’accent et chaque surface, à retrouver d’un geste.",
   'presetsBuiltIn': "Intégrés",

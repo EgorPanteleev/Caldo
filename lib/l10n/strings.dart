@@ -759,6 +759,13 @@ class S {
   String get presetRename => _word('presetRename');
   String get presetApply => _word('presetApply');
   String get presetReplaces => _word('presetReplaces');
+  String get presetCopy => _word('presetCopy');
+  String get presetsCopy => _word('presetsCopy');
+  String get presetsCopied => _word('presetsCopied');
+  String get presetPaste => _word('presetPaste');
+  String get presetPasteNone => _word('presetPasteNone');
+  String presetsPasted(String names) =>
+      _fill('presetsPasted', {'names': names});
   String get presetsNone => _word('presetsNone');
   String get presetsBuiltIn => _word('presetsBuiltIn');
   String get presetIndigo => _word('presetIndigo');
