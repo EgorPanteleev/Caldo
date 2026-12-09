@@ -31,9 +31,13 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     with WidgetsBindingObserver {
   final _attachments = Attachments.instance;
   final _photos = <GalleryPhoto>[];
-  // In the order picked, which is the order they are sent in. A notifier as
-  // well as state: an open photo's mark reads it too.
+  // In the order picked, which is the order they are sent in. Only a
+  // notifier, never this state: a pick rebuilds the tiles whose number
+  // changed and the footer, not the grid.
   final _selection = ValueNotifier<List<String>>(const []);
+  // Kept in the image cache while the sheet is open, so a photo scrolled
+  // back to is drawn at once rather than read from the phone again.
+  final _thumbnails = <_GalleryImage>{};
   GalleryAccess? _access;
   bool _loading = false;
   bool _busy = false;
@@ -54,6 +58,9 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _selection.dispose();
+    for (final thumbnail in _thumbnails) {
+      thumbnail.evict();
+    }
     super.dispose();
   }
 
@@ -108,17 +115,10 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
 
   List<String> get _selected => _selection.value;
 
-  int? _orderOf(String id) {
-    final at = _selected.indexOf(id);
-    return at < 0 ? null : at + 1;
-  }
-
   void _toggle(String id) {
-    setState(() {
-      _selection.value = _selected.contains(id)
-          ? [..._selected.where((picked) => picked != id)]
-          : [..._selected, id];
-    });
+    _selection.value = _selected.contains(id)
+        ? [..._selected.where((picked) => picked != id)]
+        : [..._selected, id];
   }
 
   /// Opens [photo] whole, with its mark in the head to pick it from there.
@@ -134,8 +134,8 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       name: photo.name,
       action: ValueListenableBuilder(
         valueListenable: _selection,
-        builder: (context, _, _) => _PickMark(
-          order: _orderOf(photo.id),
+        builder: (context, selected, _) => _PickMark(
+          order: _orderIn(selected, photo.id),
           padding: const EdgeInsets.all(12),
           onTap: () => _toggle(photo.id),
         ),
@@ -211,7 +211,11 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                 child: Column(
                   children: [
                     Expanded(child: _gallery(scroll, p, s)),
-                    _footer(p, s),
+                    ValueListenableBuilder(
+                      valueListenable: _selection,
+                      builder: (context, selected, _) =>
+                          _footer(p, s, selected),
+                    ),
                   ],
                 ),
               ),
@@ -357,10 +361,17 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                     );
                   }
                   final photo = _photos[index - 1];
+                  final thumbnail = _GalleryImage(
+                    photo,
+                    (145 * MediaQuery.devicePixelRatioOf(context)).round(),
+                    thumbnail: true,
+                  );
+                  _thumbnails.add(thumbnail);
                   return _PhotoTile(
                     key: ValueKey((_generation, photo.id)),
                     photo: photo,
-                    order: _orderOf(photo.id),
+                    thumbnail: thumbnail,
+                    selection: _selection,
                     onOpen: _busy ? null : () => _view(photo),
                     onPick: _busy ? null : () => _toggle(photo.id),
                   );
@@ -374,13 +385,13 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     );
   }
 
-  Widget _footer(AppPalette p, S s) {
+  Widget _footer(AppPalette p, S s, List<String> selected) {
     return Container(
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: p.border)),
       ),
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-      child: _selected.isEmpty
+      child: selected.isEmpty
           ? Row(
               children: [
                 // The gallery above is the one way to photos; Android's
@@ -409,7 +420,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
               child: FilledButton.icon(
                 onPressed: _busy ? null : () => _pick(),
                 icon: const Icon(Icons.attach_file, size: 18),
-                label: Text('${s.chatAttachFiles} (${_selected.length})'),
+                label: Text('${s.chatAttachFiles} (${selected.length})'),
               ),
             ),
     );
@@ -465,17 +476,30 @@ class _CameraTile extends StatelessWidget {
   }
 }
 
+/// [id]'s place among the [selected], from 1, or null when not picked.
+int? _orderIn(List<String> selected, String id) {
+  final at = selected.indexOf(id);
+  return at < 0 ? null : at + 1;
+}
+
 /// A photo in the gallery: a tap opens it, its mark or a long press picks it.
+///
+/// Kept cheap, as a screenful of them is drawn every frame of a scroll: no
+/// Material or ink of its own (the photo covers any ink), one clip, and it
+/// listens to the [selection] itself so a pick rebuilds only the tiles
+/// whose number it changes.
 class _PhotoTile extends StatefulWidget {
   final GalleryPhoto photo;
-  final int? order;
+  final ImageProvider thumbnail;
+  final ValueListenable<List<String>> selection;
   final VoidCallback? onOpen;
   final VoidCallback? onPick;
 
   const _PhotoTile({
     super.key,
     required this.photo,
-    required this.order,
+    required this.thumbnail,
+    required this.selection,
     required this.onOpen,
     required this.onPick,
   });
@@ -485,72 +509,96 @@ class _PhotoTile extends StatefulWidget {
 }
 
 class _PhotoTileState extends State<_PhotoTile> {
-  Future<Uint8List?>? _thumbnail;
+  late int? _order = _orderIn(widget.selection.value, widget.photo.id);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.selection.addListener(_picked);
+  }
+
+  @override
+  void didUpdateWidget(_PhotoTile old) {
+    super.didUpdateWidget(old);
+    if (old.selection != widget.selection) {
+      old.selection.removeListener(_picked);
+      widget.selection.addListener(_picked);
+    }
+    _order = _orderIn(widget.selection.value, widget.photo.id);
+  }
+
+  @override
+  void dispose() {
+    widget.selection.removeListener(_picked);
+    super.dispose();
+  }
+
+  void _picked() {
+    final order = _orderIn(widget.selection.value, widget.photo.id);
+    if (order != _order) setState(() => _order = order);
+  }
+
+  static const _corners = BorderRadius.all(Radius.circular(8));
 
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     final colors = Theme.of(context).colorScheme;
-    final order = widget.order;
+    final order = _order;
     return Semantics(
       label: widget.photo.name,
       selected: order != null,
-      child: Material(
-        color: p.field,
-        borderRadius: BorderRadius.circular(8),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: widget.onOpen,
-          onLongPress: widget.onPick,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              FutureBuilder(
-                future: _thumbnail ??= Attachments.instance.thumbnailOf(
-                  widget.photo,
-                  (145 * MediaQuery.devicePixelRatioOf(context)).round(),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onOpen,
+        onLongPress: widget.onPick,
+        child: ClipRRect(
+          borderRadius: _corners,
+          child: ColoredBox(
+            color: p.field,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image(
+                  image: widget.thumbnail,
+                  fit: BoxFit.cover,
+                  excludeFromSemantics: true,
+                  gaplessPlayback: true,
+                  frameBuilder: (context, child, frame, _) =>
+                      frame == null ? _placeholder(p) : child,
+                  errorBuilder: (context, _, _) => _placeholder(p),
                 ),
-                builder: (context, snapshot) {
-                  final bytes = snapshot.data;
-                  if (bytes != null) {
-                    return Image.memory(
-                      bytes,
-                      fit: BoxFit.cover,
-                      excludeFromSemantics: true,
-                    );
-                  }
-                  return Center(
-                    child: Icon(Icons.image_outlined, color: p.faint, size: 20),
-                  );
-                },
-              ),
-              if (order != null)
-                IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.16),
-                      border: Border.all(color: colors.primary, width: 2),
-                      borderRadius: BorderRadius.circular(8),
+                if (order != null)
+                  IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.16),
+                        border: Border.all(color: colors.primary, width: 2),
+                        borderRadius: _corners,
+                      ),
                     ),
                   ),
+                PositionedDirectional(
+                  top: 0,
+                  end: 0,
+                  child: _PickMark(
+                    order: order,
+                    // Wider than the mark, toward the photo's middle, so a
+                    // thumb finds it.
+                    padding: const EdgeInsetsDirectional.fromSTEB(14, 7, 7, 14),
+                    onTap: widget.onPick,
+                  ),
                 ),
-              PositionedDirectional(
-                top: 0,
-                end: 0,
-                child: _PickMark(
-                  order: order,
-                  // Wider than the mark, toward the photo's middle, so a
-                  // thumb finds it.
-                  padding: const EdgeInsetsDirectional.fromSTEB(14, 7, 7, 14),
-                  onTap: widget.onPick,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+
+  Widget _placeholder(AppPalette p) =>
+      Center(child: Icon(Icons.image_outlined, color: p.faint, size: 20));
 }
 
 /// The round mark in a photo's corner: empty, or the photo's place among
@@ -607,13 +655,15 @@ class _PickMark extends StatelessWidget {
   }
 }
 
-/// A gallery photo at [side] pixels, read from the phone as it is shown.
+/// A gallery photo at [side] pixels, read from the phone as it is shown:
+/// whole for the viewer, or Android's own [thumbnail] of it for the grid.
 @immutable
 class _GalleryImage extends ImageProvider<_GalleryImage> {
   final GalleryPhoto photo;
   final int side;
+  final bool thumbnail;
 
-  const _GalleryImage(this.photo, this.side);
+  const _GalleryImage(this.photo, this.side, {this.thumbnail = false});
 
   @override
   Future<_GalleryImage> obtainKey(ImageConfiguration configuration) =>
@@ -626,7 +676,9 @@ class _GalleryImage extends ImageProvider<_GalleryImage> {
   ) => MultiFrameImageStreamCompleter(codec: _load(decode), scale: 1);
 
   Future<ui.Codec> _load(ImageDecoderCallback decode) async {
-    final bytes = await Attachments.instance.imageOf(photo, side);
+    final bytes = thumbnail
+        ? await Attachments.instance.thumbnailOf(photo, side)
+        : await Attachments.instance.imageOf(photo, side);
     // Gone, or access taken back, since the gallery was read.
     if (bytes == null) throw StateError('${photo.name} could not be read');
     return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
@@ -636,8 +688,9 @@ class _GalleryImage extends ImageProvider<_GalleryImage> {
   bool operator ==(Object other) =>
       other is _GalleryImage &&
       other.photo.id == photo.id &&
-      other.side == side;
+      other.side == side &&
+      other.thumbnail == thumbnail;
 
   @override
-  int get hashCode => Object.hash(photo.id, side);
+  int get hashCode => Object.hash(photo.id, side, thumbnail);
 }

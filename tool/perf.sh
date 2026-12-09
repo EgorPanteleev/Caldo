@@ -30,6 +30,8 @@ fi
 adb install -r "$apk" >/dev/null
 adb shell am force-stop "$app"
 adb shell pm clear "$app" >/dev/null
+# The photo picker's part reads the phone's photos (tool/perf_photos.sh).
+adb shell pm grant "$app" android.permission.READ_MEDIA_IMAGES 2>/dev/null || true
 adb logcat -c
 adb shell am start -n "$app/com.igor.caldo.MainActivity" >/dev/null
 url=
