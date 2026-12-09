@@ -5902,7 +5902,7 @@ class _ProjectTabs extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 2, bottom: 8),
       child: FolderTrack(
-        ground: AppTheme.of(context).bg,
+        onGround: true,
         child: FolderRow(
           children: [
             FolderTab(

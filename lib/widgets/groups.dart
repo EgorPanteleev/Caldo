@@ -146,10 +146,7 @@ class _GroupChipsState extends State<GroupChips> {
     final p = AppTheme.of(context);
     // The track as it looks where it stands, for a group carried over its
     // neighbours to hide them.
-    final ground = Color.alphaBlend(
-      FolderTrack.tintOf(p),
-      widget.ground ?? p.bg,
-    );
+    final ground = FolderTrack.colourOver(context, widget.ground ?? p.bg);
     return Listener(
       onPointerDown: _pressed,
       onPointerMove: _moving,

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import 'surface_box.dart';
 import 'surface_places.dart';
 
 /// A row of folders as a messenger shows them (Telegram's, asked
@@ -13,6 +14,12 @@ import 'surface_places.dart';
 /// in, its tabs bare words scrolling inside it, the one on show on a
 /// lighter pill. The groups over Schedule, the calendar and the board and
 /// the projects over Agents are all this, so they look one.
+///
+/// The track is the fields' surface (`Surface.field`), drawn as Settings ›
+/// Appearance › Fields shows it — its colour, its opacity, its effects —
+/// and only built fainter: a colour mixed here from the palette left the
+/// effects and the opacity out, so a look made of them showed one field
+/// there and another track here.
 class FolderTrack extends StatelessWidget {
   /// How far the picked pill stands in from the track's edge.
   static const inset = 4.0;
@@ -20,12 +27,12 @@ class FolderTrack extends StatelessWidget {
   /// The row of [FolderTab]s, scrolling sideways.
   final Widget child;
 
-  /// What the track's tint is laid on, making it whole, for a track that
-  /// floats over a list rather than standing in a head: what passes under
-  /// it is not to show through, nor to be blurred.
-  final Color? ground;
+  /// Whether the track floats over a list rather than standing in a head,
+  /// and so is laid on the ground, made whole: what passes under it is not
+  /// to show through, nor to be blurred.
+  final bool onGround;
 
-  const FolderTrack({super.key, required this.child, this.ground});
+  const FolderTrack({super.key, required this.child, this.onGround = false});
 
   /// A tab's height: its words' at the text size in force, so a larger
   /// font is not cut off.
@@ -37,33 +44,70 @@ class FolderTrack extends StatelessWidget {
   static double heightOf(BuildContext context) =>
       tabHeightOf(context) + 2 * inset;
 
-  /// The track's own tint, laid over whatever the head is: the chips'
-  /// grey let half through, a step under the picked pill's whole.
+  /// The track's tint as built, laid over whatever the head is: the chips'
+  /// grey let half through, a step under the picked pill's whole. Once the
+  /// fields' colour is set, it is drawn at the opacity set.
   static Color tintOf(AppPalette p) => p.field.withValues(alpha: 0.45);
+
+  /// The one colour the track comes to over [ground], for what has to stand
+  /// in for it — a group carried over its neighbours hides them with it.
+  /// Near enough where the fields' effects are a noise or a glass.
+  static Color colourOver(BuildContext context, Color ground) {
+    final drawn = SurfaceBox.drawnOf(
+      context,
+      Surface.field,
+      colour: tintOf(AppTheme.of(context)),
+    );
+    final colour = drawn.glass
+        ? drawn.colour
+        : Effects.fillOf(drawn.effects, drawn.colour) ?? drawn.colour;
+    return Color.alphaBlend(colour, ground);
+  }
 
   @override
   Widget build(BuildContext context) {
     final height = heightOf(context);
     final shape = BorderRadius.circular(height / 2);
+    Widget track = SurfaceBox(
+      surface: Surface.field,
+      colour: tintOf(AppTheme.of(context)),
+      radius: shape,
+      // Tabs run out under the round ends rather than past them.
+      child: ClipRRect(borderRadius: shape, child: child),
+    );
+    if (onGround) track = _OnGround(shape: shape, child: track);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: SizedBox(
-        height: height,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: switch (ground) {
-              final ground? => Color.alphaBlend(
-                tintOf(AppTheme.of(context)),
-                ground,
+      child: SizedBox(height: height, child: track),
+    );
+  }
+}
+
+/// The ground as the screen has it — its colour and its effects — under a
+/// track floating over a list, on its colour made whole, so nothing passing
+/// under shows through. A ground that is a glass is its colour alone here:
+/// what it would blur is the list, which is to be hidden, not frosted.
+class _OnGround extends StatelessWidget {
+  final BorderRadius shape;
+  final Widget child;
+
+  const _OnGround({required this.shape, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final whole = AppTheme.of(context).bg.withValues(alpha: 1);
+    final ground = SurfaceBox.drawnOf(context, Surface.ground);
+    return DecoratedBox(
+      decoration: BoxDecoration(color: whole, borderRadius: shape),
+      child: ground.glass
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                color: ground.colour,
+                borderRadius: shape,
               ),
-              null => tintOf(AppTheme.of(context)),
-            },
-            borderRadius: shape,
-          ),
-          // Tabs run out under the round ends rather than past them.
-          child: ClipRRect(borderRadius: shape, child: child),
-        ),
-      ),
+              child: child,
+            )
+          : SurfaceBox(radius: shape, child: child),
     );
   }
 }
