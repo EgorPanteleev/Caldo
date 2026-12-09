@@ -2053,8 +2053,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
         waiting: _byHand,
         files: _canAttach ? _files : const [],
       );
-      // Gone up with it: the copies here are no one's now.
-      _files.forEach(_letGo);
+      // The chat's now, which lets them go once they are up.
+      if (!_canAttach) _files.forEach(_letGo);
       _files = const [];
       // A subchat's choices are its parent's, not the next chat's.
       if (parent == null) unawaited(_remember());

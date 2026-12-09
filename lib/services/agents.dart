@@ -1325,6 +1325,10 @@ class Agents extends ChangeNotifier {
       _chatRows
         ..clear()
         ..addAll({for (final r in rows) r['id'] as String: r});
+      // Begun here and not on the server yet: kept listed.
+      for (final MapEntry(:key, :value) in _unmade.entries) {
+        _chatRows.putIfAbsent(key, () => value.row);
+      }
       _chatsFromRows();
       unawaited(unread.update(client, chats, live: true));
       accounts = readAccounts;
@@ -2030,14 +2034,11 @@ class Agents extends ChangeNotifier {
     String? parent,
     List<Attachment> files = const [],
   }) async {
-    // Photos and files said with its first message go up first, under its
-    // id — named here, then, not by the server — and its row names them.
-    final id = files.isEmpty ? null : Sealing.uuid();
-    final put = id == null
-        ? const <Map<String, Object?>>[]
-        : await _put(id, files);
-    final made = {
-      'id': ?id,
+    // Named here, not by the server: the chat opens at once, and its row,
+    // its photos and files before it, goes up behind it ([_make]).
+    final id = Sealing.uuid();
+    final made = <String, Object?>{
+      'id': id,
       'mode': inChat ? 'chat' : 'terminal',
       'worker_id': worker,
       'agent': agent,
@@ -2084,38 +2085,140 @@ class Agents extends ChangeNotifier {
       'account': ?account,
       // The worker titles the chat in it, not in the message's.
       'language': S.current.code,
-      // Left out when none, so a server without the column still starts
-      // a chat.
-      if (put.isNotEmpty) 'files': put,
       'cols': cols.clamp(10, 500),
       'rows': rows.clamp(5, 300),
     };
+    final at = DateTime.now().toUtc().toIso8601String();
+    final row = <String, dynamic>{
+      ...made,
+      'state': made['state'] ?? 'new',
+      'created_at': at,
+      'updated_at': at,
+    };
+    _unmade[id] = (made: made, files: files, row: row);
+    // Known here, none or some: its opening shows the moment its chat
+    // opens, not a read later — by which its worker may have begun it,
+    // and an opening begun is no longer shown as held. Named as
+    // [ChatFiles.upload] names them.
+    _firstFiles[id] = Future.value([
+      for (final a in files)
+        if (Attachments.instance.fileOf(a) != null)
+          {
+            'key': '$id/${p.dirname(a.file)}',
+            'name': a.name,
+            'mime': a.mime,
+            'size': a.size,
+          },
+    ]);
+    _chatRows[id] = row;
+    final chat = Chat.fromJson(row);
+    chats = Chat.listOrder([chat, ...chats]);
+    notifyListeners();
+    _make(id);
+    return chat;
+  }
+
+  /// Chats begun here whose rows are on their way to the server, by id:
+  /// what is asked of one meanwhile goes once it is there ([_madeFirst]).
+  /// One that could not go stays, failed, until it does.
+  final _making = <String, Future<void>>{};
+
+  /// Of those, what each was begun with, to send again; [row] is what is
+  /// listed until the server's own comes.
+  final _unmade =
+      <
+        String,
+        ({
+          Map<String, Object?> made,
+          List<Attachment> files,
+          Map<String, dynamic> row,
+        })
+      >{};
+
+  /// [chat]'s row sent, after its photos and files: Save waited on both,
+  /// seconds with photos or a slow line, before the chat even opened.
+  void _make(String chat) {
+    final making = _making[chat] = _send(chat);
+    // Its error is told to whoever waits on it, and shown on the chat.
+    unawaited(
+      making.then((_) {
+        if (identical(_making[chat], making)) _making.remove(chat);
+      }, onError: (Object _) {}),
+    );
+  }
+
+  Future<void> _send(String chat) async {
+    final unmade = _unmade[chat];
+    if (unmade == null) return;
+    final (:made, :files, row: shown) = unmade;
     Future<Map<String, dynamic>> insert(Map<String, Object?> fields) =>
         _client!.from('chats').insert(fields).select().single();
     Map<String, dynamic> row;
     try {
+      final put = await _put(chat, files);
+      // Left out when none, so a server without the column still starts
+      // a chat.
+      final fields = {...made, if (put.isNotEmpty) 'files': put};
       try {
-        row = await insert(made);
+        row = await insert(fields);
       } on PostgrestException catch (e) {
         // A server without the column yet (PostgREST's "no such column")
         // still starts the chat, titled in the message's language.
         if (e.code != 'PGRST204' || !e.message.contains('language')) rethrow;
-        row = await insert({...made}..remove('language'));
+        row = await insert({...fields}..remove('language'));
       }
-    } catch (_) {
-      if (id != null) unawaited(_unput(id));
+    } catch (e) {
+      unawaited(_unput(chat));
+      // Shown failed, and why, in place of the chat that never began:
+      // Again sends it once more ([again]).
+      if (_unmade.containsKey(chat)) {
+        final failed = {...shown, 'state': 'failed', 'note': '$e'};
+        _unmade[chat] = (made: made, files: files, row: failed);
+        _shown(chat, failed);
+      }
       rethrow;
     }
-    final chat = Chat.fromJson(row);
-    // Known here, none or some: its opening shows the moment its chat
-    // opens, not a read later — by which its worker may have begun it,
-    // and an opening begun is no longer shown as held.
-    _firstFiles[chat.id] = Future.value(put);
-    _chatRows[chat.id] = row;
-    chats = Chat.listOrder([chat, ...chats]);
-    notifyListeners();
-    return chat;
+    _unmade.remove(chat);
+    // Gone up with it: the copies here are no one's now.
+    _letGo(files);
+    // The server's row, unless realtime brought a later one first.
+    if (identical(_chatRows[chat], shown)) _shown(chat, row);
   }
+
+  /// [files], copies on this device a new chat was handed, deleted.
+  static void _letGo(List<Attachment> files) {
+    for (final a in files) {
+      final folder = Attachments.instance.fileOf(a)?.parent;
+      if (folder == null) continue;
+      unawaited(
+        folder.delete(recursive: true).then((_) {}, onError: (Object _) {}),
+      );
+    }
+  }
+
+  void _shown(String chat, Map<String, dynamic> row) {
+    if (!_chatRows.containsKey(chat)) return;
+    _chatRows[chat] = row;
+    final changed = Chat.fromJson(row);
+    chats = Chat.listOrder([
+      for (final c in chats)
+        if (c.id == chat) changed else c,
+    ]);
+    notifyListeners();
+  }
+
+  /// Once [chat]'s row is on the server, if it was begun here: throws what
+  /// kept it from going.
+  Future<void> _madeFirst(String chat) async {
+    if (_making[chat] case final making?) await making;
+  }
+
+  /// [ids]' rows on the server, those that could go.
+  Future<void> _madeAll(Iterable<String> ids) => Future.wait([
+    for (final id in ids)
+      if (_making[id] case final making?)
+        making.then((_) {}, onError: (Object _) {}),
+  ]);
 
   /// Keys as the terminal puts them out.
   Future<void> keys(String chat, String data) => _in(chat, 'keys', data: data);
@@ -2181,6 +2284,7 @@ class Agents extends ChangeNotifier {
     DateTime at, {
     bool carryOn = false,
   }) async {
+    await _madeFirst(chat);
     final row = await _client!
         .from('chat_later')
         .insert({
@@ -2261,6 +2365,7 @@ class Agents extends ChangeNotifier {
     };
     final table = _client!.from('chat_subscriptions');
     if (id == null) {
+      await _madeFirst(chat);
       await table.insert({'chat_id': chat, ...fields});
       return;
     }
@@ -2285,13 +2390,30 @@ class Agents extends ChangeNotifier {
 
   Future<void> stop(String chat) => _in(chat, 'stop');
 
-  Future<void> again(String chat) => _in(chat, 'start');
+  /// Started again; begun here and never sent, sent again ([_make]).
+  Future<void> again(String chat) async {
+    final unmade = _unmade[chat];
+    if (unmade == null) return _in(chat, 'start');
+    if (_making.containsKey(chat) && unmade.row['state'] != 'failed') {
+      return _madeFirst(chat);
+    }
+    final row = {
+      ...unmade.row,
+      'state': unmade.made['state'] ?? 'new',
+      'note': null,
+    };
+    _unmade[chat] = (made: unmade.made, files: unmade.files, row: row);
+    _shown(chat, row);
+    _make(chat);
+    return _madeFirst(chat);
+  }
 
   /// A chat left waiting — for its task's day, or for the user — started
   /// now: asked of its worker as a new one is. Taken in at once, so the
   /// list's Start goes as it is tapped rather than when the change comes
   /// back round.
   Future<void> startNow(String chat) async {
+    await _madeFirst(chat);
     final rows = await _client!
         .from('chats')
         .update({'state': 'new'})
@@ -2321,6 +2443,7 @@ class Agents extends ChangeNotifier {
     List<Attachment> added = const [],
   }) async {
     if (!chat.canEditFirstMessage) return false;
+    await _madeFirst(chat.id);
     final files = kept == null && added.isEmpty
         ? null
         : [...?kept, ...await _put(chat.id, added)];
@@ -2440,6 +2563,7 @@ class Agents extends ChangeNotifier {
     // Moved to another agent: its worker is told which it was, for a chat
     // with no program running to be taken up as the new one.
     final from = fields.containsKey('agent') ? this.chat(chat)?.agent : null;
+    await _madeFirst(chat);
     final row = await _client!
         .from('chats')
         .update(fields)
@@ -2487,8 +2611,12 @@ class Agents extends ChangeNotifier {
       for (final id in ids) ...subchatsOf(id).map((c) => c.id),
     };
     if (gone.isEmpty) return;
+    // One begun here is deleted once it is there; one that never went,
+    // here alone.
+    await _madeAll(gone);
     await _client!.from('chats').delete().inFilter('id', [...gone]);
     for (final chat in gone) {
+      _letGo(_unmade.remove(chat)?.files ?? const []);
       _drafts.remove(chat);
       _unheard.remove(chat);
       _chatRows.remove(chat);
@@ -2508,6 +2636,7 @@ class Agents extends ChangeNotifier {
     final picked = ids.toSet();
     if (picked.isEmpty) return;
     final at = pinned ? DateTime.now() : null;
+    await _madeAll(picked);
     await _client!
         .from('chats')
         .update({'pinned_at': at?.toUtc().toIso8601String()})
@@ -2530,6 +2659,7 @@ class Agents extends ChangeNotifier {
   Future<void> mute(Iterable<String> ids, {required bool muted}) async {
     final picked = ids.toSet();
     if (picked.isEmpty) return;
+    await _madeAll(picked);
     await _client!.from('chats').update({'muted': muted}).inFilter('id', [
       ...picked,
     ]);
@@ -2617,6 +2747,7 @@ class Agents extends ChangeNotifier {
       }
     }
     try {
+      await _madeFirst(chat);
       await _client!.from('chat_in').insert({
         'chat_id': chat,
         'kind': kind,
@@ -3521,6 +3652,8 @@ class TalkFeed extends ChangeNotifier {
         ChatFiles.objectId(chat, key) == null) {
       throw StateError('Photo unavailable');
     }
+    // A new chat's first photos go up after it opens.
+    await Agents.instance._madeFirst(chat);
     return client.storage.from(ChatFiles.bucket).download('$user/$key');
   }
 

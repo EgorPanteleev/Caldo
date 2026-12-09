@@ -8513,6 +8513,116 @@ IFS= read -r unused
     }
   });
 
+  group('a new chat', () {
+    final agents = Agents.instance;
+    late SupabaseClient client;
+    late Completer<void> server;
+    late List<String> sent;
+    var refuse = false;
+
+    setUp(() async {
+      server = Completer<void>();
+      sent = [];
+      refuse = false;
+      client = SupabaseClient(
+        'https://example.invalid',
+        'anon',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        realtimeClientOptions: RealtimeClientOptions(
+          transport: (_, _) => throw StateError('Realtime unavailable'),
+        ),
+        httpClient: MockClient((request) async {
+          final path = request.url.path;
+          if (path == '/rest/v1/chats' && request.method == 'POST') {
+            await server.future;
+            if (refuse) {
+              return http.Response(
+                jsonEncode({'code': '08006', 'message': 'Offline'}),
+                503,
+                request: request,
+              );
+            }
+            sent.add('chats');
+            final at = DateTime.now().toUtc().toIso8601String();
+            return http.Response(
+              jsonEncode({
+                ...jsonDecode(request.body) as Map,
+                'state': 'new',
+                'created_at': at,
+                'updated_at': at,
+              }),
+              201,
+              request: request,
+            );
+          }
+          if (path == '/rest/v1/chat_in') {
+            sent.add('chat_in ${(jsonDecode(request.body) as Map)['chat_id']}');
+            return http.Response('', 201, request: request);
+          }
+          return http.Response('[]', 200, request: request);
+        }),
+      );
+      await client.auth.recoverSession(
+        jsonEncode({
+          'access_token': 'token',
+          'token_type': 'bearer',
+          'user': {'id': 'me'},
+        }),
+      );
+      agents.clientForTest = client;
+    });
+
+    tearDown(() async {
+      agents
+        ..clientForTest = null
+        ..chats = const [];
+      await client.dispose();
+    });
+
+    test('opens before the server has it; what is said to it waits', () async {
+      final chat = await agents.start(
+        worker: 'desk',
+        agent: 'claude',
+        title: 'Tidy up',
+        prompt: 'Tidy up',
+        inChat: true,
+      );
+      // Listed and open at once, its row still on its way.
+      expect(agents.chat(chat.id)?.title, 'Tidy up');
+      expect(sent, isEmpty);
+
+      final said = agents.line(chat.id, 'And the notes');
+      await Future<void>.delayed(Duration.zero);
+      expect(sent, isEmpty);
+
+      server.complete();
+      await said;
+      expect(sent, ['chats', 'chat_in ${chat.id}']);
+      // The server's own row in place of the one shown.
+      expect(agents.chat(chat.id)?.state, ChatState.asked);
+    });
+
+    test('one that cannot go is shown failed, and Again sends it', () async {
+      refuse = true;
+      server.complete();
+      final chat = await agents.start(
+        worker: 'desk',
+        agent: 'claude',
+        title: 'Tidy up',
+        inChat: true,
+      );
+      await expectLater(agents.line(chat.id, 'Hello'), throwsA(anything));
+      expect(agents.chat(chat.id)?.state, ChatState.failed);
+      expect(sent, isEmpty);
+
+      refuse = false;
+      await agents.again(chat.id);
+      expect(sent, ['chats']);
+      expect(agents.chat(chat.id)?.state, ChatState.asked);
+      expect(agents.chat(chat.id)?.note, isNull);
+    });
+  });
+
   group('subchats', () {
     test('are listed under their parents, a family where its first is', () {
       final now = DateTime.utc(2026, 11, 26);
