@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -97,7 +98,14 @@ class TalkView extends StatefulWidget {
 }
 
 class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
-  late final _scroll = _TalkScrollController(() => _atFoot);
+  late final _scroll = _TalkScrollController(
+    () => _atFoot,
+    () => _historyExtent,
+  );
+
+  /// How tall what stands above the live boundary is, the room at the top
+  /// with it, as last laid out: what the scroll can go up by.
+  double _historyExtent = 0;
   final _open = <String>{};
 
   /// Runs of tools opened by a tap, and the one under way shut by one: by
@@ -298,7 +306,15 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
         center: _liveStart,
         anchor: 1,
         slivers: [
-          SliverPadding(padding: EdgeInsets.only(top: widget.padding.top + 8)),
+          // The last sliver laid out above the boundary is told how tall
+          // those between are, so the scroll knows where the top is.
+          SliverLayoutBuilder(
+            builder: (context, constraints) {
+              final top = widget.padding.top + 8;
+              _historyExtent = constraints.precedingScrollExtent + top;
+              return SliverPadding(padding: EdgeInsets.only(top: top));
+            },
+          ),
           SliverList.builder(
             itemCount: split,
             findChildIndexCallback: (key) {
@@ -575,8 +591,10 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
 
 class _TalkScrollController extends ScrollController {
   final bool Function() followsFoot;
+  final double Function() historyExtent;
 
-  _TalkScrollController(this.followsFoot) : super(keepScrollOffset: false);
+  _TalkScrollController(this.followsFoot, this.historyExtent)
+    : super(keepScrollOffset: false);
 
   @override
   ScrollPosition createScrollPosition(
@@ -588,21 +606,37 @@ class _TalkScrollController extends ScrollController {
     context: context,
     oldPosition: oldPosition,
     followsFoot: followsFoot,
+    historyExtent: historyExtent,
   );
 }
 
 class _TalkScrollPosition extends ScrollPositionWithSingleContext {
   final bool Function() followsFoot;
+  final double Function() historyExtent;
 
   _TalkScrollPosition({
     required super.physics,
     required super.context,
     required super.oldPosition,
     required this.followsFoot,
+    required this.historyExtent,
   }) : super(keepScrollOffset: false);
 
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    // The live boundary stands at the viewport's foot, and the viewport
+    // lets it be scrolled down to there however little stands above it:
+    // in a chat just begun, all of it live, the first words could be
+    // pulled down to the foot under an empty screen. The top goes no
+    // lower than the screen's top, nor the foot higher than the screen's.
+    final top = viewportDimension - historyExtent();
+    if (top > minScrollExtent) {
+      minScrollExtent = math.min(top, maxScrollExtent);
+    }
+    if (pixels < minScrollExtent - 0.01) {
+      correctPixels(minScrollExtent);
+      return false;
+    }
     // Set the visible end during layout, before any frame can paint the
     // previous offset. A reader farther up keeps their existing offset.
     if (followsFoot() &&

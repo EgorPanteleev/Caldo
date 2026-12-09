@@ -1437,6 +1437,49 @@ void main() {
     expect(tester.getBottomLeft(latest).dy, lessThan(composer.top));
   });
 
+  testWidgets('a chat just begun scrolls no higher than its first words', (
+    tester,
+  ) async {
+    final feed = TalkFeed.held('c', const []);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
+        ),
+      ),
+    );
+    // All that comes is live, below the boundary at the foot.
+    void hear(int seq, String kind) => feed.hearItem({
+      'id': 'i$seq',
+      'seq': seq,
+      'kind': kind,
+      'body': {'text': 'Message $seq'},
+    });
+    hear(0, 'user');
+    hear(1, 'text');
+    await tester.pumpAndSettle();
+    final scroll = tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!;
+    // What fits the screen stands at its foot and does not scroll.
+    expect(scroll.position.minScrollExtent, scroll.position.maxScrollExtent);
+    await tester.drag(find.text('Message 0'), const Offset(0, 400));
+    await tester.pumpAndSettle();
+    expect(scroll.position.pixels, scroll.position.maxScrollExtent);
+
+    // Past a screen of it, the top stops at the first words.
+    for (var seq = 2; seq < 40; seq++) {
+      hear(seq, seq.isEven ? 'user' : 'text');
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Message 39'), findsOneWidget);
+    await tester.fling(find.text('Message 39'), const Offset(0, 4000), 4000);
+    await tester.pumpAndSettle();
+    expect(scroll.position.pixels, scroll.position.minScrollExtent);
+    expect(tester.getTopLeft(find.text('Message 0')).dy, lessThan(80));
+  });
+
   testWidgets('a chat says when its words were said', (tester) async {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day, 9, 5);
