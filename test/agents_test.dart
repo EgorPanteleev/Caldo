@@ -8570,11 +8570,14 @@ IFS= read -r unused
     late Completer<void> server;
     late List<String> sent;
     var refuse = false;
+    // Holds the list's read back until completed.
+    Completer<void>? listed;
 
     setUp(() async {
       server = Completer<void>();
       sent = [];
       refuse = false;
+      listed = null;
       client = SupabaseClient(
         'https://example.invalid',
         'anon',
@@ -8610,6 +8613,7 @@ IFS= read -r unused
             sent.add('chat_in ${(jsonDecode(request.body) as Map)['chat_id']}');
             return http.Response('', 201, request: request);
           }
+          if (path == '/rest/v1/chats') await listed?.future;
           return http.Response('[]', 200, request: request);
         }),
       );
@@ -8651,6 +8655,45 @@ IFS= read -r unused
       expect(sent, ['chats', 'chat_in ${chat.id}']);
       // The server's own row in place of the one shown.
       expect(agents.chat(chat.id)?.state, ChatState.asked);
+    });
+
+    test('a list read from before its row went up keeps it listed', () async {
+      final chat = await agents.start(
+        worker: 'desk',
+        agent: 'claude',
+        title: 'Tidy up',
+        prompt: 'Tidy up',
+        inChat: true,
+      );
+      listed = Completer<void>();
+      final read = agents.load();
+      await pumpEventQueue();
+      server.complete();
+      await pumpEventQueue();
+      expect(sent, ['chats']);
+      // Answered from before the row was there: the chat stays, opened.
+      listed!.complete();
+      await read;
+      expect(agents.chat(chat.id)?.title, 'Tidy up');
+    });
+
+    test('its live channel is joined once the server has its row', () async {
+      final chat = await agents.start(
+        worker: 'desk',
+        agent: 'claude',
+        title: 'Tidy up',
+        prompt: 'Tidy up',
+        inChat: true,
+      );
+      // Opened at once: a join now would be refused for good, the server
+      // letting a device in by the chat's row.
+      final feed = agents.talk(chat.id);
+      addTearDown(feed.dispose);
+      expect(agents.lineJoined(chat.id), isFalse);
+      server.complete();
+      await pumpEventQueue();
+      expect(sent, ['chats']);
+      expect(agents.lineJoined(chat.id), isTrue);
     });
 
     test('one that cannot go is shown failed, and Again sends it', () async {

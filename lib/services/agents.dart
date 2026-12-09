@@ -1279,6 +1279,10 @@ class Agents extends ChangeNotifier {
       });
     }
     bool current() => revision == _loadRevision && identical(client, _client);
+    // Begun here and not on the server as the read begins: it may answer
+    // from before their rows went up, though they are there by the time it
+    // does.
+    final begun = {..._unmade.keys};
     // The workers are a row or two: whether each chat's computer is there
     // is said as soon as they are read, not once every chat is.
     Future<void> readWorkers() async {
@@ -1322,12 +1326,16 @@ class Agents extends ChangeNotifier {
         _readAccounts(client),
       ).wait;
       if (!current()) return;
+      // Begun here, and not on the server yet or not when it was read:
+      // kept listed, as they are (deleted meanwhile, not).
+      final kept = {
+        for (final id in {...begun, ..._unmade.keys}) id: ?_chatRows[id],
+      };
       _chatRows
         ..clear()
         ..addAll({for (final r in rows) r['id'] as String: r});
-      // Begun here and not on the server yet: kept listed.
-      for (final MapEntry(:key, :value) in _unmade.entries) {
-        _chatRows.putIfAbsent(key, () => value.row);
+      for (final MapEntry(:key, :value) in kept.entries) {
+        _chatRows.putIfAbsent(key, () => value);
       }
       _chatsFromRows();
       unawaited(unread.update(client, chats, live: true));
@@ -2179,6 +2187,7 @@ class Agents extends ChangeNotifier {
       rethrow;
     }
     _unmade.remove(chat);
+    _lines[chat]?.join();
     // Gone up with it: the copies here are no one's now.
     _letGo(files);
     // The server's row, unless realtime brought a later one first.
@@ -2853,9 +2862,17 @@ class Agents extends ChangeNotifier {
 
   RealtimeChannel _hold(String chat) {
     final line = _lines[chat] ??= _ChatLine(_client!, chat);
+    // A chat begun here joins once its row is on the server ([_send]):
+    // the server lets a device in by that row, and a join it refuses is
+    // never tried again, so the chat opened at Save heard nothing live.
+    if (!_unmade.containsKey(chat)) line.join();
     line.holders++;
     return line.channel;
   }
+
+  /// Whether [chat]'s private channel has been joined: for tests.
+  @visibleForTesting
+  bool? lineJoined(String chat) => _lines[chat]?.joined;
 
   void _release(String chat) {
     final line = _lines[chat];
@@ -2871,14 +2888,21 @@ class _ChatLine {
   final SupabaseClient client;
   final RealtimeChannel channel;
   int holders = 0;
+  bool joined = false;
 
-  // Joined at once: broadcasts need no binding at the join, so the feeds
-  // holding it add theirs after.
   _ChatLine(this.client, String chat)
     : channel = client.channel(
         'chat:$chat',
         opts: const RealtimeChannelConfig(private: true),
-      )..subscribe();
+      );
+
+  /// Joined once: broadcasts need no binding at the join, so the feeds
+  /// holding it add theirs after. What is cast before waits for it.
+  void join() {
+    if (joined) return;
+    joined = true;
+    channel.subscribe();
+  }
 
   /// Input heard by the worker at once — a copy: the client writes its own
   /// keys into the map it is given.
