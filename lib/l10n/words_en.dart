@@ -929,6 +929,9 @@ const Map<String, Object> en = {
   'fx_surface_dim': "Dim behind pop-ups",
   'fx_surface_field': "Fields",
   'fx_surface_chips': "Chips",
+  'fx_surface_folders': "Folder tabs",
+  'fx_frost':
+      "A blur here doesn't read what's under a field: it is drawn as a frost over the screen's colour, which costs nothing.",
   'fx_surface_pills': "Pills and buttons",
   'fx_surface_actionBars': "Action bars",
   'fx_surface_bubble': "Your messages",

@@ -985,6 +985,9 @@ const Map<String, Object> ru = {
   'fx_surface_dim': "Затемнение под окнами",
   'fx_surface_field': "Поля",
   'fx_surface_chips': "Метки",
+  'fx_surface_folders': "Вкладки папок",
+  'fx_frost':
+      "Размытие здесь не читает то, что под полем: оно рисуется как матовое стекло поверх цвета экрана и ничего не стоит.",
   'fx_surface_pills': "Кнопки и пилюли",
   'fx_surface_actionBars': "Панели действий",
   'fx_surface_bubble': "Ваши сообщения",

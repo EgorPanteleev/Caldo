@@ -127,7 +127,7 @@ void main() {
     for (final surface in Surface.values) {
       expect(Look.defaults.effectsOf(surface), surface.stock);
     }
-    expect(Look.defaults.toStorage(), '{"v":5}');
+    expect(Look.defaults.toStorage(), '{"v":6}');
     final look = Look.defaults.withEffects(Surface.head, [
       Effect(EffectKind.luminosity),
       Effect(EffectKind.blur, {'radius': 30.0}),
@@ -141,7 +141,7 @@ void main() {
     ]);
     expect(back.effectsOf(Surface.bar), Surface.bar.stock);
     // Reset, it is not kept at all.
-    expect(look.withEffects(Surface.head, null).toStorage(), '{"v":5}');
+    expect(look.withEffects(Surface.head, null).toStorage(), '{"v":6}');
     // Picked at its stock, it stays picked: a place built apart follows.
     final none = Look.defaults.withEffects(Surface.field, const []);
     expect(none.effectsSet(Surface.field), isTrue);
@@ -192,7 +192,7 @@ void main() {
     // Back to its stock, nothing is kept.
     expect(
       look.withColour(Surface.panel, Brightness.dark, null).toStorage(),
-      '{"v":5}',
+      '{"v":6}',
     );
     // Only those that are coloured are read.
     expect(
@@ -277,7 +277,9 @@ void main() {
     // On the bar's pipeline it is drawn with the bar's run and colour,
     // and kept so.
     const blue = Color(0x8C2244AA);
-    final run = [Effect(EffectKind.blur, {'radius': 24.0})];
+    final run = [
+      Effect(EffectKind.blur, {'radius': 24.0}),
+    ];
     var look = Look.defaults
         .withEffects(Surface.bar, run)
         .withColour(Surface.bar, Brightness.dark, blue)
@@ -534,7 +536,9 @@ void main() {
     expect(old.pipelineOf(Surface.field)!.effects, [
       Effect(EffectKind.blur, {'radius': 12.0}),
     ]);
-    expect(old.glassOf(Surface.field), isTrue);
+    // Still a blur, drawn as a frost now ([Surface.frosts]).
+    expect(Effects.glassy(old.effectsOf(Surface.field)), isTrue);
+    expect(old.glassOf(Surface.field), isFalse);
   });
 
   test('fields set solid keep the chat field solid, as they did', () {
@@ -658,7 +662,7 @@ void main() {
     );
     expect(old.effectsOf(Surface.field).first.number('radius'), 24);
     // The chat field's blur is the fields', so it stays frosted.
-    expect(old.glassOf(Surface.field), isTrue);
+    expect(Effects.glassy(old.effectsOf(Surface.field)), isTrue);
     expect(old.effectsOf(Surface.bar), [
       Effect(EffectKind.blur, {'radius': 0.0}),
       Effect(EffectKind.noise),
@@ -852,6 +856,53 @@ void main() {
         isA<ColorFilter>(),
       );
     }
+  });
+
+  test('the folders are set apart from the fields', () {
+    const navy = 0xB31E2A44;
+    final blur = Effect(EffectKind.blur, const {'radius': 20.0});
+    // Set on the fields alone, the tracks stay as built: the fields'
+    // grey as shipped, let half through.
+    final fields = Look.defaults
+        .withColour(Surface.field, Brightness.dark, const Color(navy))
+        .withEffects(Surface.field, [blur]);
+    expect(fields.colourOf(Surface.folders, Brightness.dark), isNull);
+    expect(fields.effectsOf(Surface.folders), isEmpty);
+    expect(
+      fields.stockIn(
+        Surface.folders,
+        fields.applyTo(AppPalette.dark, Brightness.dark),
+        Brightness.dark,
+      ),
+      AppPalette.dark.field.withValues(alpha: 0.45),
+    );
+    // A blur makes the tracks a glass, never the fields.
+    expect(fields.glassOf(Surface.field), isFalse);
+    expect(
+      Look.defaults
+          .withEffects(Surface.folders, [blur])
+          .glassOf(Surface.folders),
+      isTrue,
+    );
+
+    // A look of before, when the tracks were drawn as the fields: they are
+    // given the fields' colour, effects and pipeline.
+    final old = Look.fromStorage(
+      '{"v":5,"effects":{"field":[{"kind":"blur","radius":20}]},'
+      '"colours":{"dark.field":$navy},'
+      '"pipelines":[{"id":1,"name":"Frost","effects":[]}],'
+      '"uses":{"field":1}}',
+    );
+    expect(old.effectsOf(Surface.folders), old.effectsOf(Surface.field));
+    expect(old.pipelineOf(Surface.folders)!.id, 1);
+    expect(
+      old.colourOf(Surface.folders, Brightness.dark),
+      old.colourOf(Surface.field, Brightness.dark),
+    );
+    expect(Look.fromStorage(old.toStorage()), old);
+    // Set apart once read, the tracks are left as they are.
+    final since = Look.fromStorage(fields.toStorage());
+    expect(since.effectsOf(Surface.folders), isEmpty);
   });
 
   test('every effect, setting and choice has its words', () {

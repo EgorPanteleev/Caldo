@@ -930,6 +930,9 @@ const Map<String, Object> tr = {
   'fx_surface_dim': "Açılırların ardındaki karartma",
   'fx_surface_field': "Alanlar",
   'fx_surface_chips': "Etiketler",
+  'fx_surface_folders': "Klasör sekmeleri",
+  'fx_frost':
+      "Burada bulanıklık alanın altındakini okumaz: ekranın renginin üzerine buzlu cam gibi çizilir ve hiçbir şeye mal olmaz.",
   'fx_surface_pills': "Haplar ve düğmeler",
   'fx_surface_actionBars': "Eylem çubukları",
   'fx_surface_bubble': "Mesajlarınız",

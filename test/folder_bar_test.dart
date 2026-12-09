@@ -13,11 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   tearDown(() => Look.current = Look.defaults);
 
-  Future<void> pump(
-    WidgetTester tester,
-    Widget child, {
-    Look? look,
-  }) async {
+  Future<void> pump(WidgetTester tester, Widget child, {Look? look}) async {
     Look.current = look ?? Look.defaults;
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 2.625;
@@ -31,22 +27,19 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Widget track(
-    List<String> names, {
-    String? picked,
-    bool onGround = false,
-  }) => Align(
-    alignment: Alignment.topCenter,
-    child: FolderTrack(
-      onGround: onGround,
-      child: FolderRow(
-        children: [
-          for (final name in names)
-            FolderTab(label: name, selected: name == picked, onTap: () {}),
-        ],
-      ),
-    ),
-  );
+  Widget track(List<String> names, {String? picked, bool onGround = false}) =>
+      Align(
+        alignment: Alignment.topCenter,
+        child: FolderTrack(
+          onGround: onGround,
+          child: FolderRow(
+            children: [
+              for (final name in names)
+                FolderTab(label: name, selected: name == picked, onTap: () {}),
+            ],
+          ),
+        ),
+      );
 
   double widthOf(WidgetTester tester, String name) => tester
       .getSize(
@@ -97,27 +90,27 @@ void main() {
     expect(tester.getTopLeft(find.text('Project 0')).dx, lessThan(0));
   });
 
-  /// The fields' surface drawn as the track (the first [SurfaceBox] in it
-  /// of [Surface.field]): what it is drawn with.
+  /// The folders' surface drawn as the track (the first [SurfaceBox] in it
+  /// of [Surface.folders]): what it is drawn with.
   SurfaceDrawn trackOf(WidgetTester tester) {
     final box = find
         .descendant(
           of: find.byType(FolderTrack),
           matching: find.byWidgetPredicate(
-            (w) => w is SurfaceBox && w.surface == Surface.field,
+            (w) => w is SurfaceBox && w.surface == Surface.folders,
           ),
         )
         .first;
     final widget = tester.widget<SurfaceBox>(box);
     return SurfaceBox.drawnOf(
       tester.element(box),
-      Surface.field,
+      Surface.folders,
       colour: widget.colour,
       effects: widget.effects,
     );
   }
 
-  testWidgets('the track is drawn as Appearance › Fields shows a field', (
+  testWidgets('the track is drawn as Appearance › Folder tabs sets it', (
     tester,
   ) async {
     // As built: the fields' grey let half through, no effects.
@@ -126,16 +119,16 @@ void main() {
     expect(built.colour, AppPalette.dark.field.withValues(alpha: 0.45));
     expect(built.effects, isEmpty);
 
-    // A colour and its opacity set on the fields, and a tint as an effect:
-    // the track takes them all, as the fields' own preview does.
+    // A colour and its opacity set on the track, and a tint as an effect:
+    // the track takes them all.
     const navy = Color(0xB31E2A44);
     final tint = Effect(EffectKind.color, const {'colour': 0x40203060});
     await pump(
       tester,
       track(['All', 'Caldo'], picked: 'All', onGround: true),
       look: Look.defaults
-          .withColour(Surface.field, Brightness.dark, navy)
-          .withEffects(Surface.field, [tint]),
+          .withColour(Surface.folders, Brightness.dark, navy)
+          .withEffects(Surface.folders, [tint]),
     );
     final set = trackOf(tester);
     expect(set.colour, navy);
@@ -154,7 +147,7 @@ void main() {
           .withColour(Surface.ground, Brightness.dark, navy)
           .withEffects(Surface.ground, [noise]),
     );
-    // Under the fields' surface, the ground's own, effects and all, on
+    // Under the track's surface, the ground's own, effects and all, on
     // its colour made whole.
     final ground = find.descendant(
       of: find.byType(FolderTrack),
@@ -163,10 +156,9 @@ void main() {
       ),
     );
     expect(ground, findsOneWidget);
-    expect(
-      SurfaceBox.drawnOf(tester.element(ground), Surface.ground).effects,
-      [noise],
-    );
+    expect(SurfaceBox.drawnOf(tester.element(ground), Surface.ground).effects, [
+      noise,
+    ]);
     final fills = tester
         .widgetList<DecoratedBox>(
           find.descendant(
@@ -178,10 +170,10 @@ void main() {
     expect(fills, contains(navy));
   });
 
-  testWidgets('a track over a list frosts it where the fields are a glass', (
+  testWidgets('a track over a list frosts it where it is a glass', (
     tester,
   ) async {
-    // The same blur set on the fields as on the bar: laid on the ground,
+    // The same blur set on the track as on the bar: laid on the ground,
     // the track blurred the ground's flat colour alone and showed as
     // nothing beside a frosted bar.
     const navy = Color(0x991E2A44);
@@ -190,8 +182,8 @@ void main() {
       tester,
       track(['All', 'Caldo'], picked: 'All', onGround: true),
       look: Look.defaults
-          .withColour(Surface.field, Brightness.dark, navy)
-          .withEffects(Surface.field, [blur])
+          .withColour(Surface.folders, Brightness.dark, navy)
+          .withEffects(Surface.folders, [blur])
           .withColour(Surface.ground, Brightness.dark, const Color(0xFF1E2A44)),
     );
     expect(trackOf(tester).glass, isTrue);
@@ -204,19 +196,49 @@ void main() {
       ),
       findsNothing,
     );
-    // Nothing filled under the fields' surface hides what it is to blur.
+    // Nothing filled under the track's surface hides what it is to blur.
     expect(
       find.descendant(
         of: find.byType(FolderTrack),
         matching: find.ancestor(
           of: find.byWidgetPredicate(
-            (w) => w is SurfaceBox && w.surface == Surface.field,
+            (w) => w is SurfaceBox && w.surface == Surface.folders,
           ),
           matching: find.byType(DecoratedBox),
         ),
       ),
       findsNothing,
     );
+  });
+
+  testWidgets('a blur on the fields is a frost over the ground', (
+    tester,
+  ) async {
+    const navy = Color(0x991E2A44);
+    const ground = Color(0xFF101820);
+    await pump(
+      tester,
+      const SurfaceBox(surface: Surface.field, child: SizedBox(height: 40)),
+      look: Look.defaults
+          .withColour(Surface.field, Brightness.dark, navy)
+          .withEffects(Surface.field, [
+            Effect(EffectKind.blur, const {'radius': 20.0}),
+            Effect(EffectKind.refraction),
+          ])
+          .withColour(Surface.ground, Brightness.dark, ground),
+    );
+    final drawn = SurfaceBox.drawnOf(
+      tester.element(find.byType(SizedBox).last),
+      Surface.field,
+    );
+    // Not a glass: nothing reads the screen, and the liquid glass, which
+    // over a fill would only cost a layer, is let go.
+    expect(drawn.glass, isFalse);
+    expect(drawn.effects.map((e) => e.kind), [EffectKind.blur]);
+    // Its colour laid over the ground's, made whole.
+    expect(drawn.colour, Color.alphaBlend(navy, ground));
+    expect(drawn.colour.a, 1);
+    expect(find.byType(BackdropFilter), findsNothing);
   });
 
   testWidgets('what stands below the head floats off its glass', (

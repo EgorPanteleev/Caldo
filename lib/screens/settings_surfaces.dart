@@ -267,6 +267,7 @@ class _SurfacesPreview extends StatelessWidget {
     Surface.menus => _menus(context, p),
     Surface.field => _fields(context, p),
     Surface.chips => _chips(context, p),
+    Surface.folders => _folders(context, p),
     Surface.pills => _pills(context, p),
     Surface.actionBars => _actionBars(context, p),
     Surface.panel => _panel(context, p),
@@ -805,6 +806,58 @@ class _SurfacesPreview extends StatelessWidget {
               ),
             ),
           ),
+        ),
+      ],
+    );
+  }
+
+  /// The groups' track in a head over the cards, and the projects' floating
+  /// over them, as on Agents: the real tracks, so what is set is what they
+  /// show.
+  Widget _folders(BuildContext context, AppPalette p) {
+    final s = S.of(context);
+    Widget track(List<(String, Color?)> tabs, {bool onGround = false}) =>
+        FolderTrack(
+          onGround: onGround,
+          child: FolderRow(
+            children: [
+              for (final (i, (name, dot)) in tabs.indexed)
+                FolderTab(
+                  label: name,
+                  color: dot,
+                  selected: i == 0,
+                  onTap: () {},
+                ),
+            ],
+          ),
+        );
+    return Stack(
+      children: [
+        Positioned.fill(child: _underCards(context, p, top: 58)),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          child: _on(
+            Surface.head,
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: track([
+                (s.allGroups, null),
+                (s.tasks, _open),
+                (s.calendar, _work),
+              ]),
+            ),
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 10,
+          child: track([
+            (s.allProjects, null),
+            ('Caldo', _work),
+          ], onGround: true),
         ),
       ],
     );
@@ -1604,6 +1657,7 @@ const _surfaceIcons = {
   Surface.dim: Icons.gradient_rounded,
   Surface.field: Icons.input_rounded,
   Surface.chips: Icons.label_outline_rounded,
+  Surface.folders: Icons.folder_outlined,
   Surface.pills: Icons.smart_button_outlined,
   Surface.actionBars: Icons.undo_rounded,
   Surface.cards: Icons.view_agenda_outlined,
@@ -1931,6 +1985,7 @@ class _SurfacePage extends StatelessWidget {
         label: s.fx('effects').toUpperCase(),
         footnote: [
           s.fx(glass ? 'order' : 'orderOwn'),
+          if (!surface.frosts) s.fx('frost'),
           if (!Effects.shaders) s.fx('notHere'),
         ].join(' '),
         children: [

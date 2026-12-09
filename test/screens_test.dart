@@ -708,6 +708,7 @@ void main() {
       Surface.dim: s.cancel,
       Surface.menus: s.moveToDay,
       Surface.field: s.addTask,
+      Surface.folders: s.allProjects,
       Surface.chips: 'plants.jpg',
       Surface.pills: s.today,
       Surface.actionBars: s.undo,

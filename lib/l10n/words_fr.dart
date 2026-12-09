@@ -956,6 +956,9 @@ const Map<String, Object> fr = {
   'fx_surface_dim': "Voile derrière les fenêtres",
   'fx_surface_field': "Champs",
   'fx_surface_chips': "Puces",
+  'fx_surface_folders': "Onglets de dossiers",
+  'fx_frost':
+      "Ici, un flou ne lit pas ce qui est sous le champ : il est dessiné comme un givre sur la couleur de l'écran et ne coûte rien.",
   'fx_surface_pills': "Pastilles et boutons",
   'fx_surface_actionBars': "Barres d'action",
   'fx_surface_bubble': "Vos messages",

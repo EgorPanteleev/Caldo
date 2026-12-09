@@ -73,15 +73,16 @@ class Look {
   /// The look in force. Set by `SettingsProvider`, never elsewhere.
   static Look current = defaults;
 
-  /// What [toStorage] writes as `v`: 5 since a surface is a glass by its
-  /// blur, not a switch of its own. At 4 the like surfaces were made one
+  /// What [toStorage] writes as `v`: 6 since the folders' tracks are a
+  /// surface of their own, not the fields'. At 5 a surface became a glass
+  /// by its blur, not a switch of its own. At 4 the like surfaces were made one
   /// (the tab bar and the plus, the fields and the chat's, the menus for
   /// what was the raised grey) and the sheets given one of their own. At 3
   /// a surface's colour was its own and not an effect; at 2 a glass's
   /// colour was laid by a tint effect; before, the glass's fill and grain,
   /// the cards' frost and the grain's size were sliders of their own. All
   /// are read in ([Look.fromStorage]).
-  static const _version = 5;
+  static const _version = 6;
 
   static String _keyOf(Surface surface, Brightness brightness) =>
       '${brightness.name}.${surface.name}';
@@ -121,8 +122,10 @@ class Look {
   ];
 
   /// Whether [surface] is drawn as a glass, its effects over what is under
-  /// it, rather than over its own fill: whether they blur.
-  bool glassOf(Surface surface) => Effects.glassy(effectsOf(surface));
+  /// it, rather than over its own fill: whether they blur, where a blur
+  /// reads what is under it ([Surface.frosts]).
+  bool glassOf(Surface surface) =>
+      surface.frosts && Effects.glassy(effectsOf(surface));
 
   /// [signal]'s colour as set, or null as built.
   Color? signalOf(Signal signal) => switch (_signals[signal]) {
@@ -261,6 +264,8 @@ class Look {
   /// colour over the palette's ([Surface.owns]) is built of the palette as
   /// shipped; the rest of [p] as it stands, so a glass over a ground set to
   /// another colour is tinted with it, and the chips follow the fields.
+  /// The folders' tracks are built of it as shipped too: they were set
+  /// apart from the fields, so a field's colour is not theirs.
   /// The outline's unset colour follows the effective field and muted text,
   /// and so does the picked tab's.
   Color stockIn(Surface surface, AppPalette p, Brightness brightness) {
@@ -270,7 +275,7 @@ class Look {
         alpha: surface.fillAs(glass: glassOf(surface)),
       );
     }
-    final from = surface.owns
+    final from = surface.owns || surface == Surface.folders
         ? Tweaks.instance.applyTo(
             brightness == Brightness.dark ? AppPalette.dark : AppPalette.light,
             brightness.name,
@@ -466,6 +471,7 @@ class Look {
     if (version < 5) {
       _glassAsBlurs(json['glass'], effects, colours, uses, pipelines);
     }
+    if (version < 6) _foldersOfFields(effects, colours, uses);
     final ids = {for (final p in pipelines) p.id};
     final look = Look(
       colours: {
@@ -560,6 +566,26 @@ class Look {
     moveUses('chatField', 'field');
     for (final b in Brightness.values) {
       colours.remove('${b.name}.chatField');
+    }
+  }
+
+  /// Reads a look of before the folders' tracks were a surface of their own
+  /// (v5), when they were drawn as the fields: they are given the fields'
+  /// colours, effects and pipeline, so nothing is seen to change but a
+  /// field's blur, which no longer reads the screen ([Surface.frosts]).
+  static void _foldersOfFields(
+    Map<String, List<Effect>> effects,
+    Map<String, int> colours,
+    Map<String, int> uses,
+  ) {
+    if (effects['field'] case final list?) {
+      effects.putIfAbsent('folders', () => list);
+    }
+    if (uses['field'] case final int id) uses.putIfAbsent('folders', () => id);
+    for (final b in Brightness.values) {
+      if (colours['${b.name}.field'] case final int colour) {
+        colours.putIfAbsent('${b.name}.folders', () => colour);
+      }
     }
   }
 

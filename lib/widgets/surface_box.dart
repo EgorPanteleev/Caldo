@@ -80,6 +80,25 @@ class SurfaceBox extends StatefulWidget {
     final drawnEffects = look.effectsSet(surface)
         ? look.effectsOf(surface)
         : effects ?? surface.stock;
+    if (!surface.frosts && Effects.glassy(drawnEffects)) {
+      // A frost too thick to see through: what it would blur, near enough,
+      // is the screen's colour, so its colour is laid over that, made
+      // whole, and its effects over that as a solid surface's are. A
+      // liquid glass over a fill would only be a layer run each frame.
+      final p = AppTheme.of(context);
+      final ground = drawnOf(context, Surface.ground).colour;
+      return (
+        colour: Color.alphaBlend(
+          drawnColour,
+          Color.alphaBlend(ground, p.bg.withValues(alpha: 1)),
+        ),
+        glass: false,
+        effects: [
+          for (final e in drawnEffects)
+            if (e.kind != EffectKind.refraction) e,
+        ],
+      );
+    }
     return (
       colour: drawnColour,
       glass: Effects.glassy(drawnEffects),
