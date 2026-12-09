@@ -5888,7 +5888,8 @@ class TermCleaner {
 /// The projects as folders under the list's title, as a messenger's are
 /// (asked 2026-12-01; in a track as the groups are, 2026-12-09): All, then
 /// each project, after a dot in its colour, across the whole track. It
-/// floats over the chats, whole, off the head's glass ([GlassTop.below]).
+/// floats over the chats off the head's glass ([GlassTop.below]), whole, or
+/// frosting them where the fields are a glass ([FolderTrack.onGround]).
 /// Editing them stays the head's button.
 class _ProjectTabs extends StatelessWidget {
   final String? only;

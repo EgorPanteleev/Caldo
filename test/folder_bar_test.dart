@@ -178,6 +178,47 @@ void main() {
     expect(fills, contains(navy));
   });
 
+  testWidgets('a track over a list frosts it where the fields are a glass', (
+    tester,
+  ) async {
+    // The same blur set on the fields as on the bar: laid on the ground,
+    // the track blurred the ground's flat colour alone and showed as
+    // nothing beside a frosted bar.
+    const navy = Color(0x991E2A44);
+    final blur = Effect(EffectKind.blur, const {'radius': 20.0});
+    await pump(
+      tester,
+      track(['All', 'Caldo'], picked: 'All', onGround: true),
+      look: Look.defaults
+          .withColour(Surface.field, Brightness.dark, navy)
+          .withEffects(Surface.field, [blur])
+          .withColour(Surface.ground, Brightness.dark, const Color(0xFF1E2A44)),
+    );
+    expect(trackOf(tester).glass, isTrue);
+    expect(
+      find.descendant(
+        of: find.byType(FolderTrack),
+        matching: find.byWidgetPredicate(
+          (w) => w is SurfaceBox && w.surface == Surface.ground,
+        ),
+      ),
+      findsNothing,
+    );
+    // Nothing filled under the fields' surface hides what it is to blur.
+    expect(
+      find.descendant(
+        of: find.byType(FolderTrack),
+        matching: find.ancestor(
+          of: find.byWidgetPredicate(
+            (w) => w is SurfaceBox && w.surface == Surface.field,
+          ),
+          matching: find.byType(DecoratedBox),
+        ),
+      ),
+      findsNothing,
+    );
+  });
+
   testWidgets('what stands below the head floats off its glass', (
     tester,
   ) async {
