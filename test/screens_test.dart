@@ -712,6 +712,7 @@ void main() {
       Surface.chips: 'plants.jpg',
       Surface.pills: s.today,
       Surface.actionBars: s.undo,
+      Surface.sendButton: s.chatMessage,
       Surface.panel: s.agents,
       Surface.calendar: '18',
       Surface.bubble: 'lib/main.dart',

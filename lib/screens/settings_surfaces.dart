@@ -270,6 +270,7 @@ class _SurfacesPreview extends StatelessWidget {
     Surface.folders => _folders(context, p),
     Surface.pills => _pills(context, p),
     Surface.actionBars => _actionBars(context, p),
+    Surface.sendButton => _sendButtons(context, p),
     Surface.panel => _panel(context, p),
     Surface.calendar => _calendar(context, p),
     Surface.bubble || Surface.chatCards => _chat(context, p),
@@ -1644,6 +1645,91 @@ class _SurfacesPreview extends StatelessWidget {
       ),
     );
   }
+
+  /// The chat's field as it stands: the send button with nothing written,
+  /// in the surface's colour; with something written, in the accent over
+  /// it; and Stop and Start, which stand where it does.
+  Widget _sendButtons(BuildContext context, AppPalette p) {
+    final s = S.of(context);
+    final colors = Theme.of(context).colorScheme;
+    Widget button(IconData icon, {bool written = false}) => SizedBox.square(
+      dimension: 40,
+      child: _on(
+        Surface.sendButton,
+        oval: true,
+        DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: written ? colors.primary : null,
+          ),
+          child: Icon(
+            icon,
+            size: 20,
+            color: written
+                ? colors.onPrimary
+                : icon == Icons.arrow_upward_rounded
+                ? p.muted
+                : p.text,
+          ),
+        ),
+      ),
+    );
+    Widget field(String text, Surface role, Widget end) => SizedBox(
+      height: 48,
+      child: _on(
+        Surface.field,
+        radius: 24,
+        colour: p.field.withValues(alpha: 0.72),
+        effects: [
+          Effect(EffectKind.blur, const {'radius': 12.0}),
+        ],
+        rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+          child: Row(
+            children: [
+              Expanded(child: _word(p, text, role, size: 14)),
+              end,
+            ],
+          ),
+        ),
+      ),
+    );
+    return Stack(
+      children: [
+        Positioned.fill(child: _underCards(context, p)),
+        Positioned(
+          left: 10,
+          right: 10,
+          bottom: 10,
+          child: Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  button(Icons.play_arrow_rounded),
+                  const SizedBox(width: 8),
+                  button(Icons.stop_rounded),
+                ],
+              ),
+              const SizedBox(height: 6),
+              field(
+                s.lookSampleNext,
+                Surface.text,
+                button(Icons.arrow_upward_rounded, written: true),
+              ),
+              const SizedBox(height: 6),
+              field(
+                s.chatMessage,
+                Surface.muted,
+                button(Icons.arrow_upward_rounded),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 const _surfaceIcons = {
@@ -1660,6 +1746,7 @@ const _surfaceIcons = {
   Surface.folders: Icons.folder_outlined,
   Surface.pills: Icons.smart_button_outlined,
   Surface.actionBars: Icons.undo_rounded,
+  Surface.sendButton: Icons.arrow_circle_up_rounded,
   Surface.cards: Icons.view_agenda_outlined,
   Surface.panel: Icons.view_day_outlined,
   Surface.calendar: Icons.calendar_month_outlined,

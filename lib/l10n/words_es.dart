@@ -958,6 +958,7 @@ const Map<String, Object> es = {
       "Aquí un desenfoque no lee lo que hay bajo el campo: se dibuja como un esmerilado sobre el color de la pantalla y no cuesta nada.",
   'fx_surface_pills': "Píldoras y botones",
   'fx_surface_actionBars': "Barras de acción",
+  'fx_surface_sendButton': "Botón de enviar",
   'fx_surface_bubble': "Tus mensajes",
   'fx_surface_chatCards': "Tarjetas del chat",
   'fx_surface_signals': "Colores de señal",

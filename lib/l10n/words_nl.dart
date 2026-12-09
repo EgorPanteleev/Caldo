@@ -955,6 +955,7 @@ const Map<String, Object> nl = {
       "Een vervaging leest hier niet wat onder een veld ligt: ze wordt als matglas over de kleur van het scherm getekend en kost niets.",
   'fx_surface_pills': "Pillen en knoppen",
   'fx_surface_actionBars': "Actiebalken",
+  'fx_surface_sendButton': "Verzendknop",
   'fx_surface_bubble': "Jouw berichten",
   'fx_surface_chatCards': "Kaarten in de chat",
   'fx_surface_signals': "Signaalkleuren",

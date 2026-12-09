@@ -998,6 +998,7 @@ const Map<String, Object> uk = {
       "Розмиття тут не читає те, що під полем: воно малюється як матове скло над кольором екрана й нічого не коштує.",
   'fx_surface_pills': "Кнопки й пігулки",
   'fx_surface_actionBars': "Панелі дій",
+  'fx_surface_sendButton': "Кнопка надсилання",
   'fx_surface_bubble': "Ваші повідомлення",
   'fx_surface_chatCards': "Картки в чаті",
   'fx_surface_signals': "Сигнальні кольори",

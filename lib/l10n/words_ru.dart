@@ -990,6 +990,7 @@ const Map<String, Object> ru = {
       "Размытие здесь не читает то, что под полем: оно рисуется как матовое стекло поверх цвета экрана и ничего не стоит.",
   'fx_surface_pills': "Кнопки и пилюли",
   'fx_surface_actionBars': "Панели действий",
+  'fx_surface_sendButton': "Кнопка отправки",
   'fx_surface_bubble': "Ваши сообщения",
   'fx_surface_chatCards': "Карточки в чате",
   'fx_surface_signals': "Сигнальные цвета",

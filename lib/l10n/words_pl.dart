@@ -1005,6 +1005,7 @@ const Map<String, Object> pl = {
       "Rozmycie nie czyta tu tego, co pod polem: jest rysowane jak matowe szkło na kolorze ekranu i nic nie kosztuje.",
   'fx_surface_pills': "Pigułki i przyciski",
   'fx_surface_actionBars': "Paski działań",
+  'fx_surface_sendButton': "Przycisk wysyłania",
   'fx_surface_bubble': "Twoje wiadomości",
   'fx_surface_chatCards': "Karty w czacie",
   'fx_surface_signals': "Kolory sygnałów",

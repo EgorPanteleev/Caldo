@@ -960,6 +960,7 @@ const Map<String, Object> de = {
       "Eine Unschärfe liest hier nicht, was unter dem Feld liegt: Sie wird als Milchglas über der Farbe des Bildschirms gezeichnet und kostet nichts.",
   'fx_surface_pills': "Pillen und Knöpfe",
   'fx_surface_actionBars': "Aktionsleisten",
+  'fx_surface_sendButton': "Senden-Knopf",
   'fx_surface_bubble': "Deine Nachrichten",
   'fx_surface_chatCards': "Karten im Chat",
   'fx_surface_signals': "Signalfarben",

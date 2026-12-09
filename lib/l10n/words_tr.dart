@@ -935,6 +935,7 @@ const Map<String, Object> tr = {
       "Burada bulanıklık alanın altındakini okumaz: ekranın renginin üzerine buzlu cam gibi çizilir ve hiçbir şeye mal olmaz.",
   'fx_surface_pills': "Haplar ve düğmeler",
   'fx_surface_actionBars': "Eylem çubukları",
+  'fx_surface_sendButton': "Gönder düğmesi",
   'fx_surface_bubble': "Mesajlarınız",
   'fx_surface_chatCards': "Sohbet kartları",
   'fx_surface_signals': "Sinyal renkleri",

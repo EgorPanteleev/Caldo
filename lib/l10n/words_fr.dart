@@ -961,6 +961,7 @@ const Map<String, Object> fr = {
       "Ici, un flou ne lit pas ce qui est sous le champ : il est dessiné comme un givre sur la couleur de l'écran et ne coûte rien.",
   'fx_surface_pills': "Pastilles et boutons",
   'fx_surface_actionBars': "Barres d'action",
+  'fx_surface_sendButton': "Bouton d'envoi",
   'fx_surface_bubble': "Vos messages",
   'fx_surface_chatCards': "Cartes du chat",
   'fx_surface_signals': "Couleurs de signal",

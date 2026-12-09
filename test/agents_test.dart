@@ -5655,9 +5655,9 @@ IFS= read -r unused
     Future<void> openBegun(
       WidgetTester tester, {
       List<Map<String, dynamic>> items = const [],
+      String id = 'begun-chat',
     }) async {
       final agents = Agents.instance;
-      const id = 'begun-chat';
       final row = {
         'id': id,
         'title': 'Begun chat',
@@ -5701,7 +5701,7 @@ IFS= read -r unused
           ..chats = const [];
         await client.dispose();
       });
-      await pump(tester, 'en', const ChatScreen(chat: id));
+      await pump(tester, 'en', ChatScreen(chat: id));
       // Running, it shows a spinner that never settles.
       for (var i = 0; i < 3; i++) {
         await tester.runAsync(
@@ -5713,6 +5713,57 @@ IFS= read -r unused
 
     Finder saidInTalk(String text) =>
         find.descendant(of: find.byType(TalkView), matching: find.text(text));
+
+    testWidgets('draws the send button on its own surface, the accent over it '
+        'once written', (tester) async {
+      Finder button() => find.byWidgetPredicate(
+        (w) => w is SurfaceBox && w.surface == Surface.sendButton,
+      );
+      Color? accentOf() => tester
+          .widget<Material>(
+            find.descendant(of: button(), matching: find.byType(Material)),
+          )
+          .color;
+
+      // As built, the raised grey it always was.
+      await openBegun(tester, id: 'send-button');
+      expect(button(), findsOneWidget);
+      final context = tester.element(button());
+      expect(
+        SurfaceBox.drawnOf(context, Surface.sendButton).colour,
+        AppTheme.of(context).panelHi,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      // Its own colour and effects, set apart from the menus'.
+      const navy = Color(0xFF1E2A44);
+      final noise = Effect(EffectKind.noise);
+      Look.current = Look.defaults
+          .withColour(Surface.sendButton, Brightness.dark, navy)
+          .withEffects(Surface.sendButton, [noise]);
+      addTearDown(() => Look.current = Look.defaults);
+      await openBegun(tester, id: 'send-button');
+      final drawn = SurfaceBox.drawnOf(
+        tester.element(button()),
+        Surface.sendButton,
+      );
+      expect(drawn.colour, navy);
+      expect(drawn.effects, [noise]);
+      expect(
+        SurfaceBox.drawnOf(tester.element(button()), Surface.menus).colour,
+        isNot(navy),
+      );
+      expect(accentOf(), Colors.transparent);
+
+      // Written, the accent says it is ready, whatever colour is set.
+      await tester.enterText(find.byType(TextField).last, 'Go on');
+      await tester.pump();
+      expect(
+        accentOf(),
+        Theme.of(tester.element(button())).colorScheme.primary,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets("shows a begun chat's first message until its worker says it", (
       tester,

@@ -993,6 +993,7 @@ const Map<String, Object> be = {
       "Размыццё тут не чытае тое, што пад полем: яно малюецца як матавае шкло над колерам экрана і нічога не каштуе.",
   'fx_surface_pills': "Кнопкі і пілюлі",
   'fx_surface_actionBars': "Панэлі дзеянняў",
+  'fx_surface_sendButton': "Кнопка адпраўкі",
   'fx_surface_bubble': "Вашы паведамленні",
   'fx_surface_chatCards': "Карткі ў чаце",
   'fx_surface_signals': "Сігнальныя колеры",
