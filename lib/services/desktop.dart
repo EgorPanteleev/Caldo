@@ -166,6 +166,7 @@ class Desktop {
       'html' || 'htm' => 'text/html',
       'csv' => 'text/csv',
       'json' => 'application/json',
+      'jsonl' => 'application/jsonl',
       'zip' => 'application/zip',
       'mp3' => 'audio/mpeg',
       'mp4' => 'video/mp4',

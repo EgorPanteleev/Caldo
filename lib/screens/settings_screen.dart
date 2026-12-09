@@ -45,6 +45,7 @@ import '../widgets/task_card.dart'
     show CardGlass, CardPane, CheckMark, InProgressBadge, TaskCard;
 import '../widgets/theme_switcher.dart';
 import 'home_screen.dart' show screenItems;
+import 'send_recording.dart';
 import '../widgets/surface_places.dart';
 
 part 'settings_debug.dart';

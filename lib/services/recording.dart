@@ -11,11 +11,14 @@ import 'package:flutter/widgets.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/task.dart';
 import '../theme/tweaks.dart';
 import '../utils/platform.dart';
 import '../widgets/perf_hud.dart';
 import '../widgets/keys_carry.dart';
 import '../widgets/quick_add_bar.dart';
+import 'attachments.dart';
+import 'desktop.dart';
 
 /// Settings › Debug's recording: a video of Caldo and its keyboard alone —
 /// the app copied out of Flutter's own surface, the keyboard's strip from
@@ -138,6 +141,28 @@ class Recording {
   /// Notes a moment in the log, for "it went wrong here".
   void mark() => _write('mark');
 
+  /// What follows a recording stopped from within the app: the app's
+  /// choice of where to send it (`sendRecording`), set in `main`; the
+  /// share sheet while unset.
+  Future<void> Function()? onKept;
+
+  /// The words a recording goes to an agent with, for the user to say
+  /// what went wrong after.
+  static const sentWith =
+      'A recording of Caldo from Settings › Debug: the video and its log '
+      '(tool/recording.py reads them). ';
+
+  /// The last recording copied in among the attachments, to be sent to an
+  /// agent as a picked file is; any over [limit] left out by name.
+  Future<({List<Attachment> attached, List<String> tooBig})> attachments({
+    required int limit,
+  }) => Desktop.attach(
+    // The video first, the log after.
+    [...kept.value]..sort((a, b) => b.compareTo(a)),
+    into: Attachments.instance.dir,
+    limit: limit,
+  );
+
   /// Hands the last recording to the share sheet.
   Future<bool> share() async {
     final files = kept.value;
@@ -258,11 +283,11 @@ class Recording {
     _file?.closeSync();
     _file = null;
     await look();
-    // Straight on to the share sheet, unless the notification stopped it
+    // Straight on to where it goes, unless the notification stopped it
     // from over another app.
     if (video != null &&
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-      await share();
+      await (onKept ?? share)();
     }
   }
 
