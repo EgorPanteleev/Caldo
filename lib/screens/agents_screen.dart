@@ -1656,6 +1656,46 @@ Future<bool> sendToAgents(BuildContext context, List<Task> tasks) async {
   return sent ?? false;
 }
 
+/// The newest chats whose workers take files, for files made elsewhere in
+/// the app to be sent to ([sendToAgent]).
+List<Chat> chatsTakingFiles({int most = 6}) {
+  final agents = Agents.instance;
+  bool takes(Chat c) =>
+      agents
+          .worker(c.workerId)
+          ?.agents
+          .where((a) => a.id == c.agent)
+          .firstOrNull
+          ?.files ??
+      false;
+  return ([
+    ...agents.chats.where(takes),
+  ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt))).take(most).toList();
+}
+
+/// [files], copies made elsewhere in the app (Debug's recording), opened
+/// in [chat]'s field, or a new chat's form while null, with [draft] for
+/// words, to be sent from there: what goes with them is the user's to say.
+/// A chat's own draft is kept over [draft].
+Future<void> sendToAgent(
+  BuildContext context,
+  String? chat,
+  List<Attachment> files, {
+  String draft = '',
+}) {
+  if (chat != null) {
+    final words = Agents.instance.draftOf(chat);
+    if (words.value.trim().isEmpty) words.value = draft;
+  }
+  return Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => chat == null
+          ? NewChatScreen(prompt: draft, files: files)
+          : ChatScreen(chat: chat, files: files),
+    ),
+  );
+}
+
 /// The choices for a new chat, and the last ones made, which the next
 /// starts from. Given [tasks], it starts one chat for each of them instead,
 /// all on the same computer with the same agent, model and effort, each
@@ -1678,12 +1718,17 @@ class NewChatScreen extends StatefulWidget {
   /// Its first message, written for it; null to write it in the chat.
   final String? prompt;
 
+  /// Copies made elsewhere in the app to go with its first message, the
+  /// form's to let go of from then on ([sendToAgent]).
+  final List<Attachment> files;
+
   const NewChatScreen({
     super.key,
     this.tasks = const [],
     this.parent,
     this.project,
     this.prompt,
+    this.files = const [],
   });
 
   @override
@@ -1774,6 +1819,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
   @override
   void initState() {
     super.initState();
+    _files = widget.files;
     _agents.addListener(_changed);
     _agents.watch();
     if (widget.parent != null) {
@@ -2758,7 +2804,11 @@ class _Field extends StatelessWidget {
 class ChatScreen extends StatefulWidget {
   final String chat;
 
-  const ChatScreen({super.key, required this.chat});
+  /// Copies made elsewhere in the app, in the field to go with the next
+  /// message ([sendToAgent]).
+  final List<Attachment> files;
+
+  const ChatScreen({super.key, required this.chat, this.files = const []});
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -2794,6 +2844,7 @@ class _ChatScreenState extends State<ChatScreen> {
     super.initState();
     _draft = _agents.draftOf(widget.chat)..addListener(_restoreDraft);
     _restoreDraft();
+    _files = widget.files;
     _input.addListener(_saveDraft);
     _agents.addListener(_changed);
     _agents.watch();

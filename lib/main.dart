@@ -12,6 +12,7 @@ import 'providers/settings_provider.dart';
 import 'providers/task_provider.dart';
 import 'providers/vault_provider.dart';
 import 'screens/home_screen.dart';
+import 'screens/send_recording.dart';
 import 'services/account.dart';
 import 'services/attachments.dart';
 import 'services/background.dart';
@@ -81,6 +82,12 @@ void main() async {
   await Tweaks.instance.load();
   // Whether Debug's record button is over every screen.
   await Recording.instance.load();
+  // A recording stopped asks where it goes, over whatever is open.
+  Recording.instance.onKept = () async {
+    final context = CaldoApp._navigator.currentState?.overlay?.context;
+    if (context == null) return Recording.instance.share().then((_) {});
+    await sendRecording(context);
+  };
   runApp(CaldoApp(start: start));
 }
 

@@ -289,7 +289,8 @@ class _RecordRowsState extends State<_RecordRows> {
               'second, routes and errors. Android asks first each time, '
               'since only a capture of the screen sees the keyboard; just '
               'its strip is kept, while Caldo is in front. Stop with the '
-              'badge and both files go to the share sheet. The flag marks '
+              'badge and both files go to a chat with an agent, new or '
+              'recent, or another app. The flag marks '
               'a moment in the log. The button and the badge can be '
               'dragged aside.',
           children: [
@@ -324,7 +325,7 @@ class _RecordRowsState extends State<_RecordRows> {
             ),
             if (!on && video != null)
               _Row(
-                icon: Icons.ios_share_rounded,
+                icon: Icons.send_rounded,
                 title: 'Send the last recording',
                 value: [
                   video.split('/').last.replaceFirst('.mp4', ''),
@@ -333,7 +334,7 @@ class _RecordRowsState extends State<_RecordRows> {
                 ].join('  ·  '),
                 trailing: const SizedBox.shrink(),
                 onTap: () async {
-                  if (!await recording.share() && context.mounted) {
+                  if (!await sendRecording(context) && context.mounted) {
                     _say(context, 'Nothing to send');
                   }
                 },

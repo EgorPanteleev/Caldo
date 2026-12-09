@@ -2,11 +2,17 @@ import 'dart:convert';
 import 'dart:developer' show Timeline;
 import 'dart:io';
 
+import 'package:caldo/l10n/strings.dart';
+import 'package:caldo/screens/agents_screen.dart';
+import 'package:caldo/screens/send_recording.dart';
+import 'package:caldo/services/agents.dart';
+import 'package:caldo/services/attachments.dart';
 import 'package:caldo/services/recording.dart';
 import 'package:caldo/theme/tweaks.dart';
 import 'package:caldo/widgets/recording_overlay.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -120,5 +126,140 @@ void main() {
     expect(asked, contains('start'));
     expect(Recording.instance.on.value, isFalse);
     expect(dot, findsOneWidget);
+  });
+
+  /// The last recording's two files in a folder of their own, kept as
+  /// Android would list them, and the attachments beside them.
+  Future<Directory> kept() async {
+    final dir = await Directory.systemTemp.createTemp('caldo_kept');
+    File('${dir.path}/caldo-test.log.jsonl').writeAsStringSync('{"k":"start"}');
+    File(
+      '${dir.path}/caldo-test.mp4',
+    ).writeAsStringSync('a video, longer than its log');
+    Recording.instance.kept.value = [
+      '${dir.path}/caldo-test.log.jsonl',
+      '${dir.path}/caldo-test.mp4',
+    ];
+    final before = Attachments.instance.dir;
+    Attachments.instance.dir = '${dir.path}/attachments';
+    addTearDown(() {
+      Recording.instance.kept.value = const [];
+      Attachments.instance.dir = before;
+      return dir.delete(recursive: true);
+    });
+    return dir;
+  }
+
+  test('a recording is copied in to be sent, the video first', () async {
+    await kept();
+    final made = await Recording.instance.attachments(limit: 100);
+    expect(made.attached.map((a) => a.name), [
+      'caldo-test.mp4',
+      'caldo-test.log.jsonl',
+    ]);
+    expect(made.attached.first.mime, 'video/mp4');
+    expect(
+      Attachments.instance.fileOf(made.attached.first)!.existsSync(),
+      true,
+    );
+
+    // A video over what a chat takes is left out; its log still goes.
+    final small = await Recording.instance.attachments(limit: 20);
+    expect(small.attached.map((a) => a.name), ['caldo-test.log.jsonl']);
+    expect(small.tooBig, ['caldo-test.mp4']);
+  });
+
+  testWidgets('a recording goes to a recent chat that takes files', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.runAsync(kept);
+    final now = DateTime.now();
+    Chat chat(String id, String title, String agent, Duration ago) => Chat(
+      id: id,
+      title: title,
+      agent: agent,
+      workerId: 'w',
+      inChat: true,
+      state: ChatState.finished,
+      updatedAt: now.subtract(ago),
+    );
+    final agents = Agents.instance
+      ..signedInForTest = true
+      ..talksForTest = ((chat) => TalkFeed.held(chat, const []))
+      ..workers = [
+        AgentWorker(
+          id: 'w',
+          name: 'Desk',
+          seenAt: now,
+          dirs: const [],
+          agents: const [
+            AgentKind(id: 'claude', label: 'Claude', files: true),
+            AgentKind(id: 'old', label: 'Old'),
+          ],
+        ),
+      ]
+      ..chats = [
+        chat('a', 'Older', 'claude', const Duration(hours: 2)),
+        chat('b', 'Newer', 'claude', Duration.zero),
+        chat('c', 'Takes none', 'old', Duration.zero),
+      ];
+    addTearDown(() {
+      agents
+        ..signedInForTest = null
+        ..talksForTest = null
+        ..workers = const []
+        ..chats = const [];
+      agents.draftOf('b').value = '';
+    });
+
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        supportedLocales: S.supported,
+        localizationsDelegates: const [
+          S.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => sendRecording(context),
+            child: const Text('Send'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
+
+    // A new chat, then the newest chats that take files, then elsewhere.
+    expect(find.text('Send the recording'), findsOneWidget);
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(top('New chat'), lessThan(top('Newer')));
+    expect(top('Newer'), lessThan(top('Older')));
+    expect(top('Older'), lessThan(top('Another app')));
+    expect(find.text('Takes none'), findsNothing);
+
+    await tester.tap(find.text('Newer'));
+    await tester.pumpAndSettle();
+    // The copying is real work on the disk, a step at a time.
+    for (var i = 0; i < 20 && find.byType(ChatScreen).evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(Durations.short1));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    final screen = tester.widget<ChatScreen>(find.byType(ChatScreen));
+    expect(screen.chat, 'b');
+    expect(screen.files.map((a) => a.name), [
+      'caldo-test.mp4',
+      'caldo-test.log.jsonl',
+    ]);
+    expect(agents.draftOf('b').value, Recording.sentWith);
+    expect(find.text(Recording.sentWith), findsOneWidget);
   });
 }
