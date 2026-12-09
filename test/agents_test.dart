@@ -21,6 +21,7 @@ import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/attachments.dart';
+import 'package:caldo/services/chat_unread.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart' show Effect, EffectKind, Surface;
 import 'package:caldo/theme/look.dart';
@@ -1605,12 +1606,15 @@ void main() {
             feed: feed,
             working: true,
             onAnswer: (_, _, _) {},
-            seenKey: 'chatSeen.c',
+            unread: ChatUnread(() {})..set('c', 1),
           ),
         ),
       ),
     );
-    await tester.pump();
+    // Where it was read through, then where it opens.
+    for (var i = 0; i < 3; i++) {
+      await tester.pump();
+    }
     // Three tools done: one line, folded, saying which.
     expect(find.text('Ran 3 tools'), findsOneWidget);
     expect(find.text('Read ×2 · Edit'), findsOneWidget);
@@ -1630,6 +1634,223 @@ void main() {
     await tester.pump();
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getInt('chatSeen.c'), 8);
+  });
+
+  group('unread', () {
+    ChatItem said(int seq, {String kind = 'text'}) => ChatItem(
+      id: 'm$seq',
+      seq: seq,
+      kind: kind,
+      // Tall enough that a few fill the screen.
+      body: {'text': 'Message $seq\n\nline\n\nline\n\nline'},
+      at: DateTime(2026, 12, 8, 9),
+    );
+
+    Future<ChatUnread> open(
+      WidgetTester tester,
+      TalkFeed feed, {
+      required int unread,
+    }) async {
+      tester.view.physicalSize = const Size(390, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final counts = ChatUnread(() {})..set(feed.chat, unread);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          supportedLocales: S.supported,
+          localizationsDelegates: const [
+            S.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          home: Scaffold(
+            body: TalkView(
+              feed: feed,
+              working: false,
+              onAnswer: (_, _, _) {},
+              unread: counts,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return counts;
+    }
+
+    testWidgets('a chat opens at its first unread message', (tester) async {
+      SharedPreferences.setMockInitialValues({'chatSeen.c': 9});
+      final feed = TalkFeed.held('c', [
+        for (var i = 0; i < 40; i++) said(i, kind: i == 9 ? 'user' : 'text'),
+      ]);
+      addTearDown(feed.dispose);
+      final counts = await open(tester, feed, unread: 30);
+      // The line over what is new at the top, the first unread under it;
+      // the latest far below, not in view.
+      final line = find.text('30 new since you left');
+      expect(line, findsOneWidget);
+      expect(tester.getTopLeft(line).dy, lessThan(60));
+      expect(find.textContaining('Message 10'), findsOneWidget);
+      expect(find.textContaining('Message 39'), findsNothing);
+      // Left at once: what was in view is read, the rest is not.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      final prefs = await SharedPreferences.getInstance();
+      final through = prefs.getInt('chatSeen.c')!;
+      expect(through, inInclusiveRange(10, 20));
+      expect(counts.of('c'), 39 - through);
+    });
+
+    testWidgets('opened at its first unread, it scrolls no higher than its '
+        'first words', (tester) async {
+      // One item read above what is new: little to scroll up to.
+      SharedPreferences.setMockInitialValues({'chatSeen.c': 0});
+      final feed = TalkFeed.held('c', [
+        for (var i = 0; i < 40; i++) said(i, kind: i == 0 ? 'user' : 'text'),
+      ]);
+      addTearDown(feed.dispose);
+      await open(tester, feed, unread: 39);
+      final line = find.text('39 new since you left');
+      expect(tester.getTopLeft(line).dy, lessThan(60));
+      await tester.fling(line, const Offset(0, 4000), 4000);
+      await tester.pumpAndSettle();
+      final scroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      expect(scroll.position.pixels, scroll.position.minScrollExtent);
+      expect(
+        tester.getTopLeft(find.textContaining('Message 0')).dy,
+        lessThan(80),
+      );
+    });
+
+    testWidgets('a chat whose unread fits opens at its foot', (tester) async {
+      SharedPreferences.setMockInitialValues({'chatSeen.c': 37});
+      final feed = TalkFeed.held('c', [for (var i = 0; i < 40; i++) said(i)]);
+      addTearDown(feed.dispose);
+      final counts = await open(tester, feed, unread: 2);
+      expect(find.textContaining('Message 39'), findsOneWidget);
+      expect(find.text('2 new since you left'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getInt('chatSeen.c'), 39);
+      expect(counts.of('c'), 0);
+    });
+
+    testWidgets('a chat with nothing unread opens at its foot', (tester) async {
+      SharedPreferences.setMockInitialValues({'chatSeen.c': 39});
+      final feed = TalkFeed.held('c', [for (var i = 0; i < 40; i++) said(i)]);
+      addTearDown(feed.dispose);
+      await open(tester, feed, unread: 0);
+      expect(find.textContaining('Message 39'), findsOneWidget);
+      expect(find.textContaining('new since you left'), findsNothing);
+    });
+
+    test('a count the server refuses is not asked for again at once', () async {
+      SharedPreferences.setMockInitialValues({});
+      var asked = 0;
+      final client = SupabaseClient(
+        'https://example.invalid',
+        'anon',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) async {
+          asked++;
+          return http.Response('', 500, request: request);
+        }),
+      );
+      addTearDown(client.dispose);
+      final counts = ChatUnread(() {});
+      final chat = Chat(
+        id: 'a',
+        agent: 'claude',
+        state: ChatState.ended,
+        updatedAt: DateTime.utc(2026, 12, 8, 9),
+      );
+      await counts.update(client, [chat]);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(asked, 1);
+      expect(counts.of('a'), 0);
+      // The list read again: asked again.
+      await counts.update(client, [chat], live: true);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(asked, 2);
+    });
+
+    test('counts are asked for only of chats changed since', () async {
+      SharedPreferences.setMockInitialValues({
+        'chatSeen.a': 4,
+        'chatSeenSince': '2026-12-01T00:00:00.000Z',
+      });
+      final asked = <Map<String, String>>[];
+      final client = SupabaseClient(
+        'https://example.invalid',
+        'anon',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) async {
+          expect(request.method, 'HEAD');
+          expect(request.url.path, '/rest/v1/chat_items');
+          final query = request.url.queryParameters;
+          asked.add(query);
+          final count = query['chat_id'] == 'eq.a' ? 3 : 1;
+          return http.Response(
+            '',
+            200,
+            headers: {'content-range': '*/$count'},
+            request: request,
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      var heard = 0;
+      final counts = ChatUnread(() => heard++);
+      Chat chat(String id, DateTime at, [ChatState state = ChatState.ended]) =>
+          Chat(id: id, agent: 'claude', state: state, updatedAt: at);
+      final at = DateTime.utc(2026, 12, 8, 9);
+      await counts.update(client, [chat('a', at), chat('b', at)]);
+      expect(counts.of('a'), 3);
+      expect(counts.of('b'), 1);
+      // The list told once what is under way is done.
+      expect(heard, 0);
+      await Future<void>.delayed(Duration.zero);
+      expect(heard, 1);
+      // Read through an item where kept; else since counting began.
+      final a = asked.firstWhere((q) => q['chat_id'] == 'eq.a');
+      expect(a['seq'], 'gt.4');
+      expect(a['kind'], 'in.("text","ask")');
+      final b = asked.firstWhere((q) => q['chat_id'] == 'eq.b');
+      expect(b['at'], 'gt.2026-12-01T00:00:00.000Z');
+
+      // Nothing changed: nothing asked; one changed: it alone; a running
+      // one on each read of the list.
+      asked.clear();
+      await counts.update(client, [chat('a', at), chat('b', at)]);
+      expect(asked, isEmpty);
+      final later = at.add(const Duration(minutes: 1));
+      await counts.update(client, [
+        chat('a', later),
+        chat('b', at, ChatState.running),
+      ]);
+      expect(asked.map((q) => q['chat_id']), ['eq.a']);
+      asked.clear();
+      await counts.update(client, [
+        chat('a', later),
+        chat('b', at, ChatState.running),
+      ], live: true);
+      expect(asked.map((q) => q['chat_id']), ['eq.b']);
+
+      // Read in its conversation: its count and place kept at once.
+      await counts.read('a', 9, left: 1);
+      expect(counts.of('a'), 1);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getInt('chatSeen.a'), 9);
+      // And kept for the list's next opening.
+      final again = ChatUnread(() {});
+      asked.clear();
+      await again.update(client, [chat('a', later), chat('b', at)]);
+      expect(again.of('a'), 1);
+      expect(asked, isEmpty);
+    });
   });
 
   testWidgets('a chat shows where its subchats were begun', (tester) async {
@@ -4284,6 +4505,60 @@ IFS= read -r unused
 
       await tester.pumpWidget(const SizedBox());
       foot.dispose();
+    });
+
+    testWidgets('counts each chat\'s unread messages under its time', (
+      tester,
+    ) async {
+      final now = DateTime.now();
+      Chat chat(String id, String title) => Chat(
+        id: id,
+        workerId: 'w',
+        agent: 'claude',
+        title: title,
+        state: ChatState.finished,
+        updatedAt: now,
+      );
+      Agents.instance
+        ..signedInForTest = true
+        ..workers = [
+          AgentWorker(
+            id: 'w',
+            name: 'desk',
+            home: '/home/someone',
+            seenAt: now,
+            dirs: const [],
+            agents: const [AgentKind(id: 'claude', label: 'Claude')],
+          ),
+        ]
+        ..chats = [chat('a', 'Alpha'), chat('b', 'Beta')];
+      Agents.instance.unread.set('a', 3);
+      addTearDown(() {
+        Agents.instance
+          ..signedInForTest = null
+          ..chats = const [];
+        Agents.instance.unread.set('a', 0);
+      });
+      await pump(tester, 'en', const AgentsScreen());
+      final badge = find.text('3');
+      expect(badge, findsOneWidget);
+      // On the right, under the time.
+      final time = find.text(Dates.time(now)).first;
+      expect(
+        tester.getCenter(badge).dy,
+        greaterThan(tester.getBottomLeft(time).dy),
+      );
+      expect(
+        (tester.getTopRight(badge).dx - tester.getTopRight(time).dx).abs(),
+        lessThan(12),
+      );
+      // None on a chat read through.
+      final beta = find.ancestor(
+        of: find.text('Beta'),
+        matching: find.byType(InkWell),
+      );
+      expect(find.descendant(of: beta, matching: find.text('0')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
     });
 
     for (final dark in [false, true]) {

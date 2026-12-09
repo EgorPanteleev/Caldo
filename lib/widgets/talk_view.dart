@@ -1,14 +1,16 @@
-import 'dart:math' as math;
+import 'dart:async' show unawaited;
+import 'dart:math' show max, min;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/rendering.dart';
 
 import '../l10n/strings.dart';
 import '../mcp/allows.dart' show refusedByAuto;
 import '../mcp/usage.dart' show CarryOn, ChatUsage, CutOff;
 import '../services/agents.dart';
+import '../services/chat_unread.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
 import '../utils/dates.dart';
@@ -64,9 +66,10 @@ class TalkView extends StatefulWidget {
   /// extent so the latest message can still settle above it.
   final double bottomOverlap;
 
-  /// Where the last item read is kept on the device, so what came while
-  /// the chat was left is marked; null to mark nothing.
-  final String? seenKey;
+  /// Where the chat was last read on the device, so it opens at what came
+  /// while it was left, marked, and keeps how far it is read now; null to
+  /// open at the foot and mark nothing.
+  final ChatUnread? unread;
 
   /// Lines of its own among what was said, by when; those after the last
   /// item at the foot.
@@ -88,7 +91,7 @@ class TalkView extends StatefulWidget {
     this.usage,
     this.padding = EdgeInsets.zero,
     this.bottomOverlap = 0,
-    this.seenKey,
+    this.unread,
     this.marks = const [],
     this.onSaid,
   });
@@ -100,6 +103,7 @@ class TalkView extends StatefulWidget {
 class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
   late final _scroll = _TalkScrollController(
     () => _atFoot,
+    () => _placing ? widget.padding.top + 8 : null,
     () => _historyExtent,
   );
 
@@ -114,16 +118,31 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
   final _shutRuns = <String>{};
 
   /// The last item read when the chat was left before, as kept on the
-  /// device; null until read, and for a chat not opened here before.
+  /// device; null for a chat opened at its foot, unmarked.
   int? _seen;
 
-  /// How many items there were when the reader scrolled up from the foot,
-  /// so what has come since is counted on the button down; null at it.
-  int? _leftAt;
+  /// Whether where it opens is known: what it was last read through, and
+  /// its pages read back to there. Until then, a spinner.
+  bool _placed = false;
+  bool _opening = false;
+
+  /// Opened at the first thing unread, held at the top until laid out.
+  bool _placing = false;
+
+  /// The latest item the reader has had in view; what comes after it is
+  /// counted on the button down and left unread on leaving.
+  int _readThrough = -1;
+  bool _checkingRead = false;
 
   /// Scrolled far enough up for the button down to be worth showing.
   bool _far = false;
-  static const _liveStart = ValueKey('live start');
+  final _liveStart = GlobalKey();
+
+  /// Where the list is split, history growing up from it and what comes
+  /// growing down: the first item unread, or the first after the latest
+  /// when it opened. Its index, as the slivers last laid it out.
+  int? _splitSeq;
+  int _split = 0;
   int? _historyEnd;
 
   /// Whether the foot is in view, so what comes is followed.
@@ -135,22 +154,111 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
     widget.feed.addListener(_changed);
     _scroll.addListener(_scrolled);
     WidgetsBinding.instance.addObserver(this);
-    _readSeen();
+    _place();
   }
 
-  Future<void> _readSeen() async {
-    final key = widget.seenKey;
-    if (key == null) return;
-    final seen = (await SharedPreferences.getInstance()).getInt(key);
-    if (mounted && seen != null) setState(() => _seen = seen);
+  /// Where the chat opens: at its foot, as it always did, with nothing
+  /// unread said of it; else at the first thing unread, read back to.
+  void _place() {
+    final unread = widget.unread;
+    final feed = widget.feed;
+    unread?.opened(feed.chat);
+    if (unread == null || (feed.loaded && unread.unreadOf(feed.chat) == 0)) {
+      _placed = true;
+      _readThrough = feed.latestConfirmedSeq;
+      return;
+    }
+    unawaited(_openUnread());
   }
 
-  /// Everything listed counted as read: on leaving the chat, or the app.
-  void _keepSeen() {
-    final key = widget.seenKey;
-    final last = widget.feed.items.lastOrNull?.seq;
-    if (key == null || last == null) return;
-    SharedPreferences.getInstance().then((prefs) => prefs.setInt(key, last));
+  Future<void> _openUnread() async {
+    if (_opening || _placed) return;
+    _opening = true;
+    final feed = widget.feed;
+    try {
+      final seen = await ChatUnread.seenOf(feed.chat);
+      if (!mounted || feed != widget.feed) return;
+      await feed.readBack(seq: seen.seq, since: seen.since);
+      // Not read at all yet: tried again as the first page comes.
+      if (!mounted || feed != widget.feed || !feed.loaded) return;
+      setState(() {
+        _seen = seen.seq ?? _seenBy(feed, seen.since);
+        _readThrough = _seen!;
+        _placed = true;
+      });
+    } finally {
+      _opening = false;
+    }
+  }
+
+  /// For a chat never read here, the last item said by [since].
+  static int _seenBy(TalkFeed feed, DateTime? since) {
+    final items = feed.items;
+    final last = items.lastWhere(
+      (item) => since == null || item.at == null || !item.at!.isAfter(since),
+      orElse: () => const ChatItem(id: '', seq: -1, kind: '', body: {}),
+    );
+    if (last.seq >= 0 || feed.historyComplete || items.isEmpty) return last.seq;
+    // Read back as far as it would go, not there yet: from what was read.
+    return items.first.seq - 1;
+  }
+
+  /// What the reader has had in view kept as read: on leaving the chat, or
+  /// the app. What is below it stays unread, counted in the list.
+  void _keepSeen([TalkFeed? left]) {
+    final unread = widget.unread;
+    if (unread == null || !_placed) return;
+    final feed = left ?? widget.feed;
+    final through = max(_readThrough, _seen ?? -1);
+    if (through < 0) return;
+    unawaited(
+      unread.read(feed.chat, through, left: _unreadAfter(feed, through)),
+    );
+  }
+
+  /// The agent's words and questions said after [seq].
+  static int _unreadAfter(TalkFeed feed, int seq) {
+    final latest = feed.latestConfirmedSeq;
+    return feed.items
+        .where((item) => item.seq > seq && item.seq <= latest)
+        .where(_Layout.counts)
+        .length;
+  }
+
+  /// The latest item whose top has come into view, once this frame is
+  /// laid out: what the reader has had the chance to read.
+  void _trackRead() {
+    if (!_placed || _checkingRead) return;
+    _checkingRead = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkingRead = false;
+      if (!mounted || !_scroll.hasClients) return;
+      final feed = widget.feed;
+      if (_atFoot) {
+        _readThrough = max(_readThrough, feed.latestConfirmedSeq);
+        return;
+      }
+      final sliver = _liveStart.currentContext?.findRenderObject();
+      if (sliver is! RenderSliverMultiBoxAdaptor) return;
+      final viewport = RenderAbstractViewport.of(sliver);
+      final bottom = _scroll.position.viewportDimension - widget.bottomOverlap;
+      final items = feed.items;
+      final latest = feed.latestConfirmedSeq;
+      var through = _readThrough;
+      for (
+        var child = sliver.firstChild;
+        child != null;
+        child = sliver.childAfter(child)
+      ) {
+        final index = _split + sliver.indexOf(child);
+        if (index >= items.length) continue;
+        final seq = items[index].seq;
+        if (seq > latest || seq <= through) continue;
+        final top = child.localToGlobal(Offset.zero, ancestor: viewport).dy;
+        if (top < bottom) through = seq;
+      }
+      if (through != _readThrough) setState(() => _readThrough = through);
+    });
   }
 
   @override
@@ -162,16 +270,25 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
   void didUpdateWidget(TalkView old) {
     super.didUpdateWidget(old);
     if (old.feed != widget.feed) {
+      _keepSeen(old.feed);
+      old.unread?.closed(old.feed.chat);
       old.feed.removeListener(_changed);
       widget.feed.addListener(_changed);
       _historyEnd = null;
+      _splitSeq = null;
+      _seen = null;
+      _placed = false;
+      _placing = false;
+      _readThrough = -1;
       _atFoot = true;
+      _place();
     }
   }
 
   @override
   void dispose() {
     _keepSeen();
+    widget.unread?.closed(widget.feed.chat);
     WidgetsBinding.instance.removeObserver(this);
     widget.feed.removeListener(_changed);
     _scroll.dispose();
@@ -179,6 +296,8 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
   }
 
   void _changed() {
+    // Its first page come: where it opens can be told now.
+    if (!_placed) unawaited(_openUnread());
     setState(() {});
     // History that does not yet fill the screen leaves nothing to scroll.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -191,13 +310,8 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
     final at = _scroll.position;
     _atFoot = at.pixels >= at.maxScrollExtent - 24;
     final far = at.pixels < at.maxScrollExtent - at.viewportDimension / 2;
-    final left = _atFoot ? null : (_leftAt ?? widget.feed.items.length);
-    if (far != _far || left != _leftAt) {
-      setState(() {
-        _far = far;
-        _leftAt = left;
-      });
-    }
+    if (far != _far) setState(() => _far = far);
+    _trackRead();
     _nearTop();
   }
 
@@ -248,7 +362,9 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final feed = widget.feed;
     final items = feed.items;
-    if (!feed.loaded) return const Center(child: CircularProgressIndicator());
+    if (!feed.loaded || !_placed) {
+      return const Center(child: CircularProgressIndicator());
+    }
     final end = _historyEnd ??= feed.latestConfirmedSeq;
     if (items.isEmpty && !widget.working) {
       final p = AppTheme.of(context);
@@ -258,21 +374,6 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
           style: TextStyle(color: p.faint, fontSize: 14),
         ),
       );
-    }
-    // Hold the opening boundary fixed. History grows up from it while
-    // live messages grow down, keeping scroll offsets on both sides stable.
-    final firstLive = items.indexWhere((item) => item.seq > end);
-    final split = firstLive < 0 ? items.length : firstLive;
-    final indices = {
-      for (var i = 0; i < items.length; i++) ValueKey(items[i].id): i,
-    };
-    // Only the latest stop at the limit can be ticked, and only until the
-    // user writes again: what was said after it stands in for carrying on.
-    var live = items.lastIndexWhere(
-      (item) => CarryOn.stops(item.kind, item.body),
-    );
-    if (live >= 0 && items.skip(live + 1).any((item) => item.kind == 'user')) {
-      live = -1;
     }
     _layout = _Layout.of(
       items,
@@ -284,6 +385,36 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
       marks: widget.marks,
       mustOpen: (item) => widget.onAllow != null && refusedByAuto(item.body),
     );
+    // Opened at what came while it was left, its line at the top; else at
+    // the foot, after the latest.
+    if (_splitSeq == null) {
+      final first = _layout.newCount > 0 ? _layout.newAt : null;
+      _splitSeq = first == null ? end + 1 : items[first].seq;
+      if (first != null) {
+        _placing = true;
+        _atFoot = false;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _placing = false;
+          if (mounted) _scrolled();
+        });
+      }
+    }
+    // Hold the opening boundary fixed. History grows up from it while
+    // live messages grow down, keeping scroll offsets on both sides stable.
+    final firstLive = items.indexWhere((item) => item.seq >= _splitSeq!);
+    final split = _split = firstLive < 0 ? items.length : firstLive;
+    final indices = {
+      for (var i = 0; i < items.length; i++) ValueKey(items[i].id): i,
+    };
+    // Only the latest stop at the limit can be ticked, and only until the
+    // user writes again: what was said after it stands in for carrying on.
+    var live = items.lastIndexWhere(
+      (item) => CarryOn.stops(item.kind, item.body),
+    );
+    if (live >= 0 && items.skip(live + 1).any((item) => item.kind == 'user')) {
+      live = -1;
+    }
+    _trackRead();
     // Times under the user's words and under the agent's last answer to
     // them, not under every answer between its tools; the last turn's only
     // once it has ended, or the time would hop down as it went on.
@@ -369,12 +500,9 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
         ],
       ),
     );
-    // What has come since the reader scrolled up, counted on the button
-    // that takes them down to it, as a messenger's has.
-    final left = _leftAt;
-    final unread = left == null
-        ? 0
-        : items.skip(left).where((item) => _Layout.counts(item)).length;
+    // What is below what the reader has seen, counted on the button that
+    // takes them down to it, as a messenger's has.
+    final unread = _atFoot ? 0 : _unreadAfter(feed, _readThrough);
     final down = _far || unread > 0
         ? Positioned(
             right: 14,
@@ -591,9 +719,15 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
 
 class _TalkScrollController extends ScrollController {
   final bool Function() followsFoot;
+
+  /// While a chat opens at its first thing unread: the room above it, under
+  /// the head; null otherwise.
+  final double? Function() placesAt;
+
+  /// How tall what stands above the list's middle is, as last laid out.
   final double Function() historyExtent;
 
-  _TalkScrollController(this.followsFoot, this.historyExtent)
+  _TalkScrollController(this.followsFoot, this.placesAt, this.historyExtent)
     : super(keepScrollOffset: false);
 
   @override
@@ -606,12 +740,14 @@ class _TalkScrollController extends ScrollController {
     context: context,
     oldPosition: oldPosition,
     followsFoot: followsFoot,
+    placesAt: placesAt,
     historyExtent: historyExtent,
   );
 }
 
 class _TalkScrollPosition extends ScrollPositionWithSingleContext {
   final bool Function() followsFoot;
+  final double? Function() placesAt;
   final double Function() historyExtent;
 
   _TalkScrollPosition({
@@ -619,19 +755,36 @@ class _TalkScrollPosition extends ScrollPositionWithSingleContext {
     required super.context,
     required super.oldPosition,
     required this.followsFoot,
+    required this.placesAt,
     required this.historyExtent,
   }) : super(keepScrollOffset: false);
 
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
-    // The live boundary stands at the viewport's foot, and the viewport
+    // The list's middle stands at the viewport's foot, and the viewport
     // lets it be scrolled down to there however little stands above it:
     // in a chat just begun, all of it live, the first words could be
     // pulled down to the foot under an empty screen. The top goes no
-    // lower than the screen's top, nor the foot higher than the screen's.
+    // lower than the screen's top, nor the foot higher than the screen's;
+    // a chat opened at what is unread is placed within that.
     final top = viewportDimension - historyExtent();
     if (top > minScrollExtent) {
-      minScrollExtent = math.min(top, maxScrollExtent);
+      minScrollExtent = min(top, maxScrollExtent);
+    }
+    // The list's middle, where what is unread begins, at the top under the
+    // head: a viewport down from where it sits at the bottom. Kept there
+    // through the first frame's layouts, as the lists below it are laid
+    // out and their length guessed better; all of it fitting, the foot.
+    if (placesAt() case final room?) {
+      final target = (viewportDimension - room).clamp(
+        minScrollExtent,
+        maxScrollExtent,
+      );
+      if ((pixels - target).abs() > 0.01) {
+        correctPixels(target);
+        return false;
+      }
+      return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
     }
     if (pixels < minScrollExtent - 0.01) {
       correctPixels(minScrollExtent);
