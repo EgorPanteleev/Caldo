@@ -4897,6 +4897,55 @@ IFS= read -r unused
       expect(find.textContaining('has been offline'), findsNothing);
     });
 
+    testWidgets('the head\'s islands float over the talk', (tester) async {
+      final now = DateTime.now();
+      final agents = Agents.instance
+        ..signedInForTest = true
+        ..talksForTest = ((chat) => TalkFeed.held(chat, const []))
+        ..workers = [
+          AgentWorker(
+            id: 'worker',
+            name: 'Desk',
+            seenAt: now,
+            dirs: const [],
+            agents: const [AgentKind(id: 'claude', label: 'Claude')],
+          ),
+        ]
+        ..chats = [
+          Chat(
+            id: 'floating',
+            title: 'Floating',
+            agent: 'claude',
+            workerId: 'worker',
+            inChat: true,
+            state: ChatState.idle,
+            updatedAt: now,
+          ),
+        ];
+      addTearDown(() {
+        agents
+          ..signedInForTest = null
+          ..talksForTest = null
+          ..chats = const [];
+      });
+      await pump(tester, 'en', const ChatScreen(chat: 'floating'));
+      // Nothing behind them: the talk runs up under the islands, kept
+      // clear of them at rest by its padding.
+      final head = tester.getRect(
+        find.ancestor(of: find.text('Floating'), matching: find.byType(Island)),
+      );
+      final talk = tester.getRect(find.byType(TalkView));
+      expect(talk.top, lessThan(head.top));
+      expect(
+        tester.widget<TalkView>(find.byType(TalkView)).padding.top,
+        greaterThanOrEqualTo(head.bottom - talk.top),
+      );
+      // Each laid on the ground whole, not see-through over what is said.
+      for (final island in tester.widgetList<Island>(find.byType(Island))) {
+        expect(island.onGround, isTrue);
+      }
+    });
+
     Future<void> sendWhileAway(
       WidgetTester tester, {
       int status = 201,
@@ -8558,10 +8607,40 @@ IFS= read -r unused
           find.ancestor(of: find.text('Alpha'), matching: find.byType(Island)),
           findsOneWidget,
         );
-        // What is done to it, from the ⋮: a menu dropping from the top
-        // right, not a sheet from below.
+        // What is done to it, from the ⋮: a menu growing out of the top
+        // right corner of its island, not a sheet from below.
+        final island = tester.getRect(
+          find
+              .ancestor(
+                of: find.byTooltip(s.chatMore),
+                matching: find.byType(Island),
+              )
+              .first,
+        );
         await tester.tap(find.byTooltip(s.chatMore));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        // Scaled about its top right corner, on its way to whole.
+        final growing = tester
+            .widgetList<Transform>(
+              find.ancestor(
+                of: find.text(s.chatMute),
+                matching: find.byType(Transform),
+              ),
+            )
+            .where((t) => t.alignment == Alignment.topRight);
+        expect(growing, hasLength(1));
+        expect(growing.single.transform.entry(0, 0), lessThan(1));
         await tester.pumpAndSettle();
+        final menu = tester.getRect(
+          find
+              .ancestor(
+                of: find.text(s.chatMute),
+                matching: find.byType(Material),
+              )
+              .last,
+        );
+        expect(menu.topRight, island.topRight);
         // Ended: started again from the menu, as from under the chat.
         expect(find.text(s.chatAgain), findsNWidgets(2));
         expect(find.text(s.chatMute), findsOneWidget);

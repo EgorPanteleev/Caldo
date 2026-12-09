@@ -1430,6 +1430,7 @@ class _NewSubchatPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     return Island.around(
+      onGround: true,
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
@@ -1473,6 +1474,7 @@ class _FamilyPill extends StatelessWidget {
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: 6),
       child: Island.around(
+        onGround: true,
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
@@ -3736,91 +3738,124 @@ class _ChatScreenState extends State<ChatScreen> {
         onCollapse: _collapseComposer,
         child: Column(
           children: [
-            _Head(
-              chat: chat,
-              onSettings: _settings,
-              onActions: (button) => _actions(button, talks, asChat),
-            ),
-            // On either side, and once it has stopped: what a chat spent
-            // is still worth reading in its terminal, or after it ended.
-            if (chat != null) _usage(chat, talk),
-            if (chat != null)
-              _Family(chat: chat, onSubchat: _canSubchat ? _subchat : null),
-            if (chat?.taskUuid case final task?) _TaskBar(uuid: task),
+            // The head's islands float over what is said, nothing behind
+            // them but what passes under (asked 2026-12-09), as the
+            // projects over Agents' list do. The talk scrolls under them,
+            // its top kept clear of them at rest; the rest stands below.
             Expanded(
-              child: chat == null && _agents.signedIn && !_agents.loaded
-                  ? const Center(child: CircularProgressIndicator())
-                  // Not begun, and no feed to show it in: the task it was
-                  // made as.
-                  : canEditFirst && talk == null
-                  ? _HeldTask(chat: chat, onEdit: () => _editHeld(chat))
-                  : (asChat || heldTalk) && talk != null
-                  ? ValueListenableBuilder(
-                      valueListenable: talk.state,
-                      builder: (context, heard, _) => TalkView(
-                        feed: talk,
-                        unread: _agents.unread,
-                        marks: [
-                          for (final sub in _agents.chats)
-                            if (sub.parentId == chat.id)
-                              if (sub.createdAt case final at?)
-                                (
-                                  id: sub.id,
-                                  at: at,
-                                  line: _BegunLine(chat: sub),
-                                ),
-                        ],
-                        bottomOverlap: composerOverlap,
-                        // Nobody is working on a computer that is away.
-                        working:
-                            away == null &&
-                            !checkingWorker &&
-                            chat.inChat &&
-                            (heard ?? chat.state.name) == 'running',
-                        onAnswer: (item, choice, answers) => _agents.answer(
-                          widget.chat,
-                          item,
-                          choice,
-                          answers: answers,
-                        ),
-                        carryOnAt: _later
-                            .where((line) => line.carriesOn)
-                            .firstOrNull
-                            ?.at,
-                        savingCarryOn: _savingCarryOn,
-                        onCarry: chat.inChat && live && _canLater
-                            ? _carry
-                            : null,
-                        onAllow: chat.agent == 'claude' && live
-                            ? (item) => _allow(item, talk)
-                            : null,
-                        // The chat's own: the account's, newer, would
-                        // no longer show the limit spent once it resets.
-                        usage: talk.usage.value ?? chat.usage,
-                        // A held chat's first message is edited as the task
-                        // it was made as; what was said after it waits in
-                        // the server for its worker, and is only copied.
-                        onSaid: (item) =>
-                            heldTalk && item.id == 'u${Wire.openingKey}'
-                            ? _editHeld(chat)
-                            : _saidTapped(
-                                item,
-                                canEdit:
-                                    canCompose &&
-                                    !heldTalk &&
-                                    item.text.trim().isNotEmpty,
-                              ),
+              child: GlassTop(
+                fade: 0,
+                head: const SizedBox.shrink(),
+                below: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _Head(
+                      chat: chat,
+                      onSettings: _settings,
+                      onActions: (button) => _actions(button, talks, asChat),
+                    ),
+                    // On either side, and once it has stopped: what a chat spent
+                    // is still worth reading in its terminal, or after it ended.
+                    if (chat != null) _usage(chat, talk),
+                    if (chat != null)
+                      _Family(
+                        chat: chat,
+                        onSubchat: _canSubchat ? _subchat : null,
                       ),
-                    )
-                  : talks && chat.inChat
-                  ? _Elsewhere(
-                      text: s.chatInChatNow(_agentName(chat)),
-                      action: live ? s.chatToTerminal : null,
-                      onTap: _toTerminal,
-                    )
-                  : asChat
-                  ? const SizedBox.shrink()
-                  : _terminalView(chat, live, p),
+                    if (chat?.taskUuid case final task?) _TaskBar(uuid: task),
+                  ],
+                ),
+                body: Builder(
+                  builder: (context) {
+                    final room = HeadRoom.of(context);
+                    final talking =
+                        !(chat == null &&
+                            _agents.signedIn &&
+                            !_agents.loaded) &&
+                        !(canEditFirst && talk == null) &&
+                        (asChat || heldTalk) &&
+                        talk != null;
+                    return Padding(
+                      padding: EdgeInsets.only(top: talking ? 0 : room),
+                      child: chat == null && _agents.signedIn && !_agents.loaded
+                          ? const Center(child: CircularProgressIndicator())
+                          // Not begun, and no feed to show it in: the task it was
+                          // made as.
+                          : canEditFirst && talk == null
+                          ? _HeldTask(chat: chat, onEdit: () => _editHeld(chat))
+                          : (asChat || heldTalk) && talk != null
+                          ? ValueListenableBuilder(
+                              valueListenable: talk.state,
+                              builder: (context, heard, _) => TalkView(
+                                feed: talk,
+                                padding: EdgeInsets.only(top: room),
+                                unread: _agents.unread,
+                                marks: [
+                                  for (final sub in _agents.chats)
+                                    if (sub.parentId == chat.id)
+                                      if (sub.createdAt case final at?)
+                                        (
+                                          id: sub.id,
+                                          at: at,
+                                          line: _BegunLine(chat: sub),
+                                        ),
+                                ],
+                                bottomOverlap: composerOverlap,
+                                // Nobody is working on a computer that is away.
+                                working:
+                                    away == null &&
+                                    !checkingWorker &&
+                                    chat.inChat &&
+                                    (heard ?? chat.state.name) == 'running',
+                                onAnswer: (item, choice, answers) =>
+                                    _agents.answer(
+                                      widget.chat,
+                                      item,
+                                      choice,
+                                      answers: answers,
+                                    ),
+                                carryOnAt: _later
+                                    .where((line) => line.carriesOn)
+                                    .firstOrNull
+                                    ?.at,
+                                savingCarryOn: _savingCarryOn,
+                                onCarry: chat.inChat && live && _canLater
+                                    ? _carry
+                                    : null,
+                                onAllow: chat.agent == 'claude' && live
+                                    ? (item) => _allow(item, talk)
+                                    : null,
+                                // The chat's own: the account's, newer, would
+                                // no longer show the limit spent once it resets.
+                                usage: talk.usage.value ?? chat.usage,
+                                // A held chat's first message is edited as the task
+                                // it was made as; what was said after it waits in
+                                // the server for its worker, and is only copied.
+                                onSaid: (item) =>
+                                    heldTalk && item.id == 'u${Wire.openingKey}'
+                                    ? _editHeld(chat)
+                                    : _saidTapped(
+                                        item,
+                                        canEdit:
+                                            canCompose &&
+                                            !heldTalk &&
+                                            item.text.trim().isNotEmpty,
+                                      ),
+                              ),
+                            )
+                          : talks && chat.inChat
+                          ? _Elsewhere(
+                              text: s.chatInChatNow(_agentName(chat)),
+                              action: live ? s.chatToTerminal : null,
+                              onTap: _toTerminal,
+                            )
+                          : asChat
+                          ? const SizedBox.shrink()
+                          : _terminalView(chat, live, p),
+                    );
+                  },
+                ),
+              ),
             ),
             // Carrying on after the limit is the switch on its card, not
             // a message of the user's left for later.
@@ -3870,15 +3905,15 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  /// What is done to the chat, in a menu dropping from the ⋮ in its head
-  /// at the top right (asked 2026-12-09), not a sheet from below: which
-  /// side is on show, for a chat with both, then the rest.
-  Future<void> _actions(BuildContext button, bool talks, bool asChat) async {
+  /// What is done to the chat, in a menu growing out of the top right
+  /// corner of the ⋮'s island (asked 2026-12-09), not a sheet from below:
+  /// which side is on show, for a chat with both, then the rest.
+  Future<void> _actions(BuildContext island, bool talks, bool asChat) async {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final chat = _chat;
     final screen = Overlay.of(context).context.findRenderObject()! as RenderBox;
-    final box = button.findRenderObject()! as RenderBox;
+    final box = island.findRenderObject()! as RenderBox;
     final at = box.localToGlobal(Offset.zero, ancestor: screen) & box.size;
     PopupMenuItem<VoidCallback> item(
       IconData icon,
@@ -3904,9 +3939,9 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
 
-    final chosen = await showAppMenu<VoidCallback>(
+    final chosen = await showCornerMenu<VoidCallback>(
       context: context,
-      position: RelativeRect.fromRect(at, Offset.zero & screen.size),
+      anchor: at,
       items: [
         if (talks)
           asChat
@@ -4000,6 +4035,7 @@ class _ChatScreenState extends State<ChatScreen> {
         : Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
             child: Island.around(
+              onGround: true,
               child: Material(
                 type: MaterialType.transparency,
                 child: ChatUsageStrip(
@@ -4190,8 +4226,8 @@ class _Head extends StatelessWidget {
   final Chat? chat;
   final VoidCallback onSettings;
 
-  /// What is done to it, in a menu from its ⋮ (the button's context, which
-  /// the menu drops over).
+  /// What is done to it, in a menu from its ⋮ (the context of the island
+  /// it stands on, whose top right corner the menu grows out of).
   final ValueChanged<BuildContext> onActions;
 
   const _Head({
@@ -4208,16 +4244,6 @@ class _Head extends StatelessWidget {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final chat = this.chat;
-    final more = Builder(
-      builder: (button) => IconButton(
-        icon: Icon(Icons.more_vert_rounded, color: p.text),
-        tooltip: s.chatMore,
-        onPressed: () {
-          HapticFeedback.selectionClick();
-          onActions(button);
-        },
-      ),
-    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
       // As tall as the name and the line under it, at a larger text size.
@@ -4228,6 +4254,7 @@ class _Head extends StatelessWidget {
             SizedBox(
               width: height,
               child: Island.around(
+                onGround: true,
                 child: IconButton(
                   icon: Icon(Icons.arrow_back, color: p.text),
                   tooltip: MaterialLocalizations.of(context).backButtonTooltip,
@@ -4243,25 +4270,35 @@ class _Head extends StatelessWidget {
             else
               const Spacer(),
             const SizedBox(width: 6),
-            ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: height),
-              child: Island.around(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Its settings a tap away (asked 2026-12-01: "open
-                      // settings from one button"); what is done to it in
-                      // the menu beside.
-                      if (chat != null)
+            Builder(
+              builder: (island) => ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: height),
+                child: Island.around(
+                  onGround: true,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Its settings a tap away (asked 2026-12-01: "open
+                        // settings from one button"); what is done to it in
+                        // the menu beside.
+                        if (chat != null)
+                          IconButton(
+                            icon: Icon(Icons.settings_outlined, color: p.text),
+                            tooltip: s.chatSettings,
+                            onPressed: onSettings,
+                          ),
                         IconButton(
-                          icon: Icon(Icons.settings_outlined, color: p.text),
-                          tooltip: s.chatSettings,
-                          onPressed: onSettings,
+                          icon: Icon(Icons.more_vert_rounded, color: p.text),
+                          tooltip: s.chatMore,
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            onActions(island);
+                          },
                         ),
-                      more,
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -4288,6 +4325,7 @@ class _HeadName extends StatelessWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: _Head.height),
       child: Island.around(
+        onGround: true,
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
