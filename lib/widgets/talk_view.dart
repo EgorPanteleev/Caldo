@@ -1,5 +1,5 @@
 import 'dart:async' show unawaited;
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -104,7 +104,12 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
   late final _scroll = _TalkScrollController(
     () => _atFoot,
     () => _placing ? widget.padding.top + 8 : null,
+    () => _historyExtent,
   );
+
+  /// How tall what stands above the live boundary is, the room at the top
+  /// with it, as last laid out: what the scroll can go up by.
+  double _historyExtent = 0;
   final _open = <String>{};
 
   /// Runs of tools opened by a tap, and the one under way shut by one: by
@@ -432,7 +437,15 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
         center: _liveStart,
         anchor: 1,
         slivers: [
-          SliverPadding(padding: EdgeInsets.only(top: widget.padding.top + 8)),
+          // The last sliver laid out above the boundary is told how tall
+          // those between are, so the scroll knows where the top is.
+          SliverLayoutBuilder(
+            builder: (context, constraints) {
+              final top = widget.padding.top + 8;
+              _historyExtent = constraints.precedingScrollExtent + top;
+              return SliverPadding(padding: EdgeInsets.only(top: top));
+            },
+          ),
           SliverList.builder(
             itemCount: split,
             findChildIndexCallback: (key) {
@@ -711,7 +724,10 @@ class _TalkScrollController extends ScrollController {
   /// the head; null otherwise.
   final double? Function() placesAt;
 
-  _TalkScrollController(this.followsFoot, this.placesAt)
+  /// How tall what stands above the list's middle is, as last laid out.
+  final double Function() historyExtent;
+
+  _TalkScrollController(this.followsFoot, this.placesAt, this.historyExtent)
     : super(keepScrollOffset: false);
 
   @override
@@ -725,12 +741,14 @@ class _TalkScrollController extends ScrollController {
     oldPosition: oldPosition,
     followsFoot: followsFoot,
     placesAt: placesAt,
+    historyExtent: historyExtent,
   );
 }
 
 class _TalkScrollPosition extends ScrollPositionWithSingleContext {
   final bool Function() followsFoot;
   final double? Function() placesAt;
+  final double Function() historyExtent;
 
   _TalkScrollPosition({
     required super.physics,
@@ -738,10 +756,21 @@ class _TalkScrollPosition extends ScrollPositionWithSingleContext {
     required super.oldPosition,
     required this.followsFoot,
     required this.placesAt,
+    required this.historyExtent,
   }) : super(keepScrollOffset: false);
 
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    // The list's middle stands at the viewport's foot, and the viewport
+    // lets it be scrolled down to there however little stands above it:
+    // in a chat just begun, all of it live, the first words could be
+    // pulled down to the foot under an empty screen. The top goes no
+    // lower than the screen's top, nor the foot higher than the screen's;
+    // a chat opened at what is unread is placed within that.
+    final top = viewportDimension - historyExtent();
+    if (top > minScrollExtent) {
+      minScrollExtent = min(top, maxScrollExtent);
+    }
     // The list's middle, where what is unread begins, at the top under the
     // head: a viewport down from where it sits at the bottom. Kept there
     // through the first frame's layouts, as the lists below it are laid
@@ -756,6 +785,10 @@ class _TalkScrollPosition extends ScrollPositionWithSingleContext {
         return false;
       }
       return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+    }
+    if (pixels < minScrollExtent - 0.01) {
+      correctPixels(minScrollExtent);
+      return false;
     }
     // Set the visible end during layout, before any frame can paint the
     // previous offset. A reader farther up keeps their existing offset.
