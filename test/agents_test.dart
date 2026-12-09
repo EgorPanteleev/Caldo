@@ -1672,6 +1672,40 @@ void main() {
       expect(counts.of('c'), 0);
     });
 
+    testWidgets('the button down goes once the foot is reached', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'chatSeen.c': 9});
+      final feed = TalkFeed.held('c', [
+        for (var i = 0; i < 40; i++) said(i, kind: i == 9 ? 'user' : 'text'),
+      ]);
+      addTearDown(feed.dispose);
+      await open(tester, feed, unread: 30);
+      final down = find.byTooltip('Go to the latest');
+      expect(down, findsOneWidget);
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      // Near the foot, the last message still unread: the button stays,
+      // with its count.
+      position.jumpTo(position.maxScrollExtent - 250);
+      await tester.pumpAndSettle();
+      expect(down, findsOneWidget);
+      // At the foot, everything read: no button.
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(down, findsNothing);
+
+      // Taken down by the button from far up, it lands on the foot itself,
+      // however tall the items laid out on the way turned out.
+      position.jumpTo(position.minScrollExtent);
+      await tester.pumpAndSettle();
+      await tester.tap(down);
+      await tester.pumpAndSettle();
+      expect(position.pixels, position.maxScrollExtent);
+      expect(down, findsNothing);
+    });
+
     testWidgets('a chat with nothing unread opens at its foot', (tester) async {
       SharedPreferences.setMockInitialValues({'chatSeen.c': 39});
       final feed = TalkFeed.held('c', [for (var i = 0; i < 40; i++) said(i)]);
