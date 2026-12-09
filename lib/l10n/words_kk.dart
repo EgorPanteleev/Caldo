@@ -940,6 +940,7 @@ const Map<String, Object> kk = {
       "Мұнда бұлыңғырлық өрістің астындағыны оқымайды: ол экран түсінің үстіне күңгірт әйнек ретінде салынады және ештеңе тұрмайды.",
   'fx_surface_pills': "Түймелер",
   'fx_surface_actionBars': "Әрекет жолақтары",
+  'fx_surface_sendButton': "Жіберу түймесі",
   'fx_surface_bubble': "Сіздің хабарламаларыңыз",
   'fx_surface_chatCards': "Чаттағы карточкалар",
   'fx_surface_signals': "Белгі түстері",

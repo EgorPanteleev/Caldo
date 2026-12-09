@@ -934,6 +934,7 @@ const Map<String, Object> en = {
       "A blur here doesn't read what's under a field: it is drawn as a frost over the screen's colour, which costs nothing.",
   'fx_surface_pills': "Pills and buttons",
   'fx_surface_actionBars': "Action bars",
+  'fx_surface_sendButton': "Send button",
   'fx_surface_bubble': "Your messages",
   'fx_surface_chatCards': "Chat cards",
   'fx_surface_signals': "Signals",

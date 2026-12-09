@@ -961,6 +961,7 @@ const Map<String, Object> it = {
       "Qui una sfocatura non legge ciò che sta sotto il campo: è disegnata come un vetro smerigliato sul colore dello schermo e non costa nulla.",
   'fx_surface_pills': "Pillole e pulsanti",
   'fx_surface_actionBars': "Barre delle azioni",
+  'fx_surface_sendButton': "Pulsante di invio",
   'fx_surface_bubble': "I tuoi messaggi",
   'fx_surface_chatCards': "Schede della chat",
   'fx_surface_signals': "Colori di segnale",

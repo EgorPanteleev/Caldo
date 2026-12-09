@@ -97,6 +97,11 @@ enum Surface {
   /// putting off, editing a message, a terminal's keys.
   actionBars(SurfaceGroup.controls, palette: 'field'),
 
+  /// The chat's send button while nothing is written, its Stop, and Start
+  /// on a chat not begun: the raised grey, as built. Once something is
+  /// written it takes the accent, over whatever is set here.
+  sendButton(SurfaceGroup.controls, palette: 'panelHi'),
+
   /// The cards: each one's pane, under its words. Their colour is each
   /// task's own.
   cards(SurfaceGroup.content),
