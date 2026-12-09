@@ -510,16 +510,12 @@ class _AgentsScreenState extends State<AgentsScreen> {
       child: AppScaffold(
         body: GlassTop(
           fade: 0,
-          head: DeskColumn(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                head,
-                if (_agents.signedIn && _agents.projects.isNotEmpty)
-                  _ProjectTabs(only: only?.id, onPick: _pickProject),
-              ],
-            ),
-          ),
+          head: DeskColumn(child: head),
+          below: _agents.signedIn && _agents.projects.isNotEmpty
+              ? DeskColumn(
+                  child: _ProjectTabs(only: only?.id, onPick: _pickProject),
+                )
+              : null,
           body: Builder(builder: (context) => body),
         ),
       ),
@@ -5891,8 +5887,9 @@ class TermCleaner {
 
 /// The projects as folders under the list's title, as a messenger's are
 /// (asked 2026-12-01; in a track as the groups are, 2026-12-09): All, then
-/// each project, after a dot in its colour. Editing them stays the head's
-/// button.
+/// each project, after a dot in its colour, across the whole track. It
+/// floats over the chats, whole, off the head's glass ([GlassTop.below]).
+/// Editing them stays the head's button.
 class _ProjectTabs extends StatelessWidget {
   final String? only;
   final ValueChanged<String?> onPick;
@@ -5905,9 +5902,8 @@ class _ProjectTabs extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 2, bottom: 8),
       child: FolderTrack(
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: FolderTrack.inset),
+        ground: AppTheme.of(context).bg,
+        child: FolderRow(
           children: [
             FolderTab(
               label: s.allProjects,
