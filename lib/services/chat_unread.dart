@@ -16,8 +16,8 @@ typedef ChatSeen = ({int? seq, DateTime? since});
 /// since the user last read it on this device, for the list's badges.
 ///
 /// A count is read again from the server only when its chat's row has
-/// changed since it was counted — a turn ending, a question, a stop all
-/// stamp it — or, while the chat is running, as the list is read afresh:
+/// changed since it was counted — saving a reply or question stamps it —
+/// or, while the chat is running, as the list is read afresh:
 /// two hundred chats counted on every read of the list would be two
 /// hundred requests every two minutes. Counts are kept on the device too,
 /// so the badges are there as soon as the list is.
@@ -133,8 +133,8 @@ class ChatUnread {
   }
 
   /// [chats] as the list now has them: those changed since counted are
-  /// counted again; with [live], those running too, whose words between
-  /// their tools leave the row as it was.
+  /// counted again; with [live], those running too, for servers that
+  /// don't yet stamp the chat when saving a reply.
   Future<void> update(
     SupabaseClient? client,
     List<Chat> chats, {
