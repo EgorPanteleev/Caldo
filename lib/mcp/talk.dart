@@ -23,6 +23,10 @@ abstract class TalkSink {
   void stands(String state, {String? note});
   void inSession(String id);
 
+  /// An input joined the current turn (or was refused while trying).
+  /// There will be no separate completion for it.
+  void steerSettled(Talk source);
+
   /// What the chat has spent and where it stands (`ChatUsage.merged`):
   /// [set] as it is now, [add] what a turn or a request added.
   void usage({
@@ -235,6 +239,8 @@ class _Replay implements TalkSink {
   void delta(String id, String text) {}
   @override
   void inSession(String id) {}
+  @override
+  void steerSettled(Talk source) {}
   @override
   void usage({
     Map<String, Object?> set = const {},
@@ -1204,6 +1210,8 @@ class CodexTalk extends Talk {
         sink.turnEnded('', failed: true);
         sink.stands('idle');
       }
+    } finally {
+      if (turn != null) sink.steerSettled(this);
     }
   }
 

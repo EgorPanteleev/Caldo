@@ -75,6 +75,11 @@ class _Heard implements TalkSink {
   @override
   void inSession(String id) => session = id;
 
+  final turnEvents = <String>[];
+
+  @override
+  void steerSettled(Talk source) => turnEvents.add('steer');
+
   /// Whether the last turn was refused for the account's limit, and when
   /// that was said to be lifted.
   bool limited = false;
@@ -93,6 +98,7 @@ class _Heard implements TalkSink {
     DateTime? resets,
     bool goesOn = false,
   }) {
+    turnEvents.add('ended');
     this.answer = answer;
     this.goesOn = goesOn;
     this.limited = limited;
@@ -401,6 +407,74 @@ void main() {
       talk.answer('ask:7', 'always');
       expect(heard.items['ask:7']!.$2['answer'], 'always');
     });
+
+    for (final completesFirst in [false, true]) {
+      test(
+        'Codex settles a steer with completesFirst=$completesFirst',
+        () async {
+          final dir = Directory.systemTemp.createTempSync('codex_steer');
+          addTearDown(() => dir.deleteSync(recursive: true));
+          final heard = _Heard();
+          final talk =
+              CodexTalk(
+                  const ChatAsk(id: 'chat', agent: 'codex', permission: 'full'),
+                  heard,
+                  dir: dir.path,
+                )
+                ..env = [
+                  'sh',
+                  '-c',
+                  r'''
+reply() {
+  id=${1#*\"id\":}
+  printf '{"id":%s,"result":%s}\n' "${id%%,*}" "$2"
+}
+complete() {
+  printf '%s\n' '{"method":"turn/completed","params":{"turn":{"id":"t","status":"completed"}}}'
+}
+IFS= read -r initialize
+reply "$initialize" '{}'
+IFS= read -r initialized
+IFS= read -r thread
+reply "$thread" '{"thread":{"id":"s"}}'
+IFS= read -r start
+case "$start" in *'"method":"turn/start"'*) ;; *) exit 1 ;; esac
+reply "$start" '{"turn":{"id":"t"}}'
+printf '%s\n' '{"method":"turn/started","params":{"turn":{"id":"t"}}}'
+IFS= read -r steer
+case "$steer" in *'"method":"turn/steer"'*) ;; *) exit 1 ;; esac
+if [ "$1" = true ]; then complete; fi
+reply "$steer" '{"turnId":"t"}'
+if [ "$1" = false ]; then
+  # Let the worker receive the RPC reply before finishing the turn.
+  while [ ! -f finish ]; do sleep 0.02; done
+  complete
+fi
+IFS= read -r unused
+''',
+                  'codex-stand-in',
+                  '$completesFirst',
+                ];
+          addTearDown(talk.close);
+          await talk.start(files: '${dir.path}/talk');
+          talk.say('Start this turn');
+          await _until(
+            () => heard.states.where((s) => s == 'running').length == 2,
+          );
+          talk.say('Follow up during the turn');
+          if (!completesFirst) {
+            await _until(() => heard.turnEvents.isNotEmpty);
+            expect(heard.turnEvents, ['steer']);
+            File('${dir.path}/finish').createSync();
+          }
+          await _until(() => heard.turnEvents.length == 2);
+          expect(
+            heard.turnEvents,
+            completesFirst ? ['ended', 'steer'] : ['steer', 'ended'],
+          );
+        },
+      );
+    }
 
     test('answers Codex with the decisions its question offers', () {
       // As codex-cli 0.172 asks: no decision for the session, no decline.

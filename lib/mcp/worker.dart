@@ -993,7 +993,7 @@ class Worker {
       case 'interrupt' when talker != null:
         talker.interrupt();
       case 'clear' when talker != null:
-        await talker.clear();
+        await _inTurn(chat, talker.clear);
       case 'compact' when talker != null:
         await _inTurn(chat, talker.compact);
       case 'stop' when talker != null:
@@ -3125,6 +3125,7 @@ class _Talker implements TalkSink {
 
   Future<void> _wake() async {
     // Wait for the old process to finish before opening the same session.
+    await _forgetting;
     await _sleeping;
     await _switching;
     if (_closing || forgotten) throw StateError('The chat is closed.');
@@ -3216,9 +3217,16 @@ class _Talker implements TalkSink {
     await say(editedWords(was, text), shownAs: {'text': text, 'edit': id});
   }
 
-  /// Messages handed to its program and not yet answered: one said during
-  /// a turn waits behind it, and is answered by a turn of its own.
+  /// Outstanding input. Claude queues a turn for each message. Codex may
+  /// steer an active turn, settling that input without a separate turn.
   int _owed = 0;
+
+  @override
+  void steerSettled(Talk source) {
+    if (!identical(talk, source)) return;
+    _owed = max(0, _owed - 1);
+    _finishContextChange();
+  }
 
   /// [now], the chat's settings as changed in the app: its program is
   /// put by — once the turn under way is done — and the next message
@@ -3338,11 +3346,32 @@ class _Talker implements TalkSink {
   /// The chat's rules, skills and subscriptions stay, as each program is
   /// started with them; what was said stays on the chat's screen.
   Future<void> clear() async {
-    if (turn != null || _owed > 0 || state == 'running' || state == 'asking') {
+    if (_waking case final waking?) await waking;
+    if (forgotten || _closing) return;
+    if (_busy) {
       _clearing = true;
       return;
     }
-    await _forget();
+    await (_forgetting ??= _forget().whenComplete(() => _forgetting = null));
+  }
+
+  Future<void>? _forgetting;
+
+  bool get _busy =>
+      turn != null || _owed > 0 || state == 'running' || state == 'asking';
+
+  void _finishContextChange() {
+    if (_owed != 0 || (!_clearing && !_compactAfter)) return;
+    // Let the agent report its final state before checking again. A steer
+    // response can arrive on either side of the turn's completion.
+    scheduleMicrotask(() {
+      if (_busy || forgotten || _closing) return;
+      if (_clearing) {
+        unawaited(worker._guard(clear));
+      } else if (_compactAfter) {
+        unawaited(worker._guard(compact));
+      }
+    });
   }
 
   /// Asked to compact its context while a turn is under way: done once
@@ -3357,7 +3386,7 @@ class _Talker implements TalkSink {
   /// Its context compacted, as Claude's `/compact` does: its program sums
   /// up what was said and goes on from the summary, the session kept.
   Future<void> compact() async {
-    if (turn != null || _owed > 0 || state == 'running' || state == 'asking') {
+    if (_busy) {
       _compactAfter = true;
       return;
     }
@@ -3400,15 +3429,15 @@ class _Talker implements TalkSink {
       'text': 'Context cleared: the next message starts afresh.',
     });
     worker.log('[${_short(ask.id)}] context cleared');
-    await worker._guard(
-      () async => (await worker._db)
-          .from('chats')
-          .update({'session': null, 'usage': ?_usage})
-          .eq('id', ask.id),
-    );
-    if (was != null) {
-      await (_sleeping = was.close().whenComplete(() => _sleeping = null));
-    }
+    await Future.wait<void>([
+      if (was != null) was.close(),
+      worker._guard(
+        () async => (await worker._db)
+            .from('chats')
+            .update({'session': null, 'usage': ?_usage})
+            .eq('id', ask.id),
+      ),
+    ]);
   }
 
   Future<void> close() async {
@@ -3421,6 +3450,7 @@ class _Talker implements TalkSink {
     } catch (_) {
       // _wake closes its transport on failure.
     }
+    await _forgetting;
     await _sleeping;
     await talk?.close();
     talk = null;
@@ -3694,16 +3724,13 @@ class _Talker implements TalkSink {
       waiting.complete((answered: !failed, text: answer));
     }
     _owed = max(0, _owed - 1);
-    // Cleared only once nothing said waits behind this turn: a pull
-    // request told during the reviewer's round would go unanswered.
-    final clearing = _clearing && _owed == 0;
-    if (clearing || _retuning) {
+    if (_retuning && !_clearing) {
       _retuning = false;
       // After the turn's last words are handed on: its program is ended
       // once this returns.
-      scheduleMicrotask(() => unawaited(clearing ? _forget() : _putBy()));
-    } else if (_compactAfter && _owed == 0) {
-      scheduleMicrotask(() => unawaited(worker._guard(compact)));
+      scheduleMicrotask(() => unawaited(_putBy()));
+    } else {
+      _finishContextChange();
     }
     if (limited && !compacted) {
       unawaited(worker._guard(() => _atLimit(resets)));
