@@ -1453,6 +1453,58 @@ void main() {
     await drainDatabase(tester);
   });
 
+  testWidgets('the keyboard lifts the fade onto the composited month', (
+    tester,
+  ) async {
+    const screens = Color(0x8017212B);
+    final look = Look.defaults.withColour(
+      Surface.ground,
+      Brightness.dark,
+      screens,
+    );
+    Look.current = look;
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(
+      tester,
+      const CalendarScreen(),
+      theme: AppTheme.dark(AppAccent.presets.first, look: look),
+    );
+
+    await tester.drag(find.byKey(calendarHandleKey), const Offset(0, 320));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 720);
+    await tester.pumpAndSettle();
+
+    final fade = find.byType(GroundFade);
+    expect(
+      tester
+          .getRect(fade)
+          .overlaps(tester.getRect(find.byType(MonthGrid).first)),
+      isTrue,
+    );
+    final lifted = tester.widget<GroundFade>(fade);
+    expect(lifted.strength, 1);
+    expect(lifted.ground, Color.alphaBlend(screens, AppColors.darkBg));
+
+    final strip = find
+        .ancestor(
+          of: find.byType(QuickAddBar),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is SurfaceBox && widget.surface == Surface.ground,
+          ),
+        )
+        .last;
+    final box = tester.widget<SurfaceBox>(strip);
+    final drawn = SurfaceBox.drawnOf(
+      tester.element(strip),
+      box.surface,
+      colour: box.colour,
+    );
+    expect(drawn.colour, screens);
+    await drainDatabase(tester);
+  });
+
   testWidgets('the calendar squeezes down to a single week', (tester) async {
     await pumpScreen(tester, const CalendarScreen());
     final month = tester.getSize(find.byType(MonthGrid).first).height;

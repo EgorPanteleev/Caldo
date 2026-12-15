@@ -266,11 +266,9 @@ class _CalendarScreenState extends State<CalendarScreen>
   /// when the keyboard has lifted the field up past the panel onto the grid:
   /// it used to keep the panel's grey wherever it went, and rode up over
   /// the month as a grey slab.
-  Color _groundUnderField(AppPalette p, double lift) => Color.lerp(
-    p.panel,
-    Look.current.calendarUsesGround(Theme.of(context).brightness)
-        ? p.bg
-        : p.calendar,
+  Color _groundUnderField(Color panel, Color month, double lift) => Color.lerp(
+    panel,
+    month,
     math.max(math.max(0.0, _expansion.value), _overGrid(lift)),
   )!;
 
@@ -1138,9 +1136,16 @@ class _CalendarScreenState extends State<CalendarScreen>
         : _basePage;
     final shownMonth = _monthOfPage(page);
     if (_wide) return _buildWide(p, provider, settings, events, shownMonth);
+    final monthOnGround = Look.current.calendarUsesGround(
+      Theme.of(context).brightness,
+    );
+    final month = monthOnGround ? p.bg : p.calendar;
     // The tab bar's room at the foot of the screen, which the day runs on
     // under and the field rests in.
     final foot = BarRoom.of(context);
+    final fadeMonth = monthOnGround && foot == 0
+        ? SurfaceBox.groundColourOf(context)
+        : month;
     final field = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1543,7 +1548,11 @@ class _CalendarScreenState extends State<CalendarScreen>
                                   builder: (context, _) {
                                     final lift = KeyboardGap.of(context);
                                     return GroundFade(
-                                      ground: _groundUnderField(p, lift),
+                                      ground: _groundUnderField(
+                                        p.panel,
+                                        fadeMonth,
+                                        lift,
+                                      ),
                                       strength: _fadeStrength(lift),
                                     );
                                   },
@@ -1553,8 +1562,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                         ],
                       ),
                     ),
-                    // The strip the field sits on belongs to whatever it is over: see
-                    // _groundUnderField.
+                    // The strip paints its own surface, including its alpha.
                     if (foot == 0)
                       KeyboardLift(
                         child: AnimatedBuilder(
@@ -1564,7 +1572,8 @@ class _CalendarScreenState extends State<CalendarScreen>
                           ]),
                           builder: (context, child) => SurfaceBox(
                             colour: _groundUnderField(
-                              p,
+                              p.panel,
+                              month,
                               KeyboardGap.of(context),
                             ),
                             child: child!,
