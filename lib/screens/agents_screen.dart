@@ -3560,11 +3560,38 @@ class _ChatScreenState extends State<ChatScreen> {
     MaterialPageRoute<void>(builder: (_) => _HeldTaskScreen(chat: chat.id)),
   );
 
-  void _settings() => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => ChatProfileScreen(chat: widget.chat, feed: _talk),
-    ),
-  );
+  Rect _islandBounds(BuildContext island) {
+    final overlay = Navigator.of(context).overlay!;
+    final screen = overlay.context.findRenderObject()! as RenderBox;
+    final box = island.findRenderObject()! as RenderBox;
+    return box.localToGlobal(Offset.zero, ancestor: screen) & box.size;
+  }
+
+  void _settings(BuildContext island) {
+    if (!island.mounted) return;
+    final anchor = _islandBounds(island);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        transitionDuration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
+        reverseTransitionDuration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        pageBuilder: (context, _, _) =>
+            ChatProfileScreen(chat: widget.chat, feed: _talk),
+        transitionsBuilder: (context, animation, _, child) => ClipRRect(
+          clipBehavior: animation.isCompleted ? Clip.none : Clip.antiAlias,
+          clipper: _SettingsReveal(
+            anchor,
+            Curves.easeOutCubic.transform(animation.value),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
 
   Future<void> _delete() async {
     final s = S.of(context);
@@ -3912,9 +3939,6 @@ class _ChatScreenState extends State<ChatScreen> {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final chat = _chat;
-    final screen = Overlay.of(context).context.findRenderObject()! as RenderBox;
-    final box = island.findRenderObject()! as RenderBox;
-    final at = box.localToGlobal(Offset.zero, ancestor: screen) & box.size;
     PopupMenuItem<VoidCallback> item(
       IconData icon,
       String label,
@@ -3941,7 +3965,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     final chosen = await showCornerMenu<VoidCallback>(
       context: context,
-      anchor: at,
+      anchor: _islandBounds(island),
       items: [
         if (talks)
           asChat
@@ -4224,7 +4248,7 @@ class _MoveBar extends StatelessWidget {
 /// right.
 class _Head extends StatelessWidget {
   final Chat? chat;
-  final VoidCallback onSettings;
+  final ValueChanged<BuildContext> onSettings;
 
   /// What is done to it, in a menu from its ⋮ (the context of the island
   /// it stands on, whose top right corner the menu grows out of).
@@ -4287,7 +4311,7 @@ class _Head extends StatelessWidget {
                           IconButton(
                             icon: Icon(Icons.settings_outlined, color: p.text),
                             tooltip: s.chatSettings,
-                            onPressed: onSettings,
+                            onPressed: () => onSettings(island),
                           ),
                         IconButton(
                           icon: Icon(Icons.more_vert_rounded, color: p.text),
@@ -4315,7 +4339,7 @@ class _Head extends StatelessWidget {
 /// with under them, the three changed most, in a sheet (asked 2026-12-01).
 class _HeadName extends StatelessWidget {
   final Chat chat;
-  final VoidCallback onSettings;
+  final ValueChanged<BuildContext> onSettings;
 
   const _HeadName({required this.chat, required this.onSettings});
 
@@ -4329,7 +4353,7 @@ class _HeadName extends StatelessWidget {
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
-            onTap: onSettings,
+            onTap: () => onSettings(context),
             child: Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 16, 4),
               child: Row(
@@ -4357,8 +4381,11 @@ class _HeadName extends StatelessWidget {
                         ),
                         GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          onTap: () =>
-                              _quickSettings(context, chat.id, onSettings),
+                          onTap: () => _quickSettings(
+                            context,
+                            chat.id,
+                            () => onSettings(context),
+                          ),
                           child: Row(
                             children: [
                               Flexible(
