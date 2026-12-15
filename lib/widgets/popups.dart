@@ -288,8 +288,8 @@ Future<T?> showAppMenu<T>({
   popUpAnimationStyle: menuMotion,
 );
 
-/// A menu dropping over [anchor] (a rect on the screen), its top right
-/// corner on the anchor's. It rises from inside the island as it scales up.
+/// A menu that opens from the pill at [anchor] into a rounded rectangle.
+/// Its top right corner stays on the island's unless it needs room to fit.
 /// [items] as in [showAppMenu], on the menus' surface; a tap on one pops
 /// the menu with its value.
 Future<T?> showCornerMenu<T>({
@@ -346,30 +346,12 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
     Animation<double> secondaryAnimation,
   ) {
     final theme = PopupMenuTheme.of(context);
-    final menu = Material(
-      color: Colors.transparent,
-      type: MaterialType.card,
-      shape: theme.shape,
-      elevation: theme.elevation ?? 8,
-      shadowColor: theme.shadowColor,
-      surfaceTintColor: Colors.transparent,
-      clipBehavior: Clip.antiAlias,
-      // Material's own bounds for a menu's width, in its steps.
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 112, maxWidth: 280),
-        child: IntrinsicWidth(
-          stepWidth: 56,
-          child: Semantics(
-            role: SemanticsRole.menu,
-            scopesRoute: true,
-            namesRoute: true,
-            explicitChildNodes: true,
-            label: MaterialLocalizations.of(context).popupMenuLabel,
-            child: SingleChildScrollView(child: _MenuSurface<T>(items)),
-          ),
-        ),
-      ),
-    );
+    final shape = theme.shape;
+    final card = shape is RoundedRectangleBorder
+        ? shape
+        : const RoundedRectangleBorder();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final padding = MediaQuery.paddingOf(context);
     return themes.wrap(
       MediaQuery.removePadding(
         context: context,
@@ -377,31 +359,99 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
         removeBottom: true,
         removeLeft: true,
         removeRight: true,
-        child: CustomSingleChildLayout(
-          delegate: _CornerLayout(anchor, MediaQuery.paddingOf(context)),
-          // Only while it moves: a scale at rest is a layer for nothing.
-          child: AnimatedBuilder(
-            animation: animation,
-            builder: (context, child) =>
-                animation.value == 1 || MediaQuery.disableAnimationsOf(context)
-                ? child!
-                : Transform.translate(
-                    offset: Offset(
-                      0,
-                      anchor.height / 2 * (1 - animation.value),
-                    ),
-                    child: Transform.scale(
-                      scale: animation.value,
-                      alignment: Alignment.topRight,
-                      child: child,
-                    ),
-                  ),
-            child: menu,
+        child: AnimatedBuilder(
+          animation: animation,
+          builder: (context, child) {
+            final progress = reduceMotion ? 1.0 : animation.value;
+            return CustomSingleChildLayout(
+              delegate: _CornerLayout(anchor, padding, progress),
+              child: Material(
+                color: Colors.transparent,
+                type: MaterialType.card,
+                shape: progress == 1
+                    ? shape
+                    : _CornerMenuShape(anchor.size, card, progress),
+                elevation: (theme.elevation ?? 8) * progress,
+                shadowColor: theme.shadowColor,
+                surfaceTintColor: Colors.transparent,
+                animationDuration: Duration.zero,
+                clipBehavior: Clip.antiAlias,
+                child: child,
+              ),
+            );
+          },
+          // Keep the content laid out at its final size as the shape grows.
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 112, maxWidth: 280),
+            child: IntrinsicWidth(
+              stepWidth: 56,
+              child: Semantics(
+                role: SemanticsRole.menu,
+                scopesRoute: true,
+                namesRoute: true,
+                explicitChildNodes: true,
+                label: MaterialLocalizations.of(context).popupMenuLabel,
+                child: SingleChildScrollView(
+                  child: _MenuSurface<T>(items, clipToShape: false),
+                ),
+              ),
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+/// The material's outline moves while its contents keep their layout.
+class _CornerMenuShape extends ShapeBorder {
+  final Size island;
+  final RoundedRectangleBorder card;
+  final double progress;
+
+  const _CornerMenuShape(this.island, this.card, this.progress);
+
+  Rect _bounds(Rect rect) => Rect.lerp(
+    Rect.fromLTWH(
+      rect.right - island.width,
+      rect.top,
+      island.width,
+      island.height,
+    ),
+    rect,
+    progress,
+  )!;
+
+  RoundedRectangleBorder get _shape => RoundedRectangleBorder(
+    borderRadius: BorderRadiusGeometry.lerp(
+      BorderRadius.circular(island.shortestSide / 2),
+      card.borderRadius,
+      progress,
+    )!,
+    side: card.side.scale(progress),
+  );
+
+  @override
+  EdgeInsetsGeometry get dimensions => _shape.dimensions;
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
+      _shape.getOuterPath(_bounds(rect), textDirection: textDirection);
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
+      _shape.getInnerPath(_bounds(rect), textDirection: textDirection);
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) =>
+      _shape.paint(canvas, _bounds(rect), textDirection: textDirection);
+
+  @override
+  ShapeBorder scale(double t) => _CornerMenuShape(
+    island,
+    card.scale(t) as RoundedRectangleBorder,
+    progress,
+  );
 }
 
 /// A menu's top right corner on its anchor's, kept on the screen clear of
@@ -410,7 +460,9 @@ class _CornerLayout extends SingleChildLayoutDelegate {
   final Rect anchor;
   final EdgeInsets padding;
 
-  _CornerLayout(this.anchor, this.padding);
+  final double progress;
+
+  _CornerLayout(this.anchor, this.padding, this.progress);
 
   static const _edge = 8.0;
 
@@ -436,12 +488,18 @@ class _CornerLayout extends SingleChildLayoutDelegate {
       top,
       math.max(top, size.height - padding.bottom - _edge - child.height),
     );
-    return Offset(x.toDouble(), y.toDouble());
+    return Offset.lerp(
+      Offset(anchor.right - child.width, anchor.top),
+      Offset(x.toDouble(), y.toDouble()),
+      progress,
+    )!;
   }
 
   @override
   bool shouldRelayout(_CornerLayout old) =>
-      anchor != old.anchor || padding != old.padding;
+      anchor != old.anchor ||
+      padding != old.padding ||
+      progress != old.progress;
 }
 
 /// [items] as one entry of a Material menu (`showMenu`, `PopupMenuButton`)
@@ -463,7 +521,9 @@ abstract final class MenuOnSurface {
 class _MenuSurface<T> extends PopupMenuEntry<T> {
   final List<PopupMenuEntry<T>> items;
 
-  const _MenuSurface(this.items);
+  final bool clipToShape;
+
+  const _MenuSurface(this.items, {this.clipToShape = true});
 
   @override
   double get height => items.fold(0.0, (all, item) => all + item.height);
@@ -482,7 +542,7 @@ class _MenuSurfaceState<T> extends State<_MenuSurface<T>> {
     final shape = theme.shape;
     return SurfaceBox(
       surface: Surface.menus,
-      radius: shape is RoundedRectangleBorder
+      radius: widget.clipToShape && shape is RoundedRectangleBorder
           ? shape.borderRadius.resolve(Directionality.maybeOf(context))
           : BorderRadius.zero,
       colour: theme.color,
