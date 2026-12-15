@@ -1,5 +1,6 @@
 import 'dart:ui' show PointerDeviceKind;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -38,6 +39,9 @@ import 'widgets/update_prompt.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
   // On a desktop the app finds its own directories and database, which on
   // a phone the activity and sqflite's plugin do — before anything below
   // reads either.
@@ -174,9 +178,7 @@ class CaldoApp extends StatelessWidget {
                 // The clock Settings names goes in where every widget can read it,
                 // and where reading it has the widget redrawn when it changes.
                 builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-                  // The system bars wear the app's ground: left to the window's
-                  // theme the navigation bar stays pure black, and Flutter's own
-                  // status-bar scrim darkens a band across the top.
+                  // Let the screen's background show through the system bars.
                   value: _barsOn(Theme.of(context)),
                   // Settings › Debug's recording and numbers, over everything,
                   // the urgent update's wall included.
@@ -245,10 +247,8 @@ SystemUiOverlayStyle _barsOn(ThemeData theme) {
     statusBarColor: Colors.transparent,
     statusBarIconBrightness: icons,
     statusBarBrightness: theme.brightness,
-    systemNavigationBarColor:
-        (theme.extension<AppPalette>() ??
-                (dark ? AppPalette.dark : AppPalette.light))
-            .bg,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarContrastEnforced: false,
     systemNavigationBarIconBrightness: icons,
     systemNavigationBarDividerColor: Colors.transparent,
   );
