@@ -253,7 +253,10 @@ void main() {
         body: Builder(
           builder: (context) {
             room = HeadRoom.of(context);
-            return const SizedBox.expand();
+            return ListView(
+              padding: EdgeInsets.only(top: room),
+              children: const [SizedBox(height: 1000)],
+            );
           },
         ),
       ),
@@ -265,6 +268,9 @@ void main() {
     final glass = find.byWidgetPredicate(
       (w) => w.runtimeType.toString() == '_Glass',
     );
+    expect(glass, findsNothing);
+    await tester.drag(find.byType(ListView), const Offset(0, -80));
+    await tester.pumpAndSettle();
     expect(tester.getSize(glass).height, status + 60);
   });
 }

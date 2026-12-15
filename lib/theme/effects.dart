@@ -437,6 +437,44 @@ class Effect {
   Effect withValue(String key, Object value) =>
       Effect(kind, {..._values, key: value});
 
+  /// Draws a surface's effect partway from clear to its configured look.
+  Effect atStrength(double strength) {
+    if (kind == EffectKind.color) {
+      final tint = Color(this['colour'] as int);
+      return withValue(
+        'colour',
+        tint.withValues(alpha: tint.a * strength).toARGB32(),
+      );
+    }
+    final neutral = switch (kind) {
+      EffectKind.blur => const {'radius': 0.0, 'brightness': 1.0},
+      EffectKind.color => const <String, double>{},
+      EffectKind.luminosity => const {
+        'shift': 0.0,
+        'multiplier': 1.0,
+        'contrast': 1.0,
+        'saturation': 1.0,
+      },
+      EffectKind.noise => const {'noise': 0.0},
+      EffectKind.image => const {'opacity': 0.0},
+      EffectKind.refraction => const {
+        'strength': 0.0,
+        'blurRadius': 0.0,
+        'zoom': 1.0,
+        'glare': 0.0,
+        'glow': 0.0,
+        'border': 0.0,
+        'shadow': 0.0,
+        'tint': 0.0,
+      },
+    };
+    return Effect(kind, {
+      ..._values,
+      for (final MapEntry(key: key, value: clear) in neutral.entries)
+        key: clear + (number(key) - clear) * strength,
+    });
+  }
+
   Map<String, Object> toJson() => {'kind': kind.name, ..._values};
 
   static Effect? fromJson(Object? json) {
