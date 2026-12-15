@@ -345,6 +345,12 @@ class Look {
   bool colourSet(Surface surface, Brightness brightness) =>
       colourOf(surface, brightness) != null;
 
+  /// An untouched calendar can sit directly on a custom Screens surface.
+  bool calendarUsesGround(Brightness brightness) =>
+      (colourSet(Surface.ground, brightness) || effectsSet(Surface.ground)) &&
+      !colourSet(Surface.calendar, brightness) &&
+      !effectsSet(Surface.calendar);
+
   /// [surface] with [effects] — kept as set even at its stock: a place
   /// built apart (the chat's frosted field among the plain ones) keeps its
   /// own only while the surface's are not set, so none picked must stay

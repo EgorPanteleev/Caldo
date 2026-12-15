@@ -1,6 +1,7 @@
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
+import 'package:caldo/widgets/background_surface.dart';
 import 'package:caldo/widgets/date_time_pickers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,97 @@ void main() {
   tearDown(() => Look.current = Look.defaults);
 
   const red = Color(0xFFB03030);
+
+  testWidgets('Screens blends the same on a tab and on its own route', (
+    tester,
+  ) async {
+    const colour = Color(0x8017212B);
+    const frame = ValueKey('frame');
+    final look = Look.defaults.withColour(
+      Surface.ground,
+      Brightness.dark,
+      colour,
+    );
+    Look.current = look;
+
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: frame,
+        child: MaterialApp(
+          theme: AppTheme.dark(AppAccent.presets.first, look: look),
+          home: AppScaffold(
+            body: AppScaffold(
+              body: Builder(
+                builder: (context) => Center(
+                  child: TextButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (context) => AppScaffold(
+                          backgroundColor: AppTheme.of(context).bg,
+                          body: const SizedBox.expand(),
+                        ),
+                      ),
+                    ),
+                    child: const Text('Open chat'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Future<int> background() async {
+      final pixel = await tester.runAsync(() async {
+        final image = await captureImage(tester.element(find.byKey(frame)));
+        final bytes = await image.toByteData();
+        image.dispose();
+        return bytes!.getUint32(0);
+      });
+      return pixel!;
+    }
+
+    final tab = await background();
+    await tester.tap(find.text('Open chat'));
+    await tester.pumpAndSettle();
+    expect(await background(), tab);
+    expect(tab & 0xFF, 0xFF);
+    expect(tab, isNot(0x17212BFF), reason: 'Screens opacity still applies');
+  });
+
+  testWidgets('Calendar uses custom Screens until it has its own look', (
+    tester,
+  ) async {
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(AppAccent.presets.first),
+        home: Builder(
+          builder: (here) {
+            context = here;
+            return const SizedBox.expand();
+          },
+        ),
+      ),
+    );
+    Color calendar() => SurfaceBox.drawnOf(context, Surface.calendar).colour;
+
+    expect(calendar(), AppColors.darkBg);
+    Look.current = Look.defaults.withColour(
+      Surface.ground,
+      Brightness.dark,
+      red,
+    );
+    expect(calendar(), Colors.transparent);
+    const calendarColour = Color(0xFF4CAF50);
+    Look.current = Look.current.withColour(
+      Surface.calendar,
+      Brightness.dark,
+      calendarColour,
+    );
+    expect(calendar(), calendarColour);
+  });
 
   Future<void> openSheet(WidgetTester tester, Look look) async {
     Look.current = look;

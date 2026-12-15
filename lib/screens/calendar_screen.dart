@@ -16,6 +16,7 @@ import '../services/device_calendars.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import '../theme/look.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/carry.dart';
@@ -267,7 +268,9 @@ class _CalendarScreenState extends State<CalendarScreen>
   /// the month as a grey slab.
   Color _groundUnderField(AppPalette p, double lift) => Color.lerp(
     p.panel,
-    p.calendar,
+    Look.current.calendarUsesGround(Theme.of(context).brightness)
+        ? p.bg
+        : p.calendar,
     math.max(math.max(0.0, _expansion.value), _overGrid(lift)),
   )!;
 
