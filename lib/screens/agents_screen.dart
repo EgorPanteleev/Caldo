@@ -3560,18 +3560,14 @@ class _ChatScreenState extends State<ChatScreen> {
     MaterialPageRoute<void>(builder: (_) => _HeldTaskScreen(chat: chat.id)),
   );
 
-  Rect _islandBounds(BuildContext island) {
-    final overlay = Navigator.of(context).overlay!;
-    final screen = overlay.context.findRenderObject()! as RenderBox;
-    final box = island.findRenderObject()! as RenderBox;
-    return box.localToGlobal(Offset.zero, ancestor: screen) & box.size;
-  }
-
   void _settings(BuildContext island) {
     if (!island.mounted) return;
-    final anchor = _islandBounds(island);
+    final navigator = Navigator.of(context);
+    final anchor = _IslandAnchor(island, navigator);
+    final openedAt = anchor.bounds();
+    if (openedAt == null) return;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    Navigator.of(context).push(
+    navigator.push(
       PageRouteBuilder<void>(
         transitionDuration: reduceMotion
             ? Duration.zero
@@ -3584,8 +3580,11 @@ class _ChatScreenState extends State<ChatScreen> {
         transitionsBuilder: (context, animation, _, child) => ClipRRect(
           clipBehavior: animation.isCompleted ? Clip.none : Clip.antiAlias,
           clipper: _SettingsReveal(
-            anchor,
+            openedAt,
             Curves.easeOutCubic.transform(animation.value),
+            closingBounds: animation.status == AnimationStatus.reverse
+                ? anchor.bounds
+                : null,
           ),
           child: child,
         ),
@@ -3963,9 +3962,11 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
 
+    final anchor = _IslandAnchor(island, Navigator.of(context)).bounds();
+    if (anchor == null) return;
     final chosen = await showCornerMenu<VoidCallback>(
       context: context,
-      anchor: _islandBounds(island),
+      anchor: anchor,
       items: [
         if (talks)
           asChat
@@ -4239,6 +4240,22 @@ class _MoveBar extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// An island measured in the Navigator overlay's coordinates.
+class _IslandAnchor {
+  final RenderBox _box;
+  final RenderBox _overlay;
+
+  _IslandAnchor(BuildContext island, NavigatorState navigator)
+    : _box = island.findRenderObject()! as RenderBox,
+      _overlay = navigator.overlay!.context.findRenderObject()! as RenderBox;
+
+  Rect? bounds() {
+    if (!_box.attached || !_box.hasSize || !_overlay.attached) return null;
+    final origin = _box.localToGlobal(Offset.zero, ancestor: _overlay);
+    return origin.isFinite ? origin & _box.size : null;
   }
 }
 

@@ -37,6 +37,7 @@ import 'package:caldo/utils/dates.dart';
 import 'package:caldo/widgets/talk_view.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ClipRRectLayer;
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/intl.dart' show NumberFormat;
@@ -8608,10 +8609,15 @@ IFS= read -r unused
           findsOneWidget,
         );
         // Settings expands from the pill without resizing the page layout.
+        final phoneSize = tester.view.physicalSize;
+        tester.view.physicalSize = Size(2880, phoneSize.height);
+        await tester.pumpAndSettle();
         final settings = find.byTooltip(s.chatSettings);
-        final controls = tester.getRect(
-          find.ancestor(of: settings, matching: find.byType(Island)),
+        final settingsIsland = find.ancestor(
+          of: settings,
+          matching: find.byType(Island),
         );
+        final controls = tester.getRect(settingsIsland);
         await tester.tap(settings);
         await tester.pump();
         await tester.pump();
@@ -8619,11 +8625,10 @@ IFS= read -r unused
         final reveal = find
             .ancestor(of: profile, matching: find.byType(ClipRRect))
             .first;
-        Rect opening() => tester
-            .widget<ClipRRect>(reveal)
-            .clipper!
-            .getClip(tester.getSize(reveal))
-            .outerRect;
+        Rect opening() =>
+            (tester.renderObject(reveal).debugLayer! as ClipRRectLayer)
+                .clipRRect!
+                .outerRect;
 
         expect(opening(), controls);
         await tester.pump(const Duration(milliseconds: 60));
@@ -8631,11 +8636,22 @@ IFS= read -r unused
         expect(opening().height, lessThan(tester.getSize(profile).height));
         await tester.pumpAndSettle();
         expect(tester.widget<ClipRRect>(reveal).clipBehavior, Clip.none);
+        // The covered chat lays out at the new width when it comes back.
+        tester.view.physicalSize = phoneSize;
+        await tester.pumpAndSettle();
         Navigator.of(tester.element(profile)).pop();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 90));
-        expect(opening().width, greaterThan(controls.width));
-        expect(opening().height, lessThan(tester.getSize(profile).height));
+        final resizedControls = tester.getRect(settingsIsland);
+        expect(resizedControls.right, lessThan(controls.left));
+        expect(
+          opening(),
+          Rect.lerp(
+            resizedControls,
+            Offset.zero & tester.getSize(reveal),
+            Curves.easeOutCubic.transform(0.5),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(profile, findsNothing);
 

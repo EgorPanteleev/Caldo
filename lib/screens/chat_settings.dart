@@ -5,19 +5,27 @@ part of 'agents_screen.dart';
 class _SettingsReveal extends CustomClipper<RRect> {
   final Rect anchor;
   final double progress;
+  final Rect? Function()? closingBounds;
 
-  const _SettingsReveal(this.anchor, this.progress);
+  const _SettingsReveal(this.anchor, this.progress, {this.closingBounds});
 
   @override
-  RRect getClip(Size size) => RRect.lerp(
-    RRect.fromRectAndRadius(anchor, Radius.circular(anchor.shortestSide / 2)),
-    RRect.fromRectAndRadius(Offset.zero & size, Radius.zero),
-    progress,
-  )!;
+  RRect getClip(Size size) {
+    // When the page pops, the chat lays out again before the clip is
+    // painted. It may have been covered when the window was resized.
+    final island = closingBounds?.call() ?? anchor;
+    return RRect.lerp(
+      RRect.fromRectAndRadius(island, Radius.circular(island.shortestSide / 2)),
+      RRect.fromRectAndRadius(Offset.zero & size, Radius.zero),
+      progress,
+    )!;
+  }
 
   @override
   bool shouldReclip(_SettingsReveal old) =>
-      anchor != old.anchor || progress != old.progress;
+      anchor != old.anchor ||
+      progress != old.progress ||
+      closingBounds != old.closingBounds;
 }
 
 /// A chat's profile, as a messenger's (asked 2026-12-01, after Telegram's;
