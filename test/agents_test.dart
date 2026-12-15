@@ -8685,47 +8685,42 @@ IFS= read -r unused
         await tester.pumpAndSettle();
         expect(profile, findsNothing);
 
-        // What is done to it, from the ⋮: a menu rising out of its island.
+        // The popup starts as the island and expands without scaling its rows.
+        final more = find.byTooltip(s.chatMore);
         final island = tester.getRect(
-          find
-              .ancestor(
-                of: find.byTooltip(s.chatMore),
-                matching: find.byType(Island),
-              )
-              .first,
+          find.ancestor(of: more, matching: find.byType(Island)),
         );
-        await tester.tap(find.byTooltip(s.chatMore));
+        await tester.tap(more);
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 50));
-        // Scaled about its top right corner, on its way to whole.
-        final growing = tester
-            .widgetList<Transform>(
-              find.ancestor(
-                of: find.text(s.chatMute),
-                matching: find.byType(Transform),
-              ),
-            )
-            .where((t) => t.alignment == Alignment.topRight);
-        expect(growing, hasLength(1));
-        expect(growing.single.transform.entry(0, 0), lessThan(1));
-        final moving = find
+        final menuMaterial = find
             .ancestor(
               of: find.text(s.chatMute),
               matching: find.byType(Material),
             )
             .last;
-        expect(tester.getTopRight(moving).dy, greaterThan(island.top));
-        expect(tester.getTopRight(moving).dy, lessThan(island.center.dy));
+        Path menuOutline() => tester
+            .widget<Material>(menuMaterial)
+            .shape!
+            .getOuterPath(tester.getRect(menuMaterial));
+
+        final pill = menuOutline();
+        expect(pill.getBounds(), island);
+        expect(pill.contains(island.center), isTrue);
+        expect(pill.contains(island.topLeft + const Offset(5, 5)), isFalse);
+        final rowSize = tester.getSize(find.text(s.chatMute));
+        await tester.pump(const Duration(milliseconds: 50));
+        final growing = menuOutline().getBounds();
+        expect(growing.topRight, island.topRight);
+        expect(growing.width, greaterThan(island.width));
+        expect(growing.height, greaterThan(island.height));
+        expect(tester.getSize(find.text(s.chatMute)), rowSize);
         await tester.pumpAndSettle();
-        final menu = tester.getRect(
-          find
-              .ancestor(
-                of: find.text(s.chatMute),
-                matching: find.byType(Material),
-              )
-              .last,
-        );
+        final menu = tester.getRect(menuMaterial);
+        final open = menuOutline();
+        expect(open.getBounds(), menu);
+        expect(open.contains(menu.topLeft + const Offset(5, 5)), isTrue);
         expect(menu.topRight, island.topRight);
+        expect(menu.height, greaterThan(growing.height));
         // Ended: started again from the menu, as from under the chat.
         expect(find.text(s.chatAgain), findsNWidgets(2));
         expect(find.text(s.chatMute), findsOneWidget);
