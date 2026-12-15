@@ -4,6 +4,7 @@ import 'dart:ui' show FragmentProgram, ImageFilter;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
@@ -261,8 +262,8 @@ class HeadRoom extends InheritedWidget {
 }
 
 /// A screen whose top — the phone's status bar, the header, a row of groups
-/// under it — stands on frosted glass over what scrolls up beneath it, as
-/// the tab bar does at the foot. What passes under is blurred and dimmed
+/// under it — is clear at rest and picks up its surface as content scrolls
+/// beneath it. What passes under is blurred and dimmed
 /// into the ground, the blur thinning out towards the head's foot so there
 /// is no edge where the glass ends. A list cut off square at the header's
 /// foot, and running sharp under the groups, was asked to be blurred.
@@ -270,7 +271,7 @@ class HeadRoom extends InheritedWidget {
 /// The body is laid out the full height and given the head's height as
 /// [HeadRoom] in the same frame. A desktop's wide window has no status bar
 /// and lays the head above the body as before.
-class GlassTop extends StatelessWidget {
+class GlassTop extends StatefulWidget {
   final Widget head;
   final Widget body;
   final double _minHeadHeight;
@@ -314,7 +315,60 @@ class GlassTop extends StatelessWidget {
   static double leadOf(double head) => (head / 3).clamp(16.0, 44.0);
 
   @override
+  State<GlassTop> createState() => _GlassTopState();
+}
+
+class _GlassTopState extends State<GlassTop> {
+  final _strength = ValueNotifier(0.0);
+  BuildContext? _list;
+  var _pending = false;
+
+  void _readScroll() {
+    _pending = false;
+    if (!mounted) return;
+    if (_list?.mounted == false) _list = null;
+    final list = _list;
+    final position = list == null ? null : Scrollable.maybeOf(list)?.position;
+    // Let roughly half a row pass under the head before it reaches its
+    // chosen look. Overscroll at the top keeps it clear.
+    final offset =
+        position != null && position.hasPixels && position.hasContentDimensions
+        ? position.pixels - position.minScrollExtent
+        : 0.0;
+    _strength.value = (offset / 32).clamp(0.0, 1.0);
+  }
+
+  void _readAfterLayout() {
+    if (_pending) return;
+    _pending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _readScroll());
+  }
+
+  bool _onScroll(ScrollMetrics metrics, int depth, BuildContext? source) {
+    if (depth != 0 || metrics.axisDirection != AxisDirection.down) {
+      return false;
+    }
+    _list = source;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      _readAfterLayout();
+    } else {
+      _readScroll();
+    }
+    return false;
+  }
+
+  @override
+  void dispose() {
+    _strength.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final GlassTop(:head, :body, :below, :fade, :_minHeadHeight) = widget;
+    // The list can disappear when a project empties or the vault locks.
+    if (_list != null) _readAfterLayout();
     if (Desk.wideOf(context)) {
       return Column(
         children: [
@@ -334,13 +388,28 @@ class GlassTop extends StatelessWidget {
           LayoutId(
             id: _Part.body,
             child: LayoutBuilder(
-              builder: (context, box) =>
-                  HeadRoom(height: (box as _UnderHead).head, child: body),
+              builder: (context, box) => HeadRoom(
+                height: (box as _UnderHead).head,
+                child: NotificationListener<ScrollMetricsNotification>(
+                  onNotification: (n) =>
+                      _onScroll(n.metrics, n.depth, n.context),
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: (n) =>
+                        _onScroll(n.metrics, n.depth, n.context),
+                    child: body,
+                  ),
+                ),
+              ),
             ),
           ),
           LayoutId(
             id: _Part.glass,
-            child: _Glass(fade: fade),
+            child: ValueListenableBuilder<double>(
+              valueListenable: _strength,
+              builder: (context, strength, _) => strength == 0
+                  ? const SizedBox.expand()
+                  : _Glass(fade: fade, strength: strength),
+            ),
           ),
           // Taps on the head stay there rather than reaching a card blurred
           // under it.
@@ -357,7 +426,7 @@ class GlassTop extends StatelessWidget {
               ),
             ),
           ),
-          if (below != null) LayoutId(id: _Part.below, child: below!),
+          if (below != null) LayoutId(id: _Part.below, child: below),
         ],
       ),
     );
@@ -435,8 +504,9 @@ class _UnderHead extends BoxConstraints {
 /// blur among them they can't be faded out, and the glass ends square.
 class _Glass extends StatelessWidget {
   final double? fade;
+  final double strength;
 
-  const _Glass({this.fade});
+  const _Glass({this.fade, required this.strength});
 
   /// Where the bands hand over to the smooth part.
   static const _light = 2.0;
@@ -460,6 +530,7 @@ class _Glass extends StatelessWidget {
             p,
             Theme.of(context).brightness,
           );
+          final fill = colour.withValues(alpha: colour.a * strength);
           Widget layers(Placing? at, List<Effect> effects, EffectTile? tile) {
             return Stack(
               children: [
@@ -473,17 +544,18 @@ class _Glass extends StatelessWidget {
                         tile: tile,
                         ratio: MediaQuery.devicePixelRatioOf(context),
                         lead: lead,
+                        strength: strength,
                       ),
                     ),
                   )
-                else if (colour.a > 0)
+                else if (fill.a > 0)
                   Positioned.fill(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: [colour, colour, colour.withValues(alpha: 0)],
+                          colors: [fill, fill, fill.withValues(alpha: 0)],
                           stops: stops,
                         ),
                       ),
@@ -533,7 +605,9 @@ class _Glass extends StatelessWidget {
             final height = box.maxHeight;
             final lead = math.min(height, fade ?? GlassTop.leadOf(height));
             final full = height > 0 ? (height - lead) / height : 0.0;
-            final colour = drawn.colour;
+            final colour = drawn.colour.withValues(
+              alpha: drawn.colour.a * strength,
+            );
             return DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -560,6 +634,7 @@ class _Glass extends StatelessWidget {
               colour: drawn.colour,
               effects: drawn.effects,
               ratio: ratio,
+              strength: strength,
               lead: math.min(
                 box.maxHeight,
                 fade ?? GlassTop.leadOf(box.maxHeight),
@@ -584,7 +659,11 @@ class _Glass extends StatelessWidget {
           shaderCallback: (rect) => LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: const [Colors.white, Colors.white, Color(0x00FFFFFF)],
+            colors: [
+              Colors.white.withValues(alpha: strength),
+              Colors.white.withValues(alpha: strength),
+              const Color(0x00FFFFFF),
+            ],
             stops: [0, full, 1],
           ).createShader(rect),
           child: const SurfaceBox(
@@ -605,6 +684,9 @@ class _Glass extends StatelessWidget {
     double full,
     double lead,
   ) {
+    if (strength < 1) {
+      effects = [for (final effect in effects) effect.atStrength(strength)];
+    }
     final ratio = MediaQuery.devicePixelRatioOf(context);
     final most = Effects.mostBlur(effects);
     final all = Effects.stages(effects, ratio: ratio, at: at);
@@ -702,6 +784,7 @@ class _FadingSolid extends CustomPainter {
   final EffectTile? tile;
   final double ratio;
   final double lead;
+  final double strength;
 
   // Drawn again from its tile once that is in, and holding it
   // ([Effects.tileOf]); a glass's own [tile] is held by its builder.
@@ -711,6 +794,7 @@ class _FadingSolid extends CustomPainter {
     this.tile,
     required this.ratio,
     required this.lead,
+    required this.strength,
   }) : super(
          repaint: tile == null ? Effects.tileOf(effects, colour, ratio) : null,
        );
@@ -743,14 +827,14 @@ class _FadingSolid extends CustomPainter {
     }
 
     final full = size.height - lead;
-    strip(0, full, 1);
+    strip(0, full, strength);
     // Two pixels a strip.
     final steps = (lead * ratio / 2).ceil();
     for (var i = 0; i < steps; i++) {
       strip(
         full + lead * i / steps,
         full + lead * (i + 1) / steps,
-        1 - (i + 0.5) / steps,
+        strength * (1 - (i + 0.5) / steps),
       );
     }
   }
@@ -761,6 +845,7 @@ class _FadingSolid extends CustomPainter {
       tile != old.tile ||
       ratio != old.ratio ||
       lead != old.lead ||
+      strength != old.strength ||
       !listEquals(effects, old.effects);
 }
 

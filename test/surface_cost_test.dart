@@ -1,4 +1,4 @@
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' show ImageFilter, TileMode;
 
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
@@ -151,15 +151,78 @@ void main() {
   }, skip: !Effects.shaders);
 
   testWidgets('a solid head fades out without a mask', (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
     await pumpIn(
       tester,
       Look.defaults.withEffects(Surface.head, [tint]),
       () => GlassTop(
         head: const SizedBox(height: 60),
-        body: ListView(children: const [SizedBox(height: 900)]),
+        body: ListView(
+          controller: controller,
+          children: const [SizedBox(height: 900)],
+        ),
       ),
     );
+    controller.jumpTo(32);
+    await tester.pump();
     expect(find.byType(ShaderMask), findsNothing);
+  });
+
+  testWidgets('the head picks up its preset as rows scroll under it', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    final hasRows = ValueNotifier(true);
+    addTearDown(controller.dispose);
+    addTearDown(hasRows.dispose);
+    await pumpIn(
+      tester,
+      Look.defaults.withEffects(Surface.head, [blur]),
+      () => ValueListenableBuilder<bool>(
+        valueListenable: hasRows,
+        builder: (context, show, _) => GlassTop(
+          fade: 0,
+          head: const SizedBox(height: 60),
+          body: show
+              ? Builder(
+                  builder: (context) => ListView(
+                    controller: controller,
+                    padding: EdgeInsets.only(top: HeadRoom.of(context)),
+                    children: const [SizedBox(height: 1200)],
+                  ),
+                )
+              : const SizedBox.expand(),
+        ),
+      ),
+    );
+    final filters = find.byType(BackdropFilter);
+    expect(filters, findsNothing);
+
+    final sigma = blur.number('radius') * Effects.headApart;
+    for (final (offset, strength) in [(16.0, 0.5), (80.0, 1.0)]) {
+      controller.jumpTo(offset);
+      await tester.pump();
+      expect(
+        tester.widget<BackdropFilter>(filters).filter,
+        ImageFilter.blur(
+          sigmaX: sigma * strength,
+          sigmaY: sigma * strength,
+          tileMode: TileMode.mirror,
+        ),
+      );
+    }
+
+    controller.jumpTo(0);
+    await tester.pump();
+    expect(filters, findsNothing);
+
+    controller.jumpTo(80);
+    await tester.pump();
+    expect(filters, findsOneWidget);
+    hasRows.value = false;
+    await tester.pumpAndSettle();
+    expect(filters, findsNothing);
   });
 
   testWidgets('glass cards read one copy of the screen between them', (
