@@ -63,6 +63,9 @@ class SurfaceBox extends StatefulWidget {
   }) {
     final look = Look.current;
     final brightness = Theme.of(context).brightness;
+    if (surface == Surface.calendar && look.calendarUsesGround(brightness)) {
+      return (colour: Colors.transparent, glass: false, effects: const []);
+    }
     final set = look.colourOf(surface, brightness);
     final Color drawnColour;
     if (colour != null && surface.owns) {
@@ -135,6 +138,24 @@ class _SurfaceBoxState extends State<SurfaceBox> {
     var built = drawn.glass
         ? _glass(context, drawn.colour, drawn.effects)
         : _solid(context, drawn.colour, drawn.effects);
+    if (widget.surface == Surface.ground &&
+        (drawn.colour.a < 1 || drawn.glass)) {
+      // Screens always blend with the theme's base. A tab's parent and a
+      // route sliding over another route can both have painted Screens too.
+      final base = Look.defaults.stockIn(
+        Surface.ground,
+        AppTheme.of(context),
+        Theme.of(context).brightness,
+      );
+      built = DecoratedBox(
+        decoration: BoxDecoration(
+          color: base.withValues(alpha: 1),
+          borderRadius: oval ? null : radius,
+          shape: oval ? BoxShape.circle : BoxShape.rectangle,
+        ),
+        child: built,
+      );
+    }
     if (widget.rim case final side?) {
       built = DecoratedBox(
         position: DecorationPosition.foreground,
