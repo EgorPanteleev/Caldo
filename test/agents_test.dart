@@ -3738,6 +3738,32 @@ IFS= read -r unused
         expect(Directory(none.root).existsSync(), isTrue);
       });
 
+      test(
+        'restores a missing checkout when the launch folder still exists',
+        () async {
+          final other = '$home/src/other';
+          Directory(other).createSync(recursive: true);
+          File('$other/b.txt').writeAsStringSync('b');
+          await git(other, ['init', '-q']);
+          await git(other, ['add', '.']);
+          await git(other, ['commit', '-qm', 'first']);
+          final made = await Workspace.make(home, chat, [
+            '$home/src/app',
+            other,
+          ]);
+          final missing = '${made.root}/other';
+          File('${made.root}/app/local.txt').writeAsStringSync('kept');
+          await git(other, ['worktree', 'remove', missing]);
+          expect(Directory(made.cwd).existsSync(), isTrue);
+          expect(Directory(missing).existsSync(), isFalse);
+
+          await Workspace.of(made.toJson())!.restoreIfMissing(home);
+
+          expect(File('$missing/b.txt').readAsStringSync(), 'b');
+          expect(File('${made.root}/app/local.txt').readAsStringSync(), 'kept');
+        },
+      );
+
       test('a folder not there is said', () async {
         expect(
           () => Workspace.make(home, chat, ['$home/nowhere']),
