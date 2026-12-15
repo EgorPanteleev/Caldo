@@ -8607,8 +8607,39 @@ IFS= read -r unused
           find.ancestor(of: find.text('Alpha'), matching: find.byType(Island)),
           findsOneWidget,
         );
-        // What is done to it, from the ⋮: a menu growing out of the top
-        // right corner of its island, not a sheet from below.
+        // Settings expands from the pill without resizing the page layout.
+        final settings = find.byTooltip(s.chatSettings);
+        final controls = tester.getRect(
+          find.ancestor(of: settings, matching: find.byType(Island)),
+        );
+        await tester.tap(settings);
+        await tester.pump();
+        await tester.pump();
+        final profile = find.byType(ChatProfileScreen);
+        final reveal = find
+            .ancestor(of: profile, matching: find.byType(ClipRRect))
+            .first;
+        Rect opening() => tester
+            .widget<ClipRRect>(reveal)
+            .clipper!
+            .getClip(tester.getSize(reveal))
+            .outerRect;
+
+        expect(opening(), controls);
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(opening().width, greaterThan(controls.width));
+        expect(opening().height, lessThan(tester.getSize(profile).height));
+        await tester.pumpAndSettle();
+        expect(tester.widget<ClipRRect>(reveal).clipBehavior, Clip.none);
+        Navigator.of(tester.element(profile)).pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 90));
+        expect(opening().width, greaterThan(controls.width));
+        expect(opening().height, lessThan(tester.getSize(profile).height));
+        await tester.pumpAndSettle();
+        expect(profile, findsNothing);
+
+        // What is done to it, from the ⋮: a menu rising out of its island.
         final island = tester.getRect(
           find
               .ancestor(
@@ -8631,6 +8662,14 @@ IFS= read -r unused
             .where((t) => t.alignment == Alignment.topRight);
         expect(growing, hasLength(1));
         expect(growing.single.transform.entry(0, 0), lessThan(1));
+        final moving = find
+            .ancestor(
+              of: find.text(s.chatMute),
+              matching: find.byType(Material),
+            )
+            .last;
+        expect(tester.getTopRight(moving).dy, greaterThan(island.top));
+        expect(tester.getTopRight(moving).dy, lessThan(island.center.dy));
         await tester.pumpAndSettle();
         final menu = tester.getRect(
           find

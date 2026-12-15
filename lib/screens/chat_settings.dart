@@ -1,5 +1,25 @@
 part of 'agents_screen.dart';
 
+/// Reveals the full-size page through an opening that starts as the island.
+/// The page keeps its layout throughout the transition.
+class _SettingsReveal extends CustomClipper<RRect> {
+  final Rect anchor;
+  final double progress;
+
+  const _SettingsReveal(this.anchor, this.progress);
+
+  @override
+  RRect getClip(Size size) => RRect.lerp(
+    RRect.fromRectAndRadius(anchor, Radius.circular(anchor.shortestSide / 2)),
+    RRect.fromRectAndRadius(Offset.zero & size, Radius.zero),
+    progress,
+  )!;
+
+  @override
+  bool shouldReclip(_SettingsReveal old) =>
+      anchor != old.anchor || progress != old.progress;
+}
+
 /// A chat's profile, as a messenger's (asked 2026-12-01, after Telegram's;
 /// opened from its head): its logo, name and state large, what is done to
 /// it as tiles, its task, what it has spent, its settings, then what it

@@ -289,8 +289,7 @@ Future<T?> showAppMenu<T>({
 );
 
 /// A menu dropping over [anchor] (a rect on the screen), its top right
-/// corner on the anchor's, and growing out of that corner as it opens
-/// (asked 2026-12-09 for the chat's ⋮): scaled up from it, never faded.
+/// corner on the anchor's. It rises from inside the island as it scales up.
 /// [items] as in [showAppMenu], on the menus' surface; a tap on one pops
 /// the menu with its value.
 Future<T?> showCornerMenu<T>({
@@ -383,14 +382,19 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
           // Only while it moves: a scale at rest is a layer for nothing.
           child: AnimatedBuilder(
             animation: animation,
-            builder: (context, child) => animation.value == 1
+            builder: (context, child) =>
+                animation.value == 1 || MediaQuery.disableAnimationsOf(context)
                 ? child!
-                : Transform.scale(
-                    scale: animation.value,
-                    alignment: AlignmentDirectional.topEnd.resolve(
-                      Directionality.of(context),
+                : Transform.translate(
+                    offset: Offset(
+                      0,
+                      anchor.height / 2 * (1 - animation.value),
                     ),
-                    child: child,
+                    child: Transform.scale(
+                      scale: animation.value,
+                      alignment: Alignment.topRight,
+                      child: child,
+                    ),
                   ),
             child: menu,
           ),
