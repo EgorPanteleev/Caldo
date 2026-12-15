@@ -4898,10 +4898,20 @@ IFS= read -r unused
     });
 
     testWidgets('the head\'s islands float over the talk', (tester) async {
+      tester.view.viewPadding = const FakeViewPadding(bottom: 72);
+      tester.view.padding = const FakeViewPadding(bottom: 72);
       final now = DateTime.now();
       final agents = Agents.instance
         ..signedInForTest = true
-        ..talksForTest = ((chat) => TalkFeed.held(chat, const []))
+        ..talksForTest = ((chat) => TalkFeed.held(chat, [
+          ChatItem(
+            id: 'hello',
+            seq: 1,
+            kind: 'text',
+            body: const {'text': 'Hello'},
+            at: now,
+          ),
+        ]))
         ..workers = [
           AgentWorker(
             id: 'worker',
@@ -4944,6 +4954,16 @@ IFS= read -r unused
       for (final island in tester.widgetList<Island>(find.byType(Island))) {
         expect(island.onGround, isTrue);
       }
+      final viewport = find.descendant(
+        of: find.byType(TalkView),
+        matching: find.byType(CustomScrollView),
+      );
+      final bottom = tester.getRect(find.byType(ChatScreen)).bottom;
+      expect(tester.getRect(viewport).bottom, closeTo(bottom, 1));
+      expect(
+        tester.getRect(find.byType(TextField)).bottom,
+        lessThan(bottom - 24),
+      );
     });
 
     Future<void> sendWhileAway(

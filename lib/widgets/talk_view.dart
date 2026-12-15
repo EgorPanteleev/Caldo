@@ -62,8 +62,8 @@ class TalkView extends StatefulWidget {
   /// Room left at the top and foot of the list.
   final EdgeInsets padding;
 
-  /// Extra viewport behind the glass composer, also reserved in the scroll
-  /// extent so the latest message can still settle above it.
+  /// Extra viewport behind the composer and system gesture area, also
+  /// reserved in the scroll extent so the latest message settles above it.
   final double bottomOverlap;
 
   /// Where the chat was last read on the device, so it opens at what came

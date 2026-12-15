@@ -3,6 +3,7 @@ import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
+import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/screens/tasks_screen.dart';
 import 'package:caldo/screens/calendar_screen.dart';
 import 'package:caldo/screens/home_screen.dart';
@@ -10,6 +11,7 @@ import 'package:caldo/screens/search_screen.dart';
 import 'package:caldo/screens/settings_screen.dart';
 import 'package:caldo/screens/task_edit_screen.dart';
 import 'package:caldo/services/account.dart';
+import 'package:caldo/services/agents.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
@@ -2748,6 +2750,57 @@ void main() {
     expect(title(), 'Board');
     expect(find.text('Schedule'), findsNothing);
     expect(find.text('Done'), findsNothing);
+    await drainDatabase(tester);
+  });
+
+  testWidgets('the Agents list runs behind the Android gesture bar', (
+    tester,
+  ) async {
+    tester.view.viewPadding = const FakeViewPadding(bottom: 72);
+    tester.view.padding = const FakeViewPadding(bottom: 72);
+    final agents = Agents.instance
+      ..signedInForTest = true
+      ..workers = [
+        AgentWorker(
+          id: 'gesture-bar-worker',
+          name: 'Desk',
+          seenAt: DateTime.now(),
+          dirs: const [],
+          agents: const [],
+        ),
+      ]
+      ..chats = [
+        Chat(
+          id: 'gesture-bar-chat',
+          workerId: 'gesture-bar-worker',
+          title: 'Gesture bar chat',
+          agent: 'claude',
+          state: ChatState.finished,
+          updatedAt: DateTime.now(),
+        ),
+      ];
+    addTearDown(() {
+      agents
+        ..signedInForTest = null
+        ..workers = const []
+        ..chats = const [];
+    });
+    await pumpScreen(tester, const HomeScreen(start: AppScreen.agents));
+    final list = find.descendant(
+      of: find.byType(AgentsScreen),
+      matching: find.byType(ListView),
+    );
+    final bottom = tester.getRect(find.byType(HomeScreen)).bottom;
+    expect(tester.getRect(list).bottom, bottom);
+    expect(
+      tester.widget<ListView>(list).padding,
+      isA<EdgeInsets>().having(
+        (padding) => padding.bottom,
+        'bottom',
+        BarRoom.room + 24 + 16,
+      ),
+    );
+    expect(tester.getRect(find.byKey(tabBarKey)).bottom, lessThan(bottom - 24));
     await drainDatabase(tester);
   });
 
