@@ -52,6 +52,28 @@ class SurfaceBox extends StatefulWidget {
     required this.child,
   });
 
+  static Color _groundBaseOf(BuildContext context) => Look.defaults
+      .stockIn(
+        Surface.ground,
+        AppTheme.of(context),
+        Theme.of(context).brightness,
+      )
+      .withValues(alpha: 1);
+
+  /// The colour a fade can blend into on Screens. Grain and other effects
+  /// that vary across the screen have no single colour to match.
+  static Color groundColourOf(BuildContext context) {
+    final ground = drawnOf(context, Surface.ground);
+    final fill = ground.glass
+        ? ground.colour
+        : Effects.fillOf([
+                for (final effect in ground.effects)
+                  if (effect.kind != EffectKind.noise) effect,
+              ], ground.colour) ??
+              ground.colour;
+    return Color.alphaBlend(fill, _groundBaseOf(context));
+  }
+
   /// [surface] as it is drawn in [context] by the look in force: its
   /// colour, its effects, and so whether a glass, with what a place was
   /// built with ([colour], [effects]) where its own are not set.
@@ -142,14 +164,9 @@ class _SurfaceBoxState extends State<SurfaceBox> {
         (drawn.colour.a < 1 || drawn.glass)) {
       // Screens always blend with the theme's base. A tab's parent and a
       // route sliding over another route can both have painted Screens too.
-      final base = Look.defaults.stockIn(
-        Surface.ground,
-        AppTheme.of(context),
-        Theme.of(context).brightness,
-      );
       built = DecoratedBox(
         decoration: BoxDecoration(
-          color: base.withValues(alpha: 1),
+          color: SurfaceBox._groundBaseOf(context),
           borderRadius: oval ? null : radius,
           shape: oval ? BoxShape.circle : BoxShape.rectangle,
         ),
