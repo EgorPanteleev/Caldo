@@ -105,11 +105,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// page runs on under the bar, so what scrolls is seen through its
   /// frosting, and leaves that much room at the end of its scroll; the two
   /// with a field rest it in the bar's room too.
-  Widget _room(int i) => BarRoom(
-    height: BarRoom.room,
-    foot: _feet[i],
-    child: _behind(i, _pages[i]),
-  );
+  Widget _room(int i, double gestureInset) {
+    final below = i == _agentsPage ? gestureInset : 0.0;
+    final page = BarRoom(
+      height: BarRoom.room + below,
+      foot: _feet[i],
+      child: _behind(i, _pages[i]),
+    );
+    if (i != _agentsPage) return page;
+    // Let the Agents list paint into the system gesture area while the
+    // tab pill stays in the safe area.
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [Positioned.fill(bottom: -below, child: page)],
+    );
+  }
 
   /// A screen not on show keeps its state but not its animations: an
   /// `IndexedStack` leaves the screens behind the current one ticking, and
@@ -482,6 +492,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           : const SizedBox(width: double.infinity),
     );
     if (Desk.wideOf(context)) return _wide(p, fullScreenBanner);
+    final below = MediaQuery.viewPaddingOf(context).bottom;
     final pages = TaskViews(
       shown: [
         for (final view in taskViews)
@@ -491,12 +502,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       child: CardsCopy(
         child: IndexedStack(
           index: _index,
-          children: [for (var i = 0; i < _pages.length; i++) _room(i)],
+          children: [for (var i = 0; i < _pages.length; i++) _room(i, below)],
         ),
       ),
     );
-    // The gesture bar's height, which the shell keeps clear below it.
-    final below = MediaQuery.viewPaddingOf(context).bottom;
     final screen = SafeArea(
       // The strip at the foot of the screen stays reserved while the
       // keyboard is over it. Android stops counting the gesture bar as
@@ -518,7 +527,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       child: ShellCopy(
         copy: _shellCopy,
         child: Stack(
-          // The bar's ground runs on below, under the gesture bar.
+          // The Agents list and the other tabs' bar fade can paint into
+          // the gesture area below the safe bounds.
           clipBehavior: Clip.none,
           children: [
             Column(
@@ -539,12 +549,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             // more towards the bottom, so the bar isn't a pill pasted on top
             // of bright cards. Goes with the bar. It runs on under the
             // gesture bar, or it would stop on a line where the screen does.
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: -below,
-              child: _WhileKeyboardDown(child: _BarGround(below: below)),
-            ),
+            if (_index != _agentsPage || below == 0)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: -below,
+                child: _WhileKeyboardDown(child: _BarGround(below: below)),
+              ),
             // Over the screen rather than under it, so the ground the screen
             // stands on runs on beneath the bar. It goes while the keyboard is
             // up: the screen's field is brought up in its place and rides the

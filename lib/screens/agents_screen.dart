@@ -3690,14 +3690,13 @@ class _ChatScreenState extends State<ChatScreen> {
     final heldTalk = canEditFirst && talk != null;
     // Let messages pass behind the glass when the composer meets the list.
     // Standalone notices and attachment previews need their own space.
-    final composerOverlap =
+    final composerFloats =
         (heldTalk || asChat && chat.inChat && live) &&
-            later.isEmpty &&
-            away == null &&
-            _files.isEmpty &&
-            _editing == null
-        ? _InputRow.glassOverlap
-        : 0.0;
+        later.isEmpty &&
+        away == null &&
+        _files.isEmpty &&
+        _editing == null;
+    final gestureInset = MediaQuery.viewPaddingOf(context).bottom;
     final again = chat != null && !live && chat.state != ChatState.asked
         ? Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
@@ -3763,7 +3762,7 @@ class _ChatScreenState extends State<ChatScreen> {
       child: _ComposerLayout(
         expanded: expanded ? composer() : null,
         onCollapse: _collapseComposer,
-        child: Column(
+        builder: (context, layout) => Column(
           children: [
             // The head's islands float over what is said, nothing behind
             // them but what passes under (asked 2026-12-09), as the
@@ -3792,9 +3791,16 @@ class _ChatScreenState extends State<ChatScreen> {
                     if (chat?.taskUuid case final task?) _TaskBar(uuid: task),
                   ],
                 ),
-                body: Builder(
-                  builder: (context) {
+                body: LayoutBuilder(
+                  builder: (context, transcript) {
                     final room = HeadRoom.of(context);
+                    // The composer grows with its text. Use the actual space
+                    // below the transcript to reach the gesture area.
+                    final bottomOverlap =
+                        gestureInset +
+                        (composerFloats
+                            ? layout.maxHeight - transcript.maxHeight
+                            : 0.0);
                     final talking =
                         !(chat == null &&
                             _agents.signedIn &&
@@ -3827,7 +3833,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                           line: _BegunLine(chat: sub),
                                         ),
                                 ],
-                                bottomOverlap: composerOverlap,
+                                bottomOverlap: bottomOverlap,
                                 // Nobody is working on a computer that is away.
                                 working:
                                     away == null &&
@@ -5165,12 +5171,12 @@ class _TermKey extends StatelessWidget {
 class _ComposerLayout extends StatelessWidget {
   final Widget? expanded;
   final VoidCallback onCollapse;
-  final Widget child;
+  final LayoutWidgetBuilder builder;
 
   const _ComposerLayout({
     required this.expanded,
     required this.onCollapse,
-    required this.child,
+    required this.builder,
   });
 
   @override
@@ -5187,7 +5193,7 @@ class _ComposerLayout extends StatelessWidget {
           offstage: expanded != null,
           child: FocusTraversalGroup(
             descendantsAreTraversable: expanded == null,
-            child: child,
+            child: LayoutBuilder(builder: builder),
           ),
         ),
         if (expanded != null)
@@ -5254,7 +5260,6 @@ class _InputRow extends StatelessWidget {
   static const _inset = 3.0;
   static const _top = 2.0;
   static const _textPadding = EdgeInsets.fromLTRB(16, 14, 6, 14);
-  static const glassOverlap = _buttonSize + 2 * _inset + _top;
 
   bool _canExpand(BuildContext context, TextStyle style, double fieldWidth) {
     if (controller.text.isEmpty) return false;
