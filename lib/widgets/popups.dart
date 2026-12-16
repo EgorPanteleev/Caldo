@@ -353,11 +353,17 @@ class _IslandPopupRoute<T> extends DimmedPopupRoute<T> {
         final top = anchor.top
             .clamp(safe.top, safe.top + math.max(0.0, available - 96))
             .toDouble();
-        final left = math.max(safe.left + 8, anchor.left);
-        final width = math.max(
+        final availableWidth = math.max(
           0.0,
-          math.min(anchor.width, box.maxWidth - safe.right - 8 - left),
+          box.maxWidth - safe.horizontal - 16,
         );
+        final width = math.min(anchor.width, availableWidth);
+        final minLeft = safe.left + 8;
+        // Fit the popup before positioning it in case the anchor has moved
+        // off-screen while the window was resized.
+        final left = anchor.left
+            .clamp(minLeft, minLeft + (availableWidth - width))
+            .toDouble();
         return Stack(
           children: [
             Positioned(
