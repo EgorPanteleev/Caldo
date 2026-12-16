@@ -3086,15 +3086,61 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// A tap on a message of the user's own: edited in the field, as a
   /// messenger's are, or copied.
-  Future<void> _saidTapped(ChatItem item, {required bool canEdit}) async {
+  Future<void> _saidTapped(
+    ChatItem item,
+    BuildContext bubble, {
+    required bool read,
+    required bool canEdit,
+  }) async {
     final s = S.of(context);
-    final what = await choose<String>(
-      context,
-      title: item.text.trim().split('\n').first,
-      selected: null,
-      options: [
-        if (canEdit) Option('edit', s.chatEdit, icon: Icons.edit_outlined),
-        Option('copy', s.chatCopy, icon: Icons.copy_rounded),
+    final at = item.at;
+    final what = await showMessageMenu<String>(
+      bubble: bubble,
+      items: [
+        if (at != null) ...[
+          PopupMenuItem<String>(
+            enabled: false,
+            child: Row(
+              children: [
+                Icon(
+                  TalkFeed.pending(item)
+                      ? Icons.schedule_rounded
+                      : read
+                      ? Icons.done_all_rounded
+                      : Icons.done_rounded,
+                  size: 20,
+                ),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    Dates.time(
+                      at,
+                      h24: MediaQuery.alwaysUse24HourFormatOf(context),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const PopupMenuDivider(),
+        ],
+        PopupMenuItem(
+          value: 'copy',
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.copy_outlined),
+            title: Text(s.chatCopy),
+          ),
+        ),
+        if (canEdit)
+          PopupMenuItem(
+            value: 'edit',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.edit_outlined),
+              title: Text(s.chatEdit),
+            ),
+          ),
       ],
     );
     if (what == null || !mounted) return;
@@ -3872,12 +3918,14 @@ class _ChatScreenState extends State<ChatScreen> {
                                     // A held chat's first message is edited as the task
                                     // it was made as; what was said after it waits in
                                     // the server for its worker, and is only copied.
-                                    onSaid: (item) =>
+                                    onSaid: (item, bubble, read) =>
                                         heldTalk &&
                                             item.id == 'u${Wire.openingKey}'
                                         ? _editHeld(chat)
                                         : _saidTapped(
                                             item,
+                                            bubble,
+                                            read: read,
                                             canEdit:
                                                 canCompose &&
                                                 !heldTalk &&

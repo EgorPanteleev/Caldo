@@ -2214,7 +2214,7 @@ IFS= read -r unused
             feed: feed,
             working: false,
             onAnswer: (_, _, _) {},
-            onSaid: (item) => tapped.add(item.id),
+            onSaid: (item, _, _) => tapped.add(item.id),
           ),
         ),
       ),
@@ -6176,6 +6176,76 @@ IFS= read -r unused
       );
       expect(saidInTalk('Something else'), findsOneWidget);
       expect(saidInTalk('Do it'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('the message popup shows the stamp and opens copy and edit', (
+      tester,
+    ) async {
+      final now = DateTime.now();
+      final at = DateTime(now.year, now.month, now.day, 9, 17);
+      await openBegun(
+        tester,
+        items: [
+          {
+            'id': 'u1',
+            'seq': 0,
+            'kind': 'user',
+            'body': {'text': 'Original message'},
+            'at': at.toIso8601String(),
+          },
+        ],
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final copied = <String>[];
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add(call.arguments['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
+      final message = saidInTalk('Original message');
+      final stamp = Dates.time(
+        at,
+        h24: MediaQuery.alwaysUse24HourFormatOf(tester.element(message)),
+      );
+      await tester.tap(message);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final menu = find.byWidgetPredicate(
+        (widget) => widget is SurfaceBox && widget.surface == Surface.menus,
+      );
+      expect(
+        find.descendant(of: menu, matching: find.text(stamp)),
+        findsOneWidget,
+      );
+      final copy = find.descendant(
+        of: menu,
+        matching: find.text(S.forCode('en').chatCopy),
+      );
+      await tester.tap(copy);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(copied, ['Original message']);
+      expect(copy, findsNothing);
+
+      ScaffoldMessenger.of(tester.element(message)).removeCurrentSnackBar();
+      await tester.tap(message);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final s = S.forCode('en');
+      await tester.tap(find.text(s.chatEdit));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text(s.chatEditing), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Original message',
+      );
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
