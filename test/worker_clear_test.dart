@@ -35,6 +35,107 @@ Future<void> _until(bool Function() condition) async {
 }
 
 void main() {
+  test('a Codex chat records the stated outcome of each turn', () async {
+    final dir = Directory.systemTemp.createTempSync('caldo_worker_status');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    const ask = ChatAsk(
+      id: '00000000-0000-4000-8000-000000000001',
+      agent: 'codex',
+      title: 'Status',
+      permission: 'full',
+    );
+    final states = <String>[];
+    final items = <Map<String, dynamic>>[];
+    final client = SupabaseClient(
+      'http://localhost:54321',
+      'test-key',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+      httpClient: MockClient((request) async {
+        final table = request.url.pathSegments.last;
+        if (table == 'chats' && request.method == 'PATCH') {
+          final row = jsonDecode(request.body) as Map;
+          if (row['state'] case final String state) states.add(state);
+        }
+        if (table == 'chat_items' && request.method == 'POST') {
+          items.addAll(
+            (jsonDecode(request.body) as List).cast<Map<String, dynamic>>(),
+          );
+        }
+        if (request.method == 'GET') {
+          return http.Response('[]', 200, request: request);
+        }
+        return http.Response('', 204, request: request);
+      }),
+    );
+    addTearDown(client.dispose);
+    final worker = Worker(
+      remote: _Remote(client),
+      tmux: Tmux(dir: dir.path),
+      book: AgentBook(home: dir.path, config: dir.path),
+      state: WorkerState(File('${dir.path}/state')),
+      home: dir.path,
+    );
+    const spec = AgentSpec(id: 'codex', label: 'Codex', command: []);
+    final chat = await worker.attachTalkForTest(
+      ask,
+      spec,
+      (sink) => CodexTalk(ask, sink, dir: dir.path)
+        ..env = [
+          'sh',
+          '-c',
+          r'''
+reply() {
+  id=${1#*\"id\":}
+  printf '{"id":%s,"result":%s}\n' "${id%%,*}" "$2"
+}
+IFS= read -r initialize
+reply "$initialize" '{}'
+IFS= read -r initialized
+IFS= read -r thread
+case "$thread" in *'[caldo:needs-input]'*'[caldo:finished]'*) ;; *) exit 1 ;; esac
+reply "$thread" '{"thread":{"id":"saved-thread"}}'
+for turn in first second third; do
+  IFS= read -r start
+  reply "$start" '{}'
+  printf '{"method":"turn/started","params":{"turn":{"id":"%s"}}}\n' "$turn"
+  case "$turn" in
+    first) text='[caldo:needs-input]\nPlease send me the file.' ;;
+    second) text='[caldo:finished]\nDone. Want me to add an example?' ;;
+    third) text='Which file should I use?' ;;
+  esac
+  printf '{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"%s","text":"%s"}}}\n' "$turn" "$text"
+  printf '{"method":"turn/completed","params":{"turn":{"id":"%s","status":"completed"}}}\n' "$turn"
+done
+IFS= read -r unused
+''',
+        ],
+    );
+    addTearDown(chat.close);
+    for (final (index, expected) in [
+      'your_turn',
+      'finished',
+      'your_turn',
+    ].indexed) {
+      await chat.send({'kind': 'line', 'data': 'Message ${index + 1}'});
+      await _until(() => states.length >= (index + 1) * 2);
+      expect(states.skip(index * 2).take(2), ['running', expected]);
+    }
+    await _until(
+      () => items.where((item) => item['kind'] == 'text').length == 3,
+    );
+    expect(
+      [
+        for (final item in items)
+          if (item['kind'] == 'text') (item['body'] as Map)['text'],
+      ],
+      [
+        'Please send me the file.',
+        'Done. Want me to add an example?',
+        'Which file should I use?',
+      ],
+    );
+  });
+
   for (final retune in [false, true]) {
     test(
       retune

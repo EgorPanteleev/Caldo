@@ -177,6 +177,63 @@ void main() {
       command: ['claude'],
     );
 
+    test(
+      'Claude hides the status line and sends the outcome to the worker',
+      () {
+        final argv = ClaudeTalk.argv(claude, ask, resume: 'saved');
+        expect(
+          argv[argv.indexOf('--append-system-prompt') + 1],
+          contains('[caldo:needs-input]'),
+        );
+        final heard = _Heard();
+        final talk = ClaudeTalk(claude, ask, heard, dir: '/tmp');
+        const text = 'Done. Let me know if you want tests.';
+        const reply = '[caldo:finished]\n$text';
+        for (final event in [
+          {
+            'type': 'message_start',
+            'message': {'id': 'final'},
+          },
+          {
+            'type': 'content_block_start',
+            'content_block': {'type': 'text'},
+          },
+          for (final piece in [
+            '[caldo:',
+            'finished]',
+            '\nDone. ',
+            'Let me know if you want tests.',
+          ])
+            {
+              'type': 'content_block_delta',
+              'delta': {'type': 'text_delta', 'text': piece},
+            },
+        ]) {
+          talk.take({'type': 'stream_event', 'event': event});
+        }
+        talk.take({
+          'type': 'assistant',
+          'message': {
+            'id': 'final',
+            'content': [
+              {'type': 'text', 'text': reply},
+            ],
+          },
+        });
+        talk.take({
+          'type': 'result',
+          'result': reply,
+          'permission_denials': [
+            {'tool_name': 'Bash'},
+          ],
+        });
+        expect(heard.deltas['final:0'], text);
+        expect(heard.items['final:0']!.$2['text'], text);
+        expect(heard.answer, reply);
+        expect(heard.states.last, 'finished');
+      },
+    );
+
     test("a compaction is a note, and its summary isn't the user's", () {
       final heard = _Heard();
       final talk = ClaudeTalk(claude, ask, heard, dir: '/tmp');
