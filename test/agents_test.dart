@@ -8689,6 +8689,13 @@ IFS= read -r unused
               agent: 'claude',
               title: title,
               parentId: parent,
+              usage: id == 'a'
+                  ? const ChatUsage(
+                      context: 800,
+                      window: 1000,
+                      limits: [UsageLimit(name: 'five_hour', used: 0.62)],
+                    )
+                  : null,
               // Ended: nothing to size or read on a server.
               state: ChatState.ended,
               updatedAt: now.subtract(Duration(minutes: ago)),
@@ -8771,6 +8778,54 @@ IFS= read -r unused
           find.ancestor(of: find.text('Alpha'), matching: find.byType(Island)),
           findsOneWidget,
         );
+
+        Finder revealFor(Finder child) =>
+            find.ancestor(of: child, matching: find.byType(ClipRRect)).first;
+        Rect openingOf(Finder reveal) =>
+            (tester.renderObject(reveal).debugLayer! as ClipRRectLayer)
+                .clipRRect!
+                .outerRect;
+
+        final usage = find.byType(ChatUsageStrip);
+        final usageIsland = tester.getRect(usage);
+        await tester.tap(usage);
+        await tester.pump();
+        final details = find.text(s.usageTitle);
+        final usageReveal = revealFor(details);
+        expect(openingOf(usageReveal), usageIsland);
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(openingOf(usageReveal).topLeft, usageIsland.topLeft);
+        expect(openingOf(usageReveal).height, greaterThan(usageIsland.height));
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(details).dy, lessThan(usageIsland.bottom));
+        expect(find.text('80%'), findsOneWidget);
+        expect(find.text('62%'), findsOneWidget);
+        await tester.tapAt(const Offset(2, 2));
+        await tester.pumpAndSettle();
+        expect(details, findsNothing);
+
+        final addSubchat = find.text(s.newSubchat);
+        final subchatPill = find.ancestor(
+          of: addSubchat,
+          matching: find.byType(Island),
+        );
+        await tester.ensureVisible(subchatPill);
+        await tester.pumpAndSettle();
+        final subchatIsland = tester.getRect(subchatPill);
+        await tester.tap(addSubchat);
+        await tester.pump();
+        await tester.pump();
+        final form = find.byType(NewChatScreen);
+        final formReveal = revealFor(form);
+        expect(openingOf(formReveal), subchatIsland);
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(openingOf(formReveal).height, greaterThan(subchatIsland.height));
+        await tester.pumpAndSettle();
+        expect(tester.widget<ClipRRect>(formReveal).clipBehavior, Clip.none);
+        Navigator.of(tester.element(form)).pop();
+        await tester.pumpAndSettle();
+        expect(form, findsNothing);
+
         // Settings expands from the pill without resizing the page layout.
         final phoneSize = tester.view.physicalSize;
         tester.view.physicalSize = Size(2880, phoneSize.height);
@@ -8785,13 +8840,8 @@ IFS= read -r unused
         await tester.pump();
         await tester.pump();
         final profile = find.byType(ChatProfileScreen);
-        final reveal = find
-            .ancestor(of: profile, matching: find.byType(ClipRRect))
-            .first;
-        Rect opening() =>
-            (tester.renderObject(reveal).debugLayer! as ClipRRectLayer)
-                .clipRRect!
-                .outerRect;
+        final reveal = revealFor(profile);
+        Rect opening() => openingOf(reveal);
 
         expect(opening(), controls);
         await tester.pump(const Duration(milliseconds: 60));

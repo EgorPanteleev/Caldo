@@ -6,6 +6,7 @@ import '../mcp/usage.dart';
 import '../theme/app_theme.dart';
 import '../utils/dates.dart';
 import 'date_time_pickers.dart';
+import 'popups.dart';
 
 /// One line under a chat's head: how full its context is, the account's
 /// limits, what the chat has cost. A tap opens the whole of it
@@ -136,42 +137,54 @@ class ChatUsageBrief extends StatelessWidget {
   }
 }
 
-/// The whole of a chat's figures in a sheet, kept up while it is open:
+/// The whole of a chat's figures, kept up while open. With an [anchor], the popup
+/// grows from the chat's usage island.
 /// [read] is asked again whenever [changes] says so.
 /// [account] names the account the limits are of. [start] tells how many
 /// tokens it is told at every start; past [big], [onContext] opens what
 /// it is told, to shorten it.
 Future<void> showChatUsage(
   BuildContext context, {
+  Rect? anchor,
   required Listenable changes,
   required ChatUsage? Function() read,
   String? Function()? account,
   int Function()? start,
   int big = 0,
   VoidCallback? onContext,
-}) => showAppSheet<void>(
-  context,
-  maxHeight: MediaQuery.sizeOf(context).height * 0.8,
-  child: ListenableBuilder(
+}) {
+  final content = ListenableBuilder(
     listenable: changes,
-    builder: (context, _) => _UsageSheet(
+    builder: (context, _) => _UsageDetails(
       usage: read() ?? const ChatUsage(),
       account: account?.call(),
       start: start?.call() ?? 0,
       big: big,
       onContext: onContext,
     ),
-  ),
-);
+  );
+  if (anchor != null) {
+    return showIslandPopup<void>(
+      context: context,
+      anchor: anchor,
+      child: content,
+    );
+  }
+  return showAppSheet<void>(
+    context,
+    maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+    child: content,
+  );
+}
 
-class _UsageSheet extends StatelessWidget {
+class _UsageDetails extends StatelessWidget {
   final ChatUsage usage;
   final String? account;
   final int start;
   final int big;
   final VoidCallback? onContext;
 
-  const _UsageSheet({
+  const _UsageDetails({
     required this.usage,
     this.account,
     this.start = 0,

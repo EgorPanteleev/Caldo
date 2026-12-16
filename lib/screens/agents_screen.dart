@@ -1378,7 +1378,7 @@ class _Family extends StatelessWidget {
   /// A subchat begun from it, the strip's last pill (asked 2026-12-01: in
   /// sight beside its subchats, not in the menu); null where its computer
   /// can't.
-  final VoidCallback? onSubchat;
+  final ValueChanged<BuildContext>? onSubchat;
 
   const _Family({required this.chat, this.onSubchat});
 
@@ -1420,7 +1420,7 @@ class _Family extends StatelessWidget {
 }
 
 class _NewSubchatPill extends StatelessWidget {
-  final VoidCallback onTap;
+  final ValueChanged<BuildContext> onTap;
 
   const _NewSubchatPill({required this.onTap});
 
@@ -1432,7 +1432,7 @@ class _NewSubchatPill extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          onTap: onTap,
+          onTap: () => onTap(context),
           child: Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 14, 0),
             child: Row(
@@ -3168,9 +3168,8 @@ class _ChatScreenState extends State<ChatScreen> {
   bool get _canSubchat =>
       _agents.worker(_chat?.workerId)?.agents.any((a) => a.subchats) ?? false;
 
-  void _subchat() => Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => NewChatScreen(parent: widget.chat)),
-  );
+  void _subchat(BuildContext island) =>
+      _openFromIsland(island, NewChatScreen(parent: widget.chat));
 
   AgentKind? _kindOf(Chat? chat) => chat == null
       ? null
@@ -3558,7 +3557,12 @@ class _ChatScreenState extends State<ChatScreen> {
     MaterialPageRoute<void>(builder: (_) => _HeldTaskScreen(chat: chat.id)),
   );
 
-  void _settings(BuildContext island) {
+  void _settings(BuildContext island) => _openFromIsland(
+    island,
+    ChatProfileScreen(chat: widget.chat, feed: _talk),
+  );
+
+  void _openFromIsland(BuildContext island, Widget page) {
     if (!island.mounted) return;
     final navigator = Navigator.of(context);
     final anchor = _IslandAnchor(island, navigator);
@@ -3573,11 +3577,10 @@ class _ChatScreenState extends State<ChatScreen> {
         reverseTransitionDuration: reduceMotion
             ? Duration.zero
             : const Duration(milliseconds: 180),
-        pageBuilder: (context, _, _) =>
-            ChatProfileScreen(chat: widget.chat, feed: _talk),
+        pageBuilder: (context, _, _) => page,
         transitionsBuilder: (context, animation, _, child) => ClipRRect(
           clipBehavior: animation.isCompleted ? Clip.none : Clip.antiAlias,
-          clipper: _SettingsReveal(
+          clipper: IslandReveal(
             openedAt,
             Curves.easeOutCubic.transform(animation.value),
             closingBounds: animation.status == AnimationStatus.reverse
@@ -4057,25 +4060,36 @@ class _ChatScreenState extends State<ChatScreen> {
         ? const SizedBox.shrink()
         : Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-            child: Island.around(
-              onGround: true,
-              child: Material(
-                type: MaterialType.transparency,
-                child: ChatUsageStrip(
-                  usage: usage,
-                  start: start(),
-                  big: bigContext,
-                  onTap: () => showChatUsage(
-                    context,
-                    changes: talk == null
-                        ? _agents
-                        : Listenable.merge([_agents, talk.usage]),
-                    read: () => withAccount(talk?.usage.value ?? _chat?.usage),
-                    account: accountName,
-                    start: start,
+            child: Builder(
+              builder: (island) => Island.around(
+                onGround: true,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: ChatUsageStrip(
+                    usage: usage,
+                    start: start(),
                     big: bigContext,
-                    onContext: () =>
-                        unawaited(openChatContext(context, _chat ?? chat)),
+                    onTap: () {
+                      final anchor = _IslandAnchor(
+                        island,
+                        Navigator.of(island),
+                      ).bounds();
+                      if (anchor == null) return;
+                      showChatUsage(
+                        island,
+                        anchor: anchor,
+                        changes: talk == null
+                            ? _agents
+                            : Listenable.merge([_agents, talk.usage]),
+                        read: () =>
+                            withAccount(talk?.usage.value ?? _chat?.usage),
+                        account: accountName,
+                        start: start,
+                        big: bigContext,
+                        onContext: () =>
+                            unawaited(openChatContext(context, _chat ?? chat)),
+                      );
+                    },
                   ),
                 ),
               ),
