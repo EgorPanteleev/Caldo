@@ -929,17 +929,13 @@ class _Said extends StatelessWidget {
         colour: p.panelHi,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 9, 14, 10),
-          child: at == null && !edited
-              ? _content(p, right: true)
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    _content(p, right: true),
-                    const SizedBox(height: 2),
-                    _Sent(at: at, read: read, pending: pending, edited: edited),
-                  ],
-                ),
+          child: _content(
+            p,
+            right: true,
+            stamp: at == null && !edited
+                ? null
+                : _Sent(at: at, read: read, pending: pending, edited: edited),
+          ),
         ),
       );
       return _bubble(
@@ -1030,13 +1026,18 @@ class _Said extends StatelessWidget {
     );
   }
 
-  Widget _content(AppPalette p, {required bool right}) {
-    final words = Text(
+  Widget _content(AppPalette p, {required bool right, Widget? stamp}) {
+    final message = Text(
       text,
       style: TextStyle(color: p.text, fontSize: 15, height: 1.35),
     );
+    final words = stamp == null
+        ? message
+        : _MessageWithStamp(message: message, stamp: stamp);
     final sent = files;
-    if (sent is! List || sent.isEmpty) return words;
+    if (sent is! List || sent.isEmpty) {
+      return text.isEmpty && stamp != null ? stamp : words;
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: right
@@ -1045,9 +1046,126 @@ class _Said extends StatelessWidget {
       children: [
         _ChatAttachments(feed: feed, files: sent, right: right),
         if (text.trim().isNotEmpty) ...[const SizedBox(height: 2), words],
+        if (text.trim().isEmpty && stamp != null) ...[
+          const SizedBox(height: 2),
+          stamp,
+        ],
       ],
     );
   }
+}
+
+/// Lay out the message at its full width so the stamp cannot push words
+/// onto another line. Keep the stamp a separate, unselectable widget.
+class _MessageWithStamp extends StatelessWidget {
+  final Text message;
+  final Widget stamp;
+
+  const _MessageWithStamp({required this.message, required this.stamp});
+
+  @override
+  Widget build(BuildContext context) {
+    final defaults = DefaultTextStyle.of(context);
+    final style = defaults.style.merge(message.style);
+    final span = TextSpan(
+      text: message.data,
+      style: MediaQuery.boldTextOf(context)
+          ? style.copyWith(fontWeight: FontWeight.bold)
+          : style,
+    );
+    final direction = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final heightBehavior =
+        defaults.textHeightBehavior ??
+        DefaultTextHeightBehavior.maybeOf(context);
+    final locale = Localizations.maybeLocaleOf(context);
+    return _StampLayout(
+      measure: (width) {
+        final painter = TextPainter(
+          text: span,
+          textAlign: defaults.textAlign ?? TextAlign.start,
+          textDirection: direction,
+          textScaler: scaler,
+          textWidthBasis: defaults.textWidthBasis,
+          textHeightBehavior: heightBehavior,
+          locale: locale,
+        )..layout(maxWidth: width);
+        final line = painter.computeLineMetrics().last;
+        painter.dispose();
+        return line;
+      },
+      children: [message, stamp],
+    );
+  }
+}
+
+class _StampLayout extends MultiChildRenderObjectWidget {
+  final ui.LineMetrics Function(double) measure;
+
+  const _StampLayout({required this.measure, required super.children});
+
+  @override
+  _RenderStampLayout createRenderObject(BuildContext context) =>
+      _RenderStampLayout(measure);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderStampLayout render) {
+    render.measure = measure;
+  }
+}
+
+class _StampParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderStampLayout extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _StampParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _StampParentData> {
+  ui.LineMetrics Function(double) _measure;
+
+  _RenderStampLayout(this._measure);
+
+  set measure(ui.LineMetrics Function(double) value) {
+    _measure = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _StampParentData) {
+      child.parentData = _StampParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    final message = firstChild!;
+    final stamp = lastChild!;
+    final loose = constraints.loosen();
+    message.layout(loose, parentUsesSize: true);
+    stamp.layout(loose, parentUsesSize: true);
+    final line = _measure(loose.maxWidth);
+    final inlineWidth = line.left + line.width + 8 + stamp.size.width;
+    final fits =
+        inlineWidth <= loose.maxWidth && stamp.size.height <= line.height;
+    size = constraints.constrain(
+      Size(
+        max(message.size.width, fits ? inlineWidth : stamp.size.width),
+        message.size.height + (fits ? 0 : 2 + stamp.size.height),
+      ),
+    );
+    (stamp.parentData! as _StampParentData).offset = Offset(
+      size.width - stamp.size.width,
+      size.height - stamp.size.height,
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }
 
 bool isChatPhoto(Object? file) =>
@@ -2305,7 +2423,7 @@ class _Working extends StatelessWidget {
   }
 }
 
-/// Under the user's words, in their bubble: when they were said, and a
+/// In the user's bubble: when the words were said, and a
 /// tick once they are with the agent — two once it has answered, as a
 /// messenger marks a message read; a clock while it has not reached the
 /// worker yet (one that is away takes it when it runs again). Kept out of
@@ -2335,11 +2453,11 @@ class _Sent extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (edited) ...[
-            Text(S.of(context).chatEdited, style: style),
+            Flexible(child: Text(S.of(context).chatEdited, style: style)),
             if (at != null) const SizedBox(width: 4),
           ],
           if (at != null) ...[
-            Text(_time(context, at), style: style),
+            Flexible(child: Text(_time(context, at), style: style)),
             const SizedBox(width: 3),
             Icon(
               pending
