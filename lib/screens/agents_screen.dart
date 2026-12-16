@@ -3769,125 +3769,136 @@ class _ChatScreenState extends State<ChatScreen> {
             // projects over Agents' list do. The talk scrolls under them,
             // its top kept clear of them at rest; the rest stands below.
             Expanded(
-              child: GlassTop(
-                fade: 0,
-                head: const SizedBox.shrink(),
-                below: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _Head(
-                      chat: chat,
-                      onSettings: _settings,
-                      onActions: (button) => _actions(button, talks, asChat),
+              child: LayoutBuilder(
+                builder: (context, pane) {
+                  // The pane includes the header in both layouts, so the
+                  // difference is only the room reserved below the pane.
+                  final bottomOverlap = composerFloats
+                      ? layout.maxHeight - pane.maxHeight + gestureInset
+                      : 0.0;
+                  return GlassTop(
+                    fade: 0,
+                    head: const SizedBox.shrink(),
+                    below: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _Head(
+                          chat: chat,
+                          onSettings: _settings,
+                          onActions: (button) =>
+                              _actions(button, talks, asChat),
+                        ),
+                        // On either side, and once it has stopped: what a chat spent
+                        // is still worth reading in its terminal, or after it ended.
+                        if (chat != null) _usage(chat, talk),
+                        if (chat != null)
+                          _Family(
+                            chat: chat,
+                            onSubchat: _canSubchat ? _subchat : null,
+                          ),
+                        if (chat?.taskUuid case final task?)
+                          _TaskBar(uuid: task),
+                      ],
                     ),
-                    // On either side, and once it has stopped: what a chat spent
-                    // is still worth reading in its terminal, or after it ended.
-                    if (chat != null) _usage(chat, talk),
-                    if (chat != null)
-                      _Family(
-                        chat: chat,
-                        onSubchat: _canSubchat ? _subchat : null,
-                      ),
-                    if (chat?.taskUuid case final task?) _TaskBar(uuid: task),
-                  ],
-                ),
-                body: LayoutBuilder(
-                  builder: (context, transcript) {
-                    final room = HeadRoom.of(context);
-                    // The composer grows with its text. Use the actual space
-                    // below the transcript to reach the gesture area.
-                    final bottomOverlap =
-                        gestureInset +
-                        (composerFloats
-                            ? layout.maxHeight - transcript.maxHeight
-                            : 0.0);
-                    final talking =
-                        !(chat == null &&
-                            _agents.signedIn &&
-                            !_agents.loaded) &&
-                        !(canEditFirst && talk == null) &&
-                        (asChat || heldTalk) &&
-                        talk != null;
-                    return Padding(
-                      padding: EdgeInsets.only(top: talking ? 0 : room),
-                      child: chat == null && _agents.signedIn && !_agents.loaded
-                          ? const Center(child: CircularProgressIndicator())
-                          // Not begun, and no feed to show it in: the task it was
-                          // made as.
-                          : canEditFirst && talk == null
-                          ? _HeldTask(chat: chat, onEdit: () => _editHeld(chat))
-                          : (asChat || heldTalk) && talk != null
-                          ? ValueListenableBuilder(
-                              valueListenable: talk.state,
-                              builder: (context, heard, _) => TalkView(
-                                feed: talk,
-                                padding: EdgeInsets.only(top: room),
-                                unread: _agents.unread,
-                                marks: [
-                                  for (final sub in _agents.chats)
-                                    if (sub.parentId == chat.id)
-                                      if (sub.createdAt case final at?)
-                                        (
-                                          id: sub.id,
-                                          at: at,
-                                          line: _BegunLine(chat: sub),
+                    body: Builder(
+                      builder: (context) {
+                        final room = HeadRoom.of(context);
+                        final talking =
+                            !(chat == null &&
+                                _agents.signedIn &&
+                                !_agents.loaded) &&
+                            !(canEditFirst && talk == null) &&
+                            (asChat || heldTalk) &&
+                            talk != null;
+                        return Padding(
+                          padding: EdgeInsets.only(top: talking ? 0 : room),
+                          child:
+                              chat == null &&
+                                  _agents.signedIn &&
+                                  !_agents.loaded
+                              ? const Center(child: CircularProgressIndicator())
+                              // Not begun, and no feed to show it in: the task it was
+                              // made as.
+                              : canEditFirst && talk == null
+                              ? _HeldTask(
+                                  chat: chat,
+                                  onEdit: () => _editHeld(chat),
+                                )
+                              : (asChat || heldTalk) && talk != null
+                              ? ValueListenableBuilder(
+                                  valueListenable: talk.state,
+                                  builder: (context, heard, _) => TalkView(
+                                    feed: talk,
+                                    padding: EdgeInsets.only(top: room),
+                                    unread: _agents.unread,
+                                    marks: [
+                                      for (final sub in _agents.chats)
+                                        if (sub.parentId == chat.id)
+                                          if (sub.createdAt case final at?)
+                                            (
+                                              id: sub.id,
+                                              at: at,
+                                              line: _BegunLine(chat: sub),
+                                            ),
+                                    ],
+                                    bottomOverlap: bottomOverlap,
+                                    // Nobody is working on a computer that is away.
+                                    working:
+                                        away == null &&
+                                        !checkingWorker &&
+                                        chat.inChat &&
+                                        (heard ?? chat.state.name) == 'running',
+                                    onAnswer: (item, choice, answers) =>
+                                        _agents.answer(
+                                          widget.chat,
+                                          item,
+                                          choice,
+                                          answers: answers,
                                         ),
-                                ],
-                                bottomOverlap: bottomOverlap,
-                                // Nobody is working on a computer that is away.
-                                working:
-                                    away == null &&
-                                    !checkingWorker &&
-                                    chat.inChat &&
-                                    (heard ?? chat.state.name) == 'running',
-                                onAnswer: (item, choice, answers) =>
-                                    _agents.answer(
-                                      widget.chat,
-                                      item,
-                                      choice,
-                                      answers: answers,
-                                    ),
-                                carryOnAt: _later
-                                    .where((line) => line.carriesOn)
-                                    .firstOrNull
-                                    ?.at,
-                                savingCarryOn: _savingCarryOn,
-                                onCarry: chat.inChat && live && _canLater
-                                    ? _carry
-                                    : null,
-                                onAllow: chat.agent == 'claude' && live
-                                    ? (item) => _allow(item, talk)
-                                    : null,
-                                // The chat's own: the account's, newer, would
-                                // no longer show the limit spent once it resets.
-                                usage: talk.usage.value ?? chat.usage,
-                                // A held chat's first message is edited as the task
-                                // it was made as; what was said after it waits in
-                                // the server for its worker, and is only copied.
-                                onSaid: (item) =>
-                                    heldTalk && item.id == 'u${Wire.openingKey}'
-                                    ? _editHeld(chat)
-                                    : _saidTapped(
-                                        item,
-                                        canEdit:
-                                            canCompose &&
-                                            !heldTalk &&
-                                            item.text.trim().isNotEmpty,
-                                      ),
-                              ),
-                            )
-                          : talks && chat.inChat
-                          ? _Elsewhere(
-                              text: s.chatInChatNow(_agentName(chat)),
-                              action: live ? s.chatToTerminal : null,
-                              onTap: _toTerminal,
-                            )
-                          : asChat
-                          ? const SizedBox.shrink()
-                          : _terminalView(chat, live, p),
-                    );
-                  },
-                ),
+                                    carryOnAt: _later
+                                        .where((line) => line.carriesOn)
+                                        .firstOrNull
+                                        ?.at,
+                                    savingCarryOn: _savingCarryOn,
+                                    onCarry: chat.inChat && live && _canLater
+                                        ? _carry
+                                        : null,
+                                    onAllow: chat.agent == 'claude' && live
+                                        ? (item) => _allow(item, talk)
+                                        : null,
+                                    // The chat's own: the account's, newer, would
+                                    // no longer show the limit spent once it resets.
+                                    usage: talk.usage.value ?? chat.usage,
+                                    // A held chat's first message is edited as the task
+                                    // it was made as; what was said after it waits in
+                                    // the server for its worker, and is only copied.
+                                    onSaid: (item) =>
+                                        heldTalk &&
+                                            item.id == 'u${Wire.openingKey}'
+                                        ? _editHeld(chat)
+                                        : _saidTapped(
+                                            item,
+                                            canEdit:
+                                                canCompose &&
+                                                !heldTalk &&
+                                                item.text.trim().isNotEmpty,
+                                          ),
+                                  ),
+                                )
+                              : talks && chat.inChat
+                              ? _Elsewhere(
+                                  text: s.chatInChatNow(_agentName(chat)),
+                                  action: live ? s.chatToTerminal : null,
+                                  onTap: _toTerminal,
+                                )
+                              : asChat
+                              ? const SizedBox.shrink()
+                              : _terminalView(chat, live, p),
+                        );
+                      },
+                    ),
+                  );
+                },
               ),
             ),
             // Carrying on after the limit is the switch on its card, not
