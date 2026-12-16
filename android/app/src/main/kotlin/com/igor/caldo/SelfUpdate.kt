@@ -40,7 +40,7 @@ object SelfUpdate {
     private const val TITLE = "title"
     private const val TEXT = "text"
     private const val CHANNEL = "channel"
-    private const val CHANNEL_ID = "caldo_updates"
+    const val CHANNEL_ID = "caldo_updates"
 
     /** How long after a commit a replacement is still taken for this one. */
     private const val WINDOW_MS = 10 * 60 * 1000L
@@ -191,6 +191,8 @@ object SelfUpdate {
 /** Woken in the new version once it has replaced the old one. */
 class UpdateDone : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) SelfUpdate.announce(context)
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        UpdateCheck.clear(context)
+        SelfUpdate.announce(context)
     }
 }

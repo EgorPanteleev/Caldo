@@ -65,10 +65,8 @@ enum InstallHitch { allow, failed, refused }
 /// it over itself (`Desktop.replaceWith`); one that does not is offered to
 /// phones alone.
 ///
-/// Nothing here runs until [enable] has been called, which `main` does and
-/// nothing else: the widget tests drive the real shell, and a check that
-/// went out to the network from inside a test would be a test that depends
-/// on the network.
+/// The app checks only after `main` calls [enable]. Android's periodic job
+/// calls [backgroundNotice] when there may be no activity.
 class Updates {
   Updates._();
 
@@ -121,7 +119,8 @@ class Updates {
 
   /// When the last look set out, and whether it is still out.
   DateTime? _looked;
-  bool _looking = false;
+  Future<void>? _looking;
+  bool _starting = false;
 
   /// Where the current download has got to.
   final ValueNotifier<DownloadProgress> progress = ValueNotifier(null);
@@ -152,7 +151,19 @@ class Updates {
     // prompt as if the tap had done nothing at all.
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'refused') hitch.value = InstallHitch.refused;
+      if (call.method == 'updateRequested') await takeNotificationAction();
     });
+  }
+
+  /// Takes the Update action whether it launched the app or brought it back.
+  Future<void> takeNotificationAction() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    if (await _channel.invokeMethod<bool>('takeUpdateAction') != true) return;
+    await look(force: true);
+    final update = available.value;
+    if (update == null) return;
+    offered.value = update;
+    await start(update);
   }
 
   /// What is installed and where a download goes: from the activity on a
@@ -182,52 +193,93 @@ class Updates {
   /// one released is offered within minutes. One Later was pressed on is
   /// not offered again unless urgent; and nothing is while a download is
   /// under way, which a fresh offer would only disturb.
-  Future<void> look() async {
-    if (!_enabled || _looking || progress.value != null) return;
+  Future<void> look({bool force = false}) async {
+    if (!_enabled || _starting || progress.value != null) return;
+    if (_looking case final ongoing?) return ongoing;
     final now = DateTime.now();
-    if (_looked case final last? when now.difference(last) < _lookGap) return;
-    _looking = true;
+    if (_looked case final last?
+        when !force && now.difference(last) < _lookGap) {
+      return;
+    }
     _looked = now;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final installed = await this.installed();
-      if (installed == null || installed.isEmpty) return;
-      // The urgent release found before bars the app before GitHub has
-      // answered, and whether or not it can.
-      if (offered.value == null) {
-        final kept = _unkeep(prefs.getString(_urgentKey));
-        if (kept != null && isNewer(kept.version, than: installed)) {
-          available.value = offered.value = kept;
-        }
-      }
+    _looking = _look().whenComplete(() {
+      _looking = null;
+    });
+    return _looking!;
+  }
 
-      final Update? update;
-      try {
-        update = await _fetch();
-      } catch (_) {
-        return;
+  Future<void> _look() async {
+    final prefs = await SharedPreferences.getInstance();
+    final Map<String, Object?>? info;
+    try {
+      info = await _info();
+    } catch (_) {
+      return;
+    }
+    final installed = info?['version'] as String?;
+    if (info == null || installed == null || installed.isEmpty) return;
+    // The urgent release found before bars the app before GitHub has
+    // answered, and whether or not it can.
+    if (offered.value == null) {
+      final kept = _unkeep(prefs.getString(_urgentKey));
+      if (kept != null && isNewer(kept.version, than: installed)) {
+        available.value = offered.value = kept;
       }
-      if (update == null) {
-        // Nothing newer after all — installed, or the release taken down,
-        // which must not leave the app barred behind a file that is gone.
-        await prefs.remove(_urgentKey);
-        available.value = offered.value = null;
-        return;
-      }
-      if (update.urgent) {
-        await prefs.setString(_urgentKey, _keep(update));
-      } else {
-        await prefs.remove(_urgentKey);
-      }
-      available.value = update;
-      // Later may have been pressed while the check was running. Settings
-      // can also reopen a regular prompt that had been put off.
-      final promptOpen = offered.value?.urgent == false;
-      offered.value = isPutOff(update) && !promptOpen ? null : update;
-    } finally {
-      _looking = false;
+    }
+
+    final Update? update;
+    try {
+      update = await _fetch(info, desktop: onDesktop);
+    } catch (_) {
+      return;
+    }
+    if (update == null) {
+      // Nothing newer after all — installed, or the release taken down,
+      // which must not leave the app barred behind a file that is gone.
+      await prefs.remove(_urgentKey);
+      available.value = offered.value = null;
+      await _notify(null);
+      return;
+    }
+    if (update.urgent) {
+      await prefs.setString(_urgentKey, _keep(update));
+    } else {
+      await prefs.remove(_urgentKey);
+    }
+    available.value = update;
+    // Later may have been pressed while the check was running. Settings
+    // can also reopen a regular prompt that had been put off.
+    final promptOpen = offered.value?.urgent == false;
+    offered.value = isPutOff(update) && !promptOpen ? null : update;
+    await _notify(update);
+  }
+
+  Future<void> _notify(Update? update) async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _channel.invokeMethod<void>('updateNotice', _notice(update));
+    } on PlatformException catch (error) {
+      debugPrint('Could not show the update notification: $error');
     }
   }
+
+  static Map<String, String> _notice(Update? update) => {
+    if (update != null) ...{
+      'version': update.version,
+      'title': S.current.updateOut(update.version),
+      'text': update.urgent
+          ? S.current.updateImportantLine
+          : S.current.updateReady,
+      'channel': S.current.updatesChannel,
+      'action': S.current.update,
+    },
+  };
+
+  /// The same release check for Android's periodic job. A failed look throws
+  /// so Android can retry while leaving the last notification in place.
+  static Future<Map<String, String>> backgroundNotice(
+    Map<String, Object?> info,
+  ) async => _notice(await _fetch(info, desktop: false));
 
   static String _keep(Update update) => jsonEncode({
     'version': update.version,
@@ -274,7 +326,8 @@ class Updates {
   Future<Update?> check() async {
     if (!_enabled) return null;
     try {
-      return await _fetch();
+      final info = await _info();
+      return info == null ? null : await _fetch(info, desktop: onDesktop);
     } catch (_) {
       return null;
     }
@@ -282,9 +335,10 @@ class Updates {
 
   /// The newer release, or null when there is none; throws when that can't
   /// be found out.
-  Future<Update?> _fetch() async {
-    final info = await _info();
-    if (info == null) return null;
+  static Future<Update?> _fetch(
+    Map<String, Object?> info, {
+    required bool desktop,
+  }) async {
     final installed = info['version'] as String? ?? '';
     // A build that cannot say what it is has nothing to be newer than.
     if (installed.isEmpty) return null;
@@ -293,7 +347,7 @@ class Updates {
     // No falling back on a desktop: the APK for every phone is still
     // not a program for this one, and nor is one built for another
     // processor.
-    final names = onDesktop
+    final names = desktop
         ? [if (Abi.current() == Abi.linuxX64) linuxFile]
         : [apkFor(abi), 'Caldo-universal.apk'];
     return pick(
@@ -365,12 +419,15 @@ class Updates {
   /// Installs [update], noting in [hitch] what stopped it. A tap while a
   /// download is under way does nothing.
   Future<void> start(Update update) async {
-    if (progress.value != null) return;
+    if (_starting || progress.value != null) return;
+    _starting = true;
     hitch.value = null;
     try {
       if (!await install(update)) hitch.value = InstallHitch.allow;
     } catch (_) {
       hitch.value = InstallHitch.failed;
+    } finally {
+      _starting = false;
     }
   }
 
@@ -469,7 +526,7 @@ class Updates {
     return outcome == 'started';
   }
 
-  Future<Object?> _getJson(Uri url) async {
+  static Future<Object?> _getJson(Uri url) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
     try {
       final request = await client.getUrl(url);
@@ -483,10 +540,13 @@ class Updates {
       if (response.statusCode != 200) {
         throw HttpException('status ${response.statusCode}');
       }
-      final body = await response.transform(utf8.decoder).join();
+      final body = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(const Duration(seconds: 20));
       return jsonDecode(body);
     } finally {
-      client.close();
+      client.close(force: true);
     }
   }
 

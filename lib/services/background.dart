@@ -17,6 +17,7 @@ import 'attachments.dart';
 import 'reminders.dart';
 import 'sync.dart';
 import 'today_widget.dart';
+import 'updates.dart';
 
 /// Changes made to a task from outside the app's screens: a reminder's
 /// buttons, a tick on the home-screen widget, and a sync round run while the
@@ -187,8 +188,8 @@ Future<void> onReminderAction(NotificationResponse response) async {
   }
 }
 
-/// Where the engine the widget starts begins (`Headless` in the activity's
-/// package), which also runs the daily sync round while the app is closed.
+/// Where Android's headless engine begins. It answers the widget, syncs,
+/// and checks for releases while the app is closed.
 /// It answers one request at a time, in the order they were made: a second
 /// tap landing while the first is still being written would otherwise
 /// redraw the widget from a read taken before the first was done.
@@ -207,10 +208,13 @@ Future<void> widgetMain() async {
         answer = await Background.sync(
           attachments: args['attachments'] as String?,
         );
+      } else if (call.method == 'updateNotice') {
+        await SettingsProvider.prime();
+        answer = await Updates.backgroundNotice(args.cast<String, Object?>());
       }
     });
     queue = answered.catchError((Object error, StackTrace stack) {
-      debugPrint('Widget ${call.method} failed: $error\n$stack');
+      debugPrint('Headless ${call.method} failed: $error\n$stack');
     });
     return queue.then((_) => answer);
   });

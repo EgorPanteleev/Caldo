@@ -112,6 +112,11 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity-alias>
+        <!-- Only Caldo's notification may start an update. -->
+        <activity-alias
+            android:name="com.igor.caldo.UpdateAction"
+            android:targetActivity=".MainActivity"
+            android:exported="false"/>
         <!-- Shows a reminder when its alarm goes off, and puts the alarms
              back after a reboot or an update — a scheduled notification is
              held by the system, and the system forgets them both times. -->

@@ -115,7 +115,7 @@ void main() {
     expect(Updates.apkFor(''), 'Caldo-universal.apk');
   });
 
-  test('the app fetches GitHub releases and offers the right APK', () async {
+  test('the notification installs the right APK', () async {
     const releases =
         'https://api.github.com/repos/EgorPanteleev/Caldo/releases';
     final recent = Uri.parse('$releases?per_page=20');
@@ -135,10 +135,30 @@ void main() {
     const channel = MethodChannel('caldo/updates');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(
-      channel,
-      (_) async => {'version': '2.51.0+42', 'abi': 'arm64-v8a'},
-    );
+    final dir = Directory.systemTemp.createTempSync('caldo-update-test-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final info = {'version': '2.51.0+42', 'abi': 'arm64-v8a', 'dir': dir.path};
+    var pendingAction = false;
+    final notices = <Map>[];
+    final installs = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'info':
+          return info;
+        case 'updateNotice':
+          notices.add(call.arguments as Map);
+          return null;
+        case 'takeUpdateAction':
+          final requested = pendingAction;
+          pendingAction = false;
+          return requested;
+        case 'install':
+          installs.add(call.arguments['path'] as String);
+          return 'started';
+        default:
+          fail('Unexpected update method ${call.method}');
+      }
+    });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
     final updates = Updates.instance;
@@ -164,29 +184,55 @@ void main() {
       );
       await updates.look();
       await updates.look();
-    }, createHttpClient: (_) => client);
-
-    expect(client.requests.map((request) => request.url), [recent]);
-    for (final request in client.requests) {
-      expect(request.headers.values, {
+      expect(client.requests.map((request) => request.url), [recent]);
+      expect(client.requests.single.headers.values, {
         HttpHeaders.userAgentHeader: 'Caldo',
         HttpHeaders.acceptHeader: 'application/vnd.github+json',
       });
-    }
 
-    final update = updates.offered.value;
-    expect(update, isNotNull);
-    expect(updates.available.value, same(update));
-    expect(update!.version, '2.52.0');
-    expect(
-      update.file,
-      Uri.parse('https://example.com/v2.52.0/Caldo-arm64.apk'),
-    );
-    expect(update.notes.map((note) => (note.version, note.text)), [
-      ('2.52.0', 'Calendrier amélioré'),
-      ('2.51.1', 'A skipped fix'),
-    ]);
-    expect(update.urgent, isTrue);
+      final update = updates.offered.value!;
+      expect(updates.available.value, same(update));
+      expect(update.version, '2.52.0');
+      expect(
+        update.file,
+        Uri.parse('https://example.com/v2.52.0/Caldo-arm64.apk'),
+      );
+      expect(update.notes.map((note) => (note.version, note.text)), [
+        ('2.52.0', 'Calendrier amélioré'),
+        ('2.51.1', 'A skipped fix'),
+      ]);
+      expect(update.urgent, isTrue);
+      expect(notices.single['version'], '2.52.0');
+      expect(notices.single['action'], 'Update');
+      expect(await Updates.backgroundNotice(info), notices.single);
+
+      // The app can open without an action, or be launched by the button
+      // during the normal delay between release checks.
+      final apk = File('${dir.path}/Caldo-2.52.0.apk')..createSync();
+      await updates.takeNotificationAction();
+      expect(installs, isEmpty);
+      pendingAction = true;
+      await updates.takeNotificationAction();
+      expect(installs, [apk.path]);
+      expect(updates.hitch.value, isNull);
+
+      pendingAction = true;
+      await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(const MethodCall('updateRequested')),
+        (_) {},
+      );
+      expect(installs, [apk.path, apk.path]);
+
+      // A stale notification must never start an install after a release
+      // is removed. An empty notice tells Android to clear it.
+      client.replies[recent] = [];
+      pendingAction = true;
+      await updates.takeNotificationAction();
+      expect(installs, [apk.path, apk.path]);
+      expect(notices.last, isEmpty);
+      expect(updates.offered.value, isNull);
+    }, createHttpClient: (_) => client);
   });
 
   test('the newest release is offered, with every skipped one\'s notes', () {
