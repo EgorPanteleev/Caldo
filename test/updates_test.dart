@@ -211,6 +211,15 @@ void main() {
       final apk = File('${dir.path}/Caldo-2.52.0.apk')..createSync();
       await updates.takeNotificationAction();
       expect(installs, isEmpty);
+
+      final releasesBeforeFailure = client.replies.remove(recent)!;
+      pendingAction = true;
+      await updates.takeNotificationAction();
+      expect(installs, isEmpty);
+      expect(updates.available.value, same(update));
+      expect(notices, hasLength(1));
+      client.replies[recent] = releasesBeforeFailure;
+
       pendingAction = true;
       await updates.takeNotificationAction();
       expect(installs, [apk.path]);

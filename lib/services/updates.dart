@@ -119,7 +119,7 @@ class Updates {
 
   /// When the last look set out, and whether it is still out.
   DateTime? _looked;
-  Future<void>? _looking;
+  Future<Update?>? _looking;
   bool _starting = false;
 
   /// Where the current download has got to.
@@ -159,8 +159,7 @@ class Updates {
   Future<void> takeNotificationAction() async {
     if (defaultTargetPlatform != TargetPlatform.android) return;
     if (await _channel.invokeMethod<bool>('takeUpdateAction') != true) return;
-    await look(force: true);
-    final update = available.value;
+    final update = await look(force: true);
     if (update == null) return;
     offered.value = update;
     await start(update);
@@ -193,13 +192,16 @@ class Updates {
   /// one released is offered within minutes. One Later was pressed on is
   /// not offered again unless urgent; and nothing is while a download is
   /// under way, which a fresh offer would only disturb.
-  Future<void> look({bool force = false}) async {
-    if (!_enabled || _starting || progress.value != null) return;
+  ///
+  /// Returns the release from this check. On failure, a previously offered
+  /// release can stay on screen without being used by the notification action.
+  Future<Update?> look({bool force = false}) async {
+    if (!_enabled || _starting || progress.value != null) return null;
     if (_looking case final ongoing?) return ongoing;
     final now = DateTime.now();
     if (_looked case final last?
         when !force && now.difference(last) < _lookGap) {
-      return;
+      return null;
     }
     _looked = now;
     _looking = _look().whenComplete(() {
@@ -208,16 +210,16 @@ class Updates {
     return _looking!;
   }
 
-  Future<void> _look() async {
+  Future<Update?> _look() async {
     final prefs = await SharedPreferences.getInstance();
     final Map<String, Object?>? info;
     try {
       info = await _info();
     } catch (_) {
-      return;
+      return null;
     }
     final installed = info?['version'] as String?;
-    if (info == null || installed == null || installed.isEmpty) return;
+    if (info == null || installed == null || installed.isEmpty) return null;
     // The urgent release found before bars the app before GitHub has
     // answered, and whether or not it can.
     if (offered.value == null) {
@@ -231,7 +233,7 @@ class Updates {
     try {
       update = await _fetch(info, desktop: onDesktop);
     } catch (_) {
-      return;
+      return null;
     }
     if (update == null) {
       // Nothing newer after all — installed, or the release taken down,
@@ -239,7 +241,7 @@ class Updates {
       await prefs.remove(_urgentKey);
       available.value = offered.value = null;
       await _notify(null);
-      return;
+      return null;
     }
     if (update.urgent) {
       await prefs.setString(_urgentKey, _keep(update));
@@ -252,6 +254,7 @@ class Updates {
     final promptOpen = offered.value?.urgent == false;
     offered.value = isPutOff(update) && !promptOpen ? null : update;
     await _notify(update);
+    return update;
   }
 
   Future<void> _notify(Update? update) async {
