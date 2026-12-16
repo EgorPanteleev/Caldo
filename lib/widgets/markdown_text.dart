@@ -1,6 +1,9 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/strings.dart';
+import '../services/agents.dart' show openPage;
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
 import 'surface_box.dart';
@@ -150,13 +153,8 @@ class _Para extends _Block {
   const _Para(this.text);
 
   @override
-  Widget build(BuildContext context, AppPalette p, double size) => Text.rich(
-    inline(
-      context,
-      text,
-      TextStyle(color: p.text, fontSize: size, height: 1.4),
-    ),
-  );
+  Widget build(BuildContext context, AppPalette p, double size) =>
+      _InlineText(text, TextStyle(color: p.text, fontSize: size, height: 1.4));
 }
 
 class _Heading extends _Block {
@@ -168,22 +166,19 @@ class _Heading extends _Block {
   double gapAbove(double size) => size * 0.9;
 
   @override
-  Widget build(BuildContext context, AppPalette p, double size) => Text.rich(
-    inline(
-      context,
-      text,
-      TextStyle(
-        color: p.text,
-        fontSize:
-            size +
-            (level == 1
-                ? 4
-                : level == 2
-                ? 2
-                : 0.5),
-        fontWeight: FontWeight.w700,
-        height: 1.3,
-      ),
+  Widget build(BuildContext context, AppPalette p, double size) => _InlineText(
+    text,
+    TextStyle(
+      color: p.text,
+      fontSize:
+          size +
+          (level == 1
+              ? 4
+              : level == 2
+              ? 2
+              : 0.5),
+      fontWeight: FontWeight.w700,
+      height: 1.3,
     ),
   );
 }
@@ -209,7 +204,7 @@ class _Item extends _Block {
             width: size * (mark == '•' ? 1.1 : 1.6),
             child: Text(mark, style: style.copyWith(color: p.muted)),
           ),
-          Expanded(child: Text.rich(inline(context, text, style))),
+          Expanded(child: _InlineText(text, style)),
         ],
       ),
     );
@@ -226,12 +221,9 @@ class _Quote extends _Block {
     decoration: BoxDecoration(
       border: Border(left: BorderSide(color: p.border, width: 3)),
     ),
-    child: Text.rich(
-      inline(
-        context,
-        text,
-        TextStyle(color: p.muted, fontSize: size, height: 1.4),
-      ),
+    child: _InlineText(
+      text,
+      TextStyle(color: p.muted, fontSize: size, height: 1.4),
     ),
   );
 }
@@ -356,14 +348,11 @@ class _Table extends _Block {
                     ),
                     child: ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: size * 18),
-                      child: Text.rich(
-                        inline(
-                          context,
-                          c < r.length ? r[c] : '',
-                          i == 0
-                              ? style.copyWith(fontWeight: FontWeight.w600)
-                              : style,
-                        ),
+                      child: _InlineText(
+                        c < r.length ? r[c] : '',
+                        i == 0
+                            ? style.copyWith(fontWeight: FontWeight.w600)
+                            : style,
                       ),
                     ),
                   ),
@@ -382,59 +371,118 @@ final _inline = RegExp(
   r'|~~(.+?)~~'
   r'|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)'
   r'|(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)'
-  r'|\[([^\]]+)\]\(([^)\s]+)\)',
+  r'|\[([^\]]+)\]\((?:<([^>]+)>|((?:[^()\s]|\([^()\s]*\))+))\)',
 );
 
-/// [text]'s inline marks as spans over [base]: code in the terminal's font
-/// on a raised grey, bold, italic, struck through, links underlined.
-InlineSpan inline(BuildContext context, String text, TextStyle base) {
-  final p = AppTheme.of(context);
-  final spans = <InlineSpan>[];
-  var at = 0;
-  for (final m in _inline.allMatches(text)) {
-    if (m.start > at) spans.add(TextSpan(text: text.substring(at, m.start)));
-    at = m.end;
-    if (m[1] != null) {
-      spans.add(
-        TextSpan(
-          text: m[1],
-          style: TextStyle(
-            fontFamily: MarkdownText.mono,
-            fontSize: (base.fontSize ?? 15) - 1.5,
-            backgroundColor: p.panelHi,
-          ),
-        ),
-      );
-    } else if (m[2] != null || m[3] != null) {
-      spans.add(
-        TextSpan(
-          children: [inline(context, m[2] ?? m[3]!, base)],
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-      );
-    } else if (m[4] != null) {
-      spans.add(
-        TextSpan(
-          children: [inline(context, m[4]!, base)],
-          style: const TextStyle(decoration: TextDecoration.lineThrough),
-        ),
-      );
-    } else if (m[5] != null || m[6] != null) {
-      spans.add(
-        TextSpan(
-          children: [inline(context, m[5] ?? m[6]!, base)],
-          style: const TextStyle(fontStyle: FontStyle.italic),
-        ),
-      );
-    } else {
-      spans.add(
-        TextSpan(
-          text: m[7],
-          style: const TextStyle(decoration: TextDecoration.underline),
-        ),
-      );
+class _InlineText extends StatefulWidget {
+  final String text;
+  final TextStyle style;
+
+  const _InlineText(this.text, this.style);
+
+  @override
+  State<_InlineText> createState() => _InlineTextState();
+}
+
+class _InlineTextState extends State<_InlineText> {
+  final _taps = <String, TapGestureRecognizer>{};
+
+  void _disposeTaps() {
+    for (final tap in _taps.values) {
+      tap.dispose();
     }
+    _taps.clear();
   }
-  if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
-  return TextSpan(style: base, children: spans);
+
+  @override
+  void didUpdateWidget(covariant _InlineText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.text != oldWidget.text) _disposeTaps();
+  }
+
+  @override
+  void dispose() {
+    _disposeTaps();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      Text.rich(TextSpan(style: widget.style, children: _spans(widget.text)));
+
+  Future<void> _follow(String target, {required bool web}) async {
+    if (web && await openPage(target)) return;
+    await Clipboard.setData(ClipboardData(text: target));
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(S.of(context).chatLinkCopied)));
+  }
+
+  TextSpan _link(String label, String target) {
+    final uri = Uri.tryParse(target);
+    final web =
+        uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.host.isNotEmpty;
+    // An absolute path in a reply may refer to a different computer.
+    final path = target.startsWith('/') && !target.startsWith('//');
+    if (!web && !path) return TextSpan(text: label);
+    return TextSpan(
+      text: label,
+      style: const TextStyle(decoration: TextDecoration.underline),
+      mouseCursor: SystemMouseCursors.click,
+      recognizer: _taps.putIfAbsent(
+        target,
+        () => TapGestureRecognizer()..onTap = () => _follow(target, web: web),
+      ),
+    );
+  }
+
+  List<InlineSpan> _spans(String text) {
+    final p = AppTheme.of(context);
+    final spans = <InlineSpan>[];
+    var at = 0;
+    for (final m in _inline.allMatches(text)) {
+      if (m.start > at) spans.add(TextSpan(text: text.substring(at, m.start)));
+      at = m.end;
+      if (m[1] != null) {
+        spans.add(
+          TextSpan(
+            text: m[1],
+            style: TextStyle(
+              fontFamily: MarkdownText.mono,
+              fontSize: (widget.style.fontSize ?? 15) - 1.5,
+              backgroundColor: p.panelHi,
+            ),
+          ),
+        );
+      } else if (m[2] != null || m[3] != null) {
+        spans.add(
+          TextSpan(
+            children: _spans(m[2] ?? m[3]!),
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        );
+      } else if (m[4] != null) {
+        spans.add(
+          TextSpan(
+            children: _spans(m[4]!),
+            style: const TextStyle(decoration: TextDecoration.lineThrough),
+          ),
+        );
+      } else if (m[5] != null || m[6] != null) {
+        spans.add(
+          TextSpan(
+            children: _spans(m[5] ?? m[6]!),
+            style: const TextStyle(fontStyle: FontStyle.italic),
+          ),
+        );
+      } else {
+        spans.add(_link(m[7]!, m[8] ?? m[9]!));
+      }
+    }
+    if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
+    return spans;
+  }
 }

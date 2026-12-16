@@ -1020,7 +1020,7 @@ class Chat {
   }
 }
 
-/// [url] opened in the browser: the page an account is signed in on.
+/// Opens [url] in the browser.
 /// False if nothing would open it.
 Future<bool> openPage(String url) async {
   if (onDesktop) return Desktop.open(url);
