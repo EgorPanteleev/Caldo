@@ -1237,6 +1237,8 @@ IFS= read -r unused
     final recent = Completer<void>.sync();
     final older = Completer<void>.sync();
     final reopen = Completer<void>.sync();
+    final insert = Completer<void>.sync();
+    final inserting = Completer<void>.sync();
     final requested = <Map<String, String>>[];
     final client = (await tester.runAsync(() async {
       final client = SupabaseClient(
@@ -1247,8 +1249,13 @@ IFS= read -r unused
           transport: (_, _) => throw StateError('Realtime unavailable'),
         ),
         httpClient: MockClient((request) async {
-          // Lines still waiting for a worker: none.
           if (request.url.path == '/rest/v1/chat_in') {
+            if (request.method == 'POST') {
+              inserting.complete();
+              await insert.future;
+              return http.Response('', 500, request: request);
+            }
+            // Lines still waiting for a worker: none.
             return http.Response('[]', 200, request: request);
           }
           final query = request.url.queryParameters;
@@ -1325,6 +1332,31 @@ IFS= read -r unused
     });
     await show(feed);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    // Both history and the outgoing row are still waiting on the server.
+    late Future<void> sent;
+    await tester.runAsync(() async {
+      sent = expectLater(
+        agents.line(feed.chat, 'Sent while opening', over: feed),
+        throwsA(isA<PostgrestException>()),
+      );
+      await inserting.future;
+    });
+    try {
+      await tester.pump();
+      expect(feed.loaded, isFalse);
+      expect(feed.items.single.text, 'Sent while opening');
+      expect(find.text('Sent while opening').hitTestable(), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    } finally {
+      await tester.runAsync(() async {
+        insert.complete();
+        await sent;
+      });
+    }
+    await tester.pump();
+    expect(find.text('Sent while opening'), findsNothing);
+
     await deliver(feed, recent, 50);
     await tester.pump();
     expect(requested.first['order'], startsWith('seq.desc'));
