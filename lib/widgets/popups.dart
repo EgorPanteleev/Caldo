@@ -288,6 +288,145 @@ Future<T?> showAppMenu<T>({
   popUpAnimationStyle: menuMotion,
 );
 
+/// A scrollable popup growing down from the island in the navigator overlay.
+Future<T?> showIslandPopup<T>({
+  required BuildContext context,
+  required Rect anchor,
+  required Widget child,
+}) {
+  final navigator = Navigator.of(context);
+  return navigator.push(
+    _IslandPopupRoute<T>(
+      anchor: anchor,
+      content: InheritedTheme.capture(
+        from: context,
+        to: navigator.context,
+      ).wrap(child),
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      reduceMotion: MediaQuery.disableAnimationsOf(context),
+    ),
+  );
+}
+
+class _IslandPopupRoute<T> extends DimmedPopupRoute<T> {
+  final Rect anchor;
+  final Widget content;
+  final bool reduceMotion;
+
+  _IslandPopupRoute({
+    required this.anchor,
+    required this.content,
+    required this.barrierLabel,
+    required this.reduceMotion,
+  });
+
+  @override
+  final String barrierLabel;
+
+  @override
+  Color get builtDim => Colors.black54;
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  Duration get transitionDuration =>
+      reduceMotion ? Duration.zero : sheetMotion.duration!;
+
+  @override
+  Duration get reverseTransitionDuration =>
+      reduceMotion ? Duration.zero : sheetMotion.reverseDuration!;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    final safe = MediaQuery.viewPaddingOf(context);
+    const radius = Radius.circular(20);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final bottom = safe.bottom + 8;
+        final available = math.max(0.0, box.maxHeight - safe.top - bottom);
+        // Keep enough room to scroll if the window was shortened.
+        final top = anchor.top
+            .clamp(safe.top, safe.top + math.max(0.0, available - 96))
+            .toDouble();
+        final left = math.max(safe.left + 8, anchor.left);
+        final width = math.max(
+          0.0,
+          math.min(anchor.width, box.maxWidth - safe.right - 8 - left),
+        );
+        return Stack(
+          children: [
+            Positioned(
+              top: top,
+              left: left,
+              width: width,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: math.max(0.0, box.maxHeight - top - bottom),
+                ),
+                child: AnimatedBuilder(
+                  animation: animation,
+                  builder: (context, child) => ClipRRect(
+                    clipper: IslandReveal(
+                      anchor.shift(Offset(-left, -top)),
+                      Curves.easeOutCubic.transform(animation.value),
+                      radius: radius,
+                    ),
+                    child: child,
+                  ),
+                  child: SurfaceBox(
+                    surface: Surface.popups,
+                    child: _Inked(child: SingleChildScrollView(child: content)),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Reveals the full-size content through an opening that starts as the island.
+/// The child keeps its layout throughout the transition.
+class IslandReveal extends CustomClipper<RRect> {
+  final Rect anchor;
+  final double progress;
+  final Rect? Function()? closingBounds;
+  final Radius radius;
+
+  const IslandReveal(
+    this.anchor,
+    this.progress, {
+    this.closingBounds,
+    this.radius = Radius.zero,
+  });
+
+  @override
+  RRect getClip(Size size) {
+    // When the page pops, the chat lays out again before the clip is
+    // painted. It may have been covered when the window was resized.
+    final island = closingBounds?.call() ?? anchor;
+    return RRect.lerp(
+      RRect.fromRectAndRadius(island, Radius.circular(island.shortestSide / 2)),
+      RRect.fromRectAndRadius(Offset.zero & size, radius),
+      progress,
+    )!;
+  }
+
+  @override
+  bool shouldReclip(IslandReveal old) =>
+      anchor != old.anchor ||
+      progress != old.progress ||
+      radius != old.radius ||
+      closingBounds != old.closingBounds;
+}
+
 /// A menu that opens from the pill at [anchor] into a rounded rectangle.
 /// Its top right corner stays on the island's unless it needs room to fit.
 /// [items] as in [showAppMenu], on the menus' surface; a tap on one pops
