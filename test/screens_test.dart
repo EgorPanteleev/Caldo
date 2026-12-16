@@ -3,6 +3,7 @@ import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
+import 'package:caldo/providers/vault_provider.dart';
 import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/screens/tasks_screen.dart';
 import 'package:caldo/screens/calendar_screen.dart';
@@ -2803,6 +2804,55 @@ void main() {
     expect(tester.getRect(find.byKey(tabBarKey)).bottom, lessThan(bottom - 24));
     await drainDatabase(tester);
   });
+
+  for (final screen in [
+    ...AppScreen.values.where((screen) => screen != AppScreen.agents),
+    null, // Settings is always shown and cannot be the start screen.
+  ]) {
+    testWidgets('${screen?.name ?? 'settings'} extends into the gesture area', (
+      tester,
+    ) async {
+      tester.view.viewPadding = const FakeViewPadding(bottom: 72);
+      tester.view.padding = const FakeViewPadding(bottom: 72);
+      final home = HomeScreen(start: screen ?? AppScreen.schedule);
+      final vault = screen == AppScreen.vault ? VaultProvider() : null;
+      if (vault != null) {
+        addTearDown(vault.dispose);
+        await tester.runAsync(vault.start);
+      }
+      await pumpScreen(
+        tester,
+        vault == null
+            ? home
+            : ChangeNotifierProvider.value(value: vault, child: home),
+      );
+      if (screen == null) {
+        await tester.tap(find.text('Settings'));
+        await tester.pumpAndSettle();
+      }
+
+      const inset = 24.0;
+      final bottom = tester.getRect(find.byType(HomeScreen)).bottom;
+      final page = find.byType(BarRoom);
+      final bar = tester.getRect(find.byKey(tabBarKey));
+      expect(tester.getRect(page).bottom, bottom);
+      expect(tester.widget<BarRoom>(page).height, BarRoom.room + inset);
+      expect(bar.bottom, bottom - inset - BarRoom.below);
+      if (screen == AppScreen.vault || screen == null) {
+        final scroll = find.descendant(
+          of: page,
+          matching: find.byType(
+            screen == AppScreen.vault ? SingleChildScrollView : ListView,
+          ),
+        );
+        expect(tester.getRect(scroll).bottom, bottom);
+      }
+      if (screen == AppScreen.schedule || screen == AppScreen.calendar) {
+        expect(tester.getRect(find.byType(QuickAddBar)).bottom, bottom - inset);
+      }
+      await drainDatabase(tester);
+    });
+  }
 
   testWidgets('with the tab bar, its plus brings up the field in its place', (
     tester,
