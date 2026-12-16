@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:meta/meta.dart';
 import 'package:supabase/supabase.dart';
 
 import '../models/task.dart';
@@ -237,6 +238,30 @@ class Worker {
     GitHub? github,
   }) : log = log ?? print,
        github = github ?? GitHub();
+
+  @visibleForTesting
+  Future<
+    ({
+      Future<void> Function(Map<String, Object?>) send,
+      Future<void> Function() close,
+    })
+  >
+  attachTalkForTest(
+    ChatAsk ask,
+    AgentSpec spec,
+    Talk Function(TalkSink) build,
+  ) async {
+    final talker = _talks[ask.id] = await _Talker.make(this, ask, spec);
+    final talk = talker.talk = build(talker);
+    await talk.start(files: talker._files);
+    return (
+      send: (row) => _apply(ask.id, row),
+      close: () async {
+        _talks.remove(ask.id);
+        await talker.close();
+      },
+    );
+  }
 
   /// The account's tasks, for those its chats were sent from: where each
   /// stands and the answer written back to it, and one left to start when
@@ -3107,7 +3132,7 @@ class _Talker implements TalkSink {
         _closing ||
         _waking != null ||
         turn != null ||
-        _owed != 0 ||
+        _hasPendingInput ||
         !Worker._ready(state) ||
         now.difference(lastActivity) < _idleFor ||
         resumable(spec, worker.home, dir, session) == null) {
@@ -3187,7 +3212,7 @@ class _Talker implements TalkSink {
       shownAs: shownAs,
     );
     before = null;
-    _owed++;
+    if (talk is! CodexTalk) _owed++;
   }
 
   /// [id], a message of the user's, as they edited it to [text]: its item
@@ -3217,15 +3242,15 @@ class _Talker implements TalkSink {
     await say(editedWords(was, text), shownAs: {'text': text, 'edit': id});
   }
 
-  /// Outstanding input. Claude queues a turn for each message. Codex may
-  /// steer an active turn, settling that input without a separate turn.
+  /// Turns owed for Claude messages or an explicit compaction. Codex tracks
+  /// its queued input requests separately, since a steer shares a turn.
   int _owed = 0;
 
+  bool get _hasPendingInput => _owed > 0 || (talk?.hasPendingInput ?? false);
+
   @override
-  void steerSettled(Talk source) {
-    if (!identical(talk, source)) return;
-    _owed = max(0, _owed - 1);
-    _finishContextChange();
+  void inputSettled(Talk source) {
+    if (identical(talk, source)) _finishDeferred();
   }
 
   /// [now], the chat's settings as changed in the app: its program is
@@ -3245,7 +3270,7 @@ class _Talker implements TalkSink {
       _sayChanged();
       return;
     }
-    if (turn != null || state == 'running' || state == 'asking') {
+    if (_busy) {
       _retuning = true;
       // A question waiting would hold the turn, and so the change, for
       // ever: the new permission answers what it can at once.
@@ -3358,18 +3383,24 @@ class _Talker implements TalkSink {
   Future<void>? _forgetting;
 
   bool get _busy =>
-      turn != null || _owed > 0 || state == 'running' || state == 'asking';
+      turn != null ||
+      _hasPendingInput ||
+      state == 'running' ||
+      state == 'asking';
 
-  void _finishContextChange() {
-    if (_owed != 0 || (!_clearing && !_compactAfter)) return;
-    // Let the agent report its final state before checking again. A steer
-    // response can arrive on either side of the turn's completion.
+  void _finishDeferred() {
+    if (_hasPendingInput || !(_clearing || _compactAfter || _retuning)) return;
+    // The final state is reported after turnEnded. A steer can settle on
+    // either side of it, and settings must not retire the process early.
     scheduleMicrotask(() {
       if (_busy || forgotten || _closing) return;
       if (_clearing) {
         unawaited(worker._guard(clear));
       } else if (_compactAfter) {
         unawaited(worker._guard(compact));
+      } else if (_retuning) {
+        _retuning = false;
+        unawaited(worker._guard(_putBy));
       }
     });
   }
@@ -3724,14 +3755,7 @@ class _Talker implements TalkSink {
       waiting.complete((answered: !failed, text: answer));
     }
     _owed = max(0, _owed - 1);
-    if (_retuning && !_clearing) {
-      _retuning = false;
-      // After the turn's last words are handed on: its program is ended
-      // once this returns.
-      scheduleMicrotask(() => unawaited(_putBy()));
-    } else {
-      _finishContextChange();
-    }
+    _finishDeferred();
     if (limited && !compacted) {
       unawaited(worker._guard(() => _atLimit(resets)));
     } else if (!failed) {
@@ -3852,8 +3876,8 @@ class _Talker implements TalkSink {
 
   @override
   void exited(int code, String why, {Cut? cut}) {
+    final hadPendingInput = _hasPendingInput;
     talk = null;
-    final owed = _owed;
     _owed = 0;
     _forgetOffset();
     if (_closing || forgotten) return;
@@ -3865,7 +3889,7 @@ class _Talker implements TalkSink {
     );
     // The next message can start a new process. Losing an idle process
     // does not undo the outcome of the last turn.
-    if (Worker._ready(state) && owed == 0) {
+    if (Worker._ready(state) && !hadPendingInput) {
       if (turn != null) turnEnded('', failed: true);
       return;
     }
