@@ -1669,6 +1669,51 @@ IFS= read -r unused
     expect(find.text('09:05'), findsNWidgets(2));
   });
 
+  testWidgets('outgoing stamps share the last line when there is room', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const messages = ['Hi', 'First line here\nShort', 'Full last line!'];
+    final now = DateTime.now();
+    final feed = TalkFeed.held('c', [
+      for (final (i, message) in messages.indexed)
+        ChatItem(
+          id: 'm$i',
+          seq: i,
+          kind: 'user',
+          body: {'text': message},
+          at: DateTime(now.year, now.month, now.day, 14, i),
+        ),
+    ]);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(alwaysUse24HourFormat: true),
+          child: Scaffold(
+            body: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
+          ),
+        ),
+      ),
+    );
+    Rect words(int i) => tester.getRect(find.text(messages[i]));
+    Rect time(int i) => tester.getRect(find.text('14:0$i'));
+    expect(time(0).left, greaterThan(words(0).right));
+    expect(time(0).center.dy, inInclusiveRange(words(0).top, words(0).bottom));
+    expect(time(1).left, lessThan(words(1).right));
+    expect(
+      time(1).center.dy,
+      inInclusiveRange(words(1).center.dy, words(1).bottom),
+    );
+    expect(time(2).top, greaterThanOrEqualTo(words(2).bottom));
+    expect(time(2).right, greaterThan(words(2).center.dx));
+    expect(words(2).height, words(0).height);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a chat folds its runs of tools and marks what is new', (
     tester,
   ) async {
