@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:developer' show Timeline;
 import 'dart:io';
+import 'dart:ui' show FrameTiming, PlatformDispatcher;
 
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/screens/agents_screen.dart';
@@ -8,7 +9,10 @@ import 'package:caldo/screens/send_recording.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/services/recording.dart';
+import 'package:caldo/theme/effects.dart';
+import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/tweaks.dart';
+import 'package:caldo/widgets/perf_hud.dart';
 import 'package:caldo/widgets/recording_overlay.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
@@ -63,9 +67,38 @@ void main() {
     TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
       AppLifecycleState.resumed,
     );
+    SharedPreferences.setMockInitialValues({});
+    final oldLook = Look.current;
+    final debugBefore = Tweaks.instance.on;
+    addTearDown(() async {
+      Look.current = oldLook;
+      PerfHud.graphs.value = false;
+      await Tweaks.instance.setOn(debugBefore);
+    });
+    await Tweaks.instance.setOn(true);
+    PerfHud.graphs.value = true;
+    Look.current = Look.defaults
+        .withEffects(Surface.head, [
+          Effect(EffectKind.blur, {'radius': 12}),
+        ])
+        .withEffects(Surface.ground, [
+          Effect(EffectKind.image, {'path': '/private/wallpaper.png'}),
+        ]);
     final recording = Recording.instance;
     expect(await recording.start(), isNull);
     expect(recording.on.value, isTrue);
+    final vsync = Timeline.now;
+    PlatformDispatcher.instance.onReportTimings!([
+      FrameTiming(
+        frameNumber: 123,
+        vsyncStart: vsync,
+        buildStart: vsync + 1000,
+        buildFinish: vsync + 3000,
+        rasterStart: vsync + 7000,
+        rasterFinish: vsync + 15000,
+        rasterFinishWallTime: 0,
+      ),
+    ]);
     recording.pointer(
       PointerDownEvent(
         timeStamp: Duration(microseconds: startedUs + 250000),
@@ -73,6 +106,9 @@ void main() {
       ),
     );
     recording.mark();
+    PerfHud.graphs.value = false;
+    Look.current = Look.defaults;
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
     await recording.stop();
     // The log stays open a moment for the last frame times.
     while (shared.isEmpty) {
@@ -87,6 +123,30 @@ void main() {
     expect(kinds.first, 'start');
     expect(lines.first['model'], 'test');
     expect(kinds, containsAll(['touch', 'mark', 'stop']));
+    final render = lines.where((l) => l['k'] == 'render').toList();
+    expect(render, hasLength(2));
+    expect(render.first['graphs'], isTrue);
+    expect(render.first['numbers'], isFalse);
+    expect(
+      render.first['hz'],
+      lines.first['screen'] is Map
+          ? (lines.first['screen'] as Map)['hz']
+          : null,
+    );
+    final effects = render.first['effects'] as Map;
+    expect(effects['head'], [
+      {'kind': 'blur', 'radius': 12},
+    ]);
+    expect(effects['ground'], [
+      {'kind': 'image'},
+    ]);
+    expect(render.last['graphs'], isFalse);
+    expect(render.last['effects'], isEmpty);
+    final frame = lines.singleWhere((l) => l['k'] == 'frame' && l['n'] == 123);
+    expect(frame['vsyncOverhead'], 1.0);
+    expect(frame['rasterWait'], 4.0);
+    expect(frame['build'], 2.0);
+    expect(frame['raster'], 8.0);
     final touch = lines.firstWhere((l) => l['k'] == 'touch');
     expect(touch['t'], 250.0);
     expect(touch['x'], 100.0);

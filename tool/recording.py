@@ -61,6 +61,11 @@ def describe(e):
         return "print " + str(e.get("text"))
     if k == "mark":
         return "*** MARK ***"
+    if k == "render":
+        numbers = "on" if e["numbers"] else "off"
+        graphs = "on" if e["graphs"] else "off"
+        effects = json.dumps(e["effects"], ensure_ascii=False) if e["effects"] else "none"
+        return f"render {e['hz']:g} Hz, numbers {numbers}, graphs {graphs}, effects {effects}"
     return f"{k} {json.dumps(rest)}"
 
 
@@ -170,14 +175,18 @@ def main():
               f"({100 * len(over) / len(frames):.1f}%)")
         worst = sorted(frames, key=lambda f: -max(f["build"], f["raster"]))[:12]
         for f in sorted(worst, key=lambda f: f["t"]):
-            print(f"{clock(f['t'])}  #{f['n']}  build {f['build']:5.1f}  raster {f['raster']:5.1f}  total {f['total']:5.1f}")
+            waits = (f"  vsync wait {f['vsyncOverhead']:5.1f}  raster wait {f['rasterWait']:5.1f}"
+                     if "vsyncOverhead" in f and "rasterWait" in f else "")
+            print(f"{clock(f['t'])}  #{f['n']}  build {f['build']:5.1f}  raster {f['raster']:5.1f}  total {f['total']:5.1f}{waits}")
     perf = [e for e in lines if e["k"] == "perf"]
     if perf:
         print()
-        print("— each second —   fps  tickers  slow  cpu    ui     raster  mem")
+        print("— each second —   fps  tickers  slow  cpu    ui     raster    gpu  mem")
         for e in perf:
+            gpu = e.get("gpu")
             print(f"{clock(e['t'])}         {e.get('fps', 0):3}  {e.get('tickers', 0):7}  {e.get('slow', 0):4}  "
-                  f"{e.get('cpu') or 0:5.0f}  {e.get('ui') or 0:5.0f}  {e.get('raster') or 0:6.0f}  {e.get('rssMb')}M")
+                  f"{e.get('cpu') or 0:5.0f}  {e.get('ui') or 0:5.0f}  {e.get('raster') or 0:6.0f}  "
+                  f"{gpu if gpu is not None else '—':>5}  {e.get('rssMb')}M")
 
     shots = list(args.frames)
     if args.slow and frames:
