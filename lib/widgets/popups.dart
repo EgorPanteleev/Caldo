@@ -288,6 +288,143 @@ Future<T?> showAppMenu<T>({
   popUpAnimationStyle: menuMotion,
 );
 
+/// Message actions beside their bubble, with room above it when it is
+/// near the foot of the chat.
+Future<T?> showMessageMenu<T>({
+  required BuildContext bubble,
+  required List<PopupMenuEntry<T>> items,
+}) {
+  final navigator = Navigator.of(bubble);
+  final box = bubble.findRenderObject()! as RenderBox;
+  final overlay = navigator.overlay!.context.findRenderObject()! as RenderBox;
+  final anchor = box.localToGlobal(Offset.zero, ancestor: overlay) & box.size;
+  return navigator.push(
+    _MessageMenuRoute<T>(
+      anchor: anchor,
+      items: items,
+      themes: InheritedTheme.capture(from: bubble, to: navigator.context),
+      barrierLabel: MaterialLocalizations.of(bubble).menuDismissLabel,
+      reduceMotion: MediaQuery.disableAnimationsOf(bubble),
+    ),
+  );
+}
+
+class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
+  final Rect anchor;
+  final List<PopupMenuEntry<T>> items;
+  final CapturedThemes themes;
+  final bool reduceMotion;
+
+  _MessageMenuRoute({
+    required this.anchor,
+    required this.items,
+    required this.themes,
+    required this.barrierLabel,
+    required this.reduceMotion,
+  });
+
+  @override
+  final String barrierLabel;
+
+  @override
+  Color get builtDim => Colors.black26;
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  Duration get transitionDuration =>
+      reduceMotion ? Duration.zero : menuMotion.duration!;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    final media = MediaQuery.of(context);
+    final insets = media.padding + media.viewInsets;
+    return themes.wrap(
+      Builder(
+        builder: (context) {
+          final theme = PopupMenuTheme.of(context);
+          return AnimatedBuilder(
+            animation: animation,
+            builder: (context, child) => CustomSingleChildLayout(
+              delegate: _MessageMenuLayout(
+                anchor,
+                insets,
+                Curves.easeOutCubic.transform(animation.value),
+              ),
+              child: child,
+            ),
+            child: Semantics(
+              role: SemanticsRole.menu,
+              scopesRoute: true,
+              namesRoute: true,
+              explicitChildNodes: true,
+              label: MaterialLocalizations.of(context).popupMenuLabel,
+              child: Material(
+                type: MaterialType.card,
+                color: Colors.transparent,
+                elevation: theme.elevation ?? 8,
+                shape: theme.shape,
+                shadowColor: theme.shadowColor,
+                clipBehavior: Clip.antiAlias,
+                child: SingleChildScrollView(child: _MenuSurface<T>(items)),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _MessageMenuLayout extends SingleChildLayoutDelegate {
+  final Rect anchor;
+  final EdgeInsets insets;
+  final double progress;
+
+  _MessageMenuLayout(this.anchor, this.insets, this.progress);
+
+  EdgeInsets get _margins => insets + const EdgeInsets.all(8);
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final room = constraints.deflate(_margins);
+    return BoxConstraints.tightFor(
+      width: math.min(216, room.maxWidth),
+    ).copyWith(maxHeight: room.maxHeight, minHeight: 0);
+  }
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    final margins = _margins;
+    final right = math.max(
+      margins.left,
+      size.width - margins.right - child.width,
+    );
+    final bottom = math.max(
+      margins.top,
+      size.height - margins.bottom - child.height,
+    );
+    final below = anchor.bottom + 6;
+    final above = anchor.top - 6 - child.height;
+    final opensBelow = below <= bottom || above < margins.top;
+    final y =
+        (opensBelow ? below : above) + (opensBelow ? -8 : 8) * (1 - progress);
+    return Offset(
+      (anchor.right - child.width).clamp(margins.left, right),
+      y.clamp(margins.top, bottom),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_MessageMenuLayout old) =>
+      anchor != old.anchor || insets != old.insets || progress != old.progress;
+}
+
 /// A scrollable popup growing down from the island in the navigator overlay.
 Future<T?> showIslandPopup<T>({
   required BuildContext context,

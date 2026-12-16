@@ -77,7 +77,7 @@ class TalkView extends StatefulWidget {
 
   /// A tap on a message of the user's own: what can be done to it (edit,
   /// copy); null where nothing is offered.
-  final ValueChanged<ChatItem>? onSaid;
+  final void Function(ChatItem item, BuildContext bubble, bool read)? onSaid;
 
   const TalkView({
     super.key,
@@ -674,7 +674,7 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
       edited: item.body['edited'] == true,
       onTap: widget.onSaid == null || item.body['sender'] is Map
           ? null
-          : () => widget.onSaid!(item),
+          : (bubble) => widget.onSaid!(item, bubble, _layout.answered(i)),
     ),
     'text' when item.body['files'] is List => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -904,7 +904,7 @@ class _Said extends StatelessWidget {
   final bool edited;
 
   /// A tap on the user's own bubble: what can be done to it.
-  final VoidCallback? onTap;
+  final ValueChanged<BuildContext>? onTap;
 
   const _Said({
     required this.text,
@@ -942,7 +942,12 @@ class _Said extends StatelessWidget {
         right: true,
         child: onTap == null
             ? bubble
-            : GestureDetector(onTap: onTap, child: bubble),
+            : Builder(
+                builder: (context) => GestureDetector(
+                  onTap: () => onTap!(context),
+                  child: bubble,
+                ),
+              ),
       );
     }
 

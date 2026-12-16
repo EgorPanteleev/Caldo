@@ -124,6 +124,62 @@ void main() {
     expect(await chosen, 2);
   });
 
+  testWidgets('message menu opens beside the bubble and fits above the foot', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final context = await pump(tester);
+    final menu = find.byWidgetPredicate(
+      (widget) => widget is SurfaceBox && widget.surface == Surface.menus,
+    );
+    late Future<int?> chosen;
+    Future<void> openAt(double top) async {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            body: Stack(
+              children: [
+                Positioned(
+                  top: top,
+                  right: 12,
+                  child: const SizedBox(
+                    key: ValueKey('bubble'),
+                    width: 100,
+                    height: 40,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      chosen = showMessageMenu<int>(
+        bubble: tester.element(find.byKey(const ValueKey('bubble'))),
+        items: const [PopupMenuItem(value: 1, child: Text('Copy'))],
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await openAt(580);
+    expect(tester.getRect(menu).bottom, lessThan(580));
+    expect(tester.getRect(menu).right, 348);
+    await tester.tapAt(const Offset(20, 100));
+    await tester.pumpAndSettle();
+    expect(await chosen, isNull);
+    Navigator.of(context).pop();
+    await tester.pumpAndSettle();
+
+    await openAt(80);
+    expect(tester.getRect(menu).top, greaterThan(120));
+    await tester.tap(find.text('Copy'));
+    await tester.pumpAndSettle();
+    expect(await chosen, 1);
+  });
+
   testWidgets('an island popup stays usable as the window shrinks', (
     tester,
   ) async {
