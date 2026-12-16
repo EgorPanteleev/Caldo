@@ -1018,12 +1018,10 @@ class _ChatRow extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                            if (chat.usage case final usage?
-                                when !usage.isEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 5),
-                                child: ChatUsageBrief(usage: usage),
-                              ),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 5),
+                              child: ChatUsageBrief(usage: chat.usage),
+                            ),
                           ],
                         ),
                       ),
