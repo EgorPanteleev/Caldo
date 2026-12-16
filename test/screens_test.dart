@@ -2754,6 +2754,29 @@ void main() {
     await drainDatabase(tester);
   });
 
+  testWidgets('the tab bar fade reaches the bottom of the gesture area', (
+    tester,
+  ) async {
+    tester.view.viewPadding = const FakeViewPadding(bottom: 72);
+    tester.view.padding = const FakeViewPadding(bottom: 72);
+    await pumpScreen(tester, const HomeScreen());
+
+    final fade = find.byKey(tabBarFadeKey);
+    final bar = tester.getRect(find.byKey(tabBarKey));
+    final bounds = tester.getRect(fade);
+    expect(bounds.top, lessThan(bar.top));
+    expect(bounds.bottom, tester.getRect(find.byType(HomeScreen)).bottom);
+    expect(fade.hitTestable(), findsNothing);
+
+    final box = tester.widget<DecoratedBox>(fade).decoration as BoxDecoration;
+    final gradient = box.gradient! as LinearGradient;
+    expect(gradient.begin, Alignment.topCenter);
+    expect(gradient.end, Alignment.bottomCenter);
+    expect(gradient.colors.first.a, 0);
+    expect(gradient.colors.last.a, closeTo(0.8, 0.001));
+    await drainDatabase(tester);
+  });
+
   testWidgets('the Agents list runs behind the Android gesture bar', (
     tester,
   ) async {

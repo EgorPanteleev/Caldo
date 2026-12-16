@@ -538,17 +538,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               ],
             ),
-            // What the bar stands on: the foot of the screen greyed more and
-            // more towards the bottom, so the bar isn't a pill pasted on top
-            // of bright cards. On a phone with a gesture inset, the content
-            // shows through the system's transparent navigation bar.
-            if (below == 0)
-              const Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: _WhileKeyboardDown(child: _BarGround()),
-              ),
+            // Fade the scrolling content through to the screen edge,
+            // including the area behind Android's gesture bar.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: -below,
+              child: _WhileKeyboardDown(child: _BarGround(gestureInset: below)),
+            ),
             // Over the screen rather than under it, so the ground the screen
             // stands on runs on beneath the bar. It goes while the keyboard is
             // up: the screen's field is brought up in its place and rides the
@@ -874,31 +871,27 @@ class _TabBar extends StatelessWidget {
   }
 }
 
-/// The strip under the tab bar, as the add field has on the keys
-/// ([FieldInBarRoom]) but in the bar's own grey: across the bar's room,
-/// clear at its top and four fifths of the grey at the foot. It was a blur growing to
-/// 1.5 down to the foot ([FadingBlur]), darkening into the ground; asked to
-/// be this instead.
+/// The tab bar's grey fades in from the top of its room to the screen edge.
 class _BarGround extends StatelessWidget {
-  const _BarGround();
+  final double gestureInset;
 
-  /// How much of the bar's grey it comes to at the foot.
-  static const _most = 0.8;
+  const _BarGround({required this.gestureInset});
 
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     return IgnorePointer(
       child: SizedBox(
-        height: BarRoom.room,
+        height: BarRoom.room + gestureInset,
         child: DecoratedBox(
+          key: tabBarFadeKey,
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               colors: [
                 p.panelHi.withValues(alpha: 0),
-                p.panelHi.withValues(alpha: _most),
+                p.panelHi.withValues(alpha: 0.8),
               ],
             ),
           ),
@@ -910,6 +903,9 @@ class _BarGround extends StatelessWidget {
 
 /// Identifies the tab bar's pill.
 const tabBarKey = Key('tab-bar');
+
+/// Identifies the gradient behind the tab bar.
+const tabBarFadeKey = Key('tab-bar-fade');
 
 /// Identifies the plus above the tab bar.
 const barAddKey = Key('bar-add');
