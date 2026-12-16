@@ -164,7 +164,7 @@ void main() {
         ),
       ),
     );
-    controller.jumpTo(32);
+    controller.jumpTo(64);
     await tester.pump();
     expect(find.byType(ShaderMask), findsNothing);
   });
@@ -200,7 +200,7 @@ void main() {
     expect(filters, findsNothing);
 
     final sigma = blur.number('radius') * Effects.headApart;
-    for (final (offset, strength) in [(16.0, 0.5), (80.0, 1.0)]) {
+    for (final (offset, strength) in [(32.0, 0.5), (64.0, 1.0)]) {
       controller.jumpTo(offset);
       await tester.pump();
       expect(
