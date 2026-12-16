@@ -124,6 +124,43 @@ void main() {
     expect(await chosen, 2);
   });
 
+  testWidgets('an island popup stays usable as the window shrinks', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 700);
+    tester.view.viewPadding = const FakeViewPadding(left: 14, right: 20);
+    addTearDown(tester.view.reset);
+    final context = await pump(tester);
+    final chosen = showIslandPopup<bool>(
+      context: context,
+      anchor: const Rect.fromLTWH(650, 64, 440, 36),
+      child: Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Done'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final popup = find.byType(SurfaceBox);
+    expect(tester.getTopLeft(popup).dx, 650);
+    expect(tester.getSize(popup).width, 440);
+
+    tester.view.physicalSize = const Size(800, 700);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(popup).dx, 332);
+    expect(tester.getSize(popup).width, 440);
+
+    tester.view.physicalSize = const Size(360, 700);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(popup), const Offset(22, 64));
+    expect(tester.getSize(popup).width, 310);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(await chosen, isTrue);
+  });
+
   testWidgets('a snack bar is drawn on the menus', (tester) async {
     final context = await pump(tester);
     ScaffoldMessenger.of(
