@@ -12,6 +12,8 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/task.dart';
+import '../theme/effects.dart';
+import '../theme/look.dart';
 import '../theme/tweaks.dart';
 import '../utils/platform.dart';
 import '../widgets/perf_hud.dart';
@@ -32,7 +34,8 @@ import 'desktop.dart';
 /// the video's first frame, and `k`, what it is: `start` (the phone, the
 /// build, the screen), `touch` (every pointer down, move and up, in
 /// logical points), `frame` (each frame's build and raster times, at its
-/// vsync), `perf` (the HUD's numbers, once a second), `route`, `life`,
+/// vsync), `render` (display, overlays and configured effects when they
+/// change), `perf` (the HUD's numbers, once a second), `route`, `life`,
 /// `insets` (the keyboard's height among them), `error`, `print`, `mark`
 /// (the
 /// badge's flag) and `stop`. Touches, the HUD's numbers and the time
@@ -100,6 +103,7 @@ class Recording {
   _Insets? _insets;
   FlutterExceptionHandler? _errorsBefore;
   DebugPrintCallback? _printBefore;
+  ({Look look, double hz, bool numbers, bool graphs})? _renderSettings;
 
   /// How long the recording has been going.
   Duration get elapsed =>
@@ -218,12 +222,15 @@ class Recording {
       'locale': dispatcher.locale.toLanguageTag(),
       'brightness': dispatcher.platformBrightness.name,
     });
+    _renderSettings = null;
+    _writeRenderSettings();
     on.value = true;
 
     _tellOfFrames();
     SchedulerBinding.instance.addTimingsCallback(_frames);
     _perf.start();
     _second = Timer.periodic(const Duration(seconds: 1), (_) async {
+      _writeRenderSettings();
       _flush();
       final reading = await _perf.read();
       _write('perf', reading);
@@ -248,6 +255,35 @@ class Recording {
       _write('print', {'text': message});
       printBefore(message, wrapWidth: wrapWidth);
     };
+  }
+
+  // Sample with the performance readings so tracking settings asks for no
+  // extra frames and only serializes the effects when a setting changes.
+  void _writeRenderSettings() {
+    final dispatcher = WidgetsBinding.instance.platformDispatcher;
+    final view = dispatcher.implicitView ?? dispatcher.views.firstOrNull;
+    if (view == null) return;
+    final current = (
+      look: Look.current,
+      hz: view.display.refreshRate,
+      numbers: PerfHud.shown.value && Tweaks.instance.on,
+      graphs: PerfHud.graphsDrawn,
+    );
+    if (current == _renderSettings) return;
+    _renderSettings = current;
+    _write('render', {
+      'hz': current.hz,
+      'numbers': current.numbers,
+      'graphs': current.graphs,
+      'effects': {
+        for (final surface in Surface.values)
+          if (current.look.effectsOf(surface) case final effects
+              when effects.isNotEmpty)
+            surface.name: [
+              for (final effect in effects) effect.toJson()..remove('path'),
+            ],
+      },
+    });
   }
 
   /// Tells Android each frame Dart draws while recording, which is when
@@ -297,7 +333,15 @@ class Recording {
       if (at < _startUs || (_stopUs != null && at > _stopUs!)) continue;
       _write('frame', {
         'n': t.frameNumber,
+        'vsyncOverhead': _ms(t.vsyncOverhead),
         'build': _ms(t.buildDuration),
+        'rasterWait': _ms(
+          Duration(
+            microseconds:
+                t.timestampInMicroseconds(FramePhase.rasterStart) -
+                t.timestampInMicroseconds(FramePhase.buildFinish),
+          ),
+        ),
         'raster': _ms(t.rasterDuration),
         'total': _ms(t.totalSpan),
       }, at);
