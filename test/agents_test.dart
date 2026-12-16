@@ -4964,6 +4964,26 @@ IFS= read -r unused
         tester.getRect(find.byType(TextField)).bottom,
         lessThan(bottom - 24),
       );
+
+      agents.workers = [
+        AgentWorker(
+          id: 'worker',
+          name: 'Desk',
+          seenAt: now.subtract(const Duration(minutes: 5)),
+          dirs: const [],
+          agents: const [AgentKind(id: 'claude', label: 'Claude')],
+        ),
+      ];
+      await agents.load();
+      await tester.pump();
+
+      final notice = find.textContaining('Desk has been offline since');
+      expect(notice, findsOneWidget);
+      expect(tester.widget<TalkView>(find.byType(TalkView)).bottomOverlap, 0);
+      expect(
+        tester.getRect(viewport).bottom,
+        lessThan(tester.getRect(notice).top),
+      );
     });
 
     Future<void> sendWhileAway(
