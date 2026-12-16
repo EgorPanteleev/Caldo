@@ -79,7 +79,7 @@ class _Heard implements TalkSink {
   final turnEvents = <String>[];
 
   @override
-  void steerSettled(Talk source) => turnEvents.add('steer');
+  void inputSettled(Talk source) => turnEvents.add('input');
 
   /// Whether the last turn was refused for the account's limit, and when
   /// that was said to be lifted.
@@ -462,16 +462,19 @@ IFS= read -r unused
           await _until(
             () => heard.states.where((s) => s == 'running').length == 2,
           );
+          await _until(() => heard.turnEvents.isNotEmpty);
+          expect(heard.turnEvents, ['input']);
+          heard.turnEvents.clear();
           talk.say('Follow up during the turn');
           if (!completesFirst) {
             await _until(() => heard.turnEvents.isNotEmpty);
-            expect(heard.turnEvents, ['steer']);
+            expect(heard.turnEvents, ['input']);
             File('${dir.path}/finish').createSync();
           }
           await _until(() => heard.turnEvents.length == 2);
           expect(
             heard.turnEvents,
-            completesFirst ? ['ended', 'steer'] : ['steer', 'ended'],
+            completesFirst ? ['ended', 'input'] : ['input', 'ended'],
           );
         },
       );

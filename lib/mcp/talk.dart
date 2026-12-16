@@ -23,9 +23,8 @@ abstract class TalkSink {
   void stands(String state, {String? note});
   void inSession(String id);
 
-  /// An input joined the current turn (or was refused while trying).
-  /// There will be no separate completion for it.
-  void steerSettled(Talk source);
+  /// An input request finished, independently of any turn completion.
+  void inputSettled(Talk source);
 
   /// What the chat has spent and where it stands (`ChatUsage.merged`):
   /// [set] as it is now, [add] what a turn or a request added.
@@ -82,6 +81,9 @@ abstract class Talk {
   /// Whether [start] began it from another chat's session, as asked: a
   /// subchat not forked is told its parent's words instead.
   bool forked = false;
+
+  /// Input still queued or waiting on a reply independently of a turn.
+  bool get hasPendingInput => false;
 
   /// One line of what its program says.
   void take(Map line);
@@ -240,7 +242,7 @@ class _Replay implements TalkSink {
   @override
   void inSession(String id) {}
   @override
-  void steerSettled(Talk source) {}
+  void inputSettled(Talk source) {}
   @override
   void usage({
     Map<String, Object?> set = const {},
@@ -1066,6 +1068,11 @@ class CodexTalk extends Talk {
   String? _thread;
   String? _turn;
   Future<void> _sending = Future.value();
+  int _pendingInput = 0;
+
+  @override
+  bool get hasPendingInput => _pendingInput != 0;
+
   var _completedTurns = 0;
   var _next = 0;
   final _waiting = <int, Completer<Map>>{};
@@ -1182,7 +1189,11 @@ class CodexTalk extends Talk {
       before,
       withSender(withFiles(text, files), sender),
     );
-    _sending = _sending.then((_) => _send(input));
+    _pendingInput++;
+    _sending = _sending.then((_) => _send(input)).whenComplete(() {
+      _pendingInput--;
+      sink.inputSettled(this);
+    });
   }
 
   Future<void> _send(String text) async {
@@ -1210,8 +1221,6 @@ class CodexTalk extends Talk {
         sink.turnEnded('', failed: true);
         sink.stands('idle');
       }
-    } finally {
-      if (turn != null) sink.steerSettled(this);
     }
   }
 
