@@ -6821,6 +6821,98 @@ IFS= read -r unused
       expect(find.text('on-request'), findsOneWidget);
     });
 
+    testWidgets('a chat profile opens its pull request in the browser', (
+      tester,
+    ) async {
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+            disconnectOnEmptyChannelsAfter: Duration.zero,
+          ),
+          httpClient: MockClient(
+            (request) async => http.Response(
+              request.url.path.endsWith('/chat_pulls')
+                  ? '[{"repo":"owner/project","number":42,"url":null}]'
+                  : '[]',
+              200,
+              request: request,
+            ),
+          ),
+        ),
+      ))!;
+      final agents = Agents.instance;
+      agents
+        ..clientForTest = client
+        ..chats = [
+          Chat(
+            id: 'c',
+            workerId: 'w',
+            agent: 'claude',
+            title: 'Pull request chat',
+            state: ChatState.idle,
+            updatedAt: DateTime.now(),
+          ),
+        ];
+      const browser = MethodChannel('caldo/updates');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final opened = <MethodCall>[];
+      final copied = <String>[];
+      var canOpen = true;
+      messenger.setMockMethodCallHandler(browser, (call) async {
+        opened.add(call);
+        return canOpen;
+      });
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add(call.arguments['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(browser, null);
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+        agents
+          ..clientForTest = null
+          ..chats = const [];
+        await client.dispose();
+      });
+
+      final s = S.forCode('en');
+      await pump(tester, 'en', const ChatProfileScreen(chat: 'c'));
+      final pulls = find.text('${s.chatPulls} 1');
+      await tester.scrollUntilVisible(
+        pulls,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(pulls);
+      await tester.pumpAndSettle();
+      final pull = find.text('#42 · owner/project');
+      await tester.ensureVisible(pull);
+      await tester.tap(pull);
+      await tester.pump();
+      expect(opened.single.method, 'open');
+      expect(opened.single.arguments, {
+        'url': 'https://github.com/owner/project/pull/42',
+      });
+      expect(copied, isEmpty);
+      expect(find.text(s.chatLinkCopied), findsNothing);
+
+      canOpen = false;
+      await tester.tap(pull);
+      await tester.pumpAndSettle();
+      expect(opened, hasLength(2));
+      expect(copied, ['https://github.com/owner/project/pull/42']);
+      expect(find.text(s.chatLinkCopied), findsOneWidget);
+      ScaffoldMessenger.of(tester.element(pull)).removeCurrentSnackBar();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    });
+
     for (final code in S.names.keys) {
       testWidgets('fits in ${S.names[code]}', (tester) async {
         final s = S.forCode(code);
@@ -7617,9 +7709,19 @@ IFS= read -r unused
         await tester.pumpAndSettle();
         expect(find.text('example.com/a'), findsOneWidget);
         expect(find.text('example.com/tool'), findsNothing);
+        const browser = MethodChannel('caldo/updates');
+        final messenger = tester.binding.defaultBinaryMessenger;
+        final opened = <MethodCall>[];
+        messenger.setMockMethodCallHandler(browser, (call) async {
+          opened.add(call);
+          return true;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(browser, null));
         await tester.tap(find.text('example.com/a'));
         await tester.pump();
-        expect(find.text(s.chatLinkCopied), findsOneWidget);
+        expect(opened.single.method, 'open');
+        expect(opened.single.arguments, {'url': 'https://example.com/a'});
+        expect(find.text(s.chatLinkCopied), findsNothing);
         // No pull requests without a server: no tab for them.
         expect(find.textContaining(s.chatPulls), findsNothing);
       });

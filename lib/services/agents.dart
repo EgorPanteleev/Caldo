@@ -1020,9 +1020,15 @@ class Chat {
   }
 }
 
-/// Opens [url] in the browser.
+/// Opens an HTTP(S) [url] in the browser.
 /// False if nothing would open it.
 Future<bool> openPage(String url) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null ||
+      (uri.scheme != 'http' && uri.scheme != 'https') ||
+      uri.host.isEmpty) {
+    return false;
+  }
   if (onDesktop) return Desktop.open(url);
   try {
     return await const MethodChannel(
