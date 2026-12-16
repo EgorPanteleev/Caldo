@@ -4668,6 +4668,62 @@ IFS= read -r unused
       foot.dispose();
     });
 
+    testWidgets('chat rows keep their height when usage appears', (
+      tester,
+    ) async {
+      final now = DateTime.now();
+      Chat chat(String id, String title, ChatState state, {ChatUsage? usage}) =>
+          Chat(
+            id: id,
+            workerId: 'w',
+            agent: 'claude',
+            title: title,
+            state: state,
+            updatedAt: now,
+            usage: usage,
+          );
+      final agents = Agents.instance;
+      agents
+        ..signedInForTest = true
+        ..workers = [
+          AgentWorker(
+            id: 'w',
+            name: 'desk',
+            home: '/home/someone',
+            seenAt: now,
+            dirs: const [],
+            agents: const [AgentKind(id: 'claude', label: 'Claude')],
+          ),
+        ]
+        ..chats = [
+          chat('held', 'Held chat', ChatState.waiting),
+          chat(
+            'started',
+            'Started chat',
+            ChatState.finished,
+            usage: const ChatUsage(context: 2000, window: 10000),
+          ),
+        ];
+      addTearDown(() {
+        agents
+          ..signedInForTest = null
+          ..chats = const [];
+      });
+
+      await pump(tester, 'en', const AgentsScreen());
+      double height(String title) => tester
+          .getSize(
+            find.ancestor(of: find.text(title), matching: find.byType(InkWell)),
+          )
+          .height;
+      expect(height('Held chat'), height('Started chat'));
+      expect(
+        find.text(S.forCode('en').usageContextShort('20%')),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('counts each chat\'s unread messages under its time', (
       tester,
     ) async {

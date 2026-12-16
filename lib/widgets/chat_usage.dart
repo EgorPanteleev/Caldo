@@ -92,7 +92,7 @@ class ChatUsageStrip extends StatelessWidget {
 /// running or stopped: how full its context is and what it cost. The
 /// account's limits are not the chat's own, and are left to the strip.
 class ChatUsageBrief extends StatelessWidget {
-  final ChatUsage usage;
+  final ChatUsage? usage;
 
   const ChatUsageBrief({super.key, required this.usage});
 
@@ -100,6 +100,7 @@ class ChatUsageBrief extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
+    final usage = this.usage ?? const ChatUsage();
     final filled = usage.filled;
     final context_ = usage.context;
     final cost = usage.cost;
@@ -111,7 +112,6 @@ class ChatUsageBrief extends StatelessWidget {
       if (cost != null && cost > 0) _dollars(cost),
       if (usage.turns > 0) s.usageTurns(usage.turns),
     ].join('  ·  ');
-    if (text.isEmpty) return const SizedBox.shrink();
     return Row(
       children: [
         if (filled != null) ...[
@@ -120,7 +120,8 @@ class ChatUsageBrief extends StatelessWidget {
         ],
         Expanded(
           child: Text(
-            text,
+            // Reserve a line at the current text scale before usage arrives.
+            text.isEmpty ? ' ' : text,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
