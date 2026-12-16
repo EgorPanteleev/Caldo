@@ -1441,6 +1441,9 @@ class _Trail implements _Keys {
 class BarRoom extends InheritedWidget {
   final double height;
 
+  /// The part of [height] reserved for the system gesture indicator.
+  final double gestureInset;
+
   /// Where a screen with a field hands the bar what its plus opens, and
   /// what stands in the bar's place for a moment; null on the screens with
   /// no field, and with the menu.
@@ -1449,6 +1452,7 @@ class BarRoom extends InheritedWidget {
   const BarRoom({
     super.key,
     required this.height,
+    this.gestureInset = 0,
     this.foot,
     required super.child,
   });
@@ -1483,12 +1487,17 @@ class BarRoom extends InheritedWidget {
   static double of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<BarRoom>()?.height ?? 0;
 
+  static double gestureInsetOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BarRoom>()?.gestureInset ?? 0;
+
   static BarFoot? footOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<BarRoom>()?.foot;
 
   @override
   bool updateShouldNotify(BarRoom oldWidget) =>
-      oldWidget.height != height || oldWidget.foot != foot;
+      oldWidget.height != height ||
+      oldWidget.gestureInset != gestureInset ||
+      oldWidget.foot != foot;
 }
 
 /// What a screen's field lends the tab bar: how to open the field and the

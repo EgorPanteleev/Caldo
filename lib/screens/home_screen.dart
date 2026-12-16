@@ -105,21 +105,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// page runs on under the bar, so what scrolls is seen through its
   /// frosting, and leaves that much room at the end of its scroll; the two
   /// with a field rest it in the bar's room too.
-  Widget _room(int i, double gestureInset) {
-    final below = i == _agentsPage ? gestureInset : 0.0;
-    final page = BarRoom(
-      height: BarRoom.room + below,
-      foot: _feet[i],
-      child: _behind(i, _pages[i]),
-    );
-    if (i != _agentsPage) return page;
-    // Let the Agents list paint into the system gesture area while the
-    // tab pill stays in the safe area.
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [Positioned.fill(bottom: -below, child: page)],
-    );
-  }
+  Widget _room(int i, double gestureInset) => BarRoom(
+    height: BarRoom.room + gestureInset,
+    gestureInset: gestureInset,
+    foot: _feet[i],
+    child: _behind(i, _pages[i]),
+  );
 
   /// A screen not on show keeps its state but not its animations: an
   /// `IndexedStack` leaves the screens behind the current one ticking, and
@@ -527,8 +518,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       child: ShellCopy(
         copy: _shellCopy,
         child: Stack(
-          // The Agents list and the other tabs' bar fade can paint into
-          // the gesture area below the safe bounds.
+          // Tab content paints into the gesture area below the safe bounds.
           clipBehavior: Clip.none,
           children: [
             Column(
@@ -540,21 +530,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: MediaQuery.removePadding(
                     context: context,
                     removeTop: offerFullScreen,
-                    child: pages,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [Positioned.fill(bottom: -below, child: pages)],
+                    ),
                   ),
                 ),
               ],
             ),
             // What the bar stands on: the foot of the screen greyed more and
             // more towards the bottom, so the bar isn't a pill pasted on top
-            // of bright cards. Goes with the bar. It runs on under the
-            // gesture bar, or it would stop on a line where the screen does.
-            if (_index != _agentsPage || below == 0)
-              Positioned(
+            // of bright cards. On a phone with a gesture inset, the content
+            // shows through the system's transparent navigation bar.
+            if (below == 0)
+              const Positioned(
                 left: 0,
                 right: 0,
-                bottom: -below,
-                child: _WhileKeyboardDown(child: _BarGround(below: below)),
+                bottom: 0,
+                child: _WhileKeyboardDown(child: _BarGround()),
               ),
             // Over the screen rather than under it, so the ground the screen
             // stands on runs on beneath the bar. It goes while the keyboard is
@@ -887,10 +880,7 @@ class _TabBar extends StatelessWidget {
 /// 1.5 down to the foot ([FadingBlur]), darkening into the ground; asked to
 /// be this instead.
 class _BarGround extends StatelessWidget {
-  /// How far it runs on below the shell, under the gesture bar.
-  final double below;
-
-  const _BarGround({required this.below});
+  const _BarGround();
 
   /// How much of the bar's grey it comes to at the foot.
   static const _most = 0.8;
@@ -900,7 +890,7 @@ class _BarGround extends StatelessWidget {
     final p = AppTheme.of(context);
     return IgnorePointer(
       child: SizedBox(
-        height: BarRoom.room + below,
+        height: BarRoom.room,
         child: DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
