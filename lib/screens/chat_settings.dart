@@ -1228,10 +1228,10 @@ class _SharedRow extends StatelessWidget {
   }
 }
 
-/// [text] on the clipboard, and said so: links are copied, as the app
-/// opens no browser.
-void _copyLink(BuildContext context, String text) {
-  unawaited(Clipboard.setData(ClipboardData(text: text)));
+Future<void> _openProfileLink(BuildContext context, String url) async {
+  if (await openPage(url)) return;
+  await Clipboard.setData(ClipboardData(text: url));
+  if (!context.mounted) return;
   ScaffoldMessenger.maybeOf(
     context,
   )?.showSnackBar(SnackBar(content: Text(S.of(context).chatLinkCopied)));
@@ -1263,7 +1263,7 @@ class _PullRow extends StatelessWidget {
         url.replaceFirst(RegExp('^https?://'), ''),
         if (pull.at case final at?) _whenShort(at),
       ].join(' · '),
-      onTap: () => _copyLink(context, url),
+      onTap: () => _openProfileLink(context, url),
     );
   }
 }
@@ -1311,7 +1311,7 @@ class _FileRow extends StatelessWidget {
   }
 }
 
-/// A link said in the chat; a tap copies it.
+/// A link said in the chat.
 class _LinkRow extends StatelessWidget {
   final String url;
   final String from;
@@ -1334,7 +1334,7 @@ class _LinkRow extends StatelessWidget {
       title: url.replaceFirst(RegExp('^https?://'), ''),
       titleColour: const Color(0xFF7FB0E8),
       under: from,
-      onTap: () => _copyLink(context, url),
+      onTap: () => _openProfileLink(context, url),
     );
   }
 }
