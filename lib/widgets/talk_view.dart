@@ -122,7 +122,7 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
   int? _seen;
 
   /// Whether where it opens is known: what it was last read through, and
-  /// its pages read back to there. Until then, a spinner.
+  /// its pages read back to there.
   bool _placed = false;
   bool _opening = false;
 
@@ -354,7 +354,7 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
   /// Within a screen and a half of the earliest item read, the page before
   /// it is asked for.
   void _nearTop() {
-    if (!_scroll.hasClients || widget.feed.historyComplete) return;
+    if (!_placed || !_scroll.hasClients || widget.feed.historyComplete) return;
     final at = _scroll.position;
     if (!at.hasContentDimensions) return;
     if (at.pixels - at.minScrollExtent < at.viewportDimension * 1.5) {
@@ -383,10 +383,15 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final feed = widget.feed;
     final items = feed.items;
-    if (!feed.loaded || !_placed) {
+    final ready = feed.loaded && _placed;
+    // History and unread placement can wait on the network; messages
+    // already in the feed, including local sends, can be shown at once.
+    if (!ready && items.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
-    final end = _historyEnd ??= feed.latestConfirmedSeq;
+    final end = ready
+        ? _historyEnd ??= feed.latestConfirmedSeq
+        : feed.latestConfirmedSeq;
     if (items.isEmpty && !widget.working) {
       final p = AppTheme.of(context);
       return Center(
@@ -408,7 +413,7 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
     );
     // Opened at what came while it was left, its line at the top; else at
     // the foot, after the latest.
-    if (_splitSeq == null) {
+    if (ready && _splitSeq == null) {
       final first = _layout.newCount > 0 ? _layout.newAt : null;
       _splitSeq = first == null ? end + 1 : items[first].seq;
       if (first != null) {
@@ -418,11 +423,14 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
           _placing = false;
           if (mounted) _scrolled();
         });
+      } else {
+        _atFoot = true;
       }
     }
     // Hold the opening boundary fixed. History grows up from it while
     // live messages grow down, keeping scroll offsets on both sides stable.
-    final firstLive = items.indexWhere((item) => item.seq >= _splitSeq!);
+    final boundary = _splitSeq ?? end + 1;
+    final firstLive = items.indexWhere((item) => item.seq >= boundary);
     final split = _split = firstLive < 0 ? items.length : firstLive;
     final indices = {
       for (var i = 0; i < items.length; i++) ValueKey(items[i].id): i,
