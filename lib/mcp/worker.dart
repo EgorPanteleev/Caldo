@@ -2243,7 +2243,7 @@ class Worker {
 
   /// Whether a chat in [state] waits for the user's word: `idle` before it
   /// has done anything, `finished` once a turn has ended, `your_turn` once
-  /// one has ended asking or offering something ([asksBack]), `limited`
+  /// one has ended waiting for input, `limited`
   /// once the account's limit refused one — told apart so the app can say
   /// what became of a chat, all taking a message alike.
   static bool _ready(Object? state) =>
@@ -3025,6 +3025,9 @@ class _Talker implements TalkSink {
   /// The last turn's answer, for the phones told it is over.
   String _said = '';
 
+  /// The last turn's outcome, also kept across a compaction.
+  bool _needsInput = false;
+
   /// What the chat has spent (`ChatUsage`), as last said; and the row's
   /// copy of it, to be written.
   Map<String, Object?>? _usage;
@@ -3652,8 +3655,8 @@ class _Talker implements TalkSink {
 
   @override
   void stands(String to, {String? note, bool recovering = false}) {
-    // A turn ended by the agent, not by the limit: its last words may ask.
-    if (to == 'finished' && note == null) to = Worker._ended(_said);
+    // Keep the outcome when a compaction finishes without a fresh reply.
+    if (to == 'finished' && note == null && _needsInput) to = 'your_turn';
     // Said again without its note (a wait for background work over), the
     // note is taken off.
     if (forgotten || (to == state && note == _note)) return;
@@ -3742,18 +3745,26 @@ class _Talker implements TalkSink {
     if (_keeping != null) _keepUsage();
     final compacted = _compacting;
     _compacting = false;
+    final reply = turnReply(answer);
     // Stopped by the limit, it carries on once lifted; waiting on its
     // background work, once that ends: its task is still under way.
     if (!limited && !goesOn && !forgotten && !compacted) {
-      worker._turnDone(ask.id, answer, spec.label, failed: failed);
+      worker._turnDone(ask.id, reply.text, spec.label, failed: failed);
     }
     // A compaction's turn says nothing: the chat stands as its last
     // answer left it (`stands` reads it).
-    if (!compacted) _said = answer;
+    if (!compacted) {
+      _said = reply.text;
+      _needsInput =
+          !failed &&
+          !limited &&
+          !goesOn &&
+          (reply.needsInput ?? asksBack(reply.text));
+    }
     final waiting = turn;
     turn = null;
     if (waiting != null && !waiting.isCompleted) {
-      waiting.complete((answered: !failed, text: answer));
+      waiting.complete((answered: !failed, text: reply.text));
     }
     _owed = max(0, _owed - 1);
     _finishDeferred();

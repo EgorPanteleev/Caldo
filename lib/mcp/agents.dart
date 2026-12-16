@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'asks_back.dart';
 import 'project_files.dart';
 import 'reach.dart';
 import 'workspace.dart';
@@ -920,9 +921,10 @@ List<String> claudeChoices(
   bool fork = false,
   String? given,
   String? promptFile,
+  bool reportsTurnStatus = false,
   Map<String, Object?> settings = const {},
 }) {
-  final appended = _appended(ask);
+  final appended = _appended(ask, reportsTurnStatus: reportsTurnStatus);
   final toFile = appended != null && promptFile != null && spec.promptFile;
   if (toFile) File(promptFile).writeAsStringSync(appended);
   final all = {
@@ -972,13 +974,14 @@ List<String> claudeChoices(
 
 /// What goes after Claude's own system prompt: the skills chosen, then the
 /// rules — one text, since Claude takes one.
-String? _appended(ChatAsk ask) {
+String? _appended(ChatAsk ask, {required bool reportsTurnStatus}) {
   final parts = [
     if (ask.skills.isNotEmpty)
       'The user chose these skills for this session: '
           '${ask.skills.join(', ')}. Use them (the Skill tool) wherever '
           'they apply.',
     ?ask.rules,
+    if (reportsTurnStatus) turnStatusInstructions,
   ];
   return parts.isEmpty ? null : parts.join('\n\n');
 }

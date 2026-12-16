@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'agents.dart';
+import 'asks_back.dart';
 import 'project_files.dart';
 import 'kept.dart';
 import 'usage.dart';
@@ -33,7 +34,7 @@ abstract class TalkSink {
     Map<String, num> add = const {},
   });
 
-  /// A turn done: its last words, for a task waiting on them. [limited]
+  /// A turn done: its raw final reply, including the status line if any. [limited]
   /// if the account's limit refused it, [resets] when the limit is lifted
   /// if that was said. [goesOn] if it ended with work of its own still
   /// under way in the background, which the agent carries on from by
@@ -68,6 +69,30 @@ abstract class Talk {
   /// before this one handed on is read again ([takeUp]).
   TalkSink get sink => _replay ?? _sink;
   _Replay? _replay;
+
+  // Null means the prefix was already resolved and subsequent pieces go
+  // straight through. The whole item replaces these pieces on completion.
+  final _replyPrefixes = <String, String?>{};
+
+  void _replyDelta(String id, String piece) {
+    if (_replyPrefixes.containsKey(id) && _replyPrefixes[id] == null) {
+      sink.delta(id, piece);
+      return;
+    }
+    final prefix = (_replyPrefixes[id] ?? '') + piece;
+    if (couldBeTurnStatus(prefix)) {
+      _replyPrefixes[id] = prefix;
+      return;
+    }
+    _replyPrefixes[id] = null;
+    final text = turnReply(prefix).text;
+    if (text.isNotEmpty) sink.delta(id, text);
+  }
+
+  void _replyItem(String id, String reply) {
+    _replyPrefixes.remove(id);
+    sink.item(id, 'text', {'text': turnReply(reply).text});
+  }
 
   /// Starts its program, its files at [files]; with [resume], carrying on
   /// that session — or, with [fork], another chat's, from which a new one
@@ -311,6 +336,7 @@ class ClaudeTalk extends Talk {
       fork: fork,
       given: given,
       promptFile: promptFile,
+      reportsTurnStatus: true,
     ),
   ];
 
@@ -514,7 +540,7 @@ class ClaudeTalk extends Talk {
         }
         _onMessage('${message['id']}');
         for (final block in message['content'] as List? ?? const []) {
-          _block(block as Map);
+          _block(block as Map, main: line['parent_tool_use_id'] == null);
         }
       // The summary a compacted session goes on from is Claude's own, not
       // the user's words.
@@ -543,13 +569,16 @@ class ClaudeTalk extends Talk {
         _spent(line);
         final failed = line['is_error'] == true;
         final said = line['result'] is String ? line['result'] as String : '';
+        final reply = said.isNotEmpty ? said : _last;
+        _last = '';
+        _replyPrefixes.clear();
         if (failed && line['subtype'] != 'success') {
           final errors = (line['errors'] as List?)?.join('\n');
           sink.item('r${line['uuid'] ?? _asked++}', 'note', {
             'text': errors?.isNotEmpty == true
                 ? errors
                 : said.isNotEmpty
-                ? said
+                ? turnReply(said).text
                 : 'The turn ended in an error.',
             'error': true,
           });
@@ -561,7 +590,7 @@ class ClaudeTalk extends Talk {
         // on it, and Claude goes on by itself once it ends.
         final goesOn = !failed && !refused && _background.isNotEmpty;
         sink.turnEnded(
-          said.isNotEmpty ? said : _last,
+          reply,
           failed: failed,
           limited: refused,
           resets: refused ? _lifted() ?? liftsFrom(said, DateTime.now()) : null,
@@ -572,10 +601,15 @@ class ClaudeTalk extends Talk {
           sink.stands('running', note: 'Waiting for ${_background.join(', ')}');
         } else {
           _waited();
-          // A tool refused its permission on the way: the rest waits for
-          // the user's leave, however the last words put it.
+          // Older Claude replies may have a denial even if they don't
+          // spell out the blocker. An explicit outcome takes precedence.
           final denied = (line['permission_denials'] as List?)?.isNotEmpty;
-          sink.stands(denied == true && !failed ? 'your_turn' : 'finished');
+          final needsInput = turnReply(reply).needsInput;
+          sink.stands(
+            denied == true && !failed && needsInput == null
+                ? 'your_turn'
+                : 'finished',
+          );
         }
     }
   }
@@ -746,17 +780,17 @@ class ClaudeTalk extends Talk {
         final delta = event['delta'] as Map? ?? const {};
         final streaming = _streaming;
         if (streaming != null && delta['type'] == 'text_delta') {
-          sink.delta(streaming, '${delta['text']}');
+          _replyDelta(streaming, '${delta['text']}');
         }
     }
   }
 
-  void _block(Map block) {
+  void _block(Map block, {required bool main}) {
     switch (block['type']) {
       case 'text':
         final text = '${block['text']}';
-        _last = text;
-        sink.item('$_message:${_said++}', 'text', {'text': text});
+        if (main) _last = text;
+        _replyItem('$_message:${_said++}', text);
       case 'thinking':
         final text = '${block['thinking'] ?? ''}'.trim();
         if (text.isNotEmpty) {
@@ -1126,9 +1160,10 @@ class CodexTalk extends Talk {
       'approvalPolicy': approval,
       'sandbox': sandbox,
       'model': ?ask.model,
-      // A thread keeps those it began with: a resumed one is not told
-      // them again.
-      'developerInstructions': ?ask.rules,
+      'developerInstructions': [
+        ?ask.rules,
+        turnStatusInstructions,
+      ].join('\n\n'),
     };
     Map? result;
     if (resume != null) {
@@ -1332,10 +1367,11 @@ class CodexTalk extends Talk {
       case 'item/started':
         _started(params['item'] as Map? ?? const {});
       case 'item/agentMessage/delta':
-        sink.delta('${params['itemId']}', '${params['delta'] ?? ''}');
+        _replyDelta('${params['itemId']}', '${params['delta'] ?? ''}');
       case 'item/completed':
         _done(params['item'] as Map? ?? const {});
       case 'turn/completed':
+        _replyPrefixes.clear();
         final turn = params['turn'] as Map? ?? const {};
         final failed = turn['status'] != 'completed';
         if (turn['error'] case final Map error when failed) {
@@ -1503,7 +1539,7 @@ class CodexTalk extends Talk {
       case 'agentMessage':
         final text = '${item['text'] ?? ''}';
         _last = text;
-        sink.item(id, 'text', {'text': text});
+        _replyItem(id, text);
       case 'reasoning':
         final text = [
           ...(item['summary'] as List? ?? const []),

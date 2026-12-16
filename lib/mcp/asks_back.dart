@@ -1,10 +1,41 @@
-/// Whether an agent's last words at a turn's end leave something for the
+const _waiting = '[caldo:needs-input]';
+const _finished = '[caldo:finished]';
+
+const turnStatusInstructions =
+    'Caldo reads the first line of your final reply to set the chat status. '
+    'Start that reply with exactly one status line, followed by your reply. '
+    'Use $_waiting only if the user must answer, decide, approve, or '
+    'provide something before the requested work can continue. Say what '
+    'you need in the reply. Use $_finished if no user action is required, '
+    'including when you mention an optional follow-up or are waiting on '
+    'something that does not require the user. Do not put a status line '
+    'in progress updates or quote it in your reply.';
+
+/// Read the optional status from the first line of a chat reply.
+({String text, bool? needsInput}) turnReply(String reply) {
+  final newline = reply.indexOf('\n');
+  var first = newline == -1 ? reply : reply.substring(0, newline);
+  if (first.endsWith('\r')) first = first.substring(0, first.length - 1);
+  if (first != _waiting && first != _finished) {
+    return (text: reply, needsInput: null);
+  }
+  return (
+    text: newline == -1 ? '' : reply.substring(newline + 1),
+    needsInput: first == _waiting,
+  );
+}
+
+/// A streamed prefix may arrive in pieces. Hold it until the first line
+/// is recognized or the text can no longer be a status line.
+bool couldBeTurnStatus(String prefix) =>
+    '$_waiting\r'.startsWith(prefix) || '$_finished\r'.startsWith(prefix);
+
+/// Whether an older reply's last words at a turn's end leave something for the
 /// user to answer: a question ("Want me to open a PR?"), or an offer ("Let
 /// me know if you'd like the tests too."). Such a chat isn't done but waits
 /// for the user, and says so rather than "Finished".
 ///
-/// Read from the words alone, as no agent says it otherwise, and only the
-/// last paragraph — with the one before, if the last is a list of choices
+/// Read from the last paragraph — with the one before, if the last is a list of choices
 /// it introduced — so a question quoted halfway through a report is not
 /// taken for one put to the user.
 bool asksBack(String text) {
