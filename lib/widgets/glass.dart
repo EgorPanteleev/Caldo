@@ -329,13 +329,13 @@ class _GlassTopState extends State<GlassTop> {
     if (_list?.mounted == false) _list = null;
     final list = _list;
     final position = list == null ? null : Scrollable.maybeOf(list)?.position;
-    // Let roughly half a row pass under the head before it reaches its
+    // Let roughly a row pass under the head before it reaches its
     // chosen look. Overscroll at the top keeps it clear.
     final offset =
         position != null && position.hasPixels && position.hasContentDimensions
         ? position.pixels - position.minScrollExtent
         : 0.0;
-    _strength.value = (offset / 32).clamp(0.0, 1.0);
+    _strength.value = (offset / 64).clamp(0.0, 1.0);
   }
 
   void _readAfterLayout() {
