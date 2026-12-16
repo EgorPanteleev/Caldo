@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -143,12 +144,15 @@ class MainActivity : FlutterActivity() {
 
     /** Updates' channel, to say the installer refused one. */
     private var updates: MethodChannel? = null
+    private var updateRequested = false
 
     /** Settings › Debug's screen recording, once Dart has its channel. */
     private var recording: ScreenRecord? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        updateRequested = UpdateCheck.requested(intent)
         super.onCreate(savedInstanceState)
+        UpdateCheck.keep(applicationContext)
         carry.attach()
         useFastestRefreshRate()
         wakeFor(intent)
@@ -296,7 +300,19 @@ class MainActivity : FlutterActivity() {
             .also { updates = it }
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "info" -> result.success(updateInfo())
+                    "info" -> result.success(UpdateCheck.info(applicationContext))
+                    "updateNotice" -> {
+                        UpdateCheck.publish(applicationContext, call.arguments as Map<*, *>)
+                        result.success(null)
+                    }
+                    "takeUpdateAction" -> {
+                        val requested = updateRequested
+                        updateRequested = false
+                        if (UpdateCheck.requested(intent)) {
+                            intent.setComponent(ComponentName(this, MainActivity::class.java))
+                        }
+                        result.success(requested)
+                    }
                     // A web page in the browser: an agent account's sign-in.
                     "open" -> result.success(
                         try {
@@ -735,6 +751,11 @@ class MainActivity : FlutterActivity() {
         // asks whether the reminder is on one.
         wakeFor(intent)
         super.onNewIntent(intent)
+        if (UpdateCheck.requested(intent)) {
+            updateRequested = true
+            updates?.invokeMethod("updateRequested", null)
+            return
+        }
         launchRequest(intent)?.let { launches?.invokeMethod("open", it) }
     }
 
@@ -754,21 +775,6 @@ class MainActivity : FlutterActivity() {
         if (intent.getBooleanExtra(TodayWidget.EXTRA_NEW_TASK, false)) return mapOf("task" to null)
         val id = intent.getLongExtra(TodayWidget.EXTRA_OPEN_TASK, -1)
         return if (id >= 0) mapOf("task" to id) else null
-    }
-
-    /**
-     * What Dart needs to decide whether a release is newer and which of its
-     * files to fetch: the installed version, the processor the files are
-     * built for, and the private directory the download is written to.
-     */
-    private fun updateInfo(): Map<String, Any> {
-        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
-        val dir = File(cacheDir, "updates").apply { mkdirs() }
-        return mapOf(
-            "version" to version,
-            "abi" to (Build.SUPPORTED_ABIS.firstOrNull() ?: ""),
-            "dir" to dir.absolutePath,
-        )
     }
 
     private fun updateRefused() {

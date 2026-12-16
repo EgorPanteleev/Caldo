@@ -93,6 +93,9 @@ void main() async {
     await sendRecording(context);
   };
   runApp(CaldoApp(start: start));
+  WidgetsBinding.instance.addPostFrameCallback(
+    (_) => Updates.instance.takeNotificationAction(),
+  );
 }
 
 class CaldoApp extends StatelessWidget {
