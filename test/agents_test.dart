@@ -7020,6 +7020,100 @@ IFS= read -r unused
       expect(find.text('on-request'), findsOneWidget);
     });
 
+    testWidgets('the chat list marks chats that opened a pull request', (
+      tester,
+    ) async {
+      final agents = Agents.instance;
+      final previous = agents.chats;
+      final previousWorkers = agents.workers;
+      final now = DateTime.now().toIso8601String();
+      final row = {
+        'worker_id': 'pr-worker',
+        'agent': 'claude',
+        'state': 'finished',
+        'updated_at': now,
+      };
+      var opened = false;
+      Uri? listQuery;
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+            disconnectOnEmptyChannelsAfter: Duration.zero,
+          ),
+          httpClient: MockClient((request) async {
+            final table = request.url.pathSegments.last;
+            final listing = table == 'chats';
+            if (listing) listQuery = request.url;
+            return http.Response(
+              jsonEncode(switch (table) {
+                'chats' => [
+                  {
+                    ...row,
+                    'id': 'opened-pr',
+                    'title': 'First chat',
+                    'chat_pulls': [
+                      if (opened) {'chat_id': 'opened-pr'},
+                    ],
+                  },
+                  {
+                    ...row,
+                    'id': 'without-pr',
+                    'title': 'Second chat',
+                    'chat_pulls': [],
+                  },
+                ],
+                'workers' => [
+                  {'id': 'pr-worker', 'name': 'Desk', 'seen_at': now},
+                ],
+                _ => [],
+              }),
+              200,
+              request: request,
+            );
+          }),
+        ),
+      ))!;
+      agents.clientForTest = client;
+      addTearDown(() async {
+        agents
+          ..clientForTest = null
+          ..workers = previousWorkers
+          ..chats = previous;
+        await client.dispose();
+      });
+
+      await pump(
+        tester,
+        'en',
+        const AgentsScreen(shown: AlwaysStoppedAnimation(false)),
+      );
+      await tester.runAsync(agents.load);
+      await tester.pump();
+      expect(find.text('First chat'), findsOneWidget);
+      expect(find.text('Second chat'), findsOneWidget);
+      expect(find.text('PR'), findsNothing);
+      expect(
+        listQuery?.queryParameters['select'],
+        contains('chat_pulls(chat_id)'),
+      );
+      expect(listQuery?.queryParameters['chat_pulls.limit'], '1');
+
+      opened = true;
+      await tester.runAsync(agents.load);
+      await tester.pump();
+      final mark = find.text('PR');
+      expect(mark, findsOneWidget);
+      expect(
+        tester.getCenter(mark).dy,
+        closeTo(tester.getCenter(find.text('First chat')).dy, 1),
+      );
+      expect(find.byType(ChatScreen), findsNothing);
+    });
+
     testWidgets('a chat profile opens its pull request in the browser', (
       tester,
     ) async {

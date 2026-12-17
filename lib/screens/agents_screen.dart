@@ -953,6 +953,22 @@ class _ChatRow extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(width: 8),
+                                if (Agents.instance.openedPull(chat.id)) ...[
+                                  Tooltip(
+                                    message: s.chatPulls,
+                                    excludeFromSemantics: true,
+                                    child: Text(
+                                      'PR',
+                                      semanticsLabel: s.chatPulls,
+                                      style: TextStyle(
+                                        color: p.muted,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
                                 if (chat.muted) ...[
                                   Icon(
                                     Icons.notifications_off_outlined,
