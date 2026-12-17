@@ -922,14 +922,14 @@ const Map<String, Object> it = {
   'fx_pipeOwnColour': "Colore proprio di ogni superficie",
   'fx_pipeOwnOpacity': "Opacità propria di ogni superficie",
   'fx_pipeOrder':
-      "Disegnati dal primo all’ultimo: sul vetro sopra ciò che passa sotto, su schermi e pannelli sopra il loro fondo; trascina la maniglia per cambiare l’ordine.",
+      "Disegnati dal primo all’ultimo: sul vetro sopra ciò che passa sotto, su schermi e pannelli sopra il loro fondo; tieni premuto un effetto e trascinalo per cambiare l’ordine.",
   'fx_pipeUsedBy': "Usata da",
   'fx_pipeUnused': "Non in uso",
   'fx_pipeDelete': "Elimina pipeline",
   'fx_pipeDeleteHint':
       "Le superfici che la usano tornano al proprio colore e ai propri effetti.",
   'fx_order':
-      "Disegnati in ordine, dal primo all'ultimo, su ciò che passa sotto il vetro; trascina la maniglia per cambiare l'ordine.",
+      "Disegnati in ordine, dal primo all'ultimo, su ciò che passa sotto il vetro; tieni premuto un effetto e trascinalo per cambiare l’ordine.",
   'fx_notHere':
       "Gli effetti segnati come non disegnati richiedono un renderer che questo dispositivo non ha.",
   'fx_notDrawn': "Non disegnato su questo dispositivo",
@@ -948,7 +948,7 @@ const Map<String, Object> it = {
   'fx_surface_lines': "Linee e bordi",
   'fx_surface_outlines': "Contorni",
   'fx_orderOwn':
-      "Disegnati dal primo all'ultimo sulla superficie stessa, non su ciò che vi sta sopra; trascina la maniglia per cambiare l'ordine.",
+      "Disegnati dal primo all'ultimo sulla superficie stessa, non su ciò che vi sta sopra; tieni premuto un effetto e trascinalo per cambiare l’ordine.",
   'fx_surface_head': "Parte alta delle schermate",
   'fx_group_everywhere': "Ovunque",
   'fx_group_popups': "Finestre",

@@ -966,14 +966,14 @@ const Map<String, Object> pl = {
   'fx_pipeOwnColour': "Własny kolor każdej powierzchni",
   'fx_pipeOwnOpacity': "Własne krycie każdej powierzchni",
   'fx_pipeOrder':
-      "Rysowane od pierwszego do ostatniego: na szkle na tym, co pod nim, na ekranach i panelach na ich własnym wypełnieniu; przeciągnij za uchwyt, by zmienić kolejność.",
+      "Rysowane od pierwszego do ostatniego: na szkle na tym, co pod nim, na ekranach i panelach na ich własnym wypełnieniu; naciśnij i przytrzymaj efekt, a następnie przeciągnij go, aby zmienić kolejność.",
   'fx_pipeUsedBy': "Używają",
   'fx_pipeUnused': "Nieużywany",
   'fx_pipeDelete': "Usuń potok",
   'fx_pipeDeleteHint':
       "Powierzchnie, które go używają, wrócą do własnego koloru i efektów.",
   'fx_order':
-      "Rysowane po kolei, od pierwszego do ostatniego, na tym, co przechodzi pod szkłem; przeciągnij za uchwyt, by zmienić kolejność.",
+      "Rysowane po kolei, od pierwszego do ostatniego, na tym, co przechodzi pod szkłem; naciśnij i przytrzymaj efekt, a następnie przeciągnij go, aby zmienić kolejność.",
   'fx_notHere':
       "Efekty oznaczone jako nierysowane wymagają renderera, którego to urządzenie nie ma.",
   'fx_notDrawn': "Nierysowany na tym urządzeniu",
@@ -992,7 +992,7 @@ const Map<String, Object> pl = {
   'fx_surface_lines': "Linie i ramki",
   'fx_surface_outlines': "Obrysy",
   'fx_orderOwn':
-      "Rysowane od pierwszego do ostatniego na samej powierzchni, nie na tym, co na niej stoi; przeciągnij za uchwyt, aby zmienić kolejność.",
+      "Rysowane od pierwszego do ostatniego na samej powierzchni, nie na tym, co na niej stoi; naciśnij i przytrzymaj efekt, a następnie przeciągnij go, aby zmienić kolejność.",
   'fx_surface_head': "Góra ekranów",
   'fx_group_everywhere': "Wszędzie",
   'fx_group_popups': "Okna wyskakujące",

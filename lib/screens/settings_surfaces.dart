@@ -2340,12 +2340,34 @@ class _EffectRun extends StatefulWidget {
 class _EffectRunState extends State<_EffectRun> {
   /// The effect open for its settings, by its place in the run.
   int? _open;
+  bool _reveal = false;
+  final _firstControl = GlobalKey();
+
+  void _show(int? index) {
+    setState(() {
+      _open = index;
+      _reveal = index != null;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
     final effects = widget.effects;
     void keep(List<Effect> list) => widget.onKeep(list);
+    if (_reveal && _open! < effects.length) {
+      _reveal = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final control = _firstControl.currentContext;
+        if (control == null) return;
+        Scrollable.ensureVisible(
+          control,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+        );
+      });
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -2354,14 +2376,22 @@ class _EffectRunState extends State<_EffectRun> {
         if (effects.isNotEmpty)
           ReorderableListView(
             shrinkWrap: true,
+            primary: false,
+            padding: EdgeInsets.zero,
             physics: const NeverScrollableScrollPhysics(),
             buildDefaultDragHandles: false,
+            onReorderStart: (_) => HapticFeedback.mediumImpact(),
             onReorder: (from, to) {
-              final list = [...effects];
-              final moved = list.removeAt(from);
-              list.insert(to > from ? to - 1 : to, moved);
-              setState(() => _open = null);
-              keep(list);
+              final target = to > from ? to - 1 : to;
+              if (from == target) return;
+              final list = effects.indexed.toList();
+              list.insert(target, list.removeAt(from));
+              setState(() {
+                if (_open != null) {
+                  _open = list.indexWhere((entry) => entry.$1 == _open);
+                }
+              });
+              keep([for (final (_, effect) in list) effect]);
             },
             children: [
               for (var i = 0; i < effects.length; i++)
@@ -2373,11 +2403,17 @@ class _EffectRunState extends State<_EffectRun> {
                   index: i,
                   effect: effects[i],
                   open: _open == i,
-                  onToggle: () => setState(() => _open = _open == i ? null : i),
+                  firstControlKey: _open == i ? _firstControl : null,
+                  onToggle: () => _show(_open == i ? null : i),
                   onTry: (e) => widget.onTry([...effects]..[i] = e),
                   onKeep: (e) => keep([...effects]..[i] = e),
                   onRemove: () {
-                    setState(() => _open = null);
+                    final open = _open;
+                    if (open == i) {
+                      _show(null);
+                    } else if (open != null && open > i) {
+                      setState(() => _open = open - 1);
+                    }
                     keep([...effects]..removeAt(i));
                   },
                 ),
@@ -2389,9 +2425,10 @@ class _EffectRunState extends State<_EffectRun> {
           title: s.fx('add'),
           onTap: () async {
             final kind = await _pickEffect(context);
-            if (kind == null) return;
-            setState(() => _open = effects.length);
-            keep([...effects, Effect(kind)]);
+            if (!mounted || kind == null) return;
+            final current = widget.effects;
+            _show(kind.params.isEmpty ? null : current.length);
+            keep([...current, Effect(kind)]);
           },
         ),
       ],
@@ -2419,12 +2456,12 @@ Future<EffectKind?> _pickEffect(BuildContext context) {
   );
 }
 
-/// One effect of the run: a handle to drag it by, its name and what it
-/// does, and, opened, its settings.
+/// Tap the header to open the settings, or hold it to move the effect.
 class _EffectTile extends StatelessWidget {
   final int index;
   final Effect effect;
   final bool open;
+  final Key? firstControlKey;
   final VoidCallback onToggle;
   final ValueChanged<Effect> onTry, onKeep;
   final VoidCallback onRemove;
@@ -2434,6 +2471,7 @@ class _EffectTile extends StatelessWidget {
     required this.index,
     required this.effect,
     required this.open,
+    required this.firstControlKey,
     required this.onToggle,
     required this.onTry,
     required this.onKeep,
@@ -2452,51 +2490,50 @@ class _EffectTile extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (index > 0) const _Hairline(),
-          _Row(
-            leading: ReorderableDragStartListener(
-              index: index,
-              child: Icon(
-                _effectIcons[kind.icon],
-                size: 21,
-                color: kind.drawn ? p.muted : p.faint,
+          ReorderableDelayedDragStartListener(
+            index: index,
+            child: Semantics(
+              expanded: params.isEmpty ? null : open,
+              child: _Row(
+                leading: Icon(
+                  _effectIcons[kind.icon],
+                  size: 21,
+                  color: kind.drawn ? p.muted : p.faint,
+                ),
+                title: '${index + 1}. ${kind.label(s)}',
+                value: kind.drawn ? kind.hint(s) : s.fx('notDrawn'),
+                warn: !kind.drawn,
+                selected: open,
+                onTap: params.isEmpty ? null : onToggle,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (params.isNotEmpty)
+                      Icon(
+                        open
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        size: 20,
+                        color: p.muted,
+                      ),
+                    IconButton(
+                      tooltip: s.remove,
+                      icon: Icon(Icons.close_rounded, size: 20, color: p.muted),
+                      onPressed: onRemove,
+                    ),
+                  ],
+                ),
               ),
             ),
-            title: '${index + 1}. ${kind.label(s)}',
-            value: kind.drawn ? kind.hint(s) : s.fx('notDrawn'),
-            warn: !kind.drawn,
-            onTap: params.isEmpty ? null : onToggle,
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (params.isNotEmpty)
-                  Icon(
-                    open
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
-                    size: 20,
-                    color: p.faint,
-                  ),
-                IconButton(
-                  tooltip: s.remove,
-                  icon: Icon(Icons.close_rounded, size: 20, color: p.muted),
-                  onPressed: onRemove,
-                ),
-                ReorderableDragStartListener(
-                  index: index,
-                  child: Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Icon(
-                      Icons.drag_indicator_rounded,
-                      size: 20,
-                      color: p.faint,
-                    ),
-                  ),
-                ),
-              ],
-            ),
           ),
-          if (open)
-            for (final param in params) _param(context, param),
+          if (open && params.isNotEmpty) ...[
+            const _Hairline(),
+            KeyedSubtree(
+              key: firstControlKey,
+              child: _param(context, params.first),
+            ),
+            for (final param in params.skip(1)) _param(context, param),
+          ],
         ],
       ),
     );

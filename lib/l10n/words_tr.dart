@@ -898,13 +898,13 @@ const Map<String, Object> tr = {
   'fx_pipeOwnColour': "Her yüzeyin kendi rengi",
   'fx_pipeOwnOpacity': "Her yüzeyin kendi opaklığı",
   'fx_pipeOrder':
-      "Baştan sona çizilir: camda altından geçenin üstüne, ekran ve panellerde kendi dolgularının üstüne; sırayı değiştirmek için tutamacından sürükleyin.",
+      "Baştan sona çizilir: camda altından geçenin üstüne, ekran ve panellerde kendi dolgularının üstüne; sıralamayı değiştirmek için bir efekte basılı tutup sürükleyin.",
   'fx_pipeUsedBy': "Kullananlar",
   'fx_pipeUnused': "Kullanılmıyor",
   'fx_pipeDelete': "Hattı sil",
   'fx_pipeDeleteHint': "Onu kullanan yüzeyler kendi renk ve efektlerine döner.",
   'fx_order':
-      "Camın altından geçenin üzerine sırayla, ilkinden sonuncusuna çizilir; sırayı değiştirmek için tutamacından sürükleyin.",
+      "Camın altından geçenin üzerine sırayla, ilkinden sonuncusuna çizilir; sıralamayı değiştirmek için bir efekte basılı tutup sürükleyin.",
   'fx_notHere':
       "Çizilmez diye işaretli efektler, bu cihazda olmayan bir oluşturucu ister.",
   'fx_notDrawn': "Bu cihazda çizilmez",
@@ -923,7 +923,7 @@ const Map<String, Object> tr = {
   'fx_surface_lines': "Çizgiler ve kenarlıklar",
   'fx_surface_outlines': "Dış çizgiler",
   'fx_orderOwn':
-      "Yüzeyin kendisinin üzerine, üstünde duranın değil, ilkten sona çizilir; sırayı değiştirmek için tutamacından sürükleyin.",
+      "Yüzeyin kendisinin üzerine, üstünde duranın değil, ilkten sona çizilir; sıralamayı değiştirmek için bir efekte basılı tutup sürükleyin.",
   'fx_surface_head': "Ekranların üstü",
   'fx_group_everywhere': "Her yerde",
   'fx_group_popups': "Açılır pencereler",
