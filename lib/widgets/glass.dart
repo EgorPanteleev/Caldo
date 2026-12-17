@@ -122,15 +122,7 @@ class FadingBlur extends StatefulWidget {
   /// way up.
   final bool downwards;
 
-  /// How far the strong end stays at full strength, in logical pixels.
-  final double hold;
-
-  const FadingBlur({
-    super.key,
-    required this.most,
-    this.downwards = true,
-    this.hold = 0,
-  });
+  const FadingBlur({super.key, required this.most, this.downwards = true});
 
   static Future<FragmentProgram>? _loading;
   static FragmentProgram? _program;
@@ -182,7 +174,6 @@ class _FadingBlurState extends State<FadingBlur> {
       return GradedBlur(
         most: widget.most,
         downwards: widget.downwards,
-        hold: widget.hold,
         steps: 8,
       );
     }
@@ -190,11 +181,9 @@ class _FadingBlurState extends State<FadingBlur> {
     if (program != null) WidgetsBinding.instance.addPostFrameCallback(_place);
     // Nothing until the shader is in and it is known where the strip is.
     if (program == null || _foot <= _top) return const SizedBox.expand();
-    final ratio = MediaQuery.devicePixelRatioOf(context);
-    final most = widget.most * ratio;
+    final most = widget.most * MediaQuery.devicePixelRatioOf(context);
     final from = widget.downwards ? _top : _foot;
-    final hold = widget.hold * ratio;
-    final to = widget.downwards ? _foot - hold : _top + hold;
+    final to = widget.downwards ? _foot : _top;
     // Kept while it would be the same: a new one each build was a shader
     // made afresh and a layer drawn again on every frame of a scroll.
     if (_filter == null || _made != (most, from, to)) {
@@ -697,16 +686,6 @@ class _Glass extends StatelessWidget {
     final most = Effects.mostBlur(effects);
     final all = Effects.stages(effects, ratio: ratio, at: at);
     if (all.isEmpty) return const [];
-    if (lead > 0 &&
-        most <= _light &&
-        ImageFilter.isShaderFilterSupported &&
-        Effects.plainBlur(effects)) {
-      return [
-        Positioned.fill(
-          child: FadingBlur(most: most, hold: full, downwards: false),
-        ),
-      ];
-    }
     // Nothing to fade by: the effects over the whole glass, square.
     if (most <= 0) {
       return [
@@ -804,6 +783,7 @@ class _Glass extends StatelessWidget {
           right: 0,
           top: full + lead / 2,
           bottom: 0,
+          // Keep the strip mounted as the scroll ramp crosses _light.
           child: FadingBlur(most: math.min(_light, most), downwards: false),
         ),
     ];
