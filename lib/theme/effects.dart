@@ -570,7 +570,7 @@ abstract final class Effects {
 
   /// Whether [effects] need to know where they are drawn.
   static bool placed(List<Effect> effects) =>
-      effects.any((e) => e.kind == EffectKind.refraction);
+      effects.any((e) => e.kind == EffectKind.refraction && _hasShaderWork(e));
 
   /// Whether any of [effects] is drawn by a shader of ours. Those read a
   /// copy of the screen of their own: in a [BackdropGroup], sharing its
@@ -583,6 +583,15 @@ abstract final class Effects {
     EffectKind.noise => effect.number('noise') > 0,
     EffectKind.image =>
       effect.number('mix') > 0 && effect.number('opacity') > 0,
+    EffectKind.refraction =>
+      effect.number('strength') > 0 ||
+          effect.number('blurRadius') > 0 ||
+          effect.number('zoom') != 1 ||
+          effect.number('glare') > 0 ||
+          effect.number('glow') > 0 ||
+          effect.number('border') > 0 ||
+          effect.number('shadow') > 0 ||
+          effect.number('tint') > 0,
     _ => effect.kind.shader != null,
   };
 
@@ -1129,19 +1138,6 @@ abstract final class Effects {
   }) {
     final (:rest, :tile) = foldNoise(effects, colour);
     final (:run, :over) = laidOver(rest);
-    if (tile == null && over.isEmpty) {
-      return (
-        stages: stages(
-          effects,
-          ratio: ratio,
-          blurShare: blurShare,
-          colour: colour,
-          at: at,
-        ),
-        over: const [],
-        tile: null,
-      );
-    }
     return (
       stages: stages(run, ratio: ratio, blurShare: blurShare, at: at),
       over: [...over, if (tile == null && colour.a > 0) colour],
@@ -1375,7 +1371,9 @@ abstract final class Effects {
         put(e.number('zoom'));
         put(e.number('dispersion'));
         put(e.number('glare'));
-        put(e.number('glareAngle') * math.pi / 180);
+        final angle = e.number('glareAngle') * math.pi / 180;
+        put(math.cos(angle));
+        put(math.sin(angle));
         put(e.number('glow'));
         put(e.number('border'));
         put(e.number('shadow'));

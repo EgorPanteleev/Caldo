@@ -797,6 +797,16 @@ void main() {
     // The liquid glass draws nothing until it knows where it is, and a
     // clear colour nothing at all.
     expect(Effects.stages([Effect(EffectKind.refraction)], ratio: 2), isEmpty);
+    final clearLens = Effect(EffectKind.refraction).atStrength(0);
+    expect(Effects.placed([clearLens]), isFalse);
+    expect(
+      Effects.stages(
+        [clearLens],
+        ratio: 2,
+        at: (rect: const Rect.fromLTWH(10, 10, 40, 40), radius: 8),
+      ),
+      isEmpty,
+    );
     expect(
       Effects.stages(const [], ratio: 2, colour: const Color(0x00000000)),
       isEmpty,

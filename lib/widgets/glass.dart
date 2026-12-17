@@ -112,13 +112,8 @@ class GradedBlur extends StatelessWidget {
 }
 
 /// A light blur growing from none at one edge of a strip to [most] at the
-/// other, in one pass of a shader (`shaders/fading_blur.frag`) that blurs
-/// each row by its own amount, so it has no steps at all. It blurs up and
-/// down only: a second pass across, after it, read the screen as it was
-/// rather than what this one made of it, and never showed. Too light to
-/// see that here; a strong one smeared type into streaks. A renderer
-/// without shader filters (the desktop's) gets [GradedBlur]'s bands. In a
-/// [BackdropGroup] it reads the group's copy of the screen.
+/// other. A small two-dimensional kernel varies its spacing by row in a
+/// single pass. Stronger blur uses the renderer's Gaussian in [GradedBlur].
 class FadingBlur extends StatefulWidget {
   /// The blur's sigma at its strongest.
   final double most;
@@ -127,7 +122,15 @@ class FadingBlur extends StatefulWidget {
   /// way up.
   final bool downwards;
 
-  const FadingBlur({super.key, required this.most, this.downwards = true});
+  /// How far the strong end stays at full strength, in logical pixels.
+  final double hold;
+
+  const FadingBlur({
+    super.key,
+    required this.most,
+    this.downwards = true,
+    this.hold = 0,
+  });
 
   static Future<FragmentProgram>? _loading;
   static FragmentProgram? _program;
@@ -179,6 +182,7 @@ class _FadingBlurState extends State<FadingBlur> {
       return GradedBlur(
         most: widget.most,
         downwards: widget.downwards,
+        hold: widget.hold,
         steps: 8,
       );
     }
@@ -186,9 +190,11 @@ class _FadingBlurState extends State<FadingBlur> {
     if (program != null) WidgetsBinding.instance.addPostFrameCallback(_place);
     // Nothing until the shader is in and it is known where the strip is.
     if (program == null || _foot <= _top) return const SizedBox.expand();
-    final most = widget.most * MediaQuery.devicePixelRatioOf(context);
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    final most = widget.most * ratio;
     final from = widget.downwards ? _top : _foot;
-    final to = widget.downwards ? _foot : _top;
+    final hold = widget.hold * ratio;
+    final to = widget.downwards ? _foot - hold : _top + hold;
     // Kept while it would be the same: a new one each build was a shader
     // made afresh and a layer drawn again on every frame of a scroll.
     if (_filter == null || _made != (most, from, to)) {
@@ -691,6 +697,16 @@ class _Glass extends StatelessWidget {
     final most = Effects.mostBlur(effects);
     final all = Effects.stages(effects, ratio: ratio, at: at);
     if (all.isEmpty) return const [];
+    if (lead > 0 &&
+        most <= _light &&
+        ImageFilter.isShaderFilterSupported &&
+        Effects.plainBlur(effects)) {
+      return [
+        Positioned.fill(
+          child: FadingBlur(most: most, hold: full, downwards: false),
+        ),
+      ];
+    }
     // Nothing to fade by: the effects over the whole glass, square.
     if (most <= 0) {
       return [
@@ -934,9 +950,23 @@ class _EffectPlaceState extends State<EffectPlace> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _listenForMoves();
+  }
+
+  @override
+  void didUpdateWidget(EffectPlace old) {
+    super.didUpdateWidget(old);
+    if (Effects.placed(old.effects) != Effects.placed(widget.effects)) {
+      _listenForMoves();
+    }
+  }
+
+  void _listenForMoves() {
     // In a scroll the glass moves with no layout or paint of its own: the
-    // scroll is listened to for it.
-    final scroll = Scrollable.maybeOf(context)?.position;
+    // scroll is listened to only when the shader needs screen coordinates.
+    final scroll = Effects.shaders && Effects.placed(widget.effects)
+        ? Scrollable.maybeOf(context)?.position
+        : null;
     if (scroll != _scroll) {
       _scroll?.removeListener(_moved);
       _scroll = scroll?..addListener(_moved);
@@ -977,7 +1007,7 @@ class _EffectPlaceState extends State<EffectPlace> {
 
   @override
   Widget build(BuildContext context) {
-    final placed = Effects.placed(widget.effects);
+    final placed = Effects.shaders && Effects.placed(widget.effects);
     final rect = _rect;
     final ratio = MediaQuery.devicePixelRatioOf(context);
     final built = widget.builder(
