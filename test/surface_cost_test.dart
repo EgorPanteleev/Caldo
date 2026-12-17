@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// copy of the screen between them; a glass's noise is folded into its
 /// colour where the colour can carry it.
 void main() {
+  setUpAll(Effects.load);
   tearDown(() => Look.current = Look.defaults);
 
   final tint = Effect(EffectKind.color, const {
@@ -129,7 +130,6 @@ void main() {
 
   // Run with flutter test --enable-impeller to exercise actual noise tiles.
   testWidgets('visible noise tiles outlive the reuse cache', (tester) async {
-    await tester.runAsync(Effects.load);
     final begun = Effects.tilesBegun;
     await pumpIn(
       tester,
@@ -423,6 +423,119 @@ void main() {
     expect(filters.last.backdropGroupKey, isNull);
   });
 
+  testWidgets('a weak header blur needs only one filter', (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await pumpIn(
+      tester,
+      Look.defaults.withEffects(Surface.head, [
+        Effect(EffectKind.blur, const {'radius': 1.5}),
+      ]),
+      () => GlassTop(
+        head: const SizedBox(height: 60),
+        body: ListView(
+          controller: controller,
+          children: const [SizedBox(height: 1200)],
+        ),
+      ),
+    );
+    controller.jumpTo(64);
+    await tester.pump();
+    // The soft fade has its own shader; let its asynchronous asset load finish.
+    for (
+      var i = 0;
+      i < 30 && find.byType(BackdropFilter).evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(find.byType(BackdropFilter), findsOneWidget);
+  }, skip: !Effects.shaders);
+
+  testWidgets(
+    'liquid glass lights its rim and follows a moved surface',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(160, 100);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final boundary = GlobalKey();
+      final left = ValueNotifier<double>(20);
+      addTearDown(left.dispose);
+      final glass = Effect(EffectKind.refraction, const {
+        'strength': 0.0,
+        'glare': 0.0,
+        'border': 0.0,
+        'shadow': 0.0,
+        'glow': 0.5,
+      });
+      await pumpIn(
+        tester,
+        Look.defaults
+            .withEffects(Surface.bubble, [glass])
+            .withColour(Surface.bubble, Brightness.dark, Colors.transparent),
+        () => RepaintBoundary(
+          key: boundary,
+          child: Stack(
+            children: [
+              const Positioned.fill(
+                child: ColoredBox(color: Color(0xFF202020)),
+              ),
+              ValueListenableBuilder<double>(
+                valueListenable: left,
+                builder: (_, x, _) => Positioned(
+                  left: x,
+                  top: 20,
+                  width: 70,
+                  height: 60,
+                  child: const SurfaceBox(
+                    surface: Surface.bubble,
+                    radius: BorderRadius.all(Radius.circular(12)),
+                    child: SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      Future<List<int>> samples() async {
+        await tester.pumpAndSettle();
+        final box =
+            boundary.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        return (await tester.runAsync(() async {
+          final image = await box.toImage();
+          try {
+            final data = (await image.toByteData(
+              format: ImageByteFormat.rawRgba,
+            ))!;
+            return [
+              21,
+              54,
+              81,
+            ].map((x) => data.getUint8((50 * image.width + x) * 4)).toList();
+          } finally {
+            image.dispose();
+          }
+        }))!;
+      }
+
+      final before = await samples();
+      expect(before[0], greaterThan(80));
+      expect(before[1], closeTo(32, 2));
+      left.value = 80;
+      final after = await samples();
+      expect(after[0], closeTo(32, 2));
+      expect(after[2], closeTo(before[0], 2));
+    },
+    skip: !Effects.shaders,
+  );
+
   test('a glass\'s noise is folded into a colour that can carry it', () {
     // Nearly opaque: what is under shows at 5%.
     const thick = Color(0xF2111112);
@@ -554,13 +667,11 @@ void main() {
     // Its own colour after the effects', as it was laid over them.
     expect(drawn.over, [const Color(0x40FFFFFF), own]);
     expect(drawn.tile, isNull);
-    // Multiplied, the colour is run with the blur, as before.
+    // The multiply still samples the blurred backdrop, but the surface's
+    // own tint is a paint and doesn't need to be part of the image filter.
     final multiplied = Effects.glassOf([tint, blur], own, ratio: 2);
-    expect(
-      multiplied.stages,
-      Effects.stages([tint, blur], ratio: 2, colour: own),
-    );
-    expect(multiplied.over, isEmpty);
+    expect(multiplied.stages, Effects.stages([tint, blur], ratio: 2));
+    expect(multiplied.over, [own]);
   });
 
   test('a colour before a blur is laid after it where that is the same', () {

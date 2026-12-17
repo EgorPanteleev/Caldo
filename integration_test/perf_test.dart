@@ -6,12 +6,14 @@ import 'package:caldo/main.dart' as app;
 import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/settings_provider.dart';
+import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/screens/home_screen.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/utils/days.dart';
 import 'package:caldo/widgets/chat_attachment_picker.dart';
+import 'package:caldo/widgets/talk_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,6 +38,7 @@ import 'package:supabase/supabase.dart';
 /// `--dart-define=PERF_HEAVY_ONLY=true`, those alone. The chat's photo
 /// picker over the phone's own photos ([_photos]; `tool/perf_photos.sh`
 /// puts some there) alone with `--dart-define=PERF_PHOTOS_ONLY=true`.
+/// `PERF_GLASS_ONLY=true` scrolls Schedule and a transcript with both effects.
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
@@ -74,6 +77,51 @@ void main() {
     }
 
     final middle = tester.getCenter(find.byType(Scaffold).first);
+
+    if (const bool.fromEnvironment('PERF_GLASS_ONLY')) {
+      await Agents.instance.load();
+      expect(Agents.instance.chat('chat-0'), isNotNull);
+      final navigator = tester.state<NavigatorState>(
+        find.byType(Navigator).last,
+      );
+      final settings = tester
+          .element(find.byType(HomeScreen))
+          .read<SettingsProvider>();
+      final stock = settings.look;
+      for (final (label, effects) in [
+        ('stock', <Effect>[]),
+        ('blur', [Effect(EffectKind.blur)]),
+        ('liquid glass', [Effect(EffectKind.refraction)]),
+        ('both', [Effect(EffectKind.blur), Effect(EffectKind.refraction)]),
+      ]) {
+        var look = stock;
+        for (final surface in [
+          Surface.head,
+          Surface.bar,
+          Surface.cards,
+          Surface.bubble,
+          Surface.islands,
+        ]) {
+          look = look.withEffects(surface, effects);
+        }
+        await settings.update(look: look);
+        await tab('Tasks');
+        await part('$label: schedule', () => _scroll(tester, middle));
+        unawaited(
+          navigator.push<void>(
+            MaterialPageRoute(builder: (_) => const ChatScreen(chat: 'chat-0')),
+          ),
+        );
+        await _settle(tester);
+        expect(find.byType(TalkView), findsOneWidget);
+        expect(find.textContaining('Benchmark message'), findsWidgets);
+        await part('$label: transcript', () => _scroll(tester, middle));
+        await _back(tester);
+      }
+      binding.reportData = {'parts': parts};
+      Agents.instance.clientForTest = null;
+      return;
+    }
 
     // Only the heavy look's parts, to measure a change to the effects
     // quickly.
@@ -469,6 +517,21 @@ SupabaseClient _agents() {
           },
         ],
         '/rest/v1/chats' => chats,
+        '/rest/v1/chat_items' => [
+          if (request.url.queryParameters['seq']?.startsWith('lt.') != true)
+            for (var i = 50; i >= 1; i--)
+              {
+                'id': 'message-$i',
+                'seq': i,
+                'kind': i.isEven ? 'user' : 'text',
+                'body': {
+                  'text':
+                      'Benchmark message $i. '
+                      'Some text to wrap across a few lines as the chat scrolls.',
+                },
+                'at': at(50 - i),
+              },
+        ],
         _ => <Object>[],
       };
       return http.Response(jsonEncode(rows), 200, request: request);
