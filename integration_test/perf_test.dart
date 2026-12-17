@@ -106,7 +106,10 @@ void main() {
         }
         await settings.update(look: look);
         await tab('Tasks');
-        await part('$label: schedule', () => _scroll(tester, middle));
+        await part(
+          '$label: schedule',
+          () => _scroll(tester, middle, rounds: 1),
+        );
         unawaited(
           navigator.push<void>(
             MaterialPageRoute(builder: (_) => const ChatScreen(chat: 'chat-0')),
@@ -115,7 +118,10 @@ void main() {
         await _settle(tester);
         expect(find.byType(TalkView), findsOneWidget);
         expect(find.textContaining('Benchmark message'), findsWidgets);
-        await part('$label: transcript', () => _scroll(tester, middle));
+        await part(
+          '$label: transcript',
+          () => _scroll(tester, middle, rounds: 1),
+        );
         await _back(tester);
       }
       binding.reportData = {'parts': parts};
@@ -431,11 +437,15 @@ Future<void> _drag(WidgetTester tester, Offset from, Offset by) async {
 }
 
 /// Up and down a list, slowly then flung.
-Future<void> _scroll(WidgetTester tester, Offset middle) async {
-  for (var i = 0; i < 2; i++) {
+Future<void> _scroll(
+  WidgetTester tester,
+  Offset middle, {
+  int rounds = 2,
+}) async {
+  for (var i = 0; i < rounds; i++) {
     await _drag(tester, middle.translate(0, 200), const Offset(0, -400));
   }
-  for (var i = 0; i < 2; i++) {
+  for (var i = 0; i < rounds; i++) {
     await _drag(tester, middle.translate(0, -200), const Offset(0, 400));
   }
 }

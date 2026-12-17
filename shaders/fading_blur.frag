@@ -1,7 +1,7 @@
 #version 460 core
 
 // A light blur that varies with height. A two-dimensional tent avoids
-// leaving horizontal edges sharp or smearing text along one axis.
+// leaving vertical edges sharp or smearing text along one axis.
 
 #include <flutter/runtime_effect.glsl>
 
@@ -31,8 +31,7 @@ vec4 under(vec2 q) {
 
 void main() {
   vec2 p = FlutterFragCoord().xy;
-  float span = uFoot - uTop;
-  float t = abs(span) < 0.5 ? 1.0 : clamp((p.y - uTop) / span, 0.0, 1.0);
+  float t = clamp((p.y - uTop) / (uFoot - uTop), 0.0, 1.0);
   // Eased in, so the start of it can't be told.
   float sigma = uMost * t * t;
   if (sigma < 0.25) {

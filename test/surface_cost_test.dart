@@ -423,36 +423,91 @@ void main() {
     expect(filters.last.backdropGroupKey, isNull);
   });
 
-  testWidgets('a weak header blur needs only one filter', (tester) async {
+  testWidgets('the header blur fades continuously across sigma two', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(120, 100);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final boundary = GlobalKey();
     final controller = ScrollController();
     addTearDown(controller.dispose);
     await pumpIn(
       tester,
-      Look.defaults.withEffects(Surface.head, [
-        Effect(EffectKind.blur, const {'radius': 1.5}),
-      ]),
-      () => GlassTop(
-        head: const SizedBox(height: 60),
-        body: ListView(
-          controller: controller,
-          children: const [SizedBox(height: 1200)],
+      Look.defaults
+          .withEffects(Surface.head, [
+            Effect(EffectKind.blur, const {'radius': 4.0}),
+          ])
+          .withColour(Surface.head, Brightness.dark, Colors.transparent),
+      () => RepaintBoundary(
+        key: boundary,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const ColoredBox(color: Colors.black),
+            const Positioned(
+              left: 40,
+              top: 0,
+              bottom: 0,
+              right: 0,
+              child: ColoredBox(color: Colors.white),
+            ),
+            GlassTop(
+              fade: 24,
+              head: const SizedBox(height: 60),
+              body: ListView(
+                controller: controller,
+                children: const [SizedBox(height: 1200)],
+              ),
+            ),
+          ],
         ),
       ),
     );
-    controller.jumpTo(64);
+    controller.jumpTo(31.9);
     await tester.pump();
-    // The soft fade has its own shader; let its asynchronous asset load finish.
-    for (
-      var i = 0;
-      i < 30 && find.byType(BackdropFilter).evaluate().isEmpty;
-      i++
-    ) {
+    final fade = find.descendant(
+      of: find.byType(FadingBlur),
+      matching: find.byType(BackdropFilter),
+    );
+    for (var i = 0; i < 30 && fade.evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
       await tester.pump();
     }
-    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(fade, findsOneWidget);
+
+    Future<List<int>> samples() async {
+      final box =
+          boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      return (await tester.runAsync(() async {
+        final image = await box.toImage();
+        try {
+          final data = (await image.toByteData(
+            format: ImageByteFormat.rawRgba,
+          ))!;
+          return [
+            for (final y in [46, 47, 48, 49, 50])
+              for (final x in [37, 38, 39, 40, 41, 42])
+                data.getUint8((y * image.width + x) * 4),
+          ];
+        } finally {
+          image.dispose();
+        }
+      }))!;
+    }
+
+    final before = await samples();
+    expect(before[2], inExclusiveRange(20, 120), reason: 'Visible blur');
+    controller.jumpTo(32.1);
+    await tester.pump();
+    final after = await samples();
+    for (var i = 0; i < before.length; i++) {
+      expect(after[i], closeTo(before[i], 6), reason: 'Header sample $i');
+    }
+    expect(fade, findsOneWidget);
   }, skip: !Effects.shaders);
 
   testWidgets(
