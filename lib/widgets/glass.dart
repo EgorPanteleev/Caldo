@@ -709,9 +709,24 @@ class _Glass extends StatelessWidget {
     // each band has the whole run.
     final graded = Effects.gradedBlur(effects);
     final after = graded == null ? null : Effects.laidOver(graded.after);
+    final first = after?.run.firstOrNull;
+    // On the opaque tab backdrop, multiply just scales each destination
+    // channel. Paint that scale over the blur without taking a copy.
+    final multiply =
+        lead == 0 &&
+            ShellCopy.of(context) != null &&
+            first != null &&
+            first.kind == EffectKind.color &&
+            blendModes[first['blend'] as int] == 'multiply'
+        ? Color(first['colour'] as int)
+        : null;
     final once = after == null
         ? const <ImageFilter>[]
-        : Effects.stages(after.run, ratio: ratio, at: at);
+        : Effects.stages(
+            multiply == null ? after.run : after.run.sublist(1),
+            ratio: ratio,
+            at: at,
+          );
     final plain = graded == null
         ? Effects.plainBlur(effects)
         : Effects.plainBlur([graded.blur]);
@@ -747,6 +762,13 @@ class _Glass extends StatelessWidget {
                 ),
               ),
       ),
+      if (multiply != null)
+        over(
+          CustomPaint(
+            painter: _BackdropMultiply(multiply),
+            child: const SizedBox.expand(),
+          ),
+        ),
       // Read off the screen as the bands left it, not the bands' copy.
       if (once.isNotEmpty)
         over(
@@ -770,6 +792,32 @@ class _Glass extends StatelessWidget {
         ),
     ];
   }
+}
+
+class _BackdropMultiply extends CustomPainter {
+  final Color tint;
+
+  const _BackdropMultiply(this.tint);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    double scale(double channel) => 1 - tint.a * (1 - channel);
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..isAntiAlias = false
+        ..blendMode = BlendMode.modulate
+        ..color = Color.from(
+          alpha: 1,
+          red: scale(tint.r),
+          green: scale(tint.g),
+          blue: scale(tint.b),
+        ),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BackdropMultiply old) => tint != old.tint;
 }
 
 /// The head made solid ([_Glass._solid]): its fill and effects, whole down

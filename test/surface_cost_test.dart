@@ -1,4 +1,4 @@
-import 'dart:ui' show ImageFilter, TileMode;
+import 'dart:ui' show ImageByteFormat, ImageFilter, TileMode;
 
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
@@ -7,6 +7,7 @@ import 'package:caldo/widgets/glass.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/task_card.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// What the surfaces' effects cost a frame: a solid surface or a card is a
@@ -149,6 +150,111 @@ void main() {
       expect(pane, paintsExactlyCountTimes(#saveLayer, 0));
     }
   }, skip: !Effects.shaders);
+
+  testWidgets('a square tab head paints its multiply tint over the blur', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final boundary = GlobalKey();
+    final look = Look.defaults
+        .withEffects(Surface.head, [tint, blur])
+        .withColour(Surface.head, Brightness.dark, Colors.transparent);
+    final blurFilter = Effects.stages(
+      [blur],
+      ratio: tester.view.devicePixelRatio,
+      blurShare: Effects.headApart,
+    ).single;
+    final tintFilter = Effects.stages([
+      tint,
+    ], ratio: tester.view.devicePixelRatio).single;
+
+    Future<List<int>> pixels({required bool separate}) async {
+      await pumpIn(
+        tester,
+        look,
+        () => Center(
+          child: RepaintBoundary(
+            key: boundary,
+            child: SizedBox(
+              width: 120,
+              height: 100,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Color(0xFF579DFF), Color(0xFFAC5820)],
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
+                  ),
+                  if (separate)
+                    for (final filter in [blurFilter, tintFilter])
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: 60,
+                        child: ClipRect(
+                          child: BackdropFilter(
+                            filter: filter,
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                      )
+                  else
+                    ShellCopy(
+                      copy: BackdropKey(),
+                      child: GlassTop(
+                        fade: 0,
+                        head: const SizedBox(height: 60),
+                        body: ListView(
+                          controller: controller,
+                          children: const [SizedBox(height: 200)],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      if (!separate) {
+        controller.jumpTo(64);
+        await tester.pump();
+      }
+      final box =
+          boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      return (await tester.runAsync(() async {
+        final image = await box.toImage();
+        try {
+          final data = (await image.toByteData(
+            format: ImageByteFormat.rawRgba,
+          ))!;
+          return data.buffer.asUint8List();
+        } finally {
+          image.dispose();
+        }
+      }))!;
+    }
+
+    final before = await pixels(separate: true);
+    final after = await pixels(separate: false);
+    final filter = tester.widget<BackdropFilter>(find.byType(BackdropFilter));
+    expect(filter.backdropGroupKey, isNotNull);
+    expect(filter.filter, blurFilter);
+    expect(after.length, before.length);
+    // Allow channel rounding between the colour filter and the canvas blend.
+    var maxDifference = 0;
+    for (var i = 0; i < before.length; i++) {
+      final difference = (after[i] - before[i]).abs();
+      if (difference > maxDifference) maxDifference = difference;
+    }
+    expect(maxDifference, lessThanOrEqualTo(2));
+  });
 
   testWidgets('a solid head fades out without a mask', (tester) async {
     final controller = ScrollController();
