@@ -919,14 +919,14 @@ const Map<String, Object> es = {
   'fx_pipeOwnColour': "Color propio de cada superficie",
   'fx_pipeOwnOpacity': "Opacidad propia de cada superficie",
   'fx_pipeOrder':
-      "Se dibujan del primero al último: en el cristal sobre lo que pasa por debajo, en pantallas y paneles sobre su propio relleno; arrastra uno por su asa para cambiar el orden.",
+      "Se dibujan del primero al último: en el cristal sobre lo que pasa por debajo, en pantallas y paneles sobre su propio relleno; mantén pulsado un efecto y arrástralo para cambiar el orden.",
   'fx_pipeUsedBy': "La usan",
   'fx_pipeUnused': "Sin usar",
   'fx_pipeDelete': "Eliminar cadena",
   'fx_pipeDeleteHint':
       "Las superficies que la usan vuelven a su propio color y efectos.",
   'fx_order':
-      "Se dibujan en orden, del primero al último, sobre lo que pasa bajo el cristal; arrastra uno por su asa para cambiar el orden.",
+      "Se dibujan en orden, del primero al último, sobre lo que pasa bajo el cristal; mantén pulsado un efecto y arrástralo para cambiar el orden.",
   'fx_notHere':
       "Los efectos marcados como no dibujados necesitan un renderizador que este dispositivo no tiene.",
   'fx_notDrawn': "No se dibuja en este dispositivo",
@@ -945,7 +945,7 @@ const Map<String, Object> es = {
   'fx_surface_lines': "Líneas y bordes",
   'fx_surface_outlines': "Contornos",
   'fx_orderOwn':
-      "Se dibujan del primero al último sobre la propia superficie, no sobre lo que hay encima; arrastra uno por su asa para cambiar el orden.",
+      "Se dibujan del primero al último sobre la propia superficie, no sobre lo que hay encima; mantén pulsado un efecto y arrástralo para cambiar el orden.",
   'fx_surface_head': "Parte superior",
   'fx_group_everywhere': "En todas partes",
   'fx_group_popups': "Ventanas emergentes",

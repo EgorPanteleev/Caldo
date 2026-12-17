@@ -921,14 +921,14 @@ const Map<String, Object> de = {
   'fx_pipeOwnColour': "Eigene Farbe jeder Fläche",
   'fx_pipeOwnOpacity': "Eigene Deckkraft jeder Fläche",
   'fx_pipeOrder':
-      "Von der ersten zur letzten gezeichnet, auf Glas über das, was darunter liegt, auf Bildschirmen und Feldern über deren eigene Füllung; zum Umordnen am Griff ziehen.",
+      "Von der ersten zur letzten gezeichnet, auf Glas über das, was darunter liegt, auf Bildschirmen und Feldern über deren eigene Füllung; zum Umordnen einen Effekt gedrückt halten und ziehen.",
   'fx_pipeUsedBy': "Genutzt von",
   'fx_pipeUnused': "Nicht in Gebrauch",
   'fx_pipeDelete': "Pipeline löschen",
   'fx_pipeDeleteHint':
       "Die Flächen, die sie nutzen, kehren zu ihrer eigenen Farbe und ihren Effekten zurück.",
   'fx_order':
-      "Der Reihe nach, vom ersten bis zum letzten, über das gezeichnet, was unter dem Glas liegt; zum Umordnen am Griff ziehen.",
+      "Der Reihe nach, vom ersten bis zum letzten, über das gezeichnet, was unter dem Glas liegt; zum Umordnen einen Effekt gedrückt halten und ziehen.",
   'fx_notHere':
       "Als nicht gezeichnet markierte Effekte brauchen einen Renderer, den dieses Gerät nicht hat.",
   'fx_notDrawn': "Auf diesem Gerät nicht gezeichnet",
@@ -947,7 +947,7 @@ const Map<String, Object> de = {
   'fx_surface_lines': "Linien und Ränder",
   'fx_surface_outlines': "Umrisse",
   'fx_orderOwn':
-      "Der Reihe nach über die Fläche selbst gezeichnet, nicht über das, was darauf steht; zum Umordnen am Griff ziehen.",
+      "Der Reihe nach über die Fläche selbst gezeichnet, nicht über das, was darauf steht; zum Umordnen einen Effekt gedrückt halten und ziehen.",
   'fx_surface_head': "Oben auf den Seiten",
   'fx_group_everywhere': "Überall",
   'fx_group_popups': "Einblendungen",

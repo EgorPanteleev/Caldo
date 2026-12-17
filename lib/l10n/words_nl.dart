@@ -916,14 +916,14 @@ const Map<String, Object> nl = {
   'fx_pipeOwnColour': "Eigen kleur van elk vlak",
   'fx_pipeOwnOpacity': "Eigen dekking van elk oppervlak",
   'fx_pipeOrder':
-      "Van eerste tot laatste getekend: op glas over wat eronder doorgaat, op schermen en panelen over hun eigen vulling; sleep er een aan de greep om de volgorde te wijzigen.",
+      "Van eerste tot laatste getekend: op glas over wat eronder doorgaat, op schermen en panelen over hun eigen vulling; houd een effect ingedrukt en sleep het om de volgorde te wijzigen.",
   'fx_pipeUsedBy': "Gebruikt door",
   'fx_pipeUnused': "Niet in gebruik",
   'fx_pipeDelete': "Pijplijn verwijderen",
   'fx_pipeDeleteHint':
       "De vlakken die hem gebruiken krijgen hun eigen kleur en effecten terug.",
   'fx_order':
-      "Op volgorde getekend, van eerste tot laatste, over wat onder het glas door gaat; sleep er een aan zijn greep om de volgorde te wijzigen.",
+      "Op volgorde getekend, van eerste tot laatste, over wat onder het glas door gaat; houd een effect ingedrukt en sleep het om de volgorde te wijzigen.",
   'fx_notHere':
       "Effecten die als niet getekend staan, vragen een renderer die dit apparaat niet heeft.",
   'fx_notDrawn': "Niet getekend op dit apparaat",
@@ -942,7 +942,7 @@ const Map<String, Object> nl = {
   'fx_surface_lines': "Lijnen en randen",
   'fx_surface_outlines': "Omtrekken",
   'fx_orderOwn':
-      "Van eerste tot laatste over het vlak zelf getekend, niet over wat erop staat; sleep er een aan de greep om de volgorde te wijzigen.",
+      "Van eerste tot laatste over het vlak zelf getekend, niet over wat erop staat; houd een effect ingedrukt en sleep het om de volgorde te wijzigen.",
   'fx_surface_head': "Bovenkant van schermen",
   'fx_group_everywhere': "Overal",
   'fx_group_popups': "Pop-ups",

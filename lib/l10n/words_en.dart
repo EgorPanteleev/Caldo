@@ -895,14 +895,14 @@ const Map<String, Object> en = {
   'fx_pipeOwnColour': "Each surface's own colour",
   'fx_pipeOwnOpacity': "Each surface's own opacity",
   'fx_pipeOrder':
-      "Drawn first to last, over what passes under a glass and over a screen's or panel's own painting; drag one by its handle to change the order.",
+      "Drawn first to last, over what passes under a glass and over a screen's or panel's own painting; touch and hold an effect, then drag it to change the order.",
   'fx_pipeUsedBy': "Used by",
   'fx_pipeUnused': "Not in use",
   'fx_pipeDelete': "Delete pipeline",
   'fx_pipeDeleteHint':
       "The surfaces using it go back to their own colour and effects.",
   'fx_order':
-      "Drawn first to last over what passes under the glass; drag one by its handle to change the order.",
+      "Drawn first to last over what passes under the glass; touch and hold an effect, then drag it to change the order.",
   'fx_notHere':
       "Effects marked as not drawn need a renderer this device doesn't have.",
   'fx_notDrawn': "Not drawn on this device",
@@ -921,7 +921,7 @@ const Map<String, Object> en = {
   'fx_surface_lines': "Lines and borders",
   'fx_surface_outlines': "Outlines",
   'fx_orderOwn':
-      "Drawn first to last over the surface itself, not over what stands on it; drag one by its handle to change the order.",
+      "Drawn first to last over the surface itself, not over what stands on it; touch and hold an effect, then drag it to change the order.",
   'fx_surface_head': "Top of screens",
   'fx_group_everywhere': "Everywhere",
   'fx_group_popups': "Pop-ups",

@@ -460,6 +460,67 @@ void main() {
         EffectKind.noise,
       ]);
     }
+    Finder effectHeader(String title) =>
+        find.widgetWithText(ReorderableDelayedDragStartListener, title);
+    final noise = effectHeader('2. Noise');
+    final blur = effectHeader('1. Blur');
+    await tester.ensureVisible(blur);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Semantics>(
+            find.descendant(
+              of: noise,
+              matching: find.byWidgetPredicate(
+                (w) => w is Semantics && w.properties.expanded != null,
+              ),
+            ),
+          )
+          .properties
+          .expanded,
+      isTrue,
+    );
+
+    // Drag from the title while its settings are open.
+    final source = tester.getCenter(find.text('2. Noise'));
+    final distance =
+        tester.getTopLeft(blur).dy - tester.getTopLeft(noise).dy + 8;
+    final drag = await tester.startGesture(source);
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+    await drag.moveBy(Offset(0, distance));
+    await tester.pumpAndSettle();
+    await drag.up();
+    await tester.pumpAndSettle();
+    for (final surface in [Surface.head, Surface.bar]) {
+      expect(settings.look.effectsOf(surface).map((e) => e.kind), [
+        EffectKind.noise,
+        EffectKind.blur,
+      ]);
+    }
+
+    final reorderedNoise = effectHeader('1. Noise');
+    await tester.ensureVisible(reorderedNoise);
+    await tester.pumpAndSettle();
+    expect(find.text('Lightness'), findsOneWidget);
+    await tester.tap(find.text('1. Noise'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lightness'), findsNothing);
+
+    // Open a row at the bottom of the viewport. The first slider should
+    // come into view so it can be adjusted immediately.
+    await Scrollable.ensureVisible(
+      tester.element(reorderedNoise),
+      alignment: 1,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1. Noise'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lightness'), findsOneWidget);
+    final noiseSlider = find.byWidgetPredicate(
+      (w) => w is Slider && w.value == Effect(EffectKind.noise).number('noise'),
+    );
+    expect(noiseSlider.hitTestable(), findsOneWidget);
+
     await tester.scrollUntilVisible(
       find.text('Panels'),
       200,
