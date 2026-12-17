@@ -1101,6 +1101,7 @@ class Agents extends ChangeNotifier {
 
   RealtimeChannel? _channel;
   RealtimeChannel? _accountsChannel;
+  RealtimeChannel? _pullsChannel;
   AppLifecycleListener? _lifecycle;
   Timer? _every;
   int _watching = 0;
@@ -1158,6 +1159,15 @@ class Agents extends ChangeNotifier {
           },
         )
         .subscribe();
+    _pullsChannel = client
+        .channel('caldo-agent-pulls')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'chat_pulls',
+          callback: (_) => _soon(),
+        )
+        .subscribe();
     // Whether a worker is there is told by time passing, not by a change:
     // the list is drawn again as it passes, and read again now and then in
     // case realtime dropped a change.
@@ -1177,11 +1187,12 @@ class Agents extends ChangeNotifier {
     _every = null;
     _lifecycle?.dispose();
     _lifecycle = null;
-    for (final channel in [_channel, _accountsChannel]) {
+    for (final channel in [_channel, _accountsChannel, _pullsChannel]) {
       if (channel != null) unawaited(_client?.removeChannel(channel));
     }
     _channel = null;
     _accountsChannel = null;
+    _pullsChannel = null;
   }
 
   /// The rows [chats] and [workers] were made from, by id, so a change
@@ -1261,10 +1272,14 @@ class Agents extends ChangeNotifier {
       'session, created_at, updated_at, mode, usage, account, pinned_at, muted, '
       'carry_on, project_id, project_name:project->>name, '
       'project_colour:project->>colour, parent_id, context, notes, '
-      'allow_sets, roles';
+      'allow_sets, roles, chat_pulls(chat_id)';
 
   /// How many of the latest chats are read.
   static const _listed = 200;
+
+  Set<String> _withPulls = const {};
+
+  bool openedPull(String chat) => _withPulls.contains(chat);
 
   Future<void> load({bool recheckWorkers = false}) async {
     final revision = ++_loadRevision;
@@ -1311,17 +1326,20 @@ class Agents extends ChangeNotifier {
     // still running, or the parent of one, left out of the list could not
     // be reached from it. Fewer than two hundred are every chat there is.
     Future<List<Map<String, dynamic>>> readChats() async {
+      // One matching row per chat is enough for the indicator.
       final recent = await client
           .from('chats')
           .select(_chatColumns)
           .order('updated_at', ascending: false)
+          .limit(1, referencedTable: 'chat_pulls')
           .limit(_listed);
       if (recent.length < _listed) return recent;
       final open = await client
           .from('chats')
           .select(_chatColumns)
           .not('state', 'in', '(ended,failed)')
-          .lte('updated_at', recent.last['updated_at'] as String);
+          .lte('updated_at', recent.last['updated_at'] as String)
+          .limit(1, referencedTable: 'chat_pulls');
       return [...recent, ...open];
     }
 
@@ -1343,6 +1361,11 @@ class Agents extends ChangeNotifier {
       for (final MapEntry(:key, :value) in kept.entries) {
         _chatRows.putIfAbsent(key, () => value);
       }
+      _withPulls = {
+        for (final row in rows)
+          if (row['chat_pulls'] case final List pulls when pulls.isNotEmpty)
+            row['id'] as String,
+      };
       _chatsFromRows();
       unawaited(unread.update(client, chats, live: true));
       accounts = readAccounts;
