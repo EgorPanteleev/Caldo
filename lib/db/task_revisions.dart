@@ -1,7 +1,7 @@
 part of 'sync_store.dart';
 
 /// The exact command and local state that produced it. Kept until the
-/// server's answer and the pull cursor can be committed together.
+/// server gives a definitive receipt.
 class TaskMutation {
   final String id;
   final int base;
@@ -17,17 +17,19 @@ class TaskMutation {
     'fields': fields,
   };
 
-  String encode() => jsonEncode({...toWire(), 'snapshot': snapshot});
+  Map<String, Object?> _saved() => {...toWire(), 'snapshot': snapshot};
 
-  static TaskMutation decode(String packed) {
-    final row = jsonDecode(packed) as Map<String, dynamic>;
-    return TaskMutation(
-      row['mutation_id'] as String,
-      row['base_revision'] as int,
-      (row['snapshot'] as Map<String, dynamic>?)?.cast<String, Object?>(),
-      (row['fields'] as Map<String, dynamic>).cast<String, Object?>(),
-    );
-  }
+  String encode() => jsonEncode(_saved());
+
+  static TaskMutation decode(String packed) =>
+      TaskMutation._fromSaved(jsonDecode(packed) as Map<String, dynamic>);
+
+  factory TaskMutation._fromSaved(Map<String, dynamic> row) => TaskMutation(
+    row['mutation_id'] as String,
+    row['base_revision'] as int,
+    (row['snapshot'] as Map<String, dynamic>?)?.cast<String, Object?>(),
+    (row['fields'] as Map<String, dynamic>).cast<String, Object?>(),
+  );
 }
 
 /// A receipt stays the same on retry. The row can already be newer by then.
@@ -45,15 +47,38 @@ class TaskReceipt {
     json['applied'] as bool,
     SyncRow.fromJson(json['row'] as Map<String, dynamic>),
   );
+
+  Map<String, Object?> _saved() => {
+    'mutation_id': id,
+    'accepted_revision': revision,
+    'applied': applied,
+    'row': {...row.toJson(), 'seq': row.seq},
+  };
 }
 
 /// A receipt matched to the immutable local command that was sent.
 typedef SettledTask = ({TaskMutation mutation, TaskReceipt receipt});
 
+String _saveReceipt(SettledTask done) => jsonEncode({
+  'mutation': done.mutation._saved(),
+  'receipt': done.receipt._saved(),
+});
+
+SettledTask _readReceipt(String text) {
+  final saved = jsonDecode(text) as Map<String, dynamic>;
+  return (
+    mutation: TaskMutation._fromSaved(
+      saved['mutation'] as Map<String, dynamic>,
+    ),
+    receipt: TaskReceipt.fromJson(saved['receipt'] as Map<String, dynamic>),
+  );
+}
+
 class _TaskRevision {
   final int revision;
   final Map<String, Object?>? snapshot;
   final TaskMutation? pending;
+  final SettledTask? acknowledged;
 
   _TaskRevision(Map<String, Object?> row)
     : revision = row['revision'] as int,
@@ -64,6 +89,10 @@ class _TaskRevision {
       },
       pending = switch (row['pending']) {
         final String text => TaskMutation.decode(text),
+        _ => null,
+      },
+      acknowledged = switch (row['receipt']) {
+        final String text => _readReceipt(text),
         _ => null,
       };
 

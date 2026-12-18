@@ -218,13 +218,17 @@ class SyncStore {
       for (final row in tasks) {
         final known = await _TaskRevision.read(txn, row.uuid);
         if (known == null) continue;
+        final acknowledged = known.acknowledged;
+        final base = acknowledged == null
+            ? known.snapshot
+            : acknowledged.mutation.snapshot;
         final mutation =
             known.pending ??
             TaskMutation(
               newUuid(),
-              known.revision,
+              acknowledged?.receipt.revision ?? known.revision,
               row.data,
-              _taskPatch(known.snapshot, row.data),
+              _taskPatch(base, row.data),
             );
         if (known.pending == null) {
           await txn.update(
@@ -237,6 +241,56 @@ class SyncStore {
         edits[row.uuid] = mutation;
       }
       return edits;
+    });
+  }
+
+  /// Retire the outbound command as soon as its receipt is definitive.
+  /// The canonical row is still needed for the pull, which can fail or
+  /// quarantine the row without holding up the next local patch.
+  Future<void> acknowledgeTasks(
+    String account,
+    Iterable<SettledTask> accepted,
+  ) async {
+    final d = await db.database;
+    await d.transaction((txn) async {
+      final state = (await txn.query('sync_state')).single;
+      if (state['account'] != account) {
+        throw StateError(
+          'The sync account changed during task acknowledgement.',
+        );
+      }
+      await _quiet(txn, () async {
+        for (final done in accepted) {
+          final uuid = done.receipt.row.uuid;
+          final known = await _TaskRevision.read(txn, uuid);
+          if (known?.pending?.id != done.mutation.id) continue;
+          await txn.update(
+            _TaskRevision.table,
+            {'pending': null, 'receipt': _saveReceipt(done)},
+            where: 'uuid = ?',
+            whereArgs: [uuid],
+          );
+
+          final current = await _taskRow(txn, uuid);
+          final sent = done.mutation.snapshot;
+          if (sent == null && current == null) {
+            await txn.delete(
+              'tombstones',
+              where: 'table_name = ? AND uuid = ?',
+              whereArgs: ['tasks', uuid],
+            );
+          } else if (sent != null &&
+              current != null &&
+              _taskPatch(sent, _wireRow('tasks', current).data).isEmpty) {
+            await txn.update(
+              'tasks',
+              {'dirty': 0},
+              where: 'uuid = ?',
+              whereArgs: [uuid],
+            );
+          }
+        }
+      });
     });
   }
 
@@ -379,7 +433,6 @@ class SyncStore {
     int cursor, {
     required String account,
     bool retryRejected = false,
-    Map<String, SettledTask> settled = const {},
   }) async {
     final d = await db.database;
     final touched = <int>{};
@@ -394,6 +447,14 @@ class SyncStore {
             for (final c in await txn.rawQuery('PRAGMA table_info($t)'))
               c['name'] as String: c['type'] as String,
           },
+      };
+      final settled = {
+        for (final row in await txn.query(
+          _TaskRevision.table,
+          columns: ['uuid', 'receipt'],
+          where: 'receipt IS NOT NULL',
+        ))
+          row['uuid'] as String: _readReceipt(row['receipt'] as String),
       };
       final retained = await txn.rawQuery(
         'SELECT table_name, uuid, seq, '

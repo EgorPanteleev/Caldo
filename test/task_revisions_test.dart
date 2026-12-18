@@ -152,6 +152,41 @@ void main() {
     expect(await a.dirty(), 0);
   });
 
+  test(
+    'a receipt survives a failed pull without retransmitting its edit',
+    () async {
+      final row = (await server.pull(
+        0,
+        500,
+      )).singleWhere((r) => r.uuid == uuid);
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: uuid,
+          updatedAt: row.updatedAt + 1,
+          data: {'notes': 'Already on the server'},
+        ),
+      ]);
+      await a.db.update((await a.named('Original'))!.copyWith(title: 'Sent'));
+      server.beforePull = () async {
+        server.beforePull = null;
+        throw StateError('pull lost after receipt');
+      };
+
+      await a.round();
+      expect(a.sync.error.value, isA<StateError>());
+      expect(server.receivedEdits, hasLength(1));
+      expect(await a.dirty(), 0);
+      expect((await a.named('Sent'))!.notes, isEmpty);
+
+      await a.db.close();
+      await a.round();
+      expect(a.sync.error.value, isNull);
+      expect(server.receivedEdits, hasLength(1));
+      expect((await a.named('Sent'))!.notes, 'Already on the server');
+    },
+  );
+
   test('a stale edit does not revive a remote tombstone', () async {
     await a.db.update((await a.named('Original'))!.copyWith(title: 'Offline'));
     await b.db.delete((await b.named('Original'))!.id!);
@@ -221,56 +256,57 @@ void main() {
     },
   );
 
-  test('an invalid receipt keeps its canonical row and pending edit', () async {
-    final original = (await a.named('Original'))!;
-    final row = (await server.pull(0, 500)).singleWhere((r) => r.uuid == uuid);
-    await server.push([
-      SyncRow(
-        table: 'tasks',
-        uuid: uuid,
-        updatedAt: row.updatedAt + 1,
-        data: {'priority': 'urgent'},
-      ),
-    ]);
-    await a.db.update(original.copyWith(title: 'Sent'));
-    server.afterEdits = () async {
-      server.afterEdits = null;
-      await a.db.update(
-        (await a.named('Sent'))!.copyWith(priority: Priority.high),
-      );
-    };
+  test(
+    'the same device can fix a quarantined receipt after reopening',
+    () async {
+      final original = (await a.named('Original'))!;
+      final row = (await server.pull(
+        0,
+        500,
+      )).singleWhere((r) => r.uuid == uuid);
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: uuid,
+          updatedAt: row.updatedAt + 1,
+          data: {'priority': 'urgent'},
+        ),
+      ]);
+      await a.db.update(original.copyWith(title: 'Sent'));
+      server.afterEdits = () async {
+        server.afterEdits = null;
+        await a.db.update(
+          (await a.named('Sent'))!.copyWith(priority: Priority.high),
+        );
+      };
 
-    await a.round();
-    final pending = server.receivedEdits.single;
-    final raw = await a.raw;
-    final saved = (await raw.query('sync_rejected')).single;
-    expect(saved['account'], server.keyFor('me'));
-    expect(saved['uuid'], uuid);
-    expect(saved['reason'], 'invalidPayload');
-    expect(saved['payload'], contains('"priority":"urgent"'));
-    expect(a.sync.error.value, isA<SyncPartial>());
-    expect(await a.dirty(), 1);
-    expect((await a.named('Sent'))!.priority, Priority.high);
+      await a.round();
+      final pending = server.receivedEdits.single;
+      final raw = await a.raw;
+      final saved = (await raw.query('sync_rejected')).single;
+      expect(saved['account'], server.keyFor('me'));
+      expect(saved['uuid'], uuid);
+      expect(saved['reason'], 'invalidPayload');
+      expect(saved['payload'], contains('"priority":"urgent"'));
+      expect(a.sync.error.value, isA<SyncPartial>());
+      expect(await a.dirty(), 1);
+      expect((await a.named('Sent'))!.priority, Priority.high);
 
-    final bad = (await server.pull(0, 500)).singleWhere((r) => r.uuid == uuid);
-    await server.push([
-      SyncRow(
-        table: 'tasks',
-        uuid: uuid,
-        updatedAt: bad.updatedAt + 1,
-        data: {'priority': Priority.low.index},
-      ),
-    ]);
-    await a.db.close();
-    await a.round();
-    expect(server.receivedEdits.last.id, pending.id);
-    expect(a.sync.error.value, isNull);
-    expect(await (await a.raw).query('sync_rejected'), isEmpty);
-    expect((await a.named('Sent'))!.priority, Priority.high);
-    await a.round();
-    expect(server.receivedEdits.last.fields, {'priority': Priority.high.index});
-    expect(await a.dirty(), 0);
-  });
+      await a.db.close();
+      await a.round();
+      await a.round();
+      expect(a.sync.error.value, isNull);
+      expect(server.receivedEdits, hasLength(2));
+      expect(server.receivedEdits.last.id, isNot(pending.id));
+      expect(server.receivedEdits.last.fields, {
+        'priority': Priority.high.index,
+      });
+      expect(server.dataOf('tasks', uuid)?['priority'], Priority.high.index);
+      expect(await (await a.raw).query('sync_rejected'), isEmpty);
+      expect((await a.named('Sent'))!.priority, Priority.high);
+      expect(await a.dirty(), 0);
+    },
+  );
 
   test(
     'v18 pending links survive revision receipts and later recovery',
