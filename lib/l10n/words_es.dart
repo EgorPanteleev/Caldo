@@ -359,7 +359,7 @@ const Map<String, Object> es = {
   'backupNever': "Nunca guardada",
   'backupLast': "Última copia: {day}",
   'backupSave': "Guardar una copia",
-  'backupSaveHint': "Todas las tareas, grupos y ajustes en un archivo",
+  'backupSaveHint': "Tareas, grupos, ajustes y archivos adjuntos disponibles",
   'backupRestore': "Restaurar una copia",
   'backupRestoreHint': "Sustituir todo lo de aquí por un archivo guardado",
   'backupNote':
@@ -379,10 +379,16 @@ const Map<String, Object> es = {
       "Se guarda una copia en esta carpeta al abrir Caldo cuando toca, y se conservan las siete últimas. Una carpeta que se sincroniza con un ordenador o la nube las guarda también fuera del teléfono.",
   'backupAutoNoteDesktop':
       "Se guarda una copia en esta carpeta al abrir Caldo cuando toca, y se conservan las siete últimas. Una carpeta que se sincroniza con la nube u otro dispositivo las guarda también fuera de este ordenador.",
+  'backupAutoFileNote':
+      "Las copias automáticas guardan los datos de los adjuntos. Para incluir los archivos, guarda una copia manual.",
   'backupNotCaldo': "Ese archivo no es una copia de Caldo",
   'backupNewer':
       "Esa copia es de un Caldo más reciente. Actualiza primero y luego restáurala.",
   'backupUnreadable': "No se pudo leer el archivo",
+  'backupFileBundled': "En la copia de seguridad",
+  'backupFileLocal': "En este dispositivo",
+  'backupFileMissing': "No disponible",
+  'backupFile': "{name} · {state}",
   'restoreQuestion': "¿Restaurar esta copia?",
   'restoreWarning':
       "Guardada {day}: {tasks}, {groups}. Todo lo que hay ahora en Caldo se sustituirá. No se puede deshacer.",

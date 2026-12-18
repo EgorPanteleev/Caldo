@@ -137,7 +137,7 @@ class MainActivity : FlutterActivity() {
 
     /** The backup waiting on the document picker, and what it is to write. */
     private var backupAnswer: MethodChannel.Result? = null
-    private var backupText: String? = null
+    private var backupPath: String? = null
 
     /** The files and photos attached to tasks, and the pickers for them. */
     private val attachments by lazy { Attachments(this) }
@@ -357,26 +357,29 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BACKUP_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "cache" -> result.success(cacheDir.path)
                     "save" -> {
-                        backupText = call.argument<String>("text")!!
                         pick(
                             Intent(Intent.ACTION_CREATE_DOCUMENT)
                                 .addCategory(Intent.CATEGORY_OPENABLE)
-                                .setType("application/json")
+                                .setType("application/octet-stream")
                                 .putExtra(Intent.EXTRA_TITLE, call.argument<String>("name")),
                             SAVE_BACKUP,
                             result,
+                            path = call.argument<String>("path")!!,
                         )
                     }
-                    // Any type: Drive and the rest do not all call a .json
-                    // file JSON, and Dart says whether it is a backup.
-                    "open" -> pick(
-                        Intent(Intent.ACTION_OPEN_DOCUMENT)
-                            .addCategory(Intent.CATEGORY_OPENABLE)
-                            .setType("*/*"),
-                        OPEN_BACKUP,
-                        result,
-                    )
+                    // Both legacy JSON and bundles are copied as documents.
+                    "open" -> {
+                        pick(
+                            Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                .addCategory(Intent.CATEGORY_OPENABLE)
+                                .setType("*/*"),
+                            OPEN_BACKUP,
+                            result,
+                            path = call.argument<String>("path")!!,
+                        )
+                    }
                     // A folder for the automatic backups, kept for good:
                     // they are written with nobody there to pick a file.
                     "folder" -> pick(
@@ -523,13 +526,24 @@ class MainActivity : FlutterActivity() {
      * in Downloads and needs no storage permission. Answered with null when
      * the picker is backed out of.
      */
-    private fun pick(intent: Intent, code: Int, result: MethodChannel.Result) {
-        backupAnswer?.success(null)
+    private fun pick(
+        intent: Intent,
+        code: Int,
+        result: MethodChannel.Result,
+        path: String? = null,
+    ) {
+        // A second picker cannot take ownership of the first one's document.
+        if (backupAnswer != null) {
+            result.success(null)
+            return
+        }
         backupAnswer = result
+        backupPath = path
         try {
             startActivityForResult(intent, code)
         } catch (_: ActivityNotFoundException) {
             backupAnswer = null
+            backupPath = null
             result.success(null)
         }
     }
@@ -545,9 +559,9 @@ class MainActivity : FlutterActivity() {
             return
         }
         val result = backupAnswer ?: return
-        val text = backupText
+        val path = backupPath
         backupAnswer = null
-        backupText = null
+        backupPath = null
         val uri = data?.data
         if (resultCode != Activity.RESULT_OK || uri == null) {
             result.success(null)
@@ -560,18 +574,19 @@ class MainActivity : FlutterActivity() {
         // Off the main thread: the document may be on Drive.
         Thread {
             val answer: Any? = try {
+                val copy = File(checkNotNull(path))
                 if (requestCode == SAVE_BACKUP) {
-                    // "wt", as the automatic ones are written: some
-                    // providers take "w" as leave the old bytes past the
-                    // end, and a shorter backup over a longer file is then
-                    // JSON with the old one's tail after it.
-                    contentResolver.openOutputStream(uri, "wt")!!.use {
-                        it.write(text!!.toByteArray())
+                    // "wt" truncates the previous contents on providers
+                    // where "w" leaves trailing bytes.
+                    copy.inputStream().use { input ->
+                        contentResolver.openOutputStream(uri, "wt")!!.use { input.copyTo(it) }
                     }
-                    true
                 } else {
-                    contentResolver.openInputStream(uri)!!.use(::readBackup)
+                    contentResolver.openInputStream(uri)!!.use { input ->
+                        copyBackup(input, copy)
+                    }
                 }
+                true
             } catch (e: Exception) {
                 e
             }
@@ -657,21 +672,36 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /**
-     * The file as text, or nothing past [BACKUP_LIMIT]: one picked by
-     * mistake can be a film, and a backup of years of tasks is a few
-     * megabytes. Nothing is a file Dart turns down as not a backup.
-     */
-    private fun readBackup(input: java.io.InputStream): String {
-        val out = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            val n = input.read(buffer)
-            if (n < 0) break
-            out.write(buffer, 0, n)
-            if (out.size() > BACKUP_LIMIT) return ""
+    /** Bounds JSON and other documents while allowing streamed bundles. */
+    private fun copyBackup(input: java.io.InputStream, destination: File) {
+        val buffered = input.buffered()
+        val signature = "CALDO-BACKUP\n".toByteArray()
+        val prefix = ByteArray(signature.size)
+        buffered.mark(signature.size)
+        var filled = 0
+        while (filled < prefix.size) {
+            val count = buffered.read(prefix, filled, prefix.size - filled)
+            if (count < 0) break
+            filled += count
         }
-        return out.toString(Charsets.UTF_8.name())
+        buffered.reset()
+        destination.outputStream().use { output ->
+            if (prefix.contentEquals(signature)) {
+                buffered.copyTo(output)
+            } else {
+                val bytes = ByteArray(64 * 1024)
+                var total = 0
+                while (true) {
+                    val count = buffered.read(bytes)
+                    if (count < 0) break
+                    total += count
+                    if (total > 64 * 1024 * 1024) {
+                        throw java.io.IOException("Backup document exceeds the JSON size limit")
+                    }
+                    output.write(bytes, 0, count)
+                }
+            }
+        }
     }
 
     private fun canReadCalendars() =
@@ -1144,7 +1174,6 @@ class MainActivity : FlutterActivity() {
         const val SAVE_BACKUP = 8
         const val OPEN_BACKUP = 9
         const val PICK_FOLDER = 12
-        const val BACKUP_LIMIT = 64 * 1024 * 1024
 
         /** What a measurement may be out by and still be believed. */
         const val SLACK = 2

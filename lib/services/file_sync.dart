@@ -51,19 +51,8 @@ class FileSync {
   /// attached on, and shows as missing elsewhere.
   static const largest = 50 * 1024 * 1024;
 
-  /// A file is the folder its copy sits in — a uuid made when it was
-  /// attached — and the name it has in that folder. The uuid is the key.
-  static final _shape = RegExp(
-    r'^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/([^/\\]+)$',
-  );
-
-  /// The key [a] is kept under, or null for a file named in any other way
-  /// — which, come from another device, could point anywhere on this one.
-  static String? keyOf(Attachment a) {
-    final m = _shape.firstMatch(a.file);
-    if (m == null || m[2] == '.' || m[2] == '..') return null;
-    return m[1];
-  }
+  /// Invalid paths have no cloud key.
+  static String? keyOf(Attachment a) => a.storageKey;
 
   /// Carries across what one side has and the other has not. Says whether
   /// anything came down. A file the server turns down is passed over and

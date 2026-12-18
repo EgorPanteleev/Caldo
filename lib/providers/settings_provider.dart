@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show Locale, ThemeMode, TimeOfDay;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -64,27 +67,27 @@ class SettingsProvider extends ChangeNotifier {
   /// permission that a new phone has not been given. So is the automatic
   /// backup, for the same reason: its folder is one this phone was let
   /// write into.
-  static const _portable = [
-    _kStartScreen,
-    _kHiddenScreens,
-    _kThemeMode,
-    _kAccent,
-    _kLook,
-    _kLookPresets,
-    _kLookBase,
-    _kWeekStart,
-    _kShowCompleted,
-    _kHolidayCountry,
-    _kShowHolidays,
-    _kReminders,
-    _kReminderAt,
-    _kReminderLead,
-    _kFullScreen,
-    _kClock,
-    _kLanguage,
-    _kDayAsHours,
-    _kCustomColours,
-  ];
+  static const _portable = {
+    _kStartScreen: String,
+    _kHiddenScreens: List,
+    _kThemeMode: String,
+    _kAccent: String,
+    _kLook: String,
+    _kLookPresets: String,
+    _kLookBase: String,
+    _kWeekStart: bool,
+    _kShowCompleted: bool,
+    _kHolidayCountry: String,
+    _kShowHolidays: bool,
+    _kReminders: bool,
+    _kReminderAt: int,
+    _kReminderLead: int,
+    _kFullScreen: bool,
+    _kClock: bool,
+    _kLanguage: String,
+    _kDayAsHours: bool,
+    _kCustomColours: List,
+  };
 
   /// The screen the app opens on. Schedule out of the box: it is the one
   /// that answers "what now", which is what opening a to-do list is usually
@@ -440,7 +443,11 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     _read(prefs);
-    if (Desktop.updateAcceptance case final accepted?) await accepted;
+    if (Desktop.updateAcceptance case final accepted?) {
+      await accepted;
+      await recoverBackupSettings();
+      _read(prefs);
+    }
     await _taskColourToGroup(prefs);
     await _lookAsEffects(prefs);
     await _holdBase();
@@ -531,7 +538,7 @@ class SettingsProvider extends ChangeNotifier {
   /// left out, and restoring puts it back to its default.
   static Future<Map<String, Object?>> exported() async {
     final prefs = await SharedPreferences.getInstance();
-    return {for (final key in _portable) key: ?prefs.get(key)};
+    return {for (final key in _portable.keys) key: ?prefs.get(key)};
   }
 
   /// Puts back the settings [values] holds and every other one to its
@@ -539,20 +546,7 @@ class SettingsProvider extends ChangeNotifier {
   /// permission, which was settled on this phone already.
   Future<void> restore(Map<String, Object?> values) async {
     final prefs = await SharedPreferences.getInstance();
-    for (final key in _portable) {
-      switch (values[key]) {
-        case final bool v:
-          await prefs.setBool(key, v);
-        case final int v:
-          await prefs.setInt(key, v);
-        case final String v:
-          await prefs.setString(key, v);
-        case final List<Object?> v:
-          await prefs.setStringList(key, [...v.whereType<String>()]);
-        default:
-          await prefs.remove(key);
-      }
-    }
+    await _storePortable(prefs, values);
     _read(prefs);
     await _lookAsEffects(prefs);
     await _holdBase();
@@ -560,6 +554,67 @@ class SettingsProvider extends ChangeNotifier {
     Dates.use24Hour = use24Hour;
     await _tellReminders();
     notifyListeners();
+  }
+
+  static Map<String, Object?> checkBackupSettings(Map<String, Object?> values) {
+    final portable = <String, Object?>{};
+    for (final entry in _portable.entries) {
+      final value = values[entry.key];
+      if (value == null) continue;
+      final valid = switch (value) {
+        String() => entry.value == String,
+        int() => entry.value == int,
+        bool() => entry.value == bool,
+        List<Object?>() =>
+          entry.value == List && value.every((v) => v is String),
+        _ => false,
+      };
+      if (!valid) throw const FormatException('backup setting type');
+      portable[entry.key] = value;
+    }
+    return portable;
+  }
+
+  static Future<void> _storePortable(
+    SharedPreferences prefs,
+    Map<String, Object?> values,
+  ) async {
+    for (final key in _portable.keys) {
+      final saved = await switch (values[key]) {
+        final bool v => prefs.setBool(key, v),
+        final int v => prefs.setInt(key, v),
+        final String v => prefs.setString(key, v),
+        final List<Object?> v => prefs.setStringList(key, [
+          ...v.whereType<String>(),
+        ]),
+        _ => prefs.remove(key),
+      };
+      if (!saved) throw PlatformException(code: 'restore_settings');
+    }
+  }
+
+  static Future<void>? _recoveringBackupSettings;
+
+  /// Finishes a committed restore if the app stopped while writing its
+  /// preferences. A transient storage failure leaves it queued for next time.
+  static Future<void> recoverBackupSettings() =>
+      _recoveringBackupSettings ??= _recoverBackupSettings().whenComplete(
+        () => _recoveringBackupSettings = null,
+      );
+
+  static Future<void> _recoverBackupSettings() async {
+    final db = AppDatabase.instance;
+    final pending = await db.pendingBackupSettings();
+    if (pending == null) return;
+    try {
+      await _storePortable(
+        await SharedPreferences.getInstance(),
+        Map<String, Object?>.from(jsonDecode(pending) as Map),
+      );
+      await db.finishBackupSettings(pending);
+    } on PlatformException {
+      // The SQLite journal survives a preferences write failure.
+    }
   }
 
   /// Whether the phone's events are shown, and which calendars are left

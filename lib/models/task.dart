@@ -418,6 +418,30 @@ class Attachment {
 
   bool get isImage => mime.startsWith('image/');
 
+  static final _localPath = RegExp(r'^([^/\\]+)/([^/\\]+)$');
+  static final _uuid = RegExp(r'^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$');
+
+  /// Paths from old backups can use an older folder name, but must still
+  /// point to a file one directory below attachment storage.
+  String? get storageFolder {
+    final path = _localPath.firstMatch(file);
+    if (path == null ||
+        file.contains('\u0000') ||
+        path[1] == '.' ||
+        path[1] == '..' ||
+        path[2] == '.' ||
+        path[2] == '..') {
+      return null;
+    }
+    return path[1];
+  }
+
+  /// Only app-issued UUIDs address an object in cloud storage.
+  String? get storageKey {
+    final folder = storageFolder;
+    return folder != null && _uuid.hasMatch(folder) ? folder : null;
+  }
+
   Map<String, Object?> toJson() => {
     'file': file,
     'name': name,
@@ -804,10 +828,7 @@ class Task {
       completedAt: map['completed_at'] as int?,
       sortOrder: map['sort_order'] as int?,
       subtasks: _listFrom(map['subtasks'] as String?, Subtask.fromJson),
-      attachments: _listFrom(
-        map['attachments'] as String?,
-        Attachment.fromJson,
-      ),
+      attachments: attachmentsFrom(map['attachments'] as String?),
       remindBefore: map['remind_before'] as int?,
       snoozedUntil: map['snoozed_until'] as int?,
       startedAt: map['started_at'] as int?,
@@ -818,6 +839,9 @@ class Task {
       parentId: map['parent_id'] as int?,
     );
   }
+
+  static List<Attachment> attachmentsFrom(String? text) =>
+      _listFrom(text, Attachment.fromJson);
 
   /// A stored checklist or list of attachments, or none if there is none or
   /// it cannot be read — a task is worth more than a list that will not

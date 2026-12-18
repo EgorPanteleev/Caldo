@@ -603,6 +603,16 @@ class AppDatabase {
     return rows.map(Task.fromMap).toList();
   }
 
+  /// Holds the task references stable while the attachment sweep deletes
+  /// unreferenced files. Restore publishes new files under the same lock.
+  Future<void> withTaskSnapshot(Future<void> Function(List<Task>) read) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(_tasks);
+      await read(rows.map(Task.fromMap).toList());
+    });
+  }
+
   /// Open tasks that were due before [beforeMs] — the overdue backlog.
   Future<List<Task>> getOverdue(int beforeMs) async {
     final db = await database;
@@ -963,6 +973,10 @@ class AppDatabase {
   /// does not have.
   static const _laterTables = {_vaultKeys, _secrets, _specialDays};
 
+  // Local restore bookkeeping, created with the first restore that uses it.
+  // It carries no portable table data and does not change the backup schema.
+  static const _restoreSettings = 'backup_restore_settings';
+
   static int get schema => _dbVersion;
 
   /// The last schema that changed the exported data. Sync bookkeeping alone
@@ -974,16 +988,18 @@ class AppDatabase {
   /// to add it here.
   Future<Map<String, List<Map<String, Object?>>>> dump() async {
     final db = await database;
-    return {
-      for (final table in backedUp)
-        table: [
-          for (final row in await db.query(table))
-            {
-              for (final MapEntry(:key, :value) in row.entries)
-                if (!_bookkeeping.contains(key)) key: value,
-            },
-        ],
-    };
+    return db.transaction(
+      (txn) async => {
+        for (final table in backedUp)
+          table: [
+            for (final row in await txn.query(table))
+              {
+                for (final MapEntry(:key, :value) in row.entries)
+                  if (!_bookkeeping.contains(key)) key: value,
+              },
+          ],
+      },
+    );
   }
 
   /// Replaces everything with [tables], in one transaction: a restore that
@@ -993,8 +1009,10 @@ class AppDatabase {
   /// column existed leaves it to its default, which is what the migration
   /// that added it would have done.
   Future<void> replaceAll(
-    Map<String, List<Map<String, Object?>>> tables,
-  ) async {
+    Map<String, List<Map<String, Object?>>> tables, {
+    void Function()? publishFiles,
+    String? portableSettings,
+  }) async {
     final db = await database;
     // A backup made before there was a vault leaves the vault as it is
     // rather than emptying it: restoring last month's tasks should not cost
@@ -1010,20 +1028,54 @@ class AppDatabase {
       for (final table in restored) {
         final columns = {
           for (final c in await txn.rawQuery('PRAGMA table_info($table)'))
-            c['name'] as String,
+            c['name'] as String: c['type'] as String,
         };
         for (final row in tables[table] ?? const []) {
           await txn.insert(table, {
             for (final MapEntry(:key, :value) in row.entries)
-              if (columns.contains(key) && !_bookkeeping.contains(key))
-                key: value,
+              if (columns.containsKey(key) && !_bookkeeping.contains(key))
+                key: switch ((columns[key], value)) {
+                  ('INTEGER', final n?) when n is! int =>
+                    throw const FormatException('non-integer backup value'),
+                  ('TEXT', final text?) when text is! String =>
+                    throw const FormatException('non-text backup value'),
+                  _ => value,
+                },
           });
         }
       }
       // A backup from before v11 has no uuids, and its rows were given
       // fresh ones as they went in.
       await _claimDefault(txn);
+      if (portableSettings != null) {
+        // Preferences have their own storage. Commit the desired values
+        // with the rows, so a process stopped before writing preferences
+        // can finish applying them on its next start.
+        await txn.execute(
+          'CREATE TABLE IF NOT EXISTS $_restoreSettings (data TEXT NOT NULL)',
+        );
+        await txn.delete(_restoreSettings);
+        await txn.insert(_restoreSettings, {'data': portableSettings});
+      }
+      // A file must be complete before a committed task can refer to it.
+      // Publishing only new copies also makes a crash before commit safe.
+      publishFiles?.call();
     });
+  }
+
+  Future<String?> pendingBackupSettings() async {
+    final db = await database;
+    final present = await db.rawQuery(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+      [_restoreSettings],
+    );
+    if (present.isEmpty) return null;
+    return (await db.query(_restoreSettings)).firstOrNull?['data'] as String?;
+  }
+
+  Future<void> finishBackupSettings(String applied) async {
+    final db = await database;
+    await db.delete(_restoreSettings, where: 'data = ?', whereArgs: [applied]);
   }
 
   /// Closes the connection, so the next access reopens the file. Used by
