@@ -88,7 +88,6 @@ void main() {
             'p_token': _token,
             'p_chat': _chat,
             'p_item': 'msg_reply:0',
-            'p_seq': 19,
             'p_text': 'A final reply.',
           },
       ]);

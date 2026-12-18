@@ -48,6 +48,8 @@ class _InboxServer {
   String? issue;
   bool pending = true;
   bool loseAcknowledgement = false;
+  Map<String, Object?>? chatRow;
+  String? chatNote;
   Future<void> Function()? atAcknowledgement;
   http.Response Function(http.Request)? download;
 
@@ -98,8 +100,12 @@ class _InboxServer {
           pending = false;
           return answer(true);
         case 'chats':
+          if (request.method == 'GET' && chatRow != null) {
+            return answer([chatRow]);
+          }
           if (request.method == 'PATCH') {
             final row = jsonDecode(request.body) as Map;
+            if (row['note'] case final String note) chatNote = note;
             if (row.containsKey('session') && row['session'] == null) {
               events.add('context cleared');
             }
@@ -133,40 +139,96 @@ class _Remote implements SupabaseRemote {
 }
 
 void main() {
-  test('a scoped status failure retries before restarting a chat', () async {
-    final dir = Directory.systemTemp.createTempSync('caldo_inbox_scoped');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    final server = _InboxServer()..row['kind'] = 'start';
-    addTearDown(server.client.dispose);
-    final access = ScopedWorker(
-      WorkerCredential(
-        server: 'https://worker.example.invalid',
-        account: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-        worker: _worker,
-        token: 'c' * 64,
-      ),
-      client: MockClient((request) async {
-        expect(request.url.pathSegments.last, 'scoped_worker_chat');
-        expect((jsonDecode(request.body) as Map)['p_chat'], _chat);
-        return http.Response('', 503);
-      }),
-    );
-    addTearDown(access.close);
-    final worker = Worker(
-      remote: _Remote(server.client),
-      scoped: access,
-      tmux: Tmux(dir: dir.path),
-      book: AgentBook(home: dir.path, config: dir.path),
-      state: WorkerState(File('${dir.path}/worker.json'))..id = _worker,
-      home: dir.path,
-      log: (_) {},
-    );
+  for (final (code, failsOnWake, description, issue) in [
+    (
+      503,
+      false,
+      'a scoped status failure retries before restarting a chat',
+      null,
+    ),
+    (
+      503,
+      true,
+      'a failure rechecking status at wake still precedes handoff',
+      null,
+    ),
+    (
+      403,
+      false,
+      'a scoped status denial is reported before handoff',
+      'HTTP 403',
+    ),
+    (
+      200,
+      false,
+      'a changed chat mode is reported before handoff',
+      'changed mode',
+    ),
+  ]) {
+    test(description, () async {
+      final dir = Directory.systemTemp.createTempSync('caldo_inbox_scoped');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final server = _InboxServer()
+        ..row['kind'] = 'start'
+        ..chatRow = {
+          'id': _chat,
+          'worker_id': _worker,
+          'agent': 'shell',
+          'mode': failsOnWake ? 'chat' : 'terminal',
+        };
+      addTearDown(server.client.dispose);
+      var checks = 0;
+      final access = ScopedWorker(
+        WorkerCredential(
+          server: 'https://worker.example.invalid',
+          account: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          worker: _worker,
+          token: 'c' * 64,
+        ),
+        client: MockClient((request) async {
+          expect(request.url.pathSegments.last, 'scoped_worker_chat');
+          expect((jsonDecode(request.body) as Map)['p_chat'], _chat);
+          final status = failsOnWake && checks++ == 0 ? 200 : code;
+          final body = status == 200
+              ? jsonEncode([
+                  {'id': _chat, 'mode': 'chat', 'state': 'ended'},
+                ])
+              : '';
+          return http.Response(body, status);
+        }),
+      );
+      addTearDown(access.close);
+      final worker = Worker(
+        remote: _Remote(server.client),
+        scoped: access,
+        tmux: Tmux(dir: dir.path),
+        book: AgentBook(home: dir.path, config: dir.path),
+        state: WorkerState(File('${dir.path}/worker.json'))..id = _worker,
+        home: dir.path,
+        log: (_) {},
+      );
 
-    expect(await worker.readInboxForTest(), isFalse);
-    expect(server.events, ['open', 'schedule', 'claim', 'retry']);
-    expect(server.pending, isTrue);
-    expect(server.row['delivery_started'], isFalse);
-  });
+      expect(await worker.readInboxForTest(), issue != null);
+      if (failsOnWake) expect(checks, 2);
+      expect(server.row['delivery_started'], isFalse);
+      if (issue == null) {
+        expect(server.events, ['open', 'schedule', 'claim', 'retry']);
+        expect(server.pending, isTrue);
+        expect(server.chatNote, isNull);
+        return;
+      }
+
+      expect(server.events, ['open', 'schedule', 'claim', 'finish']);
+      expect(server.pending, isFalse);
+      expect(server.issue, contains(issue));
+      expect(server.chatNote, server.issue);
+      server.row.addAll({'id': 43, 'kind': 'stop', 'key': 'next'});
+      server.pending = true;
+      expect(await worker.readInboxForTest(), isTrue);
+      expect(server.pending, isFalse);
+      expect(server.issue, isNull);
+    });
+  }
 
   test('an error before handoff retries the same command', () async {
     final server = _InboxServer();

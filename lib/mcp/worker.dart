@@ -1676,7 +1676,7 @@ class Worker {
   /// An ended chat of this worker's started again: Claude takes up its own
   /// session; any other agent starts afresh in the same chat.
   Future<void> _restart(String chat, {BeginDelivery? begin}) async {
-    final status = await scoped?.status(chat);
+    final status = await _statusForCommand(chat);
     final db = await _db;
     final row = await db
         .from('chats')
@@ -1684,15 +1684,40 @@ class Worker {
         .eq('id', chat)
         .eq('worker_id', state.id)
         .maybeSingle();
-    if (row == null) return;
-    final ask = ChatAsk.fromJson(row);
-    if (status != null && status.mode != ask.mode) return;
-    await begin?.call();
-    if (ask.mode == 'chat') {
-      await _startTalk(ask, resume: ask.session);
+    if (row == null) {
+      if (status != null) {
+        throw const UndeliverableCommand(
+          'The chat is no longer assigned here.',
+        );
+      }
       return;
     }
+    final ask = ChatAsk.fromJson(row);
+    if (status != null && status.mode != ask.mode) {
+      throw const UndeliverableCommand(
+        'The chat changed mode before starting.',
+      );
+    }
+    if (ask.mode == 'chat') {
+      if (status == null) await begin?.call();
+      await _startTalk(
+        ask,
+        resume: ask.session,
+        begin: status == null ? null : begin,
+      );
+      return;
+    }
+    await begin?.call();
     await _start(ask, resume: ask.agent == 'claude' ? ask.session : null);
+  }
+
+  Future<ScopedChatStatus?> _statusForCommand(String chat) async {
+    try {
+      return await scoped?.status(chat);
+    } on ScopedWorkerFailure catch (error) {
+      if (!error.permanent) rethrow;
+      throw UndeliverableCommand(error.message);
+    }
   }
 
   /// [chat]'s settings changed in the app — its model, effort,
@@ -1954,18 +1979,31 @@ class Worker {
   /// [ask] with its context read again ([_withContext]) — its own
   /// instructions and notes from its row too — for a program started
   /// again in a chat already under way; as it was if that can't be read.
-  Future<ChatAsk> _afresh(ChatAsk ask) async {
+  Future<ChatAsk> _afresh(ChatAsk ask, {bool checkAssignment = false}) async {
     try {
       final row = await (await _db)
           .from('chats')
           .select()
           .eq('id', ask.id)
           .maybeSingle();
+      if (checkAssignment) {
+        if (row == null || row['worker_id'] != state.id) {
+          throw const UndeliverableCommand(
+            'The chat is no longer assigned here.',
+          );
+        }
+        if (row['mode'] != ask.mode) {
+          throw const UndeliverableCommand(
+            'The chat changed mode before starting.',
+          );
+        }
+      }
       if (row == null) return ask;
       return await _withContext(
         ask.withRow({'context': row['context'], 'notes': row['notes']}),
       );
     } catch (e) {
+      if (checkAssignment) rethrow;
       log('[${_short(ask.id)}] its context not read again: $e');
       return ask;
     }
@@ -2084,6 +2122,7 @@ class Worker {
     ChatAsk ask, {
     String? resume,
     String? prompt,
+    BeginDelivery? begin,
   }) async {
     _know(ask);
     final place = await _placeOf(ask);
@@ -2107,11 +2146,16 @@ class Worker {
       parent = row;
     }
     try {
-      await talker.wake();
+      await talker.wake(begin: begin);
     } catch (e) {
       _talks.remove(ask.id);
       await talker.close();
-      await _set(ask.id, 'failed', '$e');
+      if (begin != null) rethrow;
+      await _set(
+        ask.id,
+        'failed',
+        e is UndeliverableCommand ? e.message : '$e',
+      );
       return null;
     }
     if (parent != null) {
@@ -3182,16 +3226,17 @@ class _Talker implements TalkSink {
     await _switching;
     if (_closing || forgotten) throw StateError('The chat is closed.');
     if (talk != null) return;
-    if (worker.scoped case final access?) {
-      if ((await access.status(ask.id)).mode != 'chat') {
-        throw StateError('The chat is now a terminal.');
-      }
+    final status = await worker._statusForCommand(ask.id);
+    if (status != null && status.mode != 'chat') {
+      throw const UndeliverableCommand(
+        'The chat changed mode before starting.',
+      );
     }
     lastActivity = DateTime.now();
     await ask.workspace?.restoreIfMissing(worker.home);
     // Its context as it is now: its notes above all, kept by its agent for
     // the program that comes after a cleared context or a quiet spell.
-    ask = await worker._afresh(ask);
+    ask = await worker._afresh(ask, checkAssignment: status != null);
     if (_closing || forgotten || talk != null) return;
     final made = Talk.of(
       spec,
@@ -3659,10 +3704,9 @@ class _Talker implements TalkSink {
         '${body['output'] ?? ''}',
       );
     }
-    // Heard at once on the channel; the row, a quarter of a second behind,
-    // is what is kept. One too big for a broadcast comes by the row alone.
-    // A scoped final reply is announced only after its own writer accepts it.
-    if (!_scopedReply(row) && jsonEncode(body).length < 100000) {
+    // Enrolled chats announce items with their confirmed server position.
+    // Live reply fragments still arrive by ID as soon as they're available.
+    if (worker.scoped == null && jsonEncode(body).length < 100000) {
       _broadcast('item', row);
     }
     unawaited(_writes.add(row));
@@ -3687,6 +3731,10 @@ class _Talker implements TalkSink {
       'files': [file],
     });
     // The input is acknowledged only once it can be read from history.
+    if (worker.scoped != null) {
+      await _writeItems([row], insertOnly: true);
+      return;
+    }
     final db = await worker._db;
     await db.from('chat_items').upsert(row, ignoreDuplicates: true);
     _broadcast('item', row);
@@ -3713,8 +3761,12 @@ class _Talker implements TalkSink {
   }
 
   Future<void> _writeItem(TranscriptRow row) async {
-    if (!_scopedReply(row)) return _writeItems(row);
+    if (!_scopedReply(row)) return _writeItems([row]);
     final seq = await worker.scoped!.saveReply(row);
+    _confirmItem(row, seq);
+  }
+
+  void _confirmItem(TranscriptRow row, int seq) {
     _seqs[row['id'] as String] = seq;
     _seq = max(_seq, seq + 1);
     if (!forgotten && jsonEncode(row['body']).length < 100000) {
@@ -3722,9 +3774,23 @@ class _Talker implements TalkSink {
     }
   }
 
-  Future<void> _writeItems(Object rows) async {
+  Future<void> _writeItems(
+    List<TranscriptRow> rows, {
+    bool insertOnly = false,
+  }) async {
     final db = await worker._db;
-    await db.from('chat_items').upsert(rows);
+    final write = db
+        .from('chat_items')
+        .upsert(rows, ignoreDuplicates: insertOnly);
+    if (worker.scoped == null) {
+      await write;
+      return;
+    }
+    final confirmed = await write.select('id, seq');
+    final seqs = {for (final item in confirmed) item['id']: item['seq'] as int};
+    for (final row in rows) {
+      if (seqs[row['id']] case final seq?) _confirmItem(row, seq);
+    }
   }
 
   void discard() {

@@ -201,13 +201,12 @@ class ScopedWorker {
     throw _invalidReply;
   }
 
-  /// The ID and sequence already used by the live transcript are reused on
-  /// every retry. The legacy writer never saves the same supported reply.
+  /// The ID already used by the live transcript is reused on every retry.
+  /// The server returns the original position if the reply was already saved.
   Future<int> saveReply(TranscriptRow row) async {
     final reply = await _call('save_reply', {
       'p_chat': row['chat_id'],
       'p_item': row['id'],
-      'p_seq': row['seq'],
       'p_text': (row['body'] as Map)['text'],
     });
     if (reply is int && reply >= 0) return reply;
