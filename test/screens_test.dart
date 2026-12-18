@@ -5,6 +5,7 @@ import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/providers/vault_provider.dart';
+import 'package:caldo/screens/board_screen.dart';
 import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/screens/tasks_screen.dart';
 import 'package:caldo/screens/calendar_screen.dart';
@@ -12,8 +13,10 @@ import 'package:caldo/screens/home_screen.dart';
 import 'package:caldo/screens/search_screen.dart';
 import 'package:caldo/screens/settings_screen.dart';
 import 'package:caldo/screens/task_edit_screen.dart';
+import 'package:caldo/screens/vault_screen.dart';
 import 'package:caldo/services/account.dart';
 import 'package:caldo/services/agents.dart';
+import 'package:caldo/services/sealing.dart';
 import 'package:caldo/services/sync.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
@@ -65,6 +68,8 @@ void main() {
     Widget screen, {
     Size size = const Size(1080, 2280),
     ThemeData? theme,
+    VaultProvider? vault,
+    bool reduceMotion = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 3;
@@ -78,9 +83,18 @@ void main() {
         providers: [
           ChangeNotifierProvider<TaskProvider>.value(value: provider),
           ChangeNotifierProvider(create: (_) => SettingsProvider()),
+          if (vault != null) ChangeNotifierProvider.value(value: vault),
         ],
         child: MaterialApp(
           theme: theme ?? AppTheme.dark(AppAccent.presets.first),
+          builder: reduceMotion
+              ? (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(disableAnimations: true),
+                  child: child!,
+                )
+              : null,
           home: screen,
         ),
       ),
@@ -2885,6 +2899,109 @@ void main() {
     expect(handled, isTrue);
     expect(find.byKey(monthTitleKey), findsNothing);
     expect(find.byKey(screenTitleKey), findsOneWidget);
+    await drainDatabase(tester);
+  });
+
+  testWidgets('tabs slide in bar order and keep their state on reversal', (
+    tester,
+  ) async {
+    await pumpScreen(tester, const HomeScreen(start: AppScreen.board));
+    final bar = find.byKey(tabBarKey);
+    final board = find.byType(BoardScreen);
+    final calendar = find.byType(CalendarScreen);
+    final boardState = tester.state(board);
+    final barStart = tester.getRect(bar);
+    final width = tester.getSize(board).width;
+    double left(Finder page) => tester.getTopLeft(page).dx;
+    Finder tab(String label) =>
+        find.descendant(of: bar, matching: find.text(label));
+
+    await tester.tap(tab('Calendar'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    // Board belongs to Tasks, which is left of Calendar on the phone.
+    final boardLeft = left(board);
+    final calendarLeft = left(calendar);
+    expect(boardLeft, inExclusiveRange(-width, 0));
+    expect(calendarLeft, inExclusiveRange(0, width));
+    expect(calendarLeft - boardLeft, closeTo(width, 0.01));
+    expect(board.hitTestable(at: const Alignment(-0.9, 0)), findsNothing);
+    expect(tester.getRect(bar), barStart);
+
+    await tester.tap(tab('Tasks'));
+    await tester.pump();
+    expect(left(board), closeTo(boardLeft, 0.01));
+    expect(left(calendar), closeTo(calendarLeft, 0.01));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(left(board), greaterThan(boardLeft));
+    expect(left(calendar), greaterThan(calendarLeft));
+    await tester.pumpAndSettle();
+    expect(left(board), 0);
+    expect(tester.state(board), same(boardState));
+    expect(calendar, findsNothing);
+    await drainDatabase(tester);
+  });
+
+  testWidgets('reduced motion switches tabs immediately', (tester) async {
+    await pumpScreen(tester, const HomeScreen(), reduceMotion: true);
+    await tester.tap(find.text('Calendar'));
+    await tester.pump();
+    expect(find.byType(TasksScreen), findsNothing);
+    expect(tester.getTopLeft(find.byType(CalendarScreen)).dx, 0);
+    await drainDatabase(tester);
+  });
+
+  testWidgets('quick add opens with the field in place during a slide', (
+    tester,
+  ) async {
+    await pumpScreen(tester, const HomeScreen());
+    await tester.tap(find.text('Calendar'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    final calendar = find.byType(CalendarScreen);
+    expect(tester.getTopLeft(calendar).dx, greaterThan(0));
+    await tester.tap(find.byKey(barAddKey));
+    await tester.pump();
+    expect(tester.getTopLeft(calendar).dx, 0);
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.focusNode!.hasFocus, isTrue);
+    field.focusNode!.unfocus();
+    await tester.pump();
+    await drainDatabase(tester);
+  });
+
+  testWidgets('the open Vault stays protected while it slides out', (
+    tester,
+  ) async {
+    const channel = MethodChannel('caldo/vault');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final secure = <bool>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'secure') secure.add(call.arguments['on'] as bool);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final vault = VaultProvider(kdf: Kdf.quick);
+    addTearDown(vault.dispose);
+    await tester.runAsync(() async {
+      await vault.start();
+      await vault.create('master pass');
+    });
+    await pumpScreen(
+      tester,
+      const HomeScreen(start: AppScreen.vault),
+      vault: vault,
+    );
+    expect(secure, [true]);
+
+    await tester.tap(find.text('Calendar'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(VaultScreen), findsOneWidget);
+    expect(secure, [true]);
+    await tester.pumpAndSettle();
+    expect(find.byType(VaultScreen), findsNothing);
+    expect(secure, [true, false]);
     await drainDatabase(tester);
   });
 

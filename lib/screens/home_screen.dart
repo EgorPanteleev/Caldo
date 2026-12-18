@@ -61,7 +61,11 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+const _tabMotionTime = Duration(milliseconds: 240);
+const _tabMotionCurve = Curves.easeOutCubic;
+
+class _HomeScreenState extends State<HomeScreen>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   // The pages are in the order of [AppScreen], Settings after them.
   late int _index = widget.start.index;
 
@@ -80,7 +84,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       const CalendarScreen(),
       BoardScreen(shown: _boardShown),
       DoneScreen(shown: _doneShown),
-      VaultScreen(shown: _vaultShown),
+      VaultScreen(shown: _vaultShown, visible: _vaultVisible),
       AgentsScreen(shown: _agentsShown),
       const SettingsScreen(),
     ])
@@ -112,26 +116,129 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     child: _behind(i, _pages[i]),
   );
 
-  /// A screen not on show keeps its state but not its animations: an
-  /// `IndexedStack` leaves the screens behind the current one ticking, and
-  /// the Vault's spinner, waiting there to be first shown, had the whole
-  /// app drawing sixty frames a second from start.
+  /// Only the selected screen runs its own animations, even while the old
+  /// screen is sliding away.
   Widget _behind(int i, Widget page) =>
       TickerMode(enabled: i == _index, child: page);
+
+  late final AnimationController _tabMotion;
+  late final _tabProgress = _tabMotion.drive(
+    CurveTween(curve: _tabMotionCurve),
+  );
+
+  // The screens on the move share one translation, in widths of the pane.
+  // Keep the part already in view when a second tap redirects the slide.
+  Map<int, double> _slideStarts = const {};
+  double _slideBy = 0;
+
+  double? _tabPosition(int page) {
+    if (_slideStarts.isEmpty) return page == _index ? 0 : null;
+    final start = _slideStarts[page];
+    return start == null ? null : start + _slideBy * _tabProgress.value;
+  }
+
+  static const _phoneOrder = [
+    AppScreen.schedule,
+    AppScreen.board,
+    AppScreen.done,
+    AppScreen.calendar,
+    AppScreen.vault,
+    AppScreen.agents,
+  ];
+
+  void _slideTo(int page) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _tabMotion.stop();
+      _slideStarts = const {};
+      return;
+    }
+
+    int place(int i) => Desk.isWide(context) || i == AppScreen.values.length
+        ? i
+        : _phoneOrder.indexOf(AppScreen.values[i]);
+    final step = place(page) > place(_index) ? 1.0 : -1.0;
+    final visible = <int, double>{
+      for (var i = 0; i < _pages.length; i++)
+        i: ?switch (_tabPosition(i)) {
+          final x? when x.abs() < 1 => x,
+          _ => null,
+        },
+    };
+    // A destination outside the pane starts just beyond the visible strip.
+    final edge = visible.values.reduce((a, b) => a * step > b * step ? a : b);
+    final start = visible.putIfAbsent(page, () => edge + step);
+    _slideStarts = visible;
+    _slideBy = -start;
+    _tabMotion.forward(from: 0);
+  }
+
+  void _tabMotionStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    _slideStarts = const {};
+    _followVaultVisibility();
+  }
+
+  void _followVaultVisibility() {
+    if (_index == _vault || _slideStarts.containsKey(_vault)) {
+      _vaultVisible.value = true;
+    } else if (_vaultVisible.value) {
+      // Android can allow captures again once the last Vault frame is gone.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _index != _vault && !_slideStarts.containsKey(_vault)) {
+          _vaultVisible.value = false;
+        }
+      });
+    }
+  }
+
+  Widget _tabPane(List<Widget> pages) => AnimatedBuilder(
+    animation: _tabMotion,
+    builder: (context, _) => ClipRect(
+      clipBehavior: _slideStarts.isEmpty ? Clip.none : Clip.hardEdge,
+      child: Stack(
+        fit: StackFit.expand,
+        clipBehavior: Clip.none,
+        children: [
+          for (var i = 0; i < pages.length; i++)
+            _tabPage(i, pages[i], _tabPosition(i)),
+        ],
+      ),
+    ),
+  );
+
+  Widget _tabPage(int i, Widget page, double? x) => Offstage(
+    offstage: x == null || x.abs() >= 1,
+    child: FractionalTranslation(
+      translation: Offset(x ?? 0, 0),
+      child: ExcludeSemantics(
+        excluding: i != _index,
+        child: ExcludeFocus(
+          excluding: i != _index,
+          child: IgnorePointer(ignoring: i != _index, child: page),
+        ),
+      ),
+    ),
+  );
 
   /// The plus above the bar brings up the screen's field on the keyboard;
   /// held, it is the full form. It is only there on the two screens with a
   /// field, and on the agents', where it starts a new chat.
-  void _add() => _foot?.open?.call();
+  void _add() {
+    // The native keyboard carry measures the field in window coordinates.
+    // Bring it into place before it takes its picture.
+    if (_tabMotion.isAnimating) _tabMotion.value = 1;
+    _foot?.open?.call();
+  }
 
   void _addInFull() => _foot?.form?.call();
 
   /// Whether the board and Done are the screen on show, which is when each
-  /// reads what it draws — and the vault, which is kept out of screenshots
-  /// only while it is.
+  /// reads what it draws — and the vault, which asks for a fingerprint
+  /// on selection and keeps capture disabled until its exit slide clears.
   late final _boardShown = ValueNotifier<bool>(_index == _board);
   late final _doneShown = ValueNotifier<bool>(_index == _done);
   late final _vaultShown = ValueNotifier<bool>(_index == _vault);
+  late final _vaultVisible = ValueNotifier<bool>(_index == _vault);
   late final _agentsShown = ValueNotifier<bool>(_index == _agentsPage);
 
   static final _board = AppScreen.board.index;
@@ -142,6 +249,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _tabMotion = AnimationController(vsync: this, duration: _tabMotionTime)
+      ..addStatusListener(_tabMotionStatus);
     // After the first frame rather than before it: the answer comes off the
     // network, and nothing on screen should wait for it.
     WidgetsBinding.instance.addPostFrameCallback(
@@ -315,7 +424,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _boardShown.dispose();
     _doneShown.dispose();
     _vaultShown.dispose();
+    _vaultVisible.dispose();
     _agentsShown.dispose();
+    _tabMotion.dispose();
     super.dispose();
   }
 
@@ -330,9 +441,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     Selection.dropAll();
     withdrawUndo();
     setState(() {
+      _slideTo(i);
       _index = i;
       if (taskViews.any((v) => v.index == i)) _lastView = i;
     });
+    _followVaultVisibility();
     _boardShown.value = i == _board;
     _doneShown.value = i == _done;
     _vaultShown.value = i == _vault;
@@ -405,34 +518,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               child: Stack(
                                 children: [
                                   CardsCopy(
-                                    child: IndexedStack(
-                                      index: _index,
-                                      children: [
-                                        for (var i = 0; i < _pages.length; i++)
-                                          BarRoom(
-                                            height: 0,
-                                            foot: _feet[i],
-                                            child: _behind(
-                                              i,
-                                              i == AppScreen.calendar.index
-                                                  ? _pages[i]
-                                                  : AnimatedPadding(
-                                                      duration: const Duration(
-                                                        milliseconds: 220,
-                                                      ),
-                                                      curve:
-                                                          Curves.easeOutCubic,
-                                                      padding: EdgeInsets.only(
-                                                        right: beside
-                                                            ? Desk.side
-                                                            : 0,
-                                                      ),
-                                                      child: _pages[i],
+                                    child: _tabPane([
+                                      for (var i = 0; i < _pages.length; i++)
+                                        BarRoom(
+                                          height: 0,
+                                          foot: _feet[i],
+                                          child: _behind(
+                                            i,
+                                            i == AppScreen.calendar.index
+                                                ? _pages[i]
+                                                : AnimatedPadding(
+                                                    duration: const Duration(
+                                                      milliseconds: 220,
                                                     ),
-                                            ),
+                                                    curve: Curves.easeOutCubic,
+                                                    padding: EdgeInsets.only(
+                                                      right: beside
+                                                          ? Desk.side
+                                                          : 0,
+                                                    ),
+                                                    child: _pages[i],
+                                                  ),
                                           ),
-                                      ],
-                                    ),
+                                        ),
+                                    ]),
                                   ),
                                   const Positioned(
                                     top: 0,
@@ -491,10 +600,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ],
       onSelected: _selectView,
       child: CardsCopy(
-        child: IndexedStack(
-          index: _index,
-          children: [for (var i = 0; i < _pages.length; i++) _room(i, below)],
-        ),
+        child: _tabPane([
+          for (var i = 0; i < _pages.length; i++) _room(i, below),
+        ]),
       ),
     );
     final screen = SafeArea(
@@ -824,8 +932,8 @@ class _TabBar extends StatelessWidget {
             children: [
               if (at >= 0)
                 AnimatedPositioned(
-                  duration: const Duration(milliseconds: 240),
-                  curve: Curves.easeOutCubic,
+                  duration: _tabMotionTime,
+                  curve: _tabMotionCurve,
                   left: width * at,
                   top: 0,
                   bottom: 0,
