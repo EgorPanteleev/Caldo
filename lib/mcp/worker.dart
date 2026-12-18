@@ -213,6 +213,16 @@ class _NoNul implements StringSink {
   }
 }
 
+typedef TalkFactory =
+    Talk? Function(
+      AgentSpec spec,
+      ChatAsk ask,
+      TalkSink sink,
+      String dir, {
+      String? given,
+      String? promptFile,
+    });
+
 /// Runs the agents the app asks this computer for, each in a terminal of
 /// its own ([Tmux]), and is the way between them and the app: what the
 /// terminal writes goes up as `chat_out`, a few times a second at most;
@@ -228,6 +238,7 @@ class Worker {
   final WorkerState state;
   final String home;
   final void Function(String line) log;
+  final TalkFactory _makeTalk;
 
   final Map<String, _Live> _live = {};
 
@@ -252,7 +263,9 @@ class Worker {
     this.scoped,
     void Function(String line)? log,
     GitHub? github,
+    TalkFactory makeTalk = Talk.of,
   }) : log = log ?? print,
+       _makeTalk = makeTalk,
        github = github ?? GitHub();
 
   @visibleForTesting
@@ -281,6 +294,10 @@ class Worker {
 
   @visibleForTesting
   Future<bool> readInboxForTest() async => (await _readInbox(await _db)).more;
+
+  @visibleForTesting
+  Future<void> takeAskedForTest(String chat, String from) =>
+      _takeAsked(chat, from);
 
   Future<({bool more, DateTime? next})> _readInbox(SupabaseClient db) async {
     // Restore a deferred clear before the next queued message could use
@@ -650,17 +667,44 @@ class Worker {
   /// it taken and leaves it. A task's chat sent with words of its own
   /// ([ChatAsk] `preface`) is told its task as the task is now.
   Future<void> _takeAsked(String id, String from) async {
-    if (scoped case final access?) {
-      if ((await access.status(id)).state != from) return;
-    }
     final db = await _db;
+    ScopedChatStatus? checked;
+    try {
+      final requested = await _statusForCommand(id);
+      if (requested != null && requested.state != from) return;
+      // Do the chat's wake authorization while its opening is still pending.
+      // The claim below checks the newly verified state, assignment and mode.
+      checked = requested?.mode == 'chat'
+          ? await _statusForCommand(id)
+          : requested;
+      if (checked != null && checked.state != from) return;
+    } on ScopedWorkerFailure catch (error) {
+      log('[${_short(id)}] automatic start will retry: $error');
+      return;
+    } on UndeliverableCommand catch (error) {
+      final failed = await db
+          .from('chats')
+          .update({'state': 'failed', 'note': error.message})
+          .eq('id', id)
+          .eq('worker_id', state.id)
+          .eq('state', from)
+          .select('task_uuid')
+          .maybeSingle();
+      if (failed?['task_uuid'] case final String task) {
+        _taskOf[id] = task;
+        _follow(id, 'failed', error.message);
+      }
+      return;
+    }
+
     // Use the claimed row so edits made while it was waiting are included.
-    final row = await db
+    final claim = db
         .from('chats')
         .update({'state': 'running'})
         .eq('id', id)
         .eq('worker_id', state.id)
-        .eq('state', from)
+        .eq('state', from);
+    final row = await (checked == null ? claim : claim.eq('mode', checked.mode))
         .select()
         .maybeSingle();
     if (row == null) return;
@@ -673,8 +717,9 @@ class Worker {
       ask = ChatAsk.fromJson({...row, 'prompt': told});
     }
     await _guard(
-      () async =>
-          ask.mode == 'chat' ? await _startTalk(ask) : await _start(ask),
+      () async => ask.mode == 'chat'
+          ? await _startTalk(ask, checkedStatus: checked)
+          : await _start(ask),
     );
   }
 
@@ -2123,6 +2168,7 @@ class Worker {
     String? resume,
     String? prompt,
     BeginDelivery? begin,
+    ScopedChatStatus? checkedStatus,
   }) async {
     _know(ask);
     final place = await _placeOf(ask);
@@ -2146,7 +2192,7 @@ class Worker {
       parent = row;
     }
     try {
-      await talker.wake(begin: begin);
+      await talker.wake(begin: begin, checkedStatus: checkedStatus);
     } catch (e) {
       _talks.remove(ask.id);
       await talker.close();
@@ -3168,7 +3214,7 @@ class _Talker implements TalkSink {
     // never saved: what was said is on the server already.
     final kept = Kept.find(_files, offset ?? 1 << 62);
     if (kept == null) return false;
-    final made = Talk.of(
+    final made = worker._makeTalk(
       spec,
       ask,
       this,
@@ -3185,9 +3231,13 @@ class _Talker implements TalkSink {
   /// Its program started, if it is not up: carrying on its session. Asked
   /// twice at once — two messages heard together — it starts once, and
   /// neither is said before it is up.
-  Future<void> wake({BeginDelivery? begin}) => talk != null && _waking == null
+  Future<void> wake({BeginDelivery? begin, ScopedChatStatus? checkedStatus}) =>
+      talk != null && _waking == null
       ? Future.value()
-      : _waking ??= _wake(begin).whenComplete(() => _waking = null);
+      : _waking ??= _wake(
+          begin,
+          checkedStatus,
+        ).whenComplete(() => _waking = null);
 
   Future<void>? _waking;
 
@@ -3219,14 +3269,17 @@ class _Talker implements TalkSink {
     return _sleeping = was.close().whenComplete(() => _sleeping = null);
   }
 
-  Future<void> _wake(BeginDelivery? begin) async {
+  Future<void> _wake(
+    BeginDelivery? begin,
+    ScopedChatStatus? checkedStatus,
+  ) async {
     // Wait for the old process to finish before opening the same session.
     await _forgetting;
     await _sleeping;
     await _switching;
     if (_closing || forgotten) throw StateError('The chat is closed.');
     if (talk != null) return;
-    final status = await worker._statusForCommand(ask.id);
+    final status = checkedStatus ?? await worker._statusForCommand(ask.id);
     if (status != null && status.mode != 'chat') {
       throw const UndeliverableCommand(
         'The chat changed mode before starting.',
@@ -3238,7 +3291,7 @@ class _Talker implements TalkSink {
     // the program that comes after a cleared context or a quiet spell.
     ask = await worker._afresh(ask, checkAssignment: status != null);
     if (_closing || forgotten || talk != null) return;
-    final made = Talk.of(
+    final made = worker._makeTalk(
       spec,
       ask,
       this,
