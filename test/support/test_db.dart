@@ -28,6 +28,17 @@ Future<void> resetTestDatabase() async {
 /// Removes the bounded-round journal from a fixture of an older version.
 Future<void> dropSyncWindows(Database db) async {
   await db.execute('DROP TABLE sync_pull_rows');
+  for (final (table, column) in [
+    ('tasks', 'list_id'),
+    ('tasks', 'deleted'),
+    ('completions', 'list_id'),
+    ('completions', 'task_id'),
+    ('completions', 'deleted'),
+  ]) {
+    await db.execute('DROP TRIGGER sync_link_${table}_$column');
+  }
+  await db.execute('DROP TABLE sync_row_links');
+  await db.execute('DROP TABLE sync_link_tombstones');
   await db.execute('DROP INDEX idx_pending_parent');
   await db.execute('DROP INDEX idx_tick_owner');
   for (final table in [

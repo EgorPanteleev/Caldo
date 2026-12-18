@@ -144,6 +144,148 @@ void main() {
   );
 
   test(
+    'group and Done links survive a moved head, reopen and later local edits',
+    () async {
+      final db = AppDatabase.named('late_links.db');
+      addTearDown(db.close);
+      final server = _CountingServer(pinHead: true, revisioned: true);
+      final store = SyncStore(db);
+      final sync = Sync(store, server: server);
+      final group = _id(1);
+      final other = _id(2);
+      final logTask = _id(5);
+      await server.seed([
+        _task(3, title: 'Keep group', fields: {'list_uuid': group}),
+        _task(4, title: 'Move locally', fields: {'list_uuid': group}),
+        _task(10, title: 'Untouched task', fields: {'list_uuid': group}),
+        _done(6, task: logTask, group: group),
+        _done(7, task: logTask, group: group),
+        _group(2, 'Other'),
+        _group(1, 'Expected group'),
+        _task(5, title: 'Completing task'),
+      ]);
+      server.afterHead = () => server.seed([
+        _group(1, 'Updated group', stamp: 2),
+        _task(5, title: 'Updated completing task', stamp: 2),
+      ]);
+
+      await sync.run();
+      expect(sync.hasMore, isTrue);
+      final raw = await db.database;
+      expect((await store.state()).$2, server.pinnedHead);
+      final before = await db.getTasks();
+      final keep = before.singleWhere((t) => t.title == 'Keep group');
+      final move = before.singleWhere((t) => t.title == 'Move locally');
+      final home = keep.listId;
+      expect(move.listId, home);
+      expect((await raw.query('completions')).map((row) => row['task_id']), [
+        null,
+        null,
+      ]);
+      await db.close();
+
+      final reopened = await db.database;
+      final otherId =
+          (await reopened.query(
+                'lists',
+                where: 'uuid = ?',
+                whereArgs: [other],
+              )).single['id']
+              as int;
+      await db.update(keep.copyWith(notes: 'Locally edited'));
+      await db.update(move.copyWith(listId: otherId, title: 'Moved locally'));
+      await reopened.update(
+        'completions',
+        {'title': 'Locally edited log'},
+        where: 'uuid = ?',
+        whereArgs: [_id(6)],
+      );
+      await reopened.update(
+        'completions',
+        {'task_id': move.id, 'list_id': otherId},
+        where: 'uuid = ?',
+        whereArgs: [_id(7)],
+      );
+      await _finish(Sync(SyncStore(db), server: server));
+
+      final expected =
+          (await reopened.query(
+                'lists',
+                where: 'uuid = ?',
+                whereArgs: [group],
+              )).single['id']
+              as int;
+      expect(expected, isNot(home));
+      expect((await db.getTask(keep.id!))!.listId, expected);
+      expect((await db.getTask(keep.id!))!.notes, 'Locally edited');
+      expect(
+        (await db.getTasks())
+            .singleWhere((t) => t.title == 'Untouched task')
+            .listId,
+        expected,
+      );
+      expect((await db.getTask(move.id!))!.listId, otherId);
+      expect((await db.getTask(move.id!))!.title, 'Moved locally');
+      expect(server.dataOf('tasks', _id(3))!['list_uuid'], group);
+      expect(server.dataOf('tasks', _id(4))!['list_uuid'], other);
+      expect(server.dataOf('completions', _id(6))!['task_uuid'], logTask);
+      expect(server.dataOf('completions', _id(6))!['list_uuid'], group);
+      expect(
+        server.dataOf('completions', _id(6))!['title'],
+        'Locally edited log',
+      );
+      final logTaskId = (await db.getTasks())
+          .singleWhere((t) => t.title == 'Updated completing task')
+          .id;
+      final logs = await reopened.query('completions', orderBy: 'uuid');
+      expect(logs.map((row) => row['task_id']), [logTaskId, move.id]);
+      expect(logs.map((row) => row['list_id']), [expected, otherId]);
+      expect(await store.hasOutgoing(), isFalse);
+    },
+  );
+
+  test('confirmed missing targets and newer log links stay settled', () async {
+    final db = AppDatabase.named('late_link_tombstones.db');
+    addTearDown(db.close);
+    final server = _CountingServer(pinHead: true);
+    final sync = Sync(SyncStore(db), server: server);
+    final group = _id(1);
+    final deadTask = _id(5);
+    final movedTask = _id(8);
+    await server.seed([
+      _task(3, title: 'Task in missing group', fields: {'list_uuid': group}),
+      _done(6, task: deadTask, group: group),
+      _done(7, task: movedTask, group: group),
+    ]);
+    await _finish(sync);
+    final raw = await db.database;
+    final home = (await db.getTasks()).single.listId;
+
+    await server.seed([
+      SyncRow(table: 'lists', uuid: group, updatedAt: 2, deleted: true),
+      SyncRow(table: 'tasks', uuid: deadTask, updatedAt: 2, deleted: true),
+      // A newer row sequence can retain its original timestamp.
+      _done(7, task: null, group: null),
+      _done(9, task: deadTask, group: group),
+    ]);
+    await _finish(sync);
+    await server.seed([
+      _group(1, 'Restored group', stamp: 3),
+      _task(5, title: 'Restored task', stamp: 3),
+      _task(8, title: 'Late task'),
+    ]);
+    await _finish(sync);
+    final tasks = await db.getTasks();
+    expect(
+      tasks.singleWhere((t) => t.title == 'Task in missing group').listId,
+      home,
+    );
+    final logs = await raw.query('completions', orderBy: 'uuid');
+    expect(logs.map((row) => row['task_id']), [null, null, null]);
+    expect(logs.map((row) => row['list_id']), [home, home, home]);
+  });
+
+  test(
     'one-row pages preserve dependency order, quarantine and tombstones',
     () async {
       final db = AppDatabase.named('linked_windows.db');
@@ -294,6 +436,26 @@ SyncRow _task(
   updatedAt: stamp,
 );
 
+SyncRow _group(int i, String name, {int stamp = 1}) => SyncRow(
+  table: 'lists',
+  uuid: _id(i),
+  updatedAt: stamp,
+  data: {'name': name, 'created_at': 1},
+);
+
+SyncRow _done(int i, {required String? task, required String? group}) =>
+    SyncRow(
+      table: 'completions',
+      uuid: _id(i),
+      updatedAt: 1,
+      data: {
+        'title': 'Done $i',
+        'done_at': 7,
+        'task_uuid': task,
+        'list_uuid': group,
+      },
+    );
+
 Future<void> _finish(Sync sync) async {
   for (var i = 0; i < 30; i++) {
     await sync.run();
@@ -303,10 +465,12 @@ Future<void> _finish(Sync sync) async {
 }
 
 class _CountingServer extends FakeServer {
-  _CountingServer({this.pinHead = false});
+  _CountingServer({this.pinHead = false, super.revisioned});
 
   final bool pinHead;
   var headReads = 0;
+  int pinnedHead = 0;
+  Future<void> Function()? afterHead;
   bool failNextPull = false;
   int? failPush;
   final pushes = <List<String>>[];
@@ -320,7 +484,11 @@ class _CountingServer extends FakeServer {
     if (!pinHead) return null;
     headReads++;
     final rows = await super.pull(0, 4000);
-    return rows.lastOrNull?.seq ?? 0;
+    pinnedHead = rows.lastOrNull?.seq ?? 0;
+    final callback = afterHead;
+    afterHead = null;
+    await callback?.call();
+    return pinnedHead;
   }
 
   @override
@@ -347,7 +515,7 @@ class _CountingServer extends FakeServer {
     List<SyncRow> rows,
     Map<String, TaskMutation> edits,
   ) async {
-    refusedPatchSizes.add(edits.length);
-    return null;
+    if (!revisioned) refusedPatchSizes.add(edits.length);
+    return super.pushTaskEdits(rows, edits);
   }
 }

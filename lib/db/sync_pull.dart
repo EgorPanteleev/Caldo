@@ -161,6 +161,14 @@ extension SyncPullWindow on SyncStore {
       var linked = 0;
       await SyncStore._quiet(txn, () async {
         linked = await SyncStore._linkParents(txn, account, touched, room);
+        if (linked < room) {
+          linked += await _recoverDeferredLinks(
+            txn,
+            account,
+            touched,
+            room - linked,
+          );
+        }
       });
       room -= linked;
       changed |= linked != 0;

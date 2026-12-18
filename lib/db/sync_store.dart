@@ -9,6 +9,7 @@ import 'sync_columns.dart';
 
 part 'task_revisions.dart';
 part 'sync_pull.dart';
+part 'sync_links.dart';
 
 /// One row as the server keeps it: the device's row without its local id,
 /// and with the ids that point at other rows turned into their uuids.
@@ -207,6 +208,7 @@ class SyncStore {
           if (table == 'tasks') ...[limit, key, limit],
         ],
         limit: limit,
+        pendingLinks: true,
       );
       return [for (final row in rows) _wireRow(table, row)];
     }
@@ -267,6 +269,7 @@ class SyncStore {
       'completions',
       'r.dirty = 1 AND r.uuid IN ($owned)',
       args: [task.uuid],
+      pendingLinks: true,
     );
     final gone = await txn.query(
       'tombstones',
@@ -303,6 +306,7 @@ class SyncStore {
     'tasks',
     'r.uuid = ?',
     args: [uuid],
+    pendingLinks: true,
   )).firstOrNull;
 
   /// Freeze known task edits and first writes that carry Done changes.
@@ -480,7 +484,9 @@ class SyncStore {
       whereArgs: [row.uuid],
     )).firstOrNull;
     if (!row.deleted) {
-      return here != null && here['updated_at'] == row.updatedAt;
+      return here != null &&
+          here['updated_at'] == row.updatedAt &&
+          (row.table != 'completions' || await _sameDoneLinks(d, row));
     }
     if (here != null) return false;
     // A tombstone can settle a rejected row or a pending parent reference
@@ -490,8 +496,11 @@ class SyncStore {
       'AND table_name = ? AND uuid = ? AND seq < ? '
       'UNION ALL SELECT 1 FROM sync_task_parents '
       "WHERE ? = 'tasks' AND account = (SELECT account FROM sync_state) "
-      'AND parent_uuid = ? LIMIT 1',
-      [row.table, row.uuid, row.seq, row.table, row.uuid],
+      'AND parent_uuid = ? '
+      'UNION ALL SELECT 1 FROM $_deferredLinks '
+      'WHERE account = (SELECT account FROM sync_state) '
+      'AND target_table = ? AND target_uuid = ? LIMIT 1',
+      [row.table, row.uuid, row.seq, row.table, row.uuid, row.table, row.uuid],
     )).isEmpty;
   }
 
@@ -628,6 +637,7 @@ class SyncStore {
                 changed;
           } else if (r.deleted) {
             deletedTasks.add(r.uuid);
+            await _recordLinkTarget(txn, account, r);
           }
           if (task != null) {
             if (task.discardedUndo case final String tick) {
@@ -749,7 +759,9 @@ class SyncStore {
                 _wireRow('tasks', (await _taskRow(txn, r.uuid))!).data!,
                 r.data,
               )
-            : here['dirty'] == 0 && here['updated_at'] == r.updatedAt);
+            : here['dirty'] == 0 &&
+                  here['updated_at'] == r.updatedAt &&
+                  (r.table != 'completions' || await _sameDoneLinks(txn, r)));
     var changed = false;
     if (r.deleted && here != null) {
       final id = here['id'] as int;
@@ -781,20 +793,25 @@ class SyncStore {
         'dirty': keepDirty ? 1 : 0,
       };
       String? pendingParent;
+      final missing = <String, String>{};
       for (final MapEntry(key: column, value: (target, name))
           in (SyncColumns.links[r.table] ?? const {}).entries) {
         final linked = r.data![name] as String?;
-        var id = linked == null ? null : await _idOf(txn, target, linked);
-        // A task needs a group; a tick may outlive its task.
-        if (id == null && target == 'lists') id = await _defaultList(txn);
-        if (column == 'parent_id' && id == null && linked != null) {
-          // A parent's tombstone can already have been applied in an
-          // earlier batch of the same download.
-          final gone =
-              r.seq > 0 && await _TaskRevision.deletedInWindow(txn, linked);
-          if (!gone) pendingParent = linked;
+        final id = linked == null ? null : await _idOf(txn, target, linked);
+        if (id == null && linked != null) {
+          if (column == 'parent_id') {
+            // A parent's tombstone can already have been applied in an
+            // earlier batch of the same download.
+            final gone =
+                r.seq > 0 && await _TaskRevision.deletedInWindow(txn, linked);
+            if (!gone) pendingParent = linked;
+          } else if (!await _linkTargetDeleted(txn, account, target, linked)) {
+            missing[column] = linked;
+          }
         }
-        values[column] = id;
+        // A task needs a group; a tick may outlive its task.
+        values[column] =
+            id ?? (target == 'lists' ? await _defaultList(txn) : null);
       }
       final int written;
       if (here == null) {
@@ -810,6 +827,7 @@ class SyncStore {
           ),
         );
       }
+      await _rememberLinkedRow(txn, account, r, missing);
       if (r.table == 'tasks') {
         await _rememberParent(txn, account, r.uuid, pendingParent);
         touched.add(written);
@@ -817,6 +835,7 @@ class SyncStore {
       changed = true;
     }
     if (r.deleted && r.table == 'tasks') deletedTasks.add(r.uuid);
+    await _recordLinkTarget(txn, account, r);
     // A row that failed to write must leave its local deletion intact.
     if (buried != null) {
       await txn.delete(

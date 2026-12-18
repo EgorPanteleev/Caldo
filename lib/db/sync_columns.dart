@@ -17,12 +17,18 @@ abstract final class SyncColumns {
     },
   };
 
+  static const deferred = {
+    'tasks': ['list_id'],
+    'completions': ['list_id', 'task_id'],
+  };
+
   static Future<List<Map<String, Object?>>> rows(
     DatabaseExecutor db,
     String table,
     String where, {
     List<Object?> args = const [],
     int? limit,
+    bool pendingLinks = false,
   }) {
     final joins = StringBuffer();
     final picks = StringBuffer();
@@ -37,6 +43,16 @@ abstract final class SyncColumns {
           ' AND pending.account = (SELECT account FROM sync_state)',
         );
         picks.write(', COALESCE($alias.uuid, pending.parent_uuid) AS $name');
+      } else if (pendingLinks && (deferred[table]?.contains(column) ?? false)) {
+        final saved = 'pending$n';
+        joins.write(
+          ' LEFT JOIN sync_row_links $saved ON $saved.source_uuid = r.uuid'
+          " AND $saved.source_table = '$table' AND $saved.source_column = '$column'"
+          ' AND $saved.account = (SELECT account FROM sync_state)',
+        );
+        // A missing group looks like Personal locally. The server still
+        // needs the intended UUID when another field in the row changes.
+        picks.write(', COALESCE($saved.target_uuid, $alias.uuid) AS $name');
       } else {
         picks.write(', $alias.uuid AS $name');
       }
