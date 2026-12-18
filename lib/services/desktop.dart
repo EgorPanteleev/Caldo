@@ -33,6 +33,30 @@ class Desktop {
 
   static final _dialogs = FileSelectorLinux();
 
+  static bool get _inUpdateTrial =>
+      Platform.environment['CALDO_UPDATE_TRIAL'] == '1';
+
+  static Future<void>? _acceptance;
+
+  /// Enables startup effects only after the runner has received the
+  /// supervisor's durably recorded acceptance. The runner's private pipe
+  /// carries that acknowledgement into Dart without waiting on GTK.
+  static Future<void>? get updateAcceptance =>
+      _inUpdateTrial ? _acceptance ??= _waitForAcceptance() : null;
+
+  static Future<void> _waitForAcceptance() async {
+    final fd = int.tryParse(
+      Platform.environment['CALDO_UPDATE_ACCEPT_FD'] ?? '',
+    );
+    if (fd == null || fd < 3) {
+      throw StateError('The Linux update runner did not provide acceptance.');
+    }
+    final signal = await File('/proc/self/fd/$fd').openRead().first;
+    if (signal.length != 1 || signal.single != 0x63) {
+      throw StateError('The Linux update was not accepted.');
+    }
+  }
+
   /// Finds the directories and points sqflite at them. Before anything
   /// reads a task: sqflite has no Linux side of its own, and without this
   /// the first read has nothing to answer it.
@@ -45,7 +69,7 @@ class Desktop {
     await databaseFactory.setDatabasesPath(_data!);
     // A trial must open or upgrade SQLite before its first frame can
     // authorize dropping the previous bundle and database snapshot.
-    if (Platform.environment['CALDO_UPDATE_TRIAL'] == '1') {
+    if (_inUpdateTrial) {
       await AppDatabase.instance.database;
     }
   }
