@@ -261,18 +261,22 @@ class Book {
           ),
   ];
 
-  /// The task a row holds, read the way a device reads it after a pull: an
-  /// all-day task's day ("2026-11-16") as this computer's midnight.
+  /// A bad date leaves this task readable in the agenda as undated.
   static Task taskOf(Map<String, Object?> data) {
-    final due = data['due_at'];
-    return Task.fromMap({
+    final row = {
       for (final MapEntry(:key, :value) in data.entries) key: _plain(value),
+    };
+    final date = Task.dateFromWire(
+      row['due_at'],
+      hasTime: row['has_time'] == 1,
+    );
+    return Task.fromMap({
+      ...row,
       'id': null,
       'list_id': 0,
       'parent_id': null,
-      'due_at': due is String
-          ? DateTime.tryParse(due)?.millisecondsSinceEpoch
-          : _int(due),
+      'due_at': date?.dueAt,
+      'due_day': date?.dueDate?.toString(),
     });
   }
 
@@ -285,14 +289,7 @@ class Book {
       // A device's own id; the server's link is `parent_uuid`.
       ..remove('parent_id');
     data['list_uuid'] = group;
-    final due = data['due_at'];
-    if (!task.hasTime && due is int) {
-      final day = DateTime.fromMillisecondsSinceEpoch(due);
-      data['due_at'] =
-          '${day.year.toString().padLeft(4, '0')}-'
-          '${day.month.toString().padLeft(2, '0')}-'
-          '${day.day.toString().padLeft(2, '0')}';
-    }
+    Task.dateToWire(data);
     return data;
   }
 

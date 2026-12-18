@@ -226,7 +226,13 @@ Future<_TaskPull?> _taskPull(
   final local = done == null || row.deleted
       ? const <String, Object?>{}
       : _taskPatch(sent, currentData);
-  final discardedUndo = await _discardedTickUndo(db, row, done, current, local);
+  final discardedUndo = await _discardedTickUndo(
+    db,
+    row,
+    done,
+    currentData,
+    local,
+  );
   if (buried && !row.deleted ||
       row.deleted &&
           currentData != null &&
@@ -297,7 +303,20 @@ Future<String?> _discardedTickUndo(
   if (!row.deleted &&
       current != null &&
       current['tick_mark'] == fields['tick_mark']) {
-    for (final entry in fields.entries) {
+    // Undo preserves the schedule's kind. A v21 outbox may still have the
+    // old epoch, and a civil day and its time flag share one wire patch.
+    final undo = SyncColumns.data('tasks', {
+      'has_time': sent['has_time'],
+      ...fields,
+    });
+    if (undo.containsKey('due_at') &&
+        current['due_at'] == undo['due_at'] &&
+        current['has_time'] == undo['has_time']) {
+      local.remove('due_at');
+      local.remove('has_time');
+    }
+    for (final entry in undo.entries) {
+      if (entry.key == 'due_at' || entry.key == 'has_time') continue;
       if (current[entry.key] == entry.value) local.remove(entry.key);
     }
   }

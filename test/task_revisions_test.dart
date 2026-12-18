@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:caldo/db/sync_store.dart';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/services/sync.dart';
+import 'package:caldo/utils/days.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_server.dart';
@@ -174,6 +177,14 @@ void main() {
         server.receivedEdits.clear();
 
         final old = await a.raw;
+        // v19 stored local midnight. Recreate it without stamping an edit.
+        await old.update('sync_state', {'applying': 1});
+        await old.execute(
+          'UPDATE tasks SET due_at = ?, due_day = NULL WHERE uuid = ?',
+          [originalDay.millisecondsSinceEpoch, uuid],
+        );
+        await old.update('sync_state', {'applying': 0});
+        await dropCivilDateColumn(old);
         await old.execute('DROP TABLE task_revisions');
         await old.execute('ALTER TABLE tasks DROP COLUMN tick_mark');
         await old.execute('DROP TABLE task_tick_outbox');
@@ -436,6 +447,147 @@ void main() {
           if (remoteTick) expect(logs.single.doneAt, completed!.completedAt);
         }
         expect(await (await a.raw).query('task_tick_outbox'), isEmpty);
+      },
+    );
+  }
+
+  for (final (label, upgrade, remoteTimed, laterTimedEdit) in [
+    ('current schema', false, false, false),
+    ('v21 with a pending Undo', true, false, false),
+    ('a remote timed reschedule', false, true, false),
+    ('a later local timed edit', false, false, true),
+  ]) {
+    test(
+      'a rejected all-day tick discards its queued Undo after a lost reply ($label)',
+      () async {
+        final originalDay = CivilDate.tryParse('2026-12-14')!;
+        final remoteDay = CivilDate.tryParse('2026-12-24')!;
+        final remoteTime = DateTime(2026, 12, 24, 15).millisecondsSinceEpoch;
+        final now = originalDay.atLocal().millisecondsSinceEpoch;
+        final original = await a.db.insert(
+          Task(
+            listId: 1,
+            title: 'Water',
+            createdAt: now,
+            dueDate: originalDay,
+            repeat: Repeat.daily,
+          ),
+        );
+        final water = await a.uuidOf('tasks', original.id!);
+        await a.round();
+        await b.round();
+        final remote = (await b.named('Water'))!;
+        await b.db.update(
+          remoteTimed
+              ? remote.copyWith(hasTime: true, dueAt: remoteTime)
+              : remote.copyWith(dueDate: remoteDay),
+        );
+        await b.round();
+
+        expect(await a.db.complete(original, now), isNotNull);
+        server.afterEdits = () async {
+          server.afterEdits = null;
+          throw const FormatException('tick reply lost');
+        };
+        await a.round();
+        expect(a.sync.error.value, isA<FormatException>());
+        final upload = server.receivedEdits.last;
+        expect(upload.ticks.single.deleted, isFalse);
+        expect(await a.db.undoCompletion(original), isTrue);
+        expect((await a.named('Water'))!.dueDate, originalDay);
+
+        final raw = await a.raw;
+        final queued = (await raw.query('task_tick_outbox')).single;
+        final fields = jsonDecode(queued['undo_fields']! as String) as Map;
+        expect(fields['due_day'], originalDay.toString());
+        final before = await raw.query(
+          'task_revisions',
+          where: 'uuid = ?',
+          whereArgs: [water],
+        );
+        if (upgrade) {
+          // The v21 task and Undo outbox saved local midnight. The immutable
+          // pending upload, its occurrence guard and the cursor were wire data.
+          fields.remove('due_day');
+          fields['due_at'] = now;
+          await raw.update('task_tick_outbox', {
+            'undo_fields': jsonEncode(fields),
+          });
+          await raw.update('sync_state', {'applying': 1});
+          await raw.update(
+            'tasks',
+            {'due_day': null, 'due_at': now},
+            where: 'uuid = ?',
+            whereArgs: [water],
+          );
+          await raw.update('sync_state', {'applying': 0});
+          await dropCivilDateColumn(raw);
+          await raw.execute('PRAGMA user_version = 21');
+        }
+
+        final localTime = DateTime(2026, 12, 28, 16).millisecondsSinceEpoch;
+        await a.db.close();
+        expect((await a.named('Water'))!.dueDate, originalDay);
+        final reopened = await a.raw;
+        expect(
+          (await reopened.rawQuery(
+            'PRAGMA user_version',
+          )).single['user_version'],
+          22,
+        );
+        expect(
+          await reopened.query(
+            'task_revisions',
+            where: 'uuid = ?',
+            whereArgs: [water],
+          ),
+          before,
+        );
+        final kept = (await reopened.query('task_tick_outbox')).single;
+        final keptFields = jsonDecode(kept['undo_fields']! as String) as Map;
+        expect(keptFields['due_day'], originalDay.toString());
+        expect(keptFields, isNot(contains('due_at')));
+        final held = (await a.named('Water'))!;
+        await a.db.update(
+          laterTimedEdit
+              ? held.copyWith(
+                  notes: 'Bring hose',
+                  dueAt: localTime,
+                  hasTime: true,
+                )
+              : held.copyWith(notes: 'Bring hose'),
+        );
+
+        await a.round();
+        expect(a.sync.error.value, isNull);
+        expect(server.receivedEdits.last.id, upload.id);
+        if (!laterTimedEdit) {
+          final reconciled = (await a.named('Water'))!;
+          expect(reconciled.dueDate, remoteTimed ? null : remoteDay);
+          if (remoteTimed) expect(reconciled.dueAt, remoteTime);
+        }
+        await a.round();
+        await b.round();
+        expect(a.sync.error.value, isNull);
+        expect(b.sync.error.value, isNull);
+        expect(server.receivedEdits.last.fields, {
+          'notes': 'Bring hose',
+          if (laterTimedEdit) ...{'has_time': 1, 'due_at': localTime},
+        });
+        for (final device in [a, b]) {
+          final task = (await device.named('Water'))!;
+          expect(
+            task.dueDate,
+            laterTimedEdit || remoteTimed ? null : remoteDay,
+          );
+          if (laterTimedEdit || remoteTimed) {
+            expect(task.dueAt, laterTimedEdit ? localTime : remoteTime);
+          }
+          expect(task.notes, 'Bring hose');
+          expect(task.tickMark, isNull);
+          expect(await device.db.getCompletions(0), isEmpty);
+        }
+        expect(await reopened.query('task_tick_outbox'), isEmpty);
       },
     );
   }
@@ -804,6 +956,7 @@ void main() {
     'a v17 database replays clean task baselines without sending them',
     () async {
       final raw = await a.raw;
+      await dropCivilDateColumn(raw);
       await raw.execute('DROP TABLE task_revisions');
       await raw.execute('ALTER TABLE tasks DROP COLUMN tick_mark');
       await raw.execute('DROP TABLE task_tick_outbox');
@@ -909,6 +1062,7 @@ void main() {
         'parent_uuid': parentUuid,
       });
       await raw.update('sync_rejected', {'attempted_schema': 18});
+      await dropCivilDateColumn(raw);
       await raw.execute('DROP TABLE task_revisions');
       await raw.execute('ALTER TABLE tasks DROP COLUMN tick_mark');
       await raw.execute('DROP TABLE task_tick_outbox');

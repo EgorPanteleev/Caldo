@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 
 import '../mcp/book.dart' show newUuid;
+import '../models/task.dart';
 import 'database.dart';
 import 'sync_columns.dart';
 
@@ -355,14 +356,6 @@ class SyncStore {
         }
       });
     });
-  }
-
-  static Object? _localDueAt(Object? due) {
-    if (due is! String) return due;
-    // Parsed without a zone, a date is this device's own midnight.
-    final day = DateTime.tryParse(due);
-    if (day == null) throw _Rejection.invalidPayload;
-    return day.millisecondsSinceEpoch;
   }
 
   /// SQLite may store text or a fraction in an integer column. The model
@@ -815,17 +808,25 @@ class SyncStore {
       final value = data[name];
       if (value != null && value is! String) throw _Rejection.invalidPayload;
     }
-    return {
+    final task = r.table == 'tasks';
+    final values = {
       for (final MapEntry(:key, :value) in data.entries)
-        if (!SyncColumns.local.contains(key))
+        if (!SyncColumns.local.contains(key) &&
+            !(task && (key == 'due_day' || key == 'due_at')))
           if (columns[key] case final String type)
-            key: _readableValue(
-              type,
-              r.table == 'tasks' && key == 'due_at'
-                  ? _localDueAt(value)
-                  : value,
-            ),
+            key: _readableValue(type, value),
     };
+    if (task && data.containsKey('due_at')) {
+      final wire = data['due_at'];
+      final due = Task.dateFromWire(
+        wire is String ? wire : _readableValue('INTEGER', wire),
+        hasTime: values['has_time'] == 1,
+      );
+      if (due == null) throw _Rejection.invalidPayload;
+      values['due_at'] = due.dueAt;
+      values['due_day'] = due.dueDate?.toString();
+    }
+    return values;
   }
 
   /// Remembers a remote parent even if only its subtask could be applied.

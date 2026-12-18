@@ -1003,7 +1003,7 @@ Future<void> quickAddTask(
     Task(
       listId: group ?? provider.groupForNew,
       title: trimmed,
-      dueAt: dayOf(day).millisecondsSinceEpoch,
+      dueDate: CivilDate.of(day),
       createdAt: DateTime.now().millisecondsSinceEpoch,
       attachments: attachments,
       claude: claude,

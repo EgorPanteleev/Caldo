@@ -212,9 +212,9 @@ class TaskProvider extends ChangeNotifier {
   /// The app's first read: the special days, then the agenda, so the
   /// first reminders set include theirs. Not on every read of the agenda,
   /// which a tick is: they change only here, or with a sync.
-  Future<void> start() async {
+  Future<bool> start({bool rebookPending = false}) async {
     await _readSpecialDays();
-    await loadTasks();
+    return loadTasks(rebookPending: rebookPending);
   }
 
   /// The maps made from them are only let go of when they changed.
@@ -336,12 +336,9 @@ class TaskProvider extends ChangeNotifier {
 
   Future<void> _readMonth(DateTime date) async {
     _month = DateTime(date.year, date.month);
-    final from = DateTime(_month.year, _month.month - 1, 1 - 7);
-    final to = DateTime(_month.year, _month.month + 2, 1 + 7);
-    final tasks = await _db.getTasksInRange(
-      from.millisecondsSinceEpoch,
-      to.millisecondsSinceEpoch,
-    );
+    final from = addDays(DateTime(_month.year, _month.month - 1), -7);
+    final to = addDays(DateTime(_month.year, _month.month + 2), 7);
+    final tasks = await _db.getTasksInRange(from, to);
     _allByDay = _groupByDay(tasks);
     _narrow();
   }
@@ -374,22 +371,24 @@ class TaskProvider extends ChangeNotifier {
 
   /// Loads what the Tasks screen shows: the overdue backlog, the next
   /// [agendaDays] days of dated tasks, and everything with no date.
-  Future<void> loadTasks() async {
+  Future<bool> loadTasks({bool rebookPending = false}) async {
     await readAgenda();
     notifyListeners();
-    await _afterRead();
+    return _afterRead(rebookPending: rebookPending);
   }
 
   /// Reads everything again if the date has moved on since the agenda was
   /// read. An app left in the background overnight came back with yesterday
   /// as Today and yesterday's leftovers not yet in the backlog, until some
   /// change happened to read the lists back.
-  Future<void> catchUp() async {
-    if (_readOn == null || _readOn == dayOf(DateTime.now())) return;
+  Future<void> catchUp({bool zoneChanged = false}) async {
+    if (_readOn == null || (!zoneChanged && _readOn == dayOf(DateTime.now()))) {
+      return;
+    }
     await _readMonth(_month);
     await readAgenda();
     notifyListeners();
-    await _afterRead();
+    await _afterRead(rebookPending: zoneChanged);
   }
 
   /// Reads the agenda in whole before any of it is put in place, so nothing
@@ -400,11 +399,8 @@ class TaskProvider extends ChangeNotifier {
     final today = dayOf(DateTime.now());
     _readOn = today;
     final to = addDays(today, agendaDays);
-    final overdue = await _db.getOverdue(today.millisecondsSinceEpoch);
-    final upcoming = await _db.getTasksInRange(
-      today.millisecondsSinceEpoch,
-      to.millisecondsSinceEpoch,
-    );
+    final overdue = await _db.getOverdue(today);
+    final upcoming = await _db.getTasksInRange(today, to);
     final undated = await _db.getUndated();
     _families = {for (final t in await _db.getFamilies()) t.id!: t};
     _allOverdue = overdue;
@@ -428,18 +424,23 @@ class TaskProvider extends ChangeNotifier {
   ///
   /// The home-screen widget is redrawn from the same read, for the same
   /// reason the alarms are: every change ends here.
-  Future<void> _afterRead() async {
+  Future<bool> _afterRead({bool rebookPending = false}) async {
     Reminders.instance.lists = _lists;
-    await Reminders.instance.sync([
-      ..._allOverdue,
-      ..._allUpcoming,
-      // Only read when there are alarms to set from it.
-      if (Reminders.instance.ready) ...await remindedAhead(),
-    ], days: _specialDays);
+    final booked = await Reminders.instance.sync(
+      [
+        ..._allOverdue,
+        ..._allUpcoming,
+        // Only read when there are alarms to set from it.
+        if (Reminders.instance.ready) ...await remindedAhead(),
+      ],
+      days: _specialDays,
+      rebookPending: rebookPending,
+    );
     await TodayWidget.publish(this);
     // The same reasoning brings the account in: whatever changed here, a
     // round goes up shortly after — if anything here is still to go.
     Sync.instance.sendSoon();
+    return booked;
   }
 
   /// The tasks past the agenda's last day that may still be announced
@@ -451,10 +452,7 @@ class TaskProvider extends ChangeNotifier {
     final today = _readOn ?? dayOf(DateTime.now());
     final from = addDays(today, agendaDays);
     final to = addDays(today, agendaDays + _longestLead + 1);
-    final tasks = await _db.getTasksInRange(
-      from.millisecondsSinceEpoch,
-      to.millisecondsSinceEpoch,
-    );
+    final tasks = await _db.getTasksInRange(from, to);
     return [
       for (final task in tasks)
         if (!task.done && (task.remindBefore ?? 0) > 0) task,
@@ -762,7 +760,8 @@ class TaskProvider extends ChangeNotifier {
     // A snooze was a reminder put off on the old date; the new one has its
     // own.
     return task.copyWith(
-      dueAt: at.millisecondsSinceEpoch,
+      dueAt: task.hasTime ? at.millisecondsSinceEpoch : null,
+      dueDate: task.hasTime ? null : CivilDate.of(day),
       clearSortOrder: true,
       clearSnoozedUntil: true,
     );
