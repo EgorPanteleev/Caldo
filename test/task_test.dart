@@ -67,7 +67,7 @@ void main() {
 
     test('ends on a date: the last round closes the task', () {
       final rule = Repeat(unit: RepeatUnit.week, until: DateTime(2026, 11, 15));
-      final task = taskDue(wed).copyWith(repeat: rule);
+      final task = taskDue(wed, hasTime: true).copyWith(repeat: rule);
       final second = task.completed(1);
       expect(second.done, isFalse);
       expect(second.due, DateTime(2026, 11, 11, 8, 15));

@@ -1,5 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
+import '../models/task.dart';
+
 /// The row representation shared by the wire mapper and upgrade snapshots.
 abstract final class SyncColumns {
   /// What a row carries that is this device's alone, or put into a uuid.
@@ -50,23 +52,7 @@ abstract final class SyncColumns {
       for (final MapEntry(:key, :value) in row.entries)
         if (!local.contains(key) && !linked.containsKey(key)) key: value,
     };
-    if (table == 'tasks') _toDay(result);
+    if (table == 'tasks') Task.dateToWire(result);
     return result;
-  }
-
-  /// An all-day task is due on a day, not at an instant, and it travels as
-  /// one ("2026-11-16"). Here it is kept as the local midnight that starts
-  /// the day, and that instant sent as it is was a different day to a
-  /// device in another time zone: filed on the 16th in Moscow, it arrived
-  /// as the 15th in London, overdue. Each end turns the day into its own
-  /// midnight.
-  static void _toDay(Map<String, Object?> data) {
-    final due = data['due_at'];
-    if (data['has_time'] != 0 || due is! int) return;
-    final day = DateTime.fromMillisecondsSinceEpoch(due);
-    data['due_at'] =
-        '${day.year.toString().padLeft(4, '0')}-'
-        '${day.month.toString().padLeft(2, '0')}-'
-        '${day.day.toString().padLeft(2, '0')}';
   }
 }

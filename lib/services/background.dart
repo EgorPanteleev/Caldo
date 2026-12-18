@@ -65,10 +65,12 @@ class Background {
       WidgetsFlutterBinding.ensureInitialized();
       DartPluginRegistrant.ensureInitialized();
       await initializeDateFormatting();
-      await Reminders.instance.init();
       TodayWidget.enable();
       _prepared = true;
     }
+    // A previous attempt may have prepared the engine but failed to book
+    // reminders. The next background job can retry initialization.
+    await Reminders.instance.init();
     await SettingsProvider.prime();
   }
 
@@ -169,6 +171,23 @@ class Background {
     tasks.dispose();
     return reached;
   }
+
+  /// Android changed zones while Caldo may be closed. Rebuild the alarm
+  /// times and widget from the same civil dates in the new zone.
+  static Future<bool> refreshDates() async {
+    await _prepare();
+    if (await Reminders.instance.refreshZone() == null) return false;
+    final tasks = TaskProvider();
+    final bool booked;
+    try {
+      await tasks.loadLists();
+      booked = await tasks.start(rebookPending: true);
+    } finally {
+      tasks.dispose();
+    }
+    IsolateNameServer.lookupPortByName(_port)?.send(null);
+    return booked;
+  }
 }
 
 /// What a reminder's buttons call, on the notification plugin's own isolate.
@@ -229,6 +248,8 @@ Future<void> widgetMain() async {
         answer = await Background.sync(
           attachments: args['attachments'] as String?,
         );
+      } else if (call.method == 'refreshDates') {
+        answer = await Background.refreshDates();
       } else if (call.method == 'updateNotice') {
         await SettingsProvider.prime();
         answer = await Updates.backgroundNotice(args.cast<String, Object?>());

@@ -24,6 +24,12 @@ Future<void> resetTestDatabase() async {
   await databaseFactory.deleteDatabase('$dir/caldo.db');
 }
 
+/// Removes the columns added for civil dates from an old-schema fixture.
+Future<void> dropCivilDateColumn(Database db) async {
+  await db.execute('DROP INDEX idx_tasks_due_day');
+  await db.execute('ALTER TABLE tasks DROP COLUMN due_day');
+}
+
 /// A provider holding a "Work" list opened with three tasks: a timed one due
 /// today, an overdue weekly one, and an undated one.
 Future<TaskProvider> seedProvider() async {
