@@ -1548,20 +1548,14 @@ class Worker {
   ].join();
 
   void _heardLimits(ChatAsk ask, Map<String, Object?> set) {
+    final heard = set['limits'];
+    if (heard is! List) return;
     final id = _accountOf(ask);
     if (id == null) return;
-    // A chat may hear of one window only: laid over the others known.
     final known =
         _limitsHeard[id]?['limits'] ?? _accounts[id]?.usage?['limits'];
-    final limits = {
-      for (final l in [
-        if (known is List) ...known,
-        if (set['limits'] case final List heard) ...heard,
-      ])
-        if (l is Map) l['name']: l,
-    };
     _limitsHeard[id] = {
-      'limits': limits.values.toList(),
+      'limits': mergeAccountLimits(ask.agent, known, heard),
       'limitsAt': set['limitsAt'] ?? DateTime.now().millisecondsSinceEpoch,
       if (set['limited'] != null) 'limited': set['limited'],
     };

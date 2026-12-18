@@ -1455,10 +1455,13 @@ class CodexTalk extends Talk {
     );
   }
 
-  /// The account's limits: a short window and a long one, each a percent
-  /// used and when it starts again.
+  /// The account's limits: each window's percent used and when it starts
+  /// again.
   void _limits(Map limits) {
     _limited = limits;
+    // An extra bucket can stop this turn, but the account display shows
+    // the shared Codex allowance.
+    if (limits['limitId'] case final String id when id != 'codex') return;
     final rows = codexLimitRows(limits);
     if (rows.isEmpty) return;
     sink.usage(

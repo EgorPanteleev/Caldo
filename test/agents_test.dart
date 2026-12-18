@@ -963,6 +963,30 @@ IFS= read -r unused
       expect([for (final l in used.limits) l.span], [300, 10080]);
     });
 
+    test('a Codex feature bucket leaves the shared account limits intact', () {
+      final heard = _Heard();
+      final talk = CodexTalk(
+        const ChatAsk(id: 'c', agent: 'codex'),
+        heard,
+        dir: '/tmp',
+      );
+      void update(Map<String, Object?> limits) => talk.take({
+        'method': 'account/rateLimits/updated',
+        'params': {'rateLimits': limits},
+      });
+      update({
+        'limitId': 'codex',
+        'primary': {'usedPercent': 42, 'windowDurationMins': 10080},
+        'secondary': null,
+      });
+      update({
+        'limitId': 'codex_other',
+        'primary': {'usedPercent': 75, 'windowDurationMins': 300},
+      });
+      expect(heard.counted.limits.single.used, 0.42);
+      expect(heard.counted.limits.single.span, 10080);
+    });
+
     test('a turn ended on background work waits on it, not finished', () {
       final heard = _Heard();
       final talk = ClaudeTalk(claude, ask, heard, dir: '/tmp');
@@ -4284,6 +4308,40 @@ IFS= read -r unused
       ]);
     });
 
+    test('a single Codex weekly window replaces the earlier two windows', () {
+      final previous = [
+        limitRow('primary', 0.4, minutes: 300),
+        limitRow('secondary', 0.3, minutes: 10080),
+      ];
+      final weekly = codexLimitRows({
+        'planType': 'prolite',
+        'primary': {
+          'usedPercent': 42,
+          'windowDurationMins': 10080,
+          'resetsAt': 1795400000,
+        },
+        'secondary': null,
+      });
+      final limits = mergeAccountLimits('codex', previous, weekly);
+      expect(limits, [
+        limitRow('primary', 0.42, minutes: 10080, resets: 1795400000),
+      ]);
+      expect(mergeAccountLimits('codex', limits, previous), previous);
+    });
+
+    test('a partial Claude update keeps the other account windows', () {
+      final fiveHours = limitRow('five_hour', 0.2);
+      final weekly = limitRow('seven_day', 0.4);
+      expect(
+        mergeAccountLimits(
+          'claude',
+          [fiveHours, limitRow('seven_day', 0.3)],
+          [weekly],
+        ),
+        [fiveHours, weekly],
+      );
+    });
+
     test('a limit whose window started again reads as used up to nothing', () {
       final past = DateTime.now().subtract(const Duration(minutes: 1));
       final ahead = DateTime.now().add(const Duration(hours: 1));
@@ -4744,6 +4802,22 @@ IFS= read -r unused
       );
       await tester.pump(const Duration(milliseconds: 300));
     }
+
+    testWidgets('a saved Codex duplicate shows one weekly limit', (
+      tester,
+    ) async {
+      final usage = ChatUsage.of({
+        'limits': [
+          limitRow('primary', 0.42, minutes: 10080),
+          limitRow('secondary', 0.3, minutes: 10080),
+        ],
+      })!;
+      final s = S.forCode('en');
+      await pump(tester, 'en', Scaffold(body: AccountLimits(usage: usage)));
+      expect(find.text(s.usageWeekly), findsOneWidget);
+      expect(find.text('42%'), findsOneWidget);
+      expect(limitsLine(s, usage), '${s.usageWeekShort} 42%');
+    });
 
     testWidgets('lends the tab bar its plus for a new chat', (tester) async {
       final s = S.forCode('en');
