@@ -186,7 +186,7 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
 
     final due = task?.due;
     if (due != null) {
-      _date = DateTime(due.year, due.month, due.day);
+      _date = dayOf(due);
       if (task!.hasTime) {
         _time = TimeOfDay(hour: due.hour, minute: due.minute);
         _duration = task.duration;
@@ -487,7 +487,8 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
           listId: listId,
           title: _title.text.trim(),
           notes: _notes.text.trim(),
-          dueAt: due?.millisecondsSinceEpoch,
+          dueAt: _time == null ? null : due?.millisecondsSinceEpoch,
+          dueDate: _time == null && due != null ? CivilDate.of(due) : null,
           hasTime: _time != null,
           priority: _priority,
           repeat: due == null ? Repeat.none : _repeat,
@@ -517,15 +518,20 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
 
       final title = _title.text.trim();
       final notes = _notes.text.trim();
-      final dueMs = due?.millisecondsSinceEpoch;
       final hasTime = _time != null;
+      final dueMs = hasTime ? due?.millisecondsSinceEpoch : null;
       final duration = hasTime ? _duration : null;
       final repeat = due == null ? Repeat.none : _repeat;
       // A date or time set on the form goes as a pair, since either alone
       // means something else.
-      final dueMoved = dueMs != existing.dueAt || hasTime != existing.hasTime;
-      final dueAt = dueMoved ? dueMs : current.dueAt;
+      final formDate = due == null || hasTime ? null : CivilDate.of(due);
+      final dueMoved =
+          hasTime != existing.hasTime ||
+          (hasTime ? dueMs != existing.dueAt : formDate != existing.dueDate);
       final timed = dueMoved ? hasTime : current.hasTime;
+      final dueAt = timed ? (dueMoved ? dueMs : current.dueAt) : null;
+      final date = dueMoved ? formDate : current.dueDate;
+      final undated = dueAt == null && date == null;
       final remindBefore = kept(
         _remindBefore,
         existing.remindBefore,
@@ -553,10 +559,11 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
           title: kept(title, existing.title.trim(), current.title),
           notes: kept(notes, existing.notes.trim(), current.notes),
           dueAt: dueAt,
-          clearDueAt: dueAt == null,
+          dueDate: date,
+          clearDueAt: undated,
           hasTime: timed,
           priority: kept(_priority, existing.priority, current.priority),
-          repeat: dueAt == null
+          repeat: undated
               ? Repeat.none
               : kept(repeat, existing.repeat, current.repeat),
           styleId: styleId,

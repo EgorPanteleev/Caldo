@@ -118,11 +118,10 @@ class TodayWidget {
 
   static Map<String, Object?> _row(Task task, TaskProvider tasks) {
     final due = task.due!;
-    String two(int n) => n.toString().padLeft(2, '0');
     return {
       'id': task.id,
       'title': task.title,
-      'day': '${due.year}-${two(due.month)}-${two(due.day)}',
+      'day': (task.dueDate ?? CivilDate.of(due)).toString(),
       'time': task.hasTime ? due.hour * 60 + due.minute : null,
       'end': switch (task.end) {
         final end? => end.hour * 60 + end.minute,
