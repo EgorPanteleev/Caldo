@@ -2,7 +2,10 @@ import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
+import '../mcp/book.dart' show newUuid;
 import 'database.dart';
+
+part 'task_revisions.dart';
 
 /// One row as the server keeps it: the device's row without its local id,
 /// and with the ids that point at other rows turned into their uuids.
@@ -138,40 +141,8 @@ class SyncStore {
     final d = await db.database;
     final rows = <SyncRow>[];
     for (final t in _tables) {
-      final links = _links[t] ?? const {};
-      final joins = StringBuffer();
-      final picks = StringBuffer();
-      var n = 0;
-      for (final MapEntry(key: column, value: (target, name))
-          in links.entries) {
-        final alias = 'j${n++}';
-        joins.write(' LEFT JOIN $target $alias ON $alias.id = r.$column');
-        if (column == 'parent_id') {
-          joins.write(
-            ' LEFT JOIN sync_task_parents pending ON pending.child_uuid = r.uuid'
-            ' AND pending.account = (SELECT account FROM sync_state)',
-          );
-          picks.write(', COALESCE($alias.uuid, pending.parent_uuid) AS $name');
-        } else {
-          picks.write(', $alias.uuid AS $name');
-        }
-      }
-      for (final r in await d.rawQuery(
-        'SELECT r.*$picks FROM $t r$joins WHERE r.dirty = 1',
-      )) {
-        final data = {
-          for (final MapEntry(:key, :value) in r.entries)
-            if (!_local.contains(key) && !links.containsKey(key)) key: value,
-        };
-        if (t == 'tasks') _toDay(data);
-        rows.add(
-          SyncRow(
-            table: t,
-            uuid: r['uuid'] as String,
-            updatedAt: r['updated_at'] as int,
-            data: data,
-          ),
-        );
+      for (final r in await _wireRows(d, t, 'r.dirty = 1')) {
+        rows.add(_wireRow(t, r));
       }
     }
     for (final r in await d.query('tombstones')) {
@@ -185,6 +156,88 @@ class SyncStore {
       );
     }
     return rows;
+  }
+
+  static Future<List<Map<String, Object?>>> _wireRows(
+    DatabaseExecutor db,
+    String table,
+    String where, [
+    List<Object?> args = const [],
+  ]) {
+    final joins = StringBuffer();
+    final picks = StringBuffer();
+    var n = 0;
+    for (final MapEntry(key: column, value: (target, name))
+        in (_links[table] ?? const {}).entries) {
+      final alias = 'j${n++}';
+      joins.write(' LEFT JOIN $target $alias ON $alias.id = r.$column');
+      if (column == 'parent_id') {
+        joins.write(
+          ' LEFT JOIN sync_task_parents pending ON pending.child_uuid = r.uuid'
+          ' AND pending.account = (SELECT account FROM sync_state)',
+        );
+        picks.write(', COALESCE($alias.uuid, pending.parent_uuid) AS $name');
+      } else {
+        picks.write(', $alias.uuid AS $name');
+      }
+    }
+    return db.rawQuery(
+      'SELECT r.*$picks FROM $table r$joins WHERE $where',
+      args,
+    );
+  }
+
+  static SyncRow _wireRow(String table, Map<String, Object?> r) {
+    final links = _links[table] ?? const {};
+    final data = {
+      for (final MapEntry(:key, :value) in r.entries)
+        if (!_local.contains(key) && !links.containsKey(key)) key: value,
+    };
+    if (table == 'tasks') _toDay(data);
+    return SyncRow(
+      table: table,
+      uuid: r['uuid'] as String,
+      updatedAt: r['updated_at'] as int,
+      data: data,
+    );
+  }
+
+  static Future<Map<String, Object?>?> _taskRow(
+    DatabaseExecutor db,
+    String uuid,
+  ) async => (await _wireRows(db, 'tasks', 'r.uuid = ?', [uuid])).firstOrNull;
+
+  /// Freeze known task edits before contacting the server. A later local
+  /// edit, process restart, or lost response leaves this exact command intact.
+  Future<Map<String, TaskMutation>> taskMutations(List<SyncRow> rows) async {
+    final tasks = rows.where((r) => r.table == 'tasks').toList();
+    if (tasks.isEmpty) return {};
+    final d = await db.database;
+    return d.transaction((txn) async {
+      final edits = <String, TaskMutation>{};
+      for (final row in tasks) {
+        final known = await _TaskRevision.read(txn, row.uuid);
+        if (known == null) continue;
+        final mutation =
+            known.pending ??
+            TaskMutation(
+              newUuid(),
+              known.revision,
+              row.data,
+              _taskPatch(known.snapshot, row.data),
+            );
+        if (known.pending == null) {
+          await txn.update(
+            _TaskRevision.table,
+            {'pending': mutation.encode()},
+            where: 'uuid = ?',
+            whereArgs: [row.uuid],
+          );
+        }
+        edits[row.uuid] = mutation;
+      }
+      return edits;
+    });
   }
 
   /// An all-day task is due on a day, not at an instant, and it travels as
@@ -242,6 +295,15 @@ class SyncStore {
   Future<bool> holds(SyncRow row) async {
     if (!_tables.contains(row.table)) return false;
     final d = await db.database;
+    if (row.table == 'tasks' && !row.deleted) {
+      final known = await _TaskRevision.read(d, row.uuid);
+      if (known != null && known.revision >= row.seq && row.seq > 0) {
+        return true;
+      }
+      final local = await _taskRow(d, row.uuid);
+      return local != null &&
+          _sameTask(_wireRow('tasks', local).data!, row.data);
+    }
     final here = (await d.query(
       row.table,
       columns: ['updated_at'],
@@ -271,6 +333,25 @@ class SyncStore {
     await d.transaction((txn) async {
       await _quiet(txn, () async {
         for (final r in rows) {
+          if (r.table == 'tasks') {
+            // A legacy fallback may still be in use. Match the actual task
+            // sent before taking it off the dirty list, even within one ms.
+            await txn.update(
+              _TaskRevision.table,
+              {'pending': null},
+              where: 'uuid = ?',
+              whereArgs: [r.uuid],
+            );
+            final task = await _taskRow(txn, r.uuid);
+            if (!r.deleted &&
+                (task == null ||
+                    _taskPatch(
+                      _wireRow('tasks', task).data,
+                      r.data,
+                    ).isNotEmpty)) {
+              continue;
+            }
+          }
           if (r.deleted) {
             await txn.delete(
               'tombstones',
@@ -298,6 +379,7 @@ class SyncStore {
     int cursor, {
     required String account,
     bool retryRejected = false,
+    Map<String, SettledTask> settled = const {},
   }) async {
     final d = await db.database;
     final touched = <int>{};
@@ -335,7 +417,10 @@ class SyncStore {
                   .cast<String, Object?>(),
             ),
       };
-      for (final row in rows) {
+      for (final row in [
+        ...rows,
+        for (final done in settled.values) done.receipt.row,
+      ]) {
         final key = (row.table, row.uuid);
         final known = seen[key];
         if (known != null && known >= row.seq) continue;
@@ -349,6 +434,7 @@ class SyncStore {
         ...todo.values.where((r) => !_tables.contains(r.table)),
       ];
       final deletedTasks = <String>{};
+      final versions = <_TaskPull>[];
       var changed = false;
       await _quiet(txn, () async {
         for (final r in ordered) {
@@ -356,16 +442,32 @@ class SyncStore {
           try {
             final fields = columns[r.table];
             if (fields == null) throw _Rejection.unknownTable;
-            changed =
-                await _applyOne(
-                  txn,
-                  r,
-                  fields,
-                  account,
-                  deletedTasks,
-                  touched,
-                ) ||
-                changed;
+            final revisioned = r.table == 'tasks' && r.seq > 0;
+            final task = revisioned
+                ? await _taskPull(txn, r, settled[r.uuid])
+                : null;
+            if (revisioned && task == null) continue;
+            final write = revisioned ? task!.write : r;
+            // Keep the canonical payload recoverable if a newer local
+            // field would hide a bad server value in the merged row.
+            if (!r.deleted && !identical(write, r)) _readValues(r, fields);
+            if (write != null) {
+              changed =
+                  await _applyOne(
+                    txn,
+                    write,
+                    fields,
+                    account,
+                    deletedTasks,
+                    touched,
+                    revisioned: revisioned,
+                    keepDirty: task?.local.isNotEmpty ?? false,
+                  ) ||
+                  changed;
+            } else if (r.deleted) {
+              deletedTasks.add(r.uuid);
+            }
+            if (task != null) versions.add(task);
             if (seen.remove(key) != null) {
               await txn.delete(
                 'sync_rejected',
@@ -395,6 +497,9 @@ class SyncStore {
           );
         }
         changed = await _linkParents(txn, account, touched) || changed;
+        for (final task in versions) {
+          await _keepTaskRevision(txn, task);
+        }
         await txn.update('sync_state', {
           'cursor': cursor > (state['cursor'] as int)
               ? cursor
@@ -425,8 +530,10 @@ class SyncStore {
     Map<String, String> columns,
     String account,
     Set<String> deletedTasks,
-    Set<int> touched,
-  ) async {
+    Set<int> touched, {
+    bool revisioned = false,
+    bool keepDirty = false,
+  }) async {
     final here = (await txn.query(
       r.table,
       columns: [
@@ -445,20 +552,27 @@ class SyncStore {
       whereArgs: [r.table, r.uuid],
     )).firstOrNull;
     // Changed or deleted here since: this device's is the later word.
-    if (here != null &&
+    if (!revisioned &&
+        here != null &&
         here['dirty'] == 1 &&
         (here['updated_at'] as int) > r.updatedAt) {
       return false;
     }
-    if (buried != null && (buried['deleted_at'] as int) > r.updatedAt) {
+    if (!revisioned &&
+        buried != null &&
+        (buried['deleted_at'] as int) > r.updatedAt) {
       return false;
     }
     // An echo of this device's own write has already been applied.
     final echo =
         !r.deleted &&
         here != null &&
-        here['dirty'] == 0 &&
-        here['updated_at'] == r.updatedAt;
+        (revisioned
+            ? _sameTask(
+                _wireRow('tasks', (await _taskRow(txn, r.uuid))!).data!,
+                r.data,
+              )
+            : here['dirty'] == 0 && here['updated_at'] == r.updatedAt);
     var changed = false;
     if (r.deleted && here != null) {
       final id = here['id'] as int;
@@ -470,36 +584,29 @@ class SyncStore {
     } else if (echo) {
       // A replay can find a clean child that an older app saved before its
       // parent. Keep the missing link without rewriting the task.
-      if (r.table == 'tasks' && here['parent_id'] == null) {
+      if (revisioned) {
+        await txn.update(
+          'tasks',
+          {'updated_at': r.updatedAt, 'dirty': keepDirty ? 1 : 0},
+          where: 'id = ?',
+          whereArgs: [here['id']],
+        );
+      } else if (r.table == 'tasks' && here['parent_id'] == null) {
         if (r.data?['parent_uuid'] case final String parent) {
           await _rememberParent(txn, account, r.uuid, parent);
         }
       }
     } else if (!r.deleted) {
-      final data = r.data;
-      if (data == null) throw _Rejection.invalidPayload;
-      final values = <String, Object?>{
-        for (final MapEntry(:key, :value) in data.entries)
-          if (!_local.contains(key))
-            if (columns[key] case final String type)
-              key: _readableValue(
-                type,
-                r.table == 'tasks' && key == 'due_at'
-                    ? _localDueAt(value)
-                    : value,
-              ),
+      final values = {
+        ..._readValues(r, columns),
         'uuid': r.uuid,
         'updated_at': r.updatedAt,
-        'dirty': 0,
+        'dirty': keepDirty ? 1 : 0,
       };
       String? pendingParent;
       for (final MapEntry(key: column, value: (target, name))
           in (_links[r.table] ?? const {}).entries) {
-        final value = data[name];
-        if (value != null && value is! String) {
-          throw _Rejection.invalidPayload;
-        }
-        final linked = value as String?;
+        final linked = r.data![name] as String?;
         var id = linked == null ? null : await _idOf(txn, target, linked);
         // A task needs a group; a tick may outlive its task.
         if (id == null && target == 'lists') id = await _defaultList(txn);
@@ -536,6 +643,29 @@ class SyncStore {
       );
     }
     return changed;
+  }
+
+  static Map<String, Object?> _readValues(
+    SyncRow r,
+    Map<String, String> columns,
+  ) {
+    final data = r.data;
+    if (data == null) throw _Rejection.invalidPayload;
+    for (final (_, name) in (_links[r.table] ?? const {}).values) {
+      final value = data[name];
+      if (value != null && value is! String) throw _Rejection.invalidPayload;
+    }
+    return {
+      for (final MapEntry(:key, :value) in data.entries)
+        if (!_local.contains(key))
+          if (columns[key] case final String type)
+            key: _readableValue(
+              type,
+              r.table == 'tasks' && key == 'due_at'
+                  ? _localDueAt(value)
+                  : value,
+            ),
+    };
   }
 
   /// Remembers a remote parent even if only its subtask could be applied.
