@@ -299,6 +299,7 @@ void main() {
   test(
     'MCP retry of an occurrence and a local tick share one Done entry',
     () async {
+      server.revisioned = true;
       final at = now.millisecondsSinceEpoch;
       final shown = await phone.db.insert(
         Task(

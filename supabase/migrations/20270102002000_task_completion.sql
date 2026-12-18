@@ -76,13 +76,54 @@ revoke execute on function public.keep_task_completion() from public, anon, auth
 create trigger keep_task_completion before update on public.sync_rows
   for each row when (old.tbl = 'completions') execute function public.keep_task_completion();
 
--- Local clients still use the revision RPC for offline changes. Completion
--- fields are one transition; independent edits can still follow the usual
--- patch rules when another writer changed the occurrence first.
-alter function public.sync_push_task_edits(jsonb) rename to sync_push_task_edits_rows;
-revoke execute on function public.sync_push_task_edits_rows(jsonb) from authenticated;
+-- A completion and its log travel together, even across a batch boundary.
+-- On a rejected transition, publish the existing log or a tombstone so
+-- the editing client can bring its optimistic log back into line.
+create function public.settle_task_ticks(
+  task_id uuid, ticks jsonb, applied boolean, task_at bigint
+)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare
+  me uuid := auth.uid();
+  entry jsonb;
+  tick_id uuid;
+  held public.sync_rows%rowtype;
+begin
+  for entry in select * from jsonb_array_elements(coalesce(ticks, '[]'::jsonb)) loop
+    tick_id := (entry ->> 'uuid')::uuid;
+    if tick_id is null or entry ->> 'tbl' is distinct from 'completions'
+       or (not coalesce((entry ->> 'deleted')::boolean, false)
+           and entry #>> '{data,task_uuid}' is distinct from task_id::text) then
+      raise exception 'invalid task completion log' using errcode = '22023';
+    end if;
+    select * into held from public.sync_rows
+      where user_id = me and tbl = 'completions' and uuid = tick_id;
+    if held.data ->> 'task_uuid' is not null
+       and held.data ->> 'task_uuid' <> task_id::text then
+      raise exception 'completion belongs to another task' using errcode = '22023';
+    end if;
+    if applied then
+      perform public.sync_push(jsonb_build_array(entry || jsonb_build_object(
+        'updated_at', greatest(coalesce(held.updated_at + 1, 0), task_at)
+      )));
+    elsif held.uuid is not null then
+      update public.sync_rows set seq = nextval('public.sync_seq')
+        where user_id = me and tbl = 'completions' and uuid = tick_id;
+    elsif not coalesce((entry ->> 'deleted')::boolean, false) then
+      insert into public.sync_rows (user_id, tbl, uuid, updated_at, deleted)
+        values (me, 'completions', tick_id, task_at, true);
+    end if;
+  end loop;
+end
+$$;
 
-create function public.sync_push_task_edits(rows jsonb)
+revoke execute on function public.settle_task_ticks(uuid, jsonb, boolean, bigint)
+  from public, anon, authenticated;
+
+-- Keep the existing revision RPC as-is for earlier clients. This endpoint
+-- adds task occurrence guards and log effects to the same locked write.
+create function public.sync_push_task_changes(rows jsonb)
 returns jsonb
 language plpgsql
 security definer
@@ -93,9 +134,13 @@ declare
   entry jsonb;
   edit jsonb;
   guard jsonb;
-  marker text;
   held public.sync_rows%rowtype;
-  guarded_rows jsonb := '[]'::jsonb;
+  prior boolean;
+  matches boolean;
+  accepted boolean;
+  acks jsonb := '[]'::jsonb;
+  receipt jsonb;
+  task_id uuid;
 begin
   if me is null then
     raise exception 'not signed in' using errcode = '28000';
@@ -103,38 +148,47 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(me::text, 0));
   for entry in select * from jsonb_array_elements(rows) loop
     edit := entry -> 'edit';
+    if edit is null then
+      accepted := public.sync_push(jsonb_build_array(entry)) = 1;
+      if entry -> 'ticks' is not null and entry ->> 'tbl' = 'tasks' then
+        perform public.settle_task_ticks(
+          (entry ->> 'uuid')::uuid, entry -> 'ticks', accepted,
+          (entry ->> 'updated_at')::bigint
+        );
+      end if;
+      continue;
+    end if;
     guard := edit -> 'tick_guard';
-    if guard is not null and jsonb_typeof(guard) = 'object'
-       and entry ->> 'tbl' = 'tasks'
-       and not exists (select 1 from public.task_sync_receipts
-         where user_id = me and mutation_id = (edit ->> 'mutation_id')::uuid) then
+    task_id := (entry ->> 'uuid')::uuid;
+    prior := exists (select 1 from public.task_sync_receipts
+      where user_id = me and mutation_id = (edit ->> 'mutation_id')::uuid);
+    matches := true;
+    if jsonb_typeof(guard) = 'object' and not prior then
       select * into held from public.sync_rows
-        where user_id = me and tbl = 'tasks' and uuid = (entry ->> 'uuid')::uuid;
+        where user_id = me and tbl = 'tasks' and uuid = task_id;
       if found and (held.deleted or exists (
         select 1 from jsonb_each(guard) as g
         where coalesce(held.data -> g.key, 'null'::jsonb) <> g.value
       )) then
-        marker := edit #>> '{fields,tick_mark}';
-        if marker is not null and marker is distinct from held.data ->> 'tick_mark'
-           and marker ~ '^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$' then
-          -- A discarded offline completion may arrive later as a log row.
-          -- A tombstone prevents it from creating a phantom tick. A tick
-          -- already in the log belongs to an earlier valid transition.
-          insert into public.sync_rows (user_id, tbl, uuid, updated_at, deleted)
-            values (me, 'completions', marker::uuid, held.updated_at + 1, true)
-            on conflict (user_id, tbl, uuid) do nothing;
-        end if;
+        matches := false;
         entry := jsonb_set(entry, '{edit,fields}', (edit -> 'fields') - array[
           'tick_mark', 'done', 'completed_at', 'due_at', 'has_time', 'repeat_rule',
           'snoozed_until', 'started_at', 'agent_state', 'subtasks'
         ]);
       end if;
     end if;
-    guarded_rows := guarded_rows || jsonb_build_array(entry);
+    receipt := public.sync_push_task_edits(jsonb_build_array(entry)) -> 0;
+    acks := acks || jsonb_build_array(receipt);
+    if not prior and edit -> 'ticks' is not null then
+      perform public.settle_task_ticks(
+        task_id, edit -> 'ticks', matches and (receipt ->> 'applied')::boolean,
+        (receipt #>> '{row,updated_at}')::bigint
+      );
+    end if;
   end loop;
-  return public.sync_push_task_edits_rows(guarded_rows);
+  return acks;
 end
 $$;
 
-revoke execute on function public.sync_push_task_edits(jsonb) from public, anon;
-grant execute on function public.sync_push_task_edits(jsonb) to authenticated;
+revoke execute on function public.sync_push_task_changes(jsonb) from public, anon;
+grant execute on function public.sync_push_task_changes(jsonb) to authenticated;

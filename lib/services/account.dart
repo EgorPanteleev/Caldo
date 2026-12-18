@@ -509,8 +509,13 @@ class _Server extends SyncServer {
     Map<String, TaskMutation> edits,
   ) async {
     try {
+      final guarded =
+          rows.any((row) => row.ticks.isNotEmpty) ||
+          edits.values.any(
+            (edit) => edit.tickGuard != null || edit.ticks.isNotEmpty,
+          );
       final result = await _client.rpc(
-        'sync_push_task_edits',
+        guarded ? 'sync_push_task_changes' : 'sync_push_task_edits',
         params: {
           'rows': [
             for (final r in rows)
@@ -518,7 +523,11 @@ class _Server extends SyncServer {
                   case final TaskMutation edit)
                 {'tbl': r.table, 'uuid': r.uuid, 'edit': edit.toWire()}
               else
-                r.toJson(),
+                {
+                  ...r.toJson(),
+                  if (r.ticks.isNotEmpty)
+                    'ticks': [for (final tick in r.ticks) tick.toJson()],
+                },
           ],
         },
       );

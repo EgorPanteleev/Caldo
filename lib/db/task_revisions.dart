@@ -7,6 +7,7 @@ class TaskMutation {
   final int base;
   final Map<String, Object?>? snapshot;
   final Map<String, Object?> fields;
+  final List<SyncRow> ticks;
 
   /// The server-side occurrence this local transition started from.
   final Map<String, Object?>? tickGuard;
@@ -17,6 +18,7 @@ class TaskMutation {
     this.snapshot,
     this.fields, {
     this.tickGuard,
+    this.ticks = const [],
   });
 
   static const tickPreconditions = {
@@ -34,6 +36,7 @@ class TaskMutation {
     'deleted': snapshot == null,
     'fields': fields,
     'tick_guard': ?tickGuard,
+    if (ticks.isNotEmpty) 'ticks': [for (final tick in ticks) tick.toJson()],
   };
 
   Map<String, Object?> _saved() => {...toWire(), 'snapshot': snapshot};
@@ -50,6 +53,10 @@ class TaskMutation {
     (row['fields'] as Map<String, dynamic>).cast<String, Object?>(),
     tickGuard: (row['tick_guard'] as Map<String, dynamic>?)
         ?.cast<String, Object?>(),
+    ticks: [
+      for (final tick in row['ticks'] as List? ?? const [])
+        SyncRow.fromJson((tick as Map).cast<String, Object?>()),
+    ],
   );
 }
 

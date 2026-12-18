@@ -28,6 +28,7 @@ class AppDatabase {
   static const _specialDays = 'special_days';
   static const _syncState = 'sync_state';
   static const _tombstones = 'tombstones';
+  static const taskTickOutbox = 'task_tick_outbox';
 
   /// The uuid the default group has on every device. Each one makes its own
   /// "Personal" on first run; sharing a uuid, they are one group to a sync
@@ -100,6 +101,7 @@ class AppDatabase {
         await _addVault(db);
         await _addSpecialDays(db);
         await _addTaskRevisions(db);
+        await _addTaskTickOutbox(db);
         await db.insert(_lists, {
           'name': 'Personal',
           'style_id': 'violet',
@@ -213,10 +215,18 @@ class AppDatabase {
         }
         if (oldVersion < 21) {
           await db.execute('ALTER TABLE $_tasks ADD COLUMN tick_mark TEXT');
+          await _addTaskTickOutbox(db);
         }
       },
     );
   }
+
+  static Future<void> _addTaskTickOutbox(DatabaseExecutor db) => db.execute('''
+        CREATE TABLE $taskTickOutbox (
+          log_uuid TEXT PRIMARY KEY NOT NULL,
+          task_uuid TEXT NOT NULL
+        )
+      ''');
 
   static Future<void> _addTaskRevisions(DatabaseExecutor db) async {
     await db.execute('''
@@ -819,6 +829,7 @@ class AppDatabase {
       'style_id': task.styleId,
       'done_at': now,
     });
+    await _queueTick(txn, uuid, tick);
     return written;
   }
 
@@ -832,7 +843,7 @@ class AppDatabase {
     final written = current
         .toStage(stage, now)
         .copyWith(tickMark: Task.reopenMark(uuid, current.occurrence));
-    await _writeUndo(txn, current, written);
+    await _writeUndo(txn, uuid, current, written);
     return written;
   }
 
@@ -875,31 +886,41 @@ class AppDatabase {
         if (fields[key] == after[key]) fields[key] = before[key];
       }
       fields['tick_mark'] = Task.reopenMark(uuid, current.occurrence);
-      await _writeUndo(txn, current, Task.fromMap(fields));
+      await _writeUndo(txn, uuid, current, Task.fromMap(fields));
       return true;
     });
   }
 
-  Future<void> _writeUndo(Transaction txn, Task current, Task written) async {
+  Future<void> _writeUndo(
+    Transaction txn,
+    String taskUuid,
+    Task current,
+    Task written,
+  ) async {
     await txn.update(
       _tasks,
       written.toMap(),
       where: 'id = ?',
       whereArgs: [current.id],
     );
-    final tick = current.tickMark;
-    if (tick != null &&
-        await txn.delete(_completions, where: 'uuid = ?', whereArgs: [tick]) !=
-            0) {
-      return;
+    final tick = (await txn.rawQuery(
+      'SELECT id, uuid FROM $_completions '
+      'WHERE task_id = ? AND (uuid = ? OR done_at = ?) '
+      'ORDER BY (uuid = ?) DESC, id DESC LIMIT 1',
+      [current.id, current.tickMark, current.completedAt, current.tickMark],
+    )).firstOrNull;
+    if (tick != null) {
+      await txn.delete(_completions, where: 'id = ?', whereArgs: [tick['id']]);
+      await _queueTick(txn, taskUuid, tick['uuid'] as String);
     }
-    // An older device's tick has a random log ID.
-    await txn.rawDelete(
-      'DELETE FROM $_completions WHERE id = '
-      '(SELECT MAX(id) FROM $_completions WHERE task_id = ? AND done_at = ?)',
-      [current.id, current.completedAt],
-    );
   }
+
+  /// The row or its tombstone stays local until a task request carries it.
+  static Future<void> _queueTick(Transaction txn, String task, String tick) =>
+      txn.insert(taskTickOutbox, {
+        'log_uuid': tick,
+        'task_uuid': task,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   /// Writes back every one of [tasks] as given, in one transaction, taking
   /// the latest tick out of the log for each whose id is in [unticked] —

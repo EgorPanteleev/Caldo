@@ -1,5 +1,5 @@
 begin;
-select plan(15);
+select plan(20);
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'ticks@caldo.test');
@@ -66,14 +66,20 @@ select public.sync_push('[{"tbl":"tasks","uuid":"aaaaaaaa-0000-4000-8000-0000000
   "updated_at":2000,"data":{"due_at":"2026-12-20"}}]');
 create function pg_temp.offline_tick()
 returns jsonb language sql as $$
-  select public.sync_push_task_edits(jsonb_build_array(jsonb_build_object(
+  select public.sync_push_task_changes(jsonb_build_array(jsonb_build_object(
     'tbl', 'tasks', 'uuid', 'aaaaaaaa-0000-4000-8000-000000000002',
     'edit', jsonb_build_object(
       'mutation_id', 'bbbbbbbb-0000-4000-8000-000000000003',
       'base_revision', (select seq from old_due), 'deleted', false,
       'tick_guard', '{"tick_mark":null,"done":0,"due_at":"2026-12-19"}'::jsonb,
       'fields', '{"tick_mark":"bbbbbbbb-0000-8000-8000-000000000002",
-        "done":1,"due_at":"2026-12-21","notes":"Independent edit"}'::jsonb
+        "done":1,"due_at":"2026-12-21","notes":"Independent edit"}'::jsonb,
+      'ticks', '[
+        {"tbl":"completions","uuid":"bbbbbbbb-0000-8000-8000-000000000002",
+          "data":{"task_uuid":"aaaaaaaa-0000-4000-8000-000000000002","done_at":3000}},
+        {"tbl":"completions","uuid":"bbbbbbbb-0000-8000-8000-000000000003",
+          "data":{"task_uuid":"aaaaaaaa-0000-4000-8000-000000000002","done_at":3001}}
+      ]'::jsonb
     )
   ))) -> 0;
 $$;
@@ -91,6 +97,44 @@ select is((select deleted from public.sync_pull(0)
 select is((select count(*) from public.sync_pull(0)
   where tbl = 'completions' and not deleted), 0::bigint,
   'neither stale transition adds a Done entry');
+
+select is((select count(*) from public.sync_pull(0)
+  where uuid in ('bbbbbbbb-0000-8000-8000-000000000002',
+    'bbbbbbbb-0000-8000-8000-000000000003') and deleted), 2::bigint,
+  'every discarded tick receives a tombstone');
+
+select public.sync_push('[{"tbl":"completions","uuid":"bbbbbbbb-0000-8000-8000-000000000005",
+  "updated_at":8001,"data":{"task_uuid":"aaaaaaaa-0000-4000-8000-000000000002","done_at":8001}}]');
+create function pg_temp.offline_undo(mutation uuid, guard_due text)
+returns jsonb language sql as $$
+  select public.sync_push_task_changes(jsonb_build_array(jsonb_build_object(
+    'tbl', 'tasks', 'uuid', 'aaaaaaaa-0000-4000-8000-000000000002',
+    'edit', jsonb_build_object(
+      'mutation_id', mutation, 'base_revision', (select seq from old_due), 'deleted', false,
+      'tick_guard', jsonb_build_object('due_at', guard_due),
+      'fields', '{"tick_mark":"undo-marker","due_at":"2026-12-19"}'::jsonb,
+      'ticks', '[{"tbl":"completions","uuid":"bbbbbbbb-0000-8000-8000-000000000005",
+        "deleted":true}]'::jsonb
+    )
+  ))) -> 0;
+$$;
+create temp table before_undo as select seq from public.sync_pull(0)
+  where uuid = 'bbbbbbbb-0000-8000-8000-000000000005';
+select pg_temp.offline_undo('bbbbbbbb-0000-4000-8000-000000000004', '2026-12-19');
+select is((select deleted from public.sync_pull((select seq from before_undo))
+  where uuid = 'bbbbbbbb-0000-8000-8000-000000000005'), false,
+  'a rejected Undo republishes the live tick for the device that removed it');
+select is(pg_temp.offline_undo('bbbbbbbb-0000-4000-8000-000000000005', '2026-12-20')
+  #>> '{row,data,due_at}', '2026-12-19', 'a valid Undo applies its task transition');
+select is((select deleted from public.sync_pull(0)
+  where uuid = 'bbbbbbbb-0000-8000-8000-000000000005'), true,
+  'a valid Undo removes its log in the same request');
+create temp table removed as select seq from public.sync_pull(0)
+  where uuid = 'bbbbbbbb-0000-8000-8000-000000000005';
+select pg_temp.offline_undo('bbbbbbbb-0000-4000-8000-000000000005', '2026-12-20');
+select is((select seq from public.sync_pull(0)
+  where uuid = 'bbbbbbbb-0000-8000-8000-000000000005'),
+  (select seq from removed), 'retrying an acknowledged Undo does not touch the log again');
 
 select * from finish();
 rollback;

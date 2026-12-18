@@ -90,7 +90,13 @@ class FakeServer extends SyncServer {
     for (final row in rows) {
       final edit = row.table == 'tasks' ? edits[row.uuid] : null;
       if (edit == null) {
+        final held = _rows['$account/${row.table}/${row.uuid}'];
         await push([row]);
+        _settleTicks(
+          row.ticks,
+          held == null || row.updatedAt >= held.at,
+          row.updatedAt,
+        );
         continue;
       }
       receivedEdits.add(edit);
@@ -101,21 +107,12 @@ class FakeServer extends SyncServer {
         final applied = !held.gone || (!gone && edit.base == held.seq);
         var fields = edit.fields;
         final guard = edit.tickGuard;
-        if (guard != null &&
-            (held.gone ||
-                guard.entries.any((e) => held.data?[e.key] != e.value))) {
+        final matches =
+            guard == null ||
+            (!held.gone &&
+                guard.entries.every((e) => held.data?[e.key] == e.value));
+        if (!matches) {
           fields = Map.of(fields);
-          final marker = fields['tick_mark'] as String?;
-          if (marker != null &&
-              !marker.startsWith('undo-') &&
-              marker != held.data?['tick_mark']) {
-            final key = '$account/completions/$marker';
-            _of[key] = (table: 'completions', uuid: marker);
-            _rows.putIfAbsent(
-              key,
-              () => (data: null, at: held.at + 1, gone: true, seq: ++_seq),
-            );
-          }
           for (final field in {
             ...TaskMutation.tickPreconditions,
             'snoozed_until',
@@ -135,6 +132,7 @@ class FakeServer extends SyncServer {
           );
           _rows[key] = held;
         }
+        _settleTicks(edit.ticks, matches && applied, held.at);
         return (held.seq, applied);
       });
       result.add(
@@ -155,6 +153,26 @@ class FakeServer extends SyncServer {
     }
     await afterEdits?.call();
     return result;
+  }
+
+  void _settleTicks(List<SyncRow> ticks, bool applied, int at) {
+    for (final tick in ticks) {
+      final key = '$account/completions/${tick.uuid}';
+      final held = _rows[key];
+      _of[key] = (table: 'completions', uuid: tick.uuid);
+      if (applied && (tick.deleted || held == null)) {
+        _rows[key] = (data: tick.data, at: at, gone: tick.deleted, seq: ++_seq);
+      } else if (held != null) {
+        _rows[key] = (
+          data: held.data,
+          at: held.at,
+          gone: held.gone,
+          seq: ++_seq,
+        );
+      } else if (!tick.deleted) {
+        _rows[key] = (data: null, at: at, gone: true, seq: ++_seq);
+      }
+    }
   }
 
   @override
