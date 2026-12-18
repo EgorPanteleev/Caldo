@@ -2697,47 +2697,64 @@ IFS= read -r unused
       expect(File('$base.pid').existsSync(), isFalse);
     });
 
-    test('a timed-out launch only stops its own program', () async {
-      final otherBase = '$base.other';
-      final other = await Kept.start(otherBase, [
-        'sh',
-        '-c',
-        r'while read line; do echo "$line"; done',
-      ], cwd: dir.path);
-      addTearDown(other.stop);
-
-      // Hold back this launch's PID file while its child starts. The
-      // timeout must still reach that launch, without a recorded PID.
-      final mover = File('${dir.path}/mv')
+    test('a late launcher cannot touch a retry after timing out', () async {
+      final entered = File('$base.entered');
+      final release = File('$base.release');
+      final left = File('$base.left');
+      final unintended = File('$base.unintended');
+      addTearDown(() => release.createSync());
+      // Stall before entering the real sh, like a scope waiting to start.
+      final shell = File('${dir.path}/sh')
         ..writeAsStringSync(r'''#!/bin/sh
-if [ "$2" = "$CALDO_TEST_PID_FILE" ]; then sleep 10; fi
-exec /usr/bin/mv "$@"
+if [ -n "$CALDO_TEST_STALLED" ]; then
+  unset CALDO_TEST_STALLED
+  touch "$CALDO_TEST_ENTERED"
+  while [ ! -f "$CALDO_TEST_RELEASE" ]; do sleep 0.02; done
+  /usr/bin/sh "$@"
+  touch "$CALDO_TEST_LEFT"
+else
+  exec /usr/bin/sh "$@"
+fi
 ''');
-      expect((await Process.run('chmod', ['+x', mover.path])).exitCode, 0);
-      final mark = 'kept-timeout-${DateTime.now().microsecondsSinceEpoch}';
-      final started = File('$base.started');
+      expect((await Process.run('chmod', ['+x', shell.path])).exitCode, 0);
       final previous = Kept.startWithin;
-      Kept.startWithin = const Duration(seconds: 2);
+      Kept.startWithin = const Duration(milliseconds: 300);
       addTearDown(() => Kept.startWithin = previous);
 
       await expectLater(
         Kept.start(
           base,
-          ['sh', '-c', 'touch "\$1"; sleep 10 # $mark', 'sh', started.path],
+          ['touch', unintended.path],
           cwd: dir.path,
           environment: {
             'PATH': '${dir.path}:${Platform.environment['PATH']}',
-            'CALDO_TEST_PID_FILE': '$base.pid',
+            'CALDO_TEST_STALLED': '1',
+            'CALDO_TEST_ENTERED': entered.path,
+            'CALDO_TEST_RELEASE': release.path,
+            'CALDO_TEST_LEFT': left.path,
           },
-        ),
+        ).timeout(const Duration(seconds: 5)),
         throwsStateError,
       );
-      expect(started.existsSync(), isTrue);
-      expect((await Process.run('pgrep', ['-f', mark])).exitCode, 1);
+      expect(entered.existsSync(), isTrue);
+      expect(left.existsSync(), isFalse);
       expect(File('$base.pid').existsSync(), isFalse);
 
-      other.write('still here');
-      final out = File('$otherBase.out');
+      Kept.startWithin = previous;
+      final retry = await Kept.start(base, [
+        'sh',
+        '-c',
+        r'while read line; do echo "$line"; done',
+      ], cwd: dir.path);
+      addTearDown(retry.stop);
+      final recorded = File('$base.pid').readAsStringSync();
+      release.createSync();
+      await _until(left.existsSync);
+      expect(unintended.existsSync(), isFalse);
+      expect(File('$base.pid').readAsStringSync(), recorded);
+
+      retry.write('still here');
+      final out = File('$base.out');
       await _until(() => out.readAsStringSync() == 'still here\n');
     });
 

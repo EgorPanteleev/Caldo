@@ -3,8 +3,10 @@ import 'package:caldo/db/sync_store.dart';
 import 'package:caldo/mcp/agents.dart';
 import 'package:caldo/mcp/book.dart';
 import 'package:caldo/services/agents.dart';
+import 'package:caldo/services/sync.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/fake_server.dart';
 import 'support/test_db.dart';
 
 // The v2.31.1 (ca15a69) chat and sync wire shapes in use before subchats
@@ -31,7 +33,7 @@ const _task = {
   'tbl': 'tasks',
   'uuid': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
   'data': {
-    'list_uuid': Book.homeUuid,
+    'list_uuid': '00000000-0000-4000-8000-000000000001',
     'title': 'Review the compatibility fixture',
     'created_at': 1795600800000,
     'due_at': '2026-11-26',
@@ -77,7 +79,10 @@ void main() {
     final workerRow = ServerRow.fromJson(_task);
     final book = Book()..take([workerRow]);
     expect(appRow.toJson(), workerRow.toJson());
-    expect(await SyncStore(db).apply([appRow], appRow.seq), isTrue);
+    final server = FakeServer();
+    await server.push([appRow]);
+    final sync = Sync(SyncStore(db), server: server);
+    expect(await sync.run(), isTrue);
     final local = (await db.taskByUuid(appRow.uuid))!;
     final remote = book.tasks.single.task;
     expect(local.title, remote.title);

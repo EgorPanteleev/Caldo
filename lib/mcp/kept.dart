@@ -35,30 +35,30 @@ class Kept {
 
   Kept._(this.base, this._pid, this._shell, this.offset, [this._scope]);
 
-  /// The shell between: holds the pipe open read-write (so the program,
-  /// reading it, never sees an end), runs the program, says both pids, and
-  /// leaves its exit status once it ends. Its parent's pid names the
+  /// The shell between starts a child waiting for the worker's permission
+  /// before it opens any chat files and execs the agent. On timeout, EOF
+  /// on the launch's private stdin leaves the child with nothing to do.
+  /// Once started, the child holds the chat pipe open for the agent.
+  /// The shell leaves the exit status once it ends. Its parent's pid names the
   /// scope it runs in (`caldo-agent-<pid>.scope`, [agentScope]), to ask
   /// the journal why it went if it went without a word.
   static const _script = r'''
 b=$1; shift
-# Only this detached group receives a cancellation from its startup pipe.
-# TERM lets the systemd wrapper stop its scope before the group is forced down.
 exec 4<&0
 (
-  if IFS= read -r decision && [ "$decision" = abandon ]; then
-    trap '' TERM
-    kill -TERM 0
-    sleep 0.1
-    kill -KILL 0
-  fi
+  IFS= read -r decision && [ "$decision" = start ] || exit 1
+  exec 3<>"$b.in"
+  exec "$@" <&3 >>"$b.out" 2>>"$b.err" 3<&-
 ) <&4 4<&- &
+child=$!
 exec 4<&-
-exec 3<>"$b.in"
-"$@" <&3 >>"$b.out" 2>>"$b.err" 3<&- &
-echo "$! $$ $PPID" > "$b.pid.next" && mv "$b.pid.next" "$b.pid"
-wait $!
-echo $? > "$b.code.next" && mv "$b.code.next" "$b.code"
+record="$child $$ $PPID"
+printf '%s\n' "$record"
+wait "$child"
+code=$?
+if [ "$(cat "$b.pid" 2>/dev/null)" = "$record" ]; then
+  echo "$code" > "$b.code.next" && mv "$b.code.next" "$b.code"
+fi
 ''';
 
   /// Runs [argv] in [cwd], its files at [base], with [environment] added
@@ -76,14 +76,7 @@ echo $? > "$b.code.next" && mv "$b.code.next" "$b.code"
       throw StateError('No pipe for it: ${pipe.stderr}'.trim());
     }
     File('$base.out').createSync();
-    final launch = agentScope([
-      'sh',
-      '-c',
-      _script,
-      'sh',
-      base,
-      ...argv,
-    ], errors: '$base.err');
+    final launch = agentScope(['sh', '-c', _script, 'sh', base, ...argv]);
     final launcher = await Process.start(
       launch.first,
       launch.sublist(1),
@@ -91,29 +84,46 @@ echo $? > "$b.code.next" && mv "$b.code.next" "$b.code"
       environment: environment,
       mode: ProcessStartMode.detachedWithStdio,
     );
-    final ended = Completer<void>();
-    final output = launcher.stdout.listen(null, onDone: ended.complete);
-    final stderr = launcher.stderr.listen(null);
+    final ready = Completer<String?>();
+    final pids = RegExp(r'^[1-9]\d*( [1-9]\d*){2}$');
+    final output = launcher.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(
+          (line) {
+            if (!ready.isCompleted && pids.hasMatch(line)) ready.complete(line);
+          },
+          onDone: () {
+            if (!ready.isCompleted) ready.complete(null);
+          },
+        );
+    final errors = StringBuffer();
+    final stderr = launcher.stderr
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .listen(errors.write);
     // Starting a scope under a slice short of memory has taken 7s; 5s was
     // given, and the program came up after it was called failed — then the
     // next message started a second on the same session beside it.
     try {
-      final until = DateTime.now().add(startWithin);
-      while (DateTime.now().isBefore(until)) {
+      final record = startWithin <= Duration.zero
+          ? null
+          : await ready.future.timeout(startWithin, onTimeout: () => null);
+      if (record != null) {
+        File('$base.pid').writeAsStringSync('$record\n');
         final kept = _read(base, 0);
         if (kept != null) {
-          await _releaseStartup(launcher.stdin);
+          launcher.stdin.writeln('start');
           return kept;
         }
-        await Future<void>.delayed(const Duration(milliseconds: 10));
       }
-      await _releaseStartup(launcher.stdin, abandon: true);
-      await ended.future;
-      final errors = File('$base.err');
-      final why = errors.existsSync() ? errors.readAsStringSync().trim() : '';
       clear(base);
-      throw StateError('${argv.first} did not start. $why'.trim());
+      throw StateError('${argv.first} did not start. $errors'.trim());
     } finally {
+      try {
+        await launcher.stdin.close();
+      } on SocketException {
+        // The launch has already closed its end.
+      }
       await output.cancel();
       await stderr.cancel();
     }
@@ -121,20 +131,6 @@ echo $? > "$b.code.next" && mv "$b.code.next" "$b.code"
 
   /// How long a program is given to come up.
   static Duration startWithin = const Duration(seconds: 30);
-
-  /// EOF lets a successful launch run apart. An abort goes to the same
-  /// pipe, even if the launcher's PID has since been reused.
-  static Future<void> _releaseStartup(
-    IOSink input, {
-    bool abandon = false,
-  }) async {
-    try {
-      if (abandon) input.writeln('abandon');
-      await input.close();
-    } on SocketException {
-      // The launch has already closed its end.
-    }
-  }
 
   /// The program started at [base] by a worker before this one, read up to
   /// [offset]: running still, or ended with its last words unread; null if
