@@ -329,8 +329,7 @@ class Account {
   Future<void> deleteAccount() async {
     // The files first: the server keeps them apart from the account, and
     // nothing could reach them once it is gone.
-    final files = _Files(this);
-    await files.remove([...(await files.list()).keys]);
+    await _Files(this).removeAll();
     await _client!.rpc('delete_account');
     await signOut();
   }
@@ -396,8 +395,8 @@ class _Files implements FileStore {
   static const _page = 1000;
 
   @override
-  Future<Map<String, DateTime>> list() async {
-    final kept = <String, DateTime>{};
+  Future<Set<String>> list() async {
+    final kept = <String>{};
     for (var offset = 0; ; offset += _page) {
       final page = await _bucket.list(
         path: _home,
@@ -406,7 +405,7 @@ class _Files implements FileStore {
       for (final f in page) {
         // A folder has no id; there are none in a home of files alone.
         if (f.id == null) continue;
-        kept[f.name] = DateTime.tryParse(f.createdAt ?? '') ?? DateTime.now();
+        kept.add(f.name);
       }
       if (page.length < _page) return kept;
     }
@@ -436,8 +435,8 @@ class _Files implements FileStore {
     }
   }
 
-  @override
-  Future<void> remove(List<String> keys) async {
+  Future<void> removeAll() async {
+    final keys = (await list()).toList();
     for (var i = 0; i < keys.length; i += _page) {
       final some = keys.sublist(i, (i + _page).clamp(0, keys.length));
       await _bucket.remove([for (final k in some) '$_home/$k']);

@@ -453,19 +453,33 @@ void main() {
       expect(server.kept!.kept[folder]!.$2, made, reason: 'not sent again');
     });
 
-    test('a file no task names goes from the server after a day', () async {
+    test('a stale device leaves a referenced cloud file available', () async {
+      await b.round();
+      final store = server.kept!
+        ..now = DateTime.now().subtract(const Duration(days: 2));
+      await a.attach('Receipt', folder, 'paid');
+      await a.round();
+
+      expect(await b.named('Receipt'), isNull);
+      // A file pass can run before this device has pulled the new task.
+      expect(await b.sync.files.carry(store), isFalse);
+      expect(store.kept, contains(folder));
+
+      await b.round();
+      expect(await b.copyOf(folder).readAsString(), 'paid');
+    });
+
+    test('removing an attachment leaves cloud cleanup to the server', () async {
+      final store = server.kept!
+        ..now = DateTime.now().subtract(const Duration(days: 2));
       final task = await a.attach('Receipt', folder, 'paid');
       await a.round();
+      expect(store.kept, contains(folder));
+
       await a.db.update(task.copyWith(attachments: const []));
       await a.round();
-      expect(server.kept!.kept, contains(folder), reason: 'a day to be named');
-
-      final store = server.kept!;
-      await a.sync.files.carry(
-        store,
-        now: DateTime.now().add(const Duration(days: 1, minutes: 1)),
-      );
-      expect(store.kept, isEmpty);
+      expect((await a.named('Receipt'))!.attachments, isEmpty);
+      expect(store.kept, contains(folder));
     });
 
     test('a file named anywhere but its own folder is left alone', () {
