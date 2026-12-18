@@ -70,6 +70,11 @@ class SyncFixture(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        storage_prefix = "/storage/v1/object/"
+        if self.path.startswith(storage_prefix):
+            self.server.requests.append((self.path, None))
+            self.reply(200, {"Key": self.path.removeprefix(storage_prefix)})
+            return
         value = json.loads(body) if body else {}
         self.server.requests.append((self.path, value))
         if self.path.endswith("/sync_push_task_edits"):
