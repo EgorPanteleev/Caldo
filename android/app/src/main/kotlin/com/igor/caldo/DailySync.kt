@@ -1,6 +1,8 @@
 package com.igor.caldo
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -85,6 +87,29 @@ class DailySync(context: Context, params: WorkerParameters) :
         private const val PATIENCE = 8 * 60_000L
 
         internal val engines = SyncEngines<MethodChannel>()
+
+        /** Dart answers only after auth stops and the last token reaches disk. */
+        internal fun retire(engine: MethodChannel, dispose: () -> Unit) {
+            val main = Handler(Looper.getMainLooper())
+            engines.retire(engine, shutdown = { finished ->
+                fun ask() {
+                    engine.invokeMethod("retire", null, object : MethodChannel.Result {
+                        override fun success(result: Any?) {
+                            if (result == true) finished() else retry()
+                        }
+
+                        override fun error(code: String, message: String?, details: Any?) = retry()
+
+                        override fun notImplemented() = retry()
+
+                        private fun retry() {
+                            main.postDelayed({ ask() }, 1_000L)
+                        }
+                    })
+                }
+                ask()
+            }, dispose = dispose)
+        }
 
         /** While signed in. Kept as it is if already booked. */
         fun keep(context: Context) {
