@@ -15,10 +15,11 @@ import 'package:timezone/timezone.dart' as tz;
 import '../l10n/strings.dart';
 import '../models/special_day.dart';
 import '../models/task.dart';
+import '../models/task_agenda.dart';
 import '../models/task_list.dart';
-import '../providers/task_provider.dart' show TaskProvider, dayOf, daysBetween;
 import '../theme/app_theme.dart' show AppColors;
 import '../utils/dates.dart';
+import '../utils/days.dart';
 import '../utils/platform.dart';
 import 'background.dart';
 import 'desktop.dart';
@@ -83,7 +84,7 @@ class Reminders {
   /// that is what they are set from. Android caps how many alarms one app may
   /// hold, and a task two months out does not need its alarm booked today:
   /// every save re-syncs, so the window keeps moving forward on its own.
-  static const _horizon = Duration(days: TaskProvider.agendaDays + 1);
+  static const _horizon = Duration(days: taskAgendaDays + 1);
 
   /// The most alarms held at once, soonest first.
   static const _limit = 60;

@@ -6,11 +6,10 @@ import '../data/holidays.dart';
 import '../db/database.dart';
 import '../models/special_day.dart';
 import '../models/task.dart';
+import '../models/task_agenda.dart';
 import '../models/task_list.dart';
 import '../services/background.dart';
-import '../services/reminders.dart';
-import '../services/sync.dart';
-import '../services/today_widget.dart';
+import '../services/task_effects.dart';
 import '../utils/days.dart';
 import 'settings_provider.dart';
 
@@ -20,10 +19,12 @@ export '../utils/days.dart';
 /// agenda, exposing CRUD to the UI.
 class TaskProvider extends ChangeNotifier {
   final AppDatabase _db = AppDatabase.instance;
+  final TaskEffects _effects;
 
   /// A reminder's buttons and the widget change tasks without going through
   /// here; when they do, the lists are read back as after any other change.
-  TaskProvider() {
+  TaskProvider({TaskEffects? effects})
+    : _effects = effects ?? TaskEffects.instance {
     Background.changed.addListener(_changedOutside);
   }
 
@@ -108,6 +109,14 @@ class TaskProvider extends ChangeNotifier {
   List<Task> get allOverdue => _allOverdue;
   Map<DateTime, List<Task>> get allUpcomingByDay => _allUpcomingByDay;
 
+  /// The unfiltered agenda shared with reminders and the home-screen widget.
+  TaskAgenda get agenda => (
+    lists: _lists,
+    overdue: _allOverdue,
+    upcoming: _allUpcoming,
+    upcomingByDay: _allUpcomingByDay,
+  );
+
   /// The group a task goes into when nothing says otherwise — the oldest,
   /// "Personal" unless it was renamed, wherever it has been dragged to. It
   /// cannot be deleted.
@@ -160,7 +169,7 @@ class TaskProvider extends ChangeNotifier {
   }
 
   /// How many days ahead the Tasks screen looks.
-  static const agendaDays = 30;
+  static const agendaDays = taskAgendaDays;
 
   // ---- Special days -------------------------------------------------------
 
@@ -414,33 +423,13 @@ class TaskProvider extends ChangeNotifier {
     _narrow();
   }
 
-  /// Every path that changes a task ends in a read of the agenda, which makes
-  /// that the one place the alarms have to be put back in step — an edited
-  /// date, a tick, a deletion. They are set from what is already loaded rather
-  /// than from a query of their own, so the reminder horizon is the agenda's,
-  /// and after the notify rather than before it: alarms are set on the
-  /// platform's main thread, which is also the one that hands out frames, and
-  /// the lists should be on screen — their cards sliding — first.
-  ///
-  /// The overdue backlog goes in with the days to come: its tasks' own times
-  /// have passed, but one snoozed late in the evening comes back after
-  /// midnight, by which time it is in the backlog.
-  ///
-  /// The home-screen widget is redrawn from the same read, for the same
-  /// reason the alarms are: every change ends here.
-  Future<void> _afterRead() async {
-    Reminders.instance.lists = _lists;
-    await Reminders.instance.sync([
-      ..._allOverdue,
-      ..._allUpcoming,
-      // Only read when there are alarms to set from it.
-      if (Reminders.instance.ready) ...await remindedAhead(),
-    ], days: _specialDays);
-    await TodayWidget.publish(this);
-    // The same reasoning brings the account in: whatever changed here, a
-    // round goes up shortly after — if anything here is still to go.
-    Sync.instance.sendSoon();
-  }
+  /// Notify the screens first so cards can begin sliding into place before
+  /// alarm booking makes calls on the platform's main thread.
+  Future<void> _afterRead() => _effects.refresh(
+    () => agenda,
+    specialDays: _specialDays,
+    remindedAhead: remindedAhead,
+  );
 
   /// The tasks past the agenda's last day that may still be announced
   /// within it: one due in five weeks, asked to be reminded two weeks

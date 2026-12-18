@@ -6,9 +6,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/strings.dart';
 import '../models/task.dart';
+import '../models/task_agenda.dart';
 import '../models/task_list.dart';
 import '../providers/settings_provider.dart';
-import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 
 /// Hands the home-screen widget what it shows (`TodayWidget.kt`).
@@ -31,7 +31,7 @@ class TodayWidget {
 
   /// What was last published from, so a change of language can write the
   /// copy again without waiting for the lists to be read.
-  static TaskProvider? _last;
+  static TaskAgenda? _last;
 
   static void enable() => _enabled = true;
 
@@ -72,17 +72,18 @@ class TodayWidget {
     }
   }
 
-  /// Writes what [tasks] has loaded: the overdue backlog and then the dated
+  /// Writes the full [agenda]: the overdue backlog and then the dated
   /// days in order, each in the order its screen shows it. Undated tasks
   /// stay out — the widget is about what is due.
-  static Future<void> publish(TaskProvider tasks) async {
+  static Future<void> publish(TaskAgenda agenda) async {
     if (!_enabled) return;
-    _last = tasks;
+    _last = agenda;
     try {
       final rows = [
-        for (final task in tasks.allOverdue) _row(task, tasks),
-        for (final day in tasks.allUpcomingByDay.keys.toList()..sort())
-          for (final task in tasks.allUpcomingByDay[day]!) _row(task, tasks),
+        for (final task in agenda.overdue) _row(task, agenda.lists),
+        for (final day in agenda.upcomingByDay.keys.toList()..sort())
+          for (final task in agenda.upcomingByDay[day]!)
+            _row(task, agenda.lists),
       ];
       // Written every time, though most re-reads of the lists change
       // nothing the widget shows: Android only reports a value that differs
@@ -116,7 +117,7 @@ class TodayWidget {
     if (last != null) await publish(last);
   }
 
-  static Map<String, Object?> _row(Task task, TaskProvider tasks) {
+  static Map<String, Object?> _row(Task task, List<TaskList> lists) {
     final due = task.due!;
     String two(int n) => n.toString().padLeft(2, '0');
     return {
@@ -136,7 +137,7 @@ class TodayWidget {
       'repeats': task.rollsOn,
       'colour': colorOfTask(
         task,
-        tasks.listById(task.listId),
+        lists.where((list) => list.id == task.listId).firstOrNull,
         fallback: AppColors.accent,
       ).toARGB32(),
     };
