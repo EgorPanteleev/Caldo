@@ -222,11 +222,18 @@ class SyncStore {
         final base = acknowledged == null
             ? known.snapshot
             : acknowledged.mutation.snapshot;
+        // A rejected edit can observe a tombstone without making that
+        // tombstone the base for subsequent patches.
+        final revision = switch (acknowledged) {
+          (mutation: final sent, receipt: final receipt) =>
+            receipt.applied ? receipt.revision : sent.base,
+          null => known.revision,
+        };
         final mutation =
             known.pending ??
             TaskMutation(
               newUuid(),
-              acknowledged?.receipt.revision ?? known.revision,
+              revision,
               row.data,
               _taskPatch(base, row.data),
             );

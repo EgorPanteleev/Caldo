@@ -197,6 +197,44 @@ void main() {
     expect(await a.dirty(), 0);
   });
 
+  test(
+    'a rejected edit cannot borrow a tombstone after a failed pull',
+    () async {
+      await a.db.update(
+        (await a.named('Original'))!.copyWith(title: 'Offline'),
+      );
+      await b.db.delete((await b.named('Original'))!.id!);
+      await b.round();
+
+      server.beforePull = () async {
+        server.beforePull = null;
+        throw StateError('pull lost after rejected receipt');
+      };
+      await a.round();
+      expect(a.sync.error.value, isA<StateError>());
+      expect(await a.named('Offline'), isNotNull);
+      final rejected = server.receivedEdits.last;
+
+      await a.db.close();
+      await a.db.update(
+        (await a.named('Offline'))!.copyWith(notes: 'Later edit'),
+      );
+      await a.round();
+
+      final row = (await server.pull(
+        0,
+        500,
+      )).singleWhere((r) => r.uuid == uuid);
+      expect(row.deleted, isTrue);
+      expect(row.data, isNull);
+      expect(server.receivedEdits.last.id, isNot(rejected.id));
+      expect(server.receivedEdits.last.base, rejected.base);
+      expect(await a.named('Offline'), isNull);
+      expect(await a.dirty(), 0);
+      expect(a.sync.error.value, isNull);
+    },
+  );
+
   test('undo of an in-flight deletion restores against its receipt', () async {
     final raw = await a.raw;
     final original = (await raw.query(
@@ -217,6 +255,43 @@ void main() {
     expect(await b.named('Original'), isNotNull);
     expect(await a.dirty(), 0);
   });
+
+  test(
+    'undo uses the acknowledged local tombstone even if its pull failed',
+    () async {
+      final raw = await a.raw;
+      final original = (await raw.query(
+        'tasks',
+        where: 'id = ?',
+        whereArgs: [id],
+      )).single;
+      await a.db.delete(id);
+      server.beforePull = () async {
+        server.beforePull = null;
+        throw StateError('pull lost after accepting the deletion');
+      };
+      await a.round();
+      expect(a.sync.error.value, isA<StateError>());
+      final deleted = (await server.pull(
+        0,
+        500,
+      )).singleWhere((r) => r.uuid == uuid);
+      expect(deleted.deleted, isTrue);
+
+      await a.db.close();
+      await (await a.raw).insert('tasks', original);
+      await a.round();
+      await b.round();
+
+      final undo = server.receivedEdits.last;
+      expect(undo.base, deleted.seq);
+      expect(undo.fields['title'], 'Original');
+      expect(server.dataOf('tasks', uuid)?['title'], 'Original');
+      expect(await b.named('Original'), isNotNull);
+      expect(await a.dirty(), 0);
+      expect(a.sync.error.value, isNull);
+    },
+  );
 
   test('a patch can name a parent created in the same round', () async {
     final parent = await a.add('Parent');
