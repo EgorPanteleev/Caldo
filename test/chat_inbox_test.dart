@@ -138,7 +138,141 @@ class _Remote implements SupabaseRemote {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _OpeningTalk extends Talk {
+  int starts = 0;
+  final openings = <(String?, String)>[];
+
+  _OpeningTalk(super.ask, super.sink, {required super.dir});
+
+  @override
+  Future<void> start({
+    required String files,
+    String? resume,
+    bool fork = false,
+  }) async => starts++;
+
+  @override
+  Future<void> say(
+    String text, {
+    String? id,
+    List<Given> files = const [],
+    Map? sender,
+    String? before,
+    Map<String, Object?>? shownAs,
+    bool confirm = false,
+  }) async => openings.add((id, text));
+
+  @override
+  Future<void> close() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
+  for (final (source, wakeFailure) in [
+    ('new', 503),
+    ('waiting', 503),
+    ('new', 403),
+  ]) {
+    test(
+      'automatic scoped start from $source handles HTTP $wakeFailure',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('caldo_auto_start');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final row = <String, Object?>{
+          'id': _chat,
+          'worker_id': _worker,
+          'agent': 'shell',
+          'mode': 'chat',
+          'state': source,
+          'prompt': 'Open this once.',
+        };
+        final writes = <String>[];
+        final client = SupabaseClient(
+          'http://localhost:54321',
+          'test-key',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          httpClient: MockClient((request) async {
+            final table = request.url.pathSegments.last;
+            http.Response answer(Object? value) =>
+                http.Response(jsonEncode(value), 200, request: request);
+            if (table == 'chat_items') return answer([]);
+            expect(table, 'chats');
+            if (request.method == 'GET') return answer([row]);
+            final filter = request.url.queryParameters;
+            if (filter['state'] case final eligible?
+                when eligible != 'eq.${row['state']}') {
+              return answer([]);
+            }
+            final change = jsonDecode(request.body) as Map<String, dynamic>;
+            if (change['state'] case final String state) writes.add(state);
+            row.addAll(change);
+            return filter.containsKey('select')
+                ? answer(row)
+                : http.Response('', 204, request: request);
+          }),
+        );
+        addTearDown(client.dispose);
+        var checks = 0;
+        final access = ScopedWorker(
+          WorkerCredential(
+            server: 'https://worker.example.invalid',
+            account: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            worker: _worker,
+            token: 'c' * 64,
+          ),
+          client: MockClient((request) async {
+            expect(request.url.pathSegments.last, 'scoped_worker_chat');
+            if (++checks == 2) return http.Response('', wakeFailure);
+            return http.Response(
+              jsonEncode([
+                {'id': _chat, 'mode': row['mode'], 'state': row['state']},
+              ]),
+              200,
+            );
+          }),
+        );
+        addTearDown(access.close);
+        final talks = <_OpeningTalk>[];
+        final worker = Worker(
+          remote: _Remote(client),
+          scoped: access,
+          tmux: Tmux(dir: dir.path),
+          book: AgentBook(home: dir.path, config: dir.path),
+          state: WorkerState(File('${dir.path}/worker.json'))..id = _worker,
+          home: dir.path,
+          log: (_) {},
+          makeTalk: (_, ask, sink, dir, {given, promptFile}) {
+            final talk = _OpeningTalk(ask, sink, dir: dir);
+            talks.add(talk);
+            return talk;
+          },
+        );
+
+        await worker.takeAskedForTest(_chat, source);
+        expect(checks, 2);
+        expect(talks, isEmpty);
+        expect(row['prompt'], 'Open this once.');
+        if (wakeFailure == 403) {
+          expect(row['state'], 'failed');
+          expect(row['note'], contains('HTTP 403'));
+          expect(writes, ['failed']);
+          return;
+        }
+
+        expect(row['state'], source);
+        expect(writes, isEmpty);
+        await worker.takeAskedForTest(_chat, source);
+        await worker.takeAskedForTest(_chat, source);
+        expect(row['state'], 'running');
+        expect(writes, ['running']);
+        expect(talks.single.starts, 1);
+        expect(talks.single.openings, [('uopening', 'Open this once.')]);
+      },
+    );
+  }
+
   for (final (code, failsOnWake, description, issue) in [
     (
       503,
