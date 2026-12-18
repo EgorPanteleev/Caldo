@@ -49,6 +49,8 @@ void main() {
     final items = <Map<String, dynamic>>[];
     final replies = <Map<String, dynamic>>[];
     final attempts = <Map<String, dynamic>>[];
+    final sequences = <Object?, int>{};
+    var nextSequence = 20;
     final state = WorkerState(File('${dir.path}/state'));
     final scoped = enrolled
         ? ScopedWorker(
@@ -63,12 +65,17 @@ void main() {
               final data = (jsonDecode(request.body) as Map)
                   .cast<String, dynamic>();
               expect(data['p_chat'], ask.id);
+              expect(data, isNot(contains('p_seq')));
               attempts.add(data);
-              if (attempts.length == 1) return http.Response('', 503);
+              final seq = sequences.putIfAbsent(
+                data['p_item'],
+                () => nextSequence++,
+              );
               if (!replies.any((reply) => reply['p_item'] == data['p_item'])) {
                 replies.add(data);
               }
-              return http.Response(jsonEncode(data['p_seq']), 200);
+              if (attempts.length == 1) return http.Response('', 503);
+              return http.Response(jsonEncode(seq), 200);
             }),
           )
         : null;
@@ -84,9 +91,19 @@ void main() {
           if (row['state'] case final String state) states.add(state);
         }
         if (table == 'chat_items' && request.method == 'POST') {
-          items.addAll(
-            (jsonDecode(request.body) as List).cast<Map<String, dynamic>>(),
-          );
+          final rows = (jsonDecode(request.body) as List)
+              .cast<Map<String, dynamic>>();
+          if (enrolled) {
+            for (final row in rows) {
+              row['seq'] = sequences.putIfAbsent(
+                row['id'],
+                () => nextSequence++,
+              );
+            }
+            items.addAll(rows);
+            return http.Response(jsonEncode(rows), 200, request: request);
+          }
+          items.addAll(rows);
         }
         if (request.method == 'GET') {
           return http.Response('[]', 200, request: request);
@@ -158,7 +175,10 @@ IFS= read -r unused
         'first',
         'first',
       ]);
-      expect(attempts[0]['p_seq'], attempts[1]['p_seq']);
+      expect(attempts[0], attempts[1]);
+      expect(sequences['first'], 21);
+      expect(sequences['second']!, greaterThan(sequences['first']!));
+      expect(sequences['third']!, greaterThan(sequences['second']!));
       expect(items.where((item) => item['kind'] == 'text'), isEmpty);
       expect(items.where((item) => item['kind'] == 'user'), hasLength(3));
     }

@@ -88,9 +88,13 @@ class TranscriptWriter {
   Future<void> _retry(Iterable<TranscriptRow> rows, Object error) async {
     if (_discarded) return;
     _log('items not sent: $error');
-    for (final row in rows) {
-      _queue.putIfAbsent(row['id'] as String, () => row);
-    }
+    final waiting = {
+      for (final row in rows) row['id'] as String: row,
+      ..._queue,
+    };
+    _queue
+      ..clear()
+      ..addAll(waiting);
     await Future<void>.delayed(_retryDelay);
   }
 }
