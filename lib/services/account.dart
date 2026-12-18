@@ -96,7 +96,7 @@ class Account {
   /// only for one round.
   bool _quiet = false;
 
-  Future<void> enable() async {
+  Future<void> enable({Future<bool> Function()? refreshDates}) async {
     final prefs = await SharedPreferences.getInstance();
     final address = prefs.getString(_serverKey) ?? _builtServer;
     server.value = address.isEmpty ? null : address;
@@ -105,6 +105,10 @@ class Account {
         if (call.method == 'retire') {
           await _retire();
           return true;
+        }
+        if (call.method == 'refreshDates') {
+          if (_retiring || await _opening == false) return false;
+          return await refreshDates?.call();
         }
         if (call.method != 'sync') return null;
         if (_retiring || await _opening == false) return false;

@@ -312,6 +312,7 @@ void main() {
     'a v17 database replays clean task baselines without sending them',
     () async {
       final raw = await a.raw;
+      await dropCivilDateColumn(raw);
       await raw.execute('DROP TABLE task_revisions');
       await raw.execute('DROP TABLE sync_rejected');
       await raw.execute('DROP TRIGGER sync_task_reparented');
@@ -415,6 +416,7 @@ void main() {
         'parent_uuid': parentUuid,
       });
       await raw.update('sync_rejected', {'attempted_schema': 18});
+      await dropCivilDateColumn(raw);
       await raw.execute('DROP TABLE task_revisions');
       await raw.execute('PRAGMA user_version = 18');
       await a.db.close();

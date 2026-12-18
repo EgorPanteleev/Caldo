@@ -487,7 +487,8 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
           listId: listId,
           title: _title.text.trim(),
           notes: _notes.text.trim(),
-          dueAt: due?.millisecondsSinceEpoch,
+          dueAt: _time == null ? null : due?.millisecondsSinceEpoch,
+          dueDate: _time == null && due != null ? CivilDate.of(due) : null,
           hasTime: _time != null,
           priority: _priority,
           repeat: due == null ? Repeat.none : _repeat,
@@ -526,6 +527,9 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
       final dueMoved = dueMs != existing.dueAt || hasTime != existing.hasTime;
       final dueAt = dueMoved ? dueMs : current.dueAt;
       final timed = dueMoved ? hasTime : current.hasTime;
+      final date = dueMoved && due != null
+          ? CivilDate.of(due)
+          : current.dueDate;
       final remindBefore = kept(
         _remindBefore,
         existing.remindBefore,
@@ -552,7 +556,8 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
           listId: kept(listId, existing.listId, current.listId),
           title: kept(title, existing.title.trim(), current.title),
           notes: kept(notes, existing.notes.trim(), current.notes),
-          dueAt: dueAt,
+          dueAt: timed ? dueAt : null,
+          dueDate: timed ? null : date,
           clearDueAt: dueAt == null,
           hasTime: timed,
           priority: kept(_priority, existing.priority, current.priority),

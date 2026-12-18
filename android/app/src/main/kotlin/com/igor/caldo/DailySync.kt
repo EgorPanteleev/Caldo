@@ -1,16 +1,21 @@
 package com.igor.caldo
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -35,6 +40,8 @@ class DailySync(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.Main) {
+        val refreshDates = inputData.getBoolean(REFRESH_DATES, false)
+        val method = if (refreshDates) "refreshDates" else "sync"
         val reached = suspendCancellableCoroutine { going ->
             val answer = { result: Any? ->
                 // Only a round that says it reached the server counts: an
@@ -44,7 +51,7 @@ class DailySync(context: Context, params: WorkerParameters) :
             val app = engines.foreground
             if (app != null) {
                 app.invokeMethod(
-                    "sync",
+                    method,
                     null,
                     object : MethodChannel.Result {
                         override fun success(result: Any?) = answer(result)
@@ -56,13 +63,15 @@ class DailySync(context: Context, params: WorkerParameters) :
                     },
                 )
             } else if (engines.beginHeadless()) {
-                // The widget's engine has no activity to ask where the
-                // attachments are kept.
-                val attachments = File(applicationContext.filesDir, Attachments.DIR).path
+                // A sync needs the attachments folder in the widget engine,
+                // which has no Activity. Date refresh only reads SQLite.
+                val args = if (refreshDates) emptyMap() else mapOf(
+                    "attachments" to File(applicationContext.filesDir, Attachments.DIR).path,
+                )
                 Headless.call(
                     applicationContext,
-                    "sync",
-                    mapOf("attachments" to attachments),
+                    method,
+                    args,
                     PATIENCE,
                     settled = engines::endHeadless,
                     done = answer,
@@ -71,13 +80,13 @@ class DailySync(context: Context, params: WorkerParameters) :
                 answer(false)
             }
         }
-        // Offline after all, or the server asleep: again in a while rather
-        // than in twelve hours.
+        // A failed handoff or a server asleep: try again soon.
         if (reached) Result.success() else Result.retry()
     }
 
     companion object {
         private const val NAME = "caldo-sync"
+        private const val REFRESH_DATES = "refresh-dates"
 
         /**
          * A cold engine, a renewed session, a round of a few pages and the
@@ -132,5 +141,24 @@ class DailySync(context: Context, params: WorkerParameters) :
         fun stop(context: Context) {
             WorkManager.getInstance(context).cancelUniqueWork(NAME)
         }
+
+        /** Rescheduling civil reminders is local, even on a signed-out device. */
+        fun zoneChanged(context: Context) {
+            val request = OneTimeWorkRequestBuilder<DailySync>()
+                .setInputData(workDataOf(REFRESH_DATES to true))
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "caldo-time-zone",
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                request,
+            )
+        }
+    }
+}
+
+/** Rebuild local alarm times when the system's time zone changes. */
+class TimeZoneChange : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_TIMEZONE_CHANGED) DailySync.zoneChanged(context)
     }
 }

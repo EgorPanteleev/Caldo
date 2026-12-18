@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 
 import '../mcp/book.dart' show newUuid;
+import '../models/task.dart';
+import '../utils/days.dart';
 import 'database.dart';
 
 part 'task_revisions.dart';
@@ -193,7 +195,7 @@ class SyncStore {
       for (final MapEntry(:key, :value) in r.entries)
         if (!_local.contains(key) && !links.containsKey(key)) key: value,
     };
-    if (table == 'tasks') _toDay(data);
+    if (table == 'tasks') Task.dateToWire(data);
     return SyncRow(
       table: table,
       uuid: r['uuid'] as String,
@@ -299,30 +301,6 @@ class SyncStore {
         }
       });
     });
-  }
-
-  /// An all-day task is due on a day, not at an instant, and it travels as
-  /// one ("2026-11-16"). Here it is kept as the local midnight that starts
-  /// the day, and that instant sent as it is was a different day to a
-  /// device in another time zone: filed on the 16th in Moscow, it arrived
-  /// as the 15th in London, overdue. Each end turns the day into its own
-  /// midnight.
-  static void _toDay(Map<String, Object?> data) {
-    final due = data['due_at'];
-    if (data['has_time'] != 0 || due is! int) return;
-    final day = DateTime.fromMillisecondsSinceEpoch(due);
-    data['due_at'] =
-        '${day.year.toString().padLeft(4, '0')}-'
-        '${day.month.toString().padLeft(2, '0')}-'
-        '${day.day.toString().padLeft(2, '0')}';
-  }
-
-  static Object? _localDueAt(Object? due) {
-    if (due is! String) return due;
-    // Parsed without a zone, a date is this device's own midnight.
-    final day = DateTime.tryParse(due);
-    if (day == null) throw _Rejection.invalidPayload;
-    return day.millisecondsSinceEpoch;
   }
 
   /// SQLite may store text or a fraction in an integer column. The model
@@ -723,17 +701,37 @@ class SyncStore {
       final value = data[name];
       if (value != null && value is! String) throw _Rejection.invalidPayload;
     }
-    return {
+    final task = r.table == 'tasks';
+    final values = {
       for (final MapEntry(:key, :value) in data.entries)
-        if (!_local.contains(key))
+        if (!_local.contains(key) &&
+            !(task && (key == 'due_day' || key == 'due_at')))
           if (columns[key] case final String type)
-            key: _readableValue(
-              type,
-              r.table == 'tasks' && key == 'due_at'
-                  ? _localDueAt(value)
-                  : value,
-            ),
+            key: _readableValue(type, value),
     };
+    if (task && data.containsKey('due_at')) {
+      final wire = data['due_at'];
+      final timed = values['has_time'] == 1;
+      final int? instant;
+      final CivilDate? day;
+      if (wire is String) {
+        if (timed) throw _Rejection.invalidPayload;
+        day = CivilDate.tryParse(wire) ?? (throw _Rejection.invalidPayload);
+        instant = null;
+      } else {
+        instant = _readableValue('INTEGER', wire) as int?;
+        try {
+          day = !timed && instant != null
+              ? CivilDate.fromLegacy(instant)
+              : null;
+        } on ArgumentError {
+          throw _Rejection.invalidPayload;
+        }
+      }
+      values['due_at'] = timed ? instant : null;
+      values['due_day'] = day?.toString();
+    }
+    return values;
   }
 
   /// Remembers a remote parent even if only its subtask could be applied.

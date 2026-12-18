@@ -1,0 +1,357 @@
+import 'dart:convert';
+
+import 'package:caldo/db/database.dart';
+import 'package:caldo/db/sync_store.dart';
+import 'package:caldo/mcp/book.dart';
+import 'package:caldo/models/task.dart';
+import 'package:caldo/services/backup.dart';
+import 'package:caldo/services/reminders.dart';
+import 'package:caldo/services/sync.dart';
+import 'package:caldo/utils/days.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/data/latest_all.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+
+import 'support/fake_server.dart';
+import 'support/test_db.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() {
+    initTestDatabase();
+    tzdata.initializeTimeZones();
+  });
+
+  final march = CivilDate.of(DateTime.utc(2026, 3, 29));
+  final instant = DateTime.utc(2026, 3, 29, 1, 30).millisecondsSinceEpoch;
+
+  Task task(
+    String title, {
+    CivilDate? day,
+    int? time,
+    Repeat repeat = Repeat.none,
+  }) => Task(
+    title: title,
+    listId: 1,
+    id: 1,
+    createdAt: 0,
+    dueDate: day,
+    dueAt: time,
+    hasTime: time != null,
+    repeat: repeat,
+  );
+
+  test(
+    'a civil date projects into each zone and survives the DST crossing',
+    () {
+      final berlin = tz.getLocation('Europe/Berlin');
+      final pacific = tz.getLocation('America/Los_Angeles');
+      final allDay = task('All day', day: march, repeat: Repeat.daily);
+      final timed = task('Timed', time: instant);
+      for (final (zone, hour) in [(berlin, 7), (pacific, 16)]) {
+        expect(
+          Reminders.whenToAnnounce(allDay, 9 * 60, zone: zone)?.toUtc(),
+          DateTime.utc(2026, 3, 29, hour),
+        );
+        expect(
+          Reminders.whenToAnnounce(
+            timed,
+            9 * 60,
+            zone: zone,
+          )?.millisecondsSinceEpoch,
+          instant,
+        );
+      }
+      final announcedEarly = allDay.copyWith(
+        remindBefore: Duration.minutesPerDay,
+      );
+      expect(
+        Reminders.whenToAnnounce(announcedEarly, 9 * 60, zone: berlin)?.toUtc(),
+        DateTime.utc(2026, 3, 28, 8),
+      );
+      final tick = allDay.completed(
+        DateTime(2026, 3, 29, 15).millisecondsSinceEpoch,
+      );
+      expect(tick.dueDate.toString(), '2026-03-30');
+      expect(tick.toMap()['due_at'], isNull);
+      expect(
+        Reminders.whenToAnnounce(tick, 9 * 60, zone: berlin)?.toUtc(),
+        DateTime.utc(2026, 3, 30, 7),
+      );
+      expect(CivilDate.tryParse('2026-02-29'), isNull);
+      expect(CivilDate.tryParse('2026-03-29T00:00:00Z'), isNull);
+    },
+  );
+
+  test(
+    'v20 upgrades visible legacy dates without stamping a sync edit',
+    () async {
+      final db = AppDatabase.named('civil_upgrade.db');
+      addTearDown(db.close);
+      var raw = await db.database;
+      await dropCivilDateColumn(raw);
+      final legacyAt = DateTime.utc(2026, 3, 28, 15).millisecondsSinceEpoch;
+      final legacy = await raw.insert('tasks', {
+        'title': 'Legacy',
+        'created_at': 0,
+        'due_at': legacyAt,
+      });
+      final timed = await raw.insert('tasks', {
+        'title': 'Timed',
+        'created_at': 0,
+        'due_at': instant,
+        'has_time': 1,
+      });
+      final synced = await raw.insert('tasks', {
+        'title': 'Synced before travel',
+        'created_at': 0,
+        'due_at': legacyAt,
+      });
+      final moved = await raw.insert('tasks', {
+        'title': 'Changed offline before upgrade',
+        'created_at': 0,
+        'due_at': legacyAt,
+      });
+      await raw.update('sync_state', {'applying': 1});
+      await raw.update(
+        'tasks',
+        {'updated_at': 42, 'dirty': 0},
+        where: 'id IN (?, ?)',
+        whereArgs: [legacy, synced],
+      );
+      final tracked = await raw.query(
+        'tasks',
+        columns: ['uuid'],
+        where: 'id IN (?, ?)',
+        whereArgs: [synced, moved],
+      );
+      for (final row in tracked) {
+        await raw.insert('task_revisions', {
+          'uuid': row['uuid'],
+          'revision': 15,
+          'snapshot': jsonEncode({'due_at': '2026-03-29', 'has_time': 0}),
+        });
+      }
+      await raw.update('sync_state', {
+        'applying': 0,
+        'account': '["caldo", "test"]',
+        'cursor': 17,
+      });
+      await raw.execute('PRAGMA user_version = 20');
+      await db.close();
+
+      raw = await db.database;
+      final migrated = (await raw.query(
+        'tasks',
+        where: 'id = ?',
+        whereArgs: [legacy],
+      )).single;
+      final expected = CivilDate.of(
+        DateTime.fromMillisecondsSinceEpoch(legacyAt),
+      );
+      expect(migrated['due_day'], expected.toString());
+      expect(migrated['due_at'], isNull);
+      expect(migrated['updated_at'], 42);
+      expect(migrated['dirty'], 0);
+      expect((await db.getTask(synced))!.dueDate.toString(), '2026-03-29');
+      expect((await db.getTask(moved))!.dueDate, expected);
+      final timedRow = (await raw.query(
+        'tasks',
+        where: 'id = ?',
+        whereArgs: [timed],
+      )).single;
+      expect(timedRow['due_day'], isNull);
+      expect(timedRow['due_at'], instant);
+      expect(await SyncStore(db).state(), ('["caldo", "test"]', 17));
+    },
+  );
+
+  test('queries use civil day boundaries and instant bounds', () async {
+    final db = AppDatabase.named('civil_query.db');
+    addTearDown(db.close);
+    await db.insert(
+      task(
+        'Past',
+        day: CivilDate.of(DateTime.utc(2026, 3, 28)),
+      ).copyWith(id: 5),
+    );
+    await db.insert(task('All day', day: march).copyWith(id: 6));
+    await db.insert(
+      task(
+        'Timed',
+        time: DateTime(2026, 3, 29, 12).millisecondsSinceEpoch,
+      ).copyWith(id: 7),
+    );
+    await db.insert(
+      task('End', day: CivilDate.of(DateTime.utc(2026, 3, 30))).copyWith(id: 8),
+    );
+    await db.insert(task('Undated').copyWith(id: 9));
+
+    final day = await db.getTasksInRange(
+      DateTime(2026, 3, 29),
+      DateTime(2026, 3, 30),
+    );
+    expect(day.map((t) => t.title), ['All day', 'Timed']);
+    expect((await db.getUndated()).map((t) => t.title), ['Undated']);
+    expect((await db.getOverdue(DateTime(2026, 3, 29))).map((t) => t.title), [
+      'Past',
+    ]);
+  });
+
+  test(
+    'sync and MCP share the legacy wire shape for the two due types',
+    () async {
+      final a = AppDatabase.named('civil_send.db');
+      final b = AppDatabase.named('civil_receive.db');
+      addTearDown(a.close);
+      addTearDown(b.close);
+      final server = FakeServer(revisioned: true);
+      final sender = Sync(SyncStore(a), server: server);
+      final receiver = Sync(SyncStore(b), server: server);
+      final allDay = await a.insert(task('All day', day: march));
+      await a.insert(task('Timed', time: instant).copyWith(id: 2));
+
+      await sender.run();
+      await receiver.run();
+
+      final rows = {
+        for (final row in await server.pull(0, 100))
+          if (row.table == 'tasks') row.data!['title']: row.data!,
+      };
+      expect(rows['All day']!['due_at'], '2026-03-29');
+      expect(rows['All day'], isNot(contains('due_day')));
+      expect(rows['Timed']!['due_at'], instant);
+      expect(Book.taskOf(rows['All day']!).dueDate, march);
+      expect(Book.taskOf(rows['Timed']!).dueAt, instant);
+      expect(Book.dataOf(allDay, 'list')['due_at'], '2026-03-29');
+      final received = await (await b.database).query(
+        'tasks',
+        orderBy: 'title',
+      );
+      expect(received.first['due_day'], '2026-03-29');
+      expect(received.first['due_at'], isNull);
+      expect(received.last['due_day'], isNull);
+      expect(received.last['due_at'], instant);
+
+      // Time and day stay coupled when the revision protocol edits an
+      // existing task, and the receiving device clears its previous due type.
+      await a.update(allDay.copyWith(dueAt: instant, hasTime: true));
+      await sender.run();
+      await receiver.run();
+      final changed = (await b.getTasks()).singleWhere(
+        (t) => t.title == 'All day',
+      );
+      expect(changed.dueAt, instant);
+      expect(changed.dueDate, isNull);
+      expect(server.receivedEdits.single.toWire()['fields'], {
+        'due_at': instant,
+        'has_time': 1,
+      });
+      await a.update(allDay.copyWith(dueDate: march));
+      await sender.run();
+      await receiver.run();
+      final reDated = (await b.getTasks()).singleWhere(
+        (t) => t.title == 'All day',
+      );
+      expect(reDated.dueDate, march);
+      expect(reDated.toMap()['due_at'], isNull);
+      expect(sender.error.value, isNull);
+      expect(receiver.error.value, isNull);
+    },
+  );
+
+  test(
+    'legacy numeric arrivals use the current date and invalid dates quarantine',
+    () async {
+      final db = AppDatabase.named('civil_legacy_sync.db');
+      addTearDown(db.close);
+      final syncStore = SyncStore(db);
+      const account = '["caldo", "test"]';
+      await syncStore.adopt(account, user: 'test');
+      final legacy = DateTime.utc(2026, 3, 28, 15).millisecondsSinceEpoch;
+      final result = await syncStore.apply(
+        [
+          SyncRow(
+            table: 'tasks',
+            uuid: '10000000-0000-4000-8000-000000000001',
+            data: {
+              'title': 'Legacy',
+              'created_at': 0,
+              'has_time': 0,
+              'due_at': legacy,
+            },
+            updatedAt: 1,
+            seq: 1,
+          ),
+          const SyncRow(
+            table: 'tasks',
+            uuid: '10000000-0000-4000-8000-000000000002',
+            data: {
+              'title': 'Invalid',
+              'created_at': 0,
+              'has_time': 0,
+              'due_at': '2026-02-29',
+            },
+            updatedAt: 1,
+            seq: 2,
+          ),
+        ],
+        2,
+        account: account,
+      );
+      expect(result.rejected, 1);
+      final allDay = (await db.getTasks()).single;
+      expect(allDay.dueDate, CivilDate.fromLegacy(legacy));
+      expect(allDay.toMap()['due_at'], isNull);
+    },
+  );
+
+  test(
+    'backups preserve civil dates and restore numeric legacy dates',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final source = AppDatabase.instance;
+      final target = AppDatabase.named('civil_restore.db');
+      addTearDown(source.close);
+      addTearDown(target.close);
+      final allDay = await source.insert(task('All day', day: march));
+      await source.insert(task('Timed', time: instant).copyWith(id: 2));
+      final saved = Backup.decode((await Backup.take()).encode());
+      final day = saved.tables['tasks']!.singleWhere(
+        (row) => row['id'] == allDay.id,
+      );
+      expect(day['due_day'], '2026-03-29');
+      expect(day['due_at'], isNull);
+
+      await target.replaceAll(saved.tables);
+      expect((await target.getTask(allDay.id!))!.dueDate, march);
+      expect((await target.getTask(2))!.dueAt, instant);
+
+      final legacy = DateTime.utc(2026, 3, 28, 15).millisecondsSinceEpoch;
+      final old = Backup(
+        savedAt: saved.savedAt,
+        schema: 17,
+        tables: {
+          ...saved.tables,
+          'tasks': [
+            {...day}
+              ..remove('due_day')
+              ..['due_at'] = legacy,
+          ],
+        },
+        settings: saved.settings,
+      );
+      await target.replaceAll(Backup.decode(old.encode()).tables);
+      expect(
+        (await target.getTask(allDay.id!))!.dueDate,
+        CivilDate.fromLegacy(legacy),
+      );
+      expect(
+        (await (await target.database).query('tasks')).single['due_at'],
+        isNull,
+      );
+    },
+  );
+}

@@ -190,8 +190,7 @@ class Reminders {
   }
 
   /// Starts the plugin and works out which zone the device keeps time in.
-  /// Scheduling is done in that zone rather than in UTC, so a reminder set for
-  /// nine in the morning stays at nine when the clocks change.
+  /// A civil reminder is resolved in that zone before a UTC alarm is booked.
   Future<void> init() async {
     if (_ready) return;
     try {
@@ -239,6 +238,20 @@ class Reminders {
       // app works without reminders, it just does not nudge.
       debugPrint('Reminders unavailable: $error\n$stack');
       _ready = false;
+    }
+  }
+
+  /// An engine can stay alive through a change in the system's named zone.
+  Future<bool> refreshZone() async {
+    if (!_ready) return false;
+    try {
+      final zone = await FlutterTimezone.getLocalTimezone();
+      if (zone.identifier == tz.local.name) return false;
+      tz.setLocalLocation(tz.getLocation(zone.identifier));
+      return true;
+    } catch (error, stack) {
+      debugPrint('Could not refresh the timezone: $error\n$stack');
+      return false;
     }
   }
 
@@ -364,7 +377,12 @@ class Reminders {
         final until = now.add(_horizon);
         final due = <(DateTime, Task)>[];
         for (final task in tasks) {
-          final at = whenToAnnounce(task, _allDayMinutes, lead: _lead);
+          final at = whenToAnnounce(
+            task,
+            _allDayMinutes,
+            lead: _lead,
+            zone: tz.local,
+          );
           if (at == null || at.isBefore(now) || at.isAfter(until)) continue;
           due.add((at, task));
         }
@@ -374,14 +392,21 @@ class Reminders {
           wanted[task.id!] = (
             at,
             task,
-            '${at.toIso8601String()}|${task.title}|$body|$_exact|$_fullScreen|${_colourOf(task)}|${S.current.code}',
+            '${at.millisecondsSinceEpoch}|${task.title}|$body|$_exact|$_fullScreen|${_colourOf(task)}|${S.current.code}',
           );
         }
         final today = dayOf(now);
         for (final day in days) {
           if (!day.remind || day.id == null) continue;
           final on = day.nextFrom(today);
-          final at = DateTime(on.year, on.month, on.day, 0, _allDayMinutes);
+          final at = tz.TZDateTime(
+            tz.local,
+            on.year,
+            on.month,
+            on.day,
+            0,
+            _allDayMinutes,
+          );
           // Today's hour has gone by: it was announced, or the day was
           // made after it. Next year's is out of reach either way.
           if (at.isBefore(now)) continue;
@@ -389,7 +414,7 @@ class Reminders {
           special[specialBase + day.id!] = (
             at,
             day,
-            '${at.toIso8601String()}|${day.name}|${_specialBody(day, on)}|$_exact|${S.current.code}',
+            '${at.millisecondsSinceEpoch}|${day.name}|${_specialBody(day, on)}|$_exact|${S.current.code}',
           );
         }
       }
@@ -397,7 +422,11 @@ class Reminders {
       var standing = _standing;
       if (standing == null) {
         _alarms.clear();
-        await _plugin.cancelAll();
+        if (onDesktop) {
+          await _plugin.cancelAll();
+        } else {
+          await _plugin.cancelAllPendingNotifications();
+        }
         standing = _standing = {};
       }
       for (final id in [...standing.keys]) {
@@ -432,7 +461,12 @@ class Reminders {
     try {
       await _cancel(task.id!);
       if (!_enabled) return;
-      final at = whenToAnnounce(task, _allDayMinutes, lead: _lead);
+      final at = whenToAnnounce(
+        task,
+        _allDayMinutes,
+        lead: _lead,
+        zone: tz.local,
+      );
       final now = DateTime.now();
       if (at == null || at.isBefore(now) || at.isAfter(now.add(_horizon))) {
         return;
@@ -534,7 +568,9 @@ class Reminders {
     }
     return _plugin.zonedSchedule(
       id: id,
-      scheduledDate: tz.TZDateTime.from(at, tz.local),
+      // The alarm is already resolved to an instant. Reinterpreting a
+      // repeated wall time in autumn could schedule it one hour early.
+      scheduledDate: tz.TZDateTime.from(at, tz.UTC),
       title: task.title,
       body: describe(task, at),
       // What the full-screen reminder says, in the app's language: the
@@ -590,7 +626,7 @@ class Reminders {
     }
     return _plugin.zonedSchedule(
       id: id,
-      scheduledDate: tz.TZDateTime.from(at, tz.local),
+      scheduledDate: tz.TZDateTime.from(at, tz.UTC),
       title: day.name,
       body: body,
       notificationDetails: NotificationDetails(
@@ -630,20 +666,29 @@ class Reminders {
     Task task,
     int allDayMinutes, {
     int lead = 0,
+    tz.Location? zone,
   }) {
     if (task.id == null || task.done) return null;
     final snoozed = task.snoozedUntil;
     if (snoozed != null) return DateTime.fromMillisecondsSinceEpoch(snoozed);
-    final due = task.due;
-    if (due == null) return null;
     final before = task.remindBefore;
     if (before != null && before < 0) return null;
-    if (task.hasTime) return due.subtract(Duration(minutes: before ?? lead));
-    final days = (before ?? 0) ~/ Duration.minutesPerDay;
-    final day = dayOf(due);
-    // The hour of the day, not so many minutes after its midnight: on the
-    // day the clocks change those are an hour apart.
-    return DateTime(day.year, day.month, day.day - days, 0, allDayMinutes);
+    if (task.dueDate case final day?) {
+      final days = (before ?? 0) ~/ Duration.minutesPerDay;
+      // The hour of the day, not so many minutes after its midnight: on the
+      // day the clocks change those are an hour apart.
+      return zone == null
+          ? day.atLocal(days: -days, minutes: allDayMinutes)
+          : tz.TZDateTime(
+              zone,
+              day.year,
+              day.month,
+              day.day - days,
+              0,
+              allDayMinutes,
+            );
+    }
+    return task.due?.subtract(Duration(minutes: before ?? lead));
   }
 
   /// What the notification says under the title, from where [at] stands:

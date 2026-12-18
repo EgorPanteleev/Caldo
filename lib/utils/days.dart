@@ -9,6 +9,61 @@
 /// from one day to another goes through here.
 library;
 
+/// A date independent of the device's timezone. Project it into local time
+/// only when drawing a calendar cell or choosing when to set an alarm.
+final class CivilDate implements Comparable<CivilDate> {
+  final int year;
+  final int month;
+  final int day;
+
+  const CivilDate._(this.year, this.month, this.day);
+
+  factory CivilDate.of(DateTime date) =>
+      CivilDate._(date.year, date.month, date.day);
+
+  static final _iso = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+  static CivilDate? tryParse(Object? value) {
+    if (value is! String || value.length != 10 || !_iso.hasMatch(value)) {
+      return null;
+    }
+    final date = DateTime.parse('${value}T00:00:00Z');
+    final day = CivilDate.of(date);
+    return day.toString() == value ? day : null;
+  }
+
+  /// Older rows omitted the originating zone. Keep the date they would show
+  /// in the zone where they are first upgraded, restored, or read.
+  static CivilDate fromLegacy(int epochMillis) =>
+      CivilDate.of(DateTime.fromMillisecondsSinceEpoch(epochMillis));
+
+  /// UTC is used as a calendar for arithmetic, never as this date's due time.
+  DateTime get asUtc => DateTime.utc(year, month, day);
+
+  DateTime get local => atLocal();
+
+  DateTime atLocal({int days = 0, int minutes = 0}) =>
+      DateTime(year, month, day + days, 0, minutes);
+
+  @override
+  int compareTo(CivilDate other) => asUtc.compareTo(other.asUtc);
+
+  @override
+  bool operator ==(Object other) =>
+      other is CivilDate &&
+      year == other.year &&
+      month == other.month &&
+      day == other.day;
+
+  @override
+  int get hashCode => Object.hash(year, month, day);
+
+  @override
+  String toString() =>
+      "${year.toString().padLeft(4, '0')}-"
+      "${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}";
+}
+
 /// Strips the time from [date], giving the calendar day it belongs to.
 DateTime dayOf(DateTime date) => DateTime(date.year, date.month, date.day);
 

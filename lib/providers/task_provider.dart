@@ -338,10 +338,7 @@ class TaskProvider extends ChangeNotifier {
     _month = DateTime(date.year, date.month);
     final from = DateTime(_month.year, _month.month - 1, 1 - 7);
     final to = DateTime(_month.year, _month.month + 2, 1 + 7);
-    final tasks = await _db.getTasksInRange(
-      from.millisecondsSinceEpoch,
-      to.millisecondsSinceEpoch,
-    );
+    final tasks = await _db.getTasksInRange(from, to);
     _allByDay = _groupByDay(tasks);
     _narrow();
   }
@@ -384,8 +381,10 @@ class TaskProvider extends ChangeNotifier {
   /// read. An app left in the background overnight came back with yesterday
   /// as Today and yesterday's leftovers not yet in the backlog, until some
   /// change happened to read the lists back.
-  Future<void> catchUp() async {
-    if (_readOn == null || _readOn == dayOf(DateTime.now())) return;
+  Future<void> catchUp({bool zoneChanged = false}) async {
+    if (_readOn == null || (!zoneChanged && _readOn == dayOf(DateTime.now()))) {
+      return;
+    }
     await _readMonth(_month);
     await readAgenda();
     notifyListeners();
@@ -400,11 +399,8 @@ class TaskProvider extends ChangeNotifier {
     final today = dayOf(DateTime.now());
     _readOn = today;
     final to = addDays(today, agendaDays);
-    final overdue = await _db.getOverdue(today.millisecondsSinceEpoch);
-    final upcoming = await _db.getTasksInRange(
-      today.millisecondsSinceEpoch,
-      to.millisecondsSinceEpoch,
-    );
+    final overdue = await _db.getOverdue(today);
+    final upcoming = await _db.getTasksInRange(today, to);
     final undated = await _db.getUndated();
     _families = {for (final t in await _db.getFamilies()) t.id!: t};
     _allOverdue = overdue;
@@ -451,10 +447,7 @@ class TaskProvider extends ChangeNotifier {
     final today = _readOn ?? dayOf(DateTime.now());
     final from = addDays(today, agendaDays);
     final to = addDays(today, agendaDays + _longestLead + 1);
-    final tasks = await _db.getTasksInRange(
-      from.millisecondsSinceEpoch,
-      to.millisecondsSinceEpoch,
-    );
+    final tasks = await _db.getTasksInRange(from, to);
     return [
       for (final task in tasks)
         if (!task.done && (task.remindBefore ?? 0) > 0) task,
@@ -767,7 +760,8 @@ class TaskProvider extends ChangeNotifier {
     // A snooze was a reminder put off on the old date; the new one has its
     // own.
     return task.copyWith(
-      dueAt: at.millisecondsSinceEpoch,
+      dueAt: task.hasTime ? at.millisecondsSinceEpoch : null,
+      dueDate: task.hasTime ? null : CivilDate.of(day),
       clearSortOrder: true,
       clearSnoozedUntil: true,
     );

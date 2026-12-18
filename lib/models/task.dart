@@ -4,6 +4,8 @@ import 'dart:convert';
 // runs this file on plain Dart, so a tick there is the app's tick.
 import 'package:meta/meta.dart';
 
+import '../utils/days.dart';
+
 /// The unit a rule repeats by.
 enum RepeatUnit { none, day, week, month, year }
 
@@ -170,12 +172,7 @@ class Repeat {
       RepeatUnit.year => _shiftMonths(from, 12 * every),
     };
     final end = until;
-    if (end != null &&
-        DateTime(
-          next.year,
-          next.month,
-          next.day,
-        ).isAfter(DateTime(end.year, end.month, end.day))) {
+    if (end != null && CivilDate.of(next).compareTo(CivilDate.of(end)) > 0) {
       return null;
     }
     return next;
@@ -184,7 +181,16 @@ class Repeat {
   /// [from]'s time of day on day [day] of its month, which may run past
   /// the month's end and on into the next — as `DateTime` allows.
   static DateTime _onDay(DateTime from, int day) =>
-      DateTime(from.year, from.month, day, from.hour, from.minute);
+      _onDate(from, from.year, from.month, day);
+
+  static DateTime _onDate(DateTime from, int year, int month, int day) =>
+      (from.isUtc ? DateTime.utc : DateTime.new)(
+        year,
+        month,
+        day,
+        from.hour,
+        from.minute,
+      );
 
   /// The next chosen weekday after [from]: later in its own week if one is
   /// left there, otherwise the first in the week [every] weeks on. Weeks
@@ -201,8 +207,8 @@ class Repeat {
   }
 
   static DateTime _monthEnd(DateTime from, int months) {
-    final last = DateTime(from.year, from.month + months + 1, 0);
-    return DateTime(last.year, last.month, last.day, from.hour, from.minute);
+    final last = DateTime.utc(from.year, from.month + months + 1, 0);
+    return _onDate(from, last.year, last.month, last.day);
   }
 
   // Clamps to the last day of the target month (31 Jan -> 28/29 Feb).
@@ -210,14 +216,8 @@ class Repeat {
     final total = from.month - 1 + months;
     final year = from.year + total ~/ 12;
     final month = total % 12 + 1;
-    final lastDay = DateTime(year, month + 1, 0).day;
-    return DateTime(
-      year,
-      month,
-      from.day.clamp(1, lastDay),
-      from.hour,
-      from.minute,
-    );
+    final lastDay = DateTime.utc(year, month + 1, 0).day;
+    return _onDate(from, year, month, from.day.clamp(1, lastDay));
   }
 
   @override
@@ -463,12 +463,10 @@ class Task {
   final String title;
   final String notes;
 
-  /// Epoch millis the task is due, or null for a task with no date. A dated
-  /// task shows up on the calendar; an undated one only in its list.
-  final int? dueAt;
+  final int? _dueAt;
+  final CivilDate? _dueDate;
 
-  /// Whether [dueAt] carries a meaningful time of day. When false the task is
-  /// an all-day item on its date.
+  /// Whether the task's due date is an instant rather than a calendar day.
   final bool hasTime;
 
   final bool done;
@@ -550,7 +548,8 @@ class Task {
     required this.listId,
     required this.title,
     this.notes = '',
-    this.dueAt,
+    int? dueAt,
+    CivilDate? dueDate,
     this.hasTime = false,
     this.done = false,
     this.priority = Priority.none,
@@ -569,7 +568,8 @@ class Task {
     this.agent,
     this.agentState,
     this.parentId,
-  });
+  }) : _dueAt = dueAt,
+       _dueDate = dueDate;
 
   /// When a timed task with a length ends, or null.
   DateTime? get end {
@@ -582,16 +582,20 @@ class Task {
   /// Whether it has come due by [now]: one with no date at once, an
   /// all-day one on its day, a timed one at its time.
   bool isDueBy(DateTime now) {
-    final d = due;
-    if (d == null) return true;
-    return hasTime
-        ? !d.isAfter(now)
-        : !dueDay!.isAfter(DateTime(now.year, now.month, now.day));
+    if (dueDate case final day?) {
+      return day.compareTo(CivilDate.of(now.toLocal())) <= 0;
+    }
+    return due?.isAfter(now) != true;
   }
 
   /// Whether ticking this task off rolls it on to its next date rather than
   /// closing it.
-  bool get rollsOn => !done && dueAt != null && repeat.next(due!) != null;
+  bool get rollsOn => !done && _nextDue != null;
+
+  DateTime? get _nextDue {
+    final date = dueDate?.asUtc ?? due;
+    return date == null ? null : repeat.next(date);
+  }
 
   /// This task as it is written back once ticked off at [now]: on its next
   /// date with its checklist cleared, if it repeats, and done otherwise.
@@ -601,9 +605,12 @@ class Task {
   /// the home-screen widget, which must not come to disagree about what a
   /// repeating task does.
   Task completed(int now) {
-    if (rollsOn) {
+    final nextDue = done ? null : _nextDue;
+    if (nextDue != null) {
+      final next = _nextRound(now, nextDue);
       return copyWith(
-        dueAt: _nextRound(now).millisecondsSinceEpoch,
+        dueAt: hasTime ? next.millisecondsSinceEpoch : null,
+        dueDate: hasTime ? null : CivilDate.of(next),
         repeat: repeat.rolled(),
         completedAt: now,
         clearSnoozedUntil: true,
@@ -629,10 +636,9 @@ class Task {
   /// ticks short of today. Rounds missed are passed over, not counted off:
   /// they were not done. If the rule ends before today the next round is
   /// kept as it is, so this agrees with [rollsOn] about whether there is one.
-  DateTime _nextRound(int now) {
-    final next = repeat.next(due!)!;
+  DateTime _nextRound(int now, DateTime next) {
     final at = DateTime.fromMillisecondsSinceEpoch(now);
-    final today = DateTime(at.year, at.month, at.day);
+    final today = hasTime ? dayOf(at) : CivilDate.of(at).asUtc;
     final uncounted = repeat.copyWith(clearLeft: true);
     var round = next;
     // Ten thousand rounds is a daily task untouched for twenty-seven years.
@@ -666,9 +672,19 @@ class Task {
   /// How many of the checklist's steps are ticked.
   int get subtasksDone => subtasks.where((s) => s.done).length;
 
-  /// The due moment, or null for an undated task.
+  /// The date of an all-day task as stored. The numeric fallback is for
+  /// legacy readers and callers still handing us a local-midnight epoch.
+  CivilDate? get dueDate => hasTime
+      ? null
+      : _dueDate ?? (_dueAt == null ? null : CivilDate.fromLegacy(_dueAt));
+
+  /// Existing views compare dated tasks with local instants for ordering.
+  int? get dueAt => dueDate?.local.millisecondsSinceEpoch ?? _dueAt;
+
+  /// A timed task's instant, or the local projection of a calendar date.
   DateTime? get due =>
-      dueAt == null ? null : DateTime.fromMillisecondsSinceEpoch(dueAt!);
+      dueDate?.local ??
+      (_dueAt == null ? null : DateTime.fromMillisecondsSinceEpoch(_dueAt));
 
   /// The due date with the time stripped — the calendar day this task sits on.
   DateTime? get dueDay {
@@ -682,12 +698,8 @@ class Task {
     final d = due;
     if (done || d == null) return false;
     final now = DateTime.now();
-    if (!hasTime) {
-      return DateTime(
-        d.year,
-        d.month,
-        d.day,
-      ).isBefore(DateTime(now.year, now.month, now.day));
+    if (dueDate case final day?) {
+      return day.compareTo(CivilDate.of(now)) < 0;
     }
     return d.isBefore(now);
   }
@@ -698,6 +710,7 @@ class Task {
     String? title,
     String? notes,
     int? dueAt,
+    CivilDate? dueDate,
     bool clearDueAt = false,
     bool? hasTime,
     bool? done,
@@ -729,13 +742,19 @@ class Task {
     int? parentId,
     bool clearParentId = false,
   }) {
+    final timed = hasTime ?? this.hasTime;
+    final date = clearDueAt || timed
+        ? null
+        : dueDate ??
+              (dueAt == null ? this.dueDate : CivilDate.fromLegacy(dueAt));
     return Task(
       id: id ?? this.id,
       listId: listId ?? this.listId,
       title: title ?? this.title,
       notes: notes ?? this.notes,
-      dueAt: clearDueAt ? null : (dueAt ?? this.dueAt),
-      hasTime: hasTime ?? this.hasTime,
+      dueAt: clearDueAt || date != null ? null : (dueAt ?? this.dueAt),
+      dueDate: date,
+      hasTime: timed,
       done: done ?? this.done,
       priority: priority ?? this.priority,
       repeat: repeat ?? this.repeat,
@@ -766,7 +785,8 @@ class Task {
       'list_id': listId,
       'title': title,
       'notes': notes,
-      'due_at': dueAt,
+      'due_at': hasTime ? _dueAt : null,
+      'due_day': dueDate?.toString(),
       'has_time': hasTime ? 1 : 0,
       'done': done ? 1 : 0,
       'priority': priority.index,
@@ -788,13 +808,21 @@ class Task {
     };
   }
 
+  /// Older devices already use date strings in `due_at` on the wire.
+  static void dateToWire(Map<String, Object?> data) {
+    final day = data.remove('due_day');
+    if (day != null) data['due_at'] = day;
+  }
+
   factory Task.fromMap(Map<String, Object?> map) {
+    final due = map['due_at'];
     return Task(
       id: map['id'] as int?,
       listId: map['list_id'] as int? ?? 1,
       title: map['title'] as String? ?? '',
       notes: map['notes'] as String? ?? '',
-      dueAt: map['due_at'] as int?,
+      dueAt: due is int ? due : null,
+      dueDate: CivilDate.tryParse(map['due_day'] ?? due),
       hasTime: (map['has_time'] as int? ?? 0) == 1,
       done: (map['done'] as int? ?? 0) == 1,
       priority: Priority.byIndex(map['priority'] as int?),

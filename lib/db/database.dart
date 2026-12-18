@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
@@ -6,6 +8,7 @@ import '../models/completion.dart';
 import '../models/special_day.dart';
 import '../models/task.dart';
 import '../models/task_list.dart';
+import '../utils/days.dart';
 
 /// Thin wrapper around the local sqflite database that stores task lists and
 /// the tasks they contain.
@@ -19,7 +22,7 @@ class AppDatabase {
   factory AppDatabase.named(String name) => AppDatabase._(name);
 
   final String _dbName;
-  static const _dbVersion = 20;
+  static const _dbVersion = 22;
   static const _lists = 'lists';
   static const _tasks = 'tasks';
   static const _completions = 'completions';
@@ -99,6 +102,7 @@ class AppDatabase {
         await _addVault(db);
         await _addSpecialDays(db);
         await _addTaskRevisions(db);
+        await _addCivilDates(db);
         await db.insert(_lists, {
           'name': 'Personal',
           'style_id': 'violet',
@@ -210,8 +214,63 @@ class AppDatabase {
             'cursor': 0,
           }, where: "account LIKE '[%'");
         }
+        if (oldVersion < 22) {
+          await _addCivilDates(db);
+          await _freezeLegacyDates(db);
+        }
       },
     );
+  }
+
+  static Future<void> _addCivilDates(DatabaseExecutor db) async {
+    await db.execute('''
+      ALTER TABLE $_tasks ADD COLUMN due_day TEXT
+      CHECK (
+        due_day IS NULL OR
+        (has_time = 0 AND due_at IS NULL AND date(due_day, '+0 days') IS due_day)
+      )
+    ''');
+    await db.execute('CREATE INDEX idx_tasks_due_day ON $_tasks (due_day)');
+  }
+
+  /// A clean task's revision can still know its exact date from the wire.
+  /// For other legacy tasks use the day visible now, without stamping an
+  /// edit or changing the server's task baseline.
+  static Future<void> _freezeLegacyDates(DatabaseExecutor db) async {
+    const day = "date(due_at / 1000.0, 'unixepoch', 'localtime')";
+    await db.update(_syncState, {'applying': 1});
+    final known = await db.rawQuery('''
+      SELECT t.id, r.snapshot FROM $_tasks t
+      JOIN task_revisions r ON r.uuid = t.uuid
+      WHERE t.dirty = 0 AND t.has_time = 0 AND t.due_at IS NOT NULL
+        AND r.snapshot IS NOT NULL
+    ''');
+    final dates = db.batch();
+    for (final row in known) {
+      final Object? snapshot;
+      try {
+        snapshot = jsonDecode(row['snapshot'] as String);
+      } on FormatException {
+        continue;
+      }
+      if (snapshot is Map && snapshot['has_time'] == 0) {
+        final date = CivilDate.tryParse(snapshot['due_at']);
+        if (date != null) {
+          dates.update(
+            _tasks,
+            {'due_day': date.toString(), 'due_at': null},
+            where: 'id = ?',
+            whereArgs: [row['id']],
+          );
+        }
+      }
+    }
+    await dates.commit(noResult: true);
+    await db.execute('''
+      UPDATE $_tasks SET due_day = $day, due_at = NULL
+      WHERE has_time = 0 AND $day IS NOT NULL
+    ''');
+    await db.update(_syncState, {'applying': 0});
   }
 
   static Future<void> _addTaskRevisions(DatabaseExecutor db) async {
@@ -571,13 +630,18 @@ class AppDatabase {
     ];
   }
 
-  /// Every dated task falling inside `[fromMs, toMs)` — the calendar's window.
-  Future<List<Task>> getTasksInRange(int fromMs, int toMs) async {
+  /// Every dated task inside the calendar's half-open local day window.
+  Future<List<Task>> getTasksInRange(DateTime from, DateTime to) async {
     final db = await database;
     final rows = await db.query(
       _tasks,
-      where: 'due_at IS NOT NULL AND due_at >= ? AND due_at < ?',
-      whereArgs: [fromMs, toMs],
+      where: '(due_at >= ? AND due_at < ?) OR (due_day >= ? AND due_day < ?)',
+      whereArgs: [
+        from.millisecondsSinceEpoch,
+        to.millisecondsSinceEpoch,
+        CivilDate.of(from).toString(),
+        CivilDate.of(to).toString(),
+      ],
       orderBy: _order,
     );
     return rows.map(Task.fromMap).toList();
@@ -588,7 +652,7 @@ class AppDatabase {
     final db = await database;
     final rows = await db.query(
       _tasks,
-      where: 'due_at IS NULL',
+      where: 'due_at IS NULL AND due_day IS NULL',
       orderBy: _order,
     );
     return rows.map(Task.fromMap).toList();
@@ -603,19 +667,22 @@ class AppDatabase {
     return rows.map(Task.fromMap).toList();
   }
 
-  /// Open tasks that were due before [beforeMs] — the overdue backlog.
-  Future<List<Task>> getOverdue(int beforeMs) async {
+  /// Open tasks that were due before the local day [before] — the backlog.
+  Future<List<Task>> getOverdue(DateTime before) async {
     final db = await database;
     final rows = await db.query(
       _tasks,
-      where: 'done = 0 AND due_at IS NOT NULL AND due_at < ?',
-      whereArgs: [beforeMs],
+      where: 'done = 0 AND (due_at < ? OR due_day < ?)',
+      whereArgs: [
+        before.millisecondsSinceEpoch,
+        CivilDate.of(before).toString(),
+      ],
       // High priority first and then however late each one is, unless the
       // backlog has been dragged into an order of its own — the rule a day
       // nobody has arranged follows (`TaskProvider._compare`).
       orderBy:
           '(sort_order IS NULL) ASC, sort_order ASC, priority DESC, '
-          'due_at ASC',
+          '$_dueOrder ASC',
     );
     return rows.map(Task.fromMap).toList();
   }
@@ -967,7 +1034,7 @@ class AppDatabase {
 
   /// The last schema that changed the exported data. Sync bookkeeping alone
   /// does not make a backup incompatible with an older release.
-  static const backupSchema = 17;
+  static const backupSchema = 22;
 
   /// Every row of every table, as the database holds it. Rows rather than
   /// models, so a column added later is carried without anyone remembering
@@ -1013,11 +1080,17 @@ class AppDatabase {
             c['name'] as String,
         };
         for (final row in tables[table] ?? const []) {
-          await txn.insert(table, {
+          final values = <String, Object?>{
             for (final MapEntry(:key, :value) in row.entries)
               if (columns.contains(key) && !_bookkeeping.contains(key))
                 key: value,
-          });
+          };
+          if (values['due_at'] case final int epoch
+              when table == _tasks && values['has_time'] != 1) {
+            values['due_day'] ??= CivilDate.fromLegacy(epoch).toString();
+            values['due_at'] = null;
+          }
+          await txn.insert(table, values);
         }
       }
       // A backup from before v11 has no uuids, and its rows were given
@@ -1047,10 +1120,15 @@ class AppDatabase {
   /// Done tasks are in the order they were ticked, the latest last — see
   /// `TaskProvider._compare`. For open tasks the `CASE` is null throughout
   /// and changes nothing.
+  // Only sorting needs an instant for an all-day task. The range queries
+  // compare the stored date directly and can use each due column's index.
+  static const _dueOrder =
+      "COALESCE(due_at, CAST(strftime('%s', due_day, 'utc') AS INTEGER) * 1000)";
+
   static const _order =
       'done ASC, CASE WHEN done = 1 THEN completed_at END ASC, '
       '(sort_order IS NULL) ASC, sort_order ASC, priority DESC, '
-      '(due_at IS NULL) ASC, due_at ASC, created_at DESC';
+      '(due_at IS NULL AND due_day IS NULL) ASC, $_dueOrder ASC, created_at DESC';
 
   /// Writes the order a day was dragged into: the position of each id in
   /// [ids] becomes its `sort_order`. Every task of the day is written, not

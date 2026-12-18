@@ -167,6 +167,22 @@ class Background {
     tasks.dispose();
     return reached;
   }
+
+  /// Android changed zones while Caldo may be closed. Rebuild the alarm
+  /// times and widget from the same civil dates in the new zone.
+  static Future<bool> refreshDates() async {
+    await _prepare();
+    await Reminders.instance.refreshZone();
+    final tasks = TaskProvider();
+    try {
+      await tasks.loadLists();
+      await tasks.start();
+    } finally {
+      tasks.dispose();
+    }
+    IsolateNameServer.lookupPortByName(_port)?.send(null);
+    return true;
+  }
 }
 
 /// What a reminder's buttons call, on the notification plugin's own isolate.
@@ -208,6 +224,8 @@ Future<void> widgetMain() async {
         answer = await Background.sync(
           attachments: args['attachments'] as String?,
         );
+      } else if (call.method == 'refreshDates') {
+        answer = await Background.refreshDates();
       } else if (call.method == 'updateNotice') {
         await SettingsProvider.prime();
         answer = await Updates.backgroundNotice(args.cast<String, Object?>());

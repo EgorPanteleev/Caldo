@@ -71,7 +71,7 @@ void main() async {
   // A round that changed something here is read back as a change from
   // outside is, and the account is taken up if there is one.
   Sync.instance.onChanged = () => Background.changed.value++;
-  await Account.instance.enable();
+  await Account.instance.enable(refreshDates: Background.refreshDates);
   if (!onDesktop) DeviceCalendars.enable();
   // Where the attachments are kept, before the first form can draw one;
   // then the copies no task refers to any more are let go of.

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import '../models/task.dart';
+import '../utils/days.dart';
 import 'book.dart';
 import 'remote.dart';
 
@@ -593,7 +594,8 @@ class Caldo {
             : day;
         // A move to another day, as `TaskProvider._movedTo` makes it.
         task = task.copyWith(
-          dueAt: at.millisecondsSinceEpoch,
+          dueAt: task.hasTime ? at.millisecondsSinceEpoch : null,
+          dueDate: task.hasTime ? null : CivilDate.of(day),
           clearSortOrder: true,
           clearSnoozedUntil: true,
         );
@@ -605,7 +607,7 @@ class Caldo {
       if (text == null || text == 'none') {
         if (day != null) {
           task = task.copyWith(
-            dueAt: day.millisecondsSinceEpoch,
+            dueDate: CivilDate.of(day),
             hasTime: false,
             clearDuration: true,
             clearSnoozedUntil: true,
