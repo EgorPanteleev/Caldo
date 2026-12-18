@@ -810,23 +810,7 @@ class TaskProvider extends ChangeNotifier {
     Set<Task> later = const {},
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    // One transaction for the lot, as for every bulk change here.
-    final written = <Task>[];
-    final reopened = <int>[];
-    for (final MapEntry(key: task, value: label) in sent.entries) {
-      final started = later.contains(task)
-          ? (task.done ? task.toStage(Stage.notStarted, now) : task)
-          : task.stage == Stage.inProgress
-          ? task
-          : task.toStage(Stage.inProgress, now);
-      final marked = started.copyWith(
-        agent: label,
-        agentState: AgentState.waiting,
-      );
-      written.add(marked);
-      if (task.done) reopened.add(task.id!);
-    }
-    await _db.writeTasks(written, unticked: reopened);
+    await _db.assignAgents(sent, later, now);
     rearranging.value++;
     await _reloadAll();
   }

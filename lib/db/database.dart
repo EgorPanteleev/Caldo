@@ -762,7 +762,8 @@ class AppDatabase {
         // before it has drawn the committed row with its new occurrence.
         if (done ||
             !current.done ||
-            current.tickMark != Task.tickId(uuid, occurrence)) {
+            current.tickMark != Task.tickId(uuid, occurrence) ||
+            await _completionUuid(txn, current) != current.tickMark) {
           return null;
         }
       }
@@ -863,7 +864,8 @@ class AppDatabase {
       final at = current.completedAt;
       final uuid = row['uuid'] as String;
       if (at == null ||
-          current.tickMark != Task.tickId(uuid, original.occurrence)) {
+          current.tickMark != Task.tickId(uuid, original.occurrence) ||
+          await _completionUuid(txn, current) != current.tickMark) {
         return false;
       }
       final committed = original.completed(at);
@@ -902,25 +904,30 @@ class AppDatabase {
   ) async {
     final fields = written.toMap();
     await txn.update(_tasks, fields, where: 'id = ?', whereArgs: [current.id]);
-    final tick = (await txn.rawQuery(
-      'SELECT id, uuid FROM $_completions '
-      'WHERE task_id = ? AND (uuid = ? OR done_at = ?) '
-      'ORDER BY (uuid = ?) DESC, id DESC LIMIT 1',
-      [current.id, current.tickMark, current.completedAt, current.tickMark],
-    )).firstOrNull;
+    final tick = await _completionUuid(txn, current);
     if (tick != null) {
-      await txn.delete(_completions, where: 'id = ?', whereArgs: [tick['id']]);
+      await txn.delete(_completions, where: 'uuid = ?', whereArgs: [tick]);
       final before = current.toMap();
       await _queueTick(
         txn,
         taskUuid,
-        tick['uuid'] as String,
+        tick,
         undoFields: {
           for (final MapEntry(:key, :value) in fields.entries)
             if (before[key] != value) key: value,
         },
       );
     }
+  }
+
+  /// A legacy completion can retain the previous tick's mark.
+  static Future<String?> _completionUuid(Transaction txn, Task task) async {
+    final rows = await txn.rawQuery(
+      'SELECT uuid FROM $_completions WHERE task_id = ? AND done_at = ? '
+      'ORDER BY (uuid = ?) DESC, id DESC LIMIT 1',
+      [task.id, task.completedAt, task.tickMark],
+    );
+    return rows.firstOrNull?['uuid'] as String?;
   }
 
   /// The row or its tombstone stays local until a task request carries it.
@@ -935,29 +942,46 @@ class AppDatabase {
     'undo_fields': undoFields == null ? null : jsonEncode(undoFields),
   }, conflictAlgorithm: ConflictAlgorithm.replace);
 
-  /// Writes back every one of [tasks] as given, in one transaction, taking
-  /// the latest tick out of the log for each whose id is in [unticked] —
-  /// [untick] for several at once, beside plain writes of others.
-  Future<void> writeTasks(
-    List<Task> tasks, {
-    Iterable<int> unticked = const [],
-  }) async {
-    if (tasks.isEmpty) return;
+  /// Record tasks already sent to agents. Move only the observed occurrence
+  /// to its new stage, bundling any removed Done entry with the task.
+  Future<void> assignAgents(
+    Map<Task, String> sent,
+    Set<Task> later,
+    int now,
+  ) async {
+    if (sent.isEmpty) return;
     final db = await database;
-    final taken = unticked.toSet();
     await db.transaction((txn) async {
-      for (final task in tasks) {
+      for (final MapEntry(key: shown, value: label) in sent.entries) {
+        final id = shown.id;
+        if (id == null) continue;
+        final row = await _tickRow(txn, id);
+        if (row == null) continue;
+        final current = Task.fromMap(row);
+        final sameOccurrence = current.occurrence == shown.occurrence;
+        final waits = later.contains(shown);
+        if (sameOccurrence && current.done) {
+          await _reopen(
+            txn,
+            current,
+            row['uuid'] as String,
+            now,
+            waits ? Stage.notStarted : Stage.inProgress,
+          );
+        }
         await txn.update(
           _tasks,
-          task.toMap(),
+          {
+            'agent': label,
+            'agent_state': AgentState.waiting,
+            if (sameOccurrence &&
+                !current.done &&
+                !waits &&
+                current.startedAt == null)
+              'started_at': now,
+          },
           where: 'id = ?',
-          whereArgs: [task.id],
-        );
-        if (!taken.contains(task.id)) continue;
-        await txn.rawDelete(
-          'DELETE FROM $_completions WHERE id = '
-          '(SELECT MAX(id) FROM $_completions WHERE task_id = ?)',
-          [task.id],
+          whereArgs: [id],
         );
       }
     });

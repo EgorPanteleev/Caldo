@@ -511,21 +511,14 @@ class Caldo {
     if (!h.task.done) return _save(h, moved, h.group, 'Moved');
     // Out of Done: only remove the log entry for this exact tick.
     final row = book.row('tasks', h.uuid)!;
-    final marker = h.task.tickMark;
-    final tick =
-        (marker == null ? null : book.row('completions', marker))?.uuid ??
-        book.ticks
-            .where((t) => t.task == h.uuid && t.doneAt == h.task.completedAt)
-            .firstOrNull
-            ?.uuid;
-    final log = tick == null ? null : book.row('completions', tick);
+    final log = book.completionOf(h);
     final reopened = moved.copyWith(
       tickMark: Task.reopenMark(h.uuid, h.task.occurrence),
     );
     await _writeTransition(
       row,
       _diff(row, Book.dataOf(reopened, h.group)),
-      log == null || log.deleted
+      log == null
           ? null
           : ServerRow(
               table: 'completions',
