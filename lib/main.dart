@@ -16,6 +16,7 @@ import 'providers/vault_provider.dart';
 import 'screens/home_screen.dart';
 import 'screens/send_recording.dart';
 import 'services/account.dart';
+import 'services/agents.dart';
 import 'services/attachments.dart';
 import 'services/background.dart';
 import 'services/desktop.dart';
@@ -78,6 +79,7 @@ void main() async {
   Sync.instance.onChanged = () => Background.changed.value++;
   if (acceptance == null) {
     await Account.instance.enable(refreshDates: Background.refreshDates);
+    Agents.instance.enableTaskDispatches();
   }
   if (!onDesktop) DeviceCalendars.enable();
   // Where the attachments are kept, before the first form can draw one;
@@ -112,6 +114,7 @@ void main() async {
         Updates.instance.enable();
         unawaited(Updates.instance.look());
         await Account.instance.enable();
+        Agents.instance.enableTaskDispatches();
         await Attachments.instance.sweep();
       }),
     );

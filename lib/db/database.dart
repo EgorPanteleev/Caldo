@@ -10,6 +10,7 @@ import '../models/task.dart';
 import '../models/task_list.dart';
 import '../utils/days.dart';
 import 'sync_columns.dart';
+import 'task_dispatch.dart';
 
 /// Thin wrapper around the local sqflite database that stores task lists and
 /// the tasks they contain.
@@ -23,7 +24,7 @@ class AppDatabase {
   factory AppDatabase.named(String name) => AppDatabase._(name);
 
   final String _dbName;
-  static const _dbVersion = 22;
+  static const _dbVersion = 23;
   static const _lists = 'lists';
   static const _tasks = 'tasks';
   static const _completions = 'completions';
@@ -32,6 +33,7 @@ class AppDatabase {
   static const _specialDays = 'special_days';
   static const _syncState = 'sync_state';
   static const _tombstones = 'tombstones';
+  static const _taskDispatches = 'task_agent_outbox';
   static const taskTickOutbox = 'task_tick_outbox';
 
   /// The uuid the default group has on every device. Each one makes its own
@@ -107,6 +109,7 @@ class AppDatabase {
         await _addTaskRevisions(db);
         await _addTaskTickOutbox(db);
         await _addCivilDates(db);
+        await _addTaskDispatches(db);
         await db.insert(_lists, {
           'name': 'Personal',
           'style_id': 'violet',
@@ -227,9 +230,18 @@ class AppDatabase {
           await _addCivilDates(db);
           await _freezeLegacyDates(db);
         }
+        if (oldVersion < 23) await _addTaskDispatches(db);
       },
     );
   }
+
+  static Future<void> _addTaskDispatches(DatabaseExecutor db) => db.execute('''
+    CREATE TABLE IF NOT EXISTS $_taskDispatches (
+      id TEXT PRIMARY KEY, owner TEXT NOT NULL, task_uuid TEXT NOT NULL,
+      chat TEXT NOT NULL, label TEXT NOT NULL, completed_at INTEGER,
+      tick_mark TEXT, reopen_mark TEXT, cancelled INTEGER NOT NULL DEFAULT 0
+    )
+  ''');
 
   static Future<void> _addCivilDates(DatabaseExecutor db) async {
     await db.execute('''
@@ -788,6 +800,99 @@ class AppDatabase {
     return rows.isEmpty ? null : rows.first['uuid'] as String?;
   }
 
+  /// Keep an unsent assignment and its original chat id across restarts.
+  /// The server will mark or reopen the task when it accepts the chat.
+  Future<TaskDispatch> queueTaskDispatch({
+    required String owner,
+    required Task selected,
+    required String label,
+    required Map<String, Object?> chat,
+  }) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final held = (await txn.query(_syncState)).single['account'];
+      if (held != null && held != owner) {
+        throw StateError('This device’s tasks belong to another account.');
+      }
+      final id = selected.id;
+      final row = id == null ? null : await _tickRow(txn, id);
+      final current = row == null ? null : Task.fromMap(row);
+      if (current == null ||
+          current.done != selected.done ||
+          current.completedAt != selected.completedAt ||
+          current.tickMark != selected.tickMark) {
+        throw StateError('The selected task was completed or removed.');
+      }
+      final task = row!['uuid'] as String;
+      final earlier = (await txn.query(
+        _taskDispatches,
+        where: 'owner = ? AND task_uuid = ? AND cancelled = 0',
+        whereArgs: [owner, task],
+      )).map(TaskDispatch.fromRow);
+      for (final request in earlier) {
+        if (request.stillApplies(current)) return request;
+      }
+      final request = TaskDispatch(
+        owner: owner,
+        chat: {...chat, 'task_uuid': task, 'title': current.title.trim()},
+        label: label,
+        completedAt: current.completedAt,
+        tickMark: current.tickMark,
+        reopenMark: current.done
+            ? Task.reopenMark(task, current.occurrence)
+            : null,
+      );
+      await txn.insert(_taskDispatches, request.toRow());
+      return request;
+    });
+  }
+
+  Future<List<TaskDispatch>> taskDispatches(String owner) async {
+    final db = await database;
+    final rows = await db.query(
+      _taskDispatches,
+      where: 'owner = ?',
+      whereArgs: [owner],
+      orderBy: 'rowid',
+    );
+    return rows.map(TaskDispatch.fromRow).toList();
+  }
+
+  Future<TaskDispatch?> taskDispatch(String owner, String chat) async {
+    final db = await database;
+    final row = (await db.query(
+      _taskDispatches,
+      where: 'owner = ? AND id = ?',
+      whereArgs: [owner, chat],
+    )).firstOrNull;
+    return row == null ? null : TaskDispatch.fromRow(row);
+  }
+
+  Future<bool> cancelTaskDispatch(
+    String owner,
+    String chat, {
+    bool removeChat = false,
+  }) async {
+    final db = await database;
+    final changed = await db.rawUpdate(
+      'UPDATE $_taskDispatches SET cancelled = MAX(cancelled, ?) '
+      'WHERE owner = ? AND id = ?',
+      [removeChat ? 2 : 1, owner, chat],
+    );
+    return changed != 0;
+  }
+
+  /// A cancellation queued during the request still needs its own reply,
+  /// even if the create happened to finish first.
+  Future<void> finishTaskDispatch(TaskDispatch request) async {
+    final db = await database;
+    await db.delete(
+      _taskDispatches,
+      where: 'owner = ? AND id = ? AND cancelled = ?',
+      whereArgs: [request.owner, request.id, request.cancellation],
+    );
+  }
+
   Future<Task> insert(Task task) async {
     final db = await database;
     final id = await db.insert(_tasks, task.toMap()..remove('id'));
@@ -1331,6 +1436,9 @@ class AppDatabase {
         if (!_laterTables.contains(table) || tables.containsKey(table)) table,
     ];
     await db.transaction((txn) async {
+      await txn.update(_taskDispatches, {
+        'cancelled': 1,
+      }, where: 'cancelled = 0');
       for (final table in restored.reversed) {
         await txn.delete(table);
       }
