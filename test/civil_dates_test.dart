@@ -517,6 +517,107 @@ void main() {
   );
 
   test(
+    'legacy timestamp rows pull and read through MCP with their original meaning',
+    () async {
+      final db = AppDatabase.named('civil_legacy_timestamps.db');
+      addTearDown(db.close);
+      final server = FakeServer(revisioned: true);
+      final store = SyncStore(db);
+      final sync = Sync(store, server: server);
+      final visibleDay = CivilDate.of(
+        DateTime.utc(2026, 12, 19, 0, 30).toLocal(),
+      );
+      final cases = <(String, int, String, Object?)>[
+        (
+          'UTC instant',
+          1,
+          '2026-12-19T15:00:00Z',
+          DateTime.utc(2026, 12, 19, 15).millisecondsSinceEpoch,
+        ),
+        (
+          'Offset instant',
+          1,
+          '2026-12-19T00:30:00+02:00',
+          DateTime.utc(2026, 12, 18, 22, 30).millisecondsSinceEpoch,
+        ),
+        (
+          'Unzoned instant',
+          1,
+          '2026-12-19T15:00:00',
+          DateTime(2026, 12, 19, 15).millisecondsSinceEpoch,
+        ),
+        (
+          'Timed date from the old wire',
+          1,
+          '2026-12-19',
+          DateTime(2026, 12, 19).millisecondsSinceEpoch,
+        ),
+        (
+          'Old all-day timestamp',
+          0,
+          '2026-12-19T00:30:00Z',
+          visibleDay.toString(),
+        ),
+        ('Skipped bare date', 0, '2011-12-30', '2011-12-30'),
+        ('Malformed instant', 1, '2026-12-19Tbad', null),
+        ('Invalid civil day', 0, '2026-02-29', null),
+      ];
+      await sync.run();
+      await server.push([
+        for (final (index, entry) in cases.indexed)
+          SyncRow(
+            table: 'tasks',
+            uuid:
+                '10000000-0000-4000-8000-${(index + 1).toString().padLeft(12, '0')}',
+            updatedAt: index + 1,
+            data: {
+              'title': entry.$1,
+              'created_at': 0,
+              'has_time': entry.$2,
+              'due_at': entry.$3,
+              'list_uuid': AppDatabase.defaultListUuid,
+            },
+          ),
+      ]);
+      await sync.run();
+      expect(
+        sync.error.value,
+        isA<SyncPartial>().having((e) => e.rejected, 'count', 2),
+      );
+
+      final local = {for (final task in await db.getTasks()) task.title: task};
+      final caldo = Caldo(FakeRemote(server));
+      await caldo.refresh();
+      final remote = {
+        for (final held in caldo.book.tasks) held.task.title: held.task,
+      };
+      for (final (title, hasTime, _, expected) in cases) {
+        final shown = remote[title]!;
+        if (expected == null) {
+          expect(local, isNot(contains(title)));
+          expect(shown.due, isNull);
+          continue;
+        }
+        final saved = local[title]!;
+        expect(saved.toMap()[hasTime == 1 ? 'due_at' : 'due_day'], expected);
+        expect(saved.toMap()[hasTime == 1 ? 'due_day' : 'due_at'], isNull);
+        final mcpWire = Book.dataOf(shown, AppDatabase.defaultListUuid);
+        expect(mcpWire['due_at'], expected);
+        expect(mcpWire, isNot(contains('due_day')));
+        await db.update(saved.copyWith(notes: 'Updated locally'));
+      }
+      final outgoing = {
+        for (final row in await store.outgoing())
+          if (row.table == 'tasks') row.data!['title']: row.data!,
+      };
+      for (final (title, _, _, expected) in cases.where((r) => r.$4 != null)) {
+        expect(outgoing[title]!['due_at'], expected);
+        expect(outgoing[title], isNot(contains('due_day')));
+      }
+    },
+  );
+
+  test(
     'backups preserve civil dates and restore numeric legacy dates',
     () async {
       SharedPreferences.setMockInitialValues({});

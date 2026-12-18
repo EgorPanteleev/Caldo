@@ -227,40 +227,38 @@ class Desktop {
     }
   }
 
-  static const _json = XTypeGroup(label: 'JSON', extensions: ['json']);
+  static const _backupTypes = [
+    XTypeGroup(label: 'Caldo', extensions: ['caldo', 'json']),
+  ];
 
-  /// Has the user say where [text] is saved, offering [name], and saves it
-  /// there. False if they back out.
-  static Future<bool> saveText(String name, String text) async {
+  /// Copies a complete bundle beside the chosen document before replacing it.
+  static Future<bool> saveBackup(String name, File source) async {
     final place = await _dialogs.getSaveLocation(
-      acceptedTypeGroups: const [_json],
+      acceptedTypeGroups: _backupTypes,
       options: SaveDialogOptions(suggestedName: name),
     );
     if (place == null) return false;
-    await File(place.path).writeAsString(text, flush: true);
+    final destination = File(place.path);
+    final staging = await destination.parent.createTemp('.caldo-backup-');
+    final copy = File(p.join(staging.path, 'backup'));
+    try {
+      await source.copy(copy.path);
+      await copy.rename(destination.path);
+    } finally {
+      if (await copy.exists()) await copy.delete();
+      await staging.delete();
+    }
     return true;
   }
 
-  /// The most a file picked to be read back may hold, as on a phone.
-  static const readLimit = 64 * 1024 * 1024;
-
-  /// Has the user pick a file and reads it as text, or null if they back
-  /// out.
-  static Future<String?> openText() async {
+  static Future<File?> chooseBackup() async {
     final picked = await _dialogs.openFile(
       acceptedTypeGroups: const [
-        _json,
+        ..._backupTypes,
         XTypeGroup(label: '*'),
       ],
     );
-    if (picked == null) return null;
-    final file = File(picked.path);
-    if (await file.length() > readLimit) {
-      throw FileSystemException('too large to be a backup', picked.path);
-    }
-    // Whatever it holds: a file that is not text reads as nonsense, and is
-    // then said to be no backup, which is truer than "could not be read".
-    return utf8.decode(await file.readAsBytes(), allowMalformed: true);
+    return picked == null ? null : File(picked.path);
   }
 
   /// Has the user pick a folder, or null if they back out.

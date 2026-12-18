@@ -22,10 +22,12 @@ final class CivilDate implements Comparable<CivilDate> {
 
   static final _iso = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
+  /// Whether a string has the bare date form, including invalid dates.
+  static bool hasIsoShape(String value) =>
+      value.length == 10 && _iso.hasMatch(value);
+
   static CivilDate? tryParse(Object? value) {
-    if (value is! String || value.length != 10 || !_iso.hasMatch(value)) {
-      return null;
-    }
+    if (value is! String || !hasIsoShape(value)) return null;
     final date = DateTime.parse('${value}T00:00:00Z');
     final day = CivilDate.of(date);
     return day.toString() == value ? day : null;

@@ -360,7 +360,7 @@ const Map<String, Object> de = {
   'backupNever': "Noch nie gesichert",
   'backupLast': "Zuletzt gesichert: {day}",
   'backupSave': "Sicherung speichern",
-  'backupSaveHint': "Alle Aufgaben, Gruppen und Einstellungen in einer Datei",
+  'backupSaveHint': "Aufgaben, Gruppen, Einstellungen und verfügbare Anhänge",
   'backupRestore': "Aus Sicherung wiederherstellen",
   'backupRestoreHint': "Alles hier durch eine gespeicherte Datei ersetzen",
   'backupNote':
@@ -380,10 +380,16 @@ const Map<String, Object> de = {
       "Beim Öffnen von Caldo wird eine Sicherung in diesem Ordner gespeichert, wenn eine fällig ist; die letzten sieben bleiben erhalten. Ein Ordner, der mit einem Computer oder der Cloud synchronisiert wird, bewahrt sie auch außerhalb des Telefons.",
   'backupAutoNoteDesktop':
       "Beim Öffnen von Caldo wird eine Sicherung in diesem Ordner gespeichert, wenn eine fällig ist; die letzten sieben bleiben erhalten. Ein Ordner, der mit der Cloud oder einem anderen Gerät synchronisiert wird, bewahrt sie auch außerhalb dieses Computers.",
+  'backupAutoFileNote':
+      "Automatische Sicherungen speichern die Angaben zu Anhängen. Sichern Sie manuell, um die Dateien mitzusichern.",
   'backupNotCaldo': "Diese Datei ist keine Caldo-Sicherung",
   'backupNewer':
       "Diese Sicherung stammt von einem neueren Caldo. Erst aktualisieren, dann wiederherstellen.",
   'backupUnreadable': "Die Datei konnte nicht gelesen werden",
+  'backupFileBundled': "In der Sicherung",
+  'backupFileLocal': "Auf diesem Gerät",
+  'backupFileMissing': "Fehlt",
+  'backupFile': "{name} · {state}",
   'restoreQuestion': "Diese Sicherung wiederherstellen?",
   'restoreWarning':
       "Gesichert {day}: {tasks}, {groups}. Alles, was jetzt in Caldo ist, wird dadurch ersetzt. Das lässt sich nicht rückgängig machen.",

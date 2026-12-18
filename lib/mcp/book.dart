@@ -261,13 +261,24 @@ class Book {
           ),
   ];
 
-  /// The row carries a calendar date for an all-day task, or a timed instant.
-  static Task taskOf(Map<String, Object?> data) => Task.fromMap({
-    for (final MapEntry(:key, :value) in data.entries) key: _plain(value),
-    'id': null,
-    'list_id': 0,
-    'parent_id': null,
-  });
+  /// A bad date leaves this task readable in the agenda as undated.
+  static Task taskOf(Map<String, Object?> data) {
+    final row = {
+      for (final MapEntry(:key, :value) in data.entries) key: _plain(value),
+    };
+    final date = Task.dateFromWire(
+      row['due_at'],
+      hasTime: row['has_time'] == 1,
+    );
+    return Task.fromMap({
+      ...row,
+      'id': null,
+      'list_id': 0,
+      'parent_id': null,
+      'due_at': date?.dueAt,
+      'due_day': date?.dueDate?.toString(),
+    });
+  }
 
   /// What the server keeps of [task] in [group]: the task's columns but its
   /// local id, its group by uuid, an all-day task's due date as its day.

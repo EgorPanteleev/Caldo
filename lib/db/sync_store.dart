@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 
 import '../mcp/book.dart' show newUuid;
-import '../utils/days.dart';
+import '../models/task.dart';
 import 'database.dart';
 import 'sync_columns.dart';
 
@@ -818,25 +818,13 @@ class SyncStore {
     };
     if (task && data.containsKey('due_at')) {
       final wire = data['due_at'];
-      final timed = values['has_time'] == 1;
-      final int? instant;
-      final CivilDate? day;
-      if (wire is String) {
-        if (timed) throw _Rejection.invalidPayload;
-        day = CivilDate.tryParse(wire) ?? (throw _Rejection.invalidPayload);
-        instant = null;
-      } else {
-        instant = _readableValue('INTEGER', wire) as int?;
-        try {
-          day = !timed && instant != null
-              ? CivilDate.fromLegacy(instant)
-              : null;
-        } on ArgumentError {
-          throw _Rejection.invalidPayload;
-        }
-      }
-      values['due_at'] = timed ? instant : null;
-      values['due_day'] = day?.toString();
+      final due = Task.dateFromWire(
+        wire is String ? wire : _readableValue('INTEGER', wire),
+        hasTime: values['has_time'] == 1,
+      );
+      if (due == null) throw _Rejection.invalidPayload;
+      values['due_at'] = due.dueAt;
+      values['due_day'] = due.dueDate?.toString();
     }
     return values;
   }
