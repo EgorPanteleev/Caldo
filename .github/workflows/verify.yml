@@ -70,13 +70,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: '12266719'
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0 ndk;28.2.13676358'
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-      - name: Prepare the Android SDK and Flutter dependencies
-        run: |
-          sdkmanager 'platforms;android-36' 'ndk;28.2.13676358'
-          flutter pub get --enforce-lockfile
+      - run: flutter pub get --enforce-lockfile
       - name: Configure Flutter and run the JVM handoff test
         env:
           CALDO_FIREBASE_CONFIG: ${{ runner.temp }}/caldo-ci-no-firebase.json
