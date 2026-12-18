@@ -602,11 +602,12 @@ class Task {
 
   /// The completion state the caller saw. Include the schedule so a tap
   /// queued before a reschedule cannot complete the newly scheduled task.
+  /// An older client can complete again without replacing the tick mark.
   String get occurrence => _taskDigest([
     createdAt,
     tickMark,
     done,
-    if (tickMark == null) completedAt,
+    completedAt,
     hasTime,
     if (hasTime) dueAt else dueDay?.toIso8601String().split('T').first,
     repeat.toRule(),

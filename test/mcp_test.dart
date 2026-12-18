@@ -355,6 +355,110 @@ void main() {
     },
   );
 
+  for (final (label, oldLogDeleted, reopenOnPhone) in [
+    ('MCP with a tombstone', true, false),
+    ('MCP with an older live log', false, false),
+    ('SQLite with an older live log', false, true),
+  ]) {
+    test(
+      'reopening a legacy re-completion targets its own Done entry ($label)',
+      () async {
+        server.revisioned = true;
+        final open = await phone.db.insert(
+          Task(
+            listId: 1,
+            title: 'Water',
+            createdAt: now.millisecondsSinceEpoch,
+          ),
+        );
+        await phone.round();
+        await caldo.refresh();
+        final id = idOf('Water');
+        await run('complete_task', {'id': id});
+        await phone.round();
+        final first = await phone.named('Water');
+        final uuid = caldo.book.tasks.single.uuid;
+        final at = first.completedAt! + 1;
+        final stamp = caldo.book.row('tasks', uuid)!.updatedAt + 1;
+        const newLog = 'bbbbbbbb-0000-4000-8000-000000000001';
+
+        // An old client writes only columns it knows, leaving tick_mark in place.
+        await server.push([
+          SyncRow(
+            table: 'tasks',
+            uuid: uuid,
+            updatedAt: stamp,
+            data: {'done': 0, 'completed_at': null},
+          ),
+          if (oldLogDeleted)
+            SyncRow(
+              table: 'completions',
+              uuid: first.tickMark!,
+              updatedAt: stamp,
+              deleted: true,
+            ),
+        ]);
+        await server.push([
+          SyncRow(
+            table: 'tasks',
+            uuid: uuid,
+            updatedAt: stamp + 1,
+            data: {'done': 1, 'completed_at': at},
+          ),
+          SyncRow(
+            table: 'completions',
+            uuid: newLog,
+            updatedAt: stamp + 1,
+            data: {'task_uuid': uuid, 'title': 'Water', 'done_at': at},
+          ),
+        ]);
+        await phone.round();
+        final latest = await phone.named('Water');
+        expect(latest.tickMark, first.tickMark);
+        expect(latest.completedAt, at);
+
+        final args = {'id': id, 'stage': 'not_started'};
+        await expectLater(
+          run('set_stage', {...args, 'occurrence': first.occurrence}),
+          throwsA(isA<Refusal>()),
+        );
+        if (reopenOnPhone) {
+          expect(
+            await phone.db.setDone(
+              open.id!,
+              open.occurrence,
+              done: false,
+              now: at + 1,
+            ),
+            isNull,
+          );
+          expect(await phone.db.undoCompletion(open), isFalse);
+          expect(
+            await phone.db.setDone(
+              latest.id!,
+              latest.occurrence,
+              done: false,
+              now: at + 1,
+            ),
+            isNotNull,
+          );
+        } else {
+          expect(
+            await run('set_stage', {...args, 'occurrence': latest.occurrence}),
+            contains('Reopened'),
+          );
+        }
+        await phone.round();
+        expect((await phone.named('Water')).done, isFalse);
+        final logs = await phone.db.getCompletions(0);
+        expect(
+          logs.map((row) => row.doneAt),
+          oldLogDeleted ? isEmpty : [first.completedAt],
+        );
+      },
+    );
+  }
+
   test(
     'MCP compares the revision at write time before creating a tick',
     () async {
