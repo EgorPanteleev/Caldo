@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:caldo/mcp/agents.dart';
 import 'package:caldo/mcp/chat_inbox.dart';
 import 'package:caldo/mcp/remote.dart';
+import 'package:caldo/mcp/scoped_worker.dart';
 import 'package:caldo/mcp/talk.dart';
 import 'package:caldo/mcp/terminal.dart';
 import 'package:caldo/mcp/worker.dart';
@@ -132,6 +133,41 @@ class _Remote implements SupabaseRemote {
 }
 
 void main() {
+  test('a scoped status failure retries before restarting a chat', () async {
+    final dir = Directory.systemTemp.createTempSync('caldo_inbox_scoped');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final server = _InboxServer()..row['kind'] = 'start';
+    addTearDown(server.client.dispose);
+    final access = ScopedWorker(
+      WorkerCredential(
+        server: 'https://worker.example.invalid',
+        account: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        worker: _worker,
+        token: 'c' * 64,
+      ),
+      client: MockClient((request) async {
+        expect(request.url.pathSegments.last, 'scoped_worker_chat');
+        expect((jsonDecode(request.body) as Map)['p_chat'], _chat);
+        return http.Response('', 503);
+      }),
+    );
+    addTearDown(access.close);
+    final worker = Worker(
+      remote: _Remote(server.client),
+      scoped: access,
+      tmux: Tmux(dir: dir.path),
+      book: AgentBook(home: dir.path, config: dir.path),
+      state: WorkerState(File('${dir.path}/worker.json'))..id = _worker,
+      home: dir.path,
+      log: (_) {},
+    );
+
+    expect(await worker.readInboxForTest(), isFalse);
+    expect(server.events, ['open', 'schedule', 'claim', 'retry']);
+    expect(server.pending, isTrue);
+    expect(server.row['delivery_started'], isFalse);
+  });
+
   test('an error before handoff retries the same command', () async {
     final server = _InboxServer();
     addTearDown(server.client.dispose);

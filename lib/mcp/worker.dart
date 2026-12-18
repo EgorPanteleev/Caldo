@@ -17,6 +17,7 @@ import 'kept.dart';
 import 'model_catalog.dart';
 import 'notices.dart';
 import 'remote.dart';
+import 'scoped_worker.dart';
 import 'subscriptions.dart';
 import 'talk.dart';
 import 'terminal.dart';
@@ -221,6 +222,7 @@ class _NoNul implements StringSink {
 /// catches what it dropped.
 class Worker {
   final SupabaseRemote remote;
+  final ScopedWorker? scoped;
   final Tmux tmux;
   final AgentBook book;
   final WorkerState state;
@@ -247,6 +249,7 @@ class Worker {
     required this.state,
     required this.home,
     this.caldo,
+    this.scoped,
     void Function(String line)? log,
     GitHub? github,
   }) : log = log ?? print,
@@ -367,12 +370,20 @@ class Worker {
   /// Says this worker is here, and what it can run.
   Future<void> _hello() async {
     final db = await _db;
+    final access = scoped;
+    if (access != null) {
+      access.credential.check(
+        server: remote.server,
+        account: db.auth.currentUser?.id,
+        worker: state.id,
+      );
+      await access.heartbeat();
+    }
     final agents = book.read();
     await _modelCatalog.refresh(agents);
     final usage = await _usage.read();
     final seenAt = DateTime.now().toUtc().toIso8601String();
     final fields = <String, Object?>{
-      'id': state.id,
       'name': name,
       'home': home,
       'agents': [
@@ -383,17 +394,27 @@ class Worker {
           ),
       ],
       'dirs': book.dirs(),
-      'seen_at': seenAt,
     };
+    Future<void> publish(Map<String, Object?> metadata) async {
+      final workers = db.from('workers');
+      if (access == null) {
+        await workers.upsert({'id': state.id, 'seen_at': seenAt, ...metadata});
+      } else {
+        // Capabilities and resource samples are still account operations.
+        // This update must not refresh the heartbeat or recreate the worker.
+        await workers.update(metadata).eq('id', state.id);
+      }
+    }
+
     try {
-      await db.from('workers').upsert({
+      await publish({
         ...fields,
         'resources': usage.isEmpty ? null : {...usage, 'sampled_at': seenAt},
       });
     } on PostgrestException catch (e) {
       // A worker can still register while its server awaits the migration.
       if (e.code != 'PGRST204' || !e.message.contains('resources')) rethrow;
-      await db.from('workers').upsert(fields);
+      await publish(fields);
     }
   }
 
@@ -605,6 +626,7 @@ class Worker {
 
   /// Starts the chats asked of this worker, and puts in what was typed.
   Future<void> _look() async {
+    if (scoped?.revoked == true) return;
     final db = await _db;
     final asked = await db
         .from('chats')
@@ -628,12 +650,16 @@ class Worker {
   /// it taken and leaves it. A task's chat sent with words of its own
   /// ([ChatAsk] `preface`) is told its task as the task is now.
   Future<void> _takeAsked(String id, String from) async {
+    if (scoped case final access?) {
+      if ((await access.status(id)).state != from) return;
+    }
     final db = await _db;
     // Use the claimed row so edits made while it was waiting are included.
     final row = await db
         .from('chats')
         .update({'state': 'running'})
         .eq('id', id)
+        .eq('worker_id', state.id)
         .eq('state', from)
         .select()
         .maybeSingle();
@@ -976,11 +1002,9 @@ class Worker {
         await handOff();
         await _retune(chat, from: row['data'] as String?);
       case 'start' when live == null && talker == null:
-        await handOff();
-        await _restart(chat);
+        await _restart(chat, begin: begin);
       case 'start' when talker != null && talker.talk == null:
-        await handOff();
-        await talker.wake();
+        await talker.wake(begin: begin);
       case 'stop' when live != null:
         await handOff();
         await tmux.kill(chat);
@@ -1651,7 +1675,8 @@ class Worker {
 
   /// An ended chat of this worker's started again: Claude takes up its own
   /// session; any other agent starts afresh in the same chat.
-  Future<void> _restart(String chat) async {
+  Future<void> _restart(String chat, {BeginDelivery? begin}) async {
+    final status = await scoped?.status(chat);
     final db = await _db;
     final row = await db
         .from('chats')
@@ -1661,6 +1686,8 @@ class Worker {
         .maybeSingle();
     if (row == null) return;
     final ask = ChatAsk.fromJson(row);
+    if (status != null && status.mode != ask.mode) return;
+    await begin?.call();
     if (ask.mode == 'chat') {
       await _startTalk(ask, resume: ask.session);
       return;
@@ -2998,8 +3025,8 @@ class _Talker implements TalkSink {
   int _seq;
   final _seqs = <String, int>{};
   late final _writes = TranscriptWriter(
-    writeBatch: _writeItems,
-    writeItem: _writeItems,
+    writeBatch: _writeBatch,
+    writeItem: _writeItem,
     log: (message) => worker.log('[${_short(ask.id)}] $message'),
   );
 
@@ -3114,9 +3141,9 @@ class _Talker implements TalkSink {
   /// Its program started, if it is not up: carrying on its session. Asked
   /// twice at once — two messages heard together — it starts once, and
   /// neither is said before it is up.
-  Future<void> wake() => talk != null && _waking == null
+  Future<void> wake({BeginDelivery? begin}) => talk != null && _waking == null
       ? Future.value()
-      : _waking ??= _wake().whenComplete(() => _waking = null);
+      : _waking ??= _wake(begin).whenComplete(() => _waking = null);
 
   Future<void>? _waking;
 
@@ -3148,13 +3175,18 @@ class _Talker implements TalkSink {
     return _sleeping = was.close().whenComplete(() => _sleeping = null);
   }
 
-  Future<void> _wake() async {
+  Future<void> _wake(BeginDelivery? begin) async {
     // Wait for the old process to finish before opening the same session.
     await _forgetting;
     await _sleeping;
     await _switching;
     if (_closing || forgotten) throw StateError('The chat is closed.');
     if (talk != null) return;
+    if (worker.scoped case final access?) {
+      if ((await access.status(ask.id)).mode != 'chat') {
+        throw StateError('The chat is now a terminal.');
+      }
+    }
     lastActivity = DateTime.now();
     await ask.workspace?.restoreIfMissing(worker.home);
     // Its context as it is now: its notes above all, kept by its agent for
@@ -3172,6 +3204,7 @@ class _Talker implements TalkSink {
     if (made == null) {
       throw StateError('${spec.label} has no chat, only a terminal.');
     }
+    await begin?.call();
     if (made is CodexTalk) made.since = _since;
     made.env = worker._envOf(ask);
     _since = null;
@@ -3628,7 +3661,10 @@ class _Talker implements TalkSink {
     }
     // Heard at once on the channel; the row, a quarter of a second behind,
     // is what is kept. One too big for a broadcast comes by the row alone.
-    if (jsonEncode(body).length < 100000) _broadcast('item', row);
+    // A scoped final reply is announced only after its own writer accepts it.
+    if (!_scopedReply(row) && jsonEncode(body).length < 100000) {
+      _broadcast('item', row);
+    }
     unawaited(_writes.add(row));
   }
 
@@ -3656,6 +3692,36 @@ class _Talker implements TalkSink {
     _broadcast('item', row);
   }
 
+  bool _scopedReply(TranscriptRow row) =>
+      worker.scoped != null && ScopedWorker.supports(row);
+
+  Future<void> _writeBatch(List<TranscriptRow> rows) async {
+    if (!rows.any(_scopedReply)) return _writeItems(rows);
+    final ordinary = <TranscriptRow>[];
+    for (final row in rows) {
+      if (!_scopedReply(row)) {
+        ordinary.add(row);
+        continue;
+      }
+      if (ordinary.isNotEmpty) {
+        await _writeItems(ordinary);
+        ordinary.clear();
+      }
+      await _writeItem(row);
+    }
+    if (ordinary.isNotEmpty) await _writeItems(ordinary);
+  }
+
+  Future<void> _writeItem(TranscriptRow row) async {
+    if (!_scopedReply(row)) return _writeItems(row);
+    final seq = await worker.scoped!.saveReply(row);
+    _seqs[row['id'] as String] = seq;
+    _seq = max(_seq, seq + 1);
+    if (!forgotten && jsonEncode(row['body']).length < 100000) {
+      _broadcast('item', {...row, 'seq': seq});
+    }
+  }
+
   Future<void> _writeItems(Object rows) async {
     final db = await worker._db;
     await db.from('chat_items').upsert(rows);
@@ -3668,7 +3734,12 @@ class _Talker implements TalkSink {
 
   @override
   void delta(String id, String text) {
-    if (forgotten || _whole.contains(id) || text.isEmpty) return;
+    if (forgotten ||
+        worker.scoped?.revoked == true ||
+        _whole.contains(id) ||
+        text.isEmpty) {
+      return;
+    }
     (_pieces[id] ??= StringBuffer()).write(text);
     _piecing ??= Timer(const Duration(milliseconds: 40), _sendPieces);
   }
