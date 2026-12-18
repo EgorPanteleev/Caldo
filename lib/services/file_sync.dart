@@ -18,78 +18,248 @@ class FileRefused implements Exception {
   String toString() => 'File refused: $reason';
 }
 
-/// Where the account's attachment files are kept on the server, each under
-/// its key ([FileSync.keyOf]). Throws [FileRefused] for a file turned down.
+/// The bounded, read/write part of attachment storage. Account deletion
+/// owns its separate listing and removal flow.
 abstract class FileStore {
-  /// The keys of the files kept on the server.
-  Future<Set<String>> list();
+  /// Null means the exact key is absent. Older objects may have no size.
+  Future<({int? bytes})?> probe(String key);
 
-  Future<void> put(String key, File file, String mime);
+  Future<void> put(String key, Uint8List payload, String mime);
 
-  /// The file under [key], or null when there is none.
-  Future<Uint8List?> get(String key);
+  /// Reports a missing object as a refusal, distinct from an empty file.
+  Stream<List<int>> get(String key);
 }
 
-/// The files attached to tasks, carried beside the rows that name them.
-///
-/// A row says which files a task has, and travels with the rest; the files
-/// follow once the rows have gone, in a pass of their own: what is here and
-/// not there goes up, what is named here and is there comes down. So a
-/// file is never on the server before a row naming it, and nothing has to
-/// be remembered of what was sent — the server's list says.
-///
-/// A device only sees the rows it has pulled. A file absent from that
-/// snapshot can still be named on the server, so this pass leaves it there.
+typedef FilePass = ({bool changed, bool more, Object? interruption});
+
+/// Carries referenced copies after their rows, without using a local or
+/// remote inventory as evidence that any cloud copy can be deleted.
 class FileSync {
-  final AppDatabase db;
+  final AttachmentScan _scan;
   final String? Function() _dir;
 
-  FileSync(this.db, {String? Function()? dir})
-    : _dir = dir ?? (() => Attachments.instance.dir);
+  FileSync(AppDatabase db, {String? Function()? dir})
+    : _scan = AttachmentScan(db),
+      _dir = dir ?? (() => Attachments.instance.dir);
 
-  /// The free tier's ceiling. A bigger file stays on the device it was
-  /// attached on, and shows as missing elsewhere.
+  static const referencesPerPass = 100;
+  static const transfersPerPass = 4;
   static const largest = 50 * 1024 * 1024;
 
-  /// Invalid paths have no cloud key.
   static String? keyOf(Attachment a) => a.storageKey;
 
-  /// Carries across what one side has and the other has not. Says whether
-  /// anything came down. A file the server turns down is passed over and
-  /// tried again next time; one too big is not tried at all.
-  Future<bool> carry(FileStore store) async {
-    final dir = _dir();
-    if (dir == null) return false;
-    final named = <String, Attachment>{
-      for (final task in await db.getBoard())
-        for (final a in task.attachments) ?keyOf(a): a,
-    };
-    final there = await store.list();
-    var fetched = false;
-    for (final MapEntry(:key, value: a) in named.entries) {
-      final file = File(p.join(dir, a.file));
-      final here = await file.exists();
-      try {
-        if (here && !there.contains(key)) {
-          if (await file.length() <= largest) {
-            await store.put(key, file, a.mime);
+  /// Checkpoints the next reference. Leave it pending if it needs a fresh
+  /// byte budget, or if this pass was interrupted before the copy settled.
+  Future<FilePass> carry(
+    FileStore store,
+    String account, {
+    bool Function()? active,
+  }) async {
+    final root = _dir();
+    final window = root == null ? null : await _scan.start(account);
+    if (window == null) {
+      return (changed: false, more: false, interruption: null);
+    }
+    final budget = _FileBudget();
+    var position = window.from;
+    AttachmentTask? task;
+    var changed = false;
+    bool running() => active?.call() ?? true;
+    try {
+      while (running() &&
+          budget.references < referencesPerPass &&
+          budget.transfers < transfersPerPass &&
+          budget.bytes < largest) {
+        if (task == null || task.id != position.task) {
+          task = await _scan.next(window, position.task);
+          if (task == null) {
+            return (
+              changed: changed,
+              more: await _scan.finish(window.id),
+              interruption: null,
+            );
           }
-        } else if (!here && there.contains(key)) {
-          final bytes = await store.get(key);
-          if (bytes == null) continue;
-          // Whole or not at all: a copy half written would show as there.
-          await file.parent.create(recursive: true);
-          final part = File('${file.path}.part');
-          await part.writeAsBytes(bytes, flush: true);
-          await part.rename(file.path);
-          fetched = true;
+          if (task.id != position.task) position = (task: task.id, offset: 0);
         }
+        final offset = position.offset;
+        final item = offset < task.items.length ? task.items[offset] : null;
+        final attachment = Attachment.fromJson(item);
+        budget.references++;
+        if (attachment != null && keyOf(attachment) != null) {
+          try {
+            final (downloaded, deferred) = await _copy(
+              store,
+              budget,
+              root!,
+              window.id,
+              task,
+              attachment,
+              running,
+            );
+            changed |= downloaded;
+            if (deferred) break;
+          } on FileSystemException {
+            // The local copy changed, or storage is full. A later scan
+            // revisits it without holding up the references after it.
+          } on FileRefused {
+            // An object-level refusal cannot stall the inventory.
+          }
+        }
+        if (!running()) break;
+        position = offset + 1 < task.items.length
+            ? (task: task.id, offset: offset + 1)
+            : (task: task.id + 1, offset: 0);
+        if (!await _scan.advance(window.id, position)) {
+          // A restore replaced the inventory while the copy was in flight.
+          return (changed: changed, more: true, interruption: null);
+        }
+      }
+      return (changed: changed, more: true, interruption: null);
+    } catch (error) {
+      // The next pass resumes this reference, including after process death.
+      return (changed: changed, more: true, interruption: error);
+    }
+  }
+
+  /// The bools say whether a local copy was published and whether the same
+  /// candidate needs a new pass with a fresh budget.
+  Future<(bool, bool)> _copy(
+    FileStore store,
+    _FileBudget budget,
+    String root,
+    int scan,
+    AttachmentTask task,
+    Attachment attachment,
+    bool Function() running,
+  ) async {
+    final file = File(p.join(root, attachment.file));
+    if (!_availablePath(root, file)) return (false, false);
+    final local = _type(file.path) == FileSystemEntityType.file;
+    // A row that changed during the sync round must reach the server first.
+    if (local && task.dirty) return (false, false);
+    final remote = await store.probe(keyOf(attachment)!);
+    if (!running()) return (false, true);
+    if ((remote != null) == local) return (false, false);
+
+    final length = local ? await file.length() : remote?.bytes;
+    if (length != null && length > largest) return (false, false);
+    final reserve = length ?? largest;
+    if (reserve > largest - budget.bytes) return (false, true);
+    budget.transfers++;
+    budget.bytes += reserve;
+    final key = keyOf(attachment)!;
+    if (local) {
+      // Read at most the reserved bytes. The SDK's upload buffers a single
+      // payload, so do not pass it a path it could reopen after a change.
+      final source = await file.open();
+      final Uint8List payload;
+      try {
+        payload = await source.read(reserve);
+        if (payload.length != reserve || await source.length() != reserve) {
+          return (false, false);
+        }
+      } finally {
+        await source.close();
+      }
+      if (!running()) return (false, true);
+      final current = await _scan.withReference(
+        scan,
+        task,
+        attachment.file,
+        running,
+        requireClean: true,
+      );
+      if (current) await store.put(key, payload, attachment.mime);
+      return (false, false);
+    }
+    final downloaded = await _download(
+      store,
+      key,
+      root,
+      file,
+      reserve,
+      expected: length,
+      active: running,
+      publish: (install) => _scan.withReference(
+        scan,
+        task,
+        attachment.file,
+        () => running() && install(),
+      ),
+    );
+    return (downloaded, false);
+  }
+
+  static Future<bool> _download(
+    FileStore store,
+    String key,
+    String root,
+    File file,
+    int limit, {
+    required int? expected,
+    required bool Function() active,
+    required Future<bool> Function(bool Function()) publish,
+  }) async {
+    await Directory(root).create(recursive: true);
+    if (!_availablePath(root, file)) return false;
+    final staging = await Directory(root).createTemp('.caldo-transfer-');
+    final part = File(p.join(staging.path, 'download.part'));
+    try {
+      final sink = await part.open(mode: FileMode.writeOnly);
+      var written = 0;
+      try {
+        await for (final chunk in store.get(key)) {
+          if (!active()) return false;
+          if (chunk.length > limit - written) {
+            throw const FileRefused('Download exceeded its reserved size');
+          }
+          await sink.writeFrom(chunk);
+          written += chunk.length;
+        }
+        if (expected != null && written != expected) {
+          throw const FileRefused('Download size changed');
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      return await publish(() {
+        if (!_availablePath(root, file) ||
+            _type(file.path) != FileSystemEntityType.notFound) {
+          return false;
+        }
+        file.parent.createSync();
+        part.renameSync(file.path);
+        return true;
+      });
+    } finally {
+      try {
+        if (await part.exists()) await part.delete();
+        if (await staging.exists()) await staging.delete();
       } on FileSystemException {
-        // Deleted from under the pass, or the disk is full; next time.
-      } on FileRefused {
-        // Next time too. Anything else — offline — ends the pass.
+        // A later sweep can clear an incomplete transfer.
       }
     }
-    return fetched;
   }
+
+  static FileSystemEntityType _type(String path) =>
+      FileSystemEntity.typeSync(path, followLinks: false);
+
+  static bool _availablePath(String root, File file) {
+    final home = _type(root);
+    final folder = _type(file.parent.path);
+    final copy = _type(file.path);
+    return (home == FileSystemEntityType.directory ||
+            home == FileSystemEntityType.notFound) &&
+        (folder == FileSystemEntityType.directory ||
+            folder == FileSystemEntityType.notFound) &&
+        (copy == FileSystemEntityType.file ||
+            copy == FileSystemEntityType.notFound);
+  }
+}
+
+class _FileBudget {
+  int references = 0;
+  int transfers = 0;
+  int bytes = 0;
 }

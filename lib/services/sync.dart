@@ -52,7 +52,7 @@ class SyncPartial implements Exception {
 /// one is running is run once that one ends, rather than alongside it.
 class Sync {
   /// The app's own, on its database; [Account] hands it a server.
-  static final instance = Sync(SyncStore());
+  static final instance = Sync(SyncStore(), continueFiles: true);
 
   final SyncStore store;
   final FileSync files;
@@ -62,9 +62,16 @@ class Sync {
   /// Called when a round has changed something here, to read the lists back.
   VoidCallback? onChanged;
 
-  Sync(this.store, {SyncServer? server, FileSync? files})
-    : _server = server,
-      files = files ?? FileSync(store.db);
+  Sync(
+    this.store, {
+    SyncServer? server,
+    FileSync? files,
+    this.continueFiles = false,
+  }) : _server = server,
+       files = files ?? FileSync(store.db);
+
+  final bool continueFiles;
+  bool attachmentWorkPending = false;
 
   void bind(SyncServer server) {
     assert(_server == null && _round == null && _carrying == null);
@@ -78,11 +85,14 @@ class Sync {
     _again = false;
     _retryRejected = false;
     _carryAgain = false;
+    _filesSoon?.cancel();
+    _filesSoon = null;
     _pullWanted = false;
     _soon?.cancel();
     _soon = null;
     await _round;
     await carried;
+    attachmentWorkPending = false;
     lastSynced.value = null;
     error.value = null;
   }
@@ -105,6 +115,7 @@ class Sync {
   Timer? _soon;
   Future<void>? _carrying;
   bool _carryAgain = false;
+  Timer? _filesSoon;
 
   /// A round in a moment: for a change just made here, or one heard of
   /// there. Changes come in bursts — a tick is a write and a read-back, a
@@ -254,7 +265,7 @@ class Sync {
           ? null
           : SyncPartial(applied.rejected);
       if (applied.changed) onChanged?.call();
-      if (fileStore != null && identical(server, _server)) _carry(fileStore);
+      if (fileStore != null) _carry(fileStore, server, account);
       return applied.changed;
     } catch (e) {
       // Unsent rows stay marked, and the pull cursor commits with its rows.
@@ -275,23 +286,52 @@ class Sync {
   /// Carries the attachments' files after a round, apart from it: a photo
   /// on its way up should not hold back the next round's rows, and the
   /// rows naming a file have to be there before it.
-  void _carry(FileStore store) {
+  void _carry(FileStore store, SyncServer server, String account) {
+    if (!identical(server, _server) || server.account != account) return;
+    _filesSoon?.cancel();
+    _filesSoon = null;
     if (_carrying != null) {
       _carryAgain = true;
       return;
     }
-    _carrying = _carryAll(store).whenComplete(() => _carrying = null);
+    _carryAgain = false;
+    attachmentWorkPending = true;
+    _carrying = _carryPass(
+      store,
+      server,
+      account,
+    ).whenComplete(() => _carrying = null);
   }
 
-  Future<void> _carryAll(FileStore store) async {
-    do {
-      _carryAgain = false;
-      try {
-        if (await files.carry(store)) onChanged?.call();
-      } catch (e) {
-        // Unreachable, most likely; carried after the next round.
-        debugPrint('Attachments not carried: $e');
+  Future<void> _carryPass(
+    FileStore store,
+    SyncServer server,
+    String account,
+  ) async {
+    bool active() => identical(server, _server) && server.account == account;
+    try {
+      final pass = await files.carry(
+        store,
+        server.keyFor(account),
+        active: active,
+      );
+      if (pass.changed) onChanged?.call();
+      attachmentWorkPending = pass.more || _carryAgain;
+      final interruption = pass.interruption;
+      if (interruption != null) {
+        debugPrint('Attachments not carried: $interruption');
       }
-    } while (_carryAgain);
+      if (continueFiles &&
+          attachmentWorkPending &&
+          interruption == null &&
+          active()) {
+        _filesSoon = Timer(const Duration(seconds: 2), () {
+          if (active()) _carry(store, server, account);
+        });
+      }
+    } catch (e) {
+      // WorkManager retries; foreground sync can resume on the next trigger.
+      debugPrint('Attachments not carried: $e');
+    }
   }
 }
