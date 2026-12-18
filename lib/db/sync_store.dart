@@ -277,8 +277,8 @@ class SyncStore {
     String uuid,
   ) async => (await _wireRows(db, 'tasks', 'r.uuid = ?', [uuid])).firstOrNull;
 
-  /// Freeze known task edits before contacting the server. A later local
-  /// edit, process restart, or lost response leaves this exact command intact.
+  /// Freeze known task edits and first writes that carry Done changes.
+  /// Keep the exact command through later edits, restarts and lost replies.
   Future<Map<String, TaskMutation>> taskMutations(List<SyncRow> rows) async {
     final tasks = rows.where((r) => r.table == 'tasks').toList();
     if (tasks.isEmpty) return {};
@@ -287,27 +287,28 @@ class SyncStore {
       final edits = <String, TaskMutation>{};
       for (final row in tasks) {
         final known = await _TaskRevision.read(txn, row.uuid);
-        if (known == null) continue;
-        final acknowledged = known.acknowledged;
+        if (known == null && row.ticks.isEmpty) continue;
+        final acknowledged = known?.acknowledged;
         final base = acknowledged == null
-            ? known.snapshot
+            ? known?.snapshot
             : acknowledged.mutation.snapshot;
         // A rejected edit can observe a tombstone without making that
         // tombstone the base for subsequent patches.
         final revision = switch (acknowledged) {
           (mutation: final sent, receipt: final receipt) =>
             receipt.applied ? receipt.revision : sent.base,
-          null => known.revision,
+          null => known?.revision ?? 0,
         };
-        final fields = _taskPatch(base, row.data);
+        final fields = _taskPatch(revision == 0 ? null : base, row.data);
         final mutation =
-            known.pending ??
+            known?.pending ??
             TaskMutation(
               newUuid(),
               revision,
               row.data,
               fields,
               ticks: row.ticks,
+              initialUpdatedAt: revision == 0 ? row.updatedAt : null,
               tickGuard:
                   base != null &&
                       (fields['tick_mark'] != null || row.ticks.isNotEmpty)
@@ -317,7 +318,13 @@ class SyncStore {
                     }
                   : null,
             );
-        if (known.pending == null) {
+        if (known == null) {
+          await txn.insert(_TaskRevision.table, {
+            'uuid': row.uuid,
+            'revision': 0,
+            'pending': mutation.encode(),
+          });
+        } else if (known.pending == null) {
           await txn.update(
             _TaskRevision.table,
             {'pending': mutation.encode()},

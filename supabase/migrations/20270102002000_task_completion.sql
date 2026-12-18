@@ -130,6 +130,52 @@ revoke execute on function public.sync_task_transition(bigint, jsonb, jsonb)
 grant execute on function public.sync_task_transition(bigint, jsonb, jsonb)
   to authenticated;
 
+-- Revision zero is a create guarded by the absence of the task. Record
+-- its receipt before releasing the account lock, just like a known edit.
+create function public.sync_create_task_with_ticks(task_id uuid, edit jsonb)
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  me uuid := auth.uid();
+  key uuid := (edit ->> 'mutation_id')::uuid;
+  gone boolean := (edit ->> 'deleted')::boolean;
+  stamp bigint := (edit ->> 'initial_updated_at')::bigint;
+  fields jsonb := edit -> 'fields';
+  held public.sync_rows%rowtype;
+  saved public.task_sync_receipts%rowtype;
+  accepted boolean;
+begin
+  if key is null or task_id is null or gone is null or stamp is null
+     or (not gone and jsonb_typeof(fields) is distinct from 'object') then
+    raise exception 'invalid initial task edit' using errcode = '22023';
+  end if;
+  select * into held from public.sync_rows
+    where user_id = me and tbl = 'tasks' and uuid = task_id;
+  select * into saved from public.task_sync_receipts
+    where user_id = me and mutation_id = key;
+  if not found then
+    accepted := held.uuid is null;
+    if accepted then
+      insert into public.sync_rows (user_id, tbl, uuid, data, updated_at, deleted)
+        values (me, 'tasks', task_id, case when gone then null else fields end, stamp, gone)
+        returning * into held;
+    end if;
+    perform public.settle_task_ticks(task_id, edit -> 'ticks', accepted, held.updated_at);
+    insert into public.task_sync_receipts (user_id, mutation_id, task_uuid, revision, applied)
+      values (me, key, task_id, held.seq, accepted) returning * into saved;
+  elsif saved.task_uuid <> task_id then
+    raise exception 'mutation belongs to another task' using errcode = '22023';
+  end if;
+  return jsonb_build_object(
+    'mutation_id', key, 'accepted_revision', saved.revision, 'applied', saved.applied,
+    'row', to_jsonb(held) - 'user_id'
+  );
+end
+$$;
+
+revoke execute on function public.sync_create_task_with_ticks(uuid, jsonb)
+  from public, anon, authenticated;
+
 -- Keep the existing revision RPC as-is for earlier clients. This endpoint
 -- adds task occurrence guards and log effects to the same locked write.
 create function public.sync_push_task_changes(rows jsonb)
@@ -146,7 +192,6 @@ declare
   held public.sync_rows%rowtype;
   prior boolean;
   matches boolean;
-  accepted boolean;
   acks jsonb := '[]'::jsonb;
   receipt jsonb;
   task_id uuid;
@@ -158,17 +203,22 @@ begin
   for entry in select * from jsonb_array_elements(rows) loop
     edit := entry -> 'edit';
     if edit is null then
-      accepted := public.sync_push(jsonb_build_array(entry)) = 1;
-      if entry -> 'ticks' is not null and entry ->> 'tbl' = 'tasks' then
-        perform public.settle_task_ticks(
-          (entry ->> 'uuid')::uuid, entry -> 'ticks', accepted,
-          (entry ->> 'updated_at')::bigint
-        );
+      if entry ? 'ticks' then
+        raise exception 'task completion logs require a mutation' using errcode = '22023';
       end if;
+      perform public.sync_push(jsonb_build_array(entry));
+      continue;
+    end if;
+    if entry ->> 'tbl' is distinct from 'tasks' then
+      raise exception 'invalid task edit' using errcode = '22023';
+    end if;
+    task_id := (entry ->> 'uuid')::uuid;
+    if (edit ->> 'base_revision')::bigint = 0 then
+      receipt := public.sync_create_task_with_ticks(task_id, edit);
+      acks := acks || jsonb_build_array(receipt);
       continue;
     end if;
     guard := edit -> 'tick_guard';
-    task_id := (entry ->> 'uuid')::uuid;
     prior := exists (select 1 from public.task_sync_receipts
       where user_id = me and mutation_id = (edit ->> 'mutation_id')::uuid);
     matches := true;

@@ -34,6 +34,127 @@ void main() {
     await b.files.delete();
   });
 
+  for (final (label, loseReply, losePull) in [
+    ('lost reply, then pull succeeds', true, false),
+    ('lost reply, then pull is interrupted', true, true),
+    ('acknowledged first write with an interrupted pull', false, true),
+  ]) {
+    test('a stale Undo cannot roll back the first upload ($label)', () async {
+      final morning = DateTime(2026, 12, 14).millisecondsSinceEpoch;
+      final original = await a.db.insert(
+        Task(
+          listId: 1,
+          title: 'Water',
+          createdAt: morning,
+          dueAt: morning,
+          repeat: Repeat.daily,
+        ),
+      );
+      expect(await a.db.complete(original, morning), isNotNull);
+      if (loseReply) {
+        server.afterEdits = () async {
+          server.afterEdits = null;
+          throw const FormatException('first reply lost');
+        };
+      } else {
+        server.beforePull = () async {
+          server.beforePull = null;
+          throw const FormatException('first pull lost');
+        };
+      }
+      await a.round();
+      expect(a.sync.error.value, isA<FormatException>());
+      final upload = server.receivedEdits.lastOrNull;
+      final water = await a.uuidOf('tasks', original.id!);
+
+      await b.round();
+      final next = (await b.named('Water'))!;
+      expect(next.dueDay, DateTime(2026, 12, 15));
+      expect(await b.db.complete(next, morning + 1), isNotNull);
+      await b.round();
+      // The unversioned fallback accepts the stale Undo by wall-clock order.
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      expect(await a.db.undoCompletion(original), isTrue);
+      await a.db.close();
+
+      if (loseReply && losePull) {
+        server.beforePull = () async {
+          server.beforePull = null;
+          throw const FormatException('pull lost after retry receipt');
+        };
+        await a.round();
+        expect(a.sync.error.value, isA<FormatException>());
+        await a.db.close();
+      }
+      await a.round();
+      if (loseReply) await a.round();
+      await b.round();
+
+      expect(b.sync.error.value, isNull);
+      expect(a.sync.error.value, isNull);
+      for (final device in [a, b]) {
+        expect((await device.named('Water'))!.dueDay, DateTime(2026, 12, 16));
+        final logs = await device.db.getCompletions(0);
+        expect(logs.map((log) => log.doneAt), [morning + 1, morning]);
+      }
+
+      expect(upload, isNotNull);
+      expect(upload!.base, 0);
+      expect(upload.ticks.single.data?['task_uuid'], water);
+      expect(
+        server.receivedEdits.where((edit) => edit.id == upload.id),
+        hasLength(loseReply ? 2 : 1),
+      );
+      expect(await (await a.raw).query('task_tick_outbox'), isEmpty);
+    });
+  }
+
+  test(
+    'a second offline tick cannot borrow the first upload’s new baseline',
+    () async {
+      final morning = DateTime(2026, 12, 14).millisecondsSinceEpoch;
+      final original = await a.db.insert(
+        Task(
+          listId: 1,
+          title: 'Water',
+          createdAt: morning,
+          dueAt: morning,
+          repeat: Repeat.daily,
+        ),
+      );
+      final next = (await a.db.complete(original, morning))!;
+      server.afterEdits = () async {
+        server.afterEdits = null;
+        throw const FormatException('first reply lost');
+      };
+      await a.round();
+      expect(a.sync.error.value, isA<FormatException>());
+      final uploadId = server.receivedEdits.last.id;
+      expect(await a.db.complete(next, morning + 1), isNotNull);
+
+      await b.round();
+      final moved = DateTime(2026, 12, 24);
+      await b.db.update(
+        (await b.named('Water'))!.copyWith(dueAt: moved.millisecondsSinceEpoch),
+      );
+      await b.round();
+      await a.round();
+      expect(server.receivedEdits.last.id, uploadId);
+      await a.db.close();
+      await a.round();
+      await b.round();
+
+      expect(a.sync.error.value, isNull);
+      expect(b.sync.error.value, isNull);
+      expect(server.receivedEdits.last.tickGuard?['due_at'], '2026-12-15');
+      for (final device in [a, b]) {
+        expect((await device.named('Water'))!.dueDay, moved);
+        expect((await device.db.getCompletions(0)).single.doneAt, morning);
+      }
+      expect(await (await a.raw).query('task_tick_outbox'), isEmpty);
+    },
+  );
+
   test('stale Undo keeps both ticks across outbound sync batches', () async {
     final today = DateTime(2026, 12, 14);
     final morning = today.millisecondsSinceEpoch;

@@ -192,14 +192,18 @@ class Sync {
         final edits = canPatch
             ? await store.taskMutations(batch)
             : const <String, TaskMutation>{};
-        final hasTicks =
-            batch.any((row) => row.ticks.isNotEmpty) ||
-            edits.values.any((edit) => edit.ticks.isNotEmpty);
-        final receipts = edits.isEmpty && !hasTicks
+        if (batch.any(
+          (row) => row.ticks.isNotEmpty && !edits.containsKey(row.uuid),
+        )) {
+          throw StateError(
+            'The sync server needs its task completion migration.',
+          );
+        }
+        final receipts = edits.isEmpty
             ? null
             : await server.pushTaskEdits(batch, edits);
         if (receipts == null) {
-          if (hasTicks || edits.values.any((edit) => edit.tickGuard != null)) {
+          if (edits.values.any((edit) => edit.requiresCompletionRpc)) {
             throw StateError(
               'The sync server needs its task completion migration.',
             );
