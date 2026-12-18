@@ -328,6 +328,7 @@ void main() {
 
   test('a tick and its log entry travel, pointing at the right task', () async {
     final made = await a.add('Ship');
+    server.revisioned = true;
     await a.db.complete(made, 1000);
     await a.sync.run();
     await b.sync.run();
@@ -528,6 +529,7 @@ void main() {
       final old = await a.raw;
       await old.execute('DROP TABLE task_revisions');
       await old.execute('ALTER TABLE tasks DROP COLUMN tick_mark');
+      await old.execute('DROP TABLE task_tick_outbox');
       await old.execute('DROP TABLE sync_rejected');
       await old.execute('DROP TRIGGER sync_task_reparented');
       await old.execute('DROP TRIGGER sync_task_removed');

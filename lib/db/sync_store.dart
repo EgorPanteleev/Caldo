@@ -24,6 +24,9 @@ class SyncRow {
   /// The server's count when it was written; 0 on the way up.
   final int seq;
 
+  /// Done rows travelling inside this task's request, never as loose rows.
+  final List<SyncRow> ticks;
+
   const SyncRow({
     required this.table,
     required this.uuid,
@@ -31,6 +34,7 @@ class SyncRow {
     required this.updatedAt,
     this.deleted = false,
     this.seq = 0,
+    this.ticks = const [],
   }) : _malformedData = null;
 
   SyncRow._fromWire({
@@ -41,7 +45,8 @@ class SyncRow {
     required this.deleted,
     required this.seq,
   }) : data = payload is Map ? payload.cast<String, Object?>() : null,
-       _malformedData = payload is Map ? null : payload;
+       _malformedData = payload is Map ? null : payload,
+       ticks = const [];
 
   Map<String, Object?> toJson() => {
     'tbl': table,
@@ -136,26 +141,92 @@ class SyncStore {
     });
   }
 
-  /// Every row changed here since it was last sent, deletions last.
+  /// Freeze task snapshots and their log effects in the same read. A tick
+  /// made while a batch is being sent belongs to the next task snapshot.
   Future<List<SyncRow>> outgoing() async {
     final d = await db.database;
-    final rows = <SyncRow>[];
-    for (final t in _tables) {
-      for (final r in await _wireRows(d, t, 'r.dirty = 1')) {
-        rows.add(_wireRow(t, r));
+    return d.transaction((txn) async {
+      final rows = <SyncRow>[];
+      final owners = {
+        for (final r in await txn.query(AppDatabase.taskTickOutbox))
+          r['log_uuid'] as String: r['task_uuid'] as String,
+      };
+      final ticks = <String, List<SyncRow>>{};
+
+      void add(SyncRow row) {
+        final task = row.table == 'completions' ? owners[row.uuid] : null;
+        if (task == null) {
+          rows.add(row);
+        } else {
+          (ticks[task] ??= []).add(
+            SyncRow(
+              table: row.table,
+              uuid: row.uuid,
+              data: row.deleted ? null : {...?row.data, 'task_uuid': task},
+              updatedAt: row.updatedAt,
+              deleted: row.deleted,
+            ),
+          );
+        }
       }
-    }
-    for (final r in await d.query('tombstones')) {
-      rows.add(
-        SyncRow(
-          table: r['table_name'] as String,
-          uuid: r['uuid'] as String,
-          updatedAt: r['deleted_at'] as int,
-          deleted: true,
-        ),
-      );
-    }
-    return rows;
+
+      for (final table in _tables) {
+        final pendingTicks = table == 'tasks'
+            ? ' OR EXISTS (SELECT 1 FROM ${AppDatabase.taskTickOutbox} tick '
+                  'WHERE tick.task_uuid = r.uuid)'
+            : '';
+        for (final row in await _wireRows(
+          txn,
+          table,
+          'r.dirty = 1$pendingTicks',
+        )) {
+          add(_wireRow(table, row));
+        }
+      }
+      for (final row in await txn.query('tombstones')) {
+        add(
+          SyncRow(
+            table: row['table_name'] as String,
+            uuid: row['uuid'] as String,
+            updatedAt: row['deleted_at'] as int,
+            deleted: true,
+          ),
+        );
+      }
+      final bundled = <SyncRow>[];
+      for (final row in rows) {
+        final events = row.table == 'tasks' ? ticks.remove(row.uuid) : null;
+        bundled.add(
+          events == null
+              ? row
+              : SyncRow(
+                  table: row.table,
+                  uuid: row.uuid,
+                  data: row.data,
+                  updatedAt: row.updatedAt,
+                  deleted: row.deleted,
+                  ticks: events,
+                ),
+        );
+      }
+      for (final MapEntry(key: uuid, value: events) in ticks.entries) {
+        // A remote deletion can overtake a new local tick while another
+        // request is in flight. Its tombstone can settle the remaining log.
+        final known = await _TaskRevision.read(txn, uuid);
+        if (known != null && known.snapshot == null) {
+          bundled.add(
+            SyncRow(
+              table: 'tasks',
+              uuid: uuid,
+              updatedAt: 0,
+              deleted: true,
+              ticks: events,
+            ),
+          );
+        }
+      }
+      return bundled;
+    });
   }
 
   static Future<List<Map<String, Object?>>> _wireRows(
@@ -237,7 +308,10 @@ class SyncStore {
               revision,
               row.data,
               fields,
-              tickGuard: base != null && fields['tick_mark'] != null
+              ticks: row.ticks,
+              tickGuard:
+                  base != null &&
+                      (fields['tick_mark'] != null || row.ticks.isNotEmpty)
                   ? {
                       for (final key in TaskMutation.tickPreconditions)
                         key: base[key],
@@ -278,6 +352,7 @@ class SyncStore {
           final uuid = done.receipt.row.uuid;
           final known = await _TaskRevision.read(txn, uuid);
           if (known?.pending?.id != done.mutation.id) continue;
+          await _settleTicks(txn, done.mutation.ticks);
           await txn.update(
             _TaskRevision.table,
             {'pending': null, 'receipt': _saveReceipt(done)},
@@ -402,6 +477,7 @@ class SyncStore {
       await _quiet(txn, () async {
         for (final r in rows) {
           if (r.table == 'tasks') {
+            await _settleTicks(txn, r.ticks);
             // A legacy fallback may still be in use. Match the actual task
             // sent before taking it off the dirty list, even within one ms.
             await txn.update(
@@ -437,6 +513,31 @@ class SyncStore {
         }
       });
     });
+  }
+
+  /// A later tick or Undo made during the request is still in the outbox.
+  static Future<void> _settleTicks(Transaction txn, List<SyncRow> ticks) async {
+    for (final tick in ticks) {
+      final changed = tick.deleted
+          ? await txn.delete(
+              'tombstones',
+              where: 'table_name = ? AND uuid = ? AND deleted_at = ?',
+              whereArgs: ['completions', tick.uuid, tick.updatedAt],
+            )
+          : await txn.update(
+              'completions',
+              {'dirty': 0},
+              where: 'uuid = ? AND updated_at = ?',
+              whereArgs: [tick.uuid, tick.updatedAt],
+            );
+      if (changed != 0) {
+        await txn.delete(
+          AppDatabase.taskTickOutbox,
+          where: 'log_uuid = ?',
+          whereArgs: [tick.uuid],
+        );
+      }
+    }
   }
 
   /// Applies compatible rows and keeps the others beside the new cursor.

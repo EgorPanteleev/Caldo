@@ -34,6 +34,112 @@ void main() {
     await b.files.delete();
   });
 
+  test('stale Undo keeps both ticks across outbound sync batches', () async {
+    final today = DateTime(2026, 12, 14);
+    final morning = today.millisecondsSinceEpoch;
+    final original = await a.db.insert(
+      Task(
+        listId: 1,
+        title: 'Water',
+        createdAt: morning,
+        dueAt: morning,
+        repeat: Repeat.daily,
+      ),
+    );
+    await a.round();
+    await a.db.complete(original, morning);
+    await a.round();
+    await b.round();
+    final second = (await b.named('Water'))!;
+    await b.db.complete(second, morning + 1);
+    await b.round();
+
+    // Put the task change and the old standalone log tombstone into
+    // different batches. A must restore the log locally as well.
+    for (var n = 0; n < 201; n++) {
+      await a.add('Filler $n');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    expect(await a.db.undoCompletion(original), isTrue);
+    await a.round();
+    await b.round();
+    expect(a.sync.error.value, isNull);
+    expect((await a.named('Water'))!.dueDay, DateTime(2026, 12, 16));
+    expect(await a.db.getCompletions(0), hasLength(2));
+    expect(await b.db.getCompletions(0), hasLength(2));
+  });
+
+  test('an accepted Undo and its log deletion survive a lost reply', () async {
+    final today = DateTime(2026, 12, 14);
+    final morning = today.millisecondsSinceEpoch;
+    final original = await a.db.insert(
+      Task(
+        listId: 1,
+        title: 'Water',
+        createdAt: morning,
+        dueAt: morning,
+        repeat: Repeat.daily,
+      ),
+    );
+    await a.round();
+    await a.db.complete(original, morning);
+    await a.round();
+    await b.round();
+    expect(await b.db.getCompletions(0), hasLength(1));
+
+    expect(await a.db.undoCompletion(original), isTrue);
+    server.afterEdits = () async {
+      server.afterEdits = null;
+      throw const FormatException('reply lost');
+    };
+    await a.round();
+    expect(a.sync.error.value, isA<FormatException>());
+    final sent = server.receivedEdits.last;
+    expect(sent.ticks.single.deleted, isTrue);
+    await a.db.close();
+
+    await a.round();
+    await b.round();
+    expect(a.sync.error.value, isNull);
+    expect(server.receivedEdits.last.id, sent.id);
+    expect((await b.named('Water'))!.dueDay, today);
+    expect(await b.db.getCompletions(0), isEmpty);
+    expect(await (await a.raw).query('task_tick_outbox'), isEmpty);
+  });
+
+  test(
+    'a reschedule discards both offline ticks and their Done entries',
+    () async {
+      final today = DateTime(2026, 12, 14);
+      final morning = today.millisecondsSinceEpoch;
+      final original = await a.db.insert(
+        Task(
+          listId: 1,
+          title: 'Water',
+          createdAt: morning,
+          dueAt: morning,
+          repeat: Repeat.daily,
+        ),
+      );
+      await a.round();
+      await b.round();
+      final next = (await a.db.complete(original, morning))!;
+      await a.db.complete(next, morning + 1);
+      final moved = DateTime(2026, 12, 18);
+      await b.db.update(
+        (await b.named('Water'))!.copyWith(dueAt: moved.millisecondsSinceEpoch),
+      );
+      await b.round();
+
+      await a.round();
+      await b.round();
+      expect(a.sync.error.value, isNull);
+      expect((await a.named('Water'))!.dueDay, moved);
+      expect(await a.db.getCompletions(0), isEmpty);
+      expect(await b.db.getCompletions(0), isEmpty);
+    },
+  );
+
   test(
     'legacy rows with identical clocks still converge on a clean device',
     () async {
@@ -314,6 +420,7 @@ void main() {
       final raw = await a.raw;
       await raw.execute('DROP TABLE task_revisions');
       await raw.execute('ALTER TABLE tasks DROP COLUMN tick_mark');
+      await raw.execute('DROP TABLE task_tick_outbox');
       await raw.execute('DROP TABLE sync_rejected');
       await raw.execute('DROP TRIGGER sync_task_reparented');
       await raw.execute('DROP TRIGGER sync_task_removed');
@@ -418,6 +525,7 @@ void main() {
       await raw.update('sync_rejected', {'attempted_schema': 18});
       await raw.execute('DROP TABLE task_revisions');
       await raw.execute('ALTER TABLE tasks DROP COLUMN tick_mark');
+      await raw.execute('DROP TABLE task_tick_outbox');
       await raw.execute('PRAGMA user_version = 18');
       await a.db.close();
 
