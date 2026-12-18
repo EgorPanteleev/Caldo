@@ -7,14 +7,48 @@ class TaskMutation {
   final int base;
   final Map<String, Object?>? snapshot;
   final Map<String, Object?> fields;
+  final List<SyncRow> ticks;
+  final int? initialUpdatedAt;
+  final Map<String, Object?>? initialBaseline;
 
-  const TaskMutation(this.id, this.base, this.snapshot, this.fields);
+  /// The server-side occurrence this local transition started from.
+  final Map<String, Object?>? tickGuard;
+
+  const TaskMutation(
+    this.id,
+    this.base,
+    this.snapshot,
+    this.fields, {
+    this.tickGuard,
+    this.ticks = const [],
+    this.initialUpdatedAt,
+    this.initialBaseline,
+  });
+
+  bool get requiresCompletionRpc =>
+      base == 0 || tickGuard != null || ticks.isNotEmpty;
+
+  static const tickPreconditions = {
+    'tick_mark',
+    'done',
+    'completed_at',
+    'due_at',
+    'has_time',
+    'repeat_rule',
+  };
 
   Map<String, Object?> toWire() => {
     'mutation_id': id,
     'base_revision': base,
     'deleted': snapshot == null,
     'fields': fields,
+    'tick_guard': ?tickGuard,
+    'initial_updated_at': ?initialUpdatedAt,
+    if (initialBaseline != null) ...{
+      'initial_baseline': initialBaseline,
+      'initial_data': snapshot,
+    },
+    if (ticks.isNotEmpty) 'ticks': [for (final tick in ticks) tick.toJson()],
   };
 
   Map<String, Object?> _saved() => {...toWire(), 'snapshot': snapshot};
@@ -29,6 +63,15 @@ class TaskMutation {
     row['base_revision'] as int,
     (row['snapshot'] as Map<String, dynamic>?)?.cast<String, Object?>(),
     (row['fields'] as Map<String, dynamic>).cast<String, Object?>(),
+    tickGuard: (row['tick_guard'] as Map<String, dynamic>?)
+        ?.cast<String, Object?>(),
+    initialUpdatedAt: row['initial_updated_at'] as int?,
+    initialBaseline: (row['initial_baseline'] as Map<String, dynamic>?)
+        ?.cast<String, Object?>(),
+    ticks: [
+      for (final tick in row['ticks'] as List? ?? const [])
+        SyncRow.fromJson((tick as Map).cast<String, Object?>()),
+    ],
   );
 }
 
@@ -150,6 +193,7 @@ typedef _TaskPull = ({
   SyncRow? write,
   Map<String, Object?> local,
   Map<String, Object?>? sent,
+  String? discardedUndo,
 });
 
 Future<_TaskPull?> _taskPull(
@@ -179,6 +223,10 @@ Future<_TaskPull?> _taskPull(
   final currentData = current == null
       ? null
       : SyncStore._wireRow('tasks', current).data;
+  final local = done == null || row.deleted
+      ? const <String, Object?>{}
+      : _taskPatch(sent, currentData);
+  final discardedUndo = await _discardedTickUndo(db, row, done, current, local);
   if (buried && !row.deleted ||
       row.deleted &&
           currentData != null &&
@@ -192,11 +240,9 @@ Future<_TaskPull?> _taskPull(
       write: null,
       local: const <String, Object?>{},
       sent: sent,
+      discardedUndo: discardedUndo,
     );
   }
-  final local = done == null || row.deleted
-      ? const <String, Object?>{}
-      : _taskPatch(sent, currentData);
   final write = local.isEmpty
       ? row
       : SyncRow(
@@ -206,7 +252,56 @@ Future<_TaskPull?> _taskPull(
           updatedAt: row.updatedAt,
           seq: row.seq,
         );
-  return (row: row, write: write, local: local, sent: sent);
+  return (
+    row: row,
+    write: write,
+    local: local,
+    sent: sent,
+    discardedUndo: discardedUndo,
+  );
+}
+
+/// An Undo queued during upload belongs to that tick. If the canonical
+/// occurrence is different, leave later edits on top of the server row.
+Future<String?> _discardedTickUndo(
+  Transaction db,
+  SyncRow row,
+  SettledTask? done,
+  Map<String, Object?>? current,
+  Map<String, Object?> local,
+) async {
+  if (done == null) return null;
+  final sent = done.mutation.snapshot;
+  final tick = sent?['tick_mark'];
+  if (sent == null ||
+      tick is! String ||
+      !done.mutation.ticks.any(
+        (effect) => !effect.deleted && effect.uuid == tick,
+      ) ||
+      (!row.deleted &&
+          TaskMutation.tickPreconditions.every(
+            (key) => sent[key] == row.data?[key],
+          ))) {
+    return null;
+  }
+
+  final queued = (await db.query(
+    AppDatabase.taskTickOutbox,
+    columns: ['undo_fields'],
+    where: 'log_uuid = ? AND task_uuid = ?',
+    whereArgs: [tick, row.uuid],
+  )).firstOrNull;
+  final packed = queued?['undo_fields'];
+  if (packed is! String) return null;
+  final fields = jsonDecode(packed) as Map<String, dynamic>;
+  if (!row.deleted &&
+      current != null &&
+      current['tick_mark'] == fields['tick_mark']) {
+    for (final entry in fields.entries) {
+      if (current[entry.key] == entry.value) local.remove(entry.key);
+    }
+  }
+  return tick;
 }
 
 Future<void> _keepTaskRevision(Transaction db, _TaskPull task) async {
@@ -223,6 +318,13 @@ Future<void> _keepTaskRevision(Transaction db, _TaskPull task) async {
     snapshot?[key] = canonical.data?.containsKey(key) == true
         ? canonical.data![key]
         : task.sent?[key];
+  }
+  if (task.local.containsKey('tick_mark') && task.sent != null) {
+    // The queued transition still saw the sent occurrence. Rebasing its
+    // guard onto this pull would let a stale tick overwrite a reschedule.
+    for (final key in TaskMutation.tickPreconditions) {
+      snapshot?[key] = task.sent![key];
+    }
   }
   await _TaskRevision.keep(db, canonical, snapshot);
 }

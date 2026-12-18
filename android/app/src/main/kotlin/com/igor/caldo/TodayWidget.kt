@@ -60,9 +60,12 @@ class TodayWidget : AppWidgetProvider() {
                         id,
                         if (intent.hasExtra(RemoteViews.EXTRA_CHECKED)) {
                             intent.getBooleanExtra(RemoteViews.EXTRA_CHECKED, false)
+                        } else if (intent.hasExtra(EXTRA_DONE)) {
+                            intent.getBooleanExtra(EXTRA_DONE, false)
                         } else {
                             null
                         },
+                        intent.getStringExtra(EXTRA_OCCURRENCE),
                     )
                     OP_OPEN -> context.startActivity(openApp(context, id))
                     OP_EVENT -> try {
@@ -104,12 +107,17 @@ class TodayWidget : AppWidgetProvider() {
      * before its square had filled. The receiver is held open until Dart has
      * finished, or the process could be let go mid-write.
      */
-    private fun tick(context: Context, id: Long, done: Boolean?) {
+    private fun tick(context: Context, id: Long, done: Boolean?, occurrence: String?) {
         val task = task(context, id) ?: return
+        if (occurrence != null && task.optString("occurrence") != occurrence) {
+            refresh(context)
+            return
+        }
         val ticking = done ?: !task.getBoolean("done")
         val pending = goAsync()
         val main = Handler(Looper.getMainLooper())
-        val args = mapOf<String, Any>("id" to id, "done" to ticking)
+        val args = mutableMapOf<String, Any>("id" to id, "done" to ticking)
+        if (occurrence != null) args["occurrence"] = occurrence
         // A last drawing once Dart is done, should its copy say nothing new:
         // a card that was leaving is shown again if it has only rolled on.
         val write = Runnable {
@@ -202,6 +210,8 @@ class TodayWidget : AppWidgetProvider() {
         const val ACTION_WAKE = "com.igor.caldo.widget.MIDNIGHT"
         const val EXTRA_OP = "op"
         const val EXTRA_TASK = "task"
+        const val EXTRA_DONE = "done"
+        const val EXTRA_OCCURRENCE = "occurrence"
         const val OP_TOGGLE = "toggle"
         const val OP_OPEN = "open"
         const val OP_EVENT = "event"

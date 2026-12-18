@@ -260,7 +260,8 @@ class Caldo {
     out
       ..writeln('Group: ${_groupName(h.group)}')
       ..writeln('Due: ${_due(t)}')
-      ..writeln('Status: ${_status(t)}');
+      ..writeln('Status: ${_status(t)}')
+      ..writeln('Occurrence: ${t.occurrence}');
     if (t.priority != Priority.none) {
       out.writeln('Priority: ${t.priority.name}');
     }
@@ -408,16 +409,25 @@ class Caldo {
 
   Future<String> completeTask(Map<String, Object?> args) async {
     final h = _task(args['id']);
+    _checkOccurrence(h, args);
     if (h.task.done) return '[${h.id}] ${h.task.title} is already done.';
+    if (!h.task.repeat.isNone &&
+        h.task.dueAt != null &&
+        args['occurrence'] == null) {
+      throw const Refusal(
+        'Read the task and pass its occurrence before completing a repeat.',
+      );
+    }
     final now = _ms;
     final row = book.row('tasks', h.uuid)!;
-    final ticked = h.task.completed(now);
-    await _write([
+    final tick = Task.tickId(h.uuid, h.task.occurrence);
+    final ticked = h.task.completed(now).copyWith(tickMark: tick);
+    await _writeTransition(
+      row,
       _diff(row, Book.dataOf(ticked, h.group)),
-      // The Done log's line, as `AppDatabase.complete` writes it.
       ServerRow(
         table: 'completions',
-        uuid: newUuid(),
+        uuid: tick,
         data: {
           'task_uuid': h.uuid,
           'list_uuid': h.group,
@@ -427,11 +437,30 @@ class Caldo {
         },
         updatedAt: now,
       ),
-    ]);
+    );
     return ticked.done
         ? 'Ticked off [${h.id}] ${h.task.title}.'
         : 'Ticked off [${h.id}] ${h.task.title}; it repeats, so it is now '
               'due ${_due(ticked)}.';
+  }
+
+  static void _checkOccurrence(Held task, Map<String, Object?> args) {
+    final occurrence = args['occurrence'];
+    if (occurrence != null && occurrence != task.task.occurrence) {
+      throw const Refusal('This occurrence has changed. Read the task again.');
+    }
+  }
+
+  Future<void> _writeTransition(
+    ServerRow before,
+    ServerRow task,
+    ServerRow? log,
+  ) async {
+    final applied = await remote.pushTaskTransition(before.seq, task, log);
+    await refresh();
+    if (!applied) {
+      throw const Refusal('This occurrence has changed. Read the task again.');
+    }
   }
 
   /// What the agent running task [uuid] says of it, written as a device
@@ -473,29 +502,31 @@ class Caldo {
       'done' => Stage.done,
       _ => throw const Refusal('stage is not_started, in_progress or done.'),
     };
+    _checkOccurrence(h, args);
     if (stage == h.task.stage) {
       return '[${h.id}] ${h.task.title} is already ${args['stage']}.';
     }
     if (stage == Stage.done) return completeTask(args);
     final moved = h.task.toStage(stage, _ms);
     if (!h.task.done) return _save(h, moved, h.group, 'Moved');
-    // Out of Done: the tick is taken back, and its line in the log with it,
-    // as `AppDatabase.untick` has it.
+    // Out of Done: only remove the log entry for this exact tick.
     final row = book.row('tasks', h.uuid)!;
-    final last = ([
-      for (final t in book.ticks)
-        if (t.task == h.uuid) t,
-    ]..sort((a, b) => b.doneAt.compareTo(a.doneAt))).firstOrNull;
-    await _write([
-      _diff(row, Book.dataOf(moved, h.group)),
-      if (last != null)
-        ServerRow(
-          table: 'completions',
-          uuid: last.uuid,
-          updatedAt: _stamp(book.row('completions', last.uuid)!.updatedAt),
-          deleted: true,
-        ),
-    ]);
+    final log = book.completionOf(h);
+    final reopened = moved.copyWith(
+      tickMark: Task.reopenMark(h.uuid, h.task.occurrence),
+    );
+    await _writeTransition(
+      row,
+      _diff(row, Book.dataOf(reopened, h.group)),
+      log == null
+          ? null
+          : ServerRow(
+              table: 'completions',
+              uuid: log.uuid,
+              updatedAt: _stamp(log.updatedAt),
+              deleted: true,
+            ),
+    );
     return 'Reopened ${_line(Held(h.uuid, h.group, moved), date: true, bullet: false)}';
   }
 
@@ -1002,6 +1033,13 @@ class Caldo {
     },
   };
 
+  static const _occurrence = {
+    'type': 'string',
+    'description':
+        'Occurrence from task. Pass the same value when retrying, and read '
+        'the task again to intentionally complete its next occurrence.',
+  };
+
   static Map<String, Object?> _shape(
     Map<String, Object?> properties, [
     List<String> required = const [],
@@ -1134,8 +1172,9 @@ class Caldo {
     Tool(
       'complete_task',
       'Ticks a task off, as the tick on its card does. A repeating task '
-          'rolls on to its next date instead of closing.',
-      _shape({'id': _id}, ['id']),
+          'rolls on to its next date instead of closing. For a repeating '
+          'task, pass the occurrence returned by the task tool.',
+      _shape({'id': _id, 'occurrence': _occurrence}, ['id']),
       completeTask,
     ),
     Tool(
@@ -1145,6 +1184,7 @@ class Caldo {
       _shape(
         {
           'id': _id,
+          'occurrence': _occurrence,
           'stage': {
             'type': 'string',
             'enum': ['not_started', 'in_progress', 'done'],

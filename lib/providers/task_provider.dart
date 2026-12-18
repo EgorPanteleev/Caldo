@@ -634,26 +634,26 @@ class TaskProvider extends ChangeNotifier {
   /// straight away — undoing is a correction, not a flourish.
   Future<void> toggleDone(Task task) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final rolls = task.rollsOn;
-    if (task.done) {
-      await _db.untick(task.reopened());
-    } else {
-      await _db.complete(task, now);
-    }
-
     final id = task.id;
+    if (id == null) return;
+    final written = await _db.setDone(
+      id,
+      task.occurrence,
+      done: !task.done,
+      now: now,
+    );
+    if (written == null) return;
+    final rolls = !task.done && !written.done;
     final tick = ++_tickCount;
-    if (id != null) {
-      _ticks[id] = tick;
-      _ticking.remove(id);
-      _settled.remove(id);
-      _rolling.remove(id);
-    }
+    _ticks[id] = tick;
+    _ticking.remove(id);
+    _settled.remove(id);
+    _rolling.remove(id);
     // A repeating task is shown ticked too, where it stands, even though
     // what was written is its next date: it is being done today, and that
     // is what the tap should be seen to do.
     final done = rolls || !task.done;
-    if (id != null) _shownDone[id] = done;
+    _shownDone[id] = done;
 
     if (!done) {
       ticked.value++;
@@ -661,14 +661,12 @@ class TaskProvider extends ChangeNotifier {
       await _readBack(id, tick);
       return;
     }
-    if (id != null) {
-      _ticking.add(id);
-      if (rolls) _rolling.add(id);
-    }
+    _ticking.add(id);
+    if (rolls) _rolling.add(id);
     ticked.value++;
 
     await Future<void>.delayed(settle + linger);
-    if (id != null && _ticks[id] == tick) {
+    if (_ticks[id] == tick) {
       _ticking.remove(id);
       _settled.add(id);
       ticked.value++;
@@ -689,27 +687,24 @@ class TaskProvider extends ChangeNotifier {
   /// first so they can slide to their new places. What the card was shown
   /// as is dropped only by the latest tick on it, and only once the lists
   /// say the same.
-  Future<void> _readBack(int? id, int tick) async {
+  Future<void> _readBack(int id, int tick) async {
     rearranging.value++;
     await _reloadAll();
-    if (id != null && _ticks[id] == tick) _shownDone.remove(id);
+    if (_ticks[id] == tick) _shownDone.remove(id);
   }
 
-  /// Puts [original] back exactly as it was before it was ticked — not
-  /// ticked off, and on its own date if it was a repeating task that had
-  /// rolled on. What the undo after a tick does. A tick still playing out on
-  /// the task is stopped where it is.
+  /// Takes back the tick made from [original], including its recurrence
+  /// advance if it still stands. Unrelated edits remain and the animation
+  /// for this tick stops.
   Future<void> restore(Task original) async {
     final id = original.id;
-    if (id == null) return;
+    if (id == null || !await _db.undoCompletion(original)) return;
     _ticks[id] = ++_tickCount;
     _ticking.remove(id);
     _settled.remove(id);
     _rolling.remove(id);
     _shownDone.remove(id);
     ticked.value++;
-    // The tick being undone comes out of the Done log with it.
-    await _db.untick(original);
     rearranging.value++;
     await _reloadAll();
   }
@@ -798,10 +793,7 @@ class TaskProvider extends ChangeNotifier {
     if (done) {
       await _db.completeAll(changing, now);
     } else {
-      await _db.writeTasks(
-        [for (final task in changing) task.reopened()],
-        unticked: [for (final task in changing) ?task.id],
-      );
+      await _db.reopenAll(changing, now);
     }
     rearranging.value++;
     await _reloadAll();
@@ -818,23 +810,7 @@ class TaskProvider extends ChangeNotifier {
     Set<Task> later = const {},
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    // One transaction for the lot, as for every bulk change here.
-    final written = <Task>[];
-    final reopened = <int>[];
-    for (final MapEntry(key: task, value: label) in sent.entries) {
-      final started = later.contains(task)
-          ? (task.done ? task.toStage(Stage.notStarted, now) : task)
-          : task.stage == Stage.inProgress
-          ? task
-          : task.toStage(Stage.inProgress, now);
-      final marked = started.copyWith(
-        agent: label,
-        agentState: AgentState.waiting,
-      );
-      written.add(marked);
-      if (task.done) reopened.add(task.id!);
-    }
-    await _db.writeTasks(written, unticked: reopened);
+    await _db.assignAgents(sent, later, now);
     rearranging.value++;
     await _reloadAll();
   }
@@ -876,7 +852,13 @@ class TaskProvider extends ChangeNotifier {
     if (stage == Stage.done) {
       await _db.complete(task, now);
     } else if (task.done) {
-      await _db.untick(task.toStage(stage, now));
+      await _db.setDone(
+        task.id!,
+        task.occurrence,
+        done: false,
+        now: now,
+        reopenTo: stage,
+      );
     } else {
       await _db.update(task.toStage(stage, now));
     }

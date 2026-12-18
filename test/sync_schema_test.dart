@@ -89,7 +89,7 @@ void main() {
     await AppDatabase.instance.complete(saved, 1000);
     final tick = (await (await db()).query('completions')).single;
     expect(tick['uuid'], isNotNull);
-    await AppDatabase.instance.untick(saved);
+    await AppDatabase.instance.undoCompletion(saved);
     expect(
       (await tombstones()).single,
       allOf(
