@@ -21,6 +21,7 @@ struct _MyApplication {
   char** dart_entrypoint_arguments;
   int update_socket;
   int update_lock;
+  int update_acceptance[2];
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -81,6 +82,12 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
         prctl(PR_SET_PDEATHSIG, 0L, 0L, 0L, 0L) != 0) {
       std::_Exit(1);
     }
+    // Let Dart start work outside the SQLite snapshot only after the
+    // supervisor's commit response. The reader is kept until app disposal
+    // so Dart can open it even if the native frame reaches this code first.
+    if (write(self->update_acceptance[1], "c", 1) != 1) std::_Exit(1);
+    close(self->update_acceptance[1]);
+    self->update_acceptance[1] = -1;
     send(fd, "a", 1, MSG_NOSIGNAL);
     close(fd);
     close(self->update_lock);
@@ -238,6 +245,10 @@ static void my_application_dispose(GObject* object) {
     close(self->update_lock);
     self->update_lock = -1;
   }
+  for (int& fd : self->update_acceptance) {
+    if (fd >= 0) close(fd);
+    fd = -1;
+  }
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
@@ -265,7 +276,14 @@ static int take_update_fd(const char* name) {
 static void my_application_init(MyApplication* self) {
   self->update_socket = take_update_fd("CALDO_UPDATE_READY_FD");
   self->update_lock = take_update_fd("CALDO_UPDATE_LOCK_FD");
+  self->update_acceptance[0] = -1;
+  self->update_acceptance[1] = -1;
   if ((self->update_socket < 0) != (self->update_lock < 0)) std::_Exit(1);
+  if (self->update_socket >= 0) {
+    if (pipe2(self->update_acceptance, O_CLOEXEC) != 0) std::_Exit(1);
+    g_autofree gchar* reader = g_strdup_printf("%d", self->update_acceptance[0]);
+    if (!g_setenv("CALDO_UPDATE_ACCEPT_FD", reader, TRUE)) std::_Exit(1);
+  }
 }
 
 MyApplication* my_application_new() {

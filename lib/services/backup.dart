@@ -214,10 +214,11 @@ class Backup {
     SettingsProvider settings, {
     bool now = false,
   }) async {
+    if (Desktop.updateAcceptance case final accepted?) await accepted;
     if (_writing) return;
     final plan = await SettingsProvider.storedAutoBackup();
     final folder = plan.folder;
-    if (folder == null || plan.every <= 0) return;
+    if (_writing || folder == null || plan.every <= 0) return;
     if (!now && !due(plan.every, plan.last, DateTime.now())) return;
     _writing = true;
     try {
