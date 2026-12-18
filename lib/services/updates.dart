@@ -19,6 +19,9 @@ class Update {
   final String version;
   final Uri file;
 
+  /// SHA-256 from the official GitHub release asset metadata for Linux.
+  final String? linuxSha256;
+
   /// What each release between the one installed and this one says about
   /// itself, newest first — skipping a few versions shows all their notes.
   final List<ReleaseNotes> notes;
@@ -31,6 +34,7 @@ class Update {
   const Update(
     this.version,
     this.file, {
+    this.linuxSha256,
     this.notes = const [],
     this.urgent = false,
   });
@@ -137,6 +141,9 @@ class Updates {
 
   void enable() {
     _enabled = true;
+    if (onDesktop && Platform.environment['CALDO_UPDATE_ROLLED_BACK'] == '1') {
+      hitch.value = InstallHitch.failed;
+    }
     // Inactive counts as on screen: a desktop window is inactive whenever
     // another one has the focus, while it is still in plain sight.
     _every ??= Timer.periodic(_lookEvery, (_) {
@@ -287,6 +294,7 @@ class Updates {
   static String _keep(Update update) => jsonEncode({
     'version': update.version,
     'file': '${update.file}',
+    'linux_sha256': ?update.linuxSha256,
     'notes': [
       for (final n in update.notes) [n.version, n.text],
     ],
@@ -299,6 +307,7 @@ class Updates {
       return Update(
         map['version'] as String,
         Uri.parse(map['file'] as String),
+        linuxSha256: _sha256(map['linux_sha256']),
         notes: [
           for (final n in map['notes'] as List<dynamic>)
             ReleaseNotes(n[0] as String, n[1] as String),
@@ -383,9 +392,19 @@ class Updates {
         if (a is Map) a,
     ];
     String? url;
+    String? linuxSha256;
     for (final name in names) {
-      for (final a in assets) {
-        if (a['name'] == name) url ??= a['browser_download_url'] as String?;
+      for (final asset in assets) {
+        final download = asset['browser_download_url'];
+        if (url != null || asset['name'] != name || download is! String) {
+          continue;
+        }
+        url = download;
+        if (asset['digest'] case final String digest when name == linuxFile) {
+          linuxSha256 = _sha256(
+            digest.startsWith('sha256:') ? digest.substring(7) : null,
+          );
+        }
       }
     }
     if (url == null) return null;
@@ -396,6 +415,7 @@ class Updates {
     return Update(
       version,
       Uri.parse(url),
+      linuxSha256: linuxSha256,
       notes: [
         for (final (v, body) in bodies)
           if (cleanNotes(body) case final text when text.isNotEmpty)
@@ -404,6 +424,11 @@ class Updates {
       urgent: bodies.any((b) => urgentMark.hasMatch(b.$2)),
     );
   }
+
+  static String? _sha256(Object? raw) =>
+      raw is String && RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(raw)
+      ? raw.toLowerCase()
+      : null;
 
   static String _versionOf(Map<dynamic, dynamic> release) {
     final tag = release['tag_name'] as String? ?? '';
@@ -444,7 +469,8 @@ class Updates {
   /// a package manager installed is not Caldo's to replace, and the page
   /// the release is on is opened instead.
   Future<bool> install(Update update) async {
-    if (onDesktop && !Desktop.replaceable) {
+    final linuxSha256 = update.linuxSha256;
+    if (onDesktop && (linuxSha256 == null || !await Desktop.canUpdate())) {
       await Desktop.open('$_page/v${update.version}');
       return true;
     }
@@ -510,7 +536,9 @@ class Updates {
     if (onDesktop) {
       try {
         // Ends this program; the new one opens in its place.
-        await Desktop.replaceWith(file.path);
+        if (!await Desktop.replaceWith(file.path, linuxSha256!)) {
+          await Desktop.open('$_page/v${update.version}');
+        }
       } on FileSystemException {
         // Not a download worth keeping: the next tap fetches it again.
         if (file.existsSync()) file.deleteSync();

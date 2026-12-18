@@ -1,6 +1,12 @@
 #include "my_application.h"
 
 #include <cstdio>
+#include <cstdlib>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include <flutter_linux/flutter_linux.h>
 #ifdef GDK_WINDOWING_X11
@@ -13,6 +19,8 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  int update_socket;
+  int update_lock;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -62,6 +70,23 @@ static gboolean save_window(GtkWidget* widget, GdkEvent* event, gpointer data) {
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
+  if (self->update_socket >= 0) {
+    // The supervisor keeps the previous bundle until this frame. Keep the
+    // window hidden until the supervisor has committed the new one durably.
+    const int fd = self->update_socket;
+    struct pollfd reply = {fd, POLLIN, 0};
+    char command;
+    if (send(fd, "r", 1, MSG_NOSIGNAL) != 1 || poll(&reply, 1, 15000) <= 0 ||
+        recv(fd, &command, 1, 0) != 1 || command != 'c' ||
+        prctl(PR_SET_PDEATHSIG, 0L, 0L, 0L, 0L) != 0) {
+      std::_Exit(1);
+    }
+    send(fd, "a", 1, MSG_NOSIGNAL);
+    close(fd);
+    close(self->update_lock);
+    self->update_socket = -1;
+    self->update_lock = -1;
+  }
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
@@ -205,6 +230,14 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  if (self->update_socket >= 0) {
+    close(self->update_socket);
+    self->update_socket = -1;
+  }
+  if (self->update_lock >= 0) {
+    close(self->update_lock);
+    self->update_lock = -1;
+  }
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
@@ -217,7 +250,23 @@ static void my_application_class_init(MyApplicationClass* klass) {
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
 }
 
-static void my_application_init(MyApplication* self) {}
+static int take_update_fd(const char* name) {
+  const char* value = g_getenv(name);
+  if (value == nullptr) return -1;
+  char* end = nullptr;
+  const gint64 fd = g_ascii_strtoll(value, &end, 10);
+  if (*end || fd < 3 || fd > G_MAXINT || fcntl(fd, F_SETFD, FD_CLOEXEC) < 0) {
+    std::_Exit(1);
+  }
+  g_unsetenv(name);
+  return fd;
+}
+
+static void my_application_init(MyApplication* self) {
+  self->update_socket = take_update_fd("CALDO_UPDATE_READY_FD");
+  self->update_lock = take_update_fd("CALDO_UPDATE_LOCK_FD");
+  if ((self->update_socket < 0) != (self->update_lock < 0)) std::_Exit(1);
+}
 
 MyApplication* my_application_new() {
   // Set the program name to the application ID, which helps various systems

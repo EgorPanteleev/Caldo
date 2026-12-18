@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider_linux/path_provider_linux.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../db/database.dart';
 import '../models/task.dart';
 
 /// What the activity does for the app on a phone, done on a desktop by the
@@ -42,6 +43,11 @@ class Desktop {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     await databaseFactory.setDatabasesPath(_data!);
+    // A trial must open or upgrade SQLite before its first frame can
+    // authorize dropping the previous bundle and database snapshot.
+    if (Platform.environment['CALDO_UPDATE_TRIAL'] == '1') {
+      await AppDatabase.instance.database;
+    }
   }
 
   /// The directory the attachments' copies are kept in.
@@ -280,73 +286,61 @@ class Desktop {
     }
   }
 
-  /// Whether the installed program can be replaced by the user it runs as:
-  /// one unpacked under their home can, one a package manager put under
-  /// `/usr` or `/opt` cannot.
-  static bool get replaceable {
-    final parent = Directory(bundle).parent.path;
-    final probe = File(p.join(parent, '.caldo-${pid}_probe'));
+  /// Bundles with a recovery launcher can update on a writable filesystem.
+  static Future<bool> canUpdate() async {
+    if (!File(_updater).existsSync()) return false;
+    final parent = Directory(bundle).parent;
     try {
-      probe.createSync();
-      probe.deleteSync();
-      return true;
+      final probe = await parent.createTemp('.caldo-write-');
+      await probe.delete();
+      return (await Process.run('python3', ['--version'])).exitCode == 0;
     } on FileSystemException {
+      return false;
+    } on ProcessException {
       return false;
     }
   }
 
-  /// Unpacks the release in [archive] over the installed program and
-  /// starts the new one in this one's place.
-  ///
-  /// The new program is unpacked beside the old and the two swapped by
-  /// name, so there is no moment with half of each: the directory the
-  /// running program was started from goes on existing under its old name
-  /// until it is deleted, which Linux allows of files in use.
-  static Future<void> replaceWith(String archive) async {
-    final installed = Directory(bundle);
-    final parent = installed.parent.path;
-    final staging = Directory(p.join(parent, '.caldo-update-$pid'));
-    final old = Directory(p.join(parent, '.caldo-old-$pid'));
-    if (await staging.exists()) await staging.delete(recursive: true);
-    await staging.create();
+  static String get _updater => p.join(bundle, 'data', 'caldo_update.py');
+
+  /// Leaves after the supervisor has verified and staged the archive.
+  /// Its stdin closes with this process, letting it take over the bundle
+  /// and SQLite only after this instance has stopped using them. Returns
+  /// false if the release needs a manual install.
+  static Future<bool> replaceWith(String archive, String sha256) async {
+    final helper = await Process.start('python3', [
+      '-I',
+      _updater,
+      'install',
+      bundle,
+      archive,
+      sha256,
+      _data!,
+    ], mode: ProcessStartMode.detachedWithStdio);
+    // Keep diagnostics drained while preparing the bundle. This process
+    // exits before the helper starts the replacement.
+    helper.stderr.drain<void>().ignore();
     try {
-      final unpack = await Process.run('tar', [
-        '-xzf',
-        archive,
-        '-C',
-        staging.path,
-      ]);
-      // The archive holds one directory, the program's.
-      final fresh = Directory(p.join(staging.path, 'caldo'));
-      if (unpack.exitCode != 0 ||
-          !await File(p.join(fresh.path, 'caldo')).exists()) {
-        throw FileSystemException('not a release of Caldo', archive);
+      final ready = await helper.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .firstWhere((_) => true, orElse: () => '')
+          .timeout(const Duration(minutes: 2));
+      if (ready == 'manual') {
+        helper.stdin.close().ignore();
+        return false;
       }
-      await installed.rename(old.path);
-      try {
-        await fresh.rename(installed.path);
-      } on FileSystemException {
-        await old.rename(installed.path);
-        rethrow;
+      if (ready != 'ready') {
+        throw FileSystemException('could not stage Linux update', archive);
       }
-    } finally {
-      if (await staging.exists()) await staging.delete(recursive: true);
+      helper.stdin.writeln('install');
+      await helper.stdin.flush();
+    } catch (_) {
+      // On an aborted handoff the supervisor receives EOF without a commit.
+      helper.stdin.close().ignore();
+      rethrow;
     }
-    await old.delete(recursive: true);
-    // Unpacked, the download is twenty megabytes of what is now installed.
-    try {
-      await File(archive).delete();
-    } on FileSystemException {
-      // Left for the next update to clear out.
-    }
-    // A beat after this one has gone, not at once: only one Caldo runs at
-    // a time, and one started while this is still here would hand over to
-    // it and leave, and then this would leave too.
-    await Process.start('sh', [
-      '-c',
-      'sleep 1; exec "\$0"',
-      Platform.resolvedExecutable,
-    ], mode: ProcessStartMode.detached);
+    // Leave stdin open until the process exits.
     exit(0);
   }
 }

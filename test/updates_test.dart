@@ -20,6 +20,7 @@ Map<String, Object?> _release(
   String body = '',
   List<String> files = const ['Caldo-arm64.apk', 'Caldo-universal.apk'],
   bool prerelease = false,
+  Map<String, String> digests = const {},
 }) => {
   'tag_name': tag,
   'body': body,
@@ -27,7 +28,11 @@ Map<String, Object?> _release(
   'prerelease': prerelease,
   'assets': [
     for (final f in files)
-      {'name': f, 'browser_download_url': 'https://example.com/$tag/$f'},
+      {
+        'name': f,
+        'browser_download_url': 'https://example.com/$tag/$f',
+        'digest': ?digests[f],
+      },
   ],
 };
 
@@ -114,6 +119,39 @@ void main() {
     // everywhere.
     expect(Updates.apkFor('x86_64'), 'Caldo-universal.apk');
     expect(Updates.apkFor(''), 'Caldo-universal.apk');
+  });
+
+  test('Linux takes SHA-256 from the selected release asset', () {
+    const linux = Updates.linuxFile;
+    final digest = List.filled(32, 'b0').join();
+    final selected = Updates.pick(
+      [
+        _release(
+          'v2.1.0',
+          files: const [linux, 'Caldo-arm64.apk'],
+          digests: {linux: 'sha256:$digest', 'Caldo-arm64.apk': 'sha256:other'},
+        ),
+      ],
+      installed: '2.0.0',
+      names: const [linux],
+    );
+    expect(selected?.file.pathSegments.last, linux);
+    expect(selected?.linuxSha256, digest);
+  });
+
+  test('older Linux assets can still be opened from their release', () {
+    const linux = Updates.linuxFile;
+    for (final digest in [null, 'sha256:invalid', 'sha512:${'a' * 64}']) {
+      final selected = Updates.pick(
+        [
+          _release('v2.1.0', files: const [linux], digests: {linux: ?digest}),
+        ],
+        installed: '2.0.0',
+        names: const [linux],
+      );
+      expect(selected?.file.pathSegments.last, linux);
+      expect(selected?.linuxSha256, isNull);
+    }
   });
 
   test('the notification installs the right APK', () async {
