@@ -1,5 +1,5 @@
 begin;
-select plan(44);
+select plan(52);
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'handoffs@caldo.test');
@@ -125,6 +125,32 @@ select is(pg_temp.claim(8, (select seq from public.sync_rows
   'Latest notes', 'a valid claim includes the task snapshot it checked');
 select is(pg_temp.claim(8, (select seq from old_due)), null::jsonb,
   'an older claim cannot repeat the start');
+
+
+-- The shipped app inserts the chat first and updates the task through sync.
+select pg_temp.edit(7, '{"title":"Reassigned","notes":"Original","done":0}');
+select isnt(pg_temp.dispatch(7, 9), null::jsonb, 'queue the managed assignment');
+insert into public.chats (id, task_uuid, worker_id, agent, mode, state, preface)
+values (pg_temp.chat(10), pg_temp.task(7),
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'claude', 'chat', 'waiting', 'Legacy opening');
+select pg_temp.edit(7, '{"agent":"Claude","agent_state":"waiting"}');
+select is(pg_temp.claim(9), null::jsonb, 'legacy assignment supersedes a queued managed claim');
+select is((select state from public.chats where id = pg_temp.chat(9)), 'ended',
+  'show why the stale chat did not start');
+select is(pg_temp.claim(10) ->> 'state', 'running', 'the legacy assignment still claims normally');
+select is(pg_temp.report(10, 8, 'review', 'Legacy answer'), false,
+  'a current legacy chat retains the old write-back path');
+
+select pg_temp.edit(8, '{"title":"Already running","notes":"Edited from phone","done":0}');
+select pg_temp.dispatch(8, 11);
+select pg_temp.claim(11);
+insert into public.chats (id, task_uuid, worker_id, agent, mode, state, preface)
+values (pg_temp.chat(12), pg_temp.task(8),
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'claude', 'chat', 'waiting', 'Legacy opening');
+select pg_temp.edit(8, '{"agent":"Claude","agent_state":"working"}');
+select ok(pg_temp.report(11, 9, 'review', 'Stale answer'), 'settle a superseded answer');
+select is(pg_temp.field(8, 'notes'), 'Edited from phone', 'the stale answer cannot append notes');
+select is(pg_temp.field(8, 'agent_state'), 'working', 'the stale answer cannot replace the legacy assignment status');
 
 select * from finish();
 rollback;

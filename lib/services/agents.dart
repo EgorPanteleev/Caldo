@@ -1066,6 +1066,12 @@ class _ChatHistoryGap {
       _after.containsKey(project) ? _after[project] : _after[null] ?? start;
 }
 
+class _TaskDispatchRefused implements Exception {
+  final String reason;
+
+  const _TaskDispatchRefused(this.reason);
+}
+
 /// The account's workers and chats, read from the server while the Agents
 /// tab is on show and kept up by realtime; nothing of it is stored here.
 class Agents extends ChangeNotifier {
@@ -1183,6 +1189,16 @@ class Agents extends ChangeNotifier {
       for (final request in requests) {
         final id = request.id;
         _taskRequests[id] = request;
+        if (request.failure case final reason?) {
+          if (!_chatRows.containsKey(id)) {
+            _showOpening({
+              ...request.chat,
+              'state': 'failed',
+              'note': reason,
+            }, const []);
+          }
+          continue;
+        }
         if (!request.cancelled && !_chatRows.containsKey(id)) {
           _showOpening(request.chat, const []);
         }
@@ -2306,6 +2322,7 @@ class Agents extends ChangeNotifier {
       if (request.owner == owner &&
           request.task == taskUuid &&
           !request.cancelled &&
+          request.failure == null &&
           _chatRows.containsKey(request.id)) {
         return request.id;
       }
@@ -2522,7 +2539,11 @@ class Agents extends ChangeNotifier {
     final id = original.id;
     final shown = _unmade[id]?.row;
     final scope = _dispatchAccount();
-    if (scope == null || scope.owner != original.owner) return;
+    if (scope == null ||
+        scope.owner != original.owner ||
+        original.failure != null) {
+      return;
+    }
     final (:client, :server, owner: _) = scope;
     try {
       final row = await _taskDelivery.send(
@@ -2538,19 +2559,24 @@ class Agents extends ChangeNotifier {
           if (scope != _dispatchAccount()) {
             throw StateError('The account changed before task dispatch.');
           }
-          final result = await client.rpc(
-            'dispatch_task_chat',
-            params: {
-              'p_chat': request.chat,
-              'p_label': request.label,
-              'p_completed_at': request.completedAt,
-              'p_tick_mark': request.tickMark,
-              'p_reopen_mark': request.reopenMark,
-              'p_cancel': request.cancelled,
-              'p_remove': request.removeChat,
-            },
-          );
-          return (result as Map?)?.cast<String, dynamic>();
+          try {
+            final result = await client.rpc(
+              'dispatch_task_chat',
+              params: {
+                'p_chat': request.chat,
+                'p_label': request.label,
+                'p_completed_at': request.completedAt,
+                'p_tick_mark': request.tickMark,
+                'p_reopen_mark': request.reopenMark,
+                'p_cancel': request.cancelled,
+                'p_remove': request.removeChat,
+              },
+            );
+            return (result as Map?)?.cast<String, dynamic>();
+          } on PostgrestException catch (error) {
+            if (error.code != '22023' || request.cancelled) rethrow;
+            throw _TaskDispatchRefused(error.message);
+          }
         },
       );
       _taskRequests.remove(id);
@@ -2573,6 +2599,19 @@ class Agents extends ChangeNotifier {
         // A cancellation could have been committed while the create was
         // in flight. Let this send clear its slot, then settle the cancel.
         Timer.run(_resumeTaskDispatches);
+      }
+    } on _TaskDispatchRefused catch (error) {
+      final db = _taskDelivery.db;
+      await db.rejectTaskDispatch(original, error.reason);
+      final failed = await db.taskDispatch(original.owner, id);
+      if (scope != _dispatchAccount()) return;
+      if (failed == null) {
+        _taskRequests.remove(id);
+      } else {
+        _taskRequests[id] = failed;
+        if (shown != null && identical(_chatRows[id], shown)) {
+          _shown(id, {...shown, 'state': 'failed', 'note': error.reason});
+        }
       }
     } catch (error) {
       if (scope == _dispatchAccount() && shown != null) {
@@ -2653,6 +2692,9 @@ class Agents extends ChangeNotifier {
   /// kept it from going.
   Future<void> _madeFirst(String chat) async {
     if (_making[chat] case final making?) await making;
+    if (_taskRequests[chat]?.failure case final reason?) {
+      throw StateError(reason);
+    }
   }
 
   /// [ids]' rows on the server, those that could go.
@@ -2832,11 +2874,15 @@ class Agents extends ChangeNotifier {
 
   Future<void> stop(String chat) => _in(chat, 'stop');
 
+  bool canStartAgain(String chat) => _taskRequests[chat]?.failure == null;
+
   /// Started again; begun here and never sent, sent again ([_make]).
   Future<void> again(String chat) async {
+    if (!canStartAgain(chat)) return;
     final unmade = _unmade[chat];
     if (unmade == null) return _in(chat, 'start');
-    if (_making.containsKey(chat) && unmade.row['state'] != 'failed') {
+    if (_making.containsKey(chat) &&
+        (_taskRequests.containsKey(chat) || unmade.row['state'] != 'failed')) {
       return _madeFirst(chat);
     }
     final row = {
@@ -3056,18 +3102,19 @@ class Agents extends ChangeNotifier {
     // One begun here is deleted once it is there; one that never went,
     // here alone.
     final queued = <String>{};
+    final failed = <String>{};
     for (final chat in gone) {
       final request = _taskRequests[chat];
-      if (request != null &&
-          await _taskDelivery.db.cancelTaskDispatch(
-            request.owner,
-            chat,
-            removeChat: true,
-          )) {
+      if (request == null) continue;
+      final db = _taskDelivery.db;
+      if (await db.cancelTaskDispatch(request.owner, chat, removeChat: true)) {
         queued.add(chat);
+      } else if (await db.removeFailedTaskDispatch(request)) {
+        _taskRequests.remove(chat);
+        failed.add(chat);
       }
     }
-    final remote = gone.difference(queued);
+    final remote = gone.difference({...queued, ...failed});
     if (remote.isNotEmpty) {
       await _madeAll(remote);
       await _client!.from('chats').delete().inFilter('id', [...remote]);
@@ -3078,7 +3125,7 @@ class Agents extends ChangeNotifier {
       _unheard.remove(chat);
       _forgetChat(chat);
       _chatRows.remove(chat);
-      unawaited(_unput(chat));
+      if (!failed.contains(chat)) unawaited(_unput(chat));
     }
     chats = [
       for (final c in chats)

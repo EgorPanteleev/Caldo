@@ -3810,7 +3810,11 @@ class _ChatScreenState extends State<ChatScreen> {
         _files.isEmpty &&
         _editing == null;
     final gestureInset = MediaQuery.viewPaddingOf(context).bottom;
-    final again = chat != null && !live && chat.state != ChatState.asked
+    final again =
+        chat != null &&
+            !live &&
+            chat.state != ChatState.asked &&
+            _agents.canStartAgain(widget.chat)
         ? Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: SizedBox(
@@ -4133,7 +4137,8 @@ class _ChatScreenState extends State<ChatScreen> {
           item(Icons.stop_rounded, s.chatStop, () => _agents.stop(widget.chat))
         else if (chat != null &&
             chat.state != ChatState.asked &&
-            chat.state != ChatState.waiting)
+            chat.state != ChatState.waiting &&
+            _agents.canStartAgain(widget.chat))
           item(
             Icons.replay_rounded,
             s.chatAgain,

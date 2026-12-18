@@ -239,7 +239,8 @@ class AppDatabase {
     CREATE TABLE IF NOT EXISTS $_taskDispatches (
       id TEXT PRIMARY KEY, owner TEXT NOT NULL, task_uuid TEXT NOT NULL,
       chat TEXT NOT NULL, label TEXT NOT NULL, completed_at INTEGER,
-      tick_mark TEXT, reopen_mark TEXT, cancelled INTEGER NOT NULL DEFAULT 0
+      tick_mark TEXT, reopen_mark TEXT, cancelled INTEGER NOT NULL DEFAULT 0,
+      failure TEXT
     )
   ''');
 
@@ -826,7 +827,8 @@ class AppDatabase {
       final task = row!['uuid'] as String;
       final earlier = (await txn.query(
         _taskDispatches,
-        where: 'owner = ? AND task_uuid = ? AND cancelled = 0',
+        where:
+            'owner = ? AND task_uuid = ? AND cancelled = 0 AND failure IS NULL',
         whereArgs: [owner, task],
       )).map(TaskDispatch.fromRow);
       for (final request in earlier) {
@@ -876,10 +878,40 @@ class AppDatabase {
     final db = await database;
     final changed = await db.rawUpdate(
       'UPDATE $_taskDispatches SET cancelled = MAX(cancelled, ?) '
-      'WHERE owner = ? AND id = ?',
+      'WHERE owner = ? AND id = ? AND failure IS NULL',
       [removeChat ? 2 : 1, owner, chat],
     );
     return changed != 0;
+  }
+
+  /// The server definitively rejected creation. Keep the failed opening
+  /// for the user, unless they already asked to remove it.
+  Future<void> rejectTaskDispatch(TaskDispatch request, String reason) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final keys = [request.owner, request.id];
+      await txn.delete(
+        _taskDispatches,
+        where: 'owner = ? AND id = ? AND cancelled = 2',
+        whereArgs: keys,
+      );
+      await txn.update(
+        _taskDispatches,
+        {'failure': reason, 'cancelled': 0},
+        where: 'owner = ? AND id = ?',
+        whereArgs: keys,
+      );
+    });
+  }
+
+  Future<bool> removeFailedTaskDispatch(TaskDispatch request) async {
+    final db = await database;
+    final removed = await db.delete(
+      _taskDispatches,
+      where: 'owner = ? AND id = ? AND failure IS NOT NULL',
+      whereArgs: [request.owner, request.id],
+    );
+    return removed != 0;
   }
 
   /// A cancellation queued during the request still needs its own reply,
@@ -888,7 +920,7 @@ class AppDatabase {
     final db = await database;
     await db.delete(
       _taskDispatches,
-      where: 'owner = ? AND id = ? AND cancelled = ?',
+      where: 'owner = ? AND id = ? AND cancelled = ? AND failure IS NULL',
       whereArgs: [request.owner, request.id, request.cancellation],
     );
   }
@@ -1438,7 +1470,7 @@ class AppDatabase {
     await db.transaction((txn) async {
       await txn.update(_taskDispatches, {
         'cancelled': 1,
-      }, where: 'cancelled = 0');
+      }, where: 'cancelled = 0 AND failure IS NULL');
       for (final table in restored.reversed) {
         await txn.delete(table);
       }

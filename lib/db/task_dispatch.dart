@@ -13,6 +13,7 @@ class TaskDispatch {
   final String? tickMark;
   final String? reopenMark;
   final int cancellation;
+  final String? failure;
 
   TaskDispatch({
     required this.owner,
@@ -22,6 +23,7 @@ class TaskDispatch {
     required this.tickMark,
     required this.reopenMark,
     this.cancellation = 0,
+    this.failure,
   });
 
   bool get cancelled => cancellation != 0;
@@ -51,6 +53,7 @@ class TaskDispatch {
     'tick_mark': tickMark,
     'reopen_mark': reopenMark,
     'cancelled': cancellation,
+    'failure': failure,
   };
 
   factory TaskDispatch.fromRow(Map<String, Object?> row) => TaskDispatch(
@@ -61,5 +64,6 @@ class TaskDispatch {
     tickMark: row['tick_mark'] as String?,
     reopenMark: row['reopen_mark'] as String?,
     cancellation: row['cancelled'] as int,
+    failure: row['failure'] as String?,
   );
 }

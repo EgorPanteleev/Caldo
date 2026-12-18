@@ -10,12 +10,32 @@ create table public.task_agent_handoffs (
   completed_at bigint,
   tick_mark text,
   answered boolean not null default false,
+  legacy boolean not null default false,
   primary key (user_id, id)
 );
 alter table public.task_agent_handoffs enable row level security;
 revoke all on public.task_agent_handoffs from public, anon, authenticated;
 create index task_agent_latest on public.task_agent_handoffs
   (user_id, task_uuid, ordered desc) where accepted;
+
+-- Older apps assign a task through a normal chat insert. Give that
+-- assignment the same ordering while keeping its original task-write path.
+create function public.remember_legacy_task_assignment()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended(new.user_id::text, 0));
+  insert into public.task_agent_handoffs
+    (user_id, id, task_uuid, accepted, cancelled, legacy)
+    values (new.user_id, new.id, new.task_uuid, true, false, true)
+    on conflict (user_id, id) do nothing;
+  return new;
+end
+$$;
+
+create trigger task_assignment_order after insert on public.chats
+  for each row when (new.task_uuid is not null and new.state in ('new', 'waiting'))
+  execute function public.remember_legacy_task_assignment();
 
 create table public.task_agent_report_receipts (
   user_id uuid not null,
@@ -217,11 +237,13 @@ begin
   select * into handoff from public.task_agent_handoffs
     where user_id = me and id = p_chat;
   if handoff.id is not null then
-    select * into task from public.sync_rows
-      where user_id = me and tbl = 'tasks' and uuid = handoff.task_uuid;
-    if handoff.cancelled or not public.task_agent_open(
+    if not handoff.legacy then
+      select * into task from public.sync_rows
+        where user_id = me and tbl = 'tasks' and uuid = handoff.task_uuid;
+    end if;
+    if handoff.cancelled or (not handoff.legacy and not public.task_agent_open(
         task, handoff.completed_at, handoff.tick_mark
-      ) or exists (
+      )) or exists (
         select 1 from public.task_agent_handoffs later where later.user_id = me
           and later.task_uuid = handoff.task_uuid and later.accepted
           and later.ordered > handoff.ordered
@@ -233,7 +255,7 @@ begin
     end if;
     -- The worker evaluated the due time for this snapshot. If it moved
     -- since then, leave the chat waiting for the next check.
-    if p_from = 'waiting' and p_task_revision is not null
+    if not handoff.legacy and p_from = 'waiting' and p_task_revision is not null
       and task.seq <> p_task_revision then return null; end if;
   end if;
   update public.chats c set state = 'running'
@@ -292,6 +314,8 @@ begin
         and later.task_uuid = handoff.task_uuid and later.accepted
         and later.ordered > handoff.ordered
     ) then return true; end if;
+  if handoff.legacy then return false; end if;
+
   select * into task from public.sync_rows
     where user_id = me and tbl = 'tasks' and uuid = handoff.task_uuid;
   if not public.task_agent_open(task, handoff.completed_at, handoff.tick_mark) then
@@ -323,7 +347,8 @@ begin
 end
 $$;
 
-revoke execute on function public.task_agent_open(public.sync_rows, bigint, text),
+revoke execute on function public.remember_legacy_task_assignment(),
+  public.task_agent_open(public.sync_rows, bigint, text),
   public.dispatch_task_chat(jsonb, text, bigint, text, text, boolean, boolean),
   public.claim_task_chat(uuid, uuid, text, bigint),
   public.report_task_chat(uuid, uuid, uuid, text, text) from public, anon;

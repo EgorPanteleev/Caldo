@@ -228,78 +228,141 @@ void main() {
     );
   });
 
-  test('opens the actual task chat before the server replies', () async {
-    final selected = await task();
-    final requested = Completer<Map<String, dynamic>>();
-    final answer = Completer<void>();
-    final client = SupabaseClient(
-      'http://localhost:54321',
-      'test-key',
-      authOptions: const AuthClientOptions(autoRefreshToken: false),
-      httpClient: MockClient((request) async {
-        expect(request.url.pathSegments.last, 'dispatch_task_chat');
-        final data = jsonDecode(request.body) as Map<String, dynamic>;
-        requested.complete(data);
-        await answer.future;
-        final row = <String, dynamic>{
-          ...(data['p_chat'] as Map<String, dynamic>),
-          'state': 'new',
-          'created_at': '2026-12-19T12:00:00Z',
-          'updated_at': '2026-12-19T12:00:00Z',
-        };
-        return http.Response(
-          jsonEncode(row),
-          200,
-          request: request,
-          headers: {'content-type': 'application/json'},
+  for (final rejection in [null, '22023', 'PGRST202']) {
+    test(
+      switch (rejection) {
+        '22023' =>
+          'a permanent destination refusal allows a replacement assignment',
+        'PGRST202' =>
+          'an older server keeps the same dispatch available for retry',
+        _ => 'opens the actual task chat before the server replies',
+      },
+      () async {
+        final selected = await task();
+        final requested = Completer<Map<String, dynamic>>();
+        final answer = Completer<void>();
+        final sent = <String>[];
+        final client = SupabaseClient(
+          'http://localhost:54321',
+          'test-key',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          httpClient: MockClient((request) async {
+            expect(request.url.pathSegments.last, 'dispatch_task_chat');
+            final data = jsonDecode(request.body) as Map<String, dynamic>;
+            final destination = data['p_chat']['worker_id'] as String;
+            sent.add(destination);
+            if (!requested.isCompleted) requested.complete(data);
+            await answer.future;
+            if (rejection != null && sent.length == 1) {
+              return http.Response(
+                jsonEncode({
+                  'code': rejection,
+                  'message': rejection == '22023'
+                      ? 'worker is unavailable'
+                      : 'Missing RPC',
+                }),
+                rejection == '22023' ? 400 : 404,
+                request: request,
+                headers: {'content-type': 'application/json'},
+              );
+            }
+            final row = <String, dynamic>{
+              ...(data['p_chat'] as Map<String, dynamic>),
+              'state': 'new',
+              'created_at': '2026-12-19T12:00:00Z',
+              'updated_at': '2026-12-19T12:00:00Z',
+            };
+            return http.Response(
+              jsonEncode(row),
+              200,
+              request: request,
+              headers: {'content-type': 'application/json'},
+            );
+          }),
         );
-      }),
+        String encode(Object value) => base64Url
+            .encode(utf8.encode(jsonEncode(value)))
+            .replaceAll('=', '');
+        final user = {
+          'id': 'me',
+          'aud': 'authenticated',
+          'app_metadata': <String, dynamic>{},
+          'user_metadata': <String, dynamic>{},
+          'created_at': '2026-12-19T12:00:00Z',
+        };
+        final token =
+            '${encode({'alg': 'HS256'})}.${encode({'exp': DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000, 'sub': 'me'})}.c2ln';
+        await client.auth.recoverSession(
+          jsonEncode({
+            'access_token': token,
+            'token_type': 'bearer',
+            'refresh_token': 'token',
+            'expires_in': 3600,
+            'user': user,
+          }),
+        );
+        final server = FakeServer();
+        Sync.instance.bind(server);
+        final agents = Agents.instance..clientForTest = client;
+        addTearDown(() async {
+          if (!answer.isCompleted) answer.complete();
+          await Sync.instance.drain();
+          agents.clientForTest = null;
+          await client.dispose();
+        });
+        final chat = await agents.start(
+          worker: 'stand-in',
+          agent: 'codex',
+          selectedTask: selected,
+          taskAgentLabel: 'Codex',
+          preface: 'From the task owner',
+        );
+        expect(agents.chat(chat.id)?.preface, 'From the task owner');
+        final data = await requested.future;
+        expect(data['p_chat']['id'], chat.id);
+        expect(data['p_chat']['task_uuid'], await db.taskUuid(selected.id!));
+        expect(
+          (await db.taskDispatches(server.keyFor('me'))).single.id,
+          chat.id,
+        );
+        // Again while the pending operation is running awaits that same request.
+        final finished = agents.again(chat.id);
+        answer.complete();
+        if (rejection == '22023') {
+          await expectLater(finished, throwsStateError);
+          expect(agents.chat(chat.id)?.state, ChatState.failed);
+          expect(agents.canStartAgain(chat.id), isFalse);
+          await db.close();
+          final failed = (await db.taskDispatches(server.keyFor('me'))).single;
+          expect(failed.id, chat.id);
+          expect(failed.failure, 'worker is unavailable');
+          final replacement = await agents.start(
+            worker: 'replacement',
+            agent: 'codex',
+            selectedTask: selected,
+            taskAgentLabel: 'Codex',
+          );
+          expect(replacement.id, isNot(chat.id));
+          await agents.again(replacement.id);
+          expect(sent, ['stand-in', 'replacement']);
+          expect(agents.chat(chat.id)?.state, ChatState.failed);
+          await agents.remove(chat.id);
+          expect(agents.chat(chat.id), isNull);
+          expect(await db.taskDispatches(server.keyFor('me')), isEmpty);
+        } else if (rejection == 'PGRST202') {
+          await expectLater(finished, throwsA(isA<PostgrestException>()));
+          expect(agents.canStartAgain(chat.id), isTrue);
+          final pending = (await db.taskDispatches(server.keyFor('me'))).single;
+          expect(pending.id, chat.id);
+          expect(pending.failure, isNull);
+          await agents.again(chat.id);
+          expect(sent, ['stand-in', 'stand-in']);
+          expect(await db.taskDispatches(server.keyFor('me')), isEmpty);
+        } else {
+          await finished;
+          expect(await db.taskDispatches(server.keyFor('me')), isEmpty);
+        }
+      },
     );
-    String encode(Object value) =>
-        base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
-    final user = {
-      'id': 'me',
-      'aud': 'authenticated',
-      'app_metadata': <String, dynamic>{},
-      'user_metadata': <String, dynamic>{},
-      'created_at': '2026-12-19T12:00:00Z',
-    };
-    final token =
-        '${encode({'alg': 'HS256'})}.${encode({'exp': DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000, 'sub': 'me'})}.c2ln';
-    await client.auth.recoverSession(
-      jsonEncode({
-        'access_token': token,
-        'token_type': 'bearer',
-        'refresh_token': 'token',
-        'expires_in': 3600,
-        'user': user,
-      }),
-    );
-    final server = FakeServer();
-    Sync.instance.bind(server);
-    final agents = Agents.instance..clientForTest = client;
-    addTearDown(() async {
-      if (!answer.isCompleted) answer.complete();
-      await Sync.instance.drain();
-      agents.clientForTest = null;
-      await client.dispose();
-    });
-    final chat = await agents.start(
-      worker: 'stand-in',
-      agent: 'codex',
-      selectedTask: selected,
-      taskAgentLabel: 'Codex',
-      preface: 'From the task owner',
-    );
-    expect(agents.chat(chat.id)?.preface, 'From the task owner');
-    final data = await requested.future;
-    expect(data['p_chat']['id'], chat.id);
-    expect(data['p_chat']['task_uuid'], await db.taskUuid(selected.id!));
-    expect((await db.taskDispatches(server.keyFor('me'))).single.id, chat.id);
-    // Again while the pending operation is running awaits that same request.
-    final finished = agents.again(chat.id);
-    answer.complete();
-    await finished;
-    expect(await db.taskDispatches(server.keyFor('me')), isEmpty);
-  });
+  }
 }
