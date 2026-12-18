@@ -108,6 +108,51 @@ void main() {
   });
 
   test(
+    'a pull cannot discard an Undo queued while its tick was in flight',
+    () async {
+      final today = DateTime(2026, 12, 14);
+      final morning = today.millisecondsSinceEpoch;
+      final original = await a.db.insert(
+        Task(
+          listId: 1,
+          title: 'Water',
+          createdAt: morning,
+          dueAt: morning,
+          repeat: Repeat.daily,
+        ),
+      );
+      await a.round();
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: await a.uuidOf('tasks', original.id!),
+          updatedAt: DateTime.now()
+              .add(const Duration(days: 1))
+              .millisecondsSinceEpoch,
+          data: {'notes': 'Faster clock'},
+        ),
+      ]);
+      await a.round();
+      await a.db.complete(original, morning);
+      server.afterEdits = () async {
+        server.afterEdits = null;
+        expect(await a.db.undoCompletion(original), isTrue);
+      };
+      await a.round();
+      expect(a.sync.error.value, isNull);
+      expect(await a.db.getCompletions(0), isEmpty);
+      expect(await (await a.raw).query('task_tick_outbox'), hasLength(1));
+
+      await a.round();
+      await b.round();
+      expect(a.sync.error.value, isNull);
+      expect((await b.named('Water'))!.dueDay, today);
+      expect(await b.db.getCompletions(0), isEmpty);
+      expect(await (await a.raw).query('task_tick_outbox'), isEmpty);
+    },
+  );
+
+  test(
     'a reschedule discards both offline ticks and their Done entries',
     () async {
       final today = DateTime(2026, 12, 14);

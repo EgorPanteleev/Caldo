@@ -172,8 +172,7 @@ class SyncStore {
 
       for (final table in _tables) {
         final pendingTicks = table == 'tasks'
-            ? ' OR EXISTS (SELECT 1 FROM ${AppDatabase.taskTickOutbox} tick '
-                  'WHERE tick.task_uuid = r.uuid)'
+            ? ' OR r.uuid IN (SELECT task_uuid FROM ${AppDatabase.taskTickOutbox})'
             : '';
         for (final row in await _wireRows(
           txn,
@@ -727,6 +726,18 @@ class SyncStore {
       where: 'table_name = ? AND uuid = ?',
       whereArgs: [r.table, r.uuid],
     )).firstOrNull;
+    // Pulling an earlier tick while this device is preparing its Undo
+    // must not erase the still-pending log effect based on clock stamps.
+    if (r.table == 'completions' &&
+        (here?['dirty'] == 1 || buried != null) &&
+        (await txn.query(
+          AppDatabase.taskTickOutbox,
+          columns: ['log_uuid'],
+          where: 'log_uuid = ?',
+          whereArgs: [r.uuid],
+        )).isNotEmpty) {
+      return false;
+    }
     // Changed or deleted here since: this device's is the later word.
     if (!revisioned &&
         here != null &&
