@@ -195,7 +195,7 @@ class Account {
   // will be scheduled again when the user explicitly changes their session.
   bool get _reachedServer =>
       Sync.instance.server?.account != null &&
-      (Sync.instance.reachedServer ||
+      (Sync.instance.reachedServer && !Sync.instance.hasMore ||
           Sync.instance.error.value is SyncAccountMismatch);
 
   /// Books Android's daily round, or calls it off.
@@ -553,6 +553,18 @@ class _Server extends SyncServer {
 
   @override
   FileStore? get files => account == null ? null : _Files(_client, account!);
+
+  @override
+  Future<int?> pullHead() async {
+    final row = await _client
+        .from('sync_rows')
+        .select('seq')
+        .eq('user_id', account!)
+        .order('seq', ascending: false)
+        .limit(1)
+        .maybeSingle();
+    return row?['seq'] as int? ?? 0;
+  }
 
   @override
   Future<List<SyncRow>> pull(int since, int page) async {

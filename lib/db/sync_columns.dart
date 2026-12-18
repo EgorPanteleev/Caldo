@@ -20,9 +20,10 @@ abstract final class SyncColumns {
   static Future<List<Map<String, Object?>>> rows(
     DatabaseExecutor db,
     String table,
-    String where, [
+    String where, {
     List<Object?> args = const [],
-  ]) {
+    int? limit,
+  }) {
     final joins = StringBuffer();
     final picks = StringBuffer();
     var n = 0;
@@ -41,8 +42,9 @@ abstract final class SyncColumns {
       }
     }
     return db.rawQuery(
-      'SELECT r.*$picks FROM $table r$joins WHERE $where',
-      args,
+      'SELECT r.*$picks FROM $table r$joins WHERE $where'
+      '${limit == null ? '' : ' ORDER BY r.uuid LIMIT ?'}',
+      [...args, ?limit],
     );
   }
 

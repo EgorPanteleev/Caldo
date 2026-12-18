@@ -23,7 +23,7 @@ class AppDatabase {
   factory AppDatabase.named(String name) => AppDatabase._(name);
 
   final String _dbName;
-  static const _dbVersion = 22;
+  static const _dbVersion = 24;
   static const _lists = 'lists';
   static const _tasks = 'tasks';
   static const _completions = 'completions';
@@ -107,6 +107,7 @@ class AppDatabase {
         await _addTaskRevisions(db);
         await _addTaskTickOutbox(db);
         await _addCivilDates(db);
+        await _addSyncWindows(db);
         await db.insert(_lists, {
           'name': 'Personal',
           'style_id': 'violet',
@@ -227,6 +228,7 @@ class AppDatabase {
           await _addCivilDates(db);
           await _freezeLegacyDates(db);
         }
+        if (oldVersion < 24) await _addSyncWindows(db);
       },
     );
   }
@@ -450,6 +452,57 @@ class AppDatabase {
           AND account = (SELECT account FROM sync_state);
       END
     ''');
+  }
+
+  /// Checkpoint downloads separately from the cursor that acknowledges a
+  /// fully applied window. None of this bookkeeping is portable.
+  static Future<void> _addSyncWindows(DatabaseExecutor db) async {
+    await db.execute('ALTER TABLE sync_state ADD COLUMN pull_cursor INTEGER');
+    await db.execute('ALTER TABLE sync_state ADD COLUMN pull_head INTEGER');
+    await db.execute(
+      'ALTER TABLE sync_state ADD COLUMN pull_newer INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute(
+      'ALTER TABLE sync_state ADD COLUMN pull_ready INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute(
+      'ALTER TABLE sync_state ADD COLUMN replay INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute(
+      'ALTER TABLE sync_rejected ADD COLUMN attempted_replay INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute('''
+      CREATE TABLE sync_pull_rows (
+        account TEXT NOT NULL,
+        table_name TEXT NOT NULL,
+        uuid TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        PRIMARY KEY (account, table_name, uuid)
+      )
+    ''');
+    for (final table in [
+      _lists,
+      _tasks,
+      _completions,
+      _vaultKeys,
+      _secrets,
+      _specialDays,
+    ]) {
+      await db.execute(
+        'CREATE INDEX idx_${table}_dirty ON $table (uuid) WHERE dirty = 1',
+      );
+    }
+    for (final attempt in ['attempted_schema', 'attempted_replay']) {
+      await db.execute(
+        'CREATE INDEX idx_rejected_$attempt ON sync_rejected (account, table_name, $attempt, uuid)',
+      );
+    }
+    await db.execute(
+      'CREATE INDEX idx_pending_parent ON sync_task_parents (account, parent_uuid)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_tick_owner ON $taskTickOutbox (task_uuid, log_uuid)',
+    );
   }
 
   /// The columns a table made after v11 is born with, for the sync.
