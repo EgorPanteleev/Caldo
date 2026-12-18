@@ -1,15 +1,17 @@
 -- Storage's metadata work is simulated here. Production removes objects
 -- through Storage, which also removes bytes from its backing store.
 begin;
-select plan(47);
+select plan(55);
 set local storage.allow_delete_query = 'true';
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'retention-a@caldo.invalid'),
-  ('22222222-2222-4222-8222-222222222222', 'retention-b@caldo.invalid');
+  ('22222222-2222-4222-8222-222222222222', 'retention-b@caldo.invalid'),
+  ('33333333-3333-4333-8333-333333333333', 'retention-shipped@caldo.invalid');
 
 create function pg_temp.user_id(account integer) returns uuid language sql immutable as $$
   select case account when 1 then '11111111-1111-4111-8111-111111111111'::uuid
+    when 3 then '33333333-3333-4333-8333-333333333333'::uuid
     else '22222222-2222-4222-8222-222222222222'::uuid end;
 $$;
 
@@ -65,11 +67,8 @@ select pg_temp.act_as(1);
 select is(pg_temp.push(1, 10, array[1]), 1, 'a legacy writer names a file');
 select is(pg_temp.push(2, 10, array[1]), 1, 'a second task can name the same file');
 insert into storage.objects (bucket_id, name) values ('attachments', pg_temp.path(1, 1));
-select is(pg_temp.remove(pg_temp.path(1, 1)), 0, 'an old device cannot delete its own live file');
 select throws_ok($$ select public.attachment_cleanup_candidates() $$, '42501', null,
   'an ordinary account cannot discover cleanup paths');
-select throws_ok($$ select public.delete_account() $$, '55000', null,
-  'an old account-deletion flow cannot drop the account while files remain');
 select is(pg_temp.push(1, 11, '{}'), 1, 'one of the two tasks detaches the file');
 reset role;
 
@@ -106,8 +105,6 @@ reset role;
 
 select pg_temp.act_as(1, 'stale-phone');
 select is(pg_temp.push(2, 10, array[1]), 0, 'a losing older row cannot reattach a file');
-select is(pg_temp.remove(pg_temp.path(1, 1)), 0,
-  'legacy snapshot cleanup has no direct DELETE access even after grace');
 reset role;
 select pg_temp.as_service();
 select is(pg_temp.candidates(), array[pg_temp.path(1, 1)], 'the failed writes leave the candidate intact');
@@ -175,13 +172,36 @@ select throws_ok($$ select pg_temp.remove(pg_temp.path(1, 1)) $$, '42501', null,
   'a late retry cannot remove the re-uploaded object');
 reset role;
 
-create function pg_temp.use_deletion_proof() returns void language plpgsql as $$
-begin
-  perform set_config('request.headers', jsonb_build_object(
-    'x-caldo-account-deletion', current_setting('caldo_test.deletion_proof')
-  )::text, true);
-end;
+-- Model the original request passed to the trigger by Storage after its
+-- authentication step. These inert strings are only used inside this SQL test.
+create function pg_temp.storage_delete(account integer, session_key text,
+    caller_role text default 'authenticated', proof text default null)
+returns void language sql as $$
+  select set_config('storage.operation', 'storage.object.delete_many', true),
+    set_config('request.method', 'DELETE', true),
+    set_config('request.headers', jsonb_strip_nulls(jsonb_build_object(
+      'authorization', 'Bearer header.' || translate(encode(convert_to(jsonb_build_object(
+        'sub', pg_temp.user_id(account), 'role', caller_role, 'session_id', session_key
+      )::text, 'UTF8'), 'base64'), E'+/=\n', '-_') || '.signature',
+      'x-caldo-account-deletion', proof
+    ))::text, true);
 $$;
+
+select pg_temp.act_as(3, 'shipped-apk');
+select is(pg_temp.push(3, 10, array[3]), 1, 'the shipped client syncs a task and attachment');
+insert into storage.objects (bucket_id, name) values ('attachments', pg_temp.path(3, 3));
+select pg_temp.storage_delete(3, 'shipped-apk');
+select is(pg_temp.remove(pg_temp.path(1, 1)), 0, 'owner RLS still isolates shipped clients');
+reset role;
+select pg_temp.as_service();
+select is(pg_temp.remove(pg_temp.path(3, 3)), 1, 'Storage removes the shipped client file on its ordinary bulk delete');
+reset role;
+select pg_temp.act_as(3, 'shipped-apk');
+select lives_ok($$ select public.delete_account() $$, 'the shipped client finishes through delete_account');
+reset role;
+select is((select count(*)::int from auth.users where id = pg_temp.user_id(3)), 0,
+  'the shipped client deletes an account that had cloud attachments');
+set local request.headers = '{}';
 
 select pg_temp.act_as(2, 'deleting-session');
 do $$
@@ -200,27 +220,50 @@ set local request.method = 'DELETE';
 set local request.headers = '{}';
 select is(caldo_attachment.deleting_account(pg_temp.user_id(2)), true,
   'the confirmed session has paused uploads');
-select is(caldo_attachment.explicit_delete_request(pg_temp.user_id(2), clock_timestamp()), false,
-  'an upload pause does not authorize a request without the proof');
-select pg_temp.use_deletion_proof();
-select is(caldo_attachment.explicit_delete_request(pg_temp.user_id(1), clock_timestamp()), false,
+select is(caldo_attachment.owner_delete_request(pg_temp.user_id(2), clock_timestamp()), false,
+  'an upload pause never grants the request an owner exception');
+select pg_temp.storage_delete(2, 'deleting-session', 'service_role');
+select is(caldo_attachment.owner_delete_request(pg_temp.user_id(2), clock_timestamp()), false,
+  'a service credential always uses retention, including on the bulk route');
+select pg_temp.storage_delete(2, 'deleting-session', proof => 'invalid');
+select is(caldo_attachment.owner_delete_request(pg_temp.user_id(2), clock_timestamp()), false,
+  'an invalid proof cannot use the legacy exception');
+select pg_temp.storage_delete(2, 'deleting-session', proof => current_setting('caldo_test.deletion_proof'));
+select is(caldo_attachment.owner_delete_request(pg_temp.user_id(1), clock_timestamp()), false,
   'the proof grants no deletion authority for another account');
-select is(caldo_attachment.explicit_delete_request(pg_temp.user_id(2), now() + interval '1 hour'), false,
+select is(caldo_attachment.owner_delete_request(pg_temp.user_id(2), now() + interval '1 hour'), false,
   'the proof stops granting authority after it expires');
 set local request.method = 'POST';
-select is(caldo_attachment.explicit_delete_request(pg_temp.user_id(2), clock_timestamp()), false,
+select is(caldo_attachment.owner_delete_request(pg_temp.user_id(2), clock_timestamp()), false,
   'the proof is accepted only for DELETE requests');
 set local request.method = 'DELETE';
 
+set local storage.operation = '';
+select is(caldo_attachment.owner_delete_request(pg_temp.user_id(2), clock_timestamp()), false,
+  'the owner exception requires the authenticated Storage route');
+set local storage.operation = 'storage.object.delete_many';
 select pg_temp.act_as(2, 'different-session');
-select is(caldo_attachment.explicit_delete_allowed(), false,
+select is(caldo_attachment.caller_delete_allowed(), false,
   'the authenticated policy also requires the session that confirmed deletion');
+select throws_ok($$ select public.finish_attachment_account_deletion(current_setting('caldo_test.deletion_proof')) $$,
+  '42501', null, 'the finalizer requires the session that confirmed deletion');
+select pg_temp.storage_delete(2, 'different-session', proof => current_setting('caldo_test.deletion_proof'));
+reset role;
+select is(caldo_attachment.owner_delete_request(pg_temp.user_id(2), clock_timestamp()), false,
+  'Storage keeps the session check when it elevates the write');
+select pg_temp.storage_delete(2, 'deleting-session', proof => current_setting('caldo_test.deletion_proof'));
+select pg_temp.act_as(2, 'deleting-session');
+select is(caldo_attachment.caller_delete_allowed(), true,
+  'the authenticated policy accepts the current session');
+select throws_ok($$ select public.finish_attachment_account_deletion(current_setting('caldo_test.deletion_proof')) $$,
+  '55000', null, 'the proof-based finalizer waits until cloud files are removed');
+reset role;
+select pg_temp.as_service();
+select is(pg_temp.remove(pg_temp.path(2, 1)), 1, 'explicit deletion removes even a referenced file');
 reset role;
 select pg_temp.act_as(2, 'deleting-session');
-select is(caldo_attachment.explicit_delete_allowed(), true,
-  'the confirmed session with the request proof satisfies the policy');
-select is(pg_temp.remove(pg_temp.path(2, 1)), 1, 'explicit deletion removes even a referenced file');
-select lives_ok($$ select public.delete_account() $$, 'the account may then be deleted');
+select lives_ok($$ select public.finish_attachment_account_deletion(current_setting('caldo_test.deletion_proof')) $$,
+  'the proof-based finalizer then deletes the account');
 reset role;
 select is((select count(*)::int from auth.users where id = pg_temp.user_id(2)), 0,
   'the explicit flow deletes the account');

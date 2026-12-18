@@ -440,7 +440,14 @@ class Account {
       // Pause uploads and authorize only the Storage requests for this deletion.
       final deletionToken = await files.setAccountDeletion(true);
       await files.removeAll(deletionToken: deletionToken);
-      await client.rpc('delete_account');
+      if (deletionToken == null) {
+        await client.rpc('delete_account');
+      } else {
+        await client.rpc(
+          'finish_attachment_account_deletion',
+          params: {'p_token': deletionToken},
+        );
+      }
     } catch (_) {
       try {
         await files.setAccountDeletion(false);

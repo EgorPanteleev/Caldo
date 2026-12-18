@@ -179,37 +179,74 @@ as $$
   );
 $$;
 
--- Storage keeps request headers when it changes to its internal role. Use
--- a short-lived proof supplied only by the explicit Storage DELETE.
-create function caldo_attachment.explicit_delete_request(
-  account_id uuid, checked_at timestamptz, session_key text default null
-) returns boolean language plpgsql stable set search_path = ''
+create function caldo_attachment.deletion_proof_valid(
+  account_id uuid, token text, session_key text, checked_at timestamptz
+) returns boolean language sql stable set search_path = ''
 as $$
-declare
-  token text := nullif(current_setting('request.headers', true), '')::jsonb
-    ->> 'x-caldo-account-deletion';
-begin
-  if current_setting('request.method', true) is distinct from 'DELETE'
-     or token is null or token !~ '^[0-9a-f]{64}$' then
-    return false;
-  end if;
-  return exists (
+  select coalesce(token ~ '^[0-9a-f]{64}$' and session_key <> '', false) and exists (
     select 1 from caldo_attachment.account_deletions
     where user_id = account_id
-      and (session_key is null or session_id = session_key)
+      and session_id = session_key
       and token_hash = sha256(convert_to(token, 'UTF8'))
       and until_at > checked_at
   );
+$$;
+
+create function caldo_attachment.caller_delete_allowed()
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select case when headers ? 'x-caldo-account-deletion' then
+    current_setting('request.method', true) is not distinct from 'DELETE'
+    and caldo_attachment.deletion_proof_valid(
+      auth.uid(), headers ->> 'x-caldo-account-deletion',
+      auth.jwt() ->> 'session_id', statement_timestamp()
+    )
+    else true end
+  from (select nullif(current_setting('request.headers', true), '')::jsonb as headers) request;
+$$;
+
+-- Storage authenticates the bulk DELETE bearer and runs the caller RLS probe
+-- before elevating the write. It passes the verified request's original headers
+-- and the server-set operation into that write, replacing request.jwt.claims.
+-- Recover the authenticated caller only in this Storage operation.
+create function caldo_attachment.verified_storage_delete_claims(headers jsonb)
+returns jsonb language plpgsql stable set search_path = ''
+as $$
+declare
+  claims text;
+begin
+  if current_setting('storage.operation', true) is distinct from 'storage.object.delete_many'
+     or current_setting('request.method', true) is distinct from 'DELETE' then
+    return null;
+  end if;
+  claims := substring(headers ->> 'authorization'
+    from '(?i)^Bearer[[:space:]]+[a-z0-9_-]+[.]([a-z0-9_-]+)[.][a-z0-9_-]+$');
+  if claims is null then return null; end if;
+  return convert_from(decode(
+    translate(claims, '-_', '+/') || repeat('=', (4 - length(claims) % 4) % 4),
+    'base64'
+  ), 'UTF8')::jsonb;
+exception
+  when invalid_parameter_value or invalid_text_representation or character_not_in_repertoire then
+    return null;
 end;
 $$;
 
-create function caldo_attachment.explicit_delete_allowed()
-returns boolean language sql stable security definer set search_path = ''
+create function caldo_attachment.owner_delete_request(account_id uuid, checked_at timestamptz)
+returns boolean language sql stable set search_path = ''
 as $$
-  select nullif(auth.jwt() ->> 'session_id', '') is not null
-    and caldo_attachment.explicit_delete_request(
-      auth.uid(), statement_timestamp(), auth.jwt() ->> 'session_id'
-    );
+  select coalesce(
+    caller ->> 'role' = 'authenticated' and caller ->> 'sub' = account_id::text
+    and case when headers ? 'x-caldo-account-deletion' then
+      caldo_attachment.deletion_proof_valid(
+        account_id, headers ->> 'x-caldo-account-deletion', caller ->> 'session_id', checked_at
+      )
+      else true -- Keep the shipped client's owner-only bulk delete during rollout.
+    end,
+    false
+  )
+  from (select nullif(current_setting('request.headers', true), '')::jsonb as headers) request
+  cross join lateral (select caldo_attachment.verified_storage_delete_claims(headers) as caller) context;
 $$;
 
 create function public.set_attachment_account_deletion(p_active boolean)
@@ -287,10 +324,9 @@ begin
   attachment_key := caldo_attachment.object_key(old.name);
   perform pg_advisory_xact_lock(hashtextextended(account_id::text, 0));
 
-  -- The caller's DELETE policy binds the proof to its session. Storage
-  -- then changes roles for the write, where the proof still binds this
-  -- request to this account. The upload pause alone grants no permission.
-  if not caldo_attachment.explicit_delete_request(account_id, clock_timestamp()) and
+  -- The upload pause grants no permission. Service-role cleanup always
+  -- checks current references and grace, even during account deletion.
+  if not caldo_attachment.owner_delete_request(account_id, clock_timestamp()) and
      (attachment_key is null or not caldo_attachment.eligible(account_id, attachment_key, clock_timestamp())) then
     raise exception 'attachment is still protected by retention' using errcode = '42501';
   end if;
@@ -317,18 +353,17 @@ join auth.users u on u.id = parsed.owner
 where o.bucket_id = 'attachments' and parsed.key is not null
   and not caldo_attachment.referenced(u.id, parsed.key);
 
--- The existing ownership policy still covers transfer. Restrict its DELETE
--- permission to the session that began account deletion. Other buckets keep
--- their own policies, which are separate from task attachment retention.
+-- Owner RLS still allows shipped clients to delete files. A client using the
+-- handshake must also prove this request belongs to the confirmed session.
 create policy "delete attachments with account" on storage.objects
   as restrictive for delete to authenticated using (
-    bucket_id <> 'attachments' or (select caldo_attachment.explicit_delete_allowed())
+    bucket_id <> 'attachments' or (select caldo_attachment.caller_delete_allowed())
   );
 
 -- Trigger functions are internal. RLS needs only the session predicate.
 revoke all on all functions in schema caldo_attachment from public;
 grant usage on schema caldo_attachment to authenticated;
-grant execute on function caldo_attachment.explicit_delete_allowed() to authenticated;
+grant execute on function caldo_attachment.caller_delete_allowed() to authenticated;
 
 create function public.attachment_cleanup_candidates(p_limit integer default 50)
 returns table (name text) language sql stable security definer set search_path = ''
@@ -347,9 +382,9 @@ revoke all on function public.attachment_cleanup_candidates(integer)
   from public, anon, authenticated;
 grant execute on function public.attachment_cleanup_candidates(integer) to service_role;
 
--- A legacy client may have been told no during its bulk Storage delete.
--- Leave its account intact if any attachment remains.
-create or replace function public.delete_account()
+-- Compatible rollout leaves delete_account available to shipped clients.
+-- The new flow only finalizes while its proof is active and Storage is empty.
+create function public.finish_attachment_account_deletion(p_token text)
 returns void language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -359,13 +394,20 @@ begin
     raise exception 'not signed in' using errcode = '28000';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(account_id::text, 0));
+  if not caldo_attachment.deletion_proof_valid(
+    account_id, p_token, auth.jwt() ->> 'session_id', clock_timestamp()
+  ) then
+    raise exception 'account deletion confirmation expired or invalid' using errcode = '42501';
+  end if;
   if exists (
     select 1 from storage.objects where bucket_id = 'attachments'
       and caldo_attachment.object_owner(name) = account_id
   ) then
-    raise exception 'attachments remain; update Caldo or retry account deletion'
+    raise exception 'attachments remain; retry account deletion'
       using errcode = '55000';
   end if;
   delete from auth.users where id = account_id;
 end
 $$;
+revoke all on function public.finish_attachment_account_deletion(text) from public, anon;
+grant execute on function public.finish_attachment_account_deletion(text) to authenticated;
