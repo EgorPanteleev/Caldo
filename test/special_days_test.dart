@@ -123,16 +123,16 @@ void main() {
   test('a special day goes to the server, and its deletion too', () async {
     final provider = TaskProvider();
     await provider.addSpecialDay(birthday('Mum', 4, 2, year: 1960));
-    final out = await SyncStore().outgoing();
+    final out = (await SyncStore().outgoingPage(200)).rows;
     final row = out.singleWhere((r) => r.table == 'special_days');
     expect(row.data!['name'], 'Mum');
     expect(row.data!['year'], 1960);
     expect(row.data!.containsKey('id'), isFalse);
 
     await provider.deleteSpecialDay(provider.specialDays.single.id!);
-    final gone = (await SyncStore().outgoing()).singleWhere(
-      (r) => r.table == 'special_days',
-    );
+    final gone = (await SyncStore().outgoingPage(
+      200,
+    )).rows.singleWhere((r) => r.table == 'special_days');
     expect(gone.deleted, isTrue);
     expect(gone.uuid, row.uuid);
   });

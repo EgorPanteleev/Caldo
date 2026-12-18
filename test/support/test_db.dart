@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:caldo/db/database.dart';
+import 'package:caldo/db/sync_store.dart';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/task_provider.dart';
@@ -22,6 +23,47 @@ Future<void> resetTestDatabase() async {
   await AppDatabase.instance.close();
   final dir = await databaseFactory.getDatabasesPath();
   await databaseFactory.deleteDatabase('$dir/caldo.db');
+}
+
+/// Removes the bounded-round journal from a fixture of an older version.
+Future<void> dropSyncWindows(Database db) async {
+  await db.execute('DROP TABLE sync_pull_rows');
+  for (final (table, column) in [
+    ('tasks', 'list_id'),
+    ('tasks', 'deleted'),
+    ('completions', 'list_id'),
+    ('completions', 'task_id'),
+    ('completions', 'deleted'),
+  ]) {
+    await db.execute('DROP TRIGGER sync_link_${table}_$column');
+  }
+  await db.execute('DROP TABLE sync_row_links');
+  await db.execute('DROP TABLE sync_link_tombstones');
+  await db.execute('DROP INDEX idx_pending_parent');
+  await db.execute('DROP INDEX idx_tick_owner');
+  for (final table in [
+    'lists',
+    'tasks',
+    'completions',
+    'vault_keys',
+    'secrets',
+    'special_days',
+  ]) {
+    await db.execute('DROP INDEX idx_${table}_dirty');
+  }
+  for (final attempt in ['attempted_schema', 'attempted_replay']) {
+    await db.execute('DROP INDEX idx_rejected_$attempt');
+  }
+  await db.execute('ALTER TABLE sync_rejected DROP COLUMN attempted_replay');
+  for (final column in [
+    'pull_cursor',
+    'pull_head',
+    'pull_newer',
+    'pull_ready',
+    'replay',
+  ]) {
+    await db.execute('ALTER TABLE sync_state DROP COLUMN $column');
+  }
 }
 
 /// Removes the columns added for civil dates from an old-schema fixture.
@@ -82,3 +124,18 @@ Future<Task> taskNamed(String title) async =>
 
 /// Every stored task.
 Future<List<Task>> allTasks() => AppDatabase.instance.getTasks();
+
+/// Exercises the normal pull writer with an explicit small server window.
+extension SyncFixture on SyncStore {
+  Future<({bool changed, int rejected})> applyFixture(
+    List<SyncRow> rows,
+    int cursor, {
+    required String account,
+  }) async {
+    final (_, since) = await state();
+    await beginPullWindow(account, since, cursor);
+    await savePullPage(account, since, rows, last: true, newer: false);
+    final result = await applyPullWindow(account, rows.length + 10);
+    return (changed: result.changed, rejected: result.rejected!);
+  }
+}

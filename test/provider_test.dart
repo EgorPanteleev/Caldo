@@ -133,7 +133,7 @@ void main() {
     ))!;
     final current = (await db.complete(reopened, at + 2))!;
     await db.update(current.copyWith(notes: 'Edited since selection'));
-    await store.sent(await store.outgoing());
+    await store.sent((await store.outgoingPage(200)).rows);
     final tick = current.tickMark;
 
     await provider.sentToAgents({stale: 'Codex'});
@@ -151,7 +151,7 @@ void main() {
     expect(working.agentState, AgentState.waiting);
     expect(working.notes, 'Edited since selection');
     expect(await db.getCompletions(0), isEmpty);
-    final outgoing = await store.outgoing();
+    final outgoing = (await store.outgoingPage(200)).rows;
     expect(outgoing.where((row) => row.table == 'completions'), isEmpty);
     final task = outgoing.singleWhere((row) => row.table == 'tasks');
     expect(task.data?['agent'], 'Codex');

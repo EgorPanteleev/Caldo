@@ -297,6 +297,7 @@ void main() {
       final db = AppDatabase.named('civil_upgrade.db');
       addTearDown(db.close);
       var raw = await db.database;
+      await dropSyncWindows(raw);
       await dropCivilDateColumn(raw);
       await raw.execute('ALTER TABLE tasks DROP COLUMN tick_mark');
       await raw.execute('DROP TABLE task_tick_outbox');
@@ -479,7 +480,7 @@ void main() {
       const account = '["caldo", "test"]';
       await syncStore.adopt(account, user: 'test');
       final legacy = DateTime.utc(2026, 3, 28, 15).millisecondsSinceEpoch;
-      final result = await syncStore.apply(
+      final result = await syncStore.applyFixture(
         [
           SyncRow(
             table: 'tasks',
@@ -607,7 +608,7 @@ void main() {
         await db.update(saved.copyWith(notes: 'Updated locally'));
       }
       final outgoing = {
-        for (final row in await store.outgoing())
+        for (final row in (await store.outgoingPage(200)).rows)
           if (row.table == 'tasks') row.data!['title']: row.data!,
       };
       for (final (title, _, _, expected) in cases.where((r) => r.$4 != null)) {

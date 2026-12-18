@@ -301,7 +301,7 @@ void main() {
     await b.db.update((await b.named('Ship'))!.copyWith(title: 'B later'));
     final store = SyncStore(b.db);
     final (_, since) = await store.state();
-    await store.apply(
+    await store.applyFixture(
       await server.pull(since, 500),
       99,
       account: server.keyFor('me'),
@@ -401,7 +401,7 @@ void main() {
       Task(listId: 1, title: 'Timed', dueAt: at, hasTime: true, createdAt: 1),
     );
     final sent = {
-      for (final r in await SyncStore(a.db).outgoing())
+      for (final r in (await SyncStore(a.db).outgoingPage(200)).rows)
         if (r.table == 'tasks') r.data!['title']: r.data!['due_at'],
     };
     expect(sent, {'All day': '2026-11-16', 'Timed': at});
@@ -527,6 +527,7 @@ void main() {
 
     Future<void> useV17(String account, int cursor) async {
       final old = await a.raw;
+      await dropSyncWindows(old);
       await dropCivilDateColumn(old);
       await old.execute('DROP TABLE task_revisions');
       await old.execute('ALTER TABLE tasks DROP COLUMN tick_mark');
@@ -568,7 +569,7 @@ void main() {
       expect(a.sync.reachedServer, isTrue);
       expect(a.sync.lastSynced.value, last);
       expect(notified, 1);
-      expect(await a.sync.store.outgoing(), isEmpty);
+      expect((await a.sync.store.outgoingPage(200)).rows, isEmpty);
       final saved = (await rejected()).single;
       final serverRow = rows.singleWhere((r) => r.uuid == broken.uuid);
       expect(saved['account'], owner());
@@ -656,7 +657,7 @@ void main() {
       expect(after.parentId, parent.id);
       expect(after.notes, 'Edited while waiting');
       expect(restarted.store.touchedTasks, contains(after.id));
-      expect(await restarted.store.outgoing(), isEmpty);
+      expect((await restarted.store.outgoingPage(200)).rows, isEmpty);
       expect(restarted.error.value, isNull);
     });
 
@@ -723,7 +724,7 @@ void main() {
       await a.sync.run();
 
       await a.db.update(child.copyWith(notes: 'Edited later'));
-      final outgoing = (await a.sync.store.outgoing()).single;
+      final outgoing = ((await a.sync.store.outgoingPage(200)).rows).single;
       expect(outgoing.data?['parent_uuid'], isNull);
       expect(a.sync.error.value, isNull);
     });
@@ -828,7 +829,7 @@ void main() {
       await a.db.update(
         child.copyWith(notes: 'New local notes', parentId: localParent.id),
       );
-      await a.sync.store.apply(rows, rows.last.seq, account: owner());
+      await a.sync.store.applyFixture(rows, rows.last.seq, account: owner());
 
       final after = (await a.named('Moved subtask'))!;
       expect(after.notes, 'New local notes');
@@ -922,8 +923,11 @@ void main() {
         'data': ['new envelope'],
         'seq': cursor + 1,
       });
-      final result = await a.sync.store.apply(
-        [row, compatible],
+      final result = await a.sync.store.applyFixture(
+        [
+          row,
+          SyncRow.fromJson({...compatible.toJson(), 'seq': cursor + 2}),
+        ],
         cursor + 2,
         account: owner(),
       );
