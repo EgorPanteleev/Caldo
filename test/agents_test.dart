@@ -5224,6 +5224,12 @@ IFS= read -r unused
               'chats' => [row],
               'chat_items' => [
                 {
+                  'id': 'tool',
+                  'seq': 2,
+                  'kind': 'tool',
+                  'body': {'name': 'Shell', 'done': false},
+                },
+                {
                   'id': 'old',
                   'seq': 1,
                   'kind': 'text',
@@ -5262,13 +5268,23 @@ IFS= read -r unused
       expect(requestedHistory, isTrue);
       expect(find.text('Fetched reply'), findsNothing);
       final talk = tester.widget<TalkView>(find.byType(TalkView));
-      talk.feed.said('Local message', 'local');
+      talk.feed
+        ..said('Local message', 'local')
+        ..hearItem({
+          'id': 'tool',
+          'seq': 2,
+          'kind': 'tool',
+          'body': {'name': 'Shell', 'done': true, 'output': 'Finished'},
+        });
       await tester.pump();
       expect(find.text('Local message'), findsOneWidget);
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump();
       expect(find.text('Fetched reply'), findsOneWidget);
+      final tool = talk.feed.items.singleWhere((item) => item.id == 'tool');
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(client.realtime.disconnect);
+      expect(tool.body, {'name': 'Shell', 'done': true, 'output': 'Finished'});
     });
 
     testWidgets('the head\'s islands float over the talk', (tester) async {
