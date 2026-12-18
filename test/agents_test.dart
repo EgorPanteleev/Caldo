@@ -27,6 +27,7 @@ import 'package:caldo/theme/effects.dart' show Effect, EffectKind, Surface;
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/surface_places.dart';
 import 'package:caldo/widgets/chat_usage.dart';
+import 'package:caldo/widgets/glass.dart';
 import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/limit_ring.dart';
 import 'package:caldo/widgets/quick_add_bar.dart' show BarFoot, BarRoom;
@@ -5287,7 +5288,9 @@ IFS= read -r unused
       expect(tool.body, {'name': 'Shell', 'done': true, 'output': 'Finished'});
     });
 
-    testWidgets('the head\'s islands float over the talk', (tester) async {
+    testWidgets('the chat fades behind its floating islands and message field', (
+      tester,
+    ) async {
       const insets = FakeViewPadding(top: 90, bottom: 72);
       tester.view.viewPadding = insets;
       tester.view.padding = insets;
@@ -5330,8 +5333,7 @@ IFS= read -r unused
           ..chats = const [];
       });
       await pump(tester, 'en', const ChatScreen(chat: 'floating'));
-      // Nothing behind them: the talk runs up under the islands, kept
-      // clear of them at rest by its padding.
+      // The talk runs up under the islands, kept clear at rest by its padding.
       final head = tester.getRect(
         find.ancestor(of: find.text('Floating'), matching: find.byType(Island)),
       );
@@ -5354,10 +5356,52 @@ IFS= read -r unused
       expect(head.top, greaterThanOrEqualTo(screen.top + 30));
       final bottom = screen.bottom;
       expect(tester.getRect(viewport).bottom, closeTo(bottom, 1));
-      expect(
-        tester.getRect(find.byType(TextField)).bottom,
-        lessThan(bottom - 24),
+      final field = find.byType(TextField);
+      final fieldBounds = tester.getRect(field);
+      expect(fieldBounds.bottom, lessThan(bottom - 24));
+
+      final topFade = find.byWidgetPredicate((w) => w is EdgeFade && w.atTop);
+      final bottomFade = find.byWidgetPredicate(
+        (w) => w is EdgeFade && !w.atTop,
       );
+      final topBounds = tester.getRect(topFade);
+      final bottomBounds = tester.getRect(bottomFade);
+      expect(topBounds.top, screen.top);
+      expect(topBounds.bottom, greaterThan(head.bottom));
+      expect(bottomBounds.top, lessThan(fieldBounds.top));
+      expect(bottomBounds.bottom, bottom);
+      for (final (fade, inner, edge) in [
+        (topFade, Alignment.bottomCenter, Alignment.topCenter),
+        (bottomFade, Alignment.topCenter, Alignment.bottomCenter),
+      ]) {
+        final paint = find.descendant(
+          of: fade,
+          matching: find.byType(DecoratedBox),
+        );
+        expect(paint.hitTestable(), findsNothing);
+        final box =
+            tester.widget<DecoratedBox>(paint).decoration as BoxDecoration;
+        final gradient = box.gradient! as LinearGradient;
+        final grey = AppTheme.of(tester.element(paint)).panelHi;
+        expect(gradient.begin, inner);
+        expect(gradient.end, edge);
+        expect(gradient.colors, [
+          grey.withValues(alpha: 0),
+          grey.withValues(alpha: 0.8),
+        ]);
+      }
+
+      // The bottom fade stays behind the field as the keyboard lifts it.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+      tester.view.padding = const FakeViewPadding(top: 90);
+      await tester.pump();
+      final lift = fieldBounds.bottom - tester.getRect(field).bottom;
+      expect(lift, closeTo(176, 1));
+      expect(tester.getRect(bottomFade), bottomBounds.translate(0, -lift));
+      expect(tester.getRect(topFade), topBounds);
+      tester.view.resetViewInsets();
+      tester.view.padding = insets;
+      await tester.pump();
 
       agents.workers = [
         AgentWorker(
@@ -5373,6 +5417,7 @@ IFS= read -r unused
 
       final notice = find.textContaining('Desk has been offline since');
       expect(notice, findsOneWidget);
+      expect(bottomFade, findsNothing);
       expect(tester.widget<TalkView>(find.byType(TalkView)).bottomOverlap, 0);
       expect(
         tester.getRect(viewport).bottom,

@@ -2829,7 +2829,11 @@ void main() {
     expect(bounds.bottom, tester.getRect(find.byType(HomeScreen)).bottom);
     expect(fade.hitTestable(), findsNothing);
 
-    final box = tester.widget<DecoratedBox>(fade).decoration as BoxDecoration;
+    final paint = find.descendant(
+      of: fade,
+      matching: find.byType(DecoratedBox),
+    );
+    final box = tester.widget<DecoratedBox>(paint).decoration as BoxDecoration;
     final gradient = box.gradient! as LinearGradient;
     expect(gradient.begin, Alignment.topCenter);
     expect(gradient.end, Alignment.bottomCenter);
