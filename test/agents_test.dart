@@ -2697,6 +2697,50 @@ IFS= read -r unused
       expect(File('$base.pid').existsSync(), isFalse);
     });
 
+    test('a timed-out launch only stops its own program', () async {
+      final otherBase = '$base.other';
+      final other = await Kept.start(otherBase, [
+        'sh',
+        '-c',
+        r'while read line; do echo "$line"; done',
+      ], cwd: dir.path);
+      addTearDown(other.stop);
+
+      // Hold back this launch's PID file while its child starts. The
+      // timeout must still reach that launch, without a recorded PID.
+      final mover = File('${dir.path}/mv')
+        ..writeAsStringSync(r'''#!/bin/sh
+if [ "$2" = "$CALDO_TEST_PID_FILE" ]; then sleep 10; fi
+exec /usr/bin/mv "$@"
+''');
+      expect((await Process.run('chmod', ['+x', mover.path])).exitCode, 0);
+      final mark = 'kept-timeout-${DateTime.now().microsecondsSinceEpoch}';
+      final started = File('$base.started');
+      final previous = Kept.startWithin;
+      Kept.startWithin = const Duration(seconds: 2);
+      addTearDown(() => Kept.startWithin = previous);
+
+      await expectLater(
+        Kept.start(
+          base,
+          ['sh', '-c', 'touch "\$1"; sleep 10 # $mark', 'sh', started.path],
+          cwd: dir.path,
+          environment: {
+            'PATH': '${dir.path}:${Platform.environment['PATH']}',
+            'CALDO_TEST_PID_FILE': '$base.pid',
+          },
+        ),
+        throwsStateError,
+      );
+      expect(started.existsSync(), isTrue);
+      expect((await Process.run('pgrep', ['-f', mark])).exitCode, 1);
+      expect(File('$base.pid').existsSync(), isFalse);
+
+      other.write('still here');
+      final out = File('$otherBase.out');
+      await _until(() => out.readAsStringSync() == 'still here\n');
+    });
+
     test('is taken up where the last worker left it', () async {
       String line(Map json) => '${jsonEncode(json)}\n';
       Map ask(String id) => {

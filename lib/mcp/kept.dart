@@ -42,6 +42,18 @@ class Kept {
   /// the journal why it went if it went without a word.
   static const _script = r'''
 b=$1; shift
+# Only this detached group receives a cancellation from its startup pipe.
+# TERM lets the systemd wrapper stop its scope before the group is forced down.
+exec 4<&0
+(
+  if IFS= read -r decision && [ "$decision" = abandon ]; then
+    trap '' TERM
+    kill -TERM 0
+    sleep 0.1
+    kill -KILL 0
+  fi
+) <&4 4<&- &
+exec 4<&-
 exec 3<>"$b.in"
 "$@" <&3 >>"$b.out" 2>>"$b.err" 3<&- &
 echo "$! $$ $PPID" > "$b.pid.next" && mv "$b.pid.next" "$b.pid"
@@ -77,42 +89,50 @@ echo $? > "$b.code.next" && mv "$b.code.next" "$b.code"
       launch.sublist(1),
       workingDirectory: cwd,
       environment: environment,
-      mode: ProcessStartMode.detached,
+      mode: ProcessStartMode.detachedWithStdio,
     );
+    final ended = Completer<void>();
+    final output = launcher.stdout.listen(null, onDone: ended.complete);
+    final stderr = launcher.stderr.listen(null);
     // Starting a scope under a slice short of memory has taken 7s; 5s was
     // given, and the program came up after it was called failed — then the
     // next message started a second on the same session beside it.
-    final until = DateTime.now().add(startWithin);
-    while (DateTime.now().isBefore(until)) {
-      final kept = _read(base, 0);
-      if (kept != null) return kept;
-      await Future<void>.delayed(const Duration(milliseconds: 10));
+    try {
+      final until = DateTime.now().add(startWithin);
+      while (DateTime.now().isBefore(until)) {
+        final kept = _read(base, 0);
+        if (kept != null) {
+          await _releaseStartup(launcher.stdin);
+          return kept;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await _releaseStartup(launcher.stdin, abandon: true);
+      await ended.future;
+      final errors = File('$base.err');
+      final why = errors.existsSync() ? errors.readAsStringSync().trim() : '';
+      clear(base);
+      throw StateError('${argv.first} did not start. $why'.trim());
+    } finally {
+      await output.cancel();
+      await stderr.cancel();
     }
-    final errors = File('$base.err');
-    final why = errors.existsSync() ? errors.readAsStringSync().trim() : '';
-    await _abandon(launcher.pid);
-    clear(base);
-    throw StateError('${argv.first} did not start. $why'.trim());
   }
 
   /// How long a program is given to come up.
   static Duration startWithin = const Duration(seconds: 30);
 
-  /// A launch given up on, ended with all it started. Dart starts a new
-  /// session before the final fork, so the launcher's PID differs from its
-  /// process group ID. The systemd scope still goes by the launcher PID.
-  static Future<void> _abandon(int pid) async {
-    final process = await Process.run('ps', ['-o', 'pgid=', '-p', '$pid']);
-    final group = int.tryParse((process.stdout as String).trim());
-    if (group != null && group > 1) {
-      await Process.run('kill', ['-KILL', '--', '-$group']);
-    }
-    if (Platform.environment.containsKey('CALDO_AGENT_SLICE')) {
-      await Process.run('systemctl', [
-        '--user',
-        'stop',
-        'caldo-agent-$pid.scope',
-      ]);
+  /// EOF lets a successful launch run apart. An abort goes to the same
+  /// pipe, even if the launcher's PID has since been reused.
+  static Future<void> _releaseStartup(
+    IOSink input, {
+    bool abandon = false,
+  }) async {
+    try {
+      if (abandon) input.writeln('abandon');
+      await input.close();
+    } on SocketException {
+      // The launch has already closed its end.
     }
   }
 
