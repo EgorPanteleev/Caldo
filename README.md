@@ -64,3 +64,15 @@ The JVM test covers engine coordination. WorkManager on a physical device, real 
 3. Ship app changes that use the new contract once their dependencies are ready. Gate optional features on capabilities where mixed versions are supported. Retire a legacy path only after the supported clients and workers can use its replacement.
 
 The verification workflow uses hosted runners, local containers, and no production credentials. Releases and cloud operations use their existing approval process.
+
+### Scoped worker API
+
+The database can issue a separate credential for an already registered worker. The account owner calls `issue_worker_credential(p_worker)` with its authenticated client and hands the returned secret to the worker. Issuing again rotates the secret. `revoke_worker_credential(p_worker)` or deleting the worker invalidates it. The server stores its hash and returns the plaintext only at issuance.
+
+A scoped process uses the project's public API key with no user session. It sends its credential as `p_token` in the RPC body over HTTPS and keeps it out of logs. This slice exposes three operations:
+
+- `scoped_worker_heartbeat(p_token)` updates the credential's worker and returns its ID.
+- `scoped_worker_chat(p_token, p_chat)` returns the ID, mode and state of an assigned chat.
+- `scoped_worker_post_text(p_token, p_chat, p_item, p_text)` appends a final reply and returns its transcript sequence. Reuse the same UUID in `p_item` when retrying the same reply.
+
+Deploy the additive migration before offering credentials. The shipped app and `caldo-mcp watch` continue using their existing account session. A scoped worker client still needs registration and settings, chat discovery and state transitions, inbox claim and acknowledgement, terminal and streaming output, attachment access, and any project, task or notification operations it needs. Keep those operations and credential provisioning in the trusted account process until their scoped replacements exist. Switch each chat to one transcript writer when enabling scoped posting. Caldo's filesystem Reach is enforced separately.
