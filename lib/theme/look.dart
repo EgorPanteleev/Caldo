@@ -97,10 +97,7 @@ class Look {
     if (base == null || !surface.coloured) return own;
     // Laid at the pipeline's opacity, else at the surface's own.
     return base.withValues(
-      alpha:
-          pipelineOf(surface)!.opacity ??
-          own?.a ??
-          surface.fillAs(glass: glassOf(surface)),
+      alpha: pipelineOf(surface)!.opacity ?? own?.a ?? stockFillOf(surface),
     );
   }
 
@@ -127,6 +124,15 @@ class Look {
   /// reads what is under it ([Surface.frosts]).
   bool glassOf(Surface surface) =>
       surface.frosts && Effects.glassy(effectsOf(surface));
+
+  double stockFillOf(Surface surface, {List<Effect>? effects}) {
+    final run = effects ?? effectsOf(surface);
+    final fill = surface.fillAs(glass: surface.frosts && Effects.glassy(run));
+    // An opaque stock tint would cover the lens as soon as it was added.
+    return surface.frosts && Effects.liquidGlass(run)
+        ? fill.clamp(0, 0.45)
+        : fill;
+  }
 
   /// [signal]'s colour as set, or null as built.
   Color? signalOf(Signal signal) => switch (_signals[signal]) {
@@ -272,9 +278,7 @@ class Look {
   Color stockIn(Surface surface, AppPalette p, Brightness brightness) {
     if (surface == Surface.outlines) return p.defaultRim;
     if (surface == Surface.selection) {
-      return p.tabSelection.withValues(
-        alpha: surface.fillAs(glass: glassOf(surface)),
-      );
+      return p.tabSelection.withValues(alpha: stockFillOf(surface));
     }
     final from = surface.owns || surface == Surface.islands
         ? Tweaks.instance.applyTo(
@@ -284,9 +288,7 @@ class Look {
         : p;
     final colour =
         surface.fixed ?? Tweaks.stockOf(from, surface.palette ?? 'panel');
-    return colour.withValues(
-      alpha: colour.a * surface.fillAs(glass: glassOf(surface)),
-    );
+    return colour.withValues(alpha: colour.a * stockFillOf(surface));
   }
 
   /// [surface] in [colour] for [brightness], or back at its stock with

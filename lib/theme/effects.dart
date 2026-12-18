@@ -373,7 +373,7 @@ enum EffectKind {
   ]),
   refraction('glass', 'shaders/fx_refraction.frag', [
     Param('strength', ParamType.amount, stock: 0.5),
-    Param('blurRadius', ParamType.amount, most: 48, stock: 4.0),
+    Param('blurRadius', ParamType.amount, most: 48, stock: 10.0),
     Param('bezel', ParamType.amount, least: 1, most: 120, stock: 24.0),
     Param('thickness', ParamType.amount, least: 0.25, most: 20, stock: 2.0),
     Param('zoom', ParamType.amount, least: 0.5, most: 4, stock: 1.0),
@@ -408,7 +408,7 @@ enum EffectKind {
   String hint(S s) => s.fx('h_$name');
 
   /// Whether it can be drawn here at all.
-  bool get drawn => shader == null || Effects.shaders;
+  bool get drawn => shader == null || this == refraction || Effects.shaders;
 }
 
 /// One effect in a surface's run: its kind and its settings, those not set
@@ -585,7 +585,6 @@ abstract final class Effects {
       effect.number('mix') > 0 && effect.number('opacity') > 0,
     EffectKind.refraction =>
       effect.number('strength') > 0 ||
-          effect.number('blurRadius') > 0 ||
           effect.number('zoom') != 1 ||
           effect.number('glare') > 0 ||
           effect.number('glow') > 0 ||
@@ -601,6 +600,9 @@ abstract final class Effects {
   static bool glassy(List<Effect> effects) => effects.any(
     (e) => e.kind == EffectKind.blur || e.kind == EffectKind.refraction,
   );
+
+  static bool liquidGlass(List<Effect> effects) =>
+      effects.any((e) => e.kind == EffectKind.refraction);
 
   /// Whether [effects] are a plain blur and nothing else, as built: the
   /// head then fades it out in bands.
@@ -740,34 +742,47 @@ abstract final class Effects {
   }) {
     final all = <ui.ImageFilter>[];
     ui.ImageFilter? stage;
-    var blurred = false, withShader = false;
+    var blurred = false, withShader = false, withLens = false;
     void close() {
       if (stage case final filter?) {
         all.add(filter);
         if (withShader) _withShaders[filter] = true;
+        if (withLens) _withLenses[filter] = true;
       }
       stage = null;
       blurred = false;
       withShader = false;
+      withLens = false;
+    }
+
+    void add(ui.ImageFilter filter, {bool blur = false, EffectKind? shader}) {
+      if (blurred && shader != null) close();
+      stage = switch (stage) {
+        final inner? => ui.ImageFilter.compose(outer: filter, inner: inner),
+        null => filter,
+      };
+      blurred |= blur;
+      withShader |= shader != null;
+      withLens |= shader == EffectKind.refraction;
     }
 
     for (final effect in blurFirst(effects)) {
-      final one = _filter(effect, ratio, blurShare, at);
-      if (one == null) continue;
-      if (stage != null && blurred && effect.kind.shader != null) close();
-      stage = switch (stage) {
-        final inner? => ui.ImageFilter.compose(outer: one, inner: inner),
-        null => one,
-      };
-      if (effect.kind == EffectKind.blur) blurred = true;
-      if (effect.kind.shader != null) withShader = true;
+      if (effect.kind == EffectKind.refraction) {
+        // Frost the backdrop with a Gaussian before the lens bends it and
+        // lights the rim. The frost also draws without runtime shaders.
+        final sigma = effect.number('blurRadius') * blurShare;
+        if (sigma > 0) add(_gaussian(sigma), blur: true);
+      }
+      if (_filter(effect, ratio, blurShare, at) case final filter?) {
+        add(
+          filter,
+          blur: effect.kind == EffectKind.blur,
+          shader: effect.kind.shader == null ? null : effect.kind,
+        );
+      }
     }
     if (colour != null && colour.a > 0) {
-      final over = ColorFilter.mode(colour, BlendMode.srcOver);
-      stage = switch (stage) {
-        final inner? => ui.ImageFilter.compose(outer: over, inner: inner),
-        null => over,
-      };
+      add(ColorFilter.mode(colour, BlendMode.srcOver));
     }
     close();
     return all;
@@ -779,6 +794,11 @@ abstract final class Effects {
   /// Whether [stage], one of [stages]', has a shader of ours in it, and so
   /// must read a copy of the screen of its own ([shaded]).
   static bool shadedStage(ui.ImageFilter stage) => _withShaders[stage] ?? false;
+
+  static final _withLenses = Expando<bool>();
+
+  /// Whether this stage's shader uses screen coordinates.
+  static bool placedStage(ui.ImageFilter stage) => _withLenses[stage] ?? false;
 
   /// Paints [shape] filled with [colour] and [effects] drawn over that
   /// fill alone: a surface without a blur, a card's pane.
@@ -1210,13 +1230,7 @@ abstract final class Effects {
       case EffectKind.blur:
         final sigma = e.number('radius') * blurShare;
         final light = e.number('brightness');
-        final blur = sigma > 0
-            ? ui.ImageFilter.blur(
-                sigmaX: sigma,
-                sigmaY: sigma,
-                tileMode: TileMode.mirror,
-              )
-            : null;
+        final blur = sigma > 0 ? _gaussian(sigma) : null;
         if (light == 1) return blur;
         final dim = ColorFilter.matrix(_scale(light, light, light));
         return blur == null
@@ -1238,6 +1252,12 @@ abstract final class Effects {
         return _shaded(e, ratio, at);
     }
   }
+
+  static ui.ImageFilter _gaussian(double sigma) => ui.ImageFilter.blur(
+    sigmaX: sigma,
+    sigmaY: sigma,
+    tileMode: TileMode.mirror,
+  );
 
   /// The colour effect: [colour] laid over in Blur my Shell's [blend]
   /// mode. All but "plus darker" are the renderer's own; that one is the
@@ -1365,7 +1385,6 @@ abstract final class Effects {
         put(at.rect.height);
         put(at.radius);
         put(e.number('strength'));
-        put(e.number('blurRadius') * ratio);
         put(e.number('bezel') * ratio);
         put(e.number('thickness'));
         put(e.number('zoom'));

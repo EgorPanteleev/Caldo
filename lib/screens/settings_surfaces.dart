@@ -51,7 +51,6 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
     ),
   );
   return [
-    const _SurfacesPreview(),
     // Apart by where they are, so like stands with like: what is
     // everywhere, what pops up, what is touched, what is read, and the
     // colours alone.
@@ -204,6 +203,55 @@ class _SurfaceSwatch extends StatelessWidget {
   );
 }
 
+/// Keeps the sample in view while the controls beneath it scroll.
+class _AppearanceControls extends StatelessWidget {
+  final String title;
+  final _SurfacesPreview preview;
+  final List<Widget> children;
+
+  const _AppearanceControls({
+    required this.title,
+    required this.preview,
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ScreenHeader(title: title, showBack: true),
+      Expanded(
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final room = box.maxHeight * 0.4;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (room >= _SurfacesPreview.totalHeight)
+                  preview
+                else
+                  SizedBox(
+                    height: room,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SizedBox(width: box.maxWidth, child: preview),
+                    ),
+                  ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    children: children,
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    ],
+  );
+}
+
 /// A screen in small, drawn as the look stands, showing the parts a
 /// surface is made of where they are in the app: the cards under the
 /// head's glass, the bar and the plus at the foot, for the ground, the
@@ -218,13 +266,21 @@ class _SurfaceSwatch extends StatelessWidget {
 /// bar and the plus.
 class _SurfacesPreview extends StatelessWidget {
   final Surface? surface;
+  final Pipeline? unusedPipeline;
 
-  const _SurfacesPreview({this.surface});
+  const _SurfacesPreview({this.surface, this.unusedPipeline});
 
   static const _open = Color(0xFF7B61E8);
   static const _done = Color(0xFF35A06A);
   static const _work = Color(0xFFE0A33A);
   static const _height = 168.0;
+  static const totalHeight = _height + 16;
+
+  Look? get _sampleLook => switch (unusedPipeline) {
+    final pipeline? =>
+      Look.defaults.withPipeline(pipeline).using(Surface.bar, pipeline),
+    null => null,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -282,7 +338,40 @@ class _SurfacesPreview extends StatelessWidget {
     _ => _schedule(context, p),
   };
 
-  Widget _ground(Widget child) => SurfaceBox(child: child);
+  Widget _ground(Widget child) {
+    final target = unusedPipeline != null ? Surface.bar : surface;
+    final look = _sampleLook ?? Look.current;
+    // A flat backdrop gives the blur and bend nothing to show in a sample.
+    final detail =
+        target != null &&
+        target != Surface.ground &&
+        look.glassOf(target) &&
+        Effects.liquidGlass(look.effectsOf(target));
+    return SurfaceBox(
+      child: detail
+          ? DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Colors.transparent,
+                    Colors.transparent,
+                    Color(0x807B61E8),
+                    Color(0x807B61E8),
+                    Color(0x8035A06A),
+                    Color(0x8035A06A),
+                    Colors.transparent,
+                    Colors.transparent,
+                  ],
+                  stops: [0, 0.28, 0.28, 0.49, 0.49, 0.62, 0.62, 1],
+                ),
+              ),
+              child: child,
+            )
+          : child,
+    );
+  }
 
   /// [child] on [on], cut to [radius], with what the place it stands for
   /// was built with.
@@ -301,6 +390,7 @@ class _SurfacesPreview extends StatelessWidget {
     oval: oval,
     colour: colour,
     effects: effects,
+    previewLook: on == Surface.bar ? _sampleLook : null,
     rim: rim,
     child: child,
   );
@@ -1793,11 +1883,10 @@ class _SurfacePage extends StatelessWidget {
       listenable: settings.tried,
       builder: (context, _) => AppScaffold(
         body: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.only(bottom: 24),
+          child: _AppearanceControls(
+            title: surface.label(S.of(context)),
+            preview: _SurfacesPreview(surface: surface),
             children: [
-              ScreenHeader(title: surface.label(S.of(context)), showBack: true),
-              _SurfacesPreview(surface: surface),
               if (surface.effects) ..._pipeline(context, settings),
               if (surface.coloured) ..._colour(context, settings),
               if (surface == Surface.signals) ..._signals(context, settings),
@@ -2155,11 +2244,13 @@ class _PipelinePage extends StatelessWidget {
             settings.update(look: settings.shownLook.withPipeline(p));
         return AppScaffold(
           body: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.only(bottom: 24),
+            child: _AppearanceControls(
+              title: pipeline.name,
+              preview: _SurfacesPreview(
+                surface: users.firstOrNull,
+                unusedPipeline: users.isEmpty ? pipeline : null,
+              ),
               children: [
-                ScreenHeader(title: pipeline.name, showBack: true),
-                _SurfacesPreview(surface: users.firstOrNull),
                 _Group(
                   children: [
                     _Row(
