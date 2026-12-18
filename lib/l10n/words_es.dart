@@ -340,6 +340,11 @@ const Map<String, Object> es = {
   'syncNever': "Aún sin sincronizar",
   'syncing': "Sincronizando…",
   'syncFailed': "No se pudo — se volverá a intentar",
+  'syncConfirmOwner': "Confirma la cuenta de sincronización",
+  'syncConfirmOwnerNote':
+      "Los datos de este dispositivo se subirán a la cuenta del servidor actual.",
+  'syncOtherAccount':
+      "Los datos de este dispositivo pertenecen a otra cuenta de sincronización",
   'syncSignOut': "Cerrar sesión",
   'syncSignOutHint': "Tus tareas se quedan en este dispositivo",
   'syncDelete': "Eliminar cuenta",

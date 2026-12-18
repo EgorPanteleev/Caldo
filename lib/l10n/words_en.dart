@@ -324,6 +324,10 @@ const Map<String, Object> en = {
   'syncNever': "Not synced yet",
   'syncing': "Syncing…",
   'syncFailed': "Could not sync — will try again",
+  'syncConfirmOwner': "Confirm sync account",
+  'syncConfirmOwnerNote':
+      "Data from this device will be uploaded to the account on the current server.",
+  'syncOtherAccount': "This device’s data belongs to another sync account",
   'syncSignOut': "Sign out",
   'syncSignOutHint': "Your tasks stay on this device",
   'syncDelete': "Delete account",

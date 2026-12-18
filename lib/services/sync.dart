@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -9,6 +10,10 @@ import 'file_sync.dart';
 abstract class SyncServer {
   /// Who is signed in, or null.
   String? get account;
+
+  String get address;
+
+  String keyFor(String user) => jsonEncode([address, user]);
 
   /// Asked before each round: a session that could not be renewed while
   /// offline is tried again here.
@@ -36,13 +41,35 @@ class Sync {
 
   final SyncStore store;
   final FileSync files;
-  SyncServer? server;
+  SyncServer? _server;
+  SyncServer? get server => _server;
 
   /// Called when a round has changed something here, to read the lists back.
   VoidCallback? onChanged;
 
-  Sync(this.store, {this.server, FileSync? files})
-    : files = files ?? FileSync(store.db);
+  Sync(this.store, {SyncServer? server, FileSync? files})
+    : _server = server,
+      files = files ?? FileSync(store.db);
+
+  void bind(SyncServer server) {
+    assert(_server == null && _round == null && _carrying == null);
+    _server = server;
+  }
+
+  /// Stop accepting work and finish everything that still holds this
+  /// session before its client can be signed out or disposed.
+  Future<void> drain() async {
+    _server = null;
+    _again = false;
+    _carryAgain = false;
+    _pullWanted = false;
+    _soon?.cancel();
+    _soon = null;
+    await _round;
+    await carried;
+    lastSynced.value = null;
+    error.value = null;
+  }
 
   static const _batch = 200;
   static const _page = 500;
@@ -77,12 +104,14 @@ class Sync {
   bool _pullWanted = false;
 
   void _schedule() {
+    final server = _server;
     if (server?.account == null) return;
     _soon?.cancel();
     _soon = Timer(const Duration(seconds: 2), () async {
       final pull = _pullWanted;
       _pullWanted = false;
-      if (pull || await store.hasOutgoing()) unawaited(run());
+      final wanted = pull || await store.hasOutgoing();
+      if (wanted && identical(server, _server)) unawaited(run());
     });
   }
 
@@ -91,17 +120,20 @@ class Sync {
   /// brought them down again to be left as they were; anything else is a
   /// change from elsewhere, and a round fetches it.
   Future<void> heard(Map<String, dynamic> row) async {
+    final server = _server;
+    if (server == null) return;
     try {
       if (await store.holds(SyncRow.fromJson(row))) return;
     } catch (_) {
       // Not a row this can read: the round will say.
     }
-    soon();
+    if (identical(server, _server)) soon();
   }
 
   /// Runs a round, or has one run after the one under way. Says whether
   /// anything here changed.
   Future<bool> run() {
+    if (_server == null) return Future.value(false);
     if (_round != null) {
       _again = true;
       return _round!;
@@ -121,12 +153,13 @@ class Sync {
   Future<bool> _once() async {
     final server = this.server;
     if (server == null) return false;
-    await server.ready();
-    final account = server.account;
-    if (account == null) return false;
-    running.value = true;
     try {
-      await store.adopt(account);
+      await server.ready();
+      final account = server.account;
+      if (account == null || !identical(server, _server)) return false;
+      running.value = true;
+      final fileStore = server.files;
+      await store.adopt(server.keyFor(account), user: account);
       final out = await store.outgoing();
       for (var i = 0; i < out.length; i += _batch) {
         final batch = out.sublist(i, (i + _batch).clamp(0, out.length));
@@ -146,7 +179,7 @@ class Sync {
       lastSynced.value = DateTime.now();
       error.value = null;
       if (changed) onChanged?.call();
-      _carry();
+      if (fileStore != null && identical(server, _server)) _carry(fileStore);
       return changed;
     } catch (e) {
       // Nothing is lost: what was not sent is still marked to send, and the
@@ -168,19 +201,17 @@ class Sync {
   /// Carries the attachments' files after a round, apart from it: a photo
   /// on its way up should not hold back the next round's rows, and the
   /// rows naming a file have to be there before it.
-  void _carry() {
+  void _carry(FileStore store) {
     if (_carrying != null) {
       _carryAgain = true;
       return;
     }
-    _carrying = _carryAll().whenComplete(() => _carrying = null);
+    _carrying = _carryAll(store).whenComplete(() => _carrying = null);
   }
 
-  Future<void> _carryAll() async {
+  Future<void> _carryAll(FileStore store) async {
     do {
       _carryAgain = false;
-      final store = server?.files;
-      if (store == null || server?.account == null) return;
       try {
         if (await files.carry(store)) onChanged?.call();
       } catch (e) {

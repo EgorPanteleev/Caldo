@@ -72,6 +72,9 @@ class Account {
 
   SupabaseClient? _client;
   StreamSubscription<AuthState>? _auth;
+  Future<void> _authWrites = Future.value();
+  Future<void> _changes = Future.value();
+  Future<bool>? _opening;
 
   /// The client, while signed in: for what lives on the server only (the
   /// Agents tab's chats), not the synced rows.
@@ -95,29 +98,48 @@ class Account {
   Future<void> enable() async {
     final prefs = await SharedPreferences.getInstance();
     final address = prefs.getString(_serverKey) ?? _builtServer;
-    if (address.isEmpty) return;
+    server.value = address.isEmpty ? null : address;
     if (!onDesktop) {
       _daily.setMethodCallHandler((call) async {
         if (call.method != 'sync') return null;
+        if (await _opening == false) return false;
         await Sync.instance.run();
         await Sync.instance.carried;
-        return Sync.instance.error.value == null;
+        return _reachedServer;
       });
     }
-    _connect(address);
-    final stored = prefs.getString(_sessionKey);
-    // Booked on every opening as well as at sign-in, so a device signed in
-    // before there was a daily round has one too.
-    unawaited(_book(stored != null));
-    if (stored != null) {
-      // Said at once, from what was kept, so Settings does not show a
-      // signed-in device as signed out while the session is renewed — or,
-      // offline, until the server can be reached.
-      email.value = _emailIn(stored);
-      // Not waited for: `main` waits for this, and renewing a session is a
-      // round trip to the server, which offline only ends in a timeout.
-      unawaited(_restore().then((_) => Sync.instance.run()));
+    // A cold WorkManager engine may already be saving a rotated session.
+    // Wait for it before reading that session, without delaying the UI.
+    unawaited(_opening = _open(prefs));
+  }
+
+  Future<bool> _open(SharedPreferences prefs) async {
+    if (!onDesktop) {
+      try {
+        final ready = await _daily.invokeMethod<bool>('foregroundReady');
+        if (ready != true) return false;
+      } on MissingPluginException {
+        // Tests have no activity.
+      }
     }
+    await prefs.reload();
+    final address = prefs.getString(_serverKey) ?? _builtServer;
+    if (address.isEmpty) return true;
+    final stored = prefs.getString(_sessionKey);
+    _connect(address);
+    email.value = _userIn(stored)?['email'] as String?;
+    unawaited(_book(stored != null));
+    if (stored != null) unawaited(Sync.instance.run());
+    return true;
+  }
+
+  Future<T> _change<T>(Future<T> Function() action) {
+    final next = _changes.then((_) async {
+      if (await _opening == false) throw StateError('Sync engine is detached');
+      return action();
+    });
+    _changes = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return next;
   }
 
   /// One round from an engine with no screens: Android's while the app is
@@ -131,7 +153,8 @@ class Account {
     // ends the session everywhere.
     await prefs.reload();
     final address = prefs.getString(_serverKey) ?? _builtServer;
-    if (address.isEmpty || prefs.getString(_sessionKey) == null) {
+    final stored = prefs.getString(_sessionKey);
+    if (address.isEmpty || stored == null) {
       return (reached: true, changed: false);
     }
     _quiet = true;
@@ -139,15 +162,19 @@ class Account {
     try {
       final changed = await Sync.instance.run();
       await Sync.instance.carried;
-      final reached =
-          Sync.instance.server?.account != null &&
-          Sync.instance.error.value == null;
-      return (reached: reached, changed: changed);
+      return (reached: _reachedServer, changed: changed);
     } finally {
       await _disconnect();
       _quiet = false;
     }
   }
+
+  // The account check is a final local outcome for this login. WorkManager
+  // will be scheduled again when the user explicitly changes their session.
+  bool get _reachedServer =>
+      Sync.instance.server?.account != null &&
+      (Sync.instance.error.value == null ||
+          Sync.instance.error.value is SyncAccountMismatch);
 
   /// Books Android's daily round, or calls it off.
   Future<void> _book(bool signedIn) async {
@@ -159,39 +186,71 @@ class Account {
     }
   }
 
-  static String? _emailIn(String session) {
+  static Map<String, dynamic>? _userIn(String? session) {
+    if (session == null) return null;
     try {
-      final user = (jsonDecode(session) as Map)['user'] as Map?;
-      return user?['email'] as String?;
-    } on FormatException {
+      final json = jsonDecode(session);
+      return json is Map ? json['user'] as Map<String, dynamic>? : null;
+    } catch (_) {
       return null;
     }
   }
 
   void _connect(String address) {
-    _client = SupabaseClient(
+    final client = SupabaseClient(
       address,
       CaldoServer.keyFor(address),
       // A code typed in needs no PKCE, which would want somewhere to keep
       // its verifier between sending the code and checking it.
       authOptions: const AuthClientOptions(authFlowType: AuthFlowType.implicit),
     );
+    _client = client;
     server.value = address;
-    _auth = _client!.auth.onAuthStateChange.listen(_onAuth);
-    Sync.instance.server = _Server(this);
+    _auth = client.auth.onAuthStateChange.listen(
+      (state) {
+        _authWrites = _authWrites
+            .then((_) => _onAuth(client, state))
+            .catchError((Object error, StackTrace stack) {
+              debugPrint('Could not save Caldo session: $error');
+            });
+      },
+      onError: (Object _, StackTrace _) {
+        // Health is reported by the round or the next auth attempt.
+      },
+    );
+    Sync.instance.bind(
+      _Server(client, address, () async {
+        await _restore(client);
+        // Keep retrying the admin check if the last attempt was offline.
+        if (!_quiet && !admin.value && client.auth.currentUser != null) {
+          unawaited(_askAdmin(client));
+        }
+      }),
+    );
+  }
+
+  Future<void> _pause() async {
+    await Sync.instance.drain();
+    await _auth?.cancel();
+    _auth = null;
+    await _authWrites;
+    await _stopListening();
   }
 
   Future<void> _disconnect() async {
-    await _stopListening();
-    await _auth?.cancel();
-    _auth = null;
-    await _client?.dispose();
-    _client = null;
-    server.value = null;
-    Sync.instance.server = null;
+    await _pause();
+    await _dispose();
   }
 
-  Future<void> _onAuth(AuthState state) async {
+  Future<void> _dispose() async {
+    final client = _client;
+    _client = null;
+    server.value = null;
+    await client?.dispose();
+  }
+
+  Future<void> _onAuth(SupabaseClient client, AuthState state) async {
+    if (!identical(_client, client)) return;
     final prefs = await SharedPreferences.getInstance();
     final session = state.session;
     if (state.event == AuthChangeEvent.signedOut) {
@@ -208,14 +267,17 @@ class Account {
     email.value = session.user.email;
     if (_quiet) return;
     _listen();
-    unawaited(Push.signedIn(_client!));
-    unawaited(_askAdmin());
+    unawaited(Push.signedIn(client));
+    unawaited(_askAdmin(client));
     unawaited(_book(true));
   }
 
-  Future<void> _askAdmin() async {
+  Future<void> _askAdmin(SupabaseClient client) async {
     try {
-      admin.value = await _client!.rpc('is_admin') as bool;
+      final allowed = await client.rpc('is_admin') as bool;
+      if (identical(_client, client) && client.auth.currentUser != null) {
+        admin.value = allowed;
+      }
     } catch (_) {
       // Unreachable; asked again on the next sign-in or opening.
     }
@@ -223,9 +285,8 @@ class Account {
 
   /// Brings back the session kept from last time, renewing it if it has
   /// run out. Offline that fails, and the kept one is left for next time.
-  Future<void> _restore() async {
-    final client = _client;
-    if (client == null || client.auth.currentSession != null) return;
+  Future<void> _restore(SupabaseClient client) async {
+    if (client.auth.currentSession != null) return;
     final prefs = await SharedPreferences.getInstance();
     final stored = prefs.getString(_sessionKey);
     if (stored == null) return;
@@ -268,46 +329,60 @@ class Account {
     if (channel != null) await _client?.removeChannel(channel);
   }
 
-  /// Points this device at the server at [address], or at none. A device
-  /// signed in elsewhere is signed out first: an account is one server's.
-  Future<void> setServer(String? address) async {
+  /// Points this device at the server at [address], or at none.
+  Future<void> setServer(String? address) => _change(() async {
     final prefs = await SharedPreferences.getInstance();
     final next = address?.trim().replaceAll(RegExp(r'/+$'), '') ?? '';
     if (next == (server.value ?? '')) return;
-    if (email.value != null) await signOut();
-    await _disconnect();
+    await _signOut();
     await prefs.setString(_serverKey, next);
     if (next.isNotEmpty) _connect(next);
-  }
+  });
 
-  /// Signs in, and syncs at once: the first round sends everything on this
-  /// device to the account.
-  Future<void> signIn(String name, String password) async {
+  /// Signs in. An installation previously claimed by a different account
+  /// stays local until a transfer can be made explicitly.
+  Future<void> signIn(String name, String password) => _change(() async {
+    await _readyForLogin();
     await _client!.auth.signInWithPassword(
       email: loginOf(name),
       password: password,
     );
     await Sync.instance.run();
-  }
+  });
 
-  /// Makes an account with [invite] and signs in to it. The server turns
-  /// it down (403) unless the invite is one not yet used.
-  Future<void> join(String invite, String name, String password) async {
-    await _client!.auth.signUp(
-      email: loginOf(name),
-      password: password,
-      data: {'invite': inviteIn(invite)},
-    );
-    await Sync.instance.run();
+  /// Makes an account with [invite] and signs in to it.
+  Future<void> join(String invite, String name, String password) =>
+      _change(() async {
+        await _readyForLogin();
+        await _client!.auth.signUp(
+          email: loginOf(name),
+          password: password,
+          data: {'invite': inviteIn(invite)},
+        );
+        await Sync.instance.run();
+      });
+
+  Future<void> _readyForLogin() async {
+    final address = server.value!;
+    // Even a startup restore or queued timer must be finished before this
+    // login can install another user's authentication in an SDK client.
+    await _signOut();
+    _connect(address);
   }
 
   /// A link that makes one account; only an admin's is honoured.
   Future<String> makeInvite() async =>
       linkTo(await _client!.rpc('make_invite') as String);
 
-  /// Signs out. Everything stays on this device, and is sent again if it
-  /// signs in to another account.
-  Future<void> signOut() async {
+  /// Signs out while keeping the installation's data and sync ownership.
+  Future<void> signOut() => _change(() async {
+    final address = server.value;
+    await _signOut();
+    if (address != null) _connect(address);
+  });
+
+  Future<void> _signOut() async {
+    await _pause();
     await Push.signingOut(client);
     try {
       await _client?.auth.signOut(scope: SignOutScope.local);
@@ -318,45 +393,59 @@ class Account {
     await prefs.remove(_sessionKey);
     email.value = null;
     admin.value = false;
-    // An admin's colours are an admin's: they go with the account.
     await Tweaks.instance.setOn(false);
-    await _stopListening();
     await _book(false);
+    await _dispose();
   }
 
-  /// Deletes the account and everything it holds on the server. This
-  /// device keeps its own.
-  Future<void> deleteAccount() async {
-    // The files first: the server keeps them apart from the account, and
-    // nothing could reach them once it is gone.
-    await _Files(this).removeAll();
-    await _client!.rpc('delete_account');
-    await signOut();
-  }
+  /// Legacy installations saved a user ID without the server that issued
+  /// it. Bind those rows only after the user confirms this exact session.
+  Future<void> confirmLegacySync(SyncServer expected) => _change(() async {
+    final user = expected.account;
+    if (user == null || !identical(expected, Sync.instance.server)) return;
+    await Sync.instance.store.adopt(
+      expected.keyFor(user),
+      user: user,
+      confirmLegacy: true,
+    );
+    await Sync.instance.run();
+  });
+
+  /// Deletes this account's server copy. The device keeps its own data.
+  Future<void> deleteAccount() => _change(() async {
+    final client = _client!;
+    final id = client.auth.currentUser!.id;
+    final address = server.value!;
+    final was = Sync.instance.server!;
+    await Sync.instance.drain();
+    try {
+      // Stop any upload before removing files, so it cannot make one again.
+      await _Files(client, id).removeAll();
+      await client.rpc('delete_account');
+    } catch (_) {
+      Sync.instance.bind(was);
+      rethrow;
+    }
+    await _signOut();
+    _connect(address);
+  });
 }
 
 /// The account's rows on the server, through the two functions the
 /// migration makes (`supabase/migrations/…_sync.sql`).
-class _Server implements SyncServer {
-  final Account _owner;
+class _Server extends SyncServer {
+  final SupabaseClient _client;
+  @override
+  final String address;
+  final Future<void> Function() _ready;
 
-  _Server(this._owner);
-
-  SupabaseClient get _client => _owner._client!;
+  _Server(this._client, this.address, this._ready);
 
   @override
-  String? get account => _owner._client?.auth.currentUser?.id;
+  String? get account => _client.auth.currentUser?.id;
 
   @override
-  Future<void> ready() async {
-    await _owner._restore();
-    // Asked at sign-in, and again before every round until it says yes: a
-    // device signed in before it was made an admin, or offline when it
-    // asked, would otherwise not know until it was opened afresh.
-    if (!_owner._quiet && !_owner.admin.value && account != null) {
-      unawaited(_owner._askAdmin());
-    }
-  }
+  Future<void> ready() => _ready();
 
   @override
   Future<void> push(List<SyncRow> rows) => _client.rpc(
@@ -367,7 +456,7 @@ class _Server implements SyncServer {
   );
 
   @override
-  FileStore get files => _Files(_owner);
+  FileStore? get files => account == null ? null : _Files(_client, account!);
 
   @override
   Future<List<SyncRow>> pull(int since, int page) async {
@@ -384,13 +473,12 @@ class _Server implements SyncServer {
 /// The account's attachment files, in its own folder of the `attachments`
 /// bucket (`supabase/migrations/…_attachments.sql`).
 class _Files implements FileStore {
-  final Account _owner;
+  final SupabaseClient _client;
+  final String _home;
 
-  _Files(this._owner);
+  _Files(this._client, this._home);
 
-  SupabaseClient get _client => _owner._client!;
   StorageFileApi get _bucket => _client.storage.from('attachments');
-  String get _home => _client.auth.currentUser!.id;
 
   static const _page = 1000;
 
