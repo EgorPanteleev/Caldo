@@ -85,7 +85,7 @@ void main() {
     final backup = Backup.decode(
       Backup(
         savedAt: DateTime(2026, 11, 8),
-        schema: AppDatabase.schema,
+        schema: AppDatabase.backupSchema,
         tables: await AppDatabase.instance.dump(),
         settings: settings,
       ).encode(),
@@ -288,7 +288,7 @@ void main() {
     final provider = await seedProvider();
     final backup = Backup(
       savedAt: DateTime.now(),
-      schema: AppDatabase.schema,
+      schema: AppDatabase.backupSchema,
       tables: {
         'lists': [
           {'id': 1, 'name': 'Home', 'style_id': 'green', 'created_at': 1},
@@ -319,7 +319,7 @@ void main() {
     final good = {
       'app': 'caldo',
       'format': 1,
-      'schema': AppDatabase.schema,
+      'schema': AppDatabase.backupSchema,
       'savedAt': 0,
       'tables': {
         'lists': [
@@ -343,7 +343,7 @@ void main() {
     );
     expect(
       () => Backup.decode(
-        jsonEncode({...good, 'schema': AppDatabase.schema + 1}),
+        jsonEncode({...good, 'schema': AppDatabase.backupSchema + 1}),
       ),
       problem(BackupProblem.newer),
     );

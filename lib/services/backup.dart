@@ -74,7 +74,7 @@ class Backup {
   /// What is in Caldo now.
   static Future<Backup> take({DateTime? now}) async => Backup(
     savedAt: now ?? DateTime.now(),
-    schema: AppDatabase.schema,
+    schema: AppDatabase.backupSchema,
     tables: await AppDatabase.instance.dump(),
     settings: await SettingsProvider.exported(),
   );
@@ -106,7 +106,8 @@ class Backup {
       throw const BackupException(BackupProblem.notCaldo);
     }
     final schema = json['schema'] as int;
-    if (schema > AppDatabase.schema || (json['format'] as int? ?? 0) > format) {
+    if (schema > AppDatabase.backupSchema ||
+        (json['format'] as int? ?? 0) > format) {
       throw const BackupException(BackupProblem.newer);
     }
     final tables = <String, List<Map<String, Object?>>>{};

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:caldo/db/database.dart';
@@ -300,7 +301,11 @@ void main() {
     await b.db.update((await b.named('Ship'))!.copyWith(title: 'B later'));
     final store = SyncStore(b.db);
     final (_, since) = await store.state();
-    await store.apply(await server.pull(since, 500), 99);
+    await store.apply(
+      await server.pull(since, 500),
+      99,
+      account: server.keyFor('me'),
+    );
     expect(await b.named('B later'), isNotNull);
     expect(await b.dirty(), 1);
   });
@@ -492,6 +497,460 @@ void main() {
     expect(first.pulls, 1);
     expect(await a.dirty(), 0);
     expect(a.sync.server, isNull);
+  });
+
+  group('rejected sync rows', () {
+    const broken = SyncRow(
+      table: 'tasks',
+      uuid: '10000000-0000-4000-8000-000000000001',
+      data: {'created_at': 10},
+      updatedAt: 10,
+    );
+    const compatible = SyncRow(
+      table: 'tasks',
+      uuid: '10000000-0000-4000-8000-000000000002',
+      data: {'created_at': 11, 'title': 'Compatible'},
+      updatedAt: 11,
+    );
+    const recoverable = SyncRow(
+      table: 'tasks',
+      uuid: '10000000-0000-4000-8000-000000000003',
+      data: {'created_at': 12, 'title': 'Recoverable'},
+      updatedAt: 12,
+    );
+
+    String owner() => server.keyFor('me');
+
+    Future<List<Map<String, Object?>>> rejected() async =>
+        (await a.raw).query('sync_rejected');
+
+    Future<void> useV17(String account, int cursor) async {
+      final old = await a.raw;
+      await old.execute('DROP TABLE sync_rejected');
+      await old.execute('DROP TRIGGER sync_task_reparented');
+      await old.execute('DROP TRIGGER sync_task_removed');
+      await old.execute('DROP TABLE sync_task_parents');
+      await old.update('sync_state', {'account': account, 'cursor': cursor});
+      await old.setVersion(17);
+      await a.db.close();
+    }
+
+    Future<void> rejectRecoverable() async {
+      await (await a.raw).execute("""
+        CREATE TRIGGER reject_recoverable BEFORE INSERT ON tasks
+          WHEN NEW.title = 'Recoverable'
+        BEGIN
+          SELECT RAISE(ABORT, 'temporarily unsupported');
+        END
+      """);
+    }
+
+    test('a rejected task does not hold back the rest of the pull', () async {
+      await a.sync.run();
+      final last = a.sync.lastSynced.value;
+      var notified = 0;
+      a.sync.onChanged = () => notified++;
+      await server.push([broken, compatible]);
+      final rows = await server.pull(0, 500);
+
+      expect(await a.sync.run(), isTrue);
+      expect(await a.named('Compatible'), isNotNull);
+      expect(await a.sync.store.state(), (owner(), rows.last.seq));
+      expect(
+        a.sync.error.value,
+        isA<SyncPartial>().having((error) => error.rejected, 'rejected', 1),
+      );
+      expect(a.sync.reachedServer, isTrue);
+      expect(a.sync.lastSynced.value, last);
+      expect(notified, 1);
+      expect(await a.sync.store.outgoing(), isEmpty);
+      final saved = (await rejected()).single;
+      final serverRow = rows.singleWhere((r) => r.uuid == broken.uuid);
+      expect(saved['account'], owner());
+      expect(saved['reason'], 'constraint');
+      expect(jsonDecode(saved['payload'] as String), {
+        ...serverRow.toJson(),
+        'seq': serverRow.seq,
+      });
+    });
+
+    test('an unreadable scalar is rejected beside a readable task', () async {
+      await a.sync.run();
+      const invalid = SyncRow(
+        table: 'tasks',
+        uuid: '10000000-0000-4000-8000-000000000004',
+        data: {
+          'title': 'Invalid priority',
+          'created_at': 13,
+          'priority': 'urgent',
+        },
+        updatedAt: 13,
+      );
+      const valid = SyncRow(
+        table: 'tasks',
+        uuid: '10000000-0000-4000-8000-000000000005',
+        data: {
+          'title': 'Readable',
+          'created_at': 14,
+          'priority': 2.0,
+          'due_at': '2026-11-16',
+        },
+        updatedAt: 14,
+      );
+      await server.push([invalid, valid]);
+
+      expect(await a.sync.run(), isTrue);
+      final tasks = await a.db.getBoard();
+      final task = tasks.single;
+      expect(task.title, 'Readable');
+      expect(task.priority, Priority.byIndex(2));
+      expect(task.dueAt, DateTime(2026, 11, 16).millisecondsSinceEpoch);
+      expect(a.sync.error.value, isA<SyncPartial>());
+      final saved = (await rejected()).single;
+      expect(saved['uuid'], invalid.uuid);
+      expect(saved['reason'], 'invalidPayload');
+    });
+
+    test('a subtask finds its quarantined parent after a later pull', () async {
+      await a.sync.run();
+      final child = SyncRow(
+        table: 'tasks',
+        uuid: compatible.uuid,
+        data: {...compatible.data!, 'parent_uuid': broken.uuid},
+        updatedAt: compatible.updatedAt,
+      );
+      await server.push([child, broken]);
+      await a.sync.run();
+      final before = (await a.named('Compatible'))!;
+      expect(before.parentId, isNull);
+      expect(a.sync.error.value, isA<SyncPartial>());
+
+      await a.db.update(before.copyWith(notes: 'Edited while waiting'));
+      await a.sync.run();
+      expect(server.dataOf('tasks', child.uuid)?['parent_uuid'], broken.uuid);
+      final (_, cursor) = await a.sync.store.state();
+
+      await a.db.close();
+      final restarted = Sync(SyncStore(a.db), server: server);
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: broken.uuid,
+          data: {'title': 'Recovered parent'},
+          updatedAt: compatible.updatedAt + 1,
+        ),
+      ]);
+      expect((await server.pull(cursor, 500)).map((r) => r.uuid), [
+        broken.uuid,
+      ]);
+
+      expect(await restarted.run(), isTrue);
+      final parent = (await a.named('Recovered parent'))!;
+      final after = (await a.named('Compatible'))!;
+      expect(after.id, before.id);
+      expect(after.parentId, parent.id);
+      expect(after.notes, 'Edited while waiting');
+      expect(restarted.store.touchedTasks, contains(after.id));
+      expect(await restarted.store.outgoing(), isEmpty);
+      expect(restarted.error.value, isNull);
+    });
+
+    test('a newer child can clear its unresolved parent', () async {
+      await a.sync.run();
+      await server.push([
+        broken,
+        SyncRow(
+          table: 'tasks',
+          uuid: compatible.uuid,
+          data: {...compatible.data!, 'parent_uuid': broken.uuid},
+          updatedAt: compatible.updatedAt,
+        ),
+      ]);
+      await a.sync.run();
+      expect(a.sync.error.value, isA<SyncPartial>());
+
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: compatible.uuid,
+          data: {'parent_uuid': null},
+          updatedAt: compatible.updatedAt + 1,
+        ),
+      ]);
+      await a.sync.run();
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: broken.uuid,
+          data: {'title': 'Recovered parent'},
+          updatedAt: compatible.updatedAt + 2,
+        ),
+      ]);
+      await a.sync.run();
+      expect(await a.named('Recovered parent'), isNotNull);
+      expect((await a.named('Compatible'))!.parentId, isNull);
+      expect(a.sync.error.value, isNull);
+    });
+
+    test('a tombstone clears an unresolved parent after a pull', () async {
+      await a.sync.run();
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: compatible.uuid,
+          data: {...compatible.data!, 'parent_uuid': broken.uuid},
+          updatedAt: compatible.updatedAt,
+        ),
+      ]);
+      await a.sync.run();
+      final child = (await a.named('Compatible'))!;
+
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: broken.uuid,
+          deleted: true,
+          updatedAt: compatible.updatedAt + 1,
+        ),
+      ]);
+      final tombstone = (await server.pull(0, 500)).last;
+      expect(await a.sync.store.holds(tombstone), isFalse);
+      await a.sync.run();
+
+      await a.db.update(child.copyWith(notes: 'Edited later'));
+      final outgoing = (await a.sync.store.outgoing()).single;
+      expect(outgoing.data?['parent_uuid'], isNull);
+      expect(a.sync.error.value, isNull);
+    });
+
+    test('manual retry reads the saved row after reopening SQLite', () async {
+      await a.sync.run();
+      await rejectRecoverable();
+      await server.push([recoverable]);
+      await a.sync.run();
+      final cursor = (await a.sync.store.state()).$2;
+      expect((await rejected()).single['uuid'], recoverable.uuid);
+
+      await (await a.raw).execute('DROP TRIGGER reject_recoverable');
+      await a.db.close();
+      final restarted = Sync(SyncStore(a.db), server: server);
+      expect(await server.pull(cursor, 500), isEmpty);
+      expect(await restarted.run(), isFalse);
+      expect(await a.named('Recoverable'), isNull);
+      expect(restarted.error.value, isA<SyncPartial>());
+      expect(await restarted.run(retryRejected: true), isTrue);
+      expect(await a.named('Recoverable'), isNotNull);
+      expect(await rejected(), isEmpty);
+      expect(restarted.error.value, isNull);
+      expect(await restarted.store.state(), (owner(), cursor));
+    });
+
+    test('a schema upgrade replays the saved row on the next round', () async {
+      await a.sync.run();
+      await rejectRecoverable();
+      await server.push([recoverable]);
+      await a.sync.run();
+      await (await a.raw).execute('DROP TRIGGER reject_recoverable');
+      await (await a.raw).update('sync_rejected', {
+        'attempted_schema': AppDatabase.schema - 1,
+      });
+      await a.db.close();
+
+      expect(await a.sync.run(), isTrue);
+      expect(await a.named('Recoverable'), isNotNull);
+      expect(await rejected(), isEmpty);
+    });
+
+    test(
+      'a v17 replay recovers the parent of an already saved subtask',
+      () async {
+        await a.add('Local task');
+        await a.sync.run();
+        await rejectRecoverable();
+        await server.push([
+          SyncRow(
+            table: 'tasks',
+            uuid: compatible.uuid,
+            data: {...compatible.data!, 'parent_uuid': recoverable.uuid},
+            updatedAt: compatible.updatedAt,
+          ),
+          recoverable,
+        ]);
+        await a.sync.run();
+        final before = (await a.named('Compatible'))!;
+        expect(before.parentId, isNull);
+        expect(await a.named('Recoverable'), isNull);
+        expect(await a.dirty(), 0);
+
+        await (await a.raw).execute('DROP TRIGGER reject_recoverable');
+        final latest = (await a.sync.store.state()).$2;
+        await useV17(owner(), latest);
+
+        expect(await a.sync.store.state(), (owner(), 0));
+        expect(await a.named('Local task'), isNotNull);
+        expect(await a.sync.run(), isTrue);
+        final parent = (await a.named('Recoverable'))!;
+        final after = (await a.named('Compatible'))!;
+        expect(after.id, before.id);
+        expect(after.parentId, parent.id);
+        expect(await a.dirty(), 0);
+        expect(await rejected(), isEmpty);
+      },
+    );
+
+    test('a v17 replay preserves a newer local subtask edit', () async {
+      final localParent = await a.add('New parent');
+      final child = await a.add('Moved subtask');
+      await a.sync.run();
+      final uuid = await a.uuidOf('tasks', child.id!);
+      final original = (await server.pull(
+        0,
+        500,
+      )).singleWhere((row) => row.uuid == uuid);
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: uuid,
+          data: {'parent_uuid': recoverable.uuid},
+          updatedAt: original.updatedAt,
+        ),
+        recoverable,
+      ]);
+      final rows = await server.pull(0, 500);
+      await useV17(owner(), rows.last.seq);
+
+      await tick();
+      await a.db.update(
+        child.copyWith(notes: 'New local notes', parentId: localParent.id),
+      );
+      await a.sync.store.apply(rows, rows.last.seq, account: owner());
+
+      final after = (await a.named('Moved subtask'))!;
+      expect(after.notes, 'New local notes');
+      expect(after.parentId, localParent.id);
+      expect(await a.named('Recoverable'), isNotNull);
+      expect(await a.dirty(), 1);
+    });
+
+    test(
+      'a v17 legacy cursor waits for owner confirmation before replay',
+      () async {
+        await server.push([recoverable]);
+        final latest = (await server.pull(0, 500)).last.seq;
+        await useV17('me', latest);
+
+        expect(await a.sync.run(), isFalse);
+        expect(await a.sync.store.state(), ('me', latest));
+        expect((a.sync.error.value as SyncAccountMismatch).legacyOwner, isTrue);
+        expect(await a.named('Recoverable'), isNull);
+
+        await a.sync.store.adopt(owner(), user: 'me', confirmLegacy: true);
+        expect(await a.sync.run(), isTrue);
+        expect(await a.named('Recoverable'), isNotNull);
+        expect(a.sync.error.value, isNull);
+      },
+    );
+
+    for (final deleted in [false, true]) {
+      test(
+        'a newer ${deleted ? 'deletion' : 'correction'} replaces a saved row',
+        () async {
+          await a.sync.run();
+          await server.push([broken]);
+          await a.sync.run();
+          expect(await rejected(), hasLength(1));
+
+          await server.push([
+            SyncRow(
+              table: broken.table,
+              uuid: broken.uuid,
+              data: deleted ? null : {'title': 'Corrected'},
+              deleted: deleted,
+              updatedAt: broken.updatedAt + 1,
+            ),
+          ]);
+          if (deleted) {
+            final gone = (await server.pull(0, 500)).last;
+            expect(await a.sync.store.holds(gone), isFalse);
+          }
+          await a.sync.run(retryRejected: true);
+          expect(await rejected(), isEmpty);
+          expect(a.sync.error.value, isNull);
+          expect(await a.named('Corrected'), deleted ? isNull : isNotNull);
+        },
+      );
+    }
+
+    test('replay belongs to the confirmed server and user', () async {
+      await a.sync.run();
+      await rejectRecoverable();
+      await server.push([recoverable]);
+      await a.sync.run();
+      await (await a.raw).execute('DROP TRIGGER reject_recoverable');
+
+      server.account = 'other';
+      expect(await a.sync.run(retryRejected: true), isFalse);
+      expect(a.sync.error.value, isA<SyncAccountMismatch>());
+      expect(await a.named('Recoverable'), isNull);
+
+      server.account = 'me';
+      await a.sync.drain();
+      final other = FakeServer(address: 'https://other.example');
+      a.sync.bind(other);
+      expect(await a.sync.run(retryRejected: true), isFalse);
+      expect(a.sync.error.value, isA<SyncAccountMismatch>());
+      expect(await a.named('Recoverable'), isNull);
+      expect((await rejected()).single['account'], owner());
+
+      await a.sync.drain();
+      a.sync.bind(server);
+      expect(await a.sync.run(retryRejected: true), isTrue);
+      expect(await a.named('Recoverable'), isNotNull);
+      expect(await rejected(), isEmpty);
+    });
+
+    test('a payload with an unexpected shape is saved whole', () async {
+      await a.sync.run();
+      final (_, cursor) = await a.sync.store.state();
+      final row = SyncRow.fromJson({
+        ...broken.toJson(),
+        'data': ['new envelope'],
+        'seq': cursor + 1,
+      });
+      final result = await a.sync.store.apply(
+        [row, compatible],
+        cursor + 2,
+        account: owner(),
+      );
+      expect(result, (changed: true, rejected: 1));
+      expect(await a.named('Compatible'), isNotNull);
+      final saved = (await rejected()).single;
+      expect(saved['reason'], 'invalidPayload');
+      expect(jsonDecode(saved['payload'] as String)['data'], ['new envelope']);
+    });
+
+    test(
+      'a failed quarantine write rolls back the cursor and the pull',
+      () async {
+        await a.sync.run();
+        final state = await a.sync.store.state();
+        await (await a.raw).execute("""
+        CREATE TRIGGER reject_quarantine BEFORE INSERT ON sync_rejected
+        BEGIN
+          SELECT RAISE(ABORT, 'quarantine write failed');
+        END
+      """);
+        await server.push([compatible, broken]);
+
+        expect(await a.sync.run(), isFalse);
+        expect(a.sync.error.value, isA<DatabaseException>());
+        expect(a.sync.reachedServer, isFalse);
+        expect(await a.sync.store.state(), state);
+        expect(a.sync.store.touchedTasks, isEmpty);
+        expect(await a.named('Compatible'), isNull);
+        expect(await rejected(), isEmpty);
+      },
+    );
   });
 
   test('nothing is sent without an account', () async {

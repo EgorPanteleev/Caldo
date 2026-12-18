@@ -334,6 +334,7 @@ const Map<String, Object> tr = {
   'syncNever': "Henüz eşitlenmedi",
   'syncing': "Eşitleniyor…",
   'syncFailed': "Eşitlenemedi — yeniden denenecek",
+  'syncPartial': "Eşitleme bekleyen değişiklikler: {n}",
   'syncConfirmOwner': "Eşitleme hesabını onaylayın",
   'syncConfirmOwnerNote':
       "Bu cihazdaki veriler mevcut sunucudaki hesaba yüklenecek.",

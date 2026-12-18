@@ -341,6 +341,7 @@ const Map<String, Object> de = {
   'syncNever': "Noch nicht synchronisiert",
   'syncing': "Wird synchronisiert…",
   'syncFailed': "Fehlgeschlagen – neuer Versuch folgt",
+  'syncPartial': "Ausstehende Änderungen: {n}",
   'syncConfirmOwner': "Synchronisierungskonto bestätigen",
   'syncConfirmOwnerNote':
       "Die Daten von diesem Gerät werden in das Konto auf dem aktuellen Server hochgeladen.",

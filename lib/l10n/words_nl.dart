@@ -339,6 +339,7 @@ const Map<String, Object> nl = {
   'syncNever': "Nog niet gesynchroniseerd",
   'syncing': "Synchroniseren…",
   'syncFailed': "Mislukt — wordt opnieuw geprobeerd",
+  'syncPartial': "Wijzigingen wachten op synchronisatie: {n}",
   'syncConfirmOwner': "Bevestig het synchronisatieaccount",
   'syncConfirmOwnerNote':
       "De gegevens van dit apparaat worden geüpload naar het account op de huidige server.",
