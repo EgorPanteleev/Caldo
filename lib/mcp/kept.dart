@@ -98,10 +98,15 @@ echo $? > "$b.code.next" && mv "$b.code.next" "$b.code"
   /// How long a program is given to come up.
   static Duration startWithin = const Duration(seconds: 30);
 
-  /// A launch given up on, ended with all it started: detached, it leads
-  /// a process group of its own, and its scope is named by its pid.
+  /// A launch given up on, ended with all it started. Dart starts a new
+  /// session before the final fork, so the launcher's PID differs from its
+  /// process group ID. The systemd scope still goes by the launcher PID.
   static Future<void> _abandon(int pid) async {
-    await Process.run('kill', ['-KILL', '--', '-$pid']);
+    final process = await Process.run('ps', ['-o', 'pgid=', '-p', '$pid']);
+    final group = int.tryParse((process.stdout as String).trim());
+    if (group != null && group > 1) {
+      await Process.run('kill', ['-KILL', '--', '-$group']);
+    }
     if (Platform.environment.containsKey('CALDO_AGENT_SLICE')) {
       await Process.run('systemctl', [
         '--user',

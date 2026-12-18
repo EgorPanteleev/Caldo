@@ -4,7 +4,7 @@ Caldo is a local-first calendar and task app for Android and Linux. It has a tas
 
 ## Development setup
 
-Use Flutter **3.38.6** with Dart **3.10.7**. The Linux app needs the GTK 3 and SQLite development libraries, CMake, Clang, Ninja, and pkg-config. The Linux test suite needs system SQLite and tmux. Agent tests use stand-ins for Claude and Codex. The Android app uses the Android SDK and Java 17.
+Use Flutter **3.38.6** with Dart **3.10.7**. The Linux app needs the GTK 3 and SQLite development libraries, CMake, Clang, Ninja, and pkg-config. The Linux test suite needs system SQLite, tmux, and working Bubblewrap. Agent tests use stand-ins for Claude and Codex. The Android app uses the Android SDK and Java 17.
 
 ```sh
 flutter pub get --enforce-lockfile
