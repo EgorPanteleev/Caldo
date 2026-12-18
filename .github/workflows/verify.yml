@@ -1,0 +1,92 @@
+name: Verify
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.38.6'
+
+jobs:
+  flutter:
+    name: Flutter and Dart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Install host test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apparmor-profiles bubblewrap libsqlite3-dev tmux
+      - name: Load Ubuntu's Bubblewrap AppArmor profile
+        run: sudo apparmor_parser --replace /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+      - name: Verify the agent sandbox
+        run: bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --die-with-parent -- /usr/bin/true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub --enable-impeller
+      - name: Calendar across daylight saving transitions
+        env:
+          TZ: Europe/Berlin
+        run: flutter test --no-pub test/dst_test.dart
+
+  database:
+    name: Supabase migrations and access policies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: '3.1.0'
+      - name: Apply migrations and check the local schema
+        run: |
+          supabase db start
+          supabase test db
+      - name: Stop the local database
+        if: always()
+        run: supabase stop --project-id caldo --no-backup
+
+  android:
+    name: Android engine handoff
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@1bcf9fb12cf4aa7d266a90ae39939e61372fe520 # v5.4.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: '12266719'
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0 ndk;28.2.13676358'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - run: flutter pub get --enforce-lockfile
+      - name: Configure Flutter and run the JVM handoff test
+        env:
+          CALDO_FIREBASE_CONFIG: ${{ runner.temp }}/caldo-ci-no-firebase.json
+        run: |
+          flutter build apk --debug --config-only --no-pub
+          cd android
+          ./gradlew --no-daemon :app:testDebugUnitTest --tests com.igor.caldo.SyncEnginesTest

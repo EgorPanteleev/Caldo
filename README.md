@@ -1,75 +1,66 @@
 # Caldo
 
-A calendar and to-do app for Android and Linux, built with Flutter. Tasks live in lists,
-dated tasks show up on a month calendar, and everything is stored locally on
-the device.
+Caldo is a local-first calendar and task app for Android and Linux. It has a task schedule, board, and completion log, a calendar, an encrypted vault, and an Agents tab for chats and terminals on the user's own computers. Tasks are organized into groups. Sync is optional.
 
-## Features
+## Development setup
 
-Three tabs: **Tasks**, **Calendar**, **Settings**.
-
-- **Tasks** — every task day by day: the overdue backlog, today, tomorrow, the
-  next 30 days, and finally everything with no date on it.
-- **Calendar** — a swipeable month grid marking each day's tasks with a slim
-  bar per task, coloured by the list it belongs to. Drag the grid down (or tap
-  its handle) to open the month out until every day spells its tasks out in
-  words; the selected day's tasks are listed underneath.
-- **Lists** — group tasks into lists, each with its own colour and icon and a
-  progress bar of what is done. Reached from the folder button on Tasks.
-- **A task** carries notes, an optional due date with or without a time, a
-  priority flag, and a repeat rule. Completing a repeating task rolls it
-  forward to its next occurrence instead of closing it.
-- **Pickers** in the app's own style rather than Material's: a date sheet
-  built on the same month grid, and a time sheet on scroll wheels.
-- **Appearance** — dark/light/system themes with a smooth cross-fade, six
-  accent colours, and a Monday- or Sunday-first week.
-
-## Stack
-
-Flutter with `provider` for state, `sqflite` for local storage,
-`shared_preferences` for settings, `google_fonts` (Inter) and `intl` for dates
-— the same toolset as its sibling app, Dicty, whose Obsidian-inspired theme
-and Telegram-style tab bar it shares.
-
-## Running
+Use Flutter **3.38.6** with Dart **3.10.7**. The Linux app needs the GTK 3 and SQLite development libraries, CMake, Clang, Ninja, and pkg-config. The Linux test suite needs system SQLite, tmux, and working Bubblewrap. Agent tests use stand-ins for Claude and Codex. The Android app uses the Android SDK and Java 17.
 
 ```sh
-flutter pub get
-flutter run                 # a connected device or emulator
-flutter build apk --release
+flutter pub get --enforce-lockfile
+flutter run -d linux
+flutter devices
+flutter run -d DEVICE_ID  # Use the Android device ID from flutter devices.
 ```
 
-## Linux
+Android debug builds run without Firebase configuration or a release signing key. Debug builds without Firebase omit push support. A Linux release bundle can be built with `flutter build linux --release` and started with `build/linux/x64/release/bundle/caldo`. The bundle's `install.sh` installs under the user's home directory. Linux reminders require Caldo to be running.
+
+On the shared Caldo development machine, run builds through `caldo-room 4`, test suites and local databases through `caldo-room 3`, and analysis through `caldo-room 1`.
+
+## Architecture
+
+- The Flutter app uses Provider for view state. `lib/db` owns the device's SQLite schema and queries. Tasks, groups, completions, vault records, and special days are available offline.
+- `lib/services/sync.dart` and `lib/db/sync_store.dart` carry changed rows between SQLite and Supabase. Task attachments follow the rows that refer to them. Android has a headless Flutter engine for background sync and widget actions.
+- `lib/mcp` and `bin/caldo_mcp.dart` provide the Dart MCP server and agent worker. The worker runs Claude, Codex, or terminal sessions on the user's computer. The Agents tab reads durable chat rows from Supabase and uses Realtime for live updates.
+- `supabase/migrations` defines the server schema and access policies. `supabase/tests` exercises them with pgTAP. The Android bridge lives under `android/app/src/main/kotlin`. The Linux runner and platform services live in `linux` and `lib/services/desktop.dart`.
+
+## Verification
+
+Run the same Flutter checks as the repository workflow from the project root.
+On Ubuntu 24.04 the hosted workflow loads Ubuntu's `bwrap-userns-restrict` AppArmor profile before checking the sandbox as the runner user.
 
 ```sh
-flutter build linux --release                    # needs GTK 3 and SQLite's headers
-build/linux/x64/release/bundle/caldo             # runs from where it is
-build/linux/x64/release/bundle/install.sh        # or: into ~/.local, with an icon
+flutter pub get --enforce-lockfile
+flutter analyze --no-pub
+flutter test --no-pub --enable-impeller
+TZ=Europe/Berlin flutter test --no-pub test/dst_test.dart
 ```
 
-It is the phone's app in a window. Tasks are kept under
-`~/.local/share/com.igor.caldo`; reminders arrive while Caldo is open.
-`install.sh --uninstall` takes the program out again and leaves the tasks.
-
-## Tests
+Run SQL tests with Docker and Supabase CLI **3.1.0**. Start from a fresh local project so all migrations run. The default local project ID is `caldo`. If it is already in use, use an isolated copy with a different project ID and local ports.
 
 ```sh
-flutter test
+supabase db start
+supabase test db
+supabase stop
 ```
 
-Model and provider logic is covered with unit tests, and the screens are
-rendered at phone sizes in widget tests (against a real host-side SQLite
-database via `sqflite_common_ffi`) so layout overflows fail the build.
+The Flutter and SQL compatibility fixtures pin representative v2.31.1 chat and task payloads. The Flutter tests use current app and worker readers. The SQL test exercises the prior enqueue and transcript contract against the current schema under row-level security. These are contract checks. Installed older binaries and live Realtime delivery across versions require separate smoke testing.
 
-## Layout
+The Android job runs the foreground/headless engine handoff fixture. With the Android SDK configured and Flutter dependencies installed, prepare the Gradle wrapper and run the focused JVM check.
 
+```sh
+flutter build apk --debug --config-only --no-pub
+cd android
+./gradlew --no-daemon :app:testDebugUnitTest --tests com.igor.caldo.SyncEnginesTest
+./gradlew --stop
 ```
-lib/
-  db/database.dart        sqflite schema and queries
-  models/                 Task, TaskList and their enums
-  providers/              TaskProvider (lists, calendar, agenda), SettingsProvider
-  screens/                tasks, calendar, lists, task list, editors, settings
-  widgets/                month grid, pickers, task row, headers, selection bar
-  theme/app_theme.dart    palette, accents, ThemeData
-  utils/dates.dart        date formatting
-```
+
+The JVM test covers engine coordination. WorkManager on a physical device, real push delivery, APK installation, and release packaging are outside the CI checks.
+
+## Rolling out shared contracts
+
+1. Add server fields and functions first, with defaults or fallbacks so the previous app and worker still operate. Exercise a fresh local migration run, the legacy fixture, and any existing-data upgrade affected by the change.
+2. Roll the worker out after the compatible schema is available. Keep its old message and state formats readable while phones and desktops update independently.
+3. Ship app changes that use the new contract once their dependencies are ready. Gate optional features on capabilities where mixed versions are supported. Retire a legacy path only after the supported clients and workers can use its replacement.
+
+The verification workflow uses hosted runners, local containers, and no production credentials. Releases and cloud operations use their existing approval process.

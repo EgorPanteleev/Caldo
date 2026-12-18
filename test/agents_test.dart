@@ -2697,6 +2697,67 @@ IFS= read -r unused
       expect(File('$base.pid').existsSync(), isFalse);
     });
 
+    test('a late launcher cannot touch a retry after timing out', () async {
+      final entered = File('$base.entered');
+      final release = File('$base.release');
+      final left = File('$base.left');
+      final unintended = File('$base.unintended');
+      addTearDown(() => release.createSync());
+      // Stall before entering the real sh, like a scope waiting to start.
+      final shell = File('${dir.path}/sh')
+        ..writeAsStringSync(r'''#!/bin/sh
+if [ -n "$CALDO_TEST_STALLED" ]; then
+  unset CALDO_TEST_STALLED
+  touch "$CALDO_TEST_ENTERED"
+  while [ ! -f "$CALDO_TEST_RELEASE" ]; do sleep 0.02; done
+  /usr/bin/sh "$@"
+  touch "$CALDO_TEST_LEFT"
+else
+  exec /usr/bin/sh "$@"
+fi
+''');
+      expect((await Process.run('chmod', ['+x', shell.path])).exitCode, 0);
+      final previous = Kept.startWithin;
+      Kept.startWithin = const Duration(milliseconds: 300);
+      addTearDown(() => Kept.startWithin = previous);
+
+      await expectLater(
+        Kept.start(
+          base,
+          ['touch', unintended.path],
+          cwd: dir.path,
+          environment: {
+            'PATH': '${dir.path}:${Platform.environment['PATH']}',
+            'CALDO_TEST_STALLED': '1',
+            'CALDO_TEST_ENTERED': entered.path,
+            'CALDO_TEST_RELEASE': release.path,
+            'CALDO_TEST_LEFT': left.path,
+          },
+        ).timeout(const Duration(seconds: 5)),
+        throwsStateError,
+      );
+      expect(entered.existsSync(), isTrue);
+      expect(left.existsSync(), isFalse);
+      expect(File('$base.pid').existsSync(), isFalse);
+
+      Kept.startWithin = previous;
+      final retry = await Kept.start(base, [
+        'sh',
+        '-c',
+        r'while read line; do echo "$line"; done',
+      ], cwd: dir.path);
+      addTearDown(retry.stop);
+      final recorded = File('$base.pid').readAsStringSync();
+      release.createSync();
+      await _until(left.existsSync);
+      expect(unintended.existsSync(), isFalse);
+      expect(File('$base.pid').readAsStringSync(), recorded);
+
+      retry.write('still here');
+      final out = File('$base.out');
+      await _until(() => out.readAsStringSync() == 'still here\n');
+    });
+
     test('is taken up where the last worker left it', () async {
       String line(Map json) => '${jsonEncode(json)}\n';
       Map ask(String id) => {
