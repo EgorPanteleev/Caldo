@@ -333,6 +333,7 @@ const Map<String, Object> kk = {
   'syncNever': "Әлі синхрондалмаған",
   'syncing': "Синхрондалуда…",
   'syncFailed': "Болмады — қайта көреміз",
+  'syncPartial': "Синхрондауды күтіп тұрған өзгерістер: {n}",
   'syncSignOut': "Шығу",
   'syncSignOutHint': "Тапсырмалар осы құрылғыда қалады",
   'syncDelete': "Аккаунтты жою",

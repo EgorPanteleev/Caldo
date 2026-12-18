@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:caldo/db/database.dart';
@@ -299,7 +300,7 @@ void main() {
     await b.db.update((await b.named('Ship'))!.copyWith(title: 'B later'));
     final store = SyncStore(b.db);
     final (_, since) = await store.state();
-    await store.apply(await server.pull(since, 500), 99);
+    await store.apply(await server.pull(since, 500), 99, account: 'me');
     expect(await b.named('B later'), isNotNull);
     expect(await b.dirty(), 1);
   });
@@ -414,6 +415,220 @@ void main() {
     await a.sync.run();
     expect(await a.dirty(), 0);
     expect((await server.pull(0, 500)).map((r) => r.table), contains('tasks'));
+  });
+
+  group('rejected sync rows', () {
+    const broken = SyncRow(
+      table: 'tasks',
+      uuid: '10000000-0000-4000-8000-000000000001',
+      data: {'created_at': 10},
+      updatedAt: 10,
+    );
+    const compatible = SyncRow(
+      table: 'tasks',
+      uuid: '10000000-0000-4000-8000-000000000002',
+      data: {'created_at': 11, 'title': 'Compatible'},
+      updatedAt: 11,
+    );
+    const recoverable = SyncRow(
+      table: 'tasks',
+      uuid: '10000000-0000-4000-8000-000000000003',
+      data: {'created_at': 12, 'title': 'Recoverable'},
+      updatedAt: 12,
+    );
+
+    Future<List<Map<String, Object?>>> rejected() async =>
+        (await a.raw).query('sync_rejected');
+
+    Future<void> rejectRecoverable() async {
+      await (await a.raw).execute("""
+        CREATE TRIGGER reject_recoverable BEFORE INSERT ON tasks
+          WHEN NEW.title = 'Recoverable'
+        BEGIN
+          SELECT RAISE(ABORT, 'temporarily unsupported');
+        END
+      """);
+    }
+
+    test('a rejected task does not hold back the rest of the pull', () async {
+      await a.sync.run();
+      final last = a.sync.lastSynced.value;
+      var notified = 0;
+      a.sync.onChanged = () => notified++;
+      await server.push([broken, compatible]);
+      final rows = await server.pull(0, 500);
+
+      expect(await a.sync.run(), isTrue);
+      expect(await a.named('Compatible'), isNotNull);
+      expect(await a.sync.store.state(), ('me', rows.last.seq));
+      expect(
+        a.sync.error.value,
+        isA<SyncPartial>().having((error) => error.rejected, 'rejected', 1),
+      );
+      expect(a.sync.reachedServer, isTrue);
+      expect(a.sync.lastSynced.value, last);
+      expect(notified, 1);
+      expect(await a.sync.store.outgoing(), isEmpty);
+      final saved = (await rejected()).single;
+      final serverRow = rows.singleWhere((r) => r.uuid == broken.uuid);
+      expect(saved['account'], 'me');
+      expect(saved['reason'], 'constraint');
+      expect(jsonDecode(saved['payload'] as String), {
+        ...serverRow.toJson(),
+        'seq': serverRow.seq,
+      });
+    });
+
+    test('manual retry reads the saved row after reopening SQLite', () async {
+      await a.sync.run();
+      await rejectRecoverable();
+      await server.push([recoverable]);
+      await a.sync.run();
+      final cursor = (await a.sync.store.state()).$2;
+      expect((await rejected()).single['uuid'], recoverable.uuid);
+
+      await (await a.raw).execute('DROP TRIGGER reject_recoverable');
+      await a.db.close();
+      final restarted = Sync(SyncStore(a.db), server: server);
+      expect(await server.pull(cursor, 500), isEmpty);
+      expect(await restarted.run(), isFalse);
+      expect(await a.named('Recoverable'), isNull);
+      expect(restarted.error.value, isA<SyncPartial>());
+      expect(await restarted.run(retryRejected: true), isTrue);
+      expect(await a.named('Recoverable'), isNotNull);
+      expect(await rejected(), isEmpty);
+      expect(restarted.error.value, isNull);
+      expect(await restarted.store.state(), ('me', cursor));
+    });
+
+    test('a schema upgrade replays the saved row on the next round', () async {
+      await a.sync.run();
+      await rejectRecoverable();
+      await server.push([recoverable]);
+      await a.sync.run();
+      await (await a.raw).execute('DROP TRIGGER reject_recoverable');
+      await (await a.raw).update('sync_rejected', {
+        'attempted_schema': AppDatabase.schema - 1,
+      });
+      await a.db.close();
+
+      expect(await a.sync.run(), isTrue);
+      expect(await a.named('Recoverable'), isNotNull);
+      expect(await rejected(), isEmpty);
+    });
+
+    test(
+      'an upgrade from v17 pulls rows earlier releases could skip',
+      () async {
+        await a.add('Local task');
+        await a.sync.run();
+        await server.push([recoverable]);
+        final latest = (await server.pull(0, 500)).last.seq;
+        final old = await a.raw;
+        await old.execute('DROP TABLE sync_rejected');
+        await old.update('sync_state', {'cursor': latest});
+        await old.setVersion(17);
+        await a.db.close();
+
+        expect(await a.sync.store.state(), ('me', 0));
+        expect(await a.named('Local task'), isNotNull);
+        expect(await a.sync.run(), isTrue);
+        expect(await a.named('Recoverable'), isNotNull);
+        expect(await rejected(), isEmpty);
+      },
+    );
+
+    for (final deleted in [false, true]) {
+      test(
+        'a newer ${deleted ? 'deletion' : 'correction'} replaces a saved row',
+        () async {
+          await a.sync.run();
+          await server.push([broken]);
+          await a.sync.run();
+          expect(await rejected(), hasLength(1));
+
+          await server.push([
+            SyncRow(
+              table: broken.table,
+              uuid: broken.uuid,
+              data: deleted ? null : {'title': 'Corrected'},
+              deleted: deleted,
+              updatedAt: broken.updatedAt + 1,
+            ),
+          ]);
+          if (deleted) {
+            final gone = (await server.pull(0, 500)).last;
+            expect(await a.sync.store.holds(gone), isFalse);
+          }
+          await a.sync.run(retryRejected: true);
+          expect(await rejected(), isEmpty);
+          expect(a.sync.error.value, isNull);
+          expect(await a.named('Corrected'), deleted ? isNull : isNotNull);
+        },
+      );
+    }
+
+    test('replay is scoped to the current account', () async {
+      await a.sync.run();
+      await rejectRecoverable();
+      await server.push([recoverable]);
+      await a.sync.run();
+      await (await a.raw).execute('DROP TRIGGER reject_recoverable');
+
+      server.account = 'other';
+      await a.sync.run(retryRejected: true);
+      expect(await a.named('Recoverable'), isNull);
+      expect(a.sync.error.value, isNull);
+      expect((await rejected()).single['account'], 'me');
+
+      server.account = 'me';
+      await a.sync.run(retryRejected: true);
+      expect(await a.named('Recoverable'), isNotNull);
+      expect(await rejected(), isEmpty);
+    });
+
+    test('a payload with an unexpected shape is saved whole', () async {
+      await a.sync.run();
+      final (_, cursor) = await a.sync.store.state();
+      final row = SyncRow.fromJson({
+        ...broken.toJson(),
+        'data': ['new envelope'],
+        'seq': cursor + 1,
+      });
+      final result = await a.sync.store.apply(
+        [row, compatible],
+        cursor + 2,
+        account: 'me',
+      );
+      expect(result, (changed: true, rejected: 1));
+      expect(await a.named('Compatible'), isNotNull);
+      final saved = (await rejected()).single;
+      expect(saved['reason'], 'invalidPayload');
+      expect(jsonDecode(saved['payload'] as String)['data'], ['new envelope']);
+    });
+
+    test(
+      'a failed quarantine write rolls back the cursor and the pull',
+      () async {
+        await a.sync.run();
+        final state = await a.sync.store.state();
+        await (await a.raw).execute("""
+        CREATE TRIGGER reject_quarantine BEFORE INSERT ON sync_rejected
+        BEGIN
+          SELECT RAISE(ABORT, 'quarantine write failed');
+        END
+      """);
+        await server.push([compatible, broken]);
+
+        expect(await a.sync.run(), isFalse);
+        expect(a.sync.error.value, isA<DatabaseException>());
+        expect(a.sync.reachedServer, isFalse);
+        expect(await a.sync.store.state(), state);
+        expect(a.sync.store.touchedTasks, isEmpty);
+        expect(await a.named('Compatible'), isNull);
+        expect(await rejected(), isEmpty);
+      },
+    );
   });
 
   test('nothing is sent without an account', () async {

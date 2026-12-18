@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqflite/sqflite.dart';
 
 import 'database.dart';
@@ -10,6 +12,7 @@ class SyncRow {
 
   /// Null for a deletion.
   final Map<String, Object?>? data;
+  final Object? _malformedData;
 
   /// When the device that wrote it last changed it, in epoch millis.
   final int updatedAt;
@@ -25,20 +28,30 @@ class SyncRow {
     required this.updatedAt,
     this.deleted = false,
     this.seq = 0,
-  });
+  }) : _malformedData = null;
+
+  SyncRow._fromWire({
+    required this.table,
+    required this.uuid,
+    required Object? payload,
+    required this.updatedAt,
+    required this.deleted,
+    required this.seq,
+  }) : data = payload is Map ? payload.cast<String, Object?>() : null,
+       _malformedData = payload is Map ? null : payload;
 
   Map<String, Object?> toJson() => {
     'tbl': table,
     'uuid': uuid,
-    if (!deleted) 'data': data,
+    if (!deleted) 'data': _malformedData ?? data,
     'updated_at': updatedAt,
     'deleted': deleted,
   };
 
-  factory SyncRow.fromJson(Map<String, Object?> json) => SyncRow(
+  factory SyncRow.fromJson(Map<String, Object?> json) => SyncRow._fromWire(
     table: json['tbl'] as String,
     uuid: json['uuid'] as String,
-    data: (json['data'] as Map?)?.cast<String, Object?>(),
+    payload: json['data'],
     updatedAt: (json['updated_at'] as num).toInt(),
     deleted: json['deleted'] as bool? ?? false,
     seq: (json['seq'] as num?)?.toInt() ?? 0,
@@ -203,8 +216,16 @@ class SyncStore {
       where: 'uuid = ?',
       whereArgs: [row.uuid],
     )).firstOrNull;
-    if (row.deleted) return here == null;
-    return here != null && here['updated_at'] == row.updatedAt;
+    if (!row.deleted) {
+      return here != null && here['updated_at'] == row.updatedAt;
+    }
+    if (here != null) return false;
+    // A tombstone can settle a rejected row that never existed locally.
+    return (await d.rawQuery(
+      'SELECT 1 FROM sync_rejected WHERE account = (SELECT account FROM sync_state) '
+      'AND table_name = ? AND uuid = ? AND seq < ? LIMIT 1',
+      [row.table, row.uuid, row.seq],
+    )).isEmpty;
   }
 
   /// Notes that [rows] have reached the server. Only as they were sent: a
@@ -233,17 +254,22 @@ class SyncStore {
     });
   }
 
-  /// Writes what the server sent, and the count it reached, in one go; says
-  /// whether anything here changed.
-  ///
-  /// A row changed here later than the server's copy — not yet sent, or sent
-  /// after this pull was asked for — is left alone; it goes up next time and
-  /// wins there. The rows are written with the triggers quiet, so what came
-  /// down is not sent straight back up.
-  Future<bool> apply(List<SyncRow> rows, int cursor) async {
+  /// Applies compatible rows and keeps the others beside the new cursor.
+  /// A later server version of the same row supersedes the retained one.
+  /// An unchanged rejection is tried after a schema upgrade or on request.
+  Future<({bool changed, int rejected})> apply(
+    List<SyncRow> rows,
+    int cursor, {
+    required String account,
+    bool retryRejected = false,
+  }) async {
     final d = await db.database;
-    var changed = false;
-    await d.transaction((txn) async {
+    final touched = <int>{};
+    final result = await d.transaction((txn) async {
+      final state = (await txn.query('sync_state')).single;
+      if (state['account'] != account) {
+        throw StateError('The sync account changed during a pull.');
+      }
       final columns = {
         for (final t in _tables)
           t: {
@@ -251,26 +277,72 @@ class SyncStore {
               c['name'] as String,
           },
       };
-      // A group before the tasks in it, and a task before its ticks, so each
-      // finds the row it points at.
+      final retained = await txn.rawQuery(
+        'SELECT table_name, uuid, seq, '
+        'CASE WHEN ? OR attempted_schema < ? THEN payload END AS replay '
+        'FROM sync_rejected WHERE account = ?',
+        [retryRejected ? 1 : 0, AppDatabase.schema, account],
+      );
+      final seen = {
+        for (final row in retained)
+          (row['table_name'] as String, row['uuid'] as String):
+              row['seq'] as int,
+      };
+      final todo = {
+        for (final row in retained)
+          if (row['replay'] case final String payload)
+            (
+              row['table_name'] as String,
+              row['uuid'] as String,
+            ): SyncRow.fromJson(
+              (jsonDecode(payload) as Map<String, dynamic>)
+                  .cast<String, Object?>(),
+            ),
+      };
+      for (final row in rows) {
+        final key = (row.table, row.uuid);
+        final known = seen[key];
+        if (known != null && known >= row.seq) continue;
+        final queued = todo[key];
+        if (queued == null || queued.seq <= row.seq) todo[key] = row;
+      }
+
+      // Groups come before tasks, and tasks before their Done log entries.
       final ordered = [
-        for (final t in _tables) ...rows.where((r) => r.table == t),
+        for (final t in _tables) ...todo.values.where((r) => r.table == t),
+        ...todo.values.where((r) => !_tables.contains(r.table)),
       ];
       final unlinked = <(int, String, String)>[];
+      var changed = false;
       await _quiet(txn, () async {
         for (final r in ordered) {
+          final key = (r.table, r.uuid);
           try {
-            if (await _applyOne(txn, r, columns[r.table]!, unlinked)) {
-              changed = true;
+            final fields = columns[r.table];
+            if (fields == null) throw _Rejection.unknownTable;
+            changed =
+                await _applyOne(txn, r, fields, unlinked, touched) || changed;
+            if (seen.remove(key) != null) {
+              await txn.delete(
+                'sync_rejected',
+                where: 'account = ? AND table_name = ? AND uuid = ?',
+                whereArgs: [account, r.table, r.uuid],
+              );
             }
-          } on DatabaseException {
-            // A row this version cannot hold (a column it has no default
-            // for, missing) is passed over rather than holding up the rest
-            // for good.
+          } on _Rejection catch (reason) {
+            await txn.insert('sync_rejected', {
+              'account': account,
+              'table_name': r.table,
+              'uuid': r.uuid,
+              'seq': r.seq,
+              'payload': jsonEncode({...r.toJson(), 'seq': r.seq}),
+              'reason': reason.name,
+              'attempted_schema': AppDatabase.schema,
+            }, conflictAlgorithm: ConflictAlgorithm.replace);
+            seen[key] = r.seq;
           }
         }
-        // A subtask can come down before its parent — the parent changed
-        // after it was made — so its link is made once every row is in.
+        // A subtask's parent can come later in the same pull.
         for (final (id, column, uuid) in unlinked) {
           final parent = await _idOf(txn, 'tasks', uuid);
           if (parent == null) continue;
@@ -281,7 +353,11 @@ class SyncStore {
             whereArgs: [id],
           );
         }
-        await txn.update('sync_state', {'cursor': cursor});
+        await txn.update('sync_state', {
+          'cursor': cursor > (state['cursor'] as int)
+              ? cursor
+              : state['cursor'],
+        });
       });
       // A group deleted elsewhere while this device still had tasks in it:
       // they go into the default group, as a deletion here would put them,
@@ -295,8 +371,10 @@ class SyncStore {
         );
         if (moved > 0) changed = true;
       }
+      return (changed: changed, rejected: seen.length);
     });
-    return changed;
+    touchedTasks.addAll(touched);
+    return result;
   }
 
   Future<bool> _applyOne(
@@ -304,8 +382,8 @@ class SyncStore {
     SyncRow r,
     Set<String> columns,
     List<(int, String, String)> unlinked,
+    Set<int> touched,
   ) async {
-    if (!_tables.contains(r.table)) return false;
     final here = (await txn.query(
       r.table,
       columns: ['id', 'updated_at', 'dirty'],
@@ -327,6 +405,73 @@ class SyncStore {
     if (buried != null && (buried['deleted_at'] as int) > r.updatedAt) {
       return false;
     }
+    // An echo of this device's own write has already been applied.
+    final echo =
+        !r.deleted &&
+        here != null &&
+        here['dirty'] == 0 &&
+        here['updated_at'] == r.updatedAt;
+    var changed = false;
+    if (r.deleted && here != null) {
+      final id = here['id'] as int;
+      await _writeRow(
+        () => txn.delete(r.table, where: 'id = ?', whereArgs: [id]),
+      );
+      if (r.table == 'tasks') touched.add(id);
+      changed = true;
+    } else if (!r.deleted && !echo) {
+      final data = r.data;
+      if (data == null) throw _Rejection.invalidPayload;
+      final values = <String, Object?>{
+        for (final MapEntry(:key, :value) in data.entries)
+          if (columns.contains(key) && !_local.contains(key)) key: value,
+        'uuid': r.uuid,
+        'updated_at': r.updatedAt,
+        'dirty': 0,
+      };
+      for (final value in values.values) {
+        if (value != null && value is! String && value is! num) {
+          throw _Rejection.invalidPayload;
+        }
+      }
+      if (r.table == 'tasks') _fromDay(values);
+      final later = <(String, String)>[];
+      for (final MapEntry(key: column, value: (target, name))
+          in (_links[r.table] ?? const {}).entries) {
+        final value = data[name];
+        if (value != null && value is! String) {
+          throw _Rejection.invalidPayload;
+        }
+        final linked = value as String?;
+        var id = linked == null ? null : await _idOf(txn, target, linked);
+        // A task needs a group; a tick may outlive its task.
+        if (id == null && target == 'lists') id = await _defaultList(txn);
+        if (id == null && linked != null && r.table == target) {
+          later.add((column, linked));
+        }
+        values[column] = id;
+      }
+      final int written;
+      if (here == null) {
+        written = await _writeRow(() => txn.insert(r.table, values));
+      } else {
+        written = here['id'] as int;
+        await _writeRow(
+          () => txn.update(
+            r.table,
+            values,
+            where: 'id = ?',
+            whereArgs: [written],
+          ),
+        );
+      }
+      for (final (column, uuid) in later) {
+        unlinked.add((written, column, uuid));
+      }
+      if (r.table == 'tasks') touched.add(written);
+      changed = true;
+    }
+    // A row that failed to write must leave its local deletion intact.
     if (buried != null) {
       await txn.delete(
         'tombstones',
@@ -334,51 +479,22 @@ class SyncStore {
         whereArgs: [r.table, r.uuid],
       );
     }
-    if (r.deleted) {
-      if (here == null) return false;
-      await txn.delete(r.table, where: 'id = ?', whereArgs: [here['id']]);
-      if (r.table == 'tasks') touchedTasks.add(here['id'] as int);
-      return true;
-    }
-    // This device's own row, come back: nothing to write.
-    if (here != null &&
-        here['dirty'] == 0 &&
-        here['updated_at'] == r.updatedAt) {
-      return false;
-    }
-    final values = <String, Object?>{
-      for (final MapEntry(:key, :value) in (r.data ?? const {}).entries)
-        if (columns.contains(key) && !_local.contains(key)) key: value,
-      'uuid': r.uuid,
-      'updated_at': r.updatedAt,
-      'dirty': 0,
-    };
-    if (r.table == 'tasks') _fromDay(values);
-    final later = <(String, String)>[];
-    for (final MapEntry(key: column, value: (target, name))
-        in (_links[r.table] ?? const {}).entries) {
-      final linked = r.data?[name] as String?;
-      var id = linked == null ? null : await _idOf(txn, target, linked);
-      // A task needs a group; a tick may outlive its task.
-      if (id == null && target == 'lists') id = await _defaultList(txn);
-      // A task's parent may be further on in this pull.
-      if (id == null && linked != null && r.table == target) {
-        later.add((column, linked));
+    return changed;
+  }
+
+  /// SQLite's statement rolls back a constraint failure. Storage errors,
+  /// including a full disk or a locked database, abort the whole pull.
+  static Future<int> _writeRow(Future<int> Function() write) async {
+    try {
+      return await write();
+    } on DatabaseException catch (error) {
+      final code = error.getResultCode();
+      // The low byte is the primary code (SQLITE_CONSTRAINT or SQLITE_MISMATCH).
+      if (code != null && ((code & 255) == 19 || (code & 255) == 20)) {
+        throw _Rejection.constraint;
       }
-      values[column] = id;
+      rethrow;
     }
-    final int written;
-    if (here == null) {
-      written = await txn.insert(r.table, values);
-    } else {
-      written = here['id'] as int;
-      await txn.update(r.table, values, where: 'id = ?', whereArgs: [written]);
-    }
-    for (final (column, uuid) in later) {
-      unlinked.add((written, column, uuid));
-    }
-    if (r.table == 'tasks') touchedTasks.add(written);
-    return true;
   }
 
   static Future<int?> _idOf(Transaction txn, String table, String uuid) async =>
@@ -413,4 +529,10 @@ class SyncStore {
       await txn.update('sync_state', {'applying': 0});
     }
   }
+}
+
+enum _Rejection implements Exception {
+  constraint,
+  invalidPayload,
+  unknownTable,
 }

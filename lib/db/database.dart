@@ -19,7 +19,7 @@ class AppDatabase {
   factory AppDatabase.named(String name) => AppDatabase._(name);
 
   final String _dbName;
-  static const _dbVersion = 17;
+  static const _dbVersion = 18;
   static const _lists = 'lists';
   static const _tasks = 'tasks';
   static const _completions = 'completions';
@@ -95,6 +95,7 @@ class AppDatabase {
         // The same steps an upgrade takes, so a new install and an old one
         // cannot come out with different triggers.
         await _addSync(db);
+        await _addSyncRejections(db);
         await _addVault(db);
         await _addSpecialDays(db);
         await db.insert(_lists, {
@@ -197,6 +198,12 @@ class AppDatabase {
           await db.execute('ALTER TABLE $_tasks ADD COLUMN parent_id INTEGER');
           await _addParents(db);
         }
+        if (oldVersion < 18) {
+          await _addSyncRejections(db);
+          // Earlier releases advanced past rejected rows. Read the server's
+          // current rows once more so those versions can be recovered.
+          await db.update(_syncState, {'cursor': 0});
+        }
       },
     );
   }
@@ -265,6 +272,19 @@ class AppDatabase {
       await _stamp(db, table);
     }
   }
+
+  static Future<void> _addSyncRejections(DatabaseExecutor db) => db.execute('''
+    CREATE TABLE sync_rejected (
+      account TEXT NOT NULL,
+      table_name TEXT NOT NULL,
+      uuid TEXT NOT NULL,
+      seq INTEGER NOT NULL,
+      payload TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      attempted_schema INTEGER NOT NULL,
+      PRIMARY KEY (account, table_name, uuid)
+    )
+  ''');
 
   /// The columns a table made after v11 is born with, for the sync.
   static const _syncColumns =
@@ -896,6 +916,10 @@ class AppDatabase {
   static const _laterTables = {_vaultKeys, _secrets, _specialDays};
 
   static int get schema => _dbVersion;
+
+  /// The last schema that changed the exported data. Sync bookkeeping alone
+  /// does not make a backup incompatible with an older release.
+  static const backupSchema = 17;
 
   /// Every row of every table, as the database holds it. Rows rather than
   /// models, so a column added later is carried without anyone remembering

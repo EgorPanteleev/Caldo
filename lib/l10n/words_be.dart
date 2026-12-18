@@ -342,6 +342,7 @@ const Map<String, Object> be = {
   'syncNever': "Яшчэ не сінхранізавана",
   'syncing': "Сінхранізацыя…",
   'syncFailed': "Не ўдалося — паспрабуем яшчэ раз",
+  'syncPartial': "Чакаюць сінхранізацыі: {n}",
   'syncSignOut': "Выйсці",
   'syncSignOutHint': "Задачы застануцца на гэтай прыладзе",
   'syncDelete': "Выдаліць акаўнт",

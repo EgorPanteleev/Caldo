@@ -339,6 +339,7 @@ const Map<String, Object> nl = {
   'syncNever': "Nog niet gesynchroniseerd",
   'syncing': "Synchroniseren…",
   'syncFailed': "Mislukt — wordt opnieuw geprobeerd",
+  'syncPartial': "Wijzigingen wachten op synchronisatie: {n}",
   'syncSignOut': "Uitloggen",
   'syncSignOutHint': "Je taken blijven op dit apparaat",
   'syncDelete': "Account verwijderen",

@@ -343,6 +343,7 @@ const Map<String, Object> ru = {
   'syncNever': "Ещё не синхронизировано",
   'syncing': "Синхронизация…",
   'syncFailed': "Не удалось — попробуем ещё раз",
+  'syncPartial': "Ожидают синхронизации: {n}",
   'syncSignOut': "Выйти",
   'syncSignOutHint': "Задачи останутся на этом устройстве",
   'syncDelete': "Удалить аккаунт",

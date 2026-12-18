@@ -101,7 +101,7 @@ class Account {
         if (call.method != 'sync') return null;
         await Sync.instance.run();
         await Sync.instance.carried;
-        return Sync.instance.error.value == null;
+        return Sync.instance.reachedServer;
       });
     }
     _connect(address);
@@ -140,8 +140,7 @@ class Account {
       final changed = await Sync.instance.run();
       await Sync.instance.carried;
       final reached =
-          Sync.instance.server?.account != null &&
-          Sync.instance.error.value == null;
+          Sync.instance.server?.account != null && Sync.instance.reachedServer;
       return (reached: reached, changed: changed);
     } finally {
       await _disconnect();

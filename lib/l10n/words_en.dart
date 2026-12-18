@@ -324,6 +324,7 @@ const Map<String, Object> en = {
   'syncNever': "Not synced yet",
   'syncing': "Syncing…",
   'syncFailed': "Could not sync — will try again",
+  'syncPartial': "Changes awaiting sync: {n}",
   'syncSignOut': "Sign out",
   'syncSignOutHint': "Your tasks stay on this device",
   'syncDelete': "Delete account",

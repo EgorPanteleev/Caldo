@@ -343,6 +343,7 @@ const Map<String, Object> uk = {
   'syncNever': "Ще не синхронізовано",
   'syncing': "Синхронізація…",
   'syncFailed': "Не вдалося — спробуємо ще раз",
+  'syncPartial': "Очікують синхронізації: {n}",
   'syncSignOut': "Вийти",
   'syncSignOutHint': "Завдання залишаться на цьому пристрої",
   'syncDelete': "Видалити акаунт",

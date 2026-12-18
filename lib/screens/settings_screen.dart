@@ -769,19 +769,17 @@ class _SyncRows extends StatelessWidget {
         final email = account.email.value;
         final server = account.server.value;
         final last = sync.lastSynced.value;
-        final failed = sync.error.value != null;
-        final status = sync.running.value
-            ? s.syncing
-            : failed
-            ? s.syncFailed
-            : last != null
-            ? s.syncLast(
-                Dates.time(
-                  last,
-                  h24: MediaQuery.alwaysUse24HourFormatOf(context),
-                ),
-              )
-            : s.syncNever;
+        final error = sync.error.value;
+        final syncing = sync.running.value;
+        final status = switch ((syncing, error, last)) {
+          (true, _, _) => s.syncing,
+          (_, SyncPartial(:final rejected), _) => s.syncPartial(rejected),
+          (_, Object(), _) => s.syncFailed,
+          (_, _, final DateTime at) => s.syncLast(
+            Dates.time(at, h24: MediaQuery.alwaysUse24HourFormatOf(context)),
+          ),
+          _ => s.syncNever,
+        };
         return Column(
           children: [
             _Group(
@@ -810,12 +808,12 @@ class _SyncRows extends StatelessWidget {
                     icon: Icons.person_outline_rounded,
                     title: Account.nameIn(email),
                     value: status,
-                    warn: failed && !sync.running.value,
+                    warn: error != null && !syncing,
                   ),
                   _Row(
                     icon: Icons.sync_rounded,
                     title: s.syncNow,
-                    onTap: sync.run,
+                    onTap: () => sync.run(retryRejected: true),
                   ),
                   if (account.admin.value)
                     _Row(

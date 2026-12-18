@@ -340,6 +340,7 @@ const Map<String, Object> es = {
   'syncNever': "Aún sin sincronizar",
   'syncing': "Sincronizando…",
   'syncFailed': "No se pudo — se volverá a intentar",
+  'syncPartial': "Cambios pendientes de sincronizar: {n}",
   'syncSignOut': "Cerrar sesión",
   'syncSignOutHint': "Tus tareas se quedan en este dispositivo",
   'syncDelete': "Eliminar cuenta",
