@@ -155,6 +155,93 @@ void main() {
     },
   );
 
+  for (final (label, rescheduled, lostReply, legacyDirty) in [
+    ('unchanged cloud task', false, false, false),
+    ('competing reschedule', true, false, false),
+    ('lost reply with an offline upgrade', false, true, false),
+    ('rename already dirty in v19', false, false, true),
+  ]) {
+    test(
+      'a v19 upgrade keeps offline edits and checks the occurrence ($label)',
+      () async {
+        final originalDay = DateTime(2026, 12, 14);
+        final original = (await a.named('Original'))!;
+        await a.db.update(
+          original.copyWith(dueAt: originalDay.millisecondsSinceEpoch),
+        );
+        await a.round();
+        await b.round();
+        server.receivedEdits.clear();
+
+        final old = await a.raw;
+        await old.execute('DROP TABLE task_revisions');
+        await old.execute('ALTER TABLE tasks DROP COLUMN tick_mark');
+        await old.execute('DROP TABLE task_tick_outbox');
+        await old.execute('PRAGMA user_version = 19');
+        if (legacyDirty) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          await old.update(
+            'tasks',
+            {'title': 'Offline title'},
+            where: 'uuid = ?',
+            whereArgs: [uuid],
+          );
+        }
+        await a.db.close();
+
+        if (!legacyDirty) {
+          final offline = (await a.named('Original'))!;
+          await a.db.update(offline.copyWith(title: 'Offline title'));
+        }
+        final at = originalDay.millisecondsSinceEpoch;
+        expect(
+          await a.db.complete((await a.named('Offline title'))!, at),
+          isNotNull,
+        );
+        final moved = DateTime(2026, 12, 24);
+        if (rescheduled) {
+          final remote = (await b.named('Original'))!;
+          await b.db.update(
+            remote.copyWith(
+              dueAt: moved.millisecondsSinceEpoch,
+              notes: 'Remote notes',
+            ),
+          );
+          await b.round();
+        }
+        if (lostReply) {
+          server.afterEdits = () async {
+            server.afterEdits = null;
+            throw const FormatException('first reply lost');
+          };
+        }
+        await a.round();
+        if (lostReply) {
+          expect(a.sync.error.value, isA<FormatException>());
+          final mutation = server.receivedEdits.last.id;
+          await a.db.close();
+          await a.round();
+          expect(server.receivedEdits.last.id, mutation);
+        }
+        await b.round();
+
+        expect(a.sync.error.value, isNull);
+        for (final device in [a, b]) {
+          final task = await device.named('Offline title');
+          expect(task, isNotNull);
+          expect(task!.dueDay, rescheduled ? moved : originalDay);
+          expect(task.done, !rescheduled);
+          expect(task.notes, rescheduled ? 'Remote notes' : '');
+          expect(
+            await device.db.getCompletions(0),
+            hasLength(rescheduled ? 0 : 1),
+          );
+        }
+        expect(await (await a.raw).query('task_tick_outbox'), isEmpty);
+      },
+    );
+  }
+
   test('stale Undo keeps both ticks across outbound sync batches', () async {
     final today = DateTime(2026, 12, 14);
     final morning = today.millisecondsSinceEpoch;

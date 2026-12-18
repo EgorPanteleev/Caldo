@@ -8,6 +8,7 @@ import '../models/completion.dart';
 import '../models/special_day.dart';
 import '../models/task.dart';
 import '../models/task_list.dart';
+import 'sync_columns.dart';
 
 /// Thin wrapper around the local sqflite database that stores task lists and
 /// the tasks they contain.
@@ -218,9 +219,33 @@ class AppDatabase {
         if (oldVersion < 21) {
           await db.execute('ALTER TABLE $_tasks ADD COLUMN tick_mark TEXT');
           await _addTaskTickOutbox(db);
+          await _saveUnbasedTasks(db);
         }
       },
     );
+  }
+
+  /// Keep the last local shape before edits on the new client. Clean rows
+  /// are the observed baseline. Pending legacy writes still have their
+  /// original timestamp for applying the older client's ordering rule.
+  static Future<void> _saveUnbasedTasks(DatabaseExecutor db) async {
+    final rows = await SyncColumns.rows(
+      db,
+      _tasks,
+      '(SELECT account FROM $_syncState) IS NOT NULL AND '
+      'NOT EXISTS (SELECT 1 FROM task_revisions WHERE uuid = r.uuid)',
+    );
+    final batch = db.batch();
+    for (final row in rows) {
+      final baseline = SyncColumns.data(_tasks, row);
+      if (row['dirty'] == 1) baseline['updated_at'] = row['updated_at'];
+      batch.insert('task_revisions', {
+        'uuid': row['uuid'],
+        'revision': 0,
+        'snapshot': jsonEncode(baseline),
+      });
+    }
+    await batch.commit(noResult: true);
   }
 
   static Future<void> _addTaskTickOutbox(DatabaseExecutor db) => db.execute('''

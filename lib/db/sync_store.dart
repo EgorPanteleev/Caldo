@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../mcp/book.dart' show newUuid;
 import 'database.dart';
+import 'sync_columns.dart';
 
 part 'task_revisions.dart';
 
@@ -100,19 +101,6 @@ class SyncStore {
     'special_days',
   ];
 
-  /// What a row carries that is this device's alone, or put into a uuid.
-  static const _local = {'id', 'uuid', 'updated_at', 'dirty'};
-  static const _links = {
-    'tasks': {
-      'list_id': ('lists', 'list_uuid'),
-      'parent_id': ('tasks', 'parent_uuid'),
-    },
-    'completions': {
-      'list_id': ('lists', 'list_uuid'),
-      'task_id': ('tasks', 'task_uuid'),
-    },
-  };
-
   /// The account this device's rows were last synced with, and the server's
   /// count it has seen up to.
   Future<(String?, int)> state() async {
@@ -174,7 +162,7 @@ class SyncStore {
         final pendingTicks = table == 'tasks'
             ? ' OR r.uuid IN (SELECT task_uuid FROM ${AppDatabase.taskTickOutbox})'
             : '';
-        for (final row in await _wireRows(
+        for (final row in await SyncColumns.rows(
           txn,
           table,
           'r.dirty = 1$pendingTicks',
@@ -228,54 +216,18 @@ class SyncStore {
     });
   }
 
-  static Future<List<Map<String, Object?>>> _wireRows(
-    DatabaseExecutor db,
-    String table,
-    String where, [
-    List<Object?> args = const [],
-  ]) {
-    final joins = StringBuffer();
-    final picks = StringBuffer();
-    var n = 0;
-    for (final MapEntry(key: column, value: (target, name))
-        in (_links[table] ?? const {}).entries) {
-      final alias = 'j${n++}';
-      joins.write(' LEFT JOIN $target $alias ON $alias.id = r.$column');
-      if (column == 'parent_id') {
-        joins.write(
-          ' LEFT JOIN sync_task_parents pending ON pending.child_uuid = r.uuid'
-          ' AND pending.account = (SELECT account FROM sync_state)',
-        );
-        picks.write(', COALESCE($alias.uuid, pending.parent_uuid) AS $name');
-      } else {
-        picks.write(', $alias.uuid AS $name');
-      }
-    }
-    return db.rawQuery(
-      'SELECT r.*$picks FROM $table r$joins WHERE $where',
-      args,
-    );
-  }
-
-  static SyncRow _wireRow(String table, Map<String, Object?> r) {
-    final links = _links[table] ?? const {};
-    final data = {
-      for (final MapEntry(:key, :value) in r.entries)
-        if (!_local.contains(key) && !links.containsKey(key)) key: value,
-    };
-    if (table == 'tasks') _toDay(data);
-    return SyncRow(
-      table: table,
-      uuid: r['uuid'] as String,
-      updatedAt: r['updated_at'] as int,
-      data: data,
-    );
-  }
+  static SyncRow _wireRow(String table, Map<String, Object?> row) => SyncRow(
+    table: table,
+    uuid: row['uuid'] as String,
+    updatedAt: row['updated_at'] as int,
+    data: SyncColumns.data(table, row),
+  );
 
   static Future<Map<String, Object?>?> _taskRow(
     DatabaseExecutor db,
     String uuid,
-  ) async => (await _wireRows(db, 'tasks', 'r.uuid = ?', [uuid])).firstOrNull;
+  ) async =>
+      (await SyncColumns.rows(db, 'tasks', 'r.uuid = ?', [uuid])).firstOrNull;
 
   /// Freeze known task edits and first writes that carry Done changes.
   /// Keep the exact command through later edits, restarts and lost replies.
@@ -299,7 +251,11 @@ class SyncStore {
             receipt.applied ? receipt.revision : sent.base,
           null => known?.revision ?? 0,
         };
-        final fields = _taskPatch(revision == 0 ? null : base, row.data);
+        final observed = revision == 0 ? known?.snapshot : null;
+        final fields = _taskPatch(
+          revision == 0 && observed == null ? null : base,
+          row.data,
+        );
         final mutation =
             known?.pending ??
             TaskMutation(
@@ -309,6 +265,18 @@ class SyncStore {
               fields,
               ticks: row.ticks,
               initialUpdatedAt: revision == 0 ? row.updatedAt : null,
+              initialBaseline: observed == null
+                  ? null
+                  : {
+                      if (observed['updated_at'] case final int stamp) ...{
+                        'updated_at': stamp,
+                        'data': {
+                          for (final MapEntry(:key, :value) in observed.entries)
+                            if (key != 'updated_at' && key != 'tick_mark')
+                              key: value,
+                        },
+                      },
+                    },
               tickGuard:
                   base != null &&
                       (fields['tick_mark'] != null || row.ticks.isNotEmpty)
@@ -387,22 +355,6 @@ class SyncStore {
         }
       });
     });
-  }
-
-  /// An all-day task is due on a day, not at an instant, and it travels as
-  /// one ("2026-11-16"). Here it is kept as the local midnight that starts
-  /// the day, and that instant sent as it is was a different day to a
-  /// device in another time zone: filed on the 16th in Moscow, it arrived
-  /// as the 15th in London, overdue. Each end turns the day into its own
-  /// midnight.
-  static void _toDay(Map<String, Object?> data) {
-    final due = data['due_at'];
-    if (data['has_time'] != 0 || due is! int) return;
-    final day = DateTime.fromMillisecondsSinceEpoch(due);
-    data['due_at'] =
-        '${day.year.toString().padLeft(4, '0')}-'
-        '${day.month.toString().padLeft(2, '0')}-'
-        '${day.day.toString().padLeft(2, '0')}';
   }
 
   static Object? _localDueAt(Object? due) {
@@ -813,7 +765,7 @@ class SyncStore {
       };
       String? pendingParent;
       for (final MapEntry(key: column, value: (target, name))
-          in (_links[r.table] ?? const {}).entries) {
+          in (SyncColumns.links[r.table] ?? const {}).entries) {
         final linked = r.data![name] as String?;
         var id = linked == null ? null : await _idOf(txn, target, linked);
         // A task needs a group; a tick may outlive its task.
@@ -859,13 +811,13 @@ class SyncStore {
   ) {
     final data = r.data;
     if (data == null) throw _Rejection.invalidPayload;
-    for (final (_, name) in (_links[r.table] ?? const {}).values) {
+    for (final (_, name) in (SyncColumns.links[r.table] ?? const {}).values) {
       final value = data[name];
       if (value != null && value is! String) throw _Rejection.invalidPayload;
     }
     return {
       for (final MapEntry(:key, :value) in data.entries)
-        if (!_local.contains(key))
+        if (!SyncColumns.local.contains(key))
           if (columns[key] case final String type)
             key: _readableValue(
               type,

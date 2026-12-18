@@ -140,7 +140,7 @@ declare
   key uuid := (edit ->> 'mutation_id')::uuid;
   gone boolean := (edit ->> 'deleted')::boolean;
   stamp bigint := (edit ->> 'initial_updated_at')::bigint;
-  fields jsonb := edit -> 'fields';
+  fields jsonb := coalesce(edit -> 'initial_data', edit -> 'fields');
   held public.sync_rows%rowtype;
   saved public.task_sync_receipts%rowtype;
   accepted boolean;
@@ -189,6 +189,7 @@ declare
   entry jsonb;
   edit jsonb;
   guard jsonb;
+  baseline jsonb;
   held public.sync_rows%rowtype;
   prior boolean;
   matches boolean;
@@ -213,14 +214,27 @@ begin
       raise exception 'invalid task edit' using errcode = '22023';
     end if;
     task_id := (entry ->> 'uuid')::uuid;
-    if (edit ->> 'base_revision')::bigint = 0 then
-      receipt := public.sync_create_task_with_ticks(task_id, edit);
-      acks := acks || jsonb_build_array(receipt);
-      continue;
-    end if;
-    guard := edit -> 'tick_guard';
     prior := exists (select 1 from public.task_sync_receipts
       where user_id = me and mutation_id = (edit ->> 'mutation_id')::uuid);
+    if (edit ->> 'base_revision')::bigint = 0 then
+      baseline := edit -> 'initial_baseline';
+      select * into held from public.sync_rows
+        where user_id = me and tbl = 'tasks' and uuid = task_id;
+      if prior or held.uuid is null or held.deleted
+         or jsonb_typeof(baseline) is distinct from 'object' then
+        receipt := public.sync_create_task_with_ticks(task_id, edit);
+        acks := acks || jsonb_build_array(receipt);
+        continue;
+      end if;
+      -- A legacy snapshot supplies the original field diff and occurrence.
+      -- Learn the row revision under the lock without replacing that guard.
+      edit := jsonb_set(edit, '{base_revision}', to_jsonb(held.seq));
+      if (baseline ->> 'updated_at')::bigint >= held.updated_at then
+        edit := jsonb_set(edit, '{fields}', (baseline -> 'data') || (edit -> 'fields'));
+      end if;
+      entry := jsonb_set(entry, '{edit}', edit);
+    end if;
+    guard := edit -> 'tick_guard';
     matches := true;
     if jsonb_typeof(guard) = 'object' and not prior then
       select * into held from public.sync_rows

@@ -9,6 +9,7 @@ class TaskMutation {
   final Map<String, Object?> fields;
   final List<SyncRow> ticks;
   final int? initialUpdatedAt;
+  final Map<String, Object?>? initialBaseline;
 
   /// The server-side occurrence this local transition started from.
   final Map<String, Object?>? tickGuard;
@@ -21,6 +22,7 @@ class TaskMutation {
     this.tickGuard,
     this.ticks = const [],
     this.initialUpdatedAt,
+    this.initialBaseline,
   });
 
   bool get requiresCompletionRpc =>
@@ -42,6 +44,10 @@ class TaskMutation {
     'fields': fields,
     'tick_guard': ?tickGuard,
     'initial_updated_at': ?initialUpdatedAt,
+    if (initialBaseline != null) ...{
+      'initial_baseline': initialBaseline,
+      'initial_data': snapshot,
+    },
     if (ticks.isNotEmpty) 'ticks': [for (final tick in ticks) tick.toJson()],
   };
 
@@ -60,6 +66,8 @@ class TaskMutation {
     tickGuard: (row['tick_guard'] as Map<String, dynamic>?)
         ?.cast<String, Object?>(),
     initialUpdatedAt: row['initial_updated_at'] as int?,
+    initialBaseline: (row['initial_baseline'] as Map<String, dynamic>?)
+        ?.cast<String, Object?>(),
     ticks: [
       for (final tick in row['ticks'] as List? ?? const [])
         SyncRow.fromJson((tick as Map).cast<String, Object?>()),
