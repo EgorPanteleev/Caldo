@@ -2,6 +2,7 @@ import 'package:caldo/main.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/board_screen.dart';
+import 'package:caldo/screens/calendar_screen.dart';
 import 'package:caldo/screens/desk_shell.dart';
 import 'package:caldo/screens/home_screen.dart';
 import 'package:caldo/screens/search_screen.dart';
@@ -138,6 +139,22 @@ void main() {
     expect(find.byKey(tabBarKey), findsOneWidget);
     await drain(tester);
   });
+
+  testWidgets('the wide sidebar stays put as its pages slide', (tester) async {
+    await pumpApp(tester, wide);
+    final sidebar = find.byKey(deskSidebarKey);
+    final sidebarStart = tester.getRect(sidebar);
+    final calendar = find.byKey(monthTitleKey);
+    await tester.tap(inSidebar('Calendar'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    final titleDuringSlide = tester.getTopLeft(calendar).dx;
+    expect(tester.getRect(sidebar), sidebarStart);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(calendar).dx, lessThan(titleDuringSlide));
+    expect(tester.getRect(sidebar), sidebarStart);
+    await drain(tester);
+  }, variant: linux);
 
   testWidgets('every screen fits in the narrowest wide window', (tester) async {
     // Overflows fail the run, as on the phones the other screens are

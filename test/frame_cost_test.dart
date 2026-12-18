@@ -141,6 +141,7 @@ void main() {
     bool tab = true,
   }) async {
     await tester.tap(tab ? find.text(label).last : find.text(label).first);
+    await tester.pump();
     await tester.pump(const Duration(seconds: 1));
   }
 

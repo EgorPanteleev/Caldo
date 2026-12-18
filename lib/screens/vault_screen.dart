@@ -32,7 +32,10 @@ class VaultScreen extends StatelessWidget {
   /// Whether this is the screen on show; null when shown on its own.
   final ValueListenable<bool>? shown;
 
-  const VaultScreen({super.key, this.shown});
+  /// Can outlast selection while the Vault is still visible in a slide.
+  final ValueListenable<bool>? visible;
+
+  const VaultScreen({super.key, this.shown, this.visible});
 
   @override
   Widget build(BuildContext context) {
@@ -40,15 +43,16 @@ class VaultScreen extends StatelessWidget {
     // test that builds the shell for something else need not make one.
     final vault = context.read<VaultProvider?>();
     if (vault == null) return const SizedBox.shrink();
-    return _Vault(vault: vault, shown: shown);
+    return _Vault(vault: vault, shown: shown, visible: visible);
   }
 }
 
 class _Vault extends StatefulWidget {
   final VaultProvider vault;
   final ValueListenable<bool>? shown;
+  final ValueListenable<bool>? visible;
 
-  const _Vault({required this.vault, this.shown});
+  const _Vault({required this.vault, this.shown, this.visible});
 
   @override
   State<_Vault> createState() => _VaultState();
@@ -71,6 +75,7 @@ class _VaultState extends State<_Vault> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.shown?.addListener(_follow);
+    widget.visible?.addListener(_secure);
     _vault.addListener(_secure);
     _follow();
   }
@@ -79,6 +84,7 @@ class _VaultState extends State<_Vault> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.shown?.removeListener(_follow);
+    widget.visible?.removeListener(_secure);
     _vault.removeListener(_secure);
     VaultDevice.instance.secure(false);
     super.dispose();
@@ -93,8 +99,9 @@ class _VaultState extends State<_Vault> with WidgetsBindingObserver {
     _secure();
   }
 
-  void _secure() =>
-      VaultDevice.instance.secure(_shown && _vault.state == VaultState.open);
+  void _secure() => VaultDevice.instance.secure(
+    (widget.visible?.value ?? _shown) && _vault.state == VaultState.open,
+  );
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
