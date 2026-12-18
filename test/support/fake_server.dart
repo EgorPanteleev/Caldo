@@ -32,6 +32,7 @@ class FakeServer extends SyncServer {
   final _rows =
       <String, ({Map<String, Object?>? data, int at, bool gone, int seq})>{};
   final _of = <String, ({String table, String uuid})>{};
+  final _rejectedTicks = <String>{};
   var _seq = 0;
 
   @override
@@ -40,7 +41,18 @@ class FakeServer extends SyncServer {
       final key = '$account/${r.table}/${r.uuid}';
       final held = _rows[key];
       _of[key] = (table: r.table, uuid: r.uuid);
-      if (held == null || r.updatedAt >= held.at) {
+      if (held != null &&
+          !r.deleted &&
+          r.table == 'completions' &&
+          (_rejectedTicks.contains(key) ||
+              (r.uuid.length == 36 && r.uuid[14] == '8'))) {
+        _rows[key] = (
+          data: held.data,
+          at: held.at,
+          gone: held.gone,
+          seq: ++_seq,
+        );
+      } else if (held == null || r.updatedAt >= held.at) {
         _rows[key] = (
           data: r.deleted ? null : {...?held?.data, ...?r.data},
           at: r.updatedAt,
@@ -58,6 +70,18 @@ class FakeServer extends SyncServer {
     }
   }
 
+  Future<bool> pushTaskTransition(
+    int revision,
+    SyncRow task,
+    SyncRow? log,
+  ) async {
+    final held = _rows['$account/tasks/${task.uuid}'];
+    if (held == null || held.gone || held.seq != revision) return false;
+    await push([task]);
+    if (log != null) _settleTicks([log], true, task.updatedAt);
+    return true;
+  }
+
   @override
   Future<List<TaskReceipt>?> pushTaskEdits(
     List<SyncRow> rows,
@@ -68,26 +92,69 @@ class FakeServer extends SyncServer {
     for (final row in rows) {
       final edit = row.table == 'tasks' ? edits[row.uuid] : null;
       if (edit == null) {
+        if (row.ticks.isNotEmpty) {
+          throw StateError('task completion logs require a mutation');
+        }
         await push([row]);
         continue;
       }
       receivedEdits.add(edit);
       final key = '$account/tasks/${row.uuid}';
-      var held = _rows[key]!;
       final receipt = _receipts.putIfAbsent('$account/${edit.id}', () {
+        var held = _rows[key];
         final gone = edit.snapshot == null;
+        final baseline = edit.initialBaseline;
+        if (edit.base == 0 && (held == null || held.gone || baseline == null)) {
+          final applied = held == null;
+          if (applied) {
+            _of[key] = (table: 'tasks', uuid: row.uuid);
+            held = (
+              data: edit.snapshot,
+              at: edit.initialUpdatedAt!,
+              gone: gone,
+              seq: ++_seq,
+            );
+            _rows[key] = held;
+          }
+          _settleTicks(edit.ticks, applied, held.at);
+          return (held.seq, applied);
+        }
+        if (held == null) throw StateError('unknown task revision');
         final applied = !held.gone || (!gone && edit.base == held.seq);
-        if (applied && (gone || held.gone || edit.fields.isNotEmpty)) {
+        final legacyStamp = baseline?['updated_at'] as int?;
+        var fields = legacyStamp != null && legacyStamp >= held.at
+            ? {...(baseline!['data'] as Map<String, Object?>), ...edit.fields}
+            : edit.fields;
+        final guard = edit.tickGuard;
+        final data = held.data;
+        final matches =
+            guard == null ||
+            (!held.gone && guard.entries.every((e) => data?[e.key] == e.value));
+        if (!matches) {
+          fields = Map.of(fields);
+          for (final field in {
+            ...TaskMutation.tickPreconditions,
+            'snoozed_until',
+            'started_at',
+            'agent_state',
+            'subtasks',
+          }) {
+            fields.remove(field);
+          }
+        }
+        if (applied && (gone || held.gone || fields.isNotEmpty)) {
           held = (
-            data: gone ? null : {...?held.data, ...edit.fields},
+            data: gone ? null : {...?held.data, ...fields},
             at: held.at + 1,
             gone: gone,
             seq: ++_seq,
           );
           _rows[key] = held;
         }
+        _settleTicks(edit.ticks, matches && applied, held.at);
         return (held.seq, applied);
       });
+      final held = _rows[key]!;
       result.add(
         TaskReceipt(
           edit.id,
@@ -106,6 +173,34 @@ class FakeServer extends SyncServer {
     }
     await afterEdits?.call();
     return result;
+  }
+
+  void _settleTicks(List<SyncRow> ticks, bool applied, int at) {
+    for (final tick in ticks) {
+      final key = '$account/completions/${tick.uuid}';
+      final held = _rows[key];
+      _of[key] = (table: 'completions', uuid: tick.uuid);
+      if (applied &&
+          (tick.deleted || held == null || _rejectedTicks.contains(key))) {
+        _rejectedTicks.remove(key);
+        _rows[key] = (
+          data: tick.deleted ? null : tick.data,
+          at: at,
+          gone: tick.deleted,
+          seq: ++_seq,
+        );
+      } else if (held != null) {
+        _rows[key] = (
+          data: held.data,
+          at: held.at,
+          gone: held.gone,
+          seq: ++_seq,
+        );
+      } else if (!tick.deleted) {
+        _rejectedTicks.add(key);
+        _rows[key] = (data: null, at: at, gone: true, seq: ++_seq);
+      }
+    }
   }
 
   @override

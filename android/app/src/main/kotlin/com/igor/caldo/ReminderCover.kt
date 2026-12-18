@@ -113,12 +113,13 @@ class ReminderCover(
         bars = null
     }
 
-    private fun answer(id: Int, action: String) {
+    private fun answer(id: Int, action: String, words: JSONObject) {
         activity.sendBroadcast(
             Intent(activity, ActionBroadcastReceiver::class.java)
                 .setAction(ActionBroadcastReceiver.ACTION_TAPPED)
                 .putExtra(NOTIFICATION_ID, id)
                 .putExtra(ACTION_ID, action)
+                .putExtra(PAYLOAD, words.toString())
                 .putExtra(CANCEL_NOTIFICATION, true),
         )
         onAnswered()
@@ -179,7 +180,7 @@ class ReminderCover(
 
         column.addView(
             button(words.optString("done"), Color.WHITE, Color.BLACK) {
-                answer(id, "done")
+                answer(id, "done", words)
             },
             LinearLayout.LayoutParams(MATCH, dp(56)),
         )
@@ -187,7 +188,7 @@ class ReminderCover(
         for ((i, action) in listOf("snooze-15", "snooze-60").withIndex()) {
             snoozes.addView(
                 button(words.optString(action), Color.TRANSPARENT, white, glass = true) {
-                    answer(id, action)
+                    answer(id, action, words)
                 },
                 LinearLayout.LayoutParams(0, dp(56), 1f).apply {
                     if (i > 0) marginStart = dp(12)
@@ -200,7 +201,7 @@ class ReminderCover(
         )
         column.addView(
             button(words.optString("dismiss"), Color.TRANSPARENT, Color.argb(190, 255, 255, 255)) {
-                answer(id, "dismiss")
+                answer(id, "dismiss", words)
             },
             LinearLayout.LayoutParams(MATCH, dp(52)).apply { topMargin = dp(8) },
         )

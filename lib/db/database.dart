@@ -9,6 +9,7 @@ import '../models/special_day.dart';
 import '../models/task.dart';
 import '../models/task_list.dart';
 import '../utils/days.dart';
+import 'sync_columns.dart';
 
 /// Thin wrapper around the local sqflite database that stores task lists and
 /// the tasks they contain.
@@ -31,6 +32,7 @@ class AppDatabase {
   static const _specialDays = 'special_days';
   static const _syncState = 'sync_state';
   static const _tombstones = 'tombstones';
+  static const taskTickOutbox = 'task_tick_outbox';
 
   /// The uuid the default group has on every device. Each one makes its own
   /// "Personal" on first run; sharing a uuid, they are one group to a sync
@@ -78,6 +80,7 @@ class AppDatabase {
             style_id TEXT,
             created_at INTEGER NOT NULL,
             completed_at INTEGER,
+            tick_mark TEXT,
             sort_order INTEGER,
             subtasks TEXT NOT NULL DEFAULT '[]',
             attachments TEXT NOT NULL DEFAULT '[]',
@@ -102,6 +105,7 @@ class AppDatabase {
         await _addVault(db);
         await _addSpecialDays(db);
         await _addTaskRevisions(db);
+        await _addTaskTickOutbox(db);
         await _addCivilDates(db);
         await db.insert(_lists, {
           'name': 'Personal',
@@ -214,6 +218,11 @@ class AppDatabase {
             'cursor': 0,
           }, where: "account LIKE '[%'");
         }
+        if (oldVersion < 21) {
+          await db.execute('ALTER TABLE $_tasks ADD COLUMN tick_mark TEXT');
+          await _addTaskTickOutbox(db);
+          await _saveUnbasedTasks(db);
+        }
         if (oldVersion < 22) {
           await _addCivilDates(db);
           await _freezeLegacyDates(db);
@@ -265,6 +274,25 @@ class AppDatabase {
         }
       }
     }
+    // Freeze an outstanding Undo's matching epoch with its task. A later
+    // timezone change must not make the queued Undo look like a new edit.
+    final queued = await db.rawQuery('''
+      SELECT o.log_uuid, o.undo_fields, t.due_at, $day AS frozen_day
+      FROM $taskTickOutbox o JOIN $_tasks t ON t.uuid = o.task_uuid
+      WHERE o.undo_fields IS NOT NULL AND t.has_time = 0 AND $day IS NOT NULL
+    ''');
+    for (final row in queued) {
+      final fields = jsonDecode(row['undo_fields']! as String) as Map;
+      if (fields['due_at'] != row['due_at']) continue;
+      fields.remove('due_at');
+      fields['due_day'] = row['frozen_day'];
+      dates.update(
+        taskTickOutbox,
+        {'undo_fields': jsonEncode(fields)},
+        where: 'log_uuid = ?',
+        whereArgs: [row['log_uuid']],
+      );
+    }
     await dates.commit(noResult: true);
     await db.execute('''
       UPDATE $_tasks SET due_day = $day, due_at = NULL
@@ -272,6 +300,37 @@ class AppDatabase {
     ''');
     await db.update(_syncState, {'applying': 0});
   }
+
+  /// Keep the last local shape before edits on the new client. Clean rows
+  /// are the observed baseline. Pending legacy writes still have their
+  /// original timestamp for applying the older client's ordering rule.
+  static Future<void> _saveUnbasedTasks(DatabaseExecutor db) async {
+    final rows = await SyncColumns.rows(
+      db,
+      _tasks,
+      '(SELECT account FROM $_syncState) IS NOT NULL AND '
+      'NOT EXISTS (SELECT 1 FROM task_revisions WHERE uuid = r.uuid)',
+    );
+    final batch = db.batch();
+    for (final row in rows) {
+      final baseline = SyncColumns.data(_tasks, row);
+      if (row['dirty'] == 1) baseline['updated_at'] = row['updated_at'];
+      batch.insert('task_revisions', {
+        'uuid': row['uuid'],
+        'revision': 0,
+        'snapshot': jsonEncode(baseline),
+      });
+    }
+    await batch.commit(noResult: true);
+  }
+
+  static Future<void> _addTaskTickOutbox(DatabaseExecutor db) => db.execute('''
+        CREATE TABLE $taskTickOutbox (
+          log_uuid TEXT PRIMARY KEY NOT NULL,
+          task_uuid TEXT NOT NULL,
+          undo_fields TEXT
+        )
+      ''');
 
   static Future<void> _addTaskRevisions(DatabaseExecutor db) async {
     await db.execute('''
@@ -782,36 +841,96 @@ class AppDatabase {
 
   // ---- Ticks ---------------------------------------------------------------
 
-  /// Ticks [task] off at [now] — written back as `Task.completed` makes it —
-  /// and logs the tick. Every way a task is ticked comes through here, so
-  /// the log and the task cannot disagree.
-  ///
-  /// The row is ticked as it stands, not as [task] was read: a card's copy
-  /// can be a moment behind an answer an agent just wrote into the notes,
-  /// or an edit synced down, and writing the whole of it back lost those.
-  Future<Task> complete(Task task, int now) async {
-    final db = await database;
-    return db.transaction((txn) => _complete(txn, task, now));
+  /// A completion applies only to the occurrence shown to the caller.
+  /// Its check, task update and Done entry all share the same transaction.
+  Future<Task?> complete(Task task, int now) async {
+    final id = task.id;
+    if (id == null) return null;
+    return setDone(id, task.occurrence, done: true, now: now);
   }
 
-  /// Ticks off every one of [tasks] at [now], as [complete] does each, in
-  /// one transaction: several picked out and marked done are done together
-  /// or not at all.
-  Future<void> completeAll(List<Task> tasks, int now) async {
+  Future<Task?> setDone(
+    int id,
+    String? occurrence, {
+    required bool done,
+    required int now,
+    Stage reopenTo = Stage.notStarted,
+  }) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final row = await _tickRow(txn, id);
+      if (row == null) return null;
+      final current = Task.fromMap(row);
+      final uuid = row['uuid'] as String;
+      // Notifications from before the occurrence payload can still finish
+      // an untouched one-off. They cannot identify a repeating occurrence.
+      if (occurrence == null) {
+        if (current.repeat.unit != RepeatUnit.none ||
+            current.tickMark != null) {
+          return null;
+        }
+      } else if (current.occurrence != occurrence) {
+        // The widget can take its optimistic one-off tick straight back,
+        // before it has drawn the committed row with its new occurrence.
+        if (done ||
+            !current.done ||
+            current.tickMark != Task.tickId(uuid, occurrence) ||
+            await _completionUuid(txn, current) != current.tickMark) {
+          return null;
+        }
+      }
+      if (current.done == done) return null;
+      return done
+          ? _complete(txn, current, uuid, now)
+          : _reopen(txn, current, uuid, now, reopenTo);
+    });
+  }
+
+  /// Completes the selected occurrences together; a stale selection is
+  /// skipped individually, without moving the next recurrence or its log.
+  Future<void> completeAll(List<Task> tasks, int now) =>
+      _setAllDone(tasks, true, now);
+
+  Future<void> reopenAll(List<Task> tasks, int now) =>
+      _setAllDone(tasks, false, now);
+
+  Future<void> _setAllDone(List<Task> tasks, bool done, int now) async {
     if (tasks.isEmpty) return;
     final db = await database;
     await db.transaction((txn) async {
       for (final task in tasks) {
-        await _complete(txn, task, now);
+        final id = task.id;
+        if (id == null) continue;
+        final row = await _tickRow(txn, id);
+        if (row == null) continue;
+        final current = Task.fromMap(row);
+        if (current.done == done || current.occurrence != task.occurrence) {
+          continue;
+        }
+        final uuid = row['uuid'] as String;
+        if (done) {
+          await _complete(txn, current, uuid, now);
+        } else {
+          await _reopen(txn, current, uuid, now, Stage.notStarted);
+        }
       }
     });
   }
 
-  Future<Task> _complete(Transaction txn, Task task, int now) async {
-    final rows = await txn.query(_tasks, where: 'id = ?', whereArgs: [task.id]);
-    final written = (rows.isEmpty ? task : Task.fromMap(rows.first)).completed(
-      now,
-    );
+  static Future<Map<String, Object?>?> _tickRow(
+    Transaction txn,
+    int id,
+  ) async =>
+      (await txn.query(_tasks, where: 'id = ?', whereArgs: [id])).firstOrNull;
+
+  Future<Task> _complete(
+    Transaction txn,
+    Task task,
+    String uuid,
+    int now,
+  ) async {
+    final tick = Task.tickId(uuid, task.occurrence);
+    final written = task.completed(now).copyWith(tickMark: tick);
     await txn.update(
       _tasks,
       written.toMap(),
@@ -819,43 +938,163 @@ class AppDatabase {
       whereArgs: [task.id],
     );
     await txn.insert(_completions, {
+      'uuid': tick,
       'task_id': task.id,
       'title': task.title,
       'list_id': task.listId,
       'style_id': task.styleId,
       'done_at': now,
     });
+    await _queueTick(txn, uuid, tick);
     return written;
   }
 
-  /// Writes [task] back as it is given — not ticked, or as it was before a
-  /// tick — and takes that tick out of the log. For a tick taken back and
-  /// for Undo, both of which say the tick never happened.
-  Future<void> untick(Task task) => writeTasks([task], unticked: [?task.id]);
+  Future<Task> _reopen(
+    Transaction txn,
+    Task current,
+    String uuid,
+    int now,
+    Stage stage,
+  ) async {
+    final written = current
+        .toStage(stage, now)
+        .copyWith(tickMark: Task.reopenMark(uuid, current.occurrence));
+    await _writeUndo(txn, uuid, current, written);
+    return written;
+  }
 
-  /// Writes back every one of [tasks] as given, in one transaction, taking
-  /// the latest tick out of the log for each whose id is in [unticked] —
-  /// [untick] for several at once, beside plain writes of others.
-  Future<void> writeTasks(
-    List<Task> tasks, {
-    Iterable<int> unticked = const [],
-  }) async {
-    if (tasks.isEmpty) return;
+  /// Undo the exact tick made from [original]. Restore its scheduling and
+  /// completion fields without writing stale title, notes or other edits.
+  Future<bool> undoCompletion(Task original) async {
+    final id = original.id;
+    if (id == null) return false;
     final db = await database;
-    final taken = unticked.toSet();
+    return db.transaction((txn) async {
+      final row = await _tickRow(txn, id);
+      if (row == null) return false;
+      final current = Task.fromMap(row);
+      final at = current.completedAt;
+      final uuid = row['uuid'] as String;
+      if (at == null ||
+          current.tickMark != Task.tickId(uuid, original.occurrence) ||
+          await _completionUuid(txn, current) != current.tickMark) {
+        return false;
+      }
+      final after = original.completed(at).toMap();
+      final fields = current.toMap();
+      if (fields['due_day'] != after['due_day'] ||
+          fields['due_at'] != after['due_at'] ||
+          fields['repeat_rule'] != after['repeat_rule'] ||
+          fields['has_time'] != after['has_time'] ||
+          fields['done'] != after['done']) {
+        return false;
+      }
+      final before = original.toMap();
+      for (final key in [
+        'due_at',
+        'due_day',
+        'repeat_rule',
+        'done',
+        'completed_at',
+        'started_at',
+        'snoozed_until',
+        'agent_state',
+        'subtasks',
+      ]) {
+        if (fields[key] == after[key]) fields[key] = before[key];
+      }
+      fields['tick_mark'] = Task.reopenMark(uuid, current.occurrence);
+      await _writeUndo(txn, uuid, current, Task.fromMap(fields));
+      return true;
+    });
+  }
+
+  Future<void> _writeUndo(
+    Transaction txn,
+    String taskUuid,
+    Task current,
+    Task written,
+  ) async {
+    final fields = written.toMap();
+    await txn.update(_tasks, fields, where: 'id = ?', whereArgs: [current.id]);
+    final tick = await _completionUuid(txn, current);
+    if (tick != null) {
+      await txn.delete(_completions, where: 'uuid = ?', whereArgs: [tick]);
+      final before = current.toMap();
+      await _queueTick(
+        txn,
+        taskUuid,
+        tick,
+        undoFields: {
+          for (final MapEntry(:key, :value) in fields.entries)
+            if (before[key] != value) key: value,
+        },
+      );
+    }
+  }
+
+  /// A legacy completion can retain the previous tick's mark.
+  static Future<String?> _completionUuid(Transaction txn, Task task) async {
+    final rows = await txn.rawQuery(
+      'SELECT uuid FROM $_completions WHERE task_id = ? AND done_at = ? '
+      'ORDER BY (uuid = ?) DESC, id DESC LIMIT 1',
+      [task.id, task.completedAt, task.tickMark],
+    );
+    return rows.firstOrNull?['uuid'] as String?;
+  }
+
+  /// The row or its tombstone stays local until a task request carries it.
+  static Future<void> _queueTick(
+    Transaction txn,
+    String task,
+    String tick, {
+    Map<String, Object?>? undoFields,
+  }) => txn.insert(taskTickOutbox, {
+    'log_uuid': tick,
+    'task_uuid': task,
+    'undo_fields': undoFields == null ? null : jsonEncode(undoFields),
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  /// Record tasks already sent to agents. Move only the observed occurrence
+  /// to its new stage, bundling any removed Done entry with the task.
+  Future<void> assignAgents(
+    Map<Task, String> sent,
+    Set<Task> later,
+    int now,
+  ) async {
+    if (sent.isEmpty) return;
+    final db = await database;
     await db.transaction((txn) async {
-      for (final task in tasks) {
+      for (final MapEntry(key: shown, value: label) in sent.entries) {
+        final id = shown.id;
+        if (id == null) continue;
+        final row = await _tickRow(txn, id);
+        if (row == null) continue;
+        final current = Task.fromMap(row);
+        final sameOccurrence = current.occurrence == shown.occurrence;
+        final waits = later.contains(shown);
+        if (sameOccurrence && current.done) {
+          await _reopen(
+            txn,
+            current,
+            row['uuid'] as String,
+            now,
+            waits ? Stage.notStarted : Stage.inProgress,
+          );
+        }
         await txn.update(
           _tasks,
-          task.toMap(),
+          {
+            'agent': label,
+            'agent_state': AgentState.waiting,
+            if (sameOccurrence &&
+                !current.done &&
+                !waits &&
+                current.startedAt == null)
+              'started_at': now,
+          },
           where: 'id = ?',
-          whereArgs: [task.id],
-        );
-        if (!taken.contains(task.id)) continue;
-        await txn.rawDelete(
-          'DELETE FROM $_completions WHERE id = '
-          '(SELECT MAX(id) FROM $_completions WHERE task_id = ?)',
-          [task.id],
+          whereArgs: [id],
         );
       }
     });

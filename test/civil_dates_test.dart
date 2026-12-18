@@ -239,6 +239,37 @@ void main() {
     expect(month.dayAt(cell.center), last.calendar);
   });
 
+  test(
+    'repeating Undo restores a skipped civil date and keeps fresh edits',
+    () async {
+      final db = AppDatabase.named('skipped_day_undo.db');
+      addTearDown(db.close);
+      final skipped = CivilDate.tryParse('2011-12-30')!;
+      final following = CivilDate.tryParse('2011-12-31')!;
+      final shown = await db.insert(
+        task('Skipped day', day: skipped, repeat: Repeat.daily),
+      );
+      final now = DateTime(2011, 12, 29, 12).millisecondsSinceEpoch;
+      final next = (await db.complete(shown, now))!;
+      expect(next.dueDate, following);
+      expect(next.occurrence, isNot(shown.occurrence));
+
+      // In Apia this reschedule has the same projected local midnight as
+      // December 31. Undo must recognize that the current date was edited.
+      await db.update(next.copyWith(dueDate: skipped));
+      expect(await db.undoCompletion(shown), isFalse);
+      expect(await db.getCompletions(0), hasLength(1));
+
+      await db.update(next.copyWith(notes: 'Later edit'));
+      expect(await db.undoCompletion(shown), isTrue);
+      final restored = (await db.getTask(shown.id!))!;
+      expect(restored.dueDate, skipped);
+      expect(restored.toMap()['due_at'], isNull);
+      expect(restored.notes, 'Later edit');
+      expect(await db.getCompletions(0), isEmpty);
+    },
+  );
+
   test('a skipped alarm day has no instant but a real lead day can book', () {
     final apia = tz.getLocation('Pacific/Apia');
     final skipped = CivilDate.tryParse('2011-12-30')!;
@@ -267,6 +298,8 @@ void main() {
       addTearDown(db.close);
       var raw = await db.database;
       await dropCivilDateColumn(raw);
+      await raw.execute('ALTER TABLE tasks DROP COLUMN tick_mark');
+      await raw.execute('DROP TABLE task_tick_outbox');
       final legacyAt = DateTime.utc(2026, 3, 28, 15).millisecondsSinceEpoch;
       final legacy = await raw.insert('tasks', {
         'title': 'Legacy',

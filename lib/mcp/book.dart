@@ -223,6 +223,19 @@ class Book {
     return home?.uuid ?? homeUuid;
   }
 
+  /// The live log for this completion. A legacy write can retain an earlier
+  /// mark even after its log was deleted or another completion took place.
+  ServerRow? completionOf(Held held) {
+    final at = held.task.completedAt;
+    if (at == null) return null;
+    bool matches(ServerRow log) =>
+        log.data?['task_uuid'] == held.uuid && _int(log.data?['done_at']) == at;
+    final mark = held.task.tickMark;
+    final marked = mark == null ? null : row('completions', mark);
+    if (marked != null && !marked.deleted && matches(marked)) return marked;
+    return _live('completions').where(matches).firstOrNull;
+  }
+
   List<Tick> get ticks => [
     for (final r in _live('completions'))
       Tick(

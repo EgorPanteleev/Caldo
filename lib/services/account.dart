@@ -513,8 +513,9 @@ class _Server extends SyncServer {
     Map<String, TaskMutation> edits,
   ) async {
     try {
+      final guarded = edits.values.any((edit) => edit.requiresCompletionRpc);
       final result = await _client.rpc(
-        'sync_push_task_edits',
+        guarded ? 'sync_push_task_changes' : 'sync_push_task_edits',
         params: {
           'rows': [
             for (final r in rows)

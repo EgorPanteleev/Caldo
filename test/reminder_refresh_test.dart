@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:caldo/db/database.dart';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/services/background.dart';
+import 'package:caldo/services/reminders.dart';
 import 'package:caldo/utils/days.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -48,6 +51,7 @@ void main() {
       );
       final shown = {first.id!};
       final pending = {first.id!: 'old time', second.id!: 'old time'};
+      final occurrences = <int, String>{};
       var clears = 0;
       var failNextBooking = true;
       messenger.setMockMethodCallHandler(notifications, (call) async {
@@ -67,7 +71,10 @@ void main() {
               throw PlatformException(code: 'alarm-unavailable');
             }
             final args = call.arguments as Map;
-            pending[args['id'] as int] = args['scheduledDateTime'] as String;
+            final id = args['id'] as int;
+            pending[id] = args['scheduledDateTime'] as String;
+            final payload = jsonDecode(args['payload'] as String) as Map;
+            occurrences[id] = payload['occurrence'] as String;
             return null;
           case 'cancel':
             final id = (call.arguments as Map)['id'] as int;
@@ -115,6 +122,26 @@ void main() {
       expect(pending.keys, unorderedEquals([first.id, second.id]));
       expect(pending[first.id], isNot(berlin));
       expect(shown, {first.id!});
+
+      // A regular diff also needs to see a change of epoch when the local
+      // wall time stays at the same hour, without a pending-alarm reset.
+      final pacific = pending[first.id];
+      zone = 'Europe/Berlin';
+      final reminders = Reminders.instance;
+      expect(await reminders.refreshZone(), isTrue);
+      expect(await reminders.sync([first, second]), isTrue);
+      expect(pending[first.id], berlin);
+      expect(pending[first.id], isNot(pacific));
+      expect(clears, 3);
+
+      // Undo can change the occurrence while leaving the alarm time and
+      // every visible string intact. Refresh the action token in that case.
+      final reopened = first.copyWith(tickMark: 'undo');
+      expect(occurrences[first.id], first.occurrence);
+      expect(await reminders.sync([reopened, second]), isTrue);
+      expect(pending[first.id], berlin);
+      expect(occurrences[first.id], reopened.occurrence);
+      expect(clears, 3);
     },
   );
 }

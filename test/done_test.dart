@@ -1,5 +1,6 @@
 import 'package:caldo/db/database.dart';
 import 'package:caldo/models/completion.dart';
+import 'package:caldo/models/task.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/done_screen.dart';
@@ -14,6 +15,111 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'support/test_db.dart';
 
 void main() {
+  group('occurrence commands', () {
+    final db = AppDatabase.instance;
+    final day = DateTime(2026, 12, 14);
+    final now = day.millisecondsSinceEpoch;
+
+    Future<Task> add({Repeat repeat = Repeat.none}) => db.insert(
+      Task(
+        listId: 1,
+        title: 'Water',
+        dueAt: now,
+        repeat: repeat,
+        createdAt: now,
+      ),
+    );
+
+    test(
+      'concurrent one-off tick requests write one current Done snapshot',
+      () async {
+        final shown = await add();
+        await db.update(shown.copyWith(title: 'New title', notes: 'New notes'));
+        final results = await Future.wait([
+          db.complete(shown, now),
+          db.setDone(shown.id!, shown.occurrence, done: true, now: now + 1),
+        ]);
+        expect(results.whereType<Task>(), hasLength(1));
+        expect((await db.getTask(shown.id!))!.notes, 'New notes');
+        expect((await db.getCompletions(0)).single.title, 'New title');
+      },
+    );
+
+    test(
+      'old widget and reminder actions cannot advance the new recurrence',
+      () async {
+        final shown = await add(repeat: Repeat.daily);
+        final next = (await db.complete(shown, now))!;
+        expect(next.dueDay, DateTime(2026, 12, 15));
+        expect(
+          await db.setDone(
+            shown.id!,
+            shown.occurrence,
+            done: true,
+            now: now + 1,
+          ),
+          isNull,
+        );
+        expect(
+          await db.setDone(shown.id!, null, done: true, now: now + 1),
+          isNull,
+        );
+        expect(
+          await db.setDone(next.id!, next.occurrence, done: true, now: now + 2),
+          isNotNull,
+        );
+        expect((await db.getTask(shown.id!))!.dueDay, DateTime(2026, 12, 16));
+        expect(await db.getCompletions(0), hasLength(2));
+      },
+    );
+
+    test('undo keeps fresh fields and retires its old occurrence', () async {
+      final shown = await add(repeat: Repeat.daily);
+      final next = (await db.complete(shown, now))!;
+      await db.update(next.copyWith(notes: 'Edited after the tick'));
+      expect(await db.undoCompletion(shown), isTrue);
+      final restored = (await db.getTask(shown.id!))!;
+      expect(restored.dueDay, day);
+      expect(restored.notes, 'Edited after the tick');
+      expect(await db.getCompletions(0), isEmpty);
+      expect(await db.complete(shown, now), isNull);
+      expect(await db.complete(restored, now), isNotNull);
+      expect(await db.undoCompletion(shown), isFalse);
+      expect(await db.getCompletions(0), hasLength(1));
+    });
+
+    test('a rescheduled or deleted task cannot record a stale tick', () async {
+      final shown = await add();
+      await db.update(shown.copyWith(dueAt: now + 86400000));
+      expect(await db.complete(shown, now), isNull);
+      final moved = (await db.getTask(shown.id!))!;
+      await db.delete(shown.id!);
+      expect(await db.complete(moved, now), isNull);
+      expect(await db.getCompletions(0), isEmpty);
+    });
+
+    test(
+      'an optimistic one-off widget untick targets only the tick it saw',
+      () async {
+        final shown = await add();
+        await db.complete(shown, now);
+        expect(
+          await db.setDone(shown.id!, shown.occurrence, done: false, now: now),
+          isNotNull,
+        );
+        final reopened = (await db.getTask(shown.id!))!;
+        expect(reopened.done, isFalse);
+        await db.complete(reopened, now);
+        expect(
+          await db.setDone(shown.id!, shown.occurrence, done: false, now: now),
+          isNull,
+        );
+        expect((await db.getTask(shown.id!))!.done, isTrue);
+        expect(await db.getCompletions(0), hasLength(1));
+      },
+    );
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initTestDatabase);
   setUp(resetTestDatabase);

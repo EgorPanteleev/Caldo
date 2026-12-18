@@ -83,6 +83,7 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
         val colour: Int,
         /** Its time written in red, as the app writes an overdue task's. */
         val late: Boolean,
+        val occurrence: String? = null,
         /** Set for an event from the phone's calendars, which is no task. */
         val event: PhoneEvents.Event? = null,
     )
@@ -138,6 +139,7 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
                 minute = minute,
                 end = if (task.isNull("end")) null else task.optInt("end"),
                 done = done,
+                occurrence = task.optString("occurrence").ifEmpty { null },
                 colour = task.getLong("colour").toInt(),
                 // `Task.isOverdue`: an earlier day, or a time today gone by —
                 // by the app's reckoning from the minute it is due, not the
@@ -456,7 +458,10 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
         // box adds what it now shows.
         setOnCheckedChangeResponse(
             R.id.widget_tick,
-            RemoteViews.RemoteResponse.fromFillInIntent(fillIn(TodayWidget.OP_TOGGLE, row.id)),
+            RemoteViews.RemoteResponse.fromFillInIntent(
+                fillIn(TodayWidget.OP_TOGGLE, row.id)
+                    .putExtra(TodayWidget.EXTRA_OCCURRENCE, row.occurrence),
+            ),
         )
         setOnClickFillInIntent(R.id.widget_card, fillIn(TodayWidget.OP_OPEN, row.id))
     }
@@ -565,7 +570,18 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
         // is the colour itself.
         setInt(R.id.widget_tick, "setImageAlpha", if (row.done) 255 else RIM)
         setViewVisibility(R.id.widget_check, if (row.done) View.VISIBLE else View.GONE)
-        setOnClickPendingIntent(R.id.widget_tick_area, tap(TodayWidget.OP_TOGGLE, row.id))
+        setOnClickPendingIntent(
+            R.id.widget_tick_area,
+            tap(TodayWidget.OP_TOGGLE, row.id) { intent ->
+                intent.data = intent.data?.buildUpon()
+                    ?.appendPath(row.occurrence.orEmpty())
+                    ?.appendPath(row.done.toString())
+                    ?.build()
+                intent
+                    .putExtra(TodayWidget.EXTRA_OCCURRENCE, row.occurrence)
+                    .putExtra(TodayWidget.EXTRA_DONE, !row.done)
+            },
+        )
         setOnClickPendingIntent(R.id.widget_card, tap(TodayWidget.OP_OPEN, row.id))
     }
 
