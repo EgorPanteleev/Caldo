@@ -637,8 +637,8 @@ class AppDatabase {
       _tasks,
       where: '(due_at >= ? AND due_at < ?) OR (due_day >= ? AND due_day < ?)',
       whereArgs: [
-        from.millisecondsSinceEpoch,
-        to.millisecondsSinceEpoch,
+        _localBoundary(from),
+        _localBoundary(to),
         CivilDate.of(from).toString(),
         CivilDate.of(to).toString(),
       ],
@@ -646,6 +646,12 @@ class AppDatabase {
     );
     return rows.map(Task.fromMap).toList();
   }
+
+  // The calendar uses UTC as a carrier for a day that the local zone skipped.
+  // The timed range still starts and ends at the local wall-clock boundary.
+  static int _localBoundary(DateTime day) => day.isUtc
+      ? CivilDate.of(day).atLocal().millisecondsSinceEpoch
+      : day.millisecondsSinceEpoch;
 
   /// Tasks with no due date at all — they belong to their list only.
   Future<List<Task>> getUndated() async {
@@ -673,10 +679,7 @@ class AppDatabase {
     final rows = await db.query(
       _tasks,
       where: 'done = 0 AND (due_at < ? OR due_day < ?)',
-      whereArgs: [
-        before.millisecondsSinceEpoch,
-        CivilDate.of(before).toString(),
-      ],
+      whereArgs: [_localBoundary(before), CivilDate.of(before).toString()],
       // High priority first and then however late each one is, unless the
       // backlog has been dragged into an order of its own — the rule a day
       // nobody has arranged follows (`TaskProvider._compare`).

@@ -172,8 +172,14 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
         // `Dates.dayDate` writes it.
         val label = SimpleDateFormat(TodayWidget.pattern(locale, "EEEdMMM", "EEE, d MMM"), locale)
         val labelYear = SimpleDateFormat(TodayWidget.pattern(locale, "yEEEdMMM", "EEE, d MMM yyyy"), locale)
+        // A date-only label must also work when this zone skipped that day.
+        val civil = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val utc = TimeZone.getTimeZone("UTC")
+        civil.timeZone = utc
+        label.timeZone = utc
+        labelYear.timeZone = utc
         fun date(day: String) = TodayWidget.capitalised(
-            (if (day.take(4) == today.take(4)) label else labelYear).format(iso.parse(day)!!),
+            (if (day.take(4) == today.take(4)) label else labelYear).format(civil.parse(day)!!),
             locale,
         )
         // A day's key is its date as a number, 20261102; the backlog's is 0.

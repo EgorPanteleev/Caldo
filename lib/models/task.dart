@@ -30,8 +30,12 @@ class Repeat {
   /// on the due date's day.
   final bool monthEnd;
 
-  /// The last day a round may fall on, or null for no end.
-  final DateTime? until;
+  final DateTime? _until;
+
+  /// The last calendar day a round may fall on, or null for no end.
+  DateTime? get until => _end?.calendar;
+
+  CivilDate? get _end => _until == null ? null : CivilDate.of(_until);
 
   /// How many rounds are left, this one included, or null for no count.
   final int? left;
@@ -41,9 +45,9 @@ class Repeat {
     this.every = 1,
     this.weekdays = const {},
     this.monthEnd = false,
-    this.until,
+    DateTime? until,
     this.left,
-  });
+  }) : _until = until;
 
   static const none = Repeat();
   static const daily = Repeat(unit: RepeatUnit.day);
@@ -62,7 +66,7 @@ class Repeat {
       every == 1 &&
       weekdays.isEmpty &&
       !monthEnd &&
-      until == null &&
+      _until == null &&
       left == null;
 
   static const _names = {
@@ -86,16 +90,13 @@ class Repeat {
     if (_plain) {
       return _names.entries.firstWhere((e) => e.value == unit).key;
     }
-    final u = until;
+    final end = _end;
     return [
       'FREQ=${_freq[unit]}',
       if (every != 1) 'INTERVAL=$every',
       if (weekdays.isNotEmpty) 'BYDAY=${(weekdays.toList()..sort()).join(',')}',
       if (monthEnd) 'BYMONTHDAY=-1',
-      if (u != null)
-        'UNTIL=${u.year.toString().padLeft(4, '0')}'
-            '${u.month.toString().padLeft(2, '0')}'
-            '${u.day.toString().padLeft(2, '0')}',
+      if (end != null) "UNTIL=${end.toString().replaceAll('-', '')}",
       if (left != null) 'COUNT=$left',
     ].join(';');
   }
@@ -127,7 +128,10 @@ class Repeat {
           .toSet(),
       monthEnd: parts['BYMONTHDAY'] == '-1',
       until: untilText != null && untilText.length == 8
-          ? DateTime.tryParse(untilText)
+          ? CivilDate.tryParse(
+              '${untilText.substring(0, 4)}-${untilText.substring(4, 6)}-'
+              '${untilText.substring(6)}',
+            )?.asUtc
           : null,
       left: int.tryParse(parts['COUNT'] ?? ''),
     );
@@ -147,7 +151,7 @@ class Repeat {
     every: every ?? this.every,
     weekdays: weekdays ?? this.weekdays,
     monthEnd: monthEnd ?? this.monthEnd,
-    until: clearUntil ? null : (until ?? this.until),
+    until: clearUntil ? null : (until ?? _until),
     left: clearLeft ? null : (left ?? this.left),
   );
 
@@ -171,8 +175,8 @@ class Repeat {
         monthEnd ? _monthEnd(from, every) : _shiftMonths(from, every),
       RepeatUnit.year => _shiftMonths(from, 12 * every),
     };
-    final end = until;
-    if (end != null && CivilDate.of(next).compareTo(CivilDate.of(end)) > 0) {
+    final end = _end;
+    if (end != null && CivilDate.of(next).compareTo(end) > 0) {
       return null;
     }
     return next;
@@ -228,7 +232,7 @@ class Repeat {
       other.weekdays.length == weekdays.length &&
       other.weekdays.containsAll(weekdays) &&
       other.monthEnd == monthEnd &&
-      other.until == until &&
+      other._end == _end &&
       other.left == left;
 
   @override
@@ -237,7 +241,7 @@ class Repeat {
     every,
     Object.hashAllUnordered(weekdays),
     monthEnd,
-    until,
+    _end,
     left,
   );
 
@@ -679,17 +683,18 @@ class Task {
       : _dueDate ?? (_dueAt == null ? null : CivilDate.fromLegacy(_dueAt));
 
   /// Existing views compare dated tasks with local instants for ordering.
-  int? get dueAt => dueDate?.local.millisecondsSinceEpoch ?? _dueAt;
+  int? get dueAt => dueDate?.atLocal().millisecondsSinceEpoch ?? _dueAt;
 
-  /// A timed task's instant, or the local projection of a calendar date.
+  /// A timed task's instant, or an all-day task's calendar key.
   DateTime? get due =>
-      dueDate?.local ??
+      dueDate?.calendar ??
       (_dueAt == null ? null : DateTime.fromMillisecondsSinceEpoch(_dueAt));
 
   /// The due date with the time stripped — the calendar day this task sits on.
   DateTime? get dueDay {
+    if (dueDate case final day?) return day.calendar;
     final d = due;
-    return d == null ? null : DateTime(d.year, d.month, d.day);
+    return d == null ? null : dayOf(d);
   }
 
   /// True when an open task's due moment is already in the past. All-day tasks

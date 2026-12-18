@@ -9,8 +9,7 @@
 /// from one day to another goes through here.
 library;
 
-/// A date independent of the device's timezone. Project it into local time
-/// only when drawing a calendar cell or choosing when to set an alarm.
+/// A date independent of the device's timezone.
 final class CivilDate implements Comparable<CivilDate> {
   final int year;
   final int month;
@@ -40,10 +39,11 @@ final class CivilDate implements Comparable<CivilDate> {
   /// UTC is used as a calendar for arithmetic, never as this date's due time.
   DateTime get asUtc => DateTime.utc(year, month, day);
 
-  DateTime get local => atLocal();
+  /// A day for calendar keys and formatting. Pass its components to the
+  /// timezone when choosing an actual wall-clock time.
+  DateTime get calendar => calendarDay(year, month, day);
 
-  DateTime atLocal({int days = 0, int minutes = 0}) =>
-      DateTime(year, month, day + days, 0, minutes);
+  DateTime atLocal({int minutes = 0}) => DateTime(year, month, day, 0, minutes);
 
   @override
   int compareTo(CivilDate other) => asUtc.compareTo(other.asUtc);
@@ -65,12 +65,28 @@ final class CivilDate implements Comparable<CivilDate> {
 }
 
 /// Strips the time from [date], giving the calendar day it belongs to.
-DateTime dayOf(DateTime date) => DateTime(date.year, date.month, date.day);
+DateTime dayOf(DateTime date) => calendarDay(date.year, date.month, date.day);
 
 /// The day [days] calendar days after [day]'s (before it, if negative), at
-/// its midnight.
+/// its calendar key.
 DateTime addDays(DateTime day, int days) =>
-    DateTime(day.year, day.month, day.day + days);
+    calendarDay(day.year, day.month, day.day + days);
+
+/// A calendar key from date fields, with the usual month and day overflow.
+DateTime calendarDay(int year, int month, [int day = 1]) {
+  final local = DateTime(year, month, day);
+  if (local.year == year && local.month == month && local.day == day) {
+    return local;
+  }
+  // Normalize month/day overflow in the calendar first. A timezone can skip
+  // a whole day (Apia lost 30 Dec 2011), so use UTC to carry that date's fields.
+  final civil = DateTime.utc(year, month, day);
+  return local.year == civil.year &&
+          local.month == civil.month &&
+          local.day == civil.day
+      ? local
+      : civil;
+}
 
 /// Whole calendar days from [from]'s day to [to]'s. Counted in UTC, so the
 /// hour a daylight saving change adds or drops cannot round a day away.

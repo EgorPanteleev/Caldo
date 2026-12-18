@@ -1,18 +1,25 @@
 import 'dart:convert';
+import 'dart:ui';
 
 import 'package:caldo/db/database.dart';
 import 'package:caldo/db/sync_store.dart';
 import 'package:caldo/mcp/book.dart';
+import 'package:caldo/mcp/tools.dart';
 import 'package:caldo/models/task.dart';
+import 'package:caldo/providers/task_provider.dart' show TaskProvider;
 import 'package:caldo/services/backup.dart';
 import 'package:caldo/services/reminders.dart';
 import 'package:caldo/services/sync.dart';
+import 'package:caldo/services/today_widget.dart';
+import 'package:caldo/utils/dates.dart';
 import 'package:caldo/utils/days.dart';
+import 'package:caldo/widgets/month_grid.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'support/fake_remote.dart';
 import 'support/fake_server.dart';
 import 'support/test_db.dart';
 
@@ -23,6 +30,8 @@ void main() {
     initTestDatabase();
     tzdata.initializeTimeZones();
   });
+
+  setUp(resetTestDatabase);
 
   final march = CivilDate.of(DateTime.utc(2026, 3, 29));
   final instant = DateTime.utc(2026, 3, 29, 1, 30).millisecondsSinceEpoch;
@@ -84,6 +93,172 @@ void main() {
       expect(CivilDate.tryParse('2026-03-29T00:00:00Z'), isNull);
     },
   );
+
+  test('a skipped local day survives the task and recurrence round trip', () {
+    const date = '2011-12-30';
+    const rule = 'FREQ=DAILY;UNTIL=20111230';
+    final stored = Task.fromMap({
+      'title': 'Skipped day',
+      'created_at': 0,
+      'due_at': date,
+      'repeat_rule': rule,
+    });
+    final skipped = CivilDate.tryParse(date)!;
+    final previous = DateTime(2011, 12, 29);
+    final following = DateTime(2011, 12, 31);
+    expect(stored.dueDate, skipped);
+    expect(CivilDate.of(stored.due!), skipped);
+    expect(CivilDate.of(stored.dueDay!), skipped);
+    expect(Dates.dayDate(stored.due!), contains('30'));
+    expect(stored.repeat.toRule(), rule);
+    expect(CivilDate.of(stored.repeat.until!), skipped);
+    expect(stored.repeat.next(skipped.asUtc), isNull);
+
+    final repeating = stored.copyWith(dueDate: CivilDate.of(previous));
+    final rolled = repeating.completed(previous.millisecondsSinceEpoch);
+    expect(rolled.dueDate, skipped);
+    expect(rolled.repeat.toRule(), rule);
+    expect(rolled.completed(following.millisecondsSinceEpoch).done, isTrue);
+    expect(addDays(previous, 1), stored.dueDay);
+    expect(addDays(stored.dueDay!, 1), following);
+    expect(addDays(following, -1), stored.dueDay);
+  });
+
+  test(
+    'a skipped date still has its own calendar cell and stored rows',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final source = AppDatabase.instance;
+      final target = AppDatabase.named('skipped_day_restore.db');
+      addTearDown(source.close);
+      addTearDown(target.close);
+      final provider = TaskProvider();
+      addTearDown(provider.dispose);
+      final skipped = CivilDate.tryParse('2011-12-30')!;
+      final next = DateTime(2011, 12, 31);
+      const rule = 'FREQ=DAILY;UNTIL=20111230';
+      final repeated = task(
+        'Skipped date',
+        day: skipped,
+        repeat: Repeat.fromRule(rule),
+      );
+      final savedTask = await source.insert(repeated);
+      final following = await source.insert(
+        task('Following date', day: CivilDate.of(next)).copyWith(id: 2),
+      );
+      final previous = await source.insert(
+        task(
+          'Previous evening',
+          time: DateTime(2011, 12, 29, 23).millisecondsSinceEpoch,
+        ).copyWith(id: 3),
+      );
+
+      final month = DateTime(2011, 12);
+      final layout = MonthLayout(
+        month: month,
+        mondayFirst: true,
+        selected: skipped.calendar,
+        weekCollapse: 0,
+        size: const Size(350, 300),
+      );
+      final cell = layout.rectOf(skipped.calendar)!;
+      expect(cell, isNot(layout.rectOf(next)));
+      expect(layout.dayAt(cell.center), skipped.calendar);
+      await provider.loadMonth(month);
+      expect(
+        provider.tasksForDay(layout.dayAt(cell.center)!).single.id,
+        savedTask.id,
+      );
+      expect(provider.tasksForDay(next).single.id, following.id);
+
+      await provider.readAgenda();
+      TodayWidget.enable();
+      await TodayWidget.publish(provider);
+      final prefs = await SharedPreferences.getInstance();
+      final widgetCopy = jsonDecode(prefs.getString(TodayWidget.key)!) as Map;
+      final widgetTask = (widgetCopy['tasks'] as List).singleWhere(
+        (row) => row['id'] == savedTask.id,
+      );
+      expect(widgetTask['day'], skipped.toString());
+
+      final window = await source.getTasksInRange(skipped.calendar, next);
+      expect(window.single.id, savedTask.id);
+      expect(
+        (await source.getOverdue(skipped.calendar)).single.id,
+        previous.id,
+      );
+
+      final server = FakeServer(revisioned: true);
+      await Sync(SyncStore(source), server: server).run();
+      await Sync(SyncStore(target), server: server).run();
+      final roundTrip = (await target.getTasks()).singleWhere(
+        (task) => task.title == repeated.title,
+      );
+      expect(roundTrip.dueDate, skipped);
+      expect(roundTrip.repeat.toRule(), rule);
+
+      final caldo = Caldo(
+        FakeRemote(server),
+        now: () => DateTime(2011, 12, 29),
+      );
+      await caldo.refresh();
+      await caldo.tools.singleWhere((tool) => tool.name == 'add_task').run({
+        'title': 'MCP skipped',
+        'date': skipped.toString(),
+        'repeat': rule,
+      });
+      final agenda = await caldo.tools
+          .singleWhere((tool) => tool.name == 'agenda')
+          .run({'from': skipped.toString(), 'days': 1});
+      expect(agenda, contains('MCP skipped'));
+      final held = caldo.book.tasks.singleWhere(
+        (h) => h.task.title == 'MCP skipped',
+      );
+      expect(held.task.dueDate, skipped);
+      expect(held.task.repeat.toRule(), rule);
+
+      final backup = Backup.decode((await Backup.take()).encode());
+      await target.replaceAll(backup.tables);
+      final restored = (await target.getTask(savedTask.id!))!;
+      expect(restored.dueDay, skipped.calendar);
+      expect(restored.repeat.toRule(), rule);
+      expect((await target.getTask(previous.id!))!.dueAt, previous.dueAt);
+    },
+  );
+
+  test('a calendar month retains its last day in a zone that skipped it', () {
+    final last = CivilDate.tryParse('1994-12-31')!;
+    final month = MonthLayout(
+      month: DateTime(1994, 12),
+      mondayFirst: true,
+      selected: last.calendar,
+      weekCollapse: 0,
+      size: const Size(350, 300),
+    );
+    final cell = month.rectOf(last.calendar)!;
+    expect(month.dayAt(cell.center), last.calendar);
+  });
+
+  test('a skipped alarm day has no instant but a real lead day can book', () {
+    final apia = tz.getLocation('Pacific/Apia');
+    final skipped = CivilDate.tryParse('2011-12-30')!;
+    final allDay = task('Skipped day', day: skipped);
+    expect(Reminders.whenToAnnounce(allDay, 9 * 60, zone: apia), isNull);
+    final early = allDay.copyWith(remindBefore: Duration.minutesPerDay);
+    expect(
+      Reminders.whenToAnnounce(early, 9 * 60, zone: apia)?.toUtc(),
+      DateTime.utc(2011, 12, 29, 19),
+    );
+    final next = task('Next day', day: CivilDate.tryParse('2011-12-31'));
+    expect(
+      Reminders.whenToAnnounce(
+        next.copyWith(remindBefore: Duration.minutesPerDay),
+        9 * 60,
+        zone: apia,
+      ),
+      isNull,
+    );
+  });
 
   test(
     'v20 upgrades visible legacy dates without stamping a sync edit',

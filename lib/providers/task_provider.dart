@@ -336,8 +336,8 @@ class TaskProvider extends ChangeNotifier {
 
   Future<void> _readMonth(DateTime date) async {
     _month = DateTime(date.year, date.month);
-    final from = DateTime(_month.year, _month.month - 1, 1 - 7);
-    final to = DateTime(_month.year, _month.month + 2, 1 + 7);
+    final from = addDays(DateTime(_month.year, _month.month - 1), -7);
+    final to = addDays(DateTime(_month.year, _month.month + 2), 7);
     final tasks = await _db.getTasksInRange(from, to);
     _allByDay = _groupByDay(tasks);
     _narrow();

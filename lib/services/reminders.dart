@@ -19,6 +19,7 @@ import '../models/task_list.dart';
 import '../providers/task_provider.dart' show TaskProvider, dayOf, daysBetween;
 import '../theme/app_theme.dart' show AppColors;
 import '../utils/dates.dart';
+import '../utils/days.dart' show CivilDate;
 import '../utils/platform.dart';
 import 'background.dart';
 import 'desktop.dart';
@@ -694,18 +695,22 @@ class Reminders {
     if (before != null && before < 0) return null;
     if (task.dueDate case final day?) {
       final days = (before ?? 0) ~/ Duration.minutesPerDay;
-      // The hour of the day, not so many minutes after its midnight: on the
-      // day the clocks change those are an hour apart.
-      return zone == null
-          ? day.atLocal(days: -days, minutes: allDayMinutes)
+      final alarmDay = CivilDate.of(
+        DateTime.utc(day.year, day.month, day.day - days),
+      );
+      // Resolve the wall time in the alarm zone. If the entire date was
+      // skipped, there is no alarm instant for that day.
+      final at = zone == null
+          ? alarmDay.atLocal(minutes: allDayMinutes)
           : tz.TZDateTime(
               zone,
-              day.year,
-              day.month,
-              day.day - days,
+              alarmDay.year,
+              alarmDay.month,
+              alarmDay.day,
               0,
               allDayMinutes,
             );
+      return CivilDate.of(at) == alarmDay ? at : null;
     }
     return task.due?.subtract(Duration(minutes: before ?? lead));
   }

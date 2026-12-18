@@ -208,13 +208,13 @@ class MonthLayout {
     required this.size,
   });
 
-  late final DateTime first = DateTime(month.year, month.month);
+  late final DateTime first = calendarDay(month.year, month.month);
 
   // Sunday is weekday 7 in Dart, so it needs folding back to column 0.
   late final int lead = mondayFirst ? first.weekday - 1 : first.weekday % 7;
 
   late final int rows =
-      ((lead + DateTime(month.year, month.month + 1, 0).day) / 7).ceil();
+      ((lead + DateTime.utc(month.year, month.month + 1, 0).day) / 7).ceil();
 
   /// The row holding the selected day — the one that stays when the grid is
   /// squeezed down to a single week.

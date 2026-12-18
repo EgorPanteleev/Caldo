@@ -173,7 +173,7 @@ class Caldo {
     }
     var shown = false;
     for (var i = 0; i < days; i++) {
-      final day = DateTime(from.year, from.month, from.day + i);
+      final day = addDays(from, i);
       final mine = [
         for (final h in tasks)
           if (h.task.dueDay == day && (withDone || !h.task.done)) h,
@@ -193,7 +193,7 @@ class Caldo {
       }
     }
     if (!shown) {
-      final last = DateTime(from.year, from.month, from.day + days - 1);
+      final last = addDays(from, days - 1);
       out.writeln('\nNothing from ${_dayName(from)} to ${_dayName(last)}.');
     }
     if (undated) {
@@ -739,10 +739,7 @@ class Caldo {
 
   // ---- Words ------------------------------------------------------------
 
-  DateTime get _today {
-    final n = _now();
-    return DateTime(n.year, n.month, n.day);
-  }
+  DateTime get _today => dayOf(_now());
 
   DateTime _day(Object? text) {
     final t = (text as String? ?? '').trim().toLowerCase();
@@ -751,15 +748,11 @@ class Caldo {
       case 'today':
         return today;
       case 'tomorrow':
-        return DateTime(today.year, today.month, today.day + 1);
+        return addDays(today, 1);
       case 'yesterday':
-        return DateTime(today.year, today.month, today.day - 1);
+        return addDays(today, -1);
     }
-    final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(t);
-    if (m != null) {
-      final d = DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!));
-      if (d.month == int.parse(m[2]!) && d.day == int.parse(m[3]!)) return d;
-    }
+    if (CivilDate.tryParse(t) case final date?) return date.calendar;
     throw Refusal('"$text" is not a date: use YYYY-MM-DD, today or tomorrow.');
   }
 

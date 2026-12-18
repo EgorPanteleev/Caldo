@@ -172,10 +172,7 @@ class _CalendarScreenState extends State<CalendarScreen>
       _goToPage((_controller.page?.round() ?? _basePage) + months);
       return;
     }
-    _selectDay(
-      DateTime(_selected.year, _selected.month, _selected.day + days),
-      openSheet: false,
-    );
+    _selectDay(addDays(_selected, days), openSheet: false);
   }
 
   @override
@@ -443,9 +440,9 @@ class _CalendarScreenState extends State<CalendarScreen>
 
   /// How many week rows the grid of [month] needs.
   int _rowsOf(DateTime month, bool mondayFirst) {
-    final first = DateTime(month.year, month.month);
+    final first = calendarDay(month.year, month.month);
     final lead = mondayFirst ? first.weekday - 1 : first.weekday % 7;
-    final days = DateTime(month.year, month.month + 1, 0).day;
+    final days = DateTime.utc(month.year, month.month + 1, 0).day;
     return ((lead + days) / 7).ceil();
   }
 
@@ -482,13 +479,8 @@ class _CalendarScreenState extends State<CalendarScreen>
   DateTime _monthOfPage(int page) =>
       DateTime(_baseMonth.year, _baseMonth.month + (page - _basePage));
 
-  DateTime _dayOfPage(int page) => page == _heldPage
-      ? _heldDay!
-      : DateTime(
-          _dayAnchor.year,
-          _dayAnchor.month,
-          _dayAnchor.day + (page - _baseDayPage),
-        );
+  DateTime _dayOfPage(int page) =>
+      page == _heldPage ? _heldDay! : addDays(_dayAnchor, page - _baseDayPage);
 
   /// The furthest the day pager slides past every day between: the six
   /// weeks a month's grid can show.
@@ -527,11 +519,7 @@ class _CalendarScreenState extends State<CalendarScreen>
       setState(() {
         _heldPage = current;
         _heldDay = leaving;
-        _dayAnchor = DateTime(
-          day.year,
-          day.month,
-          day.day - (target - _baseDayPage),
-        );
+        _dayAnchor = addDays(day, -(target - _baseDayPage));
       });
     }
     await _dayController.animateToPage(
@@ -563,11 +551,8 @@ class _CalendarScreenState extends State<CalendarScreen>
   }
 
   /// The first day of the week [day] is in, as Settings starts weeks.
-  static DateTime _weekStartOf(DateTime day, bool mondayFirst) => DateTime(
-    day.year,
-    day.month,
-    day.day - (mondayFirst ? day.weekday - 1 : day.weekday % 7),
-  );
+  static DateTime _weekStartOf(DateTime day, bool mondayFirst) =>
+      addDays(day, -(mondayFirst ? day.weekday - 1 : day.weekday % 7));
 
   bool get _mondayFirst => context.read<SettingsProvider>().weekStartsMonday;
 
@@ -587,11 +572,7 @@ class _CalendarScreenState extends State<CalendarScreen>
       _weekStartOf(_selected, mondayFirst),
       _selected,
     );
-    return DateTime(
-      start.year,
-      start.month,
-      start.day + (page - _baseWeekPage) * 7 + weekday,
-    );
+    return addDays(start, (page - _baseWeekPage) * 7 + weekday);
   }
 
   /// Brings the week pager round to [day]'s week: a slide to the next or
