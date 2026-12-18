@@ -264,7 +264,18 @@ void main() {
         await run('complete_task', {'id': idOf('Once')}),
         contains('Ticked off'),
       );
-      final rolled = await run('complete_task', {'id': '[${idOf('Plants')}]'});
+      final plantsId = '[${idOf('Plants')}]';
+      await expectLater(
+        run('complete_task', {'id': plantsId}),
+        throwsA(isA<Refusal>()),
+      );
+      final rolled = await run('complete_task', {
+        'id': plantsId,
+        'occurrence': caldo.book.tasks
+            .singleWhere((h) => h.task.title == 'Plants')
+            .task
+            .occurrence,
+      });
       expect(rolled, contains(iso(dayAfter(7))));
       await phone.round();
 
@@ -282,6 +293,88 @@ void main() {
       expect(once.done, isFalse);
       expect(once.stage, Stage.inProgress);
       expect(await phone.count('SELECT COUNT(*) FROM completions'), 1);
+    },
+  );
+
+  test(
+    'MCP retry of an occurrence and a local tick share one Done entry',
+    () async {
+      final at = now.millisecondsSinceEpoch;
+      final shown = await phone.db.insert(
+        Task(
+          listId: 1,
+          title: 'Water',
+          dueAt: today.millisecondsSinceEpoch,
+          createdAt: at,
+          repeat: Repeat.daily,
+        ),
+      );
+      await phone.round();
+      await caldo.refresh();
+      final id = idOf('Water');
+      expect(await run('task', {'id': id}), contains(shown.occurrence));
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await phone.db.complete(shown, at);
+      final args = {'id': id, 'occurrence': shown.occurrence};
+      await run('complete_task', args);
+      await expectLater(run('complete_task', args), throwsA(isA<Refusal>()));
+      await phone.round();
+      expect((await phone.named('Water')).dueDay, dayAfter(1));
+      expect(await phone.count('SELECT COUNT(*) FROM completions'), 1);
+
+      final next = (await phone.named('Water')).occurrence;
+      await run('complete_task', {'id': id, 'occurrence': next});
+      await phone.round();
+      expect((await phone.named('Water')).dueDay, dayAfter(2));
+      expect(await phone.count('SELECT COUNT(*) FROM completions'), 2);
+    },
+  );
+
+  test(
+    'an offline tick cannot restore an occurrence MCP has already undone',
+    () async {
+      server.revisioned = true;
+      final at = now.millisecondsSinceEpoch;
+      final shown = await phone.db.insert(
+        Task(listId: 1, title: 'Water', createdAt: at),
+      );
+      await phone.round();
+      await caldo.refresh();
+      final id = idOf('Water');
+      await run('complete_task', {'id': id});
+      await run('set_stage', {'id': id, 'stage': 'not_started'});
+
+      final offline = (await phone.db.complete(shown, at))!;
+      await phone.db.update(offline.copyWith(notes: 'Made offline'));
+      await phone.round();
+      final current = await phone.named('Water');
+      expect(current.done, isFalse);
+      expect(current.notes, 'Made offline');
+      expect(await phone.count('SELECT COUNT(*) FROM completions'), 0);
+    },
+  );
+
+  test(
+    'MCP compares the revision at write time before creating a tick',
+    () async {
+      await run('add_task', {'title': 'Remote'});
+      final taskId = idOf('Remote');
+      final task = caldo.book.tasks.single;
+      remote.meanwhile = () => server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: task.uuid,
+          deleted: true,
+          updatedAt: now.millisecondsSinceEpoch + 100000,
+        ),
+      ]);
+      await expectLater(
+        run('complete_task', {'id': taskId}),
+        throwsA(isA<Refusal>()),
+      );
+      await phone.round();
+      expect(await phone.count('SELECT COUNT(*) FROM tasks'), 0);
+      expect(await phone.count('SELECT COUNT(*) FROM completions'), 0);
     },
   );
 

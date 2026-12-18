@@ -40,7 +40,18 @@ class FakeServer extends SyncServer {
       final key = '$account/${r.table}/${r.uuid}';
       final held = _rows[key];
       _of[key] = (table: r.table, uuid: r.uuid);
-      if (held == null || r.updatedAt >= held.at) {
+      if (held != null &&
+          !r.deleted &&
+          r.table == 'completions' &&
+          r.uuid.length == 36 &&
+          r.uuid[14] == '8') {
+        _rows[key] = (
+          data: held.data,
+          at: held.at,
+          gone: held.gone,
+          seq: ++_seq,
+        );
+      } else if (held == null || r.updatedAt >= held.at) {
         _rows[key] = (
           data: r.deleted ? null : {...?held?.data, ...?r.data},
           at: r.updatedAt,
@@ -56,6 +67,17 @@ class FakeServer extends SyncServer {
         );
       }
     }
+  }
+
+  Future<bool> pushTaskTransition(
+    int revision,
+    SyncRow task,
+    SyncRow? log,
+  ) async {
+    final held = _rows['$account/tasks/${task.uuid}'];
+    if (held == null || held.gone || held.seq != revision) return false;
+    await push([task, ?log]);
+    return true;
   }
 
   @override
@@ -77,9 +99,36 @@ class FakeServer extends SyncServer {
       final receipt = _receipts.putIfAbsent('$account/${edit.id}', () {
         final gone = edit.snapshot == null;
         final applied = !held.gone || (!gone && edit.base == held.seq);
-        if (applied && (gone || held.gone || edit.fields.isNotEmpty)) {
+        var fields = edit.fields;
+        final guard = edit.tickGuard;
+        if (guard != null &&
+            (held.gone ||
+                guard.entries.any((e) => held.data?[e.key] != e.value))) {
+          fields = Map.of(fields);
+          final marker = fields['tick_mark'] as String?;
+          if (marker != null &&
+              !marker.startsWith('undo-') &&
+              marker != held.data?['tick_mark']) {
+            final key = '$account/completions/$marker';
+            _of[key] = (table: 'completions', uuid: marker);
+            _rows.putIfAbsent(
+              key,
+              () => (data: null, at: held.at + 1, gone: true, seq: ++_seq),
+            );
+          }
+          for (final field in {
+            ...TaskMutation.tickPreconditions,
+            'snoozed_until',
+            'started_at',
+            'agent_state',
+            'subtasks',
+          }) {
+            fields.remove(field);
+          }
+        }
+        if (applied && (gone || held.gone || fields.isNotEmpty)) {
           held = (
-            data: gone ? null : {...?held.data, ...edit.fields},
+            data: gone ? null : {...?held.data, ...fields},
             at: held.at + 1,
             gone: gone,
             seq: ++_seq,

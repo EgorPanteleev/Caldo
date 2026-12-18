@@ -374,7 +374,7 @@ class Reminders {
           wanted[task.id!] = (
             at,
             task,
-            '${at.toIso8601String()}|${task.title}|$body|$_exact|$_fullScreen|${_colourOf(task)}|${S.current.code}',
+            '${at.toIso8601String()}|${task.title}|$body|$_exact|$_fullScreen|${_colourOf(task)}|${S.current.code}|${task.occurrence}',
           );
         }
         final today = dayOf(now);
@@ -500,6 +500,9 @@ class Reminders {
         id: id,
         title: alarm.title,
         body: alarm.body,
+        payload: alarm.occurrence == null
+            ? null
+            : jsonEncode({'occurrence': alarm.occurrence}),
         notificationDetails: NotificationDetails(
           linux: LinuxNotificationDetails(
             urgency: LinuxNotificationUrgency.normal,
@@ -528,7 +531,12 @@ class Reminders {
 
   Future<void> _schedule(int id, DateTime at, Task task) {
     if (onDesktop) {
-      _alarms[id] = _Alarm(at, task.title, describe(task, at));
+      _alarms[id] = _Alarm(
+        at,
+        task.title,
+        describe(task, at),
+        occurrence: task.occurrence,
+      );
       _arm();
       return Future.value();
     }
@@ -543,6 +551,7 @@ class Reminders {
         'title': task.title,
         'text': describe(task, at),
         'colour': _colourOf(task),
+        'occurrence': task.occurrence,
         done: S.current.reminderDone,
         for (final MapEntry(key: id, value: minutes) in snoozes.entries)
           id: snoozeLabel(minutes),
@@ -673,9 +682,16 @@ class _Alarm {
   final DateTime at;
   final String title;
   final String body;
+  final String? occurrence;
 
   /// A special day's, which has nothing to be done or put off.
   final bool plain;
 
-  const _Alarm(this.at, this.title, this.body, {this.plain = false});
+  const _Alarm(
+    this.at,
+    this.title,
+    this.body, {
+    this.occurrence,
+    this.plain = false,
+  });
 }

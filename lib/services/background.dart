@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:isolate';
 import 'dart:ui';
 
@@ -76,7 +77,7 @@ class Background {
   /// [change] returns the task as it now stands.
   static Future<void> _change(
     int id,
-    Future<Task> Function(AppDatabase db, Task task) change,
+    Future<Task?> Function(AppDatabase db, Task task) change,
   ) async {
     await _prepare();
     final db = AppDatabase.instance;
@@ -88,7 +89,12 @@ class Background {
     if (task == null) {
       await Reminders.instance.dismiss(id);
     } else {
-      await Reminders.instance.reset(await change(db, task));
+      final fresh = await change(db, task) ?? await db.getTask(id);
+      if (fresh == null) {
+        await Reminders.instance.dismiss(id);
+      } else {
+        await Reminders.instance.reset(fresh);
+      }
     }
     await tasks.readAgenda();
     await TodayWidget.publish(tasks);
@@ -101,10 +107,8 @@ class Background {
   static int get _now => DateTime.now().millisecondsSinceEpoch;
 
   /// A reminder's Done: ticks the task off, unless it already is.
-  static Future<void> complete(int id) => _change(
-    id,
-    (db, task) async => task.done ? task : db.complete(task, _now),
-  );
+  static Future<void> complete(int id, {String? occurrence}) =>
+      _change(id, (db, _) => db.setDone(id, occurrence, done: true, now: _now));
 
   /// A reminder's Snooze: announces the task again [minutes] from now.
   static Future<void> snooze(int id, int minutes) =>
@@ -126,14 +130,12 @@ class Background {
   /// 12 on): the task is made to match it rather than turned over, so two
   /// taps in quick succession end where the box ended, whatever order their
   /// writes land in.
-  static Future<void> toggle(int id, {bool? done}) =>
-      _change(id, (db, task) async {
-        if (done != null && done == task.done) return task;
-        if (!task.done) return db.complete(task, _now);
-        final reopened = task.reopened();
-        await db.untick(reopened);
-        return reopened;
-      });
+  static Future<void> toggle(int id, {bool? done, String? occurrence}) =>
+      _change(
+        id,
+        (db, task) =>
+            db.setDone(id, occurrence, done: done ?? !task.done, now: _now),
+      );
 
   /// A sync round with the app closed (`DailySync.kt`); says whether the
   /// server was reached, so Android tries again soon if not. [attachments]
@@ -179,12 +181,27 @@ Future<void> onReminderAction(NotificationResponse response) async {
     // Dismiss has nothing to write: the notification is gone by the time
     // this runs, and the task stays as it was.
     if (action == Reminders.done) {
-      await Background.complete(id);
+      await Background.complete(
+        id,
+        occurrence: _reminderOccurrence(response.payload),
+      );
     } else if (Reminders.snoozes[action] case final minutes?) {
       await Background.snooze(id, minutes);
     }
   } catch (error, stack) {
     debugPrint('Reminder action $action on $id failed: $error\n$stack');
+  }
+}
+
+String? _reminderOccurrence(String? payload) {
+  if (payload == null || payload.isEmpty) return null;
+  try {
+    final words = jsonDecode(payload);
+    return words is Map && words['occurrence'] is String
+        ? words['occurrence'] as String
+        : null;
+  } on FormatException {
+    return null;
   }
 }
 
@@ -203,7 +220,11 @@ Future<void> widgetMain() async {
     final answered = queue.then((_) async {
       final args = call.arguments as Map;
       if (call.method == 'toggle') {
-        await Background.toggle(args['id'] as int, done: args['done'] as bool?);
+        await Background.toggle(
+          args['id'] as int,
+          done: args['done'] as bool?,
+          occurrence: args['occurrence'] as String?,
+        );
       } else if (call.method == 'sync') {
         answer = await Background.sync(
           attachments: args['attachments'] as String?,

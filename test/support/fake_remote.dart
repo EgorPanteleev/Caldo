@@ -28,6 +28,22 @@ class FakeRemote implements Remote {
   }
 
   @override
+  Future<bool> pushTaskTransition(
+    int revision,
+    ServerRow task,
+    ServerRow? log,
+  ) async {
+    final then = meanwhile;
+    meanwhile = null;
+    await then?.call();
+    return server.pushTaskTransition(
+      revision,
+      SyncRow.fromJson(task.toJson()),
+      log == null ? null : SyncRow.fromJson(log.toJson()),
+    );
+  }
+
+  @override
   Future<List<ServerRow>> pull(int since, int page) async => [
     for (final r in await server.pull(since, page))
       ServerRow.fromJson({...r.toJson(), 'seq': r.seq}),

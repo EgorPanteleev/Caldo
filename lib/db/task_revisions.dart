@@ -8,13 +8,32 @@ class TaskMutation {
   final Map<String, Object?>? snapshot;
   final Map<String, Object?> fields;
 
-  const TaskMutation(this.id, this.base, this.snapshot, this.fields);
+  /// The server-side occurrence this local transition started from.
+  final Map<String, Object?>? tickGuard;
+
+  const TaskMutation(
+    this.id,
+    this.base,
+    this.snapshot,
+    this.fields, {
+    this.tickGuard,
+  });
+
+  static const tickPreconditions = {
+    'tick_mark',
+    'done',
+    'completed_at',
+    'due_at',
+    'has_time',
+    'repeat_rule',
+  };
 
   Map<String, Object?> toWire() => {
     'mutation_id': id,
     'base_revision': base,
     'deleted': snapshot == null,
     'fields': fields,
+    'tick_guard': ?tickGuard,
   };
 
   Map<String, Object?> _saved() => {...toWire(), 'snapshot': snapshot};
@@ -29,6 +48,8 @@ class TaskMutation {
     row['base_revision'] as int,
     (row['snapshot'] as Map<String, dynamic>?)?.cast<String, Object?>(),
     (row['fields'] as Map<String, dynamic>).cast<String, Object?>(),
+    tickGuard: (row['tick_guard'] as Map<String, dynamic>?)
+        ?.cast<String, Object?>(),
   );
 }
 

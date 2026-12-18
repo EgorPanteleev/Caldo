@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 // Not Flutter's foundation: the Caldo MCP server (`bin/caldo_mcp.dart`)
 // runs this file on plain Dart, so a tick there is the app's tick.
 import 'package:meta/meta.dart';
+import 'package:pointycastle/digests/sha256.dart';
 
 /// The unit a rule repeats by.
 enum RepeatUnit { none, day, week, month, year }
@@ -485,6 +487,10 @@ class Task {
   /// Epoch millis the task was last completed, or null while it is open.
   final int? completedAt;
 
+  /// The last completion or reopen applied to this task. Rows written by
+  /// older devices can still identify their occurrence by its other fields.
+  final String? tickMark;
+
   /// Where the user has dragged this task within its day, or null if its day
   /// has never been reordered. Null means "wherever the ordinary rules put
   /// it", which is why it is nullable rather than defaulted to zero: a column
@@ -558,6 +564,7 @@ class Task {
     this.styleId,
     required this.createdAt,
     this.completedAt,
+    this.tickMark,
     this.sortOrder,
     this.subtasks = const [],
     this.attachments = const [],
@@ -592,6 +599,30 @@ class Task {
   /// Whether ticking this task off rolls it on to its next date rather than
   /// closing it.
   bool get rollsOn => !done && dueAt != null && repeat.next(due!) != null;
+
+  /// The completion state the caller saw. Include the schedule so a tap
+  /// queued before a reschedule cannot complete the newly scheduled task.
+  String get occurrence => _taskDigest([
+    createdAt,
+    tickMark,
+    done,
+    if (tickMark == null) completedAt,
+    hasTime,
+    if (hasTime) dueAt else dueDay?.toIso8601String().split('T').first,
+    repeat.toRule(),
+  ]);
+
+  /// Use the identity of the occurrence as the identity of its log entry
+  /// on every device. Undo changes the mark, so a subsequent tick is new.
+  static String reopenMark(String taskUuid, String occurrence) =>
+      'undo-${tickId(taskUuid, occurrence)}';
+
+  static String tickId(String taskUuid, String occurrence) {
+    final hex = _taskDigest([taskUuid, occurrence]);
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+        '8${hex.substring(13, 16)}-8${hex.substring(17, 20)}-'
+        '${hex.substring(20, 32)}';
+  }
 
   /// This task as it is written back once ticked off at [now]: on its next
   /// date with its checklist cleared, if it repeats, and done otherwise.
@@ -708,6 +739,7 @@ class Task {
     int? createdAt,
     int? completedAt,
     bool clearCompletedAt = false,
+    String? tickMark,
     int? sortOrder,
     bool clearSortOrder = false,
     List<Subtask>? subtasks,
@@ -742,6 +774,7 @@ class Task {
       styleId: clearStyleId ? null : (styleId ?? this.styleId),
       createdAt: createdAt ?? this.createdAt,
       completedAt: clearCompletedAt ? null : (completedAt ?? this.completedAt),
+      tickMark: tickMark ?? this.tickMark,
       sortOrder: clearSortOrder ? null : (sortOrder ?? this.sortOrder),
       subtasks: subtasks ?? this.subtasks,
       attachments: attachments ?? this.attachments,
@@ -774,6 +807,7 @@ class Task {
       'style_id': styleId,
       'created_at': createdAt,
       'completed_at': completedAt,
+      'tick_mark': tickMark,
       'sort_order': sortOrder,
       'subtasks': jsonEncode([for (final s in subtasks) s.toJson()]),
       'attachments': jsonEncode([for (final a in attachments) a.toJson()]),
@@ -802,6 +836,7 @@ class Task {
       styleId: map['style_id'] as String?,
       createdAt: map['created_at'] as int? ?? 0,
       completedAt: map['completed_at'] as int?,
+      tickMark: map['tick_mark'] as String?,
       sortOrder: map['sort_order'] as int?,
       subtasks: _listFrom(map['subtasks'] as String?, Subtask.fromJson),
       attachments: _listFrom(
@@ -833,3 +868,8 @@ class Task {
     }
   }
 }
+
+String _taskDigest(List<Object?> values) => SHA256Digest()
+    .process(Uint8List.fromList(utf8.encode(jsonEncode(values))))
+    .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+    .join();
