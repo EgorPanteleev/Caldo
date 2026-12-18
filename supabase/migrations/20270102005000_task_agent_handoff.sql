@@ -5,6 +5,7 @@ create table public.task_agent_handoffs (
   id uuid not null,
   task_uuid uuid not null,
   ordered bigint generated always as identity,
+  recorded_at timestamptz not null default clock_timestamp(),
   accepted boolean not null,
   cancelled boolean not null,
   completed_at bigint,
@@ -213,6 +214,21 @@ begin
 end
 $$;
 
+-- Pre-migration chats have no assignment number. Compare their creation
+-- time to later receipts, including receipts for chats since deleted.
+create function public.task_agent_has_replacement(chat public.chats, assignment bigint)
+returns boolean language sql stable set search_path = ''
+as $$
+  select exists (
+    select 1 from public.task_agent_handoffs later
+    where later.user_id = chat.user_id and later.task_uuid = chat.task_uuid
+      and later.accepted and case when assignment is null
+        then later.recorded_at > chat.created_at
+        else later.ordered > assignment
+      end
+  )
+$$;
+
 -- This supplements the worker's existing optimistic claim. A waiting task
 -- may have been completed, deleted, or superseded since it was assigned.
 -- Return the existing answer shape, including for chats from older apps.
@@ -225,6 +241,7 @@ declare
   me uuid := auth.uid();
   handoff public.task_agent_handoffs%rowtype;
   task public.sync_rows%rowtype;
+  pending public.chats%rowtype;
   claimed jsonb;
 begin
   if me is null then
@@ -234,30 +251,30 @@ begin
     raise exception 'invalid task chat state' using errcode = '22023';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(me::text, 0));
+  select * into pending from public.chats
+    where id = p_chat and user_id = me and worker_id = p_worker and state = p_from;
+  if not found then return null; end if;
+
   select * into handoff from public.task_agent_handoffs
     where user_id = me and id = p_chat;
-  if handoff.id is not null then
-    if not handoff.legacy then
-      select * into task from public.sync_rows
-        where user_id = me and tbl = 'tasks' and uuid = handoff.task_uuid;
-    end if;
-    if handoff.cancelled or (not handoff.legacy and not public.task_agent_open(
-        task, handoff.completed_at, handoff.tick_mark
-      )) or exists (
-        select 1 from public.task_agent_handoffs later where later.user_id = me
-          and later.task_uuid = handoff.task_uuid and later.accepted
-          and later.ordered > handoff.ordered
-      ) then
-      update public.chats set state = 'ended',
-        note = 'Its task was completed, deleted or reassigned before it started.'
-        where id = p_chat and user_id = me and worker_id = p_worker and state = p_from;
-      return null;
-    end if;
-    -- The worker evaluated the due time for this snapshot. If it moved
-    -- since then, leave the chat waiting for the next check.
-    if not handoff.legacy and p_from = 'waiting' and p_task_revision is not null
-      and task.seq <> p_task_revision then return null; end if;
+  if handoff.legacy is false then
+    select * into task from public.sync_rows
+      where user_id = me and tbl = 'tasks' and uuid = handoff.task_uuid;
   end if;
+  if public.task_agent_has_replacement(pending, handoff.ordered)
+    or handoff.cancelled
+    or (handoff.legacy is false and not public.task_agent_open(
+      task, handoff.completed_at, handoff.tick_mark
+    )) then
+    update public.chats set state = 'ended',
+      note = 'Its task was completed, deleted or reassigned before it started.'
+      where id = p_chat and user_id = me and worker_id = p_worker and state = p_from;
+    return null;
+  end if;
+  -- The worker evaluated the due time for this snapshot. If it moved
+  -- since then, leave the chat waiting for the next check.
+  if handoff.legacy is false and p_from = 'waiting' and p_task_revision is not null
+    and task.seq <> p_task_revision then return null; end if;
   update public.chats c set state = 'running'
     where c.id = p_chat and c.user_id = me and c.worker_id = p_worker
       and c.state = p_from
@@ -281,6 +298,7 @@ declare
   handoff public.task_agent_handoffs%rowtype;
   task public.sync_rows%rowtype;
   patch jsonb;
+  chat public.chats%rowtype;
 begin
   if me is null then
     raise exception 'not signed in' using errcode = '28000';
@@ -290,31 +308,18 @@ begin
     raise exception 'invalid task chat report' using errcode = '22023';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(me::text, 0));
+  select * into chat from public.chats
+    where id = p_chat and user_id = me and worker_id = p_worker;
+  if not found then return true; end if;
+
   select * into handoff from public.task_agent_handoffs
     where user_id = me and id = p_chat;
-  if handoff.id is null then
-    -- Chats created by older clients still publish through their legacy
-    -- path, unless the worker or the latest assignment has changed.
-    return not exists (
-      select 1 from public.chats c where c.id = p_chat and c.user_id = me
-        and c.worker_id = p_worker and not exists (
-          select 1 from public.task_agent_handoffs later join public.chats l
-            on l.id = later.id and l.user_id = me
-          where later.user_id = me and later.accepted
-            and later.task_uuid = c.task_uuid and l.created_at > c.created_at
-        )
-    );
-  end if;
   if handoff.cancelled or handoff.answered
-    or not exists (
-      select 1 from public.chats c where c.id = p_chat and c.user_id = me
-        and c.worker_id = p_worker
-    ) or exists (
-      select 1 from public.task_agent_handoffs later where later.user_id = me
-        and later.task_uuid = handoff.task_uuid and later.accepted
-        and later.ordered > handoff.ordered
-    ) then return true; end if;
-  if handoff.legacy then return false; end if;
+    or public.task_agent_has_replacement(chat, handoff.ordered) then
+    return true;
+  end if;
+  -- Older assignments still publish through their legacy worker path.
+  if handoff.id is null or handoff.legacy then return false; end if;
 
   select * into task from public.sync_rows
     where user_id = me and tbl = 'tasks' and uuid = handoff.task_uuid;
@@ -349,6 +354,7 @@ $$;
 
 revoke execute on function public.remember_legacy_task_assignment(),
   public.task_agent_open(public.sync_rows, bigint, text),
+  public.task_agent_has_replacement(public.chats, bigint),
   public.dispatch_task_chat(jsonb, text, bigint, text, text, boolean, boolean),
   public.claim_task_chat(uuid, uuid, text, bigint),
   public.report_task_chat(uuid, uuid, uuid, text, text) from public, anon;
