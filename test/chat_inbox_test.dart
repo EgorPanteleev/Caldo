@@ -15,6 +15,22 @@ import 'package:supabase/supabase.dart';
 const _chat = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1';
 const _worker = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
+const _oneTurn = r'''
+reply() {
+  id=${1#*\"id\":}
+  printf '{"id":%s,"result":%s}\n' "${id%%,*}" "$2"
+}
+IFS= read -r initialize
+reply "$initialize" '{}'
+IFS= read -r initialized
+IFS= read -r thread
+reply "$thread" '{"thread":{"id":"inbox-thread"}}'
+IFS= read -r turn
+printf '%s' "$turn" > accepted
+reply "$turn" '{"turn":{"id":"turn-1"}}'
+IFS= read -r unused
+''';
+
 class _InboxServer {
   _InboxServer({bool started = false}) {
     row['delivery_started'] = started;
@@ -32,12 +48,18 @@ class _InboxServer {
   bool pending = true;
   bool loseAcknowledgement = false;
   Future<void> Function()? atAcknowledgement;
+  http.Response Function(http.Request)? download;
 
   late final client = SupabaseClient(
     'http://localhost:54321',
     'test-key',
     authOptions: const AuthClientOptions(autoRefreshToken: false),
     httpClient: MockClient((request) async {
+      if (request.url.path.startsWith('/storage/v1/object/') &&
+          request.method == 'GET' &&
+          download != null) {
+        return download!(request);
+      }
       final method = request.url.pathSegments.last;
       http.Response answer(Object? value) =>
           http.Response(jsonEncode(value), 200, request: request);
@@ -88,6 +110,7 @@ class _InboxServer {
           final rows = body is List ? body : [body];
           for (final item in rows.cast<Map>()) {
             if (item['id'] == 'usend-42') events.add('transcript');
+            if (item['id'] == 'inbox:line:send-42') events.add('delivery note');
           }
       }
       return http.Response('', 204, request: request);
@@ -265,6 +288,114 @@ void main() {
     },
   );
 
+  for (final MapEntry(key: failure, value: description) in {
+    'download':
+        'a temporary attachment download failure retries before handoff',
+    'write': 'a temporary attachment write failure retries before handoff',
+    'missing': 'a deleted attachment leaves a visible failure without handoff',
+  }.entries) {
+    test(description, () async {
+      final dir = Directory.systemTemp.createTempSync('caldo_inbox_attachment');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final server = _InboxServer();
+      addTearDown(server.client.dispose);
+      await server.client.auth.recoverSession(
+        jsonEncode({
+          'access_token': 'token',
+          'token_type': 'bearer',
+          'user': {'id': 'me'},
+        }),
+      );
+      server.row['files'] = [
+        {
+          'key': '$_chat/report',
+          'name': 'report.txt',
+          'mime': 'text/plain',
+          'size': 14,
+        },
+      ];
+      var downloads = 0;
+      server.download = (request) {
+        expect(request.url.path, endsWith('/me/$_chat/report'));
+        downloads++;
+        if (failure == 'missing') {
+          return http.Response(
+            '{"message":"Object not found"}',
+            400,
+            request: request,
+          );
+        }
+        if (failure == 'download' && downloads == 1) {
+          return http.Response(
+            'Temporarily unavailable',
+            503,
+            request: request,
+          );
+        }
+        return http.Response('report content', 200, request: request);
+      };
+
+      final tmux = Tmux(dir: dir.path);
+      final folder = '${tmux.givenOf(_chat)}/report';
+      final obstruction = File(folder);
+      if (failure == 'write') {
+        await obstruction.writeAsString('Blocking the directory');
+      }
+      final accepted = File('${dir.path}/accepted');
+      final attachment = File('$folder/report.txt');
+      final worker = Worker(
+        remote: _Remote(server.client),
+        tmux: tmux,
+        book: AgentBook(home: dir.path, config: dir.path),
+        state: WorkerState(File('${dir.path}/state')),
+        home: dir.path,
+        log: (_) {},
+      );
+      const ask = ChatAsk(id: _chat, title: 'Inbox', agent: 'codex');
+      final attached = await worker.attachTalkForTest(
+        ask,
+        const AgentSpec(id: 'codex', label: 'Codex', command: []),
+        (sink) =>
+            CodexTalk(ask, sink, dir: dir.path)..env = ['sh', '-c', _oneTurn],
+      );
+      addTearDown(attached.close);
+
+      if (failure == 'missing') {
+        expect(await worker.readInboxForTest(), isTrue);
+        expect(server.events, [
+          'open',
+          'schedule',
+          'claim',
+          'delivery note',
+          'finish',
+        ]);
+        expect(server.issue, contains('report.txt'));
+        expect(server.issue, contains('Message was not sent'));
+        expect(await accepted.exists(), isFalse);
+        expect(server.pending, isFalse);
+        return;
+      }
+
+      expect(await worker.readInboxForTest(), isFalse);
+      expect(server.events, ['open', 'schedule', 'claim', 'retry']);
+      expect(server.pending, isTrue);
+      expect(await accepted.exists(), isFalse);
+
+      if (failure == 'write') await obstruction.delete();
+      server.atAcknowledgement = () async {
+        final input = await accepted.readAsString();
+        expect(input, contains(attachment.path));
+        expect(input, isNot(contains('could not be fetched')));
+        expect(await attachment.readAsString(), 'report content');
+      };
+      expect(await worker.readInboxForTest(), isTrue);
+      expect(downloads, 2);
+      expect(server.events.where((event) => event == 'begin'), hasLength(1));
+      expect(server.events.where((event) => event == 'finish'), hasLength(1));
+      expect(server.pending, isFalse);
+    });
+  }
+
   test(
     'the worker acknowledges after Codex and the transcript have accepted the line',
     () async {
@@ -289,26 +420,8 @@ void main() {
       final attached = await worker.attachTalkForTest(
         ask,
         const AgentSpec(id: 'codex', label: 'Codex', command: []),
-        (sink) => CodexTalk(ask, sink, dir: dir.path)
-          ..env = [
-            'sh',
-            '-c',
-            r'''
-reply() {
-  id=${1#*\"id\":}
-  printf '{"id":%s,"result":%s}\n' "${id%%,*}" "$2"
-}
-IFS= read -r initialize
-reply "$initialize" '{}'
-IFS= read -r initialized
-IFS= read -r thread
-reply "$thread" '{"thread":{"id":"inbox-thread"}}'
-IFS= read -r turn
-printf '%s' "$turn" > accepted
-reply "$turn" '{"turn":{"id":"turn-1"}}'
-IFS= read -r unused
-''',
-          ],
+        (sink) =>
+            CodexTalk(ask, sink, dir: dir.path)..env = ['sh', '-c', _oneTurn],
       );
       var closed = false;
       addTearDown(() async {

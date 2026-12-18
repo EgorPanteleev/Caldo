@@ -9,6 +9,13 @@ typedef ApplyCommand =
 typedef ReportDelivery =
     Future<void> Function(ChatCommand command, String issue);
 
+/// Preparation discovered that this command can never be sent as written.
+class UndeliverableCommand implements Exception {
+  const UndeliverableCommand(this.message);
+
+  final String message;
+}
+
 /// A worker's command reader. Realtime wakes it, and only the persisted
 /// inbox is read. A claim can be recovered right up to the handoff to the
 /// program. After that boundary, a crash can leave delivery uncertain.
@@ -97,6 +104,8 @@ class ChatInbox {
           if (!started) throw StateError('The chat command claim changed.');
           began = true;
         });
+      } on UndeliverableCommand catch (error) {
+        issue = began ? _uncertain : error.message;
       } catch (error) {
         log('chat input $id: $error');
         if (!began) {
@@ -167,7 +176,11 @@ class ChatInbox {
       var began = false;
       try {
         if (!_legacyDone.contains(id)) {
-          await apply(row, () async => began = true);
+          try {
+            await apply(row, () async => began = true);
+          } on UndeliverableCommand catch (error) {
+            await report(row, began ? _uncertain : error.message);
+          }
           _legacyDone.add(id);
         }
         await db.from('chat_in').delete().eq('id', id);
