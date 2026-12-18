@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:caldo/db/database.dart';
 import 'package:caldo/db/sync_store.dart';
@@ -1026,7 +1027,8 @@ void main() {
 
       expect(await b.named('Receipt'), isNull);
       // A file pass can run before this device has pulled the new task.
-      expect(await b.sync.files.carry(store), isFalse);
+      final pass = await b.sync.files.carry(store, server.keyFor('me'));
+      expect(pass.changed, isFalse);
       expect(store.kept, contains(folder));
 
       await b.round();
@@ -1076,9 +1078,9 @@ class _PausedFiles extends FakeFiles {
   final release = Completer<void>();
 
   @override
-  Future<void> put(String key, File file, String mime) async {
+  Future<void> put(String key, Uint8List payload, String mime) async {
     uploading.complete();
     await release.future;
-    await super.put(key, file, mime);
+    await super.put(key, payload, mime);
   }
 }
