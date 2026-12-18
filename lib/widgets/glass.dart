@@ -12,6 +12,29 @@ import '../theme/look.dart';
 import 'desk.dart';
 import 'surface_box.dart';
 
+/// The tab bar's grey fading in from clear to 80% at the screen edge.
+class EdgeFade extends StatelessWidget {
+  final bool atTop;
+
+  const EdgeFade({super.key, this.atTop = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final grey = AppTheme.of(context).panelHi;
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: atTop ? Alignment.bottomCenter : Alignment.topCenter,
+            end: atTop ? Alignment.topCenter : Alignment.bottomCenter,
+            colors: [grey.withValues(alpha: 0), grey.withValues(alpha: 0.8)],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A strip blurred more and more across its height, from [least] at one
 /// edge to [most] at the other, and held at [most] for the last [hold] of
 /// it, in [steps] bands of plain blur side by side.
@@ -267,11 +290,13 @@ class HeadRoom extends InheritedWidget {
 /// [HeadRoom] in the same frame. A desktop's wide window has no status bar
 /// and lays the head above the body as before.
 class GlassTop extends StatefulWidget {
-  /// Omit the head when the controls in [below] float with no surface
-  /// behind them, including behind the phone's status icons.
+  /// Omit the head when the controls in [below] float without head glass.
   final Widget? head;
   final Widget body;
   final double _minHeadHeight;
+
+  /// A backdrop spanning the status inset and floating controls.
+  final Widget? underlay;
 
   /// What stands right under the head, over the body, but not on the
   /// glass: Agents' projects were asked to float over the chats with no
@@ -291,12 +316,14 @@ class GlassTop extends StatefulWidget {
     required this.body,
     this.fade,
     this.below,
+    this.underlay,
   }) : _minHeadHeight = 0;
 
   /// A 60-point minimum below the status bar with a sharp lower edge.
   const GlassTop.tall({super.key, required this.head, required this.body})
     : fade = 0,
       below = null,
+      underlay = null,
       _minHeadHeight = 60;
 
   /// How much of the ground is laid over what passes under as built, so
@@ -365,7 +392,8 @@ class _GlassTopState extends State<GlassTop> {
 
   @override
   Widget build(BuildContext context) {
-    final GlassTop(:head, :body, :below, :fade, :_minHeadHeight) = widget;
+    final GlassTop(:head, :body, :below, :fade, :underlay, :_minHeadHeight) =
+        widget;
     // The list can disappear when a project empties or the vault locks.
     if (_list != null) _readAfterLayout();
     if (Desk.wideOf(context)) {
@@ -401,6 +429,7 @@ class _GlassTopState extends State<GlassTop> {
               ),
             ),
           ),
+          if (underlay != null) LayoutId(id: _Part.underlay, child: underlay),
           if (head != null)
             LayoutId(
               id: _Part.glass,
@@ -433,7 +462,7 @@ class _GlassTopState extends State<GlassTop> {
   }
 }
 
-enum _Part { body, glass, head, below }
+enum _Part { body, underlay, glass, head, below }
 
 /// The head at its own height and what stands under it, then the body the
 /// full height told how much of it the two cover, then the glass under the
@@ -462,6 +491,13 @@ class _GlassLayout extends MultiChildLayoutDelegate {
           ).height
         : 0.0;
     layoutChild(_Part.body, _UnderHead(size, head + below));
+    if (hasChild(_Part.underlay)) {
+      layoutChild(
+        _Part.underlay,
+        BoxConstraints.tight(Size(size.width, head + below)),
+      );
+      positionChild(_Part.underlay, Offset.zero);
+    }
     if (hasChild(_Part.glass)) {
       layoutChild(
         _Part.glass,

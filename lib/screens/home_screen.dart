@@ -544,7 +544,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               left: 0,
               right: 0,
               bottom: -below,
-              child: _WhileKeyboardDown(child: _BarGround(gestureInset: below)),
+              height: BarRoom.room + below,
+              child: const _WhileKeyboardDown(
+                child: EdgeFade(key: tabBarFadeKey),
+              ),
             ),
             // Over the screen rather than under it, so the ground the screen
             // stands on runs on beneath the bar. It goes while the keyboard is
@@ -866,36 +869,6 @@ class _TabBar extends StatelessWidget {
         radius: BorderRadius.circular(_height / 2),
         colour: BarRoom.tint(p),
         child: pill,
-      ),
-    );
-  }
-}
-
-/// The tab bar's grey fades in from the top of its room to the screen edge.
-class _BarGround extends StatelessWidget {
-  final double gestureInset;
-
-  const _BarGround({required this.gestureInset});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    return IgnorePointer(
-      child: SizedBox(
-        height: BarRoom.room + gestureInset,
-        child: DecoratedBox(
-          key: tabBarFadeKey,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                p.panelHi.withValues(alpha: 0),
-                p.panelHi.withValues(alpha: 0.8),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }
