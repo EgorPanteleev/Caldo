@@ -92,27 +92,40 @@ class FakeServer extends SyncServer {
     for (final row in rows) {
       final edit = row.table == 'tasks' ? edits[row.uuid] : null;
       if (edit == null) {
-        final held = _rows['$account/${row.table}/${row.uuid}'];
+        if (row.ticks.isNotEmpty) {
+          throw StateError('task completion logs require a mutation');
+        }
         await push([row]);
-        _settleTicks(
-          row.ticks,
-          held == null || row.updatedAt >= held.at,
-          row.updatedAt,
-        );
         continue;
       }
       receivedEdits.add(edit);
       final key = '$account/tasks/${row.uuid}';
-      var held = _rows[key]!;
       final receipt = _receipts.putIfAbsent('$account/${edit.id}', () {
+        var held = _rows[key];
         final gone = edit.snapshot == null;
+        if (edit.base == 0) {
+          final applied = held == null;
+          if (applied) {
+            _of[key] = (table: 'tasks', uuid: row.uuid);
+            held = (
+              data: gone ? null : edit.fields,
+              at: edit.initialUpdatedAt!,
+              gone: gone,
+              seq: ++_seq,
+            );
+            _rows[key] = held;
+          }
+          _settleTicks(edit.ticks, applied, held.at);
+          return (held.seq, applied);
+        }
+        if (held == null) throw StateError('unknown task revision');
         final applied = !held.gone || (!gone && edit.base == held.seq);
         var fields = edit.fields;
         final guard = edit.tickGuard;
+        final data = held.data;
         final matches =
             guard == null ||
-            (!held.gone &&
-                guard.entries.every((e) => held.data?[e.key] == e.value));
+            (!held.gone && guard.entries.every((e) => data?[e.key] == e.value));
         if (!matches) {
           fields = Map.of(fields);
           for (final field in {
@@ -137,6 +150,7 @@ class FakeServer extends SyncServer {
         _settleTicks(edit.ticks, matches && applied, held.at);
         return (held.seq, applied);
       });
+      final held = _rows[key]!;
       result.add(
         TaskReceipt(
           edit.id,

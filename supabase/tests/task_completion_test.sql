@@ -1,5 +1,5 @@
 begin;
-select plan(30);
+select plan(38);
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'ticks@caldo.test');
@@ -201,6 +201,54 @@ select is(public.sync_task_transition((select seq from public.sync_pull(0)
 select is((select data ->> 'done_at' from public.sync_pull(0)
   where uuid = 'bbbbbbbb-0000-8000-8000-000000000003' and not deleted), '4001',
   'MCP replaces the rejection marker with the accepted Done entry');
+
+-- An unbased bundled write can create a task, with one stable receipt.
+create function pg_temp.first_tick(entry_id uuid)
+returns jsonb language sql as $$
+  select public.sync_push_task_changes(jsonb_build_array(jsonb_build_object(
+    'tbl', 'tasks', 'uuid', 'aaaaaaaa-0000-4000-8000-000000000003',
+    'edit', jsonb_build_object(
+      'mutation_id', entry_id, 'base_revision', 0,
+      'deleted', false, 'initial_updated_at', 2000,
+      'fields', '{"title":"First upload","due_at":"2026-12-15",
+        "tick_mark":"bbbbbbbb-0000-8000-8000-000000000008"}'::jsonb,
+      'ticks', '[{"tbl":"completions","uuid":"bbbbbbbb-0000-8000-8000-000000000008",
+        "data":{"task_uuid":"aaaaaaaa-0000-4000-8000-000000000003","done_at":5000}}]'::jsonb
+    )
+  ))) -> 0;
+$$;
+create temp table first_receipt as select pg_temp.first_tick(
+  'bbbbbbbb-0000-4000-8000-000000000008') as receipt;
+select is((select receipt ->> 'applied' from first_receipt), 'true',
+  'a first bundled task write creates the task');
+select is((select data ->> 'done_at' from public.sync_pull(0)
+  where uuid = 'bbbbbbbb-0000-8000-8000-000000000008' and not deleted), '5000',
+  'the first task write creates its Done entry in the same request');
+
+create temp table first_tick_seq as select seq from public.sync_pull(0)
+  where uuid = 'bbbbbbbb-0000-8000-8000-000000000008';
+select public.sync_push('[{"tbl":"tasks","uuid":"aaaaaaaa-0000-4000-8000-000000000003",
+  "updated_at":3000,"data":{"due_at":"2026-12-16"}}]');
+create temp table first_retry as select pg_temp.first_tick(
+  'bbbbbbbb-0000-4000-8000-000000000008') as receipt;
+select is((select receipt ->> 'accepted_revision' from first_retry),
+  (select receipt ->> 'accepted_revision' from first_receipt), 'a retry retains its first receipt');
+select is((select receipt #>> '{row,data,due_at}' from first_retry), '2026-12-16',
+  'an initial retry reports the current task without overwriting it');
+select is((select seq from public.sync_pull(0)
+  where uuid = 'bbbbbbbb-0000-8000-8000-000000000008'),
+  (select seq from first_tick_seq), 'an initial retry does not republish its Done entry');
+
+select is(pg_temp.first_tick('bbbbbbbb-0000-4000-8000-000000000009') ->> 'applied',
+  'false', 'a different unbased command cannot overwrite an existing task');
+select is((select data ->> 'due_at' from public.sync_pull(0)
+  where uuid = 'aaaaaaaa-0000-4000-8000-000000000003'), '2026-12-16',
+  'a different unbased command preserves the canonical schedule');
+select throws_ok($sql$ select public.sync_push_task_changes(
+  '[{"tbl":"tasks","uuid":"aaaaaaaa-0000-4000-8000-000000000003",
+     "updated_at":6000,"data":{"due_at":"2026-12-14"},"ticks":[]}]'
+)$sql$, '22023', 'task completion logs require a mutation',
+  'the raw task and tick bundle cannot fall back to timestamp order');
 
 select * from finish();
 rollback;
