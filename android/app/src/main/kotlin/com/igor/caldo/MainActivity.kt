@@ -9,6 +9,8 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -464,13 +466,20 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    // The delegate detaches the Activity now. Dart must stay alive long
+    // enough to finish writing any token that its refresh just rotated.
+    override fun shouldDestroyEngineWithHost(): Boolean = false
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        // Gone with the engine: a round asked of it now would never answer,
-        // and the widget's engine takes the session over.
-        syncChannel?.let(DailySync.engines::detach)
+        val sync = syncChannel
         syncChannel = null
         Push.dart = null
         super.cleanUpFlutterEngine(flutterEngine)
+        Handler(Looper.getMainLooper()).post {
+            // Run after the embedding detaches the Activity and its plugins.
+            if (sync == null) flutterEngine.destroy()
+            else DailySync.retire(sync, flutterEngine::destroy)
+        }
     }
 
     /**

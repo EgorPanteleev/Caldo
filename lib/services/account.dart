@@ -10,6 +10,7 @@ import 'package:supabase/supabase.dart';
 import '../db/sync_store.dart';
 import '../theme/tweaks.dart';
 import '../utils/platform.dart';
+import 'account_token.dart';
 import 'caldo_server.dart';
 import 'file_sync.dart';
 import 'push.dart';
@@ -70,11 +71,10 @@ class Account {
   /// Whether whoever is signed in may make invites.
   final admin = ValueNotifier<bool>(false);
 
-  SupabaseClient? _client;
-  StreamSubscription<AuthState>? _auth;
-  Future<void> _authWrites = Future.value();
+  _AccountClient? _client;
   Future<void> _changes = Future.value();
   Future<bool>? _opening;
+  bool _retiring = false;
 
   /// The client, while signed in: for what lives on the server only (the
   /// Agents tab's chats), not the synced rows.
@@ -101,8 +101,12 @@ class Account {
     server.value = address.isEmpty ? null : address;
     if (!onDesktop) {
       _daily.setMethodCallHandler((call) async {
+        if (call.method == 'retire') {
+          await _retire();
+          return true;
+        }
         if (call.method != 'sync') return null;
-        if (await _opening == false) return false;
+        if (_retiring || await _opening == false) return false;
         await Sync.instance.run();
         await Sync.instance.carried;
         return _reachedServer;
@@ -122,7 +126,9 @@ class Account {
         // Tests have no activity.
       }
     }
+    if (_retiring) return false;
     await prefs.reload();
+    if (_retiring) return false;
     final address = prefs.getString(_serverKey) ?? _builtServer;
     if (address.isEmpty) return true;
     final stored = prefs.getString(_sessionKey);
@@ -135,7 +141,9 @@ class Account {
 
   Future<T> _change<T>(Future<T> Function() action) {
     final next = _changes.then((_) async {
-      if (await _opening == false) throw StateError('Sync engine is detached');
+      if (_retiring || await _opening == false) {
+        throw StateError('Sync engine is detached');
+      }
       return action();
     });
     _changes = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
@@ -164,7 +172,16 @@ class Account {
       await Sync.instance.carried;
       return (reached: _reachedServer, changed: changed);
     } finally {
-      await _disconnect();
+      // WorkManager may time out its wait, but the headless engine still
+      // owns auth until a rotated token has reached disk.
+      while (true) {
+        try {
+          await _disconnect();
+          break;
+        } catch (_) {
+          await Future<void>.delayed(const Duration(seconds: 1));
+        }
+      }
       _quiet = false;
     }
   }
@@ -197,27 +214,10 @@ class Account {
   }
 
   void _connect(String address) {
-    final client = SupabaseClient(
-      address,
-      CaldoServer.keyFor(address),
-      // A code typed in needs no PKCE, which would want somewhere to keep
-      // its verifier between sending the code and checking it.
-      authOptions: const AuthClientOptions(authFlowType: AuthFlowType.implicit),
-    );
+    late final _AccountClient client;
+    client = _AccountClient(address, (session) => _persist(client, session));
     _client = client;
     server.value = address;
-    _auth = client.auth.onAuthStateChange.listen(
-      (state) {
-        _authWrites = _authWrites
-            .then((_) => _onAuth(client, state))
-            .catchError((Object error, StackTrace stack) {
-              debugPrint('Could not save Caldo session: $error');
-            });
-      },
-      onError: (Object _, StackTrace _) {
-        // Health is reported by the round or the next auth attempt.
-      },
-    );
     Sync.instance.bind(
       _Server(client, address, () async {
         await _restore(client);
@@ -229,11 +229,19 @@ class Account {
     );
   }
 
+  Future<void> _retire() async {
+    _retiring = true;
+    try {
+      await _opening;
+    } catch (_) {
+      // A startup error does not prevent cleaning up an opened client.
+    }
+    await _changes;
+    await _disconnect();
+  }
+
   Future<void> _pause() async {
     await Sync.instance.drain();
-    await _auth?.cancel();
-    _auth = null;
-    await _authWrites;
     await _stopListening();
   }
 
@@ -244,31 +252,35 @@ class Account {
 
   Future<void> _dispose() async {
     final client = _client;
+    await client?.token.retire();
     _client = null;
     server.value = null;
     await client?.dispose();
   }
 
-  Future<void> _onAuth(SupabaseClient client, AuthState state) async {
-    if (!identical(_client, client)) return;
+  Future<void> _persist(_AccountClient? client, Session? session) async {
     final prefs = await SharedPreferences.getInstance();
-    final session = state.session;
-    if (state.event == AuthChangeEvent.signedOut) {
-      await prefs.remove(_sessionKey);
-      email.value = null;
+    final saved = session == null
+        ? await prefs.remove(_sessionKey)
+        : await prefs.setString(_sessionKey, jsonEncode(session.toJson()));
+    if (!saved) throw StateError('Could not save Caldo session');
+    if (_retiring && session != null) return;
+    email.value = session?.user.email;
+    if (session == null) {
       admin.value = false;
       await Tweaks.instance.setOn(false);
       await _stopListening();
       await _book(false);
       return;
     }
-    if (session == null) return;
-    await prefs.setString(_sessionKey, jsonEncode(session.toJson()));
-    email.value = session.user.email;
     if (_quiet) return;
+    // The custom access-token callback supplies future Realtime joins.
+    // Send the new token to channels that are already joined as well.
+    final live = client!;
+    live.realtime.setAuth(session.accessToken).ignore();
     _listen();
-    unawaited(Push.signedIn(client));
-    unawaited(_askAdmin(client));
+    unawaited(Push.signedIn(live));
+    unawaited(_askAdmin(live));
     unawaited(_book(true));
   }
 
@@ -285,23 +297,12 @@ class Account {
 
   /// Brings back the session kept from last time, renewing it if it has
   /// run out. Offline that fails, and the kept one is left for next time.
-  Future<void> _restore(SupabaseClient client) async {
+  Future<void> _restore(_AccountClient client) async {
     if (client.auth.currentSession != null) return;
     final prefs = await SharedPreferences.getInstance();
     final stored = prefs.getString(_sessionKey);
     if (stored == null) return;
-    try {
-      await client.auth.recoverSession(stored);
-    } on AuthException catch (e) {
-      // Refused, rather than unreachable: the session is over for good.
-      if (e.statusCode == '400' || e.statusCode == '401') {
-        await prefs.remove(_sessionKey);
-        email.value = null;
-        await _book(false);
-      }
-    } catch (_) {
-      // Unreachable; tried again on the next round.
-    }
+    await client.token.restore(stored);
   }
 
   /// Hears when the account's rows change on the server, from another
@@ -343,10 +344,12 @@ class Account {
   /// stays local until a transfer can be made explicitly.
   Future<void> signIn(String name, String password) => _change(() async {
     await _readyForLogin();
-    await _client!.auth.signInWithPassword(
+    final client = _client!;
+    await client.auth.signInWithPassword(
       email: loginOf(name),
       password: password,
     );
+    await client.token.save();
     await Sync.instance.run();
   });
 
@@ -354,11 +357,13 @@ class Account {
   Future<void> join(String invite, String name, String password) =>
       _change(() async {
         await _readyForLogin();
-        await _client!.auth.signUp(
+        final client = _client!;
+        await client.auth.signUp(
           email: loginOf(name),
           password: password,
           data: {'invite': inviteIn(invite)},
         );
+        if (client.auth.currentSession != null) await client.token.save();
         await Sync.instance.run();
       });
 
@@ -384,17 +389,18 @@ class Account {
   Future<void> _signOut() async {
     await _pause();
     await Push.signingOut(client);
+    final old = _client;
+    await old?.token.retire();
     try {
-      await _client?.auth.signOut(scope: SignOutScope.local);
+      await old?.auth.signOut(scope: SignOutScope.local);
     } catch (_) {
       // Signed out here whether or not the server heard.
     }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_sessionKey);
-    email.value = null;
-    admin.value = false;
-    await Tweaks.instance.setOn(false);
-    await _book(false);
+    if (old == null) {
+      await _persist(null, null);
+    } else {
+      await old.token.save();
+    }
     await _dispose();
   }
 
@@ -429,6 +435,41 @@ class Account {
     await _signOut();
     _connect(address);
   });
+}
+
+/// The rest of Supabase asks for access tokens through [AccountToken]. Keep
+/// exposing the associated user's identity through the normal client API.
+class _AccountClient extends SupabaseClient {
+  final AccountToken token;
+
+  factory _AccountClient(
+    String address,
+    Future<void> Function(Session?) persist,
+  ) {
+    final key = CaldoServer.keyFor(address);
+    final auth = GoTrueClient(
+      url: '$address/auth/v1',
+      headers: {'apikey': key, 'Authorization': 'Bearer $key'},
+      autoRefreshToken: false,
+      flowType: AuthFlowType.implicit,
+    );
+    return _AccountClient._(address, key, AccountToken(auth, persist));
+  }
+
+  _AccountClient._(super.supabaseUrl, super.supabaseKey, this.token)
+    : super(
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        accessToken: token.accessToken,
+      );
+
+  @override
+  GoTrueClient get auth => token.auth;
+
+  @override
+  Future<void> dispose() async {
+    await super.dispose();
+    auth.dispose();
+  }
 }
 
 /// The account's rows on the server, through the two functions the

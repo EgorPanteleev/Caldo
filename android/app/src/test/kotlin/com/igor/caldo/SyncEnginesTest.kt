@@ -18,7 +18,7 @@ class SyncEnginesTest {
         engines.endHeadless()
         assertEquals(listOf(true), answers)
         assertFalse(engines.beginHeadless())
-        engines.detach(app)
+        engines.retire(app, shutdown = { it() }, dispose = {})
         assertTrue(engines.beginHeadless())
     }
 
@@ -33,7 +33,7 @@ class SyncEnginesTest {
         engines.whenReady(leaving) { answers.add(leaving to it) }
         engines.attach(incoming)
         engines.whenReady(incoming) { answers.add(incoming to it) }
-        engines.detach(leaving)
+        engines.retire(leaving, shutdown = { fail("A waiting engine holds no lease") }, dispose = {})
         assertEquals(listOf(leaving to false), answers)
         assertSame(incoming, engines.foreground)
 
@@ -42,19 +42,28 @@ class SyncEnginesTest {
     }
 
     @Test
-    fun twoForegroundEnginesQueueAuthAcrossReplacement() {
+    fun replacementAndHeadlessWaitUntilTheOutgoingTokenIsWritten() {
         val engines = SyncEngines<Any>()
         val leaving = Any()
         val incoming = Any()
         val answers = mutableListOf<Pair<Any, Boolean>>()
+        var disposed = false
+        lateinit var finishWrite: () -> Unit
         engines.attach(leaving)
         engines.whenReady(leaving) { answers.add(leaving to it) }
-        engines.attach(incoming)
-        engines.whenReady(incoming) { answers.add(incoming to it) }
-        assertEquals(listOf(leaving to true), answers)
+        engines.retire(leaving, shutdown = { finishWrite = it }, dispose = { disposed = true })
+        assertNull(engines.foreground)
         assertFalse(engines.beginHeadless())
 
-        engines.detach(leaving)
+        engines.attach(incoming)
+        engines.whenReady(incoming) {
+            assertTrue(disposed)
+            answers.add(incoming to it)
+        }
+        assertEquals(listOf(leaving to true), answers)
+        assertFalse(disposed)
+
+        finishWrite()
         assertEquals(listOf(leaving to true, incoming to true), answers)
         assertSame(incoming, engines.foreground)
     }

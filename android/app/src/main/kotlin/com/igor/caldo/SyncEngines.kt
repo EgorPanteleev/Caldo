@@ -4,6 +4,7 @@ package com.igor.caldo
 internal class SyncEngines<T : Any> {
     private val apps = mutableListOf<T>()
     val foreground: T? get() = apps.firstOrNull()
+    private var owner: T? = null
     private var headless = false
     private val waiters = mutableMapOf<T, MutableList<(Boolean) -> Unit>>()
 
@@ -11,23 +12,38 @@ internal class SyncEngines<T : Any> {
         apps.add(engine)
     }
 
-    fun detach(engine: T) {
+    /** Stop routing to [engine] now, but keep its session lease until it is shut down. */
+    fun retire(engine: T, shutdown: (() -> Unit) -> Unit, dispose: () -> Unit) {
         apps.removeAll { it === engine }
         waiters.remove(engine)?.forEach { it(false) }
-        resumeForeground()
+        if (owner !== engine) {
+            dispose()
+            resumeForeground()
+            return
+        }
+        shutdown {
+            try {
+                dispose()
+            } finally {
+                owner = null
+                resumeForeground()
+            }
+        }
     }
 
     fun whenReady(engine: T, ready: (Boolean) -> Unit) {
-        if (apps.none { it === engine }) {
-            ready(false)
-        } else {
-            waiters.getOrPut(engine) { mutableListOf() }.add(ready)
-            resumeForeground()
+        when {
+            apps.none { it === engine } -> ready(false)
+            owner === engine -> ready(true)
+            else -> {
+                waiters.getOrPut(engine) { mutableListOf() }.add(ready)
+                resumeForeground()
+            }
         }
     }
 
     fun beginHeadless(): Boolean {
-        if (foreground != null || headless) return false
+        if (foreground != null || owner != null || headless) return false
         headless = true
         return true
     }
@@ -38,8 +54,10 @@ internal class SyncEngines<T : Any> {
     }
 
     private fun resumeForeground() {
-        if (headless) return
+        if (headless || owner != null) return
         val engine = foreground ?: return
-        waiters.remove(engine)?.forEach { it(true) }
+        val pending = waiters.remove(engine) ?: return
+        owner = engine
+        pending.forEach { it(true) }
     }
 }
