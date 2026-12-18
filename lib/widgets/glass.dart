@@ -267,7 +267,9 @@ class HeadRoom extends InheritedWidget {
 /// [HeadRoom] in the same frame. A desktop's wide window has no status bar
 /// and lays the head above the body as before.
 class GlassTop extends StatefulWidget {
-  final Widget head;
+  /// Omit the head when the controls in [below] float with no surface
+  /// behind them, including behind the phone's status icons.
+  final Widget? head;
   final Widget body;
   final double _minHeadHeight;
 
@@ -285,7 +287,7 @@ class GlassTop extends StatefulWidget {
 
   const GlassTop({
     super.key,
-    required this.head,
+    this.head,
     required this.body,
     this.fade,
     this.below,
@@ -340,7 +342,9 @@ class _GlassTopState extends State<GlassTop> {
   }
 
   bool _onScroll(ScrollMetrics metrics, int depth, BuildContext? source) {
-    if (depth != 0 || metrics.axisDirection != AxisDirection.down) {
+    if (widget.head == null ||
+        depth != 0 ||
+        metrics.axisDirection != AxisDirection.down) {
       return false;
     }
     _list = source;
@@ -367,7 +371,7 @@ class _GlassTopState extends State<GlassTop> {
     if (Desk.wideOf(context)) {
       return Column(
         children: [
-          head,
+          ?head,
           ?below,
           Expanded(child: body),
         ],
@@ -397,15 +401,16 @@ class _GlassTopState extends State<GlassTop> {
               ),
             ),
           ),
-          LayoutId(
-            id: _Part.glass,
-            child: ValueListenableBuilder<double>(
-              valueListenable: _strength,
-              builder: (context, strength, _) => strength == 0
-                  ? const SizedBox.expand()
-                  : _Glass(fade: fade, strength: strength),
+          if (head != null)
+            LayoutId(
+              id: _Part.glass,
+              child: ValueListenableBuilder<double>(
+                valueListenable: _strength,
+                builder: (context, strength, _) => strength == 0
+                    ? const SizedBox.expand()
+                    : _Glass(fade: fade, strength: strength),
+              ),
             ),
-          ),
           // Taps on the head stay there rather than reaching a card blurred
           // under it.
           LayoutId(
@@ -457,13 +462,15 @@ class _GlassLayout extends MultiChildLayoutDelegate {
           ).height
         : 0.0;
     layoutChild(_Part.body, _UnderHead(size, head + below));
-    layoutChild(
-      _Part.glass,
-      BoxConstraints.tight(Size(size.width, math.min(size.height, head))),
-    );
-    for (final part in [_Part.body, _Part.glass, _Part.head]) {
-      positionChild(part, Offset.zero);
+    if (hasChild(_Part.glass)) {
+      layoutChild(
+        _Part.glass,
+        BoxConstraints.tight(Size(size.width, math.min(size.height, head))),
+      );
+      positionChild(_Part.glass, Offset.zero);
     }
+    positionChild(_Part.body, Offset.zero);
+    positionChild(_Part.head, Offset.zero);
     if (hasChild(_Part.below)) positionChild(_Part.below, Offset(0, head));
   }
 

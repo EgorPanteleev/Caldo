@@ -5196,8 +5196,9 @@ IFS= read -r unused
     });
 
     testWidgets('the head\'s islands float over the talk', (tester) async {
-      tester.view.viewPadding = const FakeViewPadding(bottom: 72);
-      tester.view.padding = const FakeViewPadding(bottom: 72);
+      const insets = FakeViewPadding(top: 90, bottom: 72);
+      tester.view.viewPadding = insets;
+      tester.view.padding = insets;
       final now = DateTime.now();
       final agents = Agents.instance
         ..signedInForTest = true
@@ -5256,7 +5257,10 @@ IFS= read -r unused
         of: find.byType(TalkView),
         matching: find.byType(CustomScrollView),
       );
-      final bottom = tester.getRect(find.byType(ChatScreen)).bottom;
+      final screen = tester.getRect(find.byType(ChatScreen));
+      expect(tester.getRect(viewport).top, screen.top);
+      expect(head.top, greaterThanOrEqualTo(screen.top + 30));
+      final bottom = screen.bottom;
       expect(tester.getRect(viewport).bottom, closeTo(bottom, 1));
       expect(
         tester.getRect(find.byType(TextField)).bottom,
