@@ -94,3 +94,26 @@ A scoped process uses the project's public API key with no user session. It send
 - `scoped_worker_post_text(p_token, p_chat, p_item, p_text)` appends a final reply and returns its transcript sequence. Reuse the same UUID in `p_item` when retrying the same reply.
 
 Deploy the additive migration before offering credentials. The shipped app and `caldo-mcp watch` continue using their existing account session. A scoped worker client still needs registration and settings, chat discovery and state transitions, inbox claim and acknowledgement, terminal and streaming output, attachment access, and any project, task or notification operations it needs. Keep those operations and credential provisioning in the trusted account process until their scoped replacements exist. Switch each chat to one transcript writer when enabling scoped posting. Caldo's filesystem Reach is enforced separately.
+
+### Cloud attachment retention
+
+Caldo tracks attachments from the server's accepted task rows. A full day of grace starts when the last task reference goes away. An upload with no reference gets a day from upload, and a pre-migration orphan gets a day from migration. Undo and re-attach remove the cleanup candidate. The Storage write rechecks eligibility under the account's sync lock. If the file has already been removed at the end of grace, a device that still has the bytes can upload it again.
+
+Ship the client with the account-deletion handshake before applying the retention migration when practical. The client can still delete an account on an older server. On a server with this migration, older clients can sync and transfer attachments. To delete an account with cloud attachments there, the user must upgrade Caldo. The old client issues the same Storage DELETE for explicit deletion and for its stale-snapshot sweep, so the server refuses both. The account remains intact if files are still present.
+
+After the approved migration and deployment of the `attachment-cleanup` Edge Function, give the function a dedicated `ATTACHMENT_CLEANUP_SECRET`. Schedule an HTTP POST to `/functions/v1/attachment-cleanup` with that secret as a bearer token. For Supabase Cron, enable Cron and `pg_net`, and store the project URL and the matching cleanup secret in Vault as `caldo_project_url` and `caldo_attachment_cleanup_secret`. An example job runs every 15 minutes.
+
+```sql
+select cron.schedule('caldo-attachment-cleanup', '*/15 * * * *', $job$
+  select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets
+            where name = 'caldo_project_url') || '/functions/v1/attachment-cleanup',
+    headers := jsonb_build_object(
+      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets
+                                     where name = 'caldo_attachment_cleanup_secret')),
+    timeout_milliseconds := 60000
+  );
+$job$);
+```
+
+The scheduler receives aggregate counts only. A failed deletion remains eligible unless a task re-attaches the file. The function uses the Storage API so the Storage service owns the bytes and metadata. To stop the sweep, unschedule the job. The migration itself installs no job and deletes no files. The function tests run locally with `deno test supabase/functions/attachment-cleanup/sweep_test.ts`.

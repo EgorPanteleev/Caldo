@@ -431,11 +431,18 @@ class Account {
     final address = server.value!;
     final was = Sync.instance.server!;
     await Sync.instance.drain();
+    final files = _Files(client, id);
     try {
-      // Stop any upload before removing files, so it cannot make one again.
-      await _Files(client, id).removeAll();
+      // Pause uploads from other devices and authorize this session's deletes.
+      await files.setAccountDeletion(true);
+      await files.removeAll();
       await client.rpc('delete_account');
     } catch (_) {
+      try {
+        await files.setAccountDeletion(false);
+      } catch (e) {
+        debugPrint('Could not end attachment deletion: $e');
+      }
       Sync.instance.bind(was);
       rethrow;
     }
@@ -597,6 +604,19 @@ class _Files implements FileStore {
       // Not found is answered as a 400 as well as a 404.
       if (e.statusCode == '400' || e.statusCode == '404') return null;
       throw FileRefused(e);
+    }
+  }
+
+  Future<void> setAccountDeletion(bool active) async {
+    try {
+      await _client.rpc(
+        'set_attachment_account_deletion',
+        params: {'p_active': active},
+      );
+    } on PostgrestException catch (error) {
+      // Older servers still authorize the explicit Storage call directly.
+      if (error.code == 'PGRST202') return;
+      rethrow;
     }
   }
 
