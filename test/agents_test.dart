@@ -5666,12 +5666,14 @@ IFS= read -r unused
     group('a line over a chat\'s channel', () {
       late List<http.Request> requests;
       late int insertStatus;
+      late Completer<void>? firstInsert;
       late List<Map<String, dynamic>> queued;
       late SupabaseClient client;
 
       setUp(() {
         requests = [];
         insertStatus = 201;
+        firstInsert = null;
         queued = [];
         client = SupabaseClient(
           'https://example.invalid',
@@ -5685,6 +5687,9 @@ IFS= read -r unused
             requests.add(request);
             final path = request.url.path;
             if (path == '/rest/v1/chat_in' && request.method == 'POST') {
+              if ((jsonDecode(request.body) as Map)['data'] == 'First') {
+                await firstInsert?.future;
+              }
               return http.Response('', insertStatus, request: request);
             }
             if (path == '/rest/v1/chat_in') {
@@ -5719,6 +5724,25 @@ IFS= read -r unused
         expect(TalkFeed.pending(feed.items.single), isTrue);
         feed.dispose();
       });
+
+      test(
+        'a second input waits for the first insert in the same chat',
+        () async {
+          final gate = firstInsert = Completer<void>();
+          final first = Agents.instance.line('ordered', 'First');
+          final second = Agents.instance.line('ordered', 'Second');
+          await Future<void>.delayed(Duration.zero);
+          expect(requests.where(inserted), hasLength(1));
+          gate.complete();
+          await Future.wait([first, second]);
+          final rows = requests
+              .where(inserted)
+              .map((r) => jsonDecode(r.body) as Map)
+              .toList();
+          expect(rows.map((r) => r['data']), ['First', 'Second']);
+          expect(rows.map((r) => r['key']).toSet(), hasLength(2));
+        },
+      );
 
       test('is never broadcast, and taken back, when its row fails', () async {
         insertStatus = 500;

@@ -11,6 +11,7 @@ import '../services/chat_files.dart';
 import 'accounts.dart';
 import 'agents.dart';
 import 'asks_back.dart';
+import 'chat_inbox.dart';
 import 'context_files.dart';
 import 'kept.dart';
 import 'model_catalog.dart';
@@ -47,6 +48,9 @@ class WorkerState {
   /// been handed on, for a worker started again to read on from.
   final Map<String, int> talks = {};
 
+  /// A clear or compact accepted while a turn is still running.
+  final deferred = <String, String>{};
+
   /// The folders a project's info was written into one way, before
   /// [ProjectSync] keeps its own list: read once, for their copies to go.
   final Set<String> projectDirs = {};
@@ -62,6 +66,9 @@ class WorkerState {
       }
       marks.addAll((json['marks'] as Map? ?? const {}).cast<String, int>());
       talks.addAll((json['talks'] as Map? ?? const {}).cast<String, int>());
+      deferred.addAll(
+        (json['deferred'] as Map? ?? const {}).cast<String, String>(),
+      );
       projectDirs.addAll([
         for (final d in json['project_dirs'] as List? ?? const []) '$d',
       ]);
@@ -81,6 +88,7 @@ class WorkerState {
       'chats': chats,
       'marks': marks,
       'talks': talks,
+      'deferred': deferred,
       'project_dirs': projectDirs.toList(),
     });
     if (text == _saved) return;
@@ -223,9 +231,13 @@ class Worker {
   /// The chats spoken to in messages, by id: their programs, while up.
   final Map<String, _Talker> _talks = {};
 
-  /// The input rows already put in, by id, so one heard and then read
-  /// again is not typed twice.
-  int _applied = 0;
+  late final _inbox = ChatInbox(
+    state.id,
+    apply: (command, begin) =>
+        _apply(command['chat_id'] as String, command, begin: begin),
+    report: _reportDelivery,
+    log: log,
+  );
 
   Worker({
     required this.remote,
@@ -261,6 +273,18 @@ class Worker {
         await talker.close();
       },
     );
+  }
+
+  @visibleForTesting
+  Future<bool> readInboxForTest() async => (await _readInbox(await _db)).more;
+
+  Future<({bool more, DateTime? next})> _readInbox(SupabaseClient db) async {
+    // Restore a deferred clear before the next queued message could use
+    // the old context after restart.
+    await Future.wait([
+      for (final talker in _talks.values) _guard(talker._applyDeferred),
+    ]);
+    return _inbox.read(db, {..._live.keys, ..._talks.keys});
   }
 
   /// The account's tasks, for those its chats were sent from: where each
@@ -472,7 +496,7 @@ class Worker {
           event: PostgresChangeEvent.insert,
           schema: 'public',
           table: 'chat_in',
-          callback: (change) => _heard(change.newRecord),
+          callback: (_) => _wakeInbox(),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -563,32 +587,19 @@ class Worker {
         .subscribe();
   }
 
-  /// [chat]'s private channel: input heard on it is put in at once, ahead
-  /// of its row. A chat has one here at a time, its [_Talker]'s or its
-  /// [_Live]'s: of two joins to one topic, the server keeps the later.
+  /// A broadcast wakes the same reader as a row notification. Applying
+  /// the payload here could jump ahead of older committed commands.
   RealtimeChannel _lineOf(String chat) =>
       remote.client
           .channel(
             'chat:$chat',
             opts: const RealtimeChannelConfig(private: true),
           )
-          .onBroadcast(
-            event: 'in',
-            callback: (message) => _cast(chat, _Talker._payloadOf(message)),
-          )
+          .onBroadcast(event: 'in', callback: (_) => _wakeInbox())
         ..subscribe();
 
-  /// A row of input heard by realtime: put in at once, not after a look.
-  void _heard(Map<String, dynamic> row) {
-    final chat = row['chat_id'] as String?;
-    if (chat == null) return;
-    final mine = _live.containsKey(chat) || _talks.containsKey(chat);
-    if (!mine) {
-      // Perhaps an ended chat of this worker's, asked to start again.
-      if (!_wake.isCompleted) _wake.complete();
-      return;
-    }
-    unawaited(_guard(() => _take([row])));
+  void _wakeInbox() {
+    if (!_wake.isCompleted) _wake.complete();
   }
 
   /// Starts the chats asked of this worker, and puts in what was typed.
@@ -603,18 +614,12 @@ class Worker {
       await _takeAsked(row['id'] as String, 'new');
     }
     await _startDue();
-    final typed = await db
-        .from('chat_in')
-        .select('*, chats!inner(worker_id, state)')
-        .eq('chats.worker_id', state.id)
-        .order('id', ascending: true)
-        .limit(500);
-    // What is said to a chat not begun yet waits for it ([_takeHeld]).
-    await _take([
-      for (final row in typed)
-        if (!_held.contains((row['chats'] as Map?)?['state'])) row,
-    ]);
-    await _sayLater();
+    final (:more, :next) = await _readInbox(db);
+    _nextLater?.cancel();
+    if (next != null) {
+      _nextLater = Timer(next.difference(DateTime.now()), _wakeInbox);
+    }
+    if (more) _wakeInbox();
   }
 
   /// Starts chat [id] once taken from [from]: a second
@@ -644,33 +649,6 @@ class Worker {
       () async =>
           ask.mode == 'chat' ? await _startTalk(ask) : await _start(ask),
     );
-    await _guard(() => _takeHeld(ask.id));
-  }
-
-  /// The states of a chat not begun yet: waiting for the user's Start or
-  /// its task's day, or asked and not yet taken.
-  static const _held = {'waiting', 'new'};
-
-  /// What the user said to [chat] while it waited to be begun, left in
-  /// `chat_in` by [_look]: put in now, after its first message, as they
-  /// were sent. Their ids may be below input since put in for other
-  /// chats, so [_applied] is not asked; their keys keep each to once.
-  Future<void> _takeHeld(String chat) async {
-    // Not begun after all: nothing here to say them to.
-    if (!_talks.containsKey(chat) && !_live.containsKey(chat)) return;
-    final db = await _db;
-    final rows = await db
-        .from('chat_in')
-        .select()
-        .eq('chat_id', chat)
-        .order('id', ascending: true);
-    if (rows.isEmpty) return;
-    for (final row in rows) {
-      await _apply(chat, row);
-    }
-    await db.from('chat_in').delete().inFilter('id', [
-      for (final row in rows) row['id'],
-    ]);
   }
 
   /// What a task's chat sent with a preface is told first, from its task
@@ -742,49 +720,6 @@ class Worker {
 
   /// Wakes [_look] when the next message left for later is due.
   Timer? _nextLater;
-
-  /// Says the messages left for later whose time has come, each as if
-  /// typed then, and wakes for the next. One to a chat not running here
-  /// waits for it to be started again.
-  Future<void> _sayLater() async {
-    final db = await _db;
-    final rows = await db
-        .from('chat_later')
-        .select('id, chat_id, data, key, send_at, chats!inner(worker_id)')
-        .eq('chats.worker_id', state.id)
-        .order('send_at', ascending: true)
-        .limit(200);
-    final now = DateTime.now();
-    DateTime? next;
-    for (final row in rows) {
-      final chat = row['chat_id'] as String;
-      final at = DateTime.parse(row['send_at'] as String);
-      if (at.isAfter(now)) {
-        next ??= at;
-        continue;
-      }
-      if (!_live.containsKey(chat) && !_talks.containsKey(chat)) continue;
-      // Deleted first: one taken back from the app meanwhile is not said.
-      final taken = await db
-          .from('chat_later')
-          .delete()
-          .eq('id', row['id'])
-          .select('id');
-      if (taken.isEmpty) continue;
-      log('[${_short(chat)}] said what was left for later');
-      await _apply(chat, {
-        'kind': 'line',
-        'data': row['data'],
-        'key': row['key'],
-      });
-    }
-    _nextLater?.cancel();
-    if (next != null) {
-      _nextLater = Timer(next.difference(DateTime.now()), () {
-        if (!_wake.isCompleted) _wake.complete();
-      });
-    }
-  }
 
   /// How often what chats are subscribed to is looked at: a minute late
   /// at most, a call to GitHub a repository a minute — far inside its
@@ -944,52 +879,28 @@ class Worker {
     );
   }
 
-  /// Puts in rows of input, each once, and deletes them.
-  Future<void> _take(List<Map<String, dynamic>> rows) async {
-    final done = <int>[];
-    for (final row in rows) {
-      final id = row['id'] as int;
-      done.add(id);
-      if (row['kind'] == 'picture') {
-        // A later input can arrive first over realtime. Pictures have
-        // their own persisted item ID so that they can be replayed safely.
-        final talker = _talks[row['chat_id']];
-        final files = row['files'];
-        if (talker != null && files is List && files.isNotEmpty) {
-          final file = files.whereType<Map>().firstOrNull;
-          final object = ChatFiles.objectId(talker.ask.id, file?['key']);
-          if (file != null && object != null) {
-            await talker.picture(object, row['data'] as String? ?? '', file);
-          }
-        }
-        continue;
-      }
-      if (id <= _applied) continue;
-      _applied = id;
-      await _apply(row['chat_id'] as String, row);
-    }
-    if (done.isNotEmpty) {
-      final db = await _db;
-      await db.from('chat_in').delete().inFilter('id', done);
+  Future<void> _reportDelivery(ChatCommand row, String issue) async {
+    final chat = row['chat_id'] as String;
+    final db = await _db;
+    if (_talks[chat] case final talker?) {
+      final key = row['key'] ?? row['id'];
+      final id = 'inbox:${row['kind']}:$key';
+      await db
+          .from('chat_items')
+          .upsert(
+            talker._itemRow(id, 'note', {'text': issue, 'error': true}),
+            ignoreDuplicates: true,
+          );
+    } else {
+      await db.from('chats').update({'note': issue}).eq('id', chat);
     }
   }
 
-  /// The keys of input already put in, heard broadcast or read as a row:
-  /// whichever comes second is not put in again.
-  final _keys = <String>{};
-
-  /// Input broadcast on a chat's channel, put in at once; its row, come
-  /// later, is passed over.
-  void _cast(String chat, Map payload) =>
-      unawaited(_guard(() => _apply(chat, payload)));
-
-  /// One piece of input for [chat]: as a row of `chat_in`, or broadcast.
-  Future<void> _apply(String chat, Map row) async {
-    final key = row['key'];
-    if (key is String) {
-      if (!_keys.add(key)) return;
-      if (_keys.length > 2000) _keys.remove(_keys.first);
-    }
+  /// A command claimed from the inbox, or one from an internal producer.
+  /// Preparation can be retried until [begin] records the handoff boundary.
+  Future<void> _apply(String chat, Map row, {BeginDelivery? begin}) async {
+    Future<void> handOff() async => begin?.call();
+    final key = row['key'] ?? (row['id'] == null ? null : 'i${row['id']}');
     final live = _live[chat];
     final talker = _talks[chat];
     if (live != null) _brisk();
@@ -997,77 +908,129 @@ class Worker {
       case 'line' when talker != null:
         final text = row['data'] as String? ?? '';
         if (!_isEvent(row)) _name(talker.ask, text);
-        talker.carrying = key is String && key.startsWith(CarryOn.key);
-        notices.heard(chat, row['sender'] is Map ? row['sender'] as Map : null);
+        final sender = row['sender'] is Map ? row['sender'] as Map : null;
         await _inTurn(chat, () async {
+          final fetched = <String>[];
+          final files = await _fetch(
+            chat,
+            row['files'],
+            retainPictures: true,
+            removeAfter: begin != null ? fetched : null,
+          );
+          await talker.wake();
+          await handOff();
+          talker.carrying = key is String && key.startsWith(CarryOn.key);
+          notices.heard(chat, sender);
           await talker.say(
             text,
             id: key is String ? 'u$key' : null,
-            files: await _fetch(chat, row['files'], retainPictures: true),
-            sender: row['sender'] is Map ? row['sender'] as Map : null,
+            files: files,
+            sender: sender,
+            confirm: begin != null,
           );
+          _removeFetched(fetched);
         });
+      case 'picture' when talker != null:
+        final files = row['files'];
+        final file = files is List ? files.whereType<Map>().firstOrNull : null;
+        final object = ChatFiles.objectId(chat, file?['key']);
+        // Pictures only write a stable transcript item and can safely retry.
+        if (file != null && object != null) {
+          await talker.picture(object, row['data'] as String? ?? '', file);
+        }
       case 'answer' when talker != null:
         final (item, choice, answers) = answerOf(row['data'] as String?);
-        if (item != null) talker.answer(item, choice, answers: answers);
+        if (item != null) {
+          await handOff();
+          await talker.answer(
+            item,
+            choice,
+            answers: answers,
+            confirm: begin != null,
+          );
+        }
       case 'edit' when talker != null:
         final (item, text) = editOf(row['data'] as String?);
         if (item == null) break;
         notices.heard(chat, null);
-        await _inTurn(chat, () => talker.edit(item, text));
+        await _inTurn(chat, () => talker.edit(item, text, begin: begin));
       case 'interrupt' when talker != null:
-        talker.interrupt();
+        await handOff();
+        await talker.interrupt(confirm: begin != null);
       case 'clear' when talker != null:
-        await _inTurn(chat, talker.clear);
+        await handOff();
+        await _inTurn(chat, () => talker.clear(keep: begin != null));
       case 'compact' when talker != null:
-        await _inTurn(chat, talker.compact);
+        await handOff();
+        await _inTurn(chat, () => talker.compact(keep: begin != null));
       case 'stop' when talker != null:
+        await handOff();
         _talks.remove(chat);
         await talker.close();
         await _set(chat, 'ended', null);
       case 'mode':
+        await handOff();
         await _move(chat, row['data'] as String? ?? '');
       case 'settings':
+        await handOff();
         await _retune(chat, from: row['data'] as String?);
       case 'start' when live == null && talker == null:
+        await handOff();
         await _restart(chat);
       case 'start' when talker != null && talker.talk == null:
+        await handOff();
         await talker.wake();
       case 'stop' when live != null:
+        await handOff();
         await tmux.kill(chat);
       case 'size':
         final cols = row['cols'] as int?;
         final rows = row['rows'] as int?;
         if (cols == null || rows == null) break;
         if (live != null) {
-          live.typing = live.typing.then((_) => tmux.resize(chat, cols, rows));
+          await _type(live, () => tmux.resize(chat, cols, rows));
         }
-        // Kept, so the chat starts again at the app's size.
-        unawaited(
-          _db.then(
-            (db) => db
-                .from('chats')
-                .update({'cols': cols, 'rows': rows})
-                .eq('id', chat),
-          ),
-        );
+        // Both resize and saving the dimensions can safely be retried.
+        final db = await _db;
+        await db
+            .from('chats')
+            .update({'cols': cols, 'rows': rows})
+            .eq('id', chat);
       case 'keys' when live != null:
-        notices.typed(chat);
-        final bytes = utf8.encode(row['data'] as String? ?? '');
-        live.typing = live.typing.then((_) => tmux.keys(chat, bytes));
+        await _type(live, () async {
+          await handOff();
+          notices.typed(chat);
+          await tmux.keys(chat, utf8.encode(row['data'] as String? ?? ''));
+        });
       case 'line' when live != null:
         final text = row['data'] as String? ?? '';
         if (!_isEvent(row)) _name(live.ask, text);
-        final files = row['files'];
         final sender = row['sender'] is Map ? row['sender'] as Map : null;
-        notices.heard(chat, sender);
-        live.typing = live.typing.then(
-          (_) async => tmux.line(
+        await _type(live, () async {
+          final fetched = <String>[];
+          final files = await _fetch(
             chat,
-            withSender(withFiles(text, await _fetch(chat, files)), sender),
-          ),
-        );
+            row['files'],
+            removeAfter: begin != null ? fetched : null,
+          );
+          await handOff();
+          notices.heard(chat, sender);
+          await tmux.line(chat, withSender(withFiles(text, files), sender));
+          _removeFetched(fetched);
+        });
+      default:
+        if (live == null &&
+            talker == null &&
+            !const {'start', 'stop', 'size'}.contains(row['kind'])) {
+          throw StateError('The chat is not running.');
+        }
     }
+  }
+
+  Future<void> _type(_Live live, Future<void> Function() type) {
+    final typed = live.typing.then((_) => type());
+    live.typing = typed.then((_) {}, onError: (Object _) {});
+    return typed;
   }
 
   /// Whether [row] tells of what the chat is subscribed to: not words a
@@ -1093,6 +1056,7 @@ class Worker {
     String chat,
     Object? files, {
     bool retainPictures = false,
+    List<String>? removeAfter,
   }) async {
     if (files is! List || files.isEmpty) return const [];
     // Offline, or the session not renewed: the files are told as not
@@ -1135,8 +1099,12 @@ class Worker {
           log('[${_short(chat)}] could not take $name down: $e');
         }
         if (path != null && !keep) {
-          // Left there, it is only the server's room spent.
-          await bucket.remove(['$user/$key']).then((_) {}, onError: (_) {});
+          if (removeAfter != null) {
+            removeAfter.add('$user/$key');
+          } else {
+            // Left there, it is only the server's room spent.
+            await bucket.remove(['$user/$key']).then((_) {}, onError: (_) {});
+          }
         }
       }
       out.add(
@@ -1150,6 +1118,16 @@ class Worker {
       );
     }
     return out;
+  }
+
+  void _removeFetched(List<String> fetched) {
+    if (fetched.isEmpty) return;
+    unawaited(
+      _guard(() async {
+        final db = await _db;
+        await db.storage.from(ChatFiles.bucket).remove(fetched);
+      }),
+    );
   }
 
   AgentSpec? _specOf(String agent) =>
@@ -2666,6 +2644,7 @@ class Worker {
         read = true;
         talker.lastActivity = now;
       }
+      talker._resumeDeferred();
       talker.retireIfIdle(now);
     }
     if (read && _live.isEmpty) state.save();
@@ -2862,6 +2841,7 @@ class Worker {
     tmux.forget(chat);
     tmux.forgetGiven(chat);
     state.chats.remove(chat);
+    state.deferred.remove(chat);
     state.save();
     final turn = live?.turn;
     if (turn != null && !turn.isCompleted) {
@@ -3038,13 +3018,6 @@ class _Talker implements TalkSink {
   }) : _channel = worker._lineOf(ask.id),
        _usage = ask.usage == null ? null : ChatUsage.merged(ask.usage);
 
-  /// A broadcast's own payload, whether or not it comes wrapped.
-  static Map _payloadOf(Map message) =>
-      message['payload'] is Map ? message['payload'] as Map : message;
-
-  /// [payload] sent on the chat's channel — a copy: the client writes its
-  /// own keys into the map it is given, and a row queued to be kept would
-  /// go up with them.
   void _broadcast(String event, Map<String, dynamic> payload) => unawaited(
     _channel
         .sendBroadcastMessage(event: event, payload: {...payload})
@@ -3075,6 +3048,9 @@ class _Talker implements TalkSink {
         session: session ?? ask.session,
       )
       .._seqs.addAll(seqs)
+      .._clearing = worker.state.deferred[ask.id] == 'clear'
+      .._compactAfter = worker.state.deferred[ask.id] == 'compact'
+      .._maintenanceUncertain = worker.state.deferred[ask.id] == 'dispatching'
       ..turn = worker._waiting[ask.id];
   }
 
@@ -3194,6 +3170,7 @@ class _Talker implements TalkSink {
     List<Given> files = const [],
     Map? sender,
     Map<String, Object?>? shownAs,
+    bool confirm = false,
   }) async {
     if (text.trim().isEmpty && files.isEmpty) return;
     lastActivity = DateTime.now();
@@ -3201,22 +3178,39 @@ class _Talker implements TalkSink {
     _carryAfterCut?.cancel();
     _carryAfterCut = null;
     await wake();
-    talk!.say(
+    final submitted = talk!.say(
       text,
       id: id,
       files: files,
       sender: sender,
       before: before,
       shownAs: shownAs,
+      confirm: confirm,
     );
     before = null;
     if (talk is! CodexTalk) _owed++;
+    if (confirm) {
+      await submitted;
+      if (id != null && !forgotten) {
+        final db = await worker._db;
+        await db
+            .from('chat_items')
+            .upsert(
+              _itemRow(
+                id,
+                'user',
+                shownAs ?? saidBody(text, files, sender: sender),
+              ),
+              ignoreDuplicates: true,
+            );
+      }
+    }
   }
 
   /// [id], a message of the user's, as they edited it to [text]: its item
   /// takes the new words, marked edited, and the agent is told what it
   /// said and says now — in a note of its own, not a message of theirs.
-  Future<void> edit(String id, String text) async {
+  Future<void> edit(String id, String text, {BeginDelivery? begin}) async {
     if (forgotten || text.trim().isEmpty) return;
     final db = await worker._db;
     final row = await db
@@ -3232,12 +3226,18 @@ class _Talker implements TalkSink {
     }
     final was = '${body['text'] ?? ''}';
     if (was == text) return;
+    await wake();
+    await begin?.call();
     item(id, 'user', {
       ...Map<String, Object?>.from(body),
       'text': text,
       'edited': true,
     });
-    await say(editedWords(was, text), shownAs: {'text': text, 'edit': id});
+    await say(
+      editedWords(was, text),
+      shownAs: {'text': text, 'edit': id},
+      confirm: begin != null,
+    );
   }
 
   /// Turns owed for Claude messages or an explicit compaction. Codex tracks
@@ -3341,13 +3341,14 @@ class _Talker implements TalkSink {
     return _sleep(was);
   }
 
-  void answer(
+  Future<void> answer(
     String item,
     String choice, {
     Map<String, String> answers = const {},
-  }) => talk?.answer(item, choice, answers: answers);
+    bool confirm = false,
+  }) async => talk?.answer(item, choice, answers: answers, confirm: confirm);
 
-  void interrupt() {
+  Future<void> interrupt({bool confirm = false}) async {
     // Stopped while waiting to carry on after a cut: it waits for the user.
     if (_carryAfterCut case final waiting?) {
       waiting.cancel();
@@ -3356,7 +3357,7 @@ class _Talker implements TalkSink {
       turnEnded('', failed: true);
       return;
     }
-    talk?.interrupt();
+    await talk?.interrupt(confirm: confirm);
   }
 
   /// Asked to clear its context while a turn is under way: done once the
@@ -3368,14 +3369,73 @@ class _Talker implements TalkSink {
   /// and its session forgotten, so the next message starts one afresh.
   /// The chat's rules, skills and subscriptions stay, as each program is
   /// started with them; what was said stays on the chat's screen.
-  Future<void> clear() async {
+  Future<void> clear({bool keep = false}) async {
     if (_waking case final waking?) await waking;
     if (forgotten || _closing) return;
     if (_busy) {
+      if (keep) _defer('clear');
       _clearing = true;
       return;
     }
-    await (_forgetting ??= _forget().whenComplete(() => _forgetting = null));
+    await (_forgetting ??= _runDeferred(
+      'clear',
+      _forget,
+    ).whenComplete(() => _forgetting = null));
+  }
+
+  void _defer(String? command) {
+    final saved = worker.state.deferred;
+    if (saved[ask.id] == command) return;
+    if (command == null) {
+      saved.remove(ask.id);
+    } else {
+      saved[ask.id] = command;
+    }
+    worker.state.save();
+  }
+
+  Future<void> _runDeferred(String kind, Future<void> Function() run) async {
+    final kept = worker.state.deferred[ask.id] == kind;
+    if (kept) _defer('dispatching');
+    try {
+      await run();
+    } catch (_) {
+      if (kept) _maintenanceUncertain = true;
+      rethrow;
+    }
+    if (kept) _defer(null);
+  }
+
+  bool _maintenanceUncertain = false;
+  bool _reportingMaintenance = false;
+
+  void _resumeDeferred() {
+    if (!_maintenanceUncertain || _reportingMaintenance || forgotten) return;
+    _reportingMaintenance = true;
+    unawaited(
+      worker._guard(() async {
+        try {
+          final db = await worker._db;
+          await db
+              .from('chat_items')
+              .upsert(
+                _itemRow(
+                  'deferred:${DateTime.now().microsecondsSinceEpoch}',
+                  'note',
+                  {
+                    'text':
+                        'A context command was interrupted. Check the context before trying again.',
+                    'error': true,
+                  },
+                ),
+              );
+          _maintenanceUncertain = false;
+          if (worker.state.deferred[ask.id] == 'dispatching') _defer(null);
+        } finally {
+          _reportingMaintenance = false;
+        }
+      }),
+    );
   }
 
   Future<void>? _forgetting;
@@ -3390,17 +3450,19 @@ class _Talker implements TalkSink {
     if (_hasPendingInput || !(_clearing || _compactAfter || _retuning)) return;
     // The final state is reported after turnEnded. A steer can settle on
     // either side of it, and settings must not retire the process early.
-    scheduleMicrotask(() {
-      if (_busy || forgotten || _closing) return;
-      if (_clearing) {
-        unawaited(worker._guard(clear));
-      } else if (_compactAfter) {
-        unawaited(worker._guard(compact));
-      } else if (_retuning) {
-        _retuning = false;
-        unawaited(worker._guard(_putBy));
-      }
-    });
+    scheduleMicrotask(() => unawaited(worker._guard(_applyDeferred)));
+  }
+
+  Future<void> _applyDeferred() async {
+    if (_busy || forgotten || _closing) return;
+    if (_clearing) {
+      await clear();
+    } else if (_compactAfter) {
+      await compact();
+    } else if (_retuning) {
+      _retuning = false;
+      await _putBy();
+    }
   }
 
   /// Asked to compact its context while a turn is under way: done once
@@ -3414,23 +3476,28 @@ class _Talker implements TalkSink {
 
   /// Its context compacted, as Claude's `/compact` does: its program sums
   /// up what was said and goes on from the summary, the session kept.
-  Future<void> compact() async {
+  Future<void> compact({bool keep = false}) async {
     if (_busy) {
+      if (keep && !_clearing) _defer('compact');
       _compactAfter = true;
       return;
     }
     _compactAfter = false;
-    if (talk == null && session == null) {
-      item('c${DateTime.now().millisecondsSinceEpoch}', 'note', {
-        'text': 'Nothing to compact yet.',
-      });
-      return;
-    }
-    lastActivity = DateTime.now();
-    await wake();
-    _compacting = true;
-    _owed++;
-    talk!.compact();
+    await _runDeferred('compact', () async {
+      if (talk == null && session == null) {
+        item('c${DateTime.now().millisecondsSinceEpoch}', 'note', {
+          'text': 'Nothing to compact yet.',
+        });
+        return;
+      }
+      lastActivity = DateTime.now();
+      await wake();
+      _compacting = true;
+      _owed++;
+      await talk!.compact(
+        confirm: keep || worker.state.deferred[ask.id] == 'dispatching',
+      );
+    });
   }
 
   Future<void> _forget() async {
@@ -3460,13 +3527,15 @@ class _Talker implements TalkSink {
     worker.log('[${_short(ask.id)}] context cleared');
     await Future.wait<void>([
       if (was != null) was.close(),
-      worker._guard(
-        () async => (await worker._db)
+      () async {
+        final db = await worker._db;
+        await db
             .from('chats')
             .update({'session': null, 'usage': ?_usage})
-            .eq('id', ask.id),
-      ),
+            .eq('id', ask.id);
+      }(),
     ]);
+    if (worker.state.deferred[ask.id] == 'compact') _defer(null);
   }
 
   Future<void> close() async {

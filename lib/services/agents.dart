@@ -2752,13 +2752,10 @@ class Agents extends ChangeNotifier {
   /// Input for the program itself, which it waits on as it is typed.
   static const _typed = {'keys', 'line', 'answer', 'interrupt', 'edit'};
 
-  /// Input for [chat], kept as a row the worker takes; typed input is also
-  /// broadcast on the chat's channel while the chat is open, which the
-  /// worker hears a quarter of a second sooner. Their shared key says
-  /// which it has taken. A line said [over] a chat's feed shows there at
-  /// once, and is broadcast only once its row is kept: heard first, a
-  /// worker could say it while the row failed, and the line offered again
-  /// would reach the agent twice.
+  final _inputSends = <String, Future<void>>{};
+
+  /// Keep input in invocation order for each chat. The broadcast can wake
+  /// its worker sooner, but can carry a command only after the row commits.
   Future<void> _in(
     String chat,
     String kind, {
@@ -2767,55 +2764,63 @@ class Agents extends ChangeNotifier {
     int? rows,
     TalkFeed? over,
     List<Map<String, Object?>> files = const [],
-  }) async {
+  }) {
     final line = _lines[chat];
-    final key = line != null && _typed.contains(kind) ? _key() : null;
-    void cast() => line!.cast({
-      'kind': kind,
-      'data': data,
-      'key': key,
-      if (files.isNotEmpty) 'files': files,
-    });
+    final key = _key();
     final kept = kind == 'line';
-    if (key != null) {
+    if (kept) over?.said(data ?? '', key, files: files);
+    final client = _client!;
+    final sent = (_inputSends[chat] ?? Future<void>.value()).then((_) async {
+      try {
+        await _madeFirst(chat);
+        if (!identical(client, _client)) {
+          throw StateError('The account changed.');
+        }
+        await client.from('chat_in').insert({
+          'chat_id': chat,
+          'kind': kind,
+          'data': ?data,
+          'cols': ?cols,
+          'rows': ?rows,
+          'key': key,
+          if (files.isNotEmpty) 'files': files,
+        });
+      } catch (_) {
+        if (kept) over?.unsaid(key);
+        rethrow;
+      }
       if (kept) {
-        over?.said(data ?? '', key, files: files);
-      } else {
-        cast();
+        _unheard[chat] ??= {};
+        _unheard[chat]![key] = (
+          text: data ?? '',
+          files: files,
+          at: DateTime.now(),
+        );
+        for (final feed in {?over, ...?_talking[chat]}) {
+          feed
+            ..said(data ?? '', key, files: files)
+            ..queued(key);
+        }
       }
-    }
-    try {
-      await _madeFirst(chat);
-      await _client!.from('chat_in').insert({
-        'chat_id': chat,
-        'kind': kind,
-        'data': ?data,
-        'cols': ?cols,
-        'rows': ?rows,
-        'key': ?key,
-        // Left out when none, so a server without the column still takes
-        // the rest.
-        if (files.isNotEmpty) 'files': files,
-      });
-    } catch (_) {
-      // The row is what reaches a worker that is away: without it the
-      // words shown were never sent.
-      if (key != null && kept) over?.unsaid(key);
-      rethrow;
-    }
-    if (key != null && kept) {
-      (_unheard[chat] ??= {})[key] = (
-        text: data ?? '',
-        files: files,
-        at: DateTime.now(),
-      );
-      for (final feed in {?over, ...?_talking[chat]}) {
-        feed
-          ..said(data ?? '', key, files: files)
-          ..queued(key);
+      if (_typed.contains(kind)) {
+        line?.cast({
+          'kind': kind,
+          'data': data,
+          'key': key,
+          if (files.isNotEmpty) 'files': files,
+        });
       }
-      cast();
-    }
+    });
+    final settled = _inputSends[chat] = sent.then(
+      (_) {},
+      onError: (Object _) {},
+    );
+    unawaited(
+      settled.then((_) {
+        if (identical(_inputSends[chat], settled)) _inputSends.remove(chat);
+      }),
+    );
+    return sent;
   }
 
   static final _random = Random();
@@ -3369,6 +3374,24 @@ class TalkFeed extends ChangeNotifier {
             }
           },
         )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.update,
+          schema: 'public',
+          table: 'chat_in',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'chat_id',
+            value: chat,
+          ),
+          callback: (change) {
+            final row = change.newRecord;
+            if (row['delivery_issue'] == null) return;
+            if (row['key'] case final String key) {
+              _writtenBack?.call(key);
+              unsaid(key);
+            }
+          },
+        )
         .subscribe(
           (status, _) => _heard = status == RealtimeSubscribeStatus.subscribed,
         );
@@ -3646,6 +3669,12 @@ class TalkFeed extends ChangeNotifier {
           .not('key', 'is', null)
           .order('id', ascending: true);
       for (final row in rows) {
+        if (row['delivery_issue'] != null) {
+          final key = row['key'] as String;
+          _writtenBack?.call(key);
+          unsaid(key);
+          continue;
+        }
         final files = row['files'];
         said(
           row['data'] as String? ?? '',
