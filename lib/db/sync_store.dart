@@ -429,7 +429,12 @@ class SyncStore {
   ) async {
     final here = (await txn.query(
       r.table,
-      columns: ['id', 'updated_at', 'dirty'],
+      columns: [
+        'id',
+        'updated_at',
+        'dirty',
+        if (r.table == 'tasks') 'parent_id',
+      ],
       where: 'uuid = ?',
       whereArgs: [r.uuid],
     )).firstOrNull;
@@ -462,7 +467,15 @@ class SyncStore {
       );
       if (r.table == 'tasks') touched.add(id);
       changed = true;
-    } else if (!r.deleted && !echo) {
+    } else if (echo) {
+      // A replay can find a clean child that an older app saved before its
+      // parent. Keep the missing link without rewriting the task.
+      if (r.table == 'tasks' && here['parent_id'] == null) {
+        if (r.data?['parent_uuid'] case final String parent) {
+          await _rememberParent(txn, account, r.uuid, parent);
+        }
+      }
+    } else if (!r.deleted) {
       final data = r.data;
       if (data == null) throw _Rejection.invalidPayload;
       final values = <String, Object?>{

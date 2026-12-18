@@ -762,21 +762,75 @@ void main() {
     });
 
     test(
-      'an upgrade from v17 pulls rows earlier releases could skip',
+      'a v17 replay recovers the parent of an already saved subtask',
       () async {
         await a.add('Local task');
         await a.sync.run();
-        await server.push([recoverable]);
-        final latest = (await server.pull(0, 500)).last.seq;
+        await rejectRecoverable();
+        await server.push([
+          SyncRow(
+            table: 'tasks',
+            uuid: compatible.uuid,
+            data: {...compatible.data!, 'parent_uuid': recoverable.uuid},
+            updatedAt: compatible.updatedAt,
+          ),
+          recoverable,
+        ]);
+        await a.sync.run();
+        final before = (await a.named('Compatible'))!;
+        expect(before.parentId, isNull);
+        expect(await a.named('Recoverable'), isNull);
+        expect(await a.dirty(), 0);
+
+        await (await a.raw).execute('DROP TRIGGER reject_recoverable');
+        final latest = (await a.sync.store.state()).$2;
         await useV17(owner(), latest);
 
         expect(await a.sync.store.state(), (owner(), 0));
         expect(await a.named('Local task'), isNotNull);
         expect(await a.sync.run(), isTrue);
-        expect(await a.named('Recoverable'), isNotNull);
+        final parent = (await a.named('Recoverable'))!;
+        final after = (await a.named('Compatible'))!;
+        expect(after.id, before.id);
+        expect(after.parentId, parent.id);
+        expect(await a.dirty(), 0);
         expect(await rejected(), isEmpty);
       },
     );
+
+    test('a v17 replay preserves a newer local subtask edit', () async {
+      final localParent = await a.add('New parent');
+      final child = await a.add('Moved subtask');
+      await a.sync.run();
+      final uuid = await a.uuidOf('tasks', child.id!);
+      final original = (await server.pull(
+        0,
+        500,
+      )).singleWhere((row) => row.uuid == uuid);
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: uuid,
+          data: {'parent_uuid': recoverable.uuid},
+          updatedAt: original.updatedAt,
+        ),
+        recoverable,
+      ]);
+      final rows = await server.pull(0, 500);
+      await useV17(owner(), rows.last.seq);
+
+      await tick();
+      await a.db.update(
+        child.copyWith(notes: 'New local notes', parentId: localParent.id),
+      );
+      await a.sync.store.apply(rows, rows.last.seq, account: owner());
+
+      final after = (await a.named('Moved subtask'))!;
+      expect(after.notes, 'New local notes');
+      expect(after.parentId, localParent.id);
+      expect(await a.named('Recoverable'), isNotNull);
+      expect(await a.dirty(), 1);
+    });
 
     test(
       'a v17 legacy cursor waits for owner confirmation before replay',
