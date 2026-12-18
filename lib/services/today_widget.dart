@@ -10,6 +10,7 @@ import '../models/task_agenda.dart';
 import '../models/task_list.dart';
 import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
+import '../utils/days.dart' show CivilDate;
 
 /// Hands the home-screen widget what it shows (`TodayWidget.kt`).
 ///
@@ -119,11 +120,10 @@ class TodayWidget {
 
   static Map<String, Object?> _row(Task task, List<TaskList> lists) {
     final due = task.due!;
-    String two(int n) => n.toString().padLeft(2, '0');
     return {
       'id': task.id,
       'title': task.title,
-      'day': '${due.year}-${two(due.month)}-${two(due.day)}',
+      'day': (task.dueDate ?? CivilDate.of(due)).toString(),
       'time': task.hasTime ? due.hour * 60 + due.minute : null,
       'end': switch (task.end) {
         final end? => end.hour * 60 + end.minute,

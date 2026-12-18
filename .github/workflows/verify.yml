@@ -43,7 +43,15 @@ jobs:
       - name: Calendar across daylight saving transitions
         env:
           TZ: Europe/Berlin
-        run: flutter test --no-pub test/dst_test.dart
+        run: flutter test --no-pub test/dst_test.dart test/civil_dates_test.dart
+      - name: Calendar dates west of UTC
+        env:
+          TZ: America/Los_Angeles
+        run: flutter test --no-pub test/civil_dates_test.dart
+      - name: Calendar across skipped dates
+        run: |
+          TZ=Pacific/Apia flutter test --no-pub test/civil_dates_test.dart
+          TZ=Pacific/Kiritimati flutter test --no-pub test/civil_dates_test.dart
 
   database:
     name: Supabase migrations and access policies

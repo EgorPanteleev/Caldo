@@ -348,12 +348,20 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<void> _catchUp() async {
+    final moved = await Reminders.instance.refreshZone();
+    if (!mounted) return;
+    _midnight?.cancel();
+    _waitForMidnight();
+    await context.read<TaskProvider>().catchUp(zoneChanged: moved == true);
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
     _checkFullScreen();
     Reminders.instance.recheckExact();
-    context.read<TaskProvider>().catchUp();
+    _catchUp();
     Backup.autoIfDue(context.read<SettingsProvider>());
     // Another device may have changed things while this one was away.
     Sync.instance.run();

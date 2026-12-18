@@ -52,7 +52,7 @@ class PutOff extends StatefulWidget {
     final today = dayOf(now);
     final due = task.dueDay;
     final from = due == null || !due.isAfter(today) ? today : due;
-    return DateTime(from.year, from.month, from.day + 1);
+    return addDays(from, 1);
   }
 
   /// Moves [task] to [day] and offers the move back where a tick's Undo
@@ -97,7 +97,10 @@ class _PutOffState extends State<PutOff> with SingleTickerProviderStateMixin {
   void didUpdateWidget(PutOff old) {
     super.didUpdateWidget(old);
     // Moved, by this or anything else: it is a card on another day now.
-    if (old.task.dueAt != widget.task.dueAt) _settle(0);
+    if (old.task.dueDate != widget.task.dueDate ||
+        old.task.dueAt != widget.task.dueAt) {
+      _settle(0);
+    }
   }
 
   @override

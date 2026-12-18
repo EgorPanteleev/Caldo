@@ -527,6 +527,7 @@ void main() {
 
     Future<void> useV17(String account, int cursor) async {
       final old = await a.raw;
+      await dropCivilDateColumn(old);
       await old.execute('DROP TABLE task_revisions');
       await old.execute('ALTER TABLE tasks DROP COLUMN tick_mark');
       await old.execute('DROP TABLE task_tick_outbox');

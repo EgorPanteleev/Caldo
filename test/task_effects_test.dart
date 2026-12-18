@@ -25,7 +25,7 @@ void main() {
 
   test('the widget and sync wait for the preceding agenda effect', () async {
     final calls = <String>[];
-    final alarms = Completer<void>();
+    final alarms = Completer<bool>();
     final widget = Completer<void>();
     final widgetStarted = Completer<TaskAgenda>();
     TaskAgenda agenda = (
@@ -36,7 +36,7 @@ void main() {
     );
     final effects = TaskEffects(
       remindersReady: () => false,
-      refreshReminders: (_, _, _) {
+      refreshReminders: (_, _, _, {required rebookPending}) {
         calls.add('reminders');
         return alarms.future;
       },
@@ -61,11 +61,11 @@ void main() {
       upcoming: [],
       upcomingByDay: {},
     );
-    alarms.complete();
+    alarms.complete(true);
     expect((await widgetStarted.future).overdue.single.title, 'Latest');
     expect(calls, ['reminders', 'widget']);
     widget.complete();
-    await refreshed;
+    expect(await refreshed, isTrue);
     expect(calls, ['reminders', 'widget', 'sync']);
   });
 
@@ -105,13 +105,15 @@ void main() {
       late List<Task> storedWhenBooking;
       final effects = TaskEffects(
         remindersReady: () => true,
-        refreshReminders: (lists, tasks, specialDays) async {
-          calls.add('reminders');
-          alarmGroups = lists;
-          alarmTasks = tasks;
-          alarmDays = specialDays;
-          storedWhenBooking = await db.getTasks(query: 'New');
-        },
+        refreshReminders:
+            (lists, tasks, specialDays, {required rebookPending}) async {
+              calls.add('reminders');
+              alarmGroups = lists;
+              alarmTasks = tasks;
+              alarmDays = specialDays;
+              storedWhenBooking = await db.getTasks(query: 'New');
+              return true;
+            },
         publishWidget: (agenda) async {
           calls.add('widget');
           widgetAgenda = agenda;
@@ -156,6 +158,42 @@ void main() {
       expect(provider.upcoming, isEmpty);
       expect(widgetAgenda.upcomingByDay.values.single.single.title, 'New');
       expect(widgetAgenda.overdue.single.title, 'Snoozed');
+    },
+  );
+
+  test(
+    'timezone rebooking reports failure through the task coordinator',
+    () async {
+      final calls = <(String, bool?)>[];
+      var booked = false;
+      final provider = TaskProvider(
+        effects: TaskEffects(
+          remindersReady: () => false,
+          refreshReminders: (_, _, _, {required rebookPending}) async {
+            calls.add(('reminders', rebookPending));
+            return booked;
+          },
+          publishWidget: (_) async => calls.add(('widget', null)),
+          sendChanges: () => calls.add(('sync', null)),
+        ),
+      );
+      addTearDown(provider.dispose);
+      await provider.loadLists();
+
+      // The headless timezone job uses this result to decide whether to retry.
+      expect(await provider.start(rebookPending: true), isFalse);
+      expect(calls, [('reminders', true), ('widget', null), ('sync', null)]);
+      booked = true;
+      calls.clear();
+      expect(await provider.start(rebookPending: true), isTrue);
+      expect(calls, [('reminders', true), ('widget', null), ('sync', null)]);
+
+      calls.clear();
+      await provider.catchUp(zoneChanged: true);
+      expect(calls, [('reminders', true), ('widget', null), ('sync', null)]);
+      calls.clear();
+      expect(await provider.loadTasks(), isTrue);
+      expect(calls, [('reminders', false), ('widget', null), ('sync', null)]);
     },
   );
 
