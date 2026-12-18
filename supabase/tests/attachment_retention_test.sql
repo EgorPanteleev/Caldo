@@ -1,7 +1,7 @@
 -- Storage's metadata work is simulated here. Production removes objects
 -- through Storage, which also removes bytes from its backing store.
 begin;
-select plan(42);
+select plan(47);
 set local storage.allow_delete_query = 'true';
 
 insert into auth.users (id, email) values
@@ -175,18 +175,50 @@ select throws_ok($$ select pg_temp.remove(pg_temp.path(1, 1)) $$, '42501', null,
   'a late retry cannot remove the re-uploaded object');
 reset role;
 
+create function pg_temp.use_deletion_proof() returns void language plpgsql as $$
+begin
+  perform set_config('request.headers', jsonb_build_object(
+    'x-caldo-account-deletion', current_setting('caldo_test.deletion_proof')
+  )::text, true);
+end;
+$$;
+
 select pg_temp.act_as(2, 'deleting-session');
-select lives_ok($$ select public.set_attachment_account_deletion(true) $$,
-  'the new explicit flow authorizes one signed-in session');
+do $$
+begin
+  perform set_config('caldo_test.deletion_proof', public.set_attachment_account_deletion(true), true);
+end;
+$$;
+select matches(current_setting('caldo_test.deletion_proof'), '^[0-9a-f]{64}$',
+  'confirming account deletion yields an opaque proof');
 select throws_ok($$ insert into storage.objects (bucket_id, name)
   values ('attachments', pg_temp.path(2, 2)) $$, '55000', null,
   'new uploads cannot race account deletion');
-select is(pg_temp.remove(pg_temp.path(1, 1)), 0, 'an explicit deletion cannot cross accounts');
 reset role;
+
+set local request.method = 'DELETE';
+set local request.headers = '{}';
+select is(caldo_attachment.deleting_account(pg_temp.user_id(2)), true,
+  'the confirmed session has paused uploads');
+select is(caldo_attachment.explicit_delete_request(pg_temp.user_id(2), clock_timestamp()), false,
+  'an upload pause does not authorize a request without the proof');
+select pg_temp.use_deletion_proof();
+select is(caldo_attachment.explicit_delete_request(pg_temp.user_id(1), clock_timestamp()), false,
+  'the proof grants no deletion authority for another account');
+select is(caldo_attachment.explicit_delete_request(pg_temp.user_id(2), now() + interval '1 hour'), false,
+  'the proof stops granting authority after it expires');
+set local request.method = 'POST';
+select is(caldo_attachment.explicit_delete_request(pg_temp.user_id(2), clock_timestamp()), false,
+  'the proof is accepted only for DELETE requests');
+set local request.method = 'DELETE';
+
 select pg_temp.act_as(2, 'different-session');
-select is(pg_temp.remove(pg_temp.path(2, 1)), 0, 'an old sweep in another session still cannot delete');
+select is(caldo_attachment.explicit_delete_allowed(), false,
+  'the authenticated policy also requires the session that confirmed deletion');
 reset role;
 select pg_temp.act_as(2, 'deleting-session');
+select is(caldo_attachment.explicit_delete_allowed(), true,
+  'the confirmed session with the request proof satisfies the policy');
 select is(pg_temp.remove(pg_temp.path(2, 1)), 1, 'explicit deletion removes even a referenced file');
 select lives_ok($$ select public.delete_account() $$, 'the account may then be deleted');
 reset role;

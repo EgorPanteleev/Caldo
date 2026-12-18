@@ -433,9 +433,9 @@ class Account {
     await Sync.instance.drain();
     final files = _Files(client, id);
     try {
-      // Pause uploads from other devices and authorize this session's deletes.
-      await files.setAccountDeletion(true);
-      await files.removeAll();
+      // Pause uploads and authorize only the Storage requests for this deletion.
+      final deletionToken = await files.setAccountDeletion(true);
+      await files.removeAll(deletionToken: deletionToken);
       await client.rpc('delete_account');
     } catch (_) {
       try {
@@ -607,24 +607,29 @@ class _Files implements FileStore {
     }
   }
 
-  Future<void> setAccountDeletion(bool active) async {
+  Future<String?> setAccountDeletion(bool active) async {
     try {
-      await _client.rpc(
+      final token = await _client.rpc(
         'set_attachment_account_deletion',
         params: {'p_active': active},
       );
+      return token as String?;
     } on PostgrestException catch (error) {
       // Older servers still authorize the explicit Storage call directly.
-      if (error.code == 'PGRST202') return;
+      if (error.code == 'PGRST202') return null;
       rethrow;
     }
   }
 
-  Future<void> removeAll() async {
+  Future<void> removeAll({String? deletionToken}) async {
     final keys = (await list()).toList();
+    final bucket = _bucket;
+    if (deletionToken != null) {
+      bucket.setHeader('x-caldo-account-deletion', deletionToken);
+    }
     for (var i = 0; i < keys.length; i += _page) {
       final some = keys.sublist(i, (i + _page).clamp(0, keys.length));
-      await _bucket.remove([for (final k in some) '$_home/$k']);
+      await bucket.remove([for (final k in some) '$_home/$k']);
     }
   }
 }

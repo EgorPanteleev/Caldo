@@ -24,6 +24,7 @@ create index detached_since on caldo_attachment.detached (since, user_id, key);
 create table caldo_attachment.account_deletions (
   user_id uuid not null references auth.users (id) on delete cascade,
   session_id text not null,
+  token_hash bytea not null,
   until_at timestamptz not null,
   primary key (user_id, session_id)
 );
@@ -178,22 +179,46 @@ as $$
   );
 $$;
 
+-- Storage keeps request headers when it changes to its internal role. Use
+-- a short-lived proof supplied only by the explicit Storage DELETE.
+create function caldo_attachment.explicit_delete_request(
+  account_id uuid, checked_at timestamptz, session_key text default null
+) returns boolean language plpgsql stable set search_path = ''
+as $$
+declare
+  token text := nullif(current_setting('request.headers', true), '')::jsonb
+    ->> 'x-caldo-account-deletion';
+begin
+  if current_setting('request.method', true) is distinct from 'DELETE'
+     or token is null or token !~ '^[0-9a-f]{64}$' then
+    return false;
+  end if;
+  return exists (
+    select 1 from caldo_attachment.account_deletions
+    where user_id = account_id
+      and (session_key is null or session_id = session_key)
+      and token_hash = sha256(convert_to(token, 'UTF8'))
+      and until_at > checked_at
+  );
+end;
+$$;
+
 create function caldo_attachment.explicit_delete_allowed()
 returns boolean language sql stable security definer set search_path = ''
 as $$
-  select exists (
-    select 1 from caldo_attachment.account_deletions
-    where user_id = auth.uid() and session_id = (auth.jwt() ->> 'session_id')
-      and until_at > statement_timestamp()
-  );
+  select nullif(auth.jwt() ->> 'session_id', '') is not null
+    and caldo_attachment.explicit_delete_request(
+      auth.uid(), statement_timestamp(), auth.jwt() ->> 'session_id'
+    );
 $$;
 
 create function public.set_attachment_account_deletion(p_active boolean)
-returns void language plpgsql security definer set search_path = ''
+returns text language plpgsql security definer set search_path = ''
 as $$
 declare
   account_id uuid := auth.uid();
   session_key text := nullif(auth.jwt() ->> 'session_id', '');
+  token text;
 begin
   if account_id is null or session_key is null then
     raise exception 'account deletion needs a signed-in session' using errcode = '28000';
@@ -202,9 +227,16 @@ begin
   delete from caldo_attachment.account_deletions
     where user_id = account_id and (session_id = session_key or until_at <= statement_timestamp());
   if p_active then
-    insert into caldo_attachment.account_deletions (user_id, session_id, until_at)
-      values (account_id, session_key, clock_timestamp() + interval '15 minutes');
+    token := encode(extensions.gen_random_bytes(32), 'hex');
+    insert into caldo_attachment.account_deletions (user_id, session_id, token_hash, until_at)
+      values (
+        account_id,
+        session_key,
+        sha256(convert_to(token, 'UTF8')),
+        clock_timestamp() + interval '15 minutes'
+      );
   end if;
+  return token;
 end;
 $$;
 revoke all on function public.set_attachment_account_deletion(boolean) from public, anon;
@@ -255,10 +287,10 @@ begin
   attachment_key := caldo_attachment.object_key(old.name);
   perform pg_advisory_xact_lock(hashtextextended(account_id::text, 0));
 
-  -- Storage checks the caller's DELETE policy first, then performs the
-  -- actual write under its internal role. A confirmed account-wide deletion
-  -- therefore has to be visible here as well as in the caller's policy.
-  if not caldo_attachment.deleting_account(account_id) and
+  -- The caller's DELETE policy binds the proof to its session. Storage
+  -- then changes roles for the write, where the proof still binds this
+  -- request to this account. The upload pause alone grants no permission.
+  if not caldo_attachment.explicit_delete_request(account_id, clock_timestamp()) and
      (attachment_key is null or not caldo_attachment.eligible(account_id, attachment_key, clock_timestamp())) then
     raise exception 'attachment is still protected by retention' using errcode = '42501';
   end if;
