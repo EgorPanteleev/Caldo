@@ -64,10 +64,12 @@ class Background {
       WidgetsFlutterBinding.ensureInitialized();
       DartPluginRegistrant.ensureInitialized();
       await initializeDateFormatting();
-      await Reminders.instance.init();
       TodayWidget.enable();
       _prepared = true;
     }
+    // A previous attempt may have prepared the engine but failed to book
+    // reminders. The next background job can retry initialization.
+    await Reminders.instance.init();
     await SettingsProvider.prime();
   }
 
@@ -172,16 +174,17 @@ class Background {
   /// times and widget from the same civil dates in the new zone.
   static Future<bool> refreshDates() async {
     await _prepare();
-    await Reminders.instance.refreshZone();
+    if (await Reminders.instance.refreshZone() == null) return false;
     final tasks = TaskProvider();
+    final bool booked;
     try {
       await tasks.loadLists();
-      await tasks.start();
+      booked = await tasks.start(rebookPending: true);
     } finally {
       tasks.dispose();
     }
     IsolateNameServer.lookupPortByName(_port)?.send(null);
-    return true;
+    return booked;
   }
 }
 

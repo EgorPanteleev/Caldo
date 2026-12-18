@@ -242,8 +242,9 @@ class Reminders {
   }
 
   /// An engine can stay alive through a change in the system's named zone.
-  Future<bool> refreshZone() async {
-    if (!_ready) return false;
+  /// Null means the zone could not be read, rather than that it is unchanged.
+  Future<bool?> refreshZone() async {
+    if (!_ready) return null;
     try {
       final zone = await FlutterTimezone.getLocalTimezone();
       if (zone.identifier == tz.local.name) return false;
@@ -251,7 +252,7 @@ class Reminders {
       return true;
     } catch (error, stack) {
       debugPrint('Could not refresh the timezone: $error\n$stack');
-      return false;
+      return null;
     }
   }
 
@@ -334,9 +335,10 @@ class Reminders {
   /// come — and one for each of the special [days] that falls within reach
   /// and asks to be, on the day at the all-day hour.
   ///
-  /// The first sync cancels everything and sets the lot, since an earlier run
-  /// of the app may have left alarms behind. After that only what changed is
-  /// cancelled or set. Re-setting all of them used to run on every tick, and
+  /// The first sync sets the lot, since an earlier run may have left alarms
+  /// behind. After that only what changed is cancelled or set. A timezone
+  /// refresh rebooks the pending alarms together and keeps shown ones.
+  /// Re-setting all of them used to run on every tick, and
   /// the plugin rewrites its whole store of alarms for each one it sets, all
   /// on the platform's main thread — which is where frames come from, so the
   /// card sliding into place after a tick stuttered through it.
@@ -345,12 +347,17 @@ class Reminders {
   /// here, and two passes interleaved across the platform calls could each
   /// cancel what the other had just set — an alarm gone until the next
   /// read. Asked again while one runs, it runs once more after it, on what
-  /// it was last handed.
-  Future<void> sync(List<Task> tasks, {List<SpecialDay>? days}) {
-    if (!_ready) return Future.value();
+  /// it was last handed. Returns whether the latest pass booked the alarms.
+  Future<bool> sync(
+    List<Task> tasks, {
+    List<SpecialDay>? days,
+    bool rebookPending = false,
+  }) {
+    if (!_ready) return Future.value(false);
     _last = tasks;
     _lastDays = days ?? _lastDays;
     _synced = true;
+    _rebookPending |= rebookPending;
     if (_syncing case final running?) {
       _syncAgain = true;
       return running;
@@ -358,17 +365,26 @@ class Reminders {
     return _syncing = _syncRounds().whenComplete(() => _syncing = null);
   }
 
-  Future<void>? _syncing;
+  Future<bool>? _syncing;
   bool _syncAgain = false;
+  bool _rebookPending = false;
 
-  Future<void> _syncRounds() async {
+  Future<bool> _syncRounds() async {
+    bool booked;
     do {
       _syncAgain = false;
-      await _syncOnce(_last, _lastDays);
+      final rebookPending = _rebookPending;
+      _rebookPending = false;
+      booked = await _syncOnce(_last, _lastDays, rebookPending: rebookPending);
     } while (_syncAgain);
+    return booked;
   }
 
-  Future<void> _syncOnce(List<Task> tasks, List<SpecialDay> days) async {
+  Future<bool> _syncOnce(
+    List<Task> tasks,
+    List<SpecialDay> days, {
+    required bool rebookPending,
+  }) async {
     try {
       final wanted = <int, (DateTime, Task, String)>{};
       final special = <int, (DateTime, SpecialDay, String)>{};
@@ -420,10 +436,11 @@ class Reminders {
       }
 
       var standing = _standing;
-      if (standing == null) {
+      if (standing == null || rebookPending) {
         _alarms.clear();
         if (onDesktop) {
-          await _plugin.cancelAll();
+          _arm();
+          if (!rebookPending) await _plugin.cancelAll();
         } else {
           await _plugin.cancelAllPendingNotifications();
         }
@@ -444,10 +461,12 @@ class Reminders {
         await _scheduleSpecial(id, at, day);
         standing[id] = said;
       }
+      return true;
     } catch (error, stack) {
       // Whatever is standing is no longer known for sure; start over next time.
       _standing = null;
       debugPrint('Could not set reminders: $error\n$stack');
+      return false;
     }
   }
 

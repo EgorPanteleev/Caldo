@@ -44,8 +44,8 @@ class DailySync(context: Context, params: WorkerParameters) :
         val method = if (refreshDates) "refreshDates" else "sync"
         val reached = suspendCancellableCoroutine { going ->
             val answer = { result: Any? ->
-                // Only a round that says it reached the server counts: an
-                // error, or a wait run out, is tried again.
+                // Dart answers true only after the server is reached or
+                // the date refresh has booked its alarms.
                 if (going.isActive) going.resume(result == true)
             }
             val app = engines.foreground

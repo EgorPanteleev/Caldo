@@ -353,7 +353,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (!mounted) return;
     _midnight?.cancel();
     _waitForMidnight();
-    await context.read<TaskProvider>().catchUp(zoneChanged: moved);
+    await context.read<TaskProvider>().catchUp(zoneChanged: moved == true);
   }
 
   @override
