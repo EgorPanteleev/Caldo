@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
@@ -224,7 +226,8 @@ class AppDatabase {
   static Future<void> _addTaskTickOutbox(DatabaseExecutor db) => db.execute('''
         CREATE TABLE $taskTickOutbox (
           log_uuid TEXT PRIMARY KEY NOT NULL,
-          task_uuid TEXT NOT NULL
+          task_uuid TEXT NOT NULL,
+          undo_fields TEXT
         )
       ''');
 
@@ -897,12 +900,8 @@ class AppDatabase {
     Task current,
     Task written,
   ) async {
-    await txn.update(
-      _tasks,
-      written.toMap(),
-      where: 'id = ?',
-      whereArgs: [current.id],
-    );
+    final fields = written.toMap();
+    await txn.update(_tasks, fields, where: 'id = ?', whereArgs: [current.id]);
     final tick = (await txn.rawQuery(
       'SELECT id, uuid FROM $_completions '
       'WHERE task_id = ? AND (uuid = ? OR done_at = ?) '
@@ -911,16 +910,30 @@ class AppDatabase {
     )).firstOrNull;
     if (tick != null) {
       await txn.delete(_completions, where: 'id = ?', whereArgs: [tick['id']]);
-      await _queueTick(txn, taskUuid, tick['uuid'] as String);
+      final before = current.toMap();
+      await _queueTick(
+        txn,
+        taskUuid,
+        tick['uuid'] as String,
+        undoFields: {
+          for (final MapEntry(:key, :value) in fields.entries)
+            if (before[key] != value) key: value,
+        },
+      );
     }
   }
 
   /// The row or its tombstone stays local until a task request carries it.
-  static Future<void> _queueTick(Transaction txn, String task, String tick) =>
-      txn.insert(taskTickOutbox, {
-        'log_uuid': tick,
-        'task_uuid': task,
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
+  static Future<void> _queueTick(
+    Transaction txn,
+    String task,
+    String tick, {
+    Map<String, Object?>? undoFields,
+  }) => txn.insert(taskTickOutbox, {
+    'log_uuid': tick,
+    'task_uuid': task,
+    'undo_fields': undoFields == null ? null : jsonEncode(undoFields),
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   /// Writes back every one of [tasks] as given, in one transaction, taking
   /// the latest tick out of the log for each whose id is in [unticked] —

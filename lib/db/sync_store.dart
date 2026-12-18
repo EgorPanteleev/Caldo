@@ -642,7 +642,21 @@ class SyncStore {
             } else if (r.deleted) {
               deletedTasks.add(r.uuid);
             }
-            if (task != null) versions.add(task);
+            if (task != null) {
+              if (task.discardedUndo case final String tick) {
+                await txn.delete(
+                  'tombstones',
+                  where: 'table_name = ? AND uuid = ?',
+                  whereArgs: ['completions', tick],
+                );
+                await txn.delete(
+                  AppDatabase.taskTickOutbox,
+                  where: 'log_uuid = ?',
+                  whereArgs: [tick],
+                );
+              }
+              versions.add(task);
+            }
             if (seen.remove(key) != null) {
               await txn.delete(
                 'sync_rejected',
