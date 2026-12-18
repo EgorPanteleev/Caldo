@@ -27,6 +27,7 @@ On the shared Caldo development machine, run builds through `caldo-room 4`, test
 ## Verification
 
 Run the same Flutter checks as the repository workflow from the project root.
+On Ubuntu 24.04 the hosted workflow loads Ubuntu's `bwrap-userns-restrict` AppArmor profile before checking the sandbox as the runner user.
 
 ```sh
 flutter pub get --enforce-lockfile

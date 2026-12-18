@@ -30,7 +30,9 @@ jobs:
       - name: Install host test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bubblewrap libsqlite3-dev tmux
+          sudo apt-get install -y --no-install-recommends apparmor-profiles bubblewrap libsqlite3-dev tmux
+      - name: Load Ubuntu's Bubblewrap AppArmor profile
+        run: sudo apparmor_parser --replace /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
       - name: Verify the agent sandbox
         run: bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --die-with-parent -- /usr/bin/true
       - run: flutter pub get --enforce-lockfile
