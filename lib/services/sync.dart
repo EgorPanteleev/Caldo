@@ -203,7 +203,9 @@ class Sync {
             ? null
             : await server.pushTaskEdits(batch, edits);
         if (receipts == null) {
-          if (edits.values.any((edit) => edit.requiresCompletionRpc)) {
+          if (edits.values.any(
+            (edit) => edit.tickGuard != null || edit.ticks.isNotEmpty,
+          )) {
             throw StateError(
               'The sync server needs its task completion migration.',
             );

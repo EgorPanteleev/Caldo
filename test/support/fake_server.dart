@@ -103,12 +103,13 @@ class FakeServer extends SyncServer {
       final receipt = _receipts.putIfAbsent('$account/${edit.id}', () {
         var held = _rows[key];
         final gone = edit.snapshot == null;
-        if (edit.base == 0) {
+        final baseline = edit.initialBaseline;
+        if (edit.base == 0 && (held == null || held.gone || baseline == null)) {
           final applied = held == null;
           if (applied) {
             _of[key] = (table: 'tasks', uuid: row.uuid);
             held = (
-              data: gone ? null : edit.fields,
+              data: edit.snapshot,
               at: edit.initialUpdatedAt!,
               gone: gone,
               seq: ++_seq,
@@ -120,7 +121,10 @@ class FakeServer extends SyncServer {
         }
         if (held == null) throw StateError('unknown task revision');
         final applied = !held.gone || (!gone && edit.base == held.seq);
-        var fields = edit.fields;
+        final legacyStamp = baseline?['updated_at'] as int?;
+        var fields = legacyStamp != null && legacyStamp >= held.at
+            ? {...(baseline!['data'] as Map<String, Object?>), ...edit.fields}
+            : edit.fields;
         final guard = edit.tickGuard;
         final data = held.data;
         final matches =

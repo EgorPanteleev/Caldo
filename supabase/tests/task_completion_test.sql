@@ -1,5 +1,5 @@
 begin;
-select plan(38);
+select plan(45);
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'ticks@caldo.test');
@@ -249,6 +249,59 @@ select throws_ok($sql$ select public.sync_push_task_changes(
      "updated_at":6000,"data":{"due_at":"2026-12-14"},"ticks":[]}]'
 )$sql$, '22023', 'task completion logs require a mutation',
   'the raw task and tick bundle cannot fall back to timestamp order');
+
+-- An upgraded device may still have the observed task but no server revision.
+create function pg_temp.upgrade_tick(task_id uuid, mutation uuid, tick_id uuid)
+returns jsonb language sql as $$
+  select public.sync_push_task_changes(jsonb_build_array(jsonb_build_object(
+    'tbl', 'tasks', 'uuid', task_id,
+    'edit', jsonb_build_object(
+      'mutation_id', mutation, 'base_revision', 0,
+      'deleted', false, 'initial_updated_at', 5000,
+      'initial_baseline', '{}'::jsonb,
+      'initial_data', '{"title":"Offline title","done":1,"due_at":"2026-12-14"}'::jsonb,
+      'tick_guard', '{"tick_mark":null,"done":0,"due_at":"2026-12-14"}'::jsonb,
+      'fields', jsonb_build_object('title', 'Offline title', 'done', 1, 'tick_mark', tick_id),
+      'ticks', jsonb_build_array(jsonb_build_object(
+        'tbl', 'completions', 'uuid', tick_id,
+        'data', jsonb_build_object('task_uuid', task_id, 'done_at', 5000)
+      ))
+    )
+  ))) -> 0;
+$$;
+select public.sync_push('[
+  {"tbl":"tasks","uuid":"aaaaaaaa-0000-4000-8000-000000000004","updated_at":1000,
+    "data":{"title":"Before","done":0,"due_at":"2026-12-14"}},
+  {"tbl":"tasks","uuid":"aaaaaaaa-0000-4000-8000-000000000005","updated_at":2000,
+    "data":{"title":"Before","done":0,"due_at":"2026-12-24","notes":"Remote notes"}}
+]');
+create temp table upgraded as select pg_temp.upgrade_tick(
+  'aaaaaaaa-0000-4000-8000-000000000004', 'bbbbbbbb-0000-4000-8000-000000000010',
+  'bbbbbbbb-0000-8000-8000-000000000010') as receipt;
+select is((select receipt #>> '{row,data,title}' from upgraded), 'Offline title',
+  'an upgraded device retains its independent rename');
+select is((select receipt #>> '{row,data,done}' from upgraded), '1',
+  'an unchanged cloud occurrence accepts the upgraded device completion');
+select is((select data ->> 'done_at' from public.sync_pull(0)
+  where uuid = 'bbbbbbbb-0000-8000-8000-000000000010' and not deleted), '5000',
+  'the matching completion publishes one Done entry');
+
+create temp table upgraded_stale as select pg_temp.upgrade_tick(
+  'aaaaaaaa-0000-4000-8000-000000000005', 'bbbbbbbb-0000-4000-8000-000000000011',
+  'bbbbbbbb-0000-8000-8000-000000000011') as receipt;
+select is((select receipt #>> '{row,data,title}' from upgraded_stale), 'Offline title',
+  'a stale completion still carries the independent rename');
+select is((select receipt #> '{row,data}' from upgraded_stale),
+  '{"title":"Offline title","done":0,"due_at":"2026-12-24","notes":"Remote notes"}'::jsonb,
+  'a competing reschedule and its independent notes survive the upgraded patch');
+select is((select deleted from public.sync_pull(0)
+  where uuid = 'bbbbbbbb-0000-8000-8000-000000000011'), true,
+  'the rejected upgraded completion leaves no visible Done entry');
+select is(pg_temp.upgrade_tick(
+  'aaaaaaaa-0000-4000-8000-000000000004', 'bbbbbbbb-0000-4000-8000-000000000010',
+  'bbbbbbbb-0000-8000-8000-000000000010') ->> 'accepted_revision',
+  (select receipt ->> 'accepted_revision' from upgraded),
+  'the upgraded first write retains its accepted revision on retry');
 
 select * from finish();
 rollback;
