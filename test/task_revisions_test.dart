@@ -152,6 +152,86 @@ void main() {
     },
   );
 
+  for (final (label, failPull, remoteTick) in [
+    ('successful pull', false, false),
+    ('failed pull and reopen', true, false),
+    ('same tick valid on the other device', false, true),
+  ]) {
+    test(
+      'a rejected in-flight tick cannot undo a reschedule ($label)',
+      () async {
+        final originalDay = DateTime(2026, 12, 14);
+        final original = await a.db.insert(
+          Task(
+            listId: 1,
+            title: 'Water',
+            createdAt: originalDay.millisecondsSinceEpoch,
+            dueAt: originalDay.millisecondsSinceEpoch,
+            repeat: Repeat.daily,
+          ),
+        );
+        await a.round();
+        await b.round();
+        final moved = DateTime(2026, 12, 24);
+        Task? completed;
+        if (remoteTick) {
+          completed = await b.db.complete(
+            (await b.named('Water'))!,
+            originalDay.millisecondsSinceEpoch + 1,
+          );
+          expect(completed, isNotNull);
+        }
+        await b.db.update(
+          (await b.named(
+            'Water',
+          ))!.copyWith(dueAt: moved.millisecondsSinceEpoch),
+        );
+        await b.round();
+
+        expect(
+          await a.db.complete(original, originalDay.millisecondsSinceEpoch),
+          isNotNull,
+        );
+        server.afterEdits = () async {
+          server.afterEdits = null;
+          expect(await a.db.undoCompletion(original), isTrue);
+          await a.db.update(
+            (await a.named('Water'))!.copyWith(notes: 'Bring hose'),
+          );
+        };
+        if (failPull) {
+          server.beforePull = () async {
+            server.beforePull = null;
+            throw const FormatException('pull lost');
+          };
+        }
+        await a.round();
+        if (failPull) {
+          expect(a.sync.error.value, isA<FormatException>());
+          await a.db.close();
+        } else {
+          expect(a.sync.error.value, isNull);
+          expect((await a.named('Water'))!.dueDay, moved);
+          expect(await (await a.raw).query('task_tick_outbox'), isEmpty);
+        }
+        await a.round();
+        await b.round();
+
+        expect(a.sync.error.value, isNull);
+        for (final device in [a, b]) {
+          final task = (await device.named('Water'))!;
+          expect(task.dueDay, moved);
+          expect(task.notes, 'Bring hose');
+          expect(task.tickMark, completed?.tickMark);
+          final logs = await device.db.getCompletions(0);
+          expect(logs, hasLength(remoteTick ? 1 : 0));
+          if (remoteTick) expect(logs.single.doneAt, completed!.completedAt);
+        }
+        expect(await (await a.raw).query('task_tick_outbox'), isEmpty);
+      },
+    );
+  }
+
   test(
     'a reschedule discards both offline ticks and their Done entries',
     () async {
