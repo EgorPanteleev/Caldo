@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -46,20 +47,23 @@ void main() async {
   // a phone the activity and sqflite's plugin do — before anything below
   // reads either.
   if (onDesktop) await Desktop.start();
+  final acceptance = onDesktop ? Desktop.updateAcceptance : null;
   // Every language's month and weekday names, for the dates in Russian.
   await initializeDateFormatting();
   // Before the first screen, because the first thing a screen does is load its
   // tasks, and loading tasks is what sets the alarms.
-  await Reminders.instance.init();
-  // A reminder put up over the lock screen starts the app to show it.
-  await Reminders.instance.takeLaunch();
+  if (acceptance == null) {
+    await Reminders.instance.init();
+    // A reminder put up over the lock screen starts the app to show it.
+    await Reminders.instance.takeLaunch();
+  }
   // Where the keyboard is comes from Android as well as from MediaQuery —
   // see KeyboardGap. Nothing reads it until a field is tapped, but the
   // channel has to be listening before that.
   if (!onDesktop) KeyboardGap.instance.listen();
   // Checking for a newer release is switched on here and nowhere else, so
   // the widget tests — which drive the real shell — never go online.
-  Updates.instance.enable();
+  if (acceptance == null) Updates.instance.enable();
   // The home-screen widget, and hearing about the changes it and a
   // reminder's buttons make — both switched on here only, for the same
   // reason the update check is.
@@ -71,12 +75,12 @@ void main() async {
   // A round that changed something here is read back as a change from
   // outside is, and the account is taken up if there is one.
   Sync.instance.onChanged = () => Background.changed.value++;
-  await Account.instance.enable();
+  if (acceptance == null) await Account.instance.enable();
   if (!onDesktop) DeviceCalendars.enable();
   // Where the attachments are kept, before the first form can draw one;
   // then the copies no task refers to any more are let go of.
   await Attachments.instance.enable();
-  Attachments.instance.sweep();
+  if (acceptance == null) unawaited(Attachments.instance.sweep());
   // Read before the first frame: the app has to open on the right screen,
   // not open on Schedule and swap a frame later. It is one small read, and
   // the provider reads the rest for itself once it is up.
@@ -93,6 +97,21 @@ void main() async {
     await sendRecording(context);
   };
   runApp(CaldoApp(start: start));
+  if (acceptance != null) {
+    // The full shell renders during the trial, with SQLite covered by the
+    // supervisor's snapshot. Start work outside that snapshot after commit.
+    unawaited(
+      acceptance.then((_) async {
+        await Reminders.instance.init();
+        // The first task read may already have run without reminders.
+        Background.changed.value++;
+        Updates.instance.enable();
+        unawaited(Updates.instance.look());
+        await Account.instance.enable();
+        await Attachments.instance.sweep();
+      }),
+    );
+  }
   WidgetsBinding.instance.addPostFrameCallback(
     (_) => Updates.instance.takeNotificationAction(),
   );

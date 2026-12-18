@@ -6,6 +6,7 @@ import '../data/holidays.dart';
 import '../db/database.dart';
 import '../l10n/strings.dart';
 import '../models/task_list.dart';
+import '../services/desktop.dart';
 import '../services/reminders.dart';
 import '../services/today_widget.dart';
 import '../theme/app_theme.dart';
@@ -439,6 +440,7 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     _read(prefs);
+    if (Desktop.updateAcceptance case final accepted?) await accepted;
     await _taskColourToGroup(prefs);
     await _lookAsEffects(prefs);
     await _holdBase();
