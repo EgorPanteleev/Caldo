@@ -173,7 +173,7 @@ void main() {
 
       await provider.readAgenda();
       TodayWidget.enable();
-      await TodayWidget.publish(provider);
+      await TodayWidget.publish(provider.agenda);
       final prefs = await SharedPreferences.getInstance();
       final widgetCopy = jsonDecode(prefs.getString(TodayWidget.key)!) as Map;
       final widgetTask = (widgetCopy['tasks'] as List).singleWhere(

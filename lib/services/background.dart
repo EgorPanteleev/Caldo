@@ -99,7 +99,7 @@ class Background {
       }
     }
     await tasks.readAgenda();
-    await TodayWidget.publish(tasks);
+    await TodayWidget.publish(tasks.agenda);
     // It listens for changes made outside the app for as long as it lives,
     // which on a desktop, where this runs in the app, would be for good.
     tasks.dispose();
@@ -167,7 +167,7 @@ class Background {
       }
     }
     await tasks.readAgenda();
-    await TodayWidget.publish(tasks);
+    await TodayWidget.publish(tasks.agenda);
     tasks.dispose();
     return reached;
   }
