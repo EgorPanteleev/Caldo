@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' show ImageFilter, TileMode;
 
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/l10n/words_en.dart';
@@ -794,9 +795,12 @@ void main() {
       ], ratio: 2),
       hasLength(1),
     );
-    // The liquid glass draws nothing until it knows where it is, and a
-    // clear colour nothing at all.
-    expect(Effects.stages([Effect(EffectKind.refraction)], ratio: 2), isEmpty);
+    // The frost draws even before the lens has been placed.
+    final lens = Effect(EffectKind.refraction);
+    final sigma = lens.number('blurRadius');
+    expect(Effects.stages([lens], ratio: 2), [
+      ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.mirror),
+    ]);
     final clearLens = Effect(EffectKind.refraction).atStrength(0);
     expect(Effects.placed([clearLens]), isFalse);
     expect(

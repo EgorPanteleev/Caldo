@@ -14,8 +14,6 @@ uniform vec4 uRect;
 uniform float uRadius;
 // How far the bezel bends what is under it.
 uniform float uStrength;
-// A blur of what is seen through it, in pixels.
-uniform float uBlur;
 // How wide the bezel is, in pixels.
 uniform float uBezel;
 // How the bend falls off into the middle: higher keeps it to the rim.
@@ -49,35 +47,6 @@ float box(vec2 p, vec2 half_, float r) {
   return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 
-vec3 haze(vec2 q, vec3 centre) {
-  if (uBlur < 0.5) return centre;
-  // A 3x3 tent rotated off the pixel axes. Match the old two rings'
-  // variance so saved haze amounts keep their approximate strength.
-  vec2 x = vec2(0.7016, 0.2906) * uBlur;
-  vec2 y = vec2(-x.y, x.x);
-  vec3 axes = under(q + x).rgb + under(q - x).rgb +
-              under(q + y).rgb + under(q - y).rgb;
-  vec3 corners = under(q + x + y).rgb + under(q + x - y).rgb +
-                 under(q - x + y).rgb + under(q - x - y).rgb;
-  return centre * 0.25 + axes * 0.125 + corners * 0.0625;
-}
-
-vec3 dispersed(vec2 q, vec2 spread) {
-  vec3 centre = vec3(under(q - spread).r, under(q).g, under(q + spread).b);
-  if (uBlur < 0.5) return centre;
-  // At the rim use a five-point kernel per channel with the same variance.
-  // This keeps coloured edges frosted without running three full kernels.
-  vec2 x = vec2(0.9239, 0.3827) * uBlur;
-  vec2 y = vec2(-x.y, x.x);
-  vec2 red = q - spread;
-  vec2 blue = q + spread;
-  vec3 axes = vec3(
-      under(red + x).r + under(red - x).r + under(red + y).r + under(red - y).r,
-      under(q + x).g + under(q - x).g + under(q + y).g + under(q - y).g,
-      under(blue + x).b + under(blue - x).b + under(blue + y).b + under(blue - y).b);
-  return centre * (11.0 / 26.0) + axes * (15.0 / 104.0);
-}
-
 // The way out of [box] from `p`, which is the way the bezel slopes: worked
 // out from the box itself, where four more of [box] were taken before.
 vec2 outward(vec2 p, vec2 half_, float r) {
@@ -107,7 +76,7 @@ void main() {
   // of the glass, read once rather than once for each colour. Clear of the
   // border too, which a bezel under two pixels does not cover.
   if (t <= 0.0 && inside >= 2.0) {
-    vec3 c = haze(q, uZoom == 1.0 ? below.rgb : under(q).rgb);
+    vec3 c = uZoom == 1.0 ? below.rgb : under(q).rgb;
     c = mix(c, uTintColour.rgb, uTint * uTintColour.a);
     fragColor = vec4(clamp(c, 0.0, 1.0) * below.a, below.a);
     return;
@@ -115,16 +84,12 @@ void main() {
   vec2 n = outward(local, half_, r);
   float bend = pow(t, uThickness) * uStrength * uBezel;
   q -= n * bend;
-  vec3 c;
+  vec3 c = under(q).rgb;
   vec2 spread = n * bend * uDispersion * 0.5;
   if (dot(spread, spread) > 0.0625) {
-    // Ease between the two kernels so dispersion does not leave a line
-    // where it becomes visible.
+    // Ease dispersion in so it does not leave a line.
     float separation = smoothstep(0.25, 0.75, length(spread));
-    c = dispersed(q, spread);
-    if (separation < 1.0) c = mix(haze(q, under(q).rgb), c, separation);
-  } else {
-    c = haze(q, under(q).rgb);
+    c.rb = mix(c.rb, vec2(under(q - spread).r, under(q + spread).b), separation);
   }
   c = mix(c, uTintColour.rgb, uTint * uTintColour.a);
   c *= 1.0 - uShadow * pow(t, 2.0) * 0.6;

@@ -36,6 +36,9 @@ class SurfaceBox extends StatefulWidget {
   final Color? colour;
   final List<Effect>? effects;
 
+  /// A look to show on a sample surface in Appearance.
+  final Look? previewLook;
+
   /// A rim drawn over it, in its shape.
   final BorderSide? rim;
 
@@ -48,6 +51,7 @@ class SurfaceBox extends StatefulWidget {
     this.oval = false,
     this.colour,
     this.effects,
+    this.previewLook,
     this.rim,
     required this.child,
   });
@@ -82,14 +86,18 @@ class SurfaceBox extends StatefulWidget {
     Surface surface, {
     Color? colour,
     List<Effect>? effects,
+    Look? previewLook,
   }) {
-    final look = Look.current;
+    final look = previewLook ?? Look.current;
     final brightness = Theme.of(context).brightness;
     if (surface == Surface.calendar && look.calendarUsesGround(brightness)) {
       return (colour: Colors.transparent, glass: false, effects: const []);
     }
     final set = look.colourOf(surface, brightness);
-    final Color drawnColour;
+    final drawnEffects = look.effectsSet(surface)
+        ? look.effectsOf(surface)
+        : effects ?? surface.stock;
+    Color drawnColour;
     if (colour != null && surface.owns) {
       // Read from the palette, which has the colour set laid over it
       // (`Look.applyTo`), opaque, and maybe made something of here — the
@@ -102,9 +110,14 @@ class SurfaceBox extends StatefulWidget {
           colour ??
           look.stockIn(surface, AppTheme.of(context), brightness);
     }
-    final drawnEffects = look.effectsSet(surface)
-        ? look.effectsOf(surface)
-        : effects ?? surface.stock;
+    if (set == null && surface.frosts && Effects.liquidGlass(drawnEffects)) {
+      drawnColour = drawnColour.withValues(
+        alpha: drawnColour.a.clamp(
+          0,
+          look.stockFillOf(surface, effects: drawnEffects),
+        ),
+      );
+    }
     if (!surface.frosts && Effects.glassy(drawnEffects)) {
       // A frost too thick to see through: what it would blur, near enough,
       // is the screen's colour, so its colour is laid over that, made
@@ -156,6 +169,7 @@ class _SurfaceBoxState extends State<SurfaceBox> {
       widget.surface,
       colour: widget.colour,
       effects: widget.effects,
+      previewLook: widget.previewLook,
     );
     var built = drawn.glass
         ? _glass(context, drawn.colour, drawn.effects)

@@ -183,7 +183,7 @@ class _UpdateDialog extends StatelessWidget {
                 minHeight: 6,
                 borderRadius: BorderRadius.circular(3),
                 color: accent,
-                backgroundColor: p.field,
+                backgroundColor: _downloadTrack(p.field, accent),
               )
             else ...[
               TextButton(
@@ -269,7 +269,10 @@ class UpdateWall extends StatelessWidget {
                                     value: progress,
                                     minHeight: 6,
                                     color: accent,
-                                    backgroundColor: p.field,
+                                    backgroundColor: _downloadTrack(
+                                      p.field,
+                                      accent,
+                                    ),
                                   ),
                                 ),
                               )
@@ -288,6 +291,20 @@ class UpdateWall extends StatelessWidget {
       ),
     );
   }
+}
+
+Color _downloadTrack(Color field, Color accent) {
+  final fill = accent.computeLuminance() + 0.05;
+  double contrastWith(Color track) {
+    final ratio = (track.computeLuminance() + 0.05) / fill;
+    return ratio >= 1 ? ratio : 1 / ratio;
+  }
+
+  // Fields can be set to the accent, making even a nearly empty bar look full.
+  if (contrastWith(field) >= 3) return field;
+  return contrastWith(AppColors.darkField) >= 3
+      ? AppColors.darkField
+      : AppColors.lightField;
 }
 
 class _ReleaseNotes extends StatelessWidget {

@@ -306,8 +306,9 @@ class _Page extends StatelessWidget {
   /// Named in the language in force, which the page itself can change.
   final String Function(S s) title;
   final _Rows rows;
+  final _SurfacesPreview? preview;
 
-  const _Page({required this.title, required this.rows});
+  const _Page({required this.title, required this.rows, this.preview});
 
   @override
   Widget build(BuildContext context) {
@@ -317,13 +318,24 @@ class _Page extends StatelessWidget {
         // A look being tried is drawn here alone (`tryLook`).
         child: ListenableBuilder(
           listenable: settings.tried,
-          builder: (context, _) => ListView(
-            padding: const EdgeInsets.only(bottom: 24),
-            children: [
-              ScreenHeader(title: title(S.of(context)), showBack: true),
-              ...rows(context, settings, S.of(context)),
-            ],
-          ),
+          builder: (context, _) {
+            final s = S.of(context);
+            final pageRows = rows(context, settings, s);
+            if (preview case final sample?) {
+              return _AppearanceControls(
+                title: title(s),
+                preview: sample,
+                children: pageRows,
+              );
+            }
+            return ListView(
+              padding: const EdgeInsets.only(bottom: 24),
+              children: [
+                ScreenHeader(title: title(s), showBack: true),
+                ...pageRows,
+              ],
+            );
+          },
         ),
       ),
     );
@@ -504,7 +516,11 @@ List<Widget> _appearance(
         value: s.surfacesHint,
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => _Page(title: (s) => s.surfaces, rows: _surfaces),
+            builder: (_) => _Page(
+              title: (s) => s.surfaces,
+              rows: _surfaces,
+              preview: const _SurfacesPreview(),
+            ),
           ),
         ),
       ),
@@ -771,24 +787,19 @@ class _SyncRows extends StatelessWidget {
         final server = account.server.value;
         final last = sync.lastSynced.value;
         final error = sync.error.value;
-        final failed = error != null;
         final confirmOwner = error is SyncAccountMismatch && error.legacyOwner;
-        final status = sync.running.value
-            ? s.syncing
-            : confirmOwner
-            ? s.syncConfirmOwner
-            : error is SyncAccountMismatch
-            ? s.syncOtherAccount
-            : failed
-            ? s.syncFailed
-            : last != null
-            ? s.syncLast(
-                Dates.time(
-                  last,
-                  h24: MediaQuery.alwaysUse24HourFormatOf(context),
-                ),
-              )
-            : s.syncNever;
+        final syncing = sync.running.value;
+        final status = switch ((syncing, error, last)) {
+          (true, _, _) => s.syncing,
+          (_, SyncAccountMismatch(legacyOwner: true), _) => s.syncConfirmOwner,
+          (_, SyncAccountMismatch(), _) => s.syncOtherAccount,
+          (_, SyncPartial(:final rejected), _) => s.syncPartial(rejected),
+          (_, Object(), _) => s.syncFailed,
+          (_, _, final DateTime at) => s.syncLast(
+            Dates.time(at, h24: MediaQuery.alwaysUse24HourFormatOf(context)),
+          ),
+          _ => s.syncNever,
+        };
         return Column(
           children: [
             _Group(
@@ -817,14 +828,14 @@ class _SyncRows extends StatelessWidget {
                     icon: Icons.person_outline_rounded,
                     title: Account.nameIn(email),
                     value: status,
-                    warn: failed && !sync.running.value,
+                    warn: error != null && !syncing,
                   ),
                   _Row(
                     icon: Icons.sync_rounded,
                     title: s.syncNow,
                     onTap: confirmOwner
                         ? () => _confirmSyncOwner(context)
-                        : sync.run,
+                        : () => sync.run(retryRejected: true),
                   ),
                   if (account.admin.value)
                     _Row(

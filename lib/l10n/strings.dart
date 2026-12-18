@@ -846,6 +846,7 @@ class S {
   String get syncNever => _word('syncNever');
   String get syncing => _word('syncing');
   String get syncFailed => _word('syncFailed');
+  String syncPartial(int n) => _fill('syncPartial', {'n': n});
   String get syncConfirmOwner => _word('syncConfirmOwner');
   String get syncConfirmOwnerNote => _word('syncConfirmOwnerNote');
   String get syncOtherAccount => _word('syncOtherAccount');

@@ -329,8 +329,7 @@ class GlassTop extends StatefulWidget {
   /// How much of the ground is laid over what passes under as built, so
   /// the title reads over it: all of it, or 65% over a blur
   /// ([Surface.fillAs]).
-  static double get fill =>
-      Surface.head.fillAs(glass: Look.current.glassOf(Surface.head));
+  static double get fill => Look.current.stockFillOf(Surface.head);
 
   /// How far up from the head's foot the blur takes to come to its full:
   /// a third of the head, within bounds. Over 24 points, under the groups,
@@ -960,7 +959,7 @@ class EffectPlace extends StatefulWidget {
 }
 
 class _EffectPlaceState extends State<EffectPlace> {
-  Rect? _rect;
+  Placing? _placing;
   ScrollPosition? _scroll;
 
   @override
@@ -1009,16 +1008,26 @@ class _EffectPlaceState extends State<EffectPlace> {
   void _place(Duration _) {
     if (!mounted || !Effects.placed(widget.effects)) return;
     final box = context.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize || !box.attached) return;
+    if (box == null || !box.hasSize || box.size.isEmpty || !box.attached) {
+      return;
+    }
     final ratio = MediaQuery.devicePixelRatioOf(context);
-    final at = box.localToGlobal(Offset.zero);
-    final rect = Rect.fromLTWH(
-      at.dx * ratio,
-      at.dy * ratio,
-      box.size.width * ratio,
-      box.size.height * ratio,
+    // The sample shrinks to fit short Appearance windows.
+    final bounds = MatrixUtils.transformRect(
+      box.getTransformTo(null),
+      Offset.zero & box.size,
     );
-    if (rect != _rect) setState(() => _rect = rect);
+    final rect = Rect.fromLTWH(
+      bounds.left * ratio,
+      bounds.top * ratio,
+      bounds.width * ratio,
+      bounds.height * ratio,
+    );
+    final placing = (
+      rect: rect,
+      radius: widget.radius * rect.width / box.size.width,
+    );
+    if (placing != _placing) setState(() => _placing = placing);
   }
 
   @override
@@ -1031,14 +1040,7 @@ class _EffectPlaceState extends State<EffectPlace> {
   @override
   Widget build(BuildContext context) {
     final placed = Effects.shaders && Effects.placed(widget.effects);
-    final rect = _rect;
-    final ratio = MediaQuery.devicePixelRatioOf(context);
-    final built = widget.builder(
-      context,
-      placed && rect != null
-          ? (rect: rect, radius: widget.radius * ratio)
-          : null,
-    );
+    final built = widget.builder(context, placed ? _placing : null);
     if (!placed) return built;
     return _Painted(
       onPaint: () => WidgetsBinding.instance.addPostFrameCallback(_place),
@@ -1077,7 +1079,7 @@ class _RenderPainted extends RenderProxyBox {
 }
 
 /// [stages] laid one after another over what is under [child]: each
-/// filter a backdrop of its own, nested, so each reads what the one before
+/// filter a backdrop of its own, so each reads what the one before
 /// drew. [shared], the first reads the [BackdropGroup]'s copy of the
 /// screen, unless it has a shader of ours in it ([Effects.shadedStage]),
 /// which drew nothing from a shared copy; those after it read what it
@@ -1100,6 +1102,24 @@ class Staged extends StatelessWidget {
         shared && stages.isNotEmpty && !Effects.shadedStage(stages.first)
         ? BackdropGroup.of(context)?.backdropKey
         : null;
+    if (stages.skip(1).any(Effects.placedStage)) {
+      // A nested filter reads the previous filter's temporary layer. A lens
+      // uses screen coordinates, so draw each stage onto the same backdrop.
+      return Stack(
+        fit: StackFit.passthrough,
+        children: [
+          for (final (i, filter) in stages.indexed)
+            Positioned.fill(
+              child: BackdropFilter(
+                filter: filter,
+                backdropGroupKey: i == 0 ? key : null,
+                child: const SizedBox.expand(),
+              ),
+            ),
+          child,
+        ],
+      );
+    }
     var built = child;
     for (final (i, filter) in stages.indexed.toList().reversed) {
       built = BackdropFilter(

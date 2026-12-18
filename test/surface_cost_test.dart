@@ -510,6 +510,92 @@ void main() {
     expect(fade, findsOneWidget);
   }, skip: !Effects.shaders);
 
+  testWidgets('liquid glass softens a sharp backdrop across the lens', (
+    tester,
+  ) async {
+    const ratio = 2.0;
+    tester.view.devicePixelRatio = ratio;
+    tester.view.physicalSize = const Size(320, 200);
+    addTearDown(tester.view.reset);
+    final boundary = GlobalKey();
+
+    Future<List<int>> samples(Effect effect) async {
+      await pumpIn(
+        tester,
+        Look.defaults
+            .withEffects(Surface.bubble, [effect])
+            .withColour(Surface.bubble, Brightness.dark, Colors.transparent),
+        () => RepaintBoundary(
+          key: boundary,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const ColoredBox(color: Colors.black),
+              const Positioned(
+                left: 80,
+                top: 0,
+                bottom: 0,
+                right: 0,
+                child: ColoredBox(color: Colors.white),
+              ),
+              Positioned(
+                left: 15,
+                top: 15,
+                width: 130,
+                height: 70,
+                child: SurfaceBox(
+                  surface: Surface.bubble,
+                  radius: BorderRadius.circular(12),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final box =
+          boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      return (await tester.runAsync(() async {
+        final image = await box.toImage(pixelRatio: ratio);
+        try {
+          final data = (await image.toByteData(
+            format: ImageByteFormat.rawRgba,
+          ))!;
+          return [
+            for (final (x, y) in [
+              (70, 50),
+              (79, 50),
+              (80, 50),
+              (89, 50),
+              (79, 5),
+              (80, 5),
+            ])
+              data.getUint8(((y * image.width + x) * ratio).round() * 4),
+          ];
+        } finally {
+          image.dispose();
+        }
+      }))!;
+    }
+
+    final lens = Effect(EffectKind.refraction);
+    expect(await samples(lens.withValue('blurRadius', 0.0)), [
+      0,
+      0,
+      255,
+      255,
+      0,
+      255,
+    ]);
+    final blurred = await samples(lens);
+    expect(blurred[0], inExclusiveRange(20, 90));
+    expect(blurred[1], inExclusiveRange(90, 130));
+    expect(blurred[2], inExclusiveRange(125, 165));
+    expect(blurred[3], inExclusiveRange(165, 235));
+    expect(blurred.sublist(4), [0, 255]);
+  });
+
   testWidgets(
     'liquid glass lights its rim and follows a moved surface',
     (tester) async {
@@ -549,7 +635,7 @@ void main() {
                   child: const SurfaceBox(
                     surface: Surface.bubble,
                     radius: BorderRadius.all(Radius.circular(12)),
-                    child: SizedBox.expand(),
+                    child: Icon(Icons.add, color: Colors.transparent),
                   ),
                 ),
               ),
@@ -583,6 +669,7 @@ void main() {
       final before = await samples();
       expect(before[0], greaterThan(80));
       expect(before[1], closeTo(32, 2));
+      expect(tester.getCenter(find.byIcon(Icons.add)), const Offset(55, 50));
       left.value = 80;
       final after = await samples();
       expect(after[0], closeTo(32, 2));

@@ -387,24 +387,23 @@ fi
   /// [line] written to it, after what was written before. The pipe is
   /// opened read-write, as a seek on it would be refused and a write-only
   /// open would wait for a reader that has gone.
-  void write(String line) {
+  Future<void> write(String line) {
     if (_onLine != null && _quiet > 0) {
       _quiet = 0;
       _readSoon();
     }
-    _writing = _writing
-        .then((_) async {
-          final into = _in ??= await File(
-            '$base.in',
-          ).open(mode: FileMode.write);
-          await into.writeString('$line\n');
-          await File(
-            '$base.written',
-          ).writeAsString('$line\n', mode: FileMode.append);
-        })
-        .catchError((Object _) {
-          // Gone: its exit says so.
-        });
+    final writing = _writing.then((_) async {
+      if (_code != null || !_alive) throw StateError('The program has gone.');
+      final into = _in ??= await File('$base.in').open(mode: FileMode.write);
+      await into.writeString('$line\n');
+      await File(
+        '$base.written',
+      ).writeAsString('$line\n', mode: FileMode.append);
+    });
+    // The next write still gets a turn, and the original future tells a
+    // caller waiting for the handoff whether this one reached the pipe.
+    _writing = writing.then((_) {}, onError: (Object _) {});
+    return writing;
   }
 
   /// Ends it — asked, then made to after [grace] — and clears its files.
