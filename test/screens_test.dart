@@ -1,3 +1,4 @@
+import 'package:caldo/db/database.dart';
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
@@ -13,6 +14,7 @@ import 'package:caldo/screens/settings_screen.dart';
 import 'package:caldo/screens/task_edit_screen.dart';
 import 'package:caldo/services/account.dart';
 import 'package:caldo/services/agents.dart';
+import 'package:caldo/services/sync.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
@@ -36,6 +38,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'support/fake_server.dart';
 import 'support/test_db.dart';
 
 /// The head and the bar each a blur, as built until 2.66.
@@ -125,6 +128,42 @@ void main() {
   Future<void> drainDatabase(WidgetTester tester) => tester.runAsync(
     () => Future<void>.delayed(const Duration(milliseconds: 80)),
   );
+
+  testWidgets('sync asks before binding a legacy owner to the current server', (
+    tester,
+  ) async {
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    final account = Account.instance;
+    final sync = Sync.instance;
+    final server = FakeServer();
+    addTearDown(() async {
+      account.email.value = null;
+      await sync.drain();
+    });
+    await tester.runAsync(() async {
+      final db = await AppDatabase.instance.database;
+      await db.update('sync_state', {'account': 'me', 'cursor': 83});
+      account.email.value = 'me@caldo.invalid';
+      sync.bind(server);
+      await sync.run();
+    });
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Sync'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sync'));
+    await tester.pumpAndSettle();
+    expect(find.text('Confirm sync account'), findsOneWidget);
+
+    await tester.tap(find.text('Sync now'));
+    await tester.pumpAndSettle();
+    final destination = find.textContaining(server.address);
+    expect(destination, findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(destination, findsNothing);
+    expect(await tester.runAsync(() => sync.store.state()), ('me', 83));
+    expect(await server.pull(0, 500), isEmpty);
+  });
 
   testWidgets('the tasks screen separates overdue from what is due today', (
     tester,

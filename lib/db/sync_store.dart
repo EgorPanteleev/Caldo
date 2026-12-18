@@ -45,6 +45,12 @@ class SyncRow {
   );
 }
 
+/// This device's pending changes belong to a different sync account.
+class SyncAccountMismatch implements Exception {
+  final bool legacyOwner;
+  const SyncAccountMismatch({required this.legacyOwner});
+}
+
 /// The local side of a sync: what has changed here since the server last
 /// heard, and what the server has that this device has not.
 ///
@@ -94,21 +100,23 @@ class SyncStore {
     return (row['account'] as String?, row['cursor'] as int);
   }
 
-  /// Takes up [account]. Signed in to a different one than last time — or
-  /// for the first time — every row here is to be sent and everything there
-  /// read from the start. The rows keep their stamps, so a group both sides
-  /// have (the default) goes by whichever was really changed last.
-  Future<void> adopt(String account) async {
+  /// The first account takes up this installation's offline changes. Once
+  /// claimed, every edit and tombstone stays with that owner.
+  Future<void> adopt(
+    String account, {
+    required String user,
+    bool confirmLegacy = false,
+  }) async {
     final d = await db.database;
-    final (held, _) = await state();
-    if (held == account) return;
     await d.transaction((txn) async {
-      await _quiet(txn, () async {
-        for (final t in _tables) {
-          await txn.update(t, {'dirty': 1});
-        }
-        await txn.update('sync_state', {'account': account, 'cursor': 0});
-      });
+      final held = (await txn.query('sync_state')).single['account'];
+      if (held == account) return;
+      if (held != null && !(held == user && confirmLegacy)) {
+        throw SyncAccountMismatch(legacyOwner: held == user);
+      }
+      // Replay when moving from an unscoped cursor, including rows an old
+      // version may have skipped. Preserve dirty flags and tombstones.
+      await txn.update('sync_state', {'account': account, 'cursor': 0});
     });
   }
 

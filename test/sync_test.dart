@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:caldo/db/database.dart';
@@ -405,15 +406,92 @@ void main() {
     expect((await b.named('Timed'))!.dueAt, at);
   });
 
-  test('signing in to another account sends everything here to it', () async {
-    await a.add('Ship');
+  test('another account leaves rows and pending changes local', () async {
+    final task = await a.add('Ship');
     await a.sync.run();
-    expect(await a.dirty(), 0);
+    final own = await a.sync.store.state();
 
+    await tick();
+    await a.db.update(task.copyWith(title: 'New local title'));
     server.account = 'other';
+    expect(await a.sync.run(), isFalse);
+    expect(a.sync.error.value, isA<SyncAccountMismatch>());
+    expect(await a.sync.store.state(), own);
+    expect(await a.named('New local title'), isNotNull);
+    expect(await a.dirty(), 1);
+    expect(await server.pull(0, 500), isEmpty);
+
+    server.account = 'me';
     await a.sync.run();
+    expect(a.sync.error.value, isNull);
     expect(await a.dirty(), 0);
-    expect((await server.pull(0, 500)).map((r) => r.table), contains('tasks'));
+  });
+
+  test('the same user ID on another server cannot take up this data', () async {
+    await a.add('Main server');
+    await a.sync.run();
+    final state = await a.sync.store.state();
+    await a.sync.drain();
+    final second = FakeServer(address: 'https://other.example');
+    a.sync.bind(second);
+
+    expect(await a.sync.run(), isFalse);
+    expect(a.sync.error.value, isA<SyncAccountMismatch>());
+    expect(await a.sync.store.state(), state);
+    expect(await second.pull(0, 500), isEmpty);
+  });
+
+  test('a legacy cursor requires confirmation even for the same ID', () async {
+    final db = await a.raw;
+    final task = await a.add('Offline edit');
+    await db.update('sync_state', {'account': 'me', 'cursor': 83});
+
+    expect(await a.sync.run(), isFalse);
+    expect((a.sync.error.value as SyncAccountMismatch).legacyOwner, isTrue);
+    expect(await a.sync.store.state(), ('me', 83));
+    expect(await server.pull(0, 500), isEmpty);
+    await expectLater(
+      a.sync.store.adopt(
+        server.keyFor('other'),
+        user: 'other',
+        confirmLegacy: true,
+      ),
+      throwsA(isA<SyncAccountMismatch>()),
+    );
+
+    await a.sync.store.adopt(
+      server.keyFor('me'),
+      user: 'me',
+      confirmLegacy: true,
+    );
+    await a.sync.run();
+    final (owner, position) = await a.sync.store.state();
+    expect(owner, server.keyFor('me'));
+    expect(position, lessThan(83));
+    expect(
+      server.dataOf('tasks', await a.uuidOf('tasks', task.id!)),
+      isNotNull,
+    );
+  });
+
+  test('draining waits for the old pull and refuses another round', () async {
+    final first = _PausedPullServer();
+    await a.sync.drain();
+    a.sync.bind(first);
+    await a.add('Queued');
+    final round = a.sync.run();
+    await first.pulling.future;
+
+    var drained = false;
+    final drain = a.sync.drain().then((_) => drained = true);
+    expect(await a.sync.run(), isFalse);
+    expect(drained, isFalse);
+    first.release.complete();
+    await round;
+    await drain;
+    expect(first.pulls, 1);
+    expect(await a.dirty(), 0);
+    expect(a.sync.server, isNull);
   });
 
   test('nothing is sent without an account', () async {
@@ -441,6 +519,28 @@ void main() {
             .where((f) => f.path.endsWith('.part')),
         isEmpty,
       );
+    });
+
+    test('draining waits for an upload bound to the old server', () async {
+      final old = server.kept = _PausedFiles();
+      await a.attach('Receipt', folder, 'paid');
+      await a.sync.run();
+      await old.uploading.future;
+
+      var drained = false;
+      final drain = a.sync.drain().then((_) => drained = true);
+      expect(await a.sync.run(), isFalse);
+      expect(drained, isFalse);
+      old.release.complete();
+      await drain;
+      expect(old.kept.keys, [folder]);
+
+      final second = FakeServer(address: 'https://other.example');
+      second.kept = FakeFiles();
+      a.sync.bind(second);
+      await a.round();
+      expect(second.kept!.kept, isEmpty);
+      expect(a.sync.error.value, isA<SyncAccountMismatch>());
     });
 
     test('a file goes up once, and only after its row', () async {
@@ -491,4 +591,30 @@ void main() {
       expect(FileSync.keyOf(named('$folder/a/b')), isNull);
     });
   });
+}
+
+class _PausedPullServer extends FakeServer {
+  final pulling = Completer<void>();
+  final release = Completer<void>();
+  int pulls = 0;
+
+  @override
+  Future<List<SyncRow>> pull(int since, int page) async {
+    pulls++;
+    if (!pulling.isCompleted) pulling.complete();
+    await release.future;
+    return super.pull(since, page);
+  }
+}
+
+class _PausedFiles extends FakeFiles {
+  final uploading = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<void> put(String key, File file, String mime) async {
+    uploading.complete();
+    await release.future;
+    await super.put(key, file, mime);
+  }
 }

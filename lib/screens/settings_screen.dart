@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 import 'package:provider/provider.dart';
 
+import '../db/sync_store.dart' show SyncAccountMismatch;
 import '../l10n/strings.dart';
 import '../models/task_list.dart' show ListStyle;
 import '../data/holidays.dart';
@@ -769,9 +770,15 @@ class _SyncRows extends StatelessWidget {
         final email = account.email.value;
         final server = account.server.value;
         final last = sync.lastSynced.value;
-        final failed = sync.error.value != null;
+        final error = sync.error.value;
+        final failed = error != null;
+        final confirmOwner = error is SyncAccountMismatch && error.legacyOwner;
         final status = sync.running.value
             ? s.syncing
+            : confirmOwner
+            ? s.syncConfirmOwner
+            : error is SyncAccountMismatch
+            ? s.syncOtherAccount
             : failed
             ? s.syncFailed
             : last != null
@@ -815,7 +822,9 @@ class _SyncRows extends StatelessWidget {
                   _Row(
                     icon: Icons.sync_rounded,
                     title: s.syncNow,
-                    onTap: sync.run,
+                    onTap: confirmOwner
+                        ? () => _confirmSyncOwner(context)
+                        : sync.run,
                   ),
                   if (account.admin.value)
                     _Row(
@@ -858,6 +867,39 @@ class _SyncRows extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+Future<void> _confirmSyncOwner(BuildContext context) async {
+  final session = Sync.instance.server;
+  final email = Account.instance.email.value;
+  if (session == null || email == null) return;
+  final s = S.of(context);
+  final confirmed = await showAppDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(s.syncConfirmOwner),
+      content: Text(
+        '${s.syncConfirmOwnerNote}\n\n${Account.nameIn(email)}\n'
+        '${session.address}',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text(s.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(s.syncNow),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true) return;
+  try {
+    await Account.instance.confirmLegacySync(session);
+  } catch (_) {
+    if (context.mounted) _say(context, s.syncUnreachable);
   }
 }
 

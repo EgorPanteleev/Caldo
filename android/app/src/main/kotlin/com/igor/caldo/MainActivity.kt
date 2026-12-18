@@ -128,6 +128,7 @@ class MainActivity : FlutterActivity() {
 
     /** Where the home-screen widget asks the app to go ([TodayWidget]). */
     private var launches: MethodChannel? = null
+    private var syncChannel: MethodChannel? = null
 
     /** A request to read the calendars, waiting on the user's answer. */
     private var askingCalendars: MethodChannel.Result? = null
@@ -408,17 +409,21 @@ class MainActivity : FlutterActivity() {
             }
         // Both ways: Dart books the daily round while signed in, and the
         // round, when it comes, is run here while this engine lives.
-        DailySync.app = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SYNC_CHANNEL)
-            .apply {
-                setMethodCallHandler { call, result ->
-                    when (call.method) {
-                        "keep" -> DailySync.keep(applicationContext)
-                        "stop" -> DailySync.stop(applicationContext)
-                        else -> return@setMethodCallHandler result.notImplemented()
-                    }
-                    result.success(null)
+        val sync = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SYNC_CHANNEL)
+        syncChannel = sync
+        DailySync.engines.attach(sync)
+        sync.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "foregroundReady" -> {
+                    DailySync.engines.whenReady(sync) { result.success(it) }
+                    return@setMethodCallHandler
                 }
+                "keep" -> DailySync.keep(applicationContext)
+                "stop" -> DailySync.stop(applicationContext)
+                else -> return@setMethodCallHandler result.notImplemented()
             }
+            result.success(null)
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ATTACHMENTS_CHANNEL)
             .setMethodCallHandler { call, result -> attachments.call(call, result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VAULT_CHANNEL)
@@ -462,7 +467,8 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         // Gone with the engine: a round asked of it now would never answer,
         // and the widget's engine takes the session over.
-        DailySync.app = null
+        syncChannel?.let(DailySync.engines::detach)
+        syncChannel = null
         Push.dart = null
         super.cleanUpFlutterEngine(flutterEngine)
     }

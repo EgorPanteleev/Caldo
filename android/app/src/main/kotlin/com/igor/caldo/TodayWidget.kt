@@ -440,6 +440,7 @@ object Headless {
         method: String,
         args: Map<String, Any>,
         patience: Long = PATIENCE,
+        settled: () -> Unit = {},
         done: (Any?) -> Unit,
     ) {
         // Once only, whether Dart answers or the wait runs out.
@@ -451,7 +452,14 @@ object Headless {
             }
         }
         main.postDelayed({ once(null) }, patience)
-        waiting.addLast(Request(method, args, once))
+        waiting.addLast(Request(method, args) { result ->
+            // Timing out the caller does not stop Dart's work.
+            try {
+                once(result)
+            } finally {
+                settled()
+            }
+        })
         if (channel == null) start(context.applicationContext) else if (ready) drain()
     }
 

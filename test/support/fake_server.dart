@@ -10,6 +10,11 @@ import 'package:caldo/services/sync.dart';
 /// the winner handed back on the next pull.
 class FakeServer extends SyncServer {
   @override
+  final String address;
+
+  FakeServer({this.address = 'https://test.example'});
+
+  @override
   String? account = 'me';
 
   /// Kept files, once a test gives the server somewhere to keep them.
