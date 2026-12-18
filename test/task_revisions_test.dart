@@ -345,6 +345,44 @@ void main() {
     },
   );
 
+  test('a slower legacy write still follows a revision edit', () async {
+    const slowUuid = '10000000-0000-4000-8000-000000000009';
+    await server.push([
+      const SyncRow(
+        table: 'tasks',
+        uuid: slowUuid,
+        updatedAt: 1000,
+        data: {'title': 'Slow device', 'created_at': 1000},
+      ),
+    ]);
+    await a.round();
+    await b.round();
+    final task = (await a.named('Slow device'))!;
+    await a.db.update(task.copyWith(title: 'New title'));
+    await a.round();
+
+    final patched = (await server.pull(
+      0,
+      500,
+    )).singleWhere((r) => r.uuid == slowUuid);
+    expect(patched.updatedAt, 1001);
+    expect(await b.sync.store.holds(patched), isFalse);
+    await b.round();
+    expect(await b.named('New title'), isNotNull);
+
+    await server.push([
+      const SyncRow(
+        table: 'tasks',
+        uuid: slowUuid,
+        updatedAt: 2000,
+        data: {'notes': 'Legacy edit after reading revision'},
+      ),
+    ]);
+    await a.round();
+    final finalTask = (await a.named('New title'))!;
+    expect(finalTask.notes, 'Legacy edit after reading revision');
+  });
+
   test('an older server accepts the legacy fallback', () async {
     server.revisioned = false;
     await a.db.update((await a.named('Original'))!.copyWith(title: 'Legacy'));

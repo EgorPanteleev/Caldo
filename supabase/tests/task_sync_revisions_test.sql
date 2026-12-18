@@ -1,5 +1,5 @@
 begin;
-select plan(13);
+select plan(16);
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'a+revisions@caldo.test'),
@@ -77,6 +77,23 @@ select throws_ok(
 select throws_ok(
   $$select * from public.task_sync_receipts$$,
   '42501', null, 'authenticated clients cannot read the receipts table');
+-- This client is behind the server clock. After seeing a revision edit,
+-- its next legacy stamp still needs to be usable.
+select public.sync_push('[{"tbl":"tasks","uuid":"aaaaaaaa-0000-4000-8000-000000000001",
+  "updated_at":1000,"data":{"title":"Before revision"}}]');
+create temp table slow_before as select seq from public.sync_pull(0);
+select pg_temp.edit(1, (select seq from slow_before), '{"title":"Revision title"}');
+select is(
+  (select updated_at from public.sync_pull((select seq from slow_before))),
+  1001::bigint, 'revision edits advance the legacy stamp from the row itself');
+select is(
+  public.sync_push('[{"tbl":"tasks","uuid":"aaaaaaaa-0000-4000-8000-000000000001",
+    "updated_at":2000,"data":{"notes":"Legacy edit after reading revision"}}]'),
+  1, 'a slower legacy client can edit after pulling a revision');
+select is(
+  (select data from public.sync_pull(0)),
+  '{"title":"Revision title","notes":"Legacy edit after reading revision"}'::jsonb,
+  'the stored task includes the revision and the subsequent legacy edit');
 reset role;
 set local role anon;
 select throws_ok(
