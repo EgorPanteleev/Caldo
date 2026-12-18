@@ -73,12 +73,10 @@ begin
           set data = case when gone then null
                          else coalesce(held.data, '{}'::jsonb) || fields end,
               deleted = gone,
-              -- Legacy clients still compare millisecond stamps. Give
-              -- them a different, increasing stamp for each real write.
-              updated_at = greatest(
-                held.updated_at + 1,
-                (extract(epoch from clock_timestamp()) * 1000)::bigint
-              ),
+              -- Legacy clients use this stamp for both change detection
+              -- and write ordering. Advancing from the row keeps slower
+              -- device clocks eligible to write after reading the revision.
+              updated_at = held.updated_at + 1,
               seq = nextval('public.sync_seq')
           where user_id = me and tbl = 'tasks' and uuid = task
           returning * into held;
