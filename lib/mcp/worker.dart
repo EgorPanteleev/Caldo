@@ -21,6 +21,7 @@ import 'subscriptions.dart';
 import 'talk.dart';
 import 'terminal.dart';
 import 'tools.dart';
+import 'transcript_writer.dart';
 import 'usage.dart';
 import 'watch.dart';
 import 'worker_usage.dart';
@@ -2852,7 +2853,7 @@ class Worker {
   Future<void> _drop(String chat) async {
     final talker = _talks.remove(chat);
     if (talker != null) {
-      talker.forgotten = true;
+      talker.discard();
       await talker.close();
       talker.turn?.complete((answered: false, text: ''));
       talker.turn = null;
@@ -2996,8 +2997,11 @@ class _Talker implements TalkSink {
   /// The seq the next new item goes up as, and each item's own.
   int _seq;
   final _seqs = <String, int>{};
-  final _queue = <String, Map<String, Object?>>{};
-  bool _posting = false;
+  late final _writes = TranscriptWriter(
+    writeBatch: _writeItems,
+    writeItem: _writeItems,
+    log: (message) => worker.log('[${_short(ask.id)}] $message'),
+  );
 
   final _pieces = <String, StringBuffer>{};
   final _sent = <String, int>{};
@@ -3614,7 +3618,6 @@ class _Talker implements TalkSink {
       _pieces.remove(id);
     }
     final row = _itemRow(id, kind, body);
-    _queue[id] = row;
     if (kind == 'tool' && body['done'] == true) {
       worker._notePulls(
         ask.id,
@@ -3626,7 +3629,7 @@ class _Talker implements TalkSink {
     // Heard at once on the channel; the row, a quarter of a second behind,
     // is what is kept. One too big for a broadcast comes by the row alone.
     if (jsonEncode(body).length < 100000) _broadcast('item', row);
-    unawaited(_post());
+    unawaited(_writes.add(row));
   }
 
   Map<String, Object?> _itemRow(
@@ -3653,65 +3656,14 @@ class _Talker implements TalkSink {
     _broadcast('item', row);
   }
 
-  /// The rows waiting, sent together, in turn: one item said twice quickly
-  /// goes up once, as it last stood.
-  Future<void> _post() async {
-    if (_posting) return;
-    _posting = true;
-    try {
-      while (_queue.isNotEmpty && !forgotten) {
-        final rows = _queue.values.toList();
-        _queue.clear();
-        try {
-          final db = await worker._db;
-          await db.from('chat_items').upsert(rows);
-        } catch (e) {
-          // A row the server will never take (a kind it doesn't know):
-          // each tried alone and the refused one dropped, or it would hold
-          // back every item of the chat after it for ever.
-          if (_never(e)) {
-            await _postEach(rows);
-            continue;
-          }
-          worker.log('[${_short(ask.id)}] items not sent: $e');
-          for (final row in rows) {
-            _queue.putIfAbsent(row['id'] as String, () => row);
-          }
-          await Future<void>.delayed(const Duration(seconds: 2));
-        }
-      }
-    } finally {
-      _posting = false;
-    }
+  Future<void> _writeItems(Object rows) async {
+    final db = await worker._db;
+    await db.from('chat_items').upsert(rows);
   }
 
-  /// Refused for what the row is (a check or a key broken), not for the
-  /// way to the server: sent again, it would be refused again.
-  static bool _never(Object e) =>
-      e is PostgrestException &&
-      ((e.code?.startsWith('23') ?? false) ||
-          (e.code?.startsWith('22') ?? false));
-
-  /// [rows] sent one at a time, those the server refuses dropped; the
-  /// rest put back for the next try if the way to it fails meanwhile.
-  Future<void> _postEach(List<Map<String, Object?>> rows) async {
-    final db = await worker._db;
-    for (final (i, row) in rows.indexed) {
-      try {
-        await db.from('chat_items').upsert(row);
-      } catch (e) {
-        if (_never(e)) {
-          worker.log('[${_short(ask.id)}] item ${row['id']} refused: $e');
-          continue;
-        }
-        worker.log('[${_short(ask.id)}] items not sent: $e');
-        for (final left in rows.skip(i)) {
-          _queue.putIfAbsent(left['id'] as String, () => left);
-        }
-        await Future<void>.delayed(const Duration(seconds: 2));
-        return;
-      }
-    }
+  void discard() {
+    forgotten = true;
+    _writes.discard();
   }
 
   @override
