@@ -186,7 +186,6 @@ class Sync {
       final owner = server.keyFor(account);
       await store.adopt(owner, user: account);
       final out = await store.outgoing();
-      final settled = <String, SettledTask>{};
       var canPatch = true;
       for (var i = 0; i < out.length; i += _batch) {
         final batch = out.sublist(i, (i + _batch).clamp(0, out.length));
@@ -203,6 +202,7 @@ class Sync {
           continue;
         }
         final byId = {for (final receipt in receipts) receipt.id: receipt};
+        final settled = <SettledTask>[];
         for (final MapEntry(key: uuid, value: mutation) in edits.entries) {
           final receipt = byId[mutation.id];
           if (receipt == null ||
@@ -212,8 +212,9 @@ class Sync {
               receipt.row.seq < receipt.revision) {
             throw StateError('Missing or invalid task sync receipt');
           }
-          settled[uuid] = (mutation: mutation, receipt: receipt);
+          settled.add((mutation: mutation, receipt: receipt));
         }
+        await store.acknowledgeTasks(owner, settled);
         await store.sent([
           for (final row in batch)
             if (row.table != 'tasks' || !edits.containsKey(row.uuid)) row,
@@ -233,7 +234,6 @@ class Sync {
         cursor,
         account: owner,
         retryRejected: retryRejected,
-        settled: settled,
       );
       if (applied.rejected == 0) lastSynced.value = DateTime.now();
       error.value = applied.rejected == 0

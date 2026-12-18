@@ -16,6 +16,7 @@ class FakeServer extends SyncServer {
 
   bool revisioned;
   Future<void> Function()? afterEdits;
+  Future<void> Function()? beforePull;
   final receivedEdits = <TaskMutation>[];
   final _receipts = <String, (int, bool)>{};
 
@@ -109,6 +110,7 @@ class FakeServer extends SyncServer {
 
   @override
   Future<List<SyncRow>> pull(int since, int page) async {
+    await beforePull?.call();
     final mine =
         _rows.entries
             .where((e) => e.key.startsWith('$account/') && e.value.seq > since)

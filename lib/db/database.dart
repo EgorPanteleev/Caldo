@@ -214,14 +214,21 @@ class AppDatabase {
     );
   }
 
-  static Future<void> _addTaskRevisions(DatabaseExecutor db) => db.execute('''
-    CREATE TABLE task_revisions (
-      uuid TEXT PRIMARY KEY NOT NULL,
-      revision INTEGER NOT NULL,
-      snapshot TEXT,
-      pending TEXT
-    )
-  ''');
+  static Future<void> _addTaskRevisions(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE task_revisions (
+        uuid TEXT PRIMARY KEY NOT NULL,
+        revision INTEGER NOT NULL,
+        snapshot TEXT,
+        pending TEXT,
+        receipt TEXT
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX task_revision_receipts ON task_revisions (uuid) '
+      'WHERE receipt IS NOT NULL',
+    );
+  }
 
   static Future<void> _addParents(DatabaseExecutor db) =>
       db.execute('CREATE INDEX idx_tasks_parent ON $_tasks (parent_id)');
