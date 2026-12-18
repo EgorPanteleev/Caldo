@@ -13,16 +13,18 @@ import '../l10n/strings.dart';
 import '../mcp/context_files.dart';
 import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
-import '../mcp/wire.dart' show Wire;
 import '../mcp/workspace.dart' show bigContext, contextText, roughTokens;
 import '../models/task.dart';
 import '../utils/platform.dart';
 import 'account.dart';
 import 'attachments.dart';
 import 'chat_files.dart';
+import 'chat_transcript.dart';
 import 'chat_unread.dart';
 import 'desktop.dart';
 import 'sealing.dart' show Sealing;
+
+export 'chat_transcript.dart' show ChatItem;
 
 /// One kind of agent a worker can run, as it says (`lib/mcp/agents.dart`).
 @immutable
@@ -3409,39 +3411,6 @@ class TermOrder {
 /// A pull request a chat opened, as its worker saw `gh pr create` go by.
 typedef ChatPull = ({String repo, int number, String? url, DateTime? at});
 
-/// One thing said in a chat: the user's words, the agent's, its thinking, a
-/// tool it used (and what came of it), a question for the user, a note.
-@immutable
-class ChatItem {
-  final String id;
-  final int seq;
-  final String kind;
-  final Map<String, dynamic> body;
-
-  /// When it was first said, in local time: the server's stamp, or until
-  /// the row brings one, when this device first heard it. Null for items
-  /// from before chats kept times.
-  final DateTime? at;
-
-  const ChatItem({
-    required this.id,
-    required this.seq,
-    required this.kind,
-    required this.body,
-    this.at,
-  });
-
-  String get text => body['text'] as String? ?? '';
-
-  factory ChatItem.fromJson(Map json) => ChatItem(
-    id: json['id'] as String,
-    seq: json['seq'] as int,
-    kind: json['kind'] as String,
-    body: Map<String, dynamic>.from(json['body'] as Map? ?? const {}),
-    at: DateTime.tryParse('${json['at']}')?.toLocal(),
-  );
-}
-
 /// A chat's items, read from the newest page back and kept up by realtime; and the
 /// words of an answer as they are written, heard on the chat's private
 /// channel before the item that ends them is.
@@ -3450,12 +3419,11 @@ class TalkFeed extends ChangeNotifier {
   final String chat;
 
   static const _recentCount = 50;
-  static const _maxServerSeq = 0x7fffffff;
   static final _recent =
       Expando<({String user, Map<String, List<ChatItem>> chats})>();
   Map<String, List<ChatItem>>? _cache;
-  final _byId = <String, ChatItem>{};
-  List<ChatItem> items = const [];
+  final ChatTranscript _transcript;
+  List<ChatItem> get items => _transcript.items;
   bool loaded = false;
 
   /// Answers being written, by item: their words so far. Told apart from
@@ -3512,17 +3480,9 @@ class TalkFeed extends ChangeNotifier {
   TalkFeed.held(this.chat, List<ChatItem> items, {SupabaseClient? client})
     : _client = client,
       _release = null,
-      _writtenBack = null {
-    _take([
-      for (final i in items)
-        {
-          'id': i.id,
-          'seq': i.seq,
-          'kind': i.kind,
-          'body': i.body,
-          'at': i.at?.toIso8601String(),
-        },
-    ], history: true);
+      _writtenBack = null,
+      _transcript = ChatTranscript() {
+    _transcript.take(items, history: true);
     loaded = true;
   }
 
@@ -3549,7 +3509,8 @@ class TalkFeed extends ChangeNotifier {
   }) : _client = client,
        _release = release,
        _showHistoryAfter = showHistoryAfter,
-       _writtenBack = writtenBack {
+       _writtenBack = writtenBack,
+       _transcript = ChatTranscript(acknowledge: writtenBack) {
     final user = client.auth.currentUser?.id;
     if (user != null) {
       var recent = _recent[client];
@@ -3561,12 +3522,7 @@ class TalkFeed extends ChangeNotifier {
       final saved = cache.remove(chat);
       if (saved != null) {
         cache[chat] = saved;
-        items = saved;
-        _byId.addEntries(saved.map((item) => MapEntry(item.id, item)));
-        _queued.addAll([
-          for (final item in saved)
-            if (pending(item)) item.id.substring(1),
-        ]);
+        _transcript.restoreRecent(saved);
         loaded = true;
       }
     }
@@ -3660,7 +3616,7 @@ class TalkFeed extends ChangeNotifier {
     if (before == null) return false;
     if (seq != null) return before <= seq + 1;
     if (since == null) return true;
-    final at = _byId.values.where((item) => item.seq == before).firstOrNull?.at;
+    final at = _transcript.timeAt(before);
     return at == null || !at.isAfter(since);
   }
 
@@ -3737,62 +3693,21 @@ class TalkFeed extends ChangeNotifier {
     }
   }
 
-  Iterable<ChatItem> get _latestConfirmed =>
-      items.reversed.where((item) => item.seq <= _maxServerSeq);
-
-  int get latestConfirmedSeq => _latestConfirmed.firstOrNull?.seq ?? -1;
+  int get latestConfirmedSeq => _transcript.latestConfirmedSeq;
 
   void _take(
     List<Map<String, dynamic>> rows, {
     bool history = false,
     bool announce = true,
   }) {
-    if (_closed || rows.isEmpty) return;
-    var changed = false;
-    var moved = false;
-    var writing = pieces.value;
-    for (final row in rows) {
-      var item = ChatItem.fromJson(row);
-      // Even one already here: it may have come before its line was kept.
-      if (item.kind == 'user' && !pending(item) && item.id.startsWith('u')) {
-        _writtenBack?.call(item.id.substring(1));
-      }
-      final was = _byId[item.id];
-      // A broadcast comes without the server's stamp, ahead of the row
-      // that has it: heard now, then set right by the row. One already
-      // here keeps what it had — none, if from before chats kept times.
-      final at =
-          item.at ?? (was != null ? was.at : (history ? null : DateTime.now()));
-      if (was != null &&
-          was.seq == item.seq &&
-          was.kind == item.kind &&
-          mapEquals(was.body, item.body) &&
-          was.at == at) {
-        continue;
-      }
-      if (at != item.at) {
-        item = ChatItem(
-          id: item.id,
-          seq: item.seq,
-          kind: item.kind,
-          body: item.body,
-          at: at,
-        );
-      }
-      _byId[item.id] = item;
-      changed = true;
-      moved |= was == null || was.seq != item.seq;
-      if (item.kind == 'text' && writing.containsKey(item.id)) {
-        writing = {...writing}..remove(item.id);
-      }
+    if (_closed) return;
+    if (_transcript.take(rows.map(ChatItem.fromJson), history: history)) {
+      _changed(announce: announce);
     }
-    if (!changed) return;
-    if (moved) {
-      items = _byId.values.toList()..sort((a, b) => a.seq.compareTo(b.seq));
-    } else {
-      items = [for (final i in items) _byId[i.id]!];
-    }
-    if (writing != pieces.value) pieces.value = writing;
+  }
+
+  void _changed({bool announce = true}) {
+    pieces.value = _transcript.pieces;
     if (announce) notifyListeners();
   }
 
@@ -3804,47 +3719,20 @@ class TalkFeed extends ChangeNotifier {
     List<Map<String, Object?>> files = const [],
     DateTime? at,
   }) {
-    if (text.trim().isEmpty && files.isEmpty) return;
-    final id = 'u$key';
-    if (_closed || _byId.containsKey(id)) return;
-    _take([
-      {
-        'id': id,
-        // The server uses a 32-bit integer. Put unconfirmed sends after any
-        // server rows, even if the transcript has yet to arrive, and after
-        // the [opening]'s place.
-        'seq': max(_maxServerSeq + 1, items.lastOrNull?.seq ?? 0) + 1,
-        'kind': 'user',
-        'body': {'text': text, if (files.isNotEmpty) 'files': files},
-        if (at != null) 'at': at.toIso8601String(),
-      },
-    ]);
+    if (!_closed && _transcript.said(text, key, files: files, at: at)) {
+      _changed();
+    }
   }
 
-  /// A chat not begun yet: its first message, [text] with [files], shown
-  /// as the user's words on their way, ahead of anything said since, and
-  /// shown again as it is edited. Its worker says it back by the same id
-  /// ([Wire.openingKey]) once begun.
+  /// The first message of a held chat, ahead of any later local sends.
   void opening(
     String text, {
     List<Map<String, Object?>> files = const [],
     DateTime? at,
   }) {
-    const key = Wire.openingKey;
-    final was = _byId['u$key'];
-    if (_closed || (was != null && !pending(was))) return;
-    if (text.trim().isEmpty && files.isEmpty) return unsaid(key);
-    final body = {'text': text, if (files.isNotEmpty) 'files': files};
-    if (was != null && jsonEncode(was.body) == jsonEncode(body)) return;
-    _take([
-      {
-        'id': 'u$key',
-        'seq': _maxServerSeq + 1,
-        'kind': 'user',
-        'body': body,
-        if (at != null) 'at': at.toIso8601String(),
-      },
-    ]);
+    if (!_closed && _transcript.opening(text, files: files, at: at)) {
+      _changed();
+    }
   }
 
   /// A chat begun and not yet heard from: its first message, [text] with
@@ -3859,7 +3747,7 @@ class TalkFeed extends ChangeNotifier {
     List<Map<String, Object?>> files = const [],
     DateTime? at,
   }) async {
-    if (_byId.containsKey('u${Wire.openingKey}')) return;
+    if (_transcript.hasOpening) return;
     if (_client != null) {
       await _readHistory();
       if (!_historyComplete) return;
@@ -3904,46 +3792,21 @@ class TalkFeed extends ChangeNotifier {
     }
   }
 
-  /// The keys of words shown by [said] whose rows the server has kept:
-  /// only those are cached on leaving, since one still being sent may yet
-  /// fail after the feed has closed and could no longer be taken back.
-  final _queued = <String>{};
-
   /// Words shown by [said] kept in `chat_in`: they wait there for the worker.
-  void queued(String key) => _queued.add(key);
+  void queued(String key) => _transcript.queued(key);
 
-  /// Words shown by [said] taken back: they could not be sent. One the
-  /// worker has written back meanwhile was, and stays.
+  /// Takes back an outgoing line if the worker has yet to confirm it.
   void unsaid(String key) {
-    final id = 'u$key';
-    final item = _byId[id];
-    if (_closed || item == null || !pending(item)) return;
-    _byId.remove(id);
-    items = [
-      for (final i in items)
-        if (i.id != id) i,
-    ];
-    notifyListeners();
+    if (!_closed && _transcript.unsaid(key)) _changed();
   }
 
-  /// Whether [item] is the user's words shown by [said] and not yet
-  /// written back by the worker: still on their way to the agent.
-  static bool pending(ChatItem item) => item.seq > _maxServerSeq;
+  /// Whether [item] is still on its way to the agent.
+  static bool pending(ChatItem item) => ChatTranscript.pending(item);
 
   /// A message of the user's shown edited at once, before the worker has
   /// written it so.
   void edited(String id, String text) {
-    final was = _byId[id];
-    if (_closed || was == null) return;
-    _take([
-      {
-        'id': id,
-        'seq': was.seq,
-        'kind': was.kind,
-        'body': {...was.body, 'text': text, 'edited': true},
-        'at': was.at?.toIso8601String(),
-      },
-    ]);
+    if (!_closed && _transcript.edited(id, text)) _changed();
   }
 
   /// What was shared in the chat, newest first: its words that carry
@@ -3982,12 +3845,8 @@ class TalkFeed extends ChangeNotifier {
     final p = _payloadOf(message);
     final id = p['id'], at = p['at'], text = p['text'];
     if (id is! String || at is! int || text is! String) return;
-    if (_byId[id]?.kind == 'text') return;
-    final now = pieces.value[id] ?? '';
-    // Pieces come in order on one channel; one heard twice, or after a
-    // gap, is left for the whole answer to set right.
-    if (at > now.length || at + text.length <= now.length) return;
-    pieces.value = {...pieces.value, id: now + text.substring(now.length - at)};
+    _transcript.piece(id, at, text);
+    pieces.value = _transcript.pieces;
   }
 
   @override
@@ -3997,17 +3856,7 @@ class TalkFeed extends ChangeNotifier {
     final cache = _cache;
     if (loaded && cache != null) {
       cache.remove(chat);
-      // With what is still on its way: its clock stays until the worker
-      // writes it back. The opening is kept on the server with its chat.
-      cache[chat] = [
-        ..._latestConfirmed.take(_recentCount).toList().reversed,
-        ...items.where(
-          (i) =>
-              pending(i) &&
-              (_queued.contains(i.id.substring(1)) ||
-                  i.id == 'u${Wire.openingKey}'),
-        ),
-      ];
+      cache[chat] = _transcript.recent(_recentCount);
       if (cache.length > 12) cache.remove(cache.keys.first);
     }
     final rows = _rows;
