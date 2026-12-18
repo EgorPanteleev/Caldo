@@ -516,6 +516,118 @@ void main() {
       expect(saved['reason'], 'invalidPayload');
     });
 
+    test('a subtask finds its quarantined parent after a later pull', () async {
+      await a.sync.run();
+      final child = SyncRow(
+        table: 'tasks',
+        uuid: compatible.uuid,
+        data: {...compatible.data!, 'parent_uuid': broken.uuid},
+        updatedAt: compatible.updatedAt,
+      );
+      await server.push([child, broken]);
+      await a.sync.run();
+      final before = (await a.named('Compatible'))!;
+      expect(before.parentId, isNull);
+      expect(a.sync.error.value, isA<SyncPartial>());
+
+      await a.db.update(before.copyWith(notes: 'Edited while waiting'));
+      await a.sync.run();
+      expect(server.dataOf('tasks', child.uuid)?['parent_uuid'], broken.uuid);
+      final (_, cursor) = await a.sync.store.state();
+
+      await a.db.close();
+      final restarted = Sync(SyncStore(a.db), server: server);
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: broken.uuid,
+          data: {'title': 'Recovered parent'},
+          updatedAt: compatible.updatedAt + 1,
+        ),
+      ]);
+      expect((await server.pull(cursor, 500)).map((r) => r.uuid), [
+        broken.uuid,
+      ]);
+
+      expect(await restarted.run(), isTrue);
+      final parent = (await a.named('Recovered parent'))!;
+      final after = (await a.named('Compatible'))!;
+      expect(after.id, before.id);
+      expect(after.parentId, parent.id);
+      expect(after.notes, 'Edited while waiting');
+      expect(restarted.store.touchedTasks, contains(after.id));
+      expect(await restarted.store.outgoing(), isEmpty);
+      expect(restarted.error.value, isNull);
+    });
+
+    test('a newer child can clear its unresolved parent', () async {
+      await a.sync.run();
+      await server.push([
+        broken,
+        SyncRow(
+          table: 'tasks',
+          uuid: compatible.uuid,
+          data: {...compatible.data!, 'parent_uuid': broken.uuid},
+          updatedAt: compatible.updatedAt,
+        ),
+      ]);
+      await a.sync.run();
+      expect(a.sync.error.value, isA<SyncPartial>());
+
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: compatible.uuid,
+          data: {'parent_uuid': null},
+          updatedAt: compatible.updatedAt + 1,
+        ),
+      ]);
+      await a.sync.run();
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: broken.uuid,
+          data: {'title': 'Recovered parent'},
+          updatedAt: compatible.updatedAt + 2,
+        ),
+      ]);
+      await a.sync.run();
+      expect(await a.named('Recovered parent'), isNotNull);
+      expect((await a.named('Compatible'))!.parentId, isNull);
+      expect(a.sync.error.value, isNull);
+    });
+
+    test('a tombstone clears an unresolved parent after a pull', () async {
+      await a.sync.run();
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: compatible.uuid,
+          data: {...compatible.data!, 'parent_uuid': broken.uuid},
+          updatedAt: compatible.updatedAt,
+        ),
+      ]);
+      await a.sync.run();
+      final child = (await a.named('Compatible'))!;
+
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: broken.uuid,
+          deleted: true,
+          updatedAt: compatible.updatedAt + 1,
+        ),
+      ]);
+      final tombstone = (await server.pull(0, 500)).last;
+      expect(await a.sync.store.holds(tombstone), isFalse);
+      await a.sync.run();
+
+      await a.db.update(child.copyWith(notes: 'Edited later'));
+      final outgoing = (await a.sync.store.outgoing()).single;
+      expect(outgoing.data?['parent_uuid'], isNull);
+      expect(a.sync.error.value, isNull);
+    });
+
     test('manual retry reads the saved row after reopening SQLite', () async {
       await a.sync.run();
       await rejectRecoverable();
@@ -563,6 +675,9 @@ void main() {
         final latest = (await server.pull(0, 500)).last.seq;
         final old = await a.raw;
         await old.execute('DROP TABLE sync_rejected');
+        await old.execute('DROP TRIGGER sync_task_reparented');
+        await old.execute('DROP TRIGGER sync_task_removed');
+        await old.execute('DROP TABLE sync_task_parents');
         await old.update('sync_state', {'cursor': latest});
         await old.setVersion(17);
         await a.db.close();

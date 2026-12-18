@@ -95,7 +95,7 @@ class AppDatabase {
         // The same steps an upgrade takes, so a new install and an old one
         // cannot come out with different triggers.
         await _addSync(db);
-        await _addSyncRejections(db);
+        await _addSyncRecovery(db);
         await _addVault(db);
         await _addSpecialDays(db);
         await db.insert(_lists, {
@@ -199,7 +199,7 @@ class AppDatabase {
           await _addParents(db);
         }
         if (oldVersion < 18) {
-          await _addSyncRejections(db);
+          await _addSyncRecovery(db);
           // Earlier releases advanced past rejected rows. Read the server's
           // current rows once more so those versions can be recovered.
           await db.update(_syncState, {'cursor': 0});
@@ -273,18 +273,44 @@ class AppDatabase {
     }
   }
 
-  static Future<void> _addSyncRejections(DatabaseExecutor db) => db.execute('''
-    CREATE TABLE sync_rejected (
-      account TEXT NOT NULL,
-      table_name TEXT NOT NULL,
-      uuid TEXT NOT NULL,
-      seq INTEGER NOT NULL,
-      payload TEXT NOT NULL,
-      reason TEXT NOT NULL,
-      attempted_schema INTEGER NOT NULL,
-      PRIMARY KEY (account, table_name, uuid)
-    )
-  ''');
+  static Future<void> _addSyncRecovery(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE sync_rejected (
+        account TEXT NOT NULL,
+        table_name TEXT NOT NULL,
+        uuid TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        payload TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        attempted_schema INTEGER NOT NULL,
+        PRIMARY KEY (account, table_name, uuid)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE sync_task_parents (
+        account TEXT NOT NULL,
+        child_uuid TEXT NOT NULL,
+        parent_uuid TEXT NOT NULL,
+        PRIMARY KEY (account, child_uuid)
+      )
+    ''');
+    // An explicit change of parent replaces the remembered server link.
+    await db.execute('''
+      CREATE TRIGGER sync_task_reparented AFTER UPDATE OF parent_id ON tasks
+        WHEN NEW.parent_id IS NOT OLD.parent_id
+      BEGIN
+        DELETE FROM sync_task_parents WHERE child_uuid = NEW.uuid
+          AND account = (SELECT account FROM sync_state);
+      END
+    ''');
+    await db.execute('''
+      CREATE TRIGGER sync_task_removed AFTER DELETE ON tasks
+      BEGIN
+        DELETE FROM sync_task_parents WHERE child_uuid = OLD.uuid
+          AND account = (SELECT account FROM sync_state);
+      END
+    ''');
+  }
 
   /// The columns a table made after v11 is born with, for the sync.
   static const _syncColumns =
