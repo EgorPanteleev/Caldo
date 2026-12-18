@@ -57,6 +57,18 @@ cd android
 
 The JVM test covers engine coordination. WorkManager on a physical device, real push delivery, APK installation, and release packaging are outside the CI checks.
 
+## Linux updater
+
+The in-app updater verifies the SHA-256 digest published in the official GitHub release asset metadata before extracting the Linux archive. Python 3 and a filesystem that supports Linux atomic directory exchange are needed for self-update. The launcher can recover an interrupted update on the next launch. Caldo keeps the previous bundle and a SQLite snapshot until the candidate opens SQLite and acknowledges its first rendered frame. A failed trial restores both before opening the previous version.
+
+Keep the existing `Caldo-linux-x64.tar.gz` asset name and `caldo/` archive root for the first compatible release. The public `caldo` launcher now runs `caldo-bin`. An earlier installed updater can accept this bundle using its existing install path. Rollback and digest verification apply to subsequent updates initiated by the compatible build. Release assets without SHA-256 metadata or the recovery launcher open the official release page for manual download. The SHA-256 metadata binds the download to the asset published on GitHub through the official release API.
+
+The Linux updater fixtures use temporary bundles and databases.
+
+```sh
+python3 -B linux/caldo_update_test.py -v
+```
+
 ## Rolling out shared contracts
 
 1. Add server fields and functions first, with defaults or fallbacks so the previous app and worker still operate. Exercise a fresh local migration run, the legacy fixture, and any existing-data upgrade affected by the change.

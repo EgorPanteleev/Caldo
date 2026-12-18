@@ -1,0 +1,9 @@
+#!/bin/sh
+# The desktop entry keeps working even if a trial binary cannot load.
+set -e
+bundle=$(dirname -- "$(readlink -f -- "$0")")
+journal="$(dirname -- "$bundle")/.caldo-update-$(basename -- "$bundle")"
+if [ -d "$journal" ]; then
+  exec python3 -I "$journal/recover.py" launch "$bundle" "$@"
+fi
+exec "$bundle/caldo-bin" "$@"
