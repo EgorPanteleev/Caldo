@@ -732,6 +732,7 @@ const Map<String, Object> tr = {
   'chatRunsWith': "Şununla çalışır",
   'chatSwitch': "Geç",
   'chatMore': "Diğer",
+  'loadOlderChats': "Eski sohbetleri yükle",
   'chatTextSize': "Metin boyutu",
   'chatAllSettings': "Tüm ayarlar",
   'chatToolsGroup': "Roller ve araçlar",

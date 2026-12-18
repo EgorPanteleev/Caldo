@@ -748,6 +748,7 @@ const Map<String, Object> nl = {
   'chatRunsWith': "Werkt met",
   'chatSwitch': "Wisselen",
   'chatMore': "Meer",
+  'loadOlderChats': "Oudere chats laden",
   'chatTextSize': "Tekstgrootte",
   'chatAllSettings': "Alle instellingen",
   'chatToolsGroup': "Rollen en hulpmiddelen",

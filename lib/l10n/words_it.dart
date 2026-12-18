@@ -753,6 +753,7 @@ const Map<String, Object> it = {
   'chatRunsWith': "Funziona con",
   'chatSwitch': "Cambia",
   'chatMore': "Altro",
+  'loadOlderChats': "Carica le chat meno recenti",
   'chatTextSize': "Dimensione testo",
   'chatAllSettings': "Tutte le impostazioni",
   'chatToolsGroup': "Ruoli e strumenti",

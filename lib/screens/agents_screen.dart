@@ -135,12 +135,9 @@ class _AgentsScreenState extends State<AgentsScreen> {
     setState(() {
       if (!_folded.remove(chat.id)) _folded.add(chat.id);
     });
-    final there = {for (final c in _agents.chats) c.id};
+    // Older families can still be on a page the user hasn't loaded.
     SharedPreferences.getInstance().then(
-      (prefs) => prefs.setStringList(_foldedKey, [
-        for (final id in _folded)
-          if (there.contains(id)) id,
-      ]),
+      (prefs) => prefs.setStringList(_foldedKey, _folded.toList()),
     );
   }
 
@@ -322,6 +319,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
     _lendPlus(lend: canStart && !wide && _picked.isEmpty);
     final family = Chat.families(chats);
     final only = _agents.project(_only);
+    final hasOlder = _agents.hasOlderChats(project: only?.id);
     final Widget body;
     if (!_agents.signedIn) {
       body = _empty(
@@ -337,7 +335,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
         s.agentsNoWorker,
         s.agentsNoWorkerHint,
       );
-    } else if (chats.isEmpty) {
+    } else if (chats.isEmpty && !hasOlder) {
       body = only != null
           ? _empty(Icons.workspaces_outlined, s.noChats, s.chatOwnFolderHint)
           : _empty(Icons.terminal_rounded, s.noChats, s.noChatsHint);
@@ -381,8 +379,31 @@ class _AgentsScreenState extends State<AgentsScreen> {
             gutter,
             BarRoom.of(context) + 16,
           ),
-          itemCount: rows.length,
+          itemCount: rows.length + (hasOlder ? 1 : 0),
           itemBuilder: (context, i) {
+            if (i == rows.length) {
+              final loading = _agents.loadingOlderChats;
+              return Center(
+                child: TextButton.icon(
+                  onPressed: loading
+                      ? null
+                      : () async {
+                          try {
+                            await _agents.loadOlderChats(project: only?.id);
+                          } catch (error) {
+                            _failed(error);
+                          }
+                        },
+                  icon: loading
+                      ? const SizedBox.square(
+                          dimension: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.expand_more),
+                  label: Text(s.loadOlderChats),
+                ),
+              );
+            }
             final (chat, depth, fold) = rows[i];
             final row = _ChatRow(
               chat: chat,

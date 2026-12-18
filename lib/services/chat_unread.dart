@@ -12,15 +12,16 @@ import 'agents.dart' show Chat, ChatState;
 /// began counting.
 typedef ChatSeen = ({int? seq, DateTime? since});
 
+typedef _UnreadRequest = ({Chat chat, int read, int? seq});
+
 /// How many of the agent's words and questions in each chat have come
 /// since the user last read it on this device, for the list's badges.
 ///
 /// A count is read again from the server only when its chat's row has
 /// changed since it was counted — saving a reply or question stamps it —
-/// or, while the chat is running, as the list is read afresh:
-/// two hundred chats counted on every read of the list would be two
-/// hundred requests every two minutes. Counts are kept on the device too,
-/// so the badges are there as soon as the list is.
+/// or, while the chat is running, as the list is read afresh. A batch
+/// carries this device's own read point for each chat. Counts are kept on
+/// the device too, so the badges are there as soon as the list is.
 class ChatUnread {
   final VoidCallback _told;
 
@@ -66,6 +67,8 @@ class ChatUnread {
   DateTime? _since;
   List<Chat> _latest = const [];
   SupabaseClient? _client;
+  bool _legacy = false;
+  static const _batchSize = 100;
 
   /// Chats open in a conversation now, by how many times: beside the
   /// list, wide, a chat being read shows no count.
@@ -143,10 +146,13 @@ class ChatUnread {
     if (!identical(client, _client)) {
       _client = client;
       _asking.clear();
+      _legacy = false;
     }
     _latest = chats;
     if (client == null) return;
     await (_ready ??= _readKept());
+    final prefs = await SharedPreferences.getInstance();
+    if (!identical(client, _client) || !identical(chats, _latest)) return;
     final due = [
       for (final chat in chats)
         if (!_asking.contains(chat.id) &&
@@ -156,26 +162,31 @@ class ChatUnread {
     ];
     if (due.isEmpty) return;
     _asking.addAll(due.map((c) => c.id));
+    final requests = [
+      for (final chat in due)
+        (
+          chat: chat,
+          read: _reads[chat.id] ?? 0,
+          seq: prefs.getInt(seenKey(chat.id)),
+        ),
+    ];
     var changed = false;
-    // A few at a time: the first read after an install asks for every chat.
-    final queue = [...due];
-    Future<void> worker() async {
-      while (queue.isNotEmpty) {
-        final chat = queue.removeLast();
-        changed |= await _count(client, chat);
-      }
-    }
-
     try {
-      await [for (var i = 0; i < 4; i++) worker()].wait;
+      // The next full refresh can discover a migration installed while
+      // this device stayed signed in.
+      if (live) _legacy = false;
+      for (var start = 0; start < requests.length; start += _batchSize) {
+        if (!identical(client, _client)) return;
+        final end = (start + _batchSize).clamp(0, requests.length);
+        changed |= await _countBatch(client, requests.sublist(start, end));
+      }
     } finally {
-      _asking.removeAll(due.map((c) => c.id));
+      if (identical(client, _client)) _asking.removeAll(due.map((c) => c.id));
     }
     if (!identical(client, _client)) return;
-    if (changed) {
-      _changed();
-      unawaited(_keep());
-    }
+    if (changed) _changed();
+    // Keep successful stamps even when none of the counts changed.
+    unawaited(_keep());
     // A change heard while its chat was being counted is counted now. One
     // that could not be counted waits for its next change, or the next
     // read of the list: asked again at once, it would be asked forever.
@@ -189,34 +200,85 @@ class ChatUnread {
 
   static String _stampOf(Chat chat) => chat.updatedAt.toIso8601String();
 
-  /// Whether [chat]'s count changed.
-  Future<bool> _count(SupabaseClient client, Chat chat) async {
-    final read = _reads[chat.id] ?? 0;
-    final stamp = _stampOf(chat);
-    try {
-      final seen = await seenOf(chat.id);
-      var query = client
-          .from('chat_items')
-          .count()
-          .eq('chat_id', chat.id)
-          .inFilter('kind', kinds);
-      final seq = seen.seq;
-      query = seq != null
-          ? query.gt('seq', seq)
-          : query.gt('at', (seen.since ?? _since!).toUtc().toIso8601String());
-      final count = await query;
-      // Read since this was asked for: what the conversation left stands.
-      if ((_reads[chat.id] ?? 0) != read || !identical(client, _client)) {
+  Future<bool> _countBatch(
+    SupabaseClient client,
+    List<_UnreadRequest> requests,
+  ) async {
+    if (!_legacy) {
+      try {
+        final rows = await client.rpc<List<dynamic>>(
+          'chat_unread_counts',
+          params: {
+            'p_anchors': [
+              for (final request in requests)
+                {
+                  'chat_id': request.chat.id,
+                  if (request.seq case final seq?)
+                    'after_seq': seq
+                  else
+                    'after_at': _since!.toUtc().toIso8601String(),
+                },
+            ],
+          },
+        );
+        final counts = {
+          for (final row in rows.cast<Map<String, dynamic>>())
+            row['chat_id'] as String: (row['unread'] as num).toInt(),
+        };
+        var changed = false;
+        for (final request in requests) {
+          if (counts[request.chat.id] case final count?) {
+            changed |= _apply(client, request, count);
+          }
+        }
+        return changed;
+      } on PostgrestException catch (error) {
+        if (error.code != 'PGRST202' || !identical(client, _client)) {
+          return false;
+        }
+        _legacy = true;
+      } catch (_) {
+        // Counted again with the next change, or the next read of the list.
         return false;
       }
-      _stamps[chat.id] = stamp;
-      if (_counts[chat.id] == count) return false;
-      _counts[chat.id] = count;
-      return true;
-    } catch (_) {
-      // Counted again with the next change, or the next read of the list.
+    }
+
+    var changed = false;
+    var at = 0;
+    Future<void> worker() async {
+      while (at < requests.length && identical(client, _client)) {
+        final request = requests[at++];
+        try {
+          var query = client
+              .from('chat_items')
+              .count()
+              .eq('chat_id', request.chat.id)
+              .inFilter('kind', kinds);
+          final seq = request.seq;
+          query = seq != null
+              ? query.gt('seq', seq)
+              : query.gt('at', _since!.toUtc().toIso8601String());
+          changed |= _apply(client, request, await query);
+        } catch (_) {
+          // A legacy count can fail without holding up the others.
+        }
+      }
+    }
+
+    await [for (var i = 0; i < 4; i++) worker()].wait;
+    return changed;
+  }
+
+  /// A conversation read while this request was in flight owns its count.
+  bool _apply(SupabaseClient client, _UnreadRequest request, int count) {
+    final chat = request.chat;
+    if ((_reads[chat.id] ?? 0) != request.read || !identical(client, _client)) {
       return false;
     }
+    _stamps[chat.id] = _stampOf(chat);
+    if (_counts[chat.id] == count) return false;
+    _counts[chat.id] = count;
+    return true;
   }
 
   /// [chat] read through [seq] in its conversation, [left] still unread
