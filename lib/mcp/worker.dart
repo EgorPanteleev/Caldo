@@ -1051,7 +1051,8 @@ class Worker {
 
   /// The files sent with a message to [chat], taken down from the server
   /// into the chat's own folder on this computer. Photos shown in the chat
-  /// also stay in Storage for devices that open its history later.
+  /// also stay in Storage for devices that open its history later. The
+  /// inbox supplies [removeAfter] to keep uploads available across retries.
   Future<List<Given>> _fetch(
     String chat,
     Object? files, {
@@ -1059,15 +1060,16 @@ class Worker {
     List<String>? removeAfter,
   }) async {
     if (files is! List || files.isEmpty) return const [];
-    // Offline, or the session not renewed: the files are told as not
-    // fetched and the words still go. Thrown, they would be lost, and in
-    // a terminal every line after them too (`typing` stays failed).
     SupabaseClient? db;
     String? given;
     try {
       db = await _db;
+      if (removeAfter != null && db.auth.currentUser == null) {
+        throw StateError('The worker has no session for chat attachments.');
+      }
       given = tmux.givenOf(chat);
     } catch (e) {
+      if (removeAfter != null) rethrow;
       log('[${_short(chat)}] could not take its files down: $e');
     }
     final bucket = db?.storage.from(ChatFiles.bucket);
@@ -1082,6 +1084,12 @@ class Worker {
       // Latin, so the name comes beside it — and, being the app's, is
       // kept from leaving the chat's folder here.
       final object = ChatFiles.objectId(chat, key);
+      if (removeAfter != null && object == null) {
+        throw UndeliverableCommand(
+          'Message was not sent because "$name" has an invalid attachment reference. '
+          'Attach the file again and resend.',
+        );
+      }
       final keep =
           retainPictures && mime.startsWith('image/') && object != null;
       final safe = name
@@ -1096,6 +1104,21 @@ class Worker {
           await file.writeAsBytes(bytes, flush: true);
           path = file.path;
         } catch (e) {
+          if (removeAfter != null) {
+            // Storage can report a deleted object as either 404 or 400.
+            if (e is StorageException &&
+                (e.statusCode == '404' ||
+                    (e.statusCode == '400' &&
+                        e.message.toLowerCase().contains(
+                          'object not found',
+                        )))) {
+              throw UndeliverableCommand(
+                'Message was not sent because "$name" is no longer available. '
+                'Attach the file again and resend.',
+              );
+            }
+            rethrow;
+          }
           log('[${_short(chat)}] could not take $name down: $e');
         }
         if (path != null && !keep) {
