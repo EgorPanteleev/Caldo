@@ -738,6 +738,7 @@ const Map<String, Object> kk = {
   'chatRunsWith': "Немен жұмыс істейді",
   'chatSwitch': "Ауыстыру",
   'chatMore': "Тағы",
+  'loadOlderChats': "Бұрынғы чаттарды жүктеу",
   'chatTextSize': "Мәтін өлшемі",
   'chatAllSettings': "Барлық баптаулар",
   'chatToolsGroup': "Рөлдер мен құралдар",

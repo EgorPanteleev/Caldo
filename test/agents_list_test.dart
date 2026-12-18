@@ -40,13 +40,61 @@ void main() {
   final asked = <String>[];
   // How many of the latest chats the server has.
   var latest = 200;
+  var newer = 0;
   // Holds the chats back until completed.
   Completer<void>? chatsHeld;
+  Completer<void>? historyHeld;
+  var withHistory = false;
+  var historyFailed = false;
+  final removedHistory = <String>{};
+  const recentAt = '2026-11-25T10:00:00.123456Z';
+  const reconnectAt = '2026-11-26T10:00:00.654321Z';
+  const olderAt = '2026-11-23T10:00:00.456789Z';
+
+  List<Map<String, dynamic>> history() => [
+    _chat('zzz-tie', state: 'ended', at: recentAt),
+    for (var i = 0; i < 104; i++)
+      {
+        ..._chat(
+          'past${i.toString().padLeft(3, '0')}',
+          state: 'ended',
+          at: olderAt,
+        ),
+        if (i.isOdd) 'project_id': 'work',
+        if (i == 9)
+          'chat_pulls': [
+            {'chat_id': 'past009'},
+          ],
+      },
+  ];
+
+  List<Map<String, dynamic>> recent() => [
+    for (var i = 0; i < newer; i++)
+      {
+        ..._chat(
+          'incoming${i.toString().padLeft(3, '0')}',
+          state: 'ended',
+          at: reconnectAt,
+        ),
+        if (i.isOdd) 'project_id': 'work',
+      },
+    for (var i = 0; i < latest; i++)
+      _chat(
+        i == 0 ? 'new' : 'new${i.toString().padLeft(3, '0')}',
+        state: 'finished',
+        at: recentAt,
+      ),
+  ];
 
   setUp(() async {
     asked.clear();
     latest = 200;
+    newer = 0;
     chatsHeld = null;
+    historyHeld = null;
+    withHistory = false;
+    historyFailed = false;
+    removedHistory.clear();
     client = SupabaseClient(
       'https://example.invalid',
       'anon',
@@ -59,21 +107,64 @@ void main() {
         final path = request.url.path;
         final query = request.url.queryParameters;
         if (path == '/rest/v1/chats') await chatsHeld?.future;
-        final rows = switch (path) {
-          '/rest/v1/workers' => <Object>[],
-          '/rest/v1/agent_accounts' => <Object>[],
+        if (path == '/rest/v1/rpc/chat_unread_counts') {
+          final anchors =
+              (jsonDecode(request.body) as Map)['p_anchors'] as List;
+          return http.Response(
+            jsonEncode([
+              for (final anchor in anchors)
+                {'chat_id': (anchor as Map)['chat_id'], 'unread': 0},
+            ]),
+            200,
+            request: request,
+          );
+        }
+        final List<Object> rows;
+        if (path != '/rest/v1/chats') {
+          rows = [];
+        } else if (query.containsKey('state')) {
           // Two hundred newer ones would leave the old running chat out.
-          '/rest/v1/chats' when query.containsKey('limit') => [
-            for (var i = 0; i < latest; i++)
-              _chat(
-                i == 0 ? 'new' : 'new$i',
-                state: 'finished',
-                at: '2026-11-25T10:00:00Z',
-              ),
-          ],
-          '/rest/v1/chats' => [_chat('old', state: 'running')],
-          _ => <Object>[],
-        };
+          rows = [_chat('old', state: 'running')];
+        } else if (query['id'] case final keys?) {
+          rows = [
+            for (final row in [...recent(), if (withHistory) ...history()])
+              if (keys.contains('"${row['id']}"') &&
+                  !removedHistory.contains(row['id']))
+                row,
+          ];
+        } else if (query['or'] case final after?) {
+          await historyHeld?.future;
+          if (historyFailed) {
+            return http.Response(
+              '{"message":"Could not read history"}',
+              400,
+              request: request,
+            );
+          }
+          final boundary = RegExp(
+            r'updated_at\.lt\.([^,]+),and\(updated_at\.eq\.[^,]+,id\.gt\.([^\)]+)\)',
+          ).firstMatch(after)!;
+          final at = boundary[1]!;
+          final id = boundary[2]!;
+          final stop = RegExp(
+            r'updated_at\.gt\.([^,]+),and\(updated_at\.eq\.[^,]+,id\.lt\.([^\)]+)\)',
+          ).firstMatch(after);
+          int compare(Map<String, dynamic> row, String at, String id) {
+            final time = at.compareTo(row['updated_at'] as String);
+            return time != 0 ? time : (row['id'] as String).compareTo(id);
+          }
+
+          rows = [
+            for (final row in [...recent(), if (withHistory) ...history()])
+              if (query['project_id'] == null ||
+                  query['project_id'] == "eq.${row['project_id']}")
+                if (compare(row, at, id) > 0 &&
+                    (stop == null || compare(row, stop[1]!, stop[2]!) < 0))
+                  row,
+          ].take(int.parse(query['limit']!)).toList();
+        } else {
+          rows = recent().take(int.parse(query['limit']!)).toList();
+        }
         return http.Response(jsonEncode(rows), 200, request: request);
       }),
     );
@@ -176,6 +267,193 @@ void main() {
       _change(PostgresChangeEvent.delete, old: {'id': 'made'}),
     );
     expect(agents.chats.map((c) => c.id), isNot(contains('made')));
-    expect(asked, isEmpty);
+    expect(asked.where((u) => u.contains('/rest/v1/chats')), isEmpty);
   });
+
+  List<Map<String, String>> chatQueries() => [
+    for (final url in asked.map(Uri.parse))
+      if (url.path == '/rest/v1/chats') url.queryParameters,
+  ];
+
+  test(
+    'history reads one bounded page with precise timestamp and ID ties',
+    () async {
+      withHistory = true;
+      final agents = Agents.instance;
+      await agents.load();
+      expect(chatQueries().map((q) => q['limit']), ['200', '200']);
+      expect(chatQueries().last['or'], contains('id.gt.new199'));
+      expect(agents.hasOlderChats(), isTrue);
+      expect(agents.chats.map((chat) => chat.id), isNot(contains('zzz-tie')));
+
+      await agents.loadOlderChats();
+      expect(chatQueries(), hasLength(3));
+      final first = chatQueries().last;
+      expect(first['limit'], '101');
+      expect(first['offset'], isNull);
+      expect(first['order'], 'updated_at.desc.nullslast,id.asc.nullslast');
+      expect(first['chat_pulls.limit'], '1');
+      expect(first['or'], contains('updated_at.eq.$recentAt,id.gt.new199'));
+      expect(
+        first['select']!.split(',').map((c) => c.trim()),
+        isNot(contains('project')),
+      );
+      expect(
+        agents.chats.map((chat) => chat.id),
+        containsAll(['zzz-tie', 'past098', 'old']),
+      );
+      expect(agents.chats.map((chat) => chat.id), isNot(contains('past099')));
+      expect(agents.openedPull('past009'), isTrue);
+
+      await agents.loadOlderChats();
+      expect(chatQueries(), hasLength(4));
+      expect(
+        chatQueries().last['or'],
+        contains('updated_at.eq.$olderAt,id.gt.past098'),
+      );
+      expect(agents.chats.map((chat) => chat.id).toSet().length, 306);
+      expect(agents.hasOlderChats(), isFalse);
+      await agents.loadOlderChats();
+      expect(
+        chatQueries(),
+        hasLength(4),
+        reason: 'no requests after the last page',
+      );
+
+      removedHistory.add('past009');
+      await agents.load();
+      expect(chatQueries(), hasLength(7), reason: 'one extra history check');
+      final checked = chatQueries().singleWhere((q) => q.containsKey('id'));
+      expect(RegExp(r'"[^"]+"').allMatches(checked['id']!), hasLength(100));
+      expect(agents.chats, hasLength(305), reason: 'refresh keeps other pages');
+      expect(agents.openedPull('past009'), isFalse);
+      expect(agents.chats.map((chat) => chat.id), isNot(contains('past009')));
+    },
+  );
+
+  test(
+    'projects have independent history and realtime deletion wins over a page',
+    () async {
+      withHistory = true;
+      final agents = Agents.instance;
+      await agents.load();
+      historyHeld = Completer<void>();
+      final loading = agents.loadOlderChats(project: 'work');
+      expect(agents.loadingOlderChats, isTrue);
+      // A second click while the page is in flight does not start another read.
+      await agents.loadOlderChats(project: 'work');
+      agents.heard(
+        'chats',
+        _change(PostgresChangeEvent.delete, old: {'id': 'past009'}),
+      );
+      historyHeld!.complete();
+      await loading;
+
+      expect(chatQueries(), hasLength(3));
+      expect(chatQueries().last['project_id'], 'eq.work');
+      expect(agents.chats.map((chat) => chat.id), contains('past011'));
+      expect(agents.chats.map((chat) => chat.id), isNot(contains('past009')));
+      expect(agents.hasOlderChats(project: 'work'), isFalse);
+      expect(agents.hasOlderChats(), isTrue);
+    },
+  );
+
+  test('a failed older page is retried with the same cursor', () async {
+    withHistory = true;
+    final agents = Agents.instance;
+    await agents.load();
+    historyFailed = true;
+    await expectLater(
+      agents.loadOlderChats(),
+      throwsA(isA<PostgrestException>()),
+    );
+    final failed = chatQueries().last;
+    expect(agents.loadingOlderChats, isFalse);
+    expect(agents.hasOlderChats(), isTrue);
+
+    historyFailed = false;
+    await agents.loadOlderChats();
+    expect(chatQueries(), hasLength(4));
+    expect(chatQueries().last['or'], failed['or']);
+    expect(agents.chats.map((chat) => chat.id), contains('zzz-tie'));
+  });
+
+  test(
+    'a reconnect bridges more than 200 newer chats in bounded pages',
+    () async {
+      withHistory = true;
+      final agents = Agents.instance;
+      await agents.load();
+      await agents.loadOlderChats();
+      expect(agents.chats.map((chat) => chat.id), contains('past098'));
+      expect(agents.chats.map((chat) => chat.id), isNot(contains('past099')));
+
+      newer = 451;
+      await agents.load(recheckWorkers: true);
+      expect(agents.chats.map((chat) => chat.id), contains('incoming199'));
+      expect(
+        agents.chats.map((chat) => chat.id),
+        isNot(contains('incoming200')),
+      );
+      asked.clear();
+
+      for (var i = 0; i < 3; i++) {
+        await agents.loadOlderChats();
+      }
+      final gapReads = chatQueries();
+      expect(gapReads.map((q) => q['limit']), ['101', '101', '101']);
+      expect(gapReads.first['or'], contains('id.gt.incoming199'));
+      expect(gapReads.last['or'], contains('id.gt.incoming399'));
+      expect(gapReads.every((q) => q['or']!.contains('id.lt.new')), isTrue);
+      final loaded = agents.chats.map((chat) => chat.id).toList();
+      expect(loaded.where((id) => id.startsWith('incoming')), hasLength(451));
+      expect(loaded, hasLength(loaded.toSet().length));
+      expect(loaded.indexOf('incoming450'), lessThan(loaded.indexOf('new')));
+      expect(
+        loaded,
+        isNot(contains('past099')),
+        reason: 'older cursor is kept',
+      );
+
+      await agents.loadOlderChats();
+      expect(chatQueries().last['or'], contains('id.gt.past098'));
+      expect(agents.chats.map((chat) => chat.id), contains('past103'));
+      expect(agents.hasOlderChats(), isFalse);
+    },
+  );
+
+  test(
+    'a reconnect gap is offered even after a project was exhausted',
+    () async {
+      withHistory = true;
+      final agents = Agents.instance;
+      await agents.load();
+      await agents.loadOlderChats(project: 'work');
+      expect(agents.hasOlderChats(project: 'work'), isFalse);
+
+      newer = 405;
+      await agents.load(recheckWorkers: true);
+      expect(agents.hasOlderChats(project: 'work'), isTrue);
+      asked.clear();
+
+      await agents.loadOlderChats(project: 'work');
+      await agents.loadOlderChats(project: 'work');
+      final reads = chatQueries();
+      expect(reads.map((q) => q['project_id']), ['eq.work', 'eq.work']);
+      expect(reads.map((q) => q['limit']), ['101', '101']);
+      final loaded = agents.chats.map((chat) => chat.id);
+      expect(loaded, containsAll(['incoming201', 'incoming403', 'past103']));
+      expect(loaded, isNot(contains('incoming200')));
+      expect(agents.hasOlderChats(project: 'work'), isFalse);
+      expect(agents.hasOlderChats(), isTrue);
+
+      await agents.loadOlderChats();
+      expect(chatQueries().last['project_id'], isNull);
+      expect(agents.chats.map((chat) => chat.id), contains('incoming200'));
+      expect(
+        agents.chats.map((chat) => chat.id).toSet().length,
+        agents.chats.length,
+      );
+    },
+  );
 }

@@ -1044,6 +1044,22 @@ List<String> _strings(Object? list) => [
   for (final s in list as List? ?? const []) '$s',
 ];
 
+// Keep the full database timestamp, including its fractional precision.
+typedef _ChatKey = ({String updatedAt, String id});
+
+/// A span skipped when the refreshed head has moved entirely past the old
+/// one. Keep its walk separate from the already loaded history below it.
+class _ChatHistoryGap {
+  final _ChatKey start;
+  final _ChatKey end;
+  final _after = <String?, _ChatKey?>{};
+
+  _ChatHistoryGap(this.start, this.end);
+
+  _ChatKey? next(String? project) =>
+      _after.containsKey(project) ? _after[project] : _after[null] ?? start;
+}
+
 /// The account's workers and chats, read from the server while the Agents
 /// tab is on show and kept up by realtime; nothing of it is stored here.
 class Agents extends ChangeNotifier {
@@ -1213,11 +1229,16 @@ class Agents extends ChangeNotifier {
       if (change.eventType == PostgresChangeEvent.delete) {
         final id = change.oldRecord['id'];
         if (id is! String) return _soon();
+        if (identical(rows, _chatRows)) _forgetChat(id);
         rows.remove(id);
       } else {
         final row = change.newRecord;
         final id = row['id'];
         if (id is! String) return _soon();
+        if (identical(rows, _chatRows)) {
+          final changes = _historyChanges;
+          if (changes != null) changes[id] = {...?changes[id], ...row};
+        }
         final was = rows[id];
         // An update of a row not read yet may be missing what it left be.
         if (was == null && change.eventType == PostgresChangeEvent.update) {
@@ -1274,17 +1295,157 @@ class Agents extends ChangeNotifier {
       'project_colour:project->>colour, parent_id, context, notes, '
       'allow_sets, roles, chat_pulls(chat_id)';
 
-  /// How many of the latest chats are read.
   static const _listed = 200;
+  static const _historyPage = 100;
 
-  Set<String> _withPulls = const {};
+  SupabaseClient? _listClient;
+  String? _listAccount;
+  _ChatKey? _historyStart;
+  _ChatKey? _recentNewest;
+  final _historyGaps = <_ChatHistoryGap>[];
+  // A null cursor here means that this filter's history was exhausted.
+  final _olderAfter = <String?, _ChatKey?>{};
+  final _historyChats = <String>{};
+  var _recentChats = <String>{};
+  Map<String, Map<String, dynamic>?>? _historyChanges;
 
-  bool openedPull(String chat) => _withPulls.contains(chat);
+  bool openedPull(String chat) => switch (_chatRows[chat]?['chat_pulls']) {
+    final List rows => rows.isNotEmpty,
+    _ => false,
+  };
+
+  bool get loadingOlderChats => _historyChanges != null;
+
+  bool _isListClient(SupabaseClient? client) =>
+      identical(_listClient, client) &&
+      _listAccount == client?.auth.currentUser?.id;
+
+  _ChatHistoryGap? _nextHistoryGap(String? project) =>
+      _historyGaps.where((gap) => gap.next(project) != null).firstOrNull;
+
+  bool hasOlderChats({String? project}) =>
+      _isListClient(_client) &&
+      (_nextHistoryGap(project) != null ||
+          (_historyStart != null &&
+              (!_olderAfter.containsKey(null) || _olderAfter[null] != null) &&
+              (!_olderAfter.containsKey(project) ||
+                  _olderAfter[project] != null)));
+
+  static bool _newerThan(_ChatKey a, _ChatKey b) {
+    final time = DateTime.parse(
+      a.updatedAt,
+    ).compareTo(DateTime.parse(b.updatedAt));
+    return time > 0 || (time == 0 && a.id.compareTo(b.id) < 0);
+  }
+
+  static _ChatKey _chatKey(Map<String, dynamic> row) =>
+      (updatedAt: row['updated_at'] as String, id: row['id'] as String);
+
+  Future<List<Map<String, dynamic>>> _readChatPage(
+    SupabaseClient client, {
+    required int limit,
+    _ChatKey? before,
+    _ChatKey? until,
+    bool open = false,
+    String? project,
+  }) async {
+    var query = client.from('chats').select(_chatColumns);
+    if (open) query = query.not('state', 'in', '(ended,failed)');
+    if (project != null) query = query.eq('project_id', project);
+    if (before != null) {
+      final older =
+          'updated_at.lt.${before.updatedAt},'
+          'and(updated_at.eq.${before.updatedAt},id.gt.${before.id})';
+      if (until == null) {
+        query = query.or(older);
+      } else {
+        final newer =
+            'updated_at.gt.${until.updatedAt},'
+            'and(updated_at.eq.${until.updatedAt},id.lt.${until.id})';
+        query = query.or('and(or($older),or($newer))');
+      }
+    }
+    return await query
+        .order('updated_at', ascending: false)
+        .order('id', ascending: true)
+        .limit(1, referencedTable: 'chat_pulls')
+        .limit(limit);
+  }
+
+  /// Fetches one page from a stable key, keeping already displayed chats
+  /// while the normal list refresh continues to read the head of the list.
+  Future<void> loadOlderChats({String? project}) async {
+    if (loadingOlderChats || !hasOlderChats(project: project)) return;
+    final client = _listClient!;
+    final gap = _nextHistoryGap(project);
+    final before = gap?.next(project) ?? _olderAfter[project] ?? _historyStart!;
+    final changes = <String, Map<String, dynamic>?>{};
+    _historyChanges = changes;
+    notifyListeners();
+    try {
+      final rows = await _readChatPage(
+        client,
+        limit: _historyPage + 1,
+        before: before,
+        until: gap?.end,
+        project: project,
+      );
+      if (!identical(changes, _historyChanges) || !_isListClient(_client)) {
+        return;
+      }
+      final page = rows.take(_historyPage);
+      final next = rows.length > _historyPage ? _chatKey(page.last) : null;
+      if (gap == null) {
+        _olderAfter[project] = next;
+      } else if (project == null && next == null) {
+        _historyGaps.remove(gap);
+      } else {
+        gap._after[project] = next;
+      }
+      for (final row in page) {
+        final id = row['id'] as String;
+        if (changes.containsKey(id) && changes[id] == null) continue;
+        _chatRows.putIfAbsent(id, () => {...row, ...?changes[id]});
+        _historyChats.add(id);
+      }
+      _chatsFromRows();
+      unawaited(unread.update(client, chats));
+    } finally {
+      if (identical(changes, _historyChanges)) {
+        _historyChanges = null;
+        notifyListeners();
+      }
+    }
+  }
+
+  void _forgetChat(String id) {
+    _historyChanges?[id] = null;
+    _historyChats.remove(id);
+    _recentChats.remove(id);
+  }
 
   Future<void> load({bool recheckWorkers = false}) async {
     final revision = ++_loadRevision;
     final client = _client;
+    final account = client?.auth.currentUser?.id;
+    if (!_isListClient(client)) {
+      if (_listClient != null) _chatRows.clear();
+      if (_listAccount != null && _listAccount != account) {
+        chats = const [];
+        loaded = false;
+      }
+      _listClient = client;
+      _listAccount = account;
+      _historyStart = null;
+      _recentNewest = null;
+      _historyGaps.clear();
+      _olderAfter.clear();
+      _historyChats.clear();
+      _recentChats.clear();
+      _historyChanges = null;
+    }
     if (client == null) {
+      unawaited(unread.update(null, const []));
       _checkingWorkers = false;
       loaded = true;
       // Watching begins while a screen is built, as below: a form opened
@@ -1299,7 +1460,7 @@ class Agents extends ChangeNotifier {
         if (_checkingWorkers) notifyListeners();
       });
     }
-    bool current() => revision == _loadRevision && identical(client, _client);
+    bool current() => revision == _loadRevision && _isListClient(_client);
     // Begun here and not on the server as the read begins: it may answer
     // from before their rows went up, though they are there by the time it
     // does.
@@ -1322,50 +1483,101 @@ class Agents extends ChangeNotifier {
       }
     }
 
-    // The latest two hundred, and every one not ended however old: a chat
-    // still running, or the parent of one, left out of the list could not
-    // be reached from it. Fewer than two hundred are every chat there is.
-    Future<List<Map<String, dynamic>>> readChats() async {
-      // One matching row per chat is enough for the indicator.
-      final recent = await client
-          .from('chats')
-          .select(_chatColumns)
-          .order('updated_at', ascending: false)
-          .limit(1, referencedTable: 'chat_pulls')
-          .limit(_listed);
-      if (recent.length < _listed) return recent;
-      final open = await client
-          .from('chats')
-          .select(_chatColumns)
-          .not('state', 'in', '(ended,failed)')
-          .lte('updated_at', recent.last['updated_at'] as String)
-          .limit(1, referencedTable: 'chat_pulls');
-      return [...recent, ...open];
+    // Keep an extra page for older live chats so they can be reached from
+    // the first screenful of data. History beyond those two reads is on demand.
+    Future<
+      ({List<Map<String, dynamic>> recent, List<Map<String, dynamic>> open})
+    >
+    readChats() async {
+      final recent = await _readChatPage(client, limit: _listed);
+      final open = recent.length < _listed
+          ? const <Map<String, dynamic>>[]
+          : await _readChatPage(
+              client,
+              limit: _listed,
+              before: _chatKey(recent.last),
+              open: true,
+            );
+      return (recent: recent, open: open);
+    }
+
+    // A reconnect may have missed updates or deletions in older pages.
+    // Recheck one slice per refresh, rotating by insertion order.
+    final checked = {
+      for (final id in _historyChats.take(_historyPage)) id: _chatRows[id],
+    };
+    Future<List<Map<String, dynamic>>?> readHistory() async {
+      if (checked.isEmpty) return null;
+      try {
+        return await client
+            .from('chats')
+            .select(_chatColumns)
+            .inFilter('id', checked.keys.toList())
+            .limit(1, referencedTable: 'chat_pulls');
+      } catch (_) {
+        // A refresh of the visible head can still succeed.
+        return null;
+      }
     }
 
     try {
-      final (_, rows, readAccounts) = await (
+      final (_, rows, readAccounts, history) = await (
         readWorkers(),
         readChats(),
         _readAccounts(client),
+        readHistory(),
       ).wait;
       if (!current()) return;
-      // Begun here, and not on the server yet or not when it was read:
-      // kept listed, as they are (deleted meanwhile, not).
+      if (history != null) {
+        final found = {for (final row in history) row['id'] as String: row};
+        for (final MapEntry(key: id, value: was) in checked.entries) {
+          if (!identical(_chatRows[id], was)) continue;
+          _historyChats.remove(id);
+          if (found[id] case final row?) {
+            _chatRows[id] = row;
+            _historyChats.add(id);
+          } else {
+            _forgetChat(id);
+            _chatRows.remove(id);
+          }
+        }
+      }
+      final tail = rows.recent.length == _listed
+          ? _chatKey(rows.recent.last)
+          : null;
+      if (_olderAfter.isEmpty &&
+          _historyChanges == null &&
+          _historyGaps.isEmpty) {
+        _historyStart = tail;
+      } else {
+        // A refresh can jump over a span of unseen chats while we were
+        // away. Walk that span before resuming the older, saved cursor.
+        final previous = _recentNewest;
+        if (tail != null && previous != null && _newerThan(tail, previous)) {
+          _historyGaps.insert(0, _ChatHistoryGap(tail, previous));
+        }
+        // Keep the already visited head even when none of it is still
+        // among the latest rows.
+        _historyChats.addAll(_recentChats);
+      }
+      _recentNewest = rows.recent.isEmpty ? null : _chatKey(rows.recent.first);
+      _recentChats = {for (final row in rows.recent) row['id'] as String};
+      _historyChats.removeAll(_recentChats);
+      // A chat begun here may not have reached the server when this read
+      // started. Older pages are kept alongside the refreshed head.
       final kept = {
-        for (final id in {...begun, ..._unmade.keys}) id: ?_chatRows[id],
+        for (final id in {...begun, ..._unmade.keys, ..._historyChats})
+          id: ?_chatRows[id],
       };
       _chatRows
         ..clear()
-        ..addAll({for (final r in rows) r['id'] as String: r});
+        ..addAll({
+          for (final row in [...rows.recent, ...rows.open])
+            row['id'] as String: row,
+        });
       for (final MapEntry(:key, :value) in kept.entries) {
         _chatRows.putIfAbsent(key, () => value);
       }
-      _withPulls = {
-        for (final row in rows)
-          if (row['chat_pulls'] case final List pulls when pulls.isNotEmpty)
-            row['id'] as String,
-      };
       _chatsFromRows();
       unawaited(unread.update(client, chats, live: true));
       accounts = readAccounts;
@@ -2657,6 +2869,7 @@ class Agents extends ChangeNotifier {
       _letGo(_unmade.remove(chat)?.files ?? const []);
       _drafts.remove(chat);
       _unheard.remove(chat);
+      _forgetChat(chat);
       _chatRows.remove(chat);
       unawaited(_unput(chat));
     }

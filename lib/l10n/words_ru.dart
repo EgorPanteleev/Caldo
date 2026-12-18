@@ -779,6 +779,7 @@ const Map<String, Object> ru = {
   'chatRunsWith': "Работает с",
   'chatSwitch': "Переключить",
   'chatMore': "Ещё",
+  'loadOlderChats': "Загрузить более ранние чаты",
   'chatTextSize': "Размер текста",
   'chatAllSettings': "Все настройки",
   'chatToolsGroup': "Роли и инструменты",

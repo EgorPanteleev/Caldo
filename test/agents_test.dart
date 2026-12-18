@@ -2072,21 +2072,27 @@ IFS= read -r unused
         'chatSeen.a': 4,
         'chatSeenSince': '2026-12-01T00:00:00.000Z',
       });
-      final asked = <Map<String, String>>[];
+      final asked = <Map<String, dynamic>>[];
       final client = SupabaseClient(
         'https://example.invalid',
         'anon',
         authOptions: const AuthClientOptions(autoRefreshToken: false),
         httpClient: MockClient((request) async {
-          expect(request.method, 'HEAD');
-          expect(request.url.path, '/rest/v1/chat_items');
-          final query = request.url.queryParameters;
-          asked.add(query);
-          final count = query['chat_id'] == 'eq.a' ? 3 : 1;
+          expect(request.method, 'POST');
+          expect(request.url.path, '/rest/v1/rpc/chat_unread_counts');
+          final anchors =
+              ((jsonDecode(request.body) as Map)['p_anchors'] as List)
+                  .cast<Map<String, dynamic>>();
+          asked.addAll(anchors);
           return http.Response(
-            '',
+            jsonEncode([
+              for (final anchor in anchors)
+                {
+                  'chat_id': anchor['chat_id'],
+                  'unread': anchor['chat_id'] == 'a' ? 3 : 1,
+                },
+            ]),
             200,
-            headers: {'content-range': '*/$count'},
             request: request,
           );
         }),
@@ -2105,11 +2111,10 @@ IFS= read -r unused
       await Future<void>.delayed(Duration.zero);
       expect(heard, 1);
       // Read through an item where kept; else since counting began.
-      final a = asked.firstWhere((q) => q['chat_id'] == 'eq.a');
-      expect(a['seq'], 'gt.4');
-      expect(a['kind'], 'in.("text","ask")');
-      final b = asked.firstWhere((q) => q['chat_id'] == 'eq.b');
-      expect(b['at'], 'gt.2026-12-01T00:00:00.000Z');
+      final a = asked.firstWhere((q) => q['chat_id'] == 'a');
+      expect(a['after_seq'], 4);
+      final b = asked.firstWhere((q) => q['chat_id'] == 'b');
+      expect(b['after_at'], '2026-12-01T00:00:00.000Z');
 
       // Nothing changed: nothing asked; one changed: it alone; a running
       // one on each read of the list.
@@ -2121,13 +2126,13 @@ IFS= read -r unused
         chat('a', later),
         chat('b', at, ChatState.running),
       ]);
-      expect(asked.map((q) => q['chat_id']), ['eq.a']);
+      expect(asked.map((q) => q['chat_id']), ['a']);
       asked.clear();
       await counts.update(client, [
         chat('a', later),
         chat('b', at, ChatState.running),
       ], live: true);
-      expect(asked.map((q) => q['chat_id']), ['eq.b']);
+      expect(asked.map((q) => q['chat_id']), ['b']);
 
       // Read in its conversation: its count and place kept at once.
       await counts.read('a', 9, left: 1);
