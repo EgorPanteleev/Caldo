@@ -233,6 +233,59 @@ void main() {
   }
 
   test(
+    'moving back lets a new tick publish a previously rejected log',
+    () async {
+      final day = DateTime(2026, 12, 14);
+      final morning = day.millisecondsSinceEpoch;
+      final original = await a.db.insert(
+        Task(
+          listId: 1,
+          title: 'Water',
+          createdAt: morning,
+          dueAt: morning,
+          repeat: Repeat.daily,
+        ),
+      );
+      await a.round();
+      await b.round();
+      final taskId = await a.uuidOf('tasks', original.id!);
+      final tick = Task.tickId(taskId, original.occurrence);
+      final moved = DateTime(2026, 12, 24);
+      await b.db.update(
+        (await b.named('Water'))!.copyWith(dueAt: moved.millisecondsSinceEpoch),
+      );
+      await b.round();
+
+      expect(await a.db.complete(original, morning), isNotNull);
+      await a.round();
+      expect((await a.named('Water'))!.dueDay, moved);
+      expect(await a.db.getCompletions(0), isEmpty);
+
+      await b.db.update((await b.named('Water'))!.copyWith(dueAt: morning));
+      await b.round();
+      final restored = (await b.named('Water'))!;
+      final completed = await b.db.complete(restored, morning + 1);
+      expect(completed!.tickMark, tick);
+      await b.round();
+      await a.round();
+      for (final device in [a, b]) {
+        expect(device.sync.error.value, isNull);
+        expect((await device.named('Water'))!.dueDay, DateTime(2026, 12, 15));
+        final logs = await device.db.getCompletions(0);
+        expect(logs, hasLength(1));
+        expect(logs.single.doneAt, morning + 1);
+      }
+
+      expect(await b.db.undoCompletion(restored), isTrue);
+      await b.round();
+      await a.round();
+      expect((await a.named('Water'))!.dueDay, day);
+      expect(await a.db.getCompletions(0), isEmpty);
+      expect(await b.db.getCompletions(0), isEmpty);
+    },
+  );
+
+  test(
     'a reschedule discards both offline ticks and their Done entries',
     () async {
       final today = DateTime(2026, 12, 14);

@@ -32,6 +32,7 @@ class FakeServer extends SyncServer {
   final _rows =
       <String, ({Map<String, Object?>? data, int at, bool gone, int seq})>{};
   final _of = <String, ({String table, String uuid})>{};
+  final _rejectedTicks = <String>{};
   var _seq = 0;
 
   @override
@@ -43,8 +44,8 @@ class FakeServer extends SyncServer {
       if (held != null &&
           !r.deleted &&
           r.table == 'completions' &&
-          r.uuid.length == 36 &&
-          r.uuid[14] == '8') {
+          (_rejectedTicks.contains(key) ||
+              (r.uuid.length == 36 && r.uuid[14] == '8'))) {
         _rows[key] = (
           data: held.data,
           at: held.at,
@@ -76,7 +77,8 @@ class FakeServer extends SyncServer {
   ) async {
     final held = _rows['$account/tasks/${task.uuid}'];
     if (held == null || held.gone || held.seq != revision) return false;
-    await push([task, ?log]);
+    await push([task]);
+    if (log != null) _settleTicks([log], true, task.updatedAt);
     return true;
   }
 
@@ -160,8 +162,15 @@ class FakeServer extends SyncServer {
       final key = '$account/completions/${tick.uuid}';
       final held = _rows[key];
       _of[key] = (table: 'completions', uuid: tick.uuid);
-      if (applied && (tick.deleted || held == null)) {
-        _rows[key] = (data: tick.data, at: at, gone: tick.deleted, seq: ++_seq);
+      if (applied &&
+          (tick.deleted || held == null || _rejectedTicks.contains(key))) {
+        _rejectedTicks.remove(key);
+        _rows[key] = (
+          data: tick.deleted ? null : tick.data,
+          at: at,
+          gone: tick.deleted,
+          seq: ++_seq,
+        );
       } else if (held != null) {
         _rows[key] = (
           data: held.data,
@@ -170,6 +179,7 @@ class FakeServer extends SyncServer {
           seq: ++_seq,
         );
       } else if (!tick.deleted) {
+        _rejectedTicks.add(key);
         _rows[key] = (data: null, at: at, gone: true, seq: ++_seq);
       }
     }

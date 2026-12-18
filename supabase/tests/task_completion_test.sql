@@ -1,5 +1,5 @@
 begin;
-select plan(20);
+select plan(30);
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'ticks@caldo.test');
@@ -135,6 +135,72 @@ select pg_temp.offline_undo('bbbbbbbb-0000-4000-8000-000000000005', '2026-12-20'
 select is((select seq from public.sync_pull(0)
   where uuid = 'bbbbbbbb-0000-8000-8000-000000000005'),
   (select seq from removed), 'retrying an acknowledged Undo does not touch the log again');
+
+-- Moving a task back restores its original occurrence and deterministic ID.
+-- Only a newly accepted transition can replace the rejection marker.
+create function pg_temp.valid_tick(mutation uuid)
+returns jsonb language sql as $$
+  select public.sync_push_task_changes(jsonb_build_array(jsonb_build_object(
+    'tbl', 'tasks', 'uuid', 'aaaaaaaa-0000-4000-8000-000000000002',
+    'edit', jsonb_build_object(
+      'mutation_id', mutation,
+      'base_revision', (select seq from public.sync_pull(0)
+        where uuid = 'aaaaaaaa-0000-4000-8000-000000000002'),
+      'deleted', false,
+      'tick_guard', '{"tick_mark":null,"done":0,"due_at":"2026-12-19"}'::jsonb,
+      'fields', '{"tick_mark":"bbbbbbbb-0000-8000-8000-000000000002",
+        "due_at":"2026-12-20"}'::jsonb,
+      'ticks', '[{"tbl":"completions","uuid":"bbbbbbbb-0000-8000-8000-000000000002",
+        "data":{"task_uuid":"aaaaaaaa-0000-4000-8000-000000000002","done_at":4000}}]'::jsonb
+    )
+  ))) -> 0;
+$$;
+select public.sync_push('[{"tbl":"tasks","uuid":"aaaaaaaa-0000-4000-8000-000000000002",
+  "updated_at":10000,"data":{"tick_mark":null,"due_at":"2026-12-19"}}]');
+select is(pg_temp.offline_tick() #>> '{row,data,due_at}', '2026-12-19',
+  'retrying the rejected command after moving back leaves the task alone');
+select is((select deleted from public.sync_pull(0)
+  where uuid = 'bbbbbbbb-0000-8000-8000-000000000002'), true,
+  'retrying the rejected mutation cannot create a Done entry');
+select is(pg_temp.valid_tick('bbbbbbbb-0000-4000-8000-000000000006')
+  #>> '{row,data,due_at}', '2026-12-20', 'a new valid tick advances the restored occurrence');
+select is((select data ->> 'done_at' from public.sync_pull(0)
+  where uuid = 'bbbbbbbb-0000-8000-8000-000000000002' and not deleted), '4000',
+  'the accepted tick publishes its Done entry even after an earlier rejection');
+
+create temp table valid_log as select seq from public.sync_pull(0)
+  where uuid = 'bbbbbbbb-0000-8000-8000-000000000002';
+select pg_temp.valid_tick('bbbbbbbb-0000-4000-8000-000000000006');
+select is((select seq from public.sync_pull(0)
+  where uuid = 'bbbbbbbb-0000-8000-8000-000000000002'),
+  (select seq from valid_log), 'retrying the accepted mutation does not rewrite the log');
+select is(public.sync_task_transition((select seq from public.sync_pull(0)
+  where uuid = 'aaaaaaaa-0000-4000-8000-000000000002'),
+  '{"tbl":"tasks","uuid":"aaaaaaaa-0000-4000-8000-000000000002",
+    "data":{"due_at":"2026-12-19","tick_mark":"undone"}}',
+  '{"tbl":"completions","uuid":"bbbbbbbb-0000-8000-8000-000000000002","deleted":true}'),
+  true, 'undo still retires a completion accepted after an earlier rejection');
+select pg_temp.valid_tick('bbbbbbbb-0000-4000-8000-000000000006');
+select public.sync_push('[{"tbl":"completions","uuid":"bbbbbbbb-0000-8000-8000-000000000002",
+  "updated_at":20000,"data":{"done_at":4000}}]');
+select is((select deleted from public.sync_pull(0)
+  where uuid = 'bbbbbbbb-0000-8000-8000-000000000002'), true,
+  'a retry and an unguarded upload cannot revive a genuine Undo tombstone');
+select is((select data ->> 'due_at' from public.sync_pull(0)
+  where uuid = 'aaaaaaaa-0000-4000-8000-000000000002'),
+  '2026-12-19', 'retrying the accepted tick after Undo also leaves the task alone');
+
+-- MCP checks a fresh revision and uses the same accepted log write.
+select is(public.sync_task_transition((select seq from public.sync_pull(0)
+  where uuid = 'aaaaaaaa-0000-4000-8000-000000000002'),
+  '{"tbl":"tasks","uuid":"aaaaaaaa-0000-4000-8000-000000000002",
+    "data":{"due_at":"2026-12-20","tick_mark":"bbbbbbbb-0000-8000-8000-000000000003"}}',
+  '{"tbl":"completions","uuid":"bbbbbbbb-0000-8000-8000-000000000003",
+    "data":{"task_uuid":"aaaaaaaa-0000-4000-8000-000000000002","done_at":4001}}'),
+  true, 'a successful revision-checked transition can settle a rejected log');
+select is((select data ->> 'done_at' from public.sync_pull(0)
+  where uuid = 'bbbbbbbb-0000-8000-8000-000000000003' and not deleted), '4001',
+  'MCP replaces the rejection marker with the accepted Done entry');
 
 select * from finish();
 rollback;

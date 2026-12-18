@@ -1,59 +1,6 @@
--- A remote task action must use the revision it actually read. The check
--- and Done log change share the lock and transaction used by normal sync.
-create function public.sync_task_transition(
-  expected_revision bigint, task_row jsonb, log_row jsonb default null
-)
-returns boolean
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  me uuid := auth.uid();
-  task_id uuid := (task_row ->> 'uuid')::uuid;
-  held public.sync_rows%rowtype;
-  log_at bigint;
-  changes jsonb;
-begin
-  if me is null then
-    raise exception 'not signed in' using errcode = '28000';
-  end if;
-  if task_row ->> 'tbl' is distinct from 'tasks'
-     or task_id is null or expected_revision is null
-     or jsonb_typeof(task_row -> 'data') is distinct from 'object'
-     or coalesce((task_row ->> 'deleted')::boolean, false) then
-    raise exception 'invalid task transition' using errcode = '22023';
-  end if;
-  perform pg_advisory_xact_lock(hashtextextended(me::text, 0));
-  select * into held from public.sync_rows
-    where user_id = me and tbl = 'tasks' and uuid = task_id;
-  if not found or held.deleted or held.seq <> expected_revision then
-    return false;
-  end if;
-
-  changes := jsonb_build_array(
-    task_row || jsonb_build_object('updated_at', held.updated_at + 1)
-  );
-  if log_row is not null then
-    if log_row ->> 'tbl' is distinct from 'completions' then
-      raise exception 'invalid task completion log' using errcode = '22023';
-    end if;
-    select updated_at into log_at from public.sync_rows
-      where user_id = me and tbl = 'completions'
-        and uuid = (log_row ->> 'uuid')::uuid;
-    changes := changes || jsonb_build_array(log_row || jsonb_build_object(
-      'updated_at', greatest(coalesce(log_at + 1, 0), held.updated_at + 1)
-    ));
-  end if;
-  perform public.sync_push(changes);
-  return true;
-end
-$$;
-
-revoke execute on function public.sync_task_transition(bigint, jsonb, jsonb)
-  from public, anon;
-grant execute on function public.sync_task_transition(bigint, jsonb, jsonb)
-  to authenticated;
+-- The pull feed still uses a tombstone to remove a rejected optimistic log.
+-- Only a later accepted transition may replace that placeholder.
+alter table public.sync_rows add column rejected_tick boolean not null default false;
 
 -- New tick UUIDs are derived from the occurrence. Another device can replay
 -- the same tick later, even after it was undone. Keep the original snapshot
@@ -62,8 +9,9 @@ create function public.keep_task_completion()
 returns trigger language plpgsql set search_path = ''
 as $$
 begin
-  if old.tbl = 'completions' and substr(old.uuid::text, 15, 1) = '8'
-     and not new.deleted then
+  if old.tbl = 'completions' and not new.deleted
+     and (new.rejected_tick
+          or (not old.rejected_tick and substr(old.uuid::text, 15, 1) = '8')) then
     new.data := old.data;
     new.deleted := old.deleted;
     new.updated_at := old.updated_at;
@@ -88,13 +36,15 @@ declare
   me uuid := auth.uid();
   entry jsonb;
   tick_id uuid;
+  gone boolean;
+  tick_at bigint;
   held public.sync_rows%rowtype;
 begin
   for entry in select * from jsonb_array_elements(coalesce(ticks, '[]'::jsonb)) loop
     tick_id := (entry ->> 'uuid')::uuid;
+    gone := coalesce((entry ->> 'deleted')::boolean, false);
     if tick_id is null or entry ->> 'tbl' is distinct from 'completions'
-       or (not coalesce((entry ->> 'deleted')::boolean, false)
-           and entry #>> '{data,task_uuid}' is distinct from task_id::text) then
+       or (not gone and entry #>> '{data,task_uuid}' is distinct from task_id::text) then
       raise exception 'invalid task completion log' using errcode = '22023';
     end if;
     select * into held from public.sync_rows
@@ -104,15 +54,26 @@ begin
       raise exception 'completion belongs to another task' using errcode = '22023';
     end if;
     if applied then
-      perform public.sync_push(jsonb_build_array(entry || jsonb_build_object(
-        'updated_at', greatest(coalesce(held.updated_at + 1, 0), task_at)
-      )));
+      tick_at := greatest(coalesce(held.updated_at + 1, 0), task_at);
+      if held.rejected_tick then
+        -- Only this accepted transition clears the marker. Ordinary sync_push
+        -- leaves the marker in place and the trigger keeps the row deleted.
+        update public.sync_rows
+          set data = case when gone then null else entry -> 'data' end,
+              updated_at = tick_at, deleted = gone, rejected_tick = false,
+              seq = nextval('public.sync_seq')
+          where user_id = me and tbl = 'completions' and uuid = tick_id;
+      else
+        perform public.sync_push(jsonb_build_array(
+          entry || jsonb_build_object('updated_at', tick_at)
+        ));
+      end if;
     elsif held.uuid is not null then
       update public.sync_rows set seq = nextval('public.sync_seq')
         where user_id = me and tbl = 'completions' and uuid = tick_id;
-    elsif not coalesce((entry ->> 'deleted')::boolean, false) then
-      insert into public.sync_rows (user_id, tbl, uuid, updated_at, deleted)
-        values (me, 'completions', tick_id, task_at, true);
+    elsif not gone then
+      insert into public.sync_rows (user_id, tbl, uuid, updated_at, deleted, rejected_tick)
+        values (me, 'completions', tick_id, task_at, true, true);
     end if;
   end loop;
 end
@@ -120,6 +81,54 @@ $$;
 
 revoke execute on function public.settle_task_ticks(uuid, jsonb, boolean, bigint)
   from public, anon, authenticated;
+
+-- A remote task action must use the revision it actually read. The check
+-- and Done log change share the lock and transaction used by normal sync.
+create function public.sync_task_transition(
+  expected_revision bigint, task_row jsonb, log_row jsonb default null
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := auth.uid();
+  task_id uuid := (task_row ->> 'uuid')::uuid;
+  held public.sync_rows%rowtype;
+begin
+  if me is null then
+    raise exception 'not signed in' using errcode = '28000';
+  end if;
+  if task_row ->> 'tbl' is distinct from 'tasks'
+     or task_id is null or expected_revision is null
+     or jsonb_typeof(task_row -> 'data') is distinct from 'object'
+     or coalesce((task_row ->> 'deleted')::boolean, false) then
+    raise exception 'invalid task transition' using errcode = '22023';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended(me::text, 0));
+  select * into held from public.sync_rows
+    where user_id = me and tbl = 'tasks' and uuid = task_id;
+  if not found or held.deleted or held.seq <> expected_revision then
+    return false;
+  end if;
+
+  perform public.sync_push(jsonb_build_array(
+    task_row || jsonb_build_object('updated_at', held.updated_at + 1)
+  ));
+  if log_row is not null then
+    perform public.settle_task_ticks(
+      task_id, jsonb_build_array(log_row), true, held.updated_at + 1
+    );
+  end if;
+  return true;
+end
+$$;
+
+revoke execute on function public.sync_task_transition(bigint, jsonb, jsonb)
+  from public, anon;
+grant execute on function public.sync_task_transition(bigint, jsonb, jsonb)
+  to authenticated;
 
 -- Keep the existing revision RPC as-is for earlier clients. This endpoint
 -- adds task occurrence guards and log effects to the same locked write.
