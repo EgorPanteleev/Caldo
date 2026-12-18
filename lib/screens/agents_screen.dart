@@ -3818,6 +3818,7 @@ class _ChatScreenState extends State<ChatScreen> {
         expanded ? SizedBox(height: _compactComposerHeight) : composer();
 
     final body = SafeArea(
+      top: false,
       // The gesture bar's strip stays reserved under the keys, as it
       // does in the shell; `KeyboardGap` takes the lift from there.
       maintainBottomViewPadding: true,
@@ -3839,8 +3840,6 @@ class _ChatScreenState extends State<ChatScreen> {
                       ? layout.maxHeight - pane.maxHeight + gestureInset
                       : 0.0;
                   return GlassTop(
-                    fade: 0,
-                    head: const SizedBox.shrink(),
                     below: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -5274,7 +5273,7 @@ class _ComposerLayout extends StatelessWidget {
         if (expanded != null)
           Column(
             children: [
-              Expanded(child: expanded!),
+              Expanded(child: SafeArea(bottom: false, child: expanded!)),
               const KeyboardRoom(),
             ],
           ),
