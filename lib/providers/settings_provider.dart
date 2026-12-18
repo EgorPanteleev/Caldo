@@ -593,14 +593,24 @@ class SettingsProvider extends ChangeNotifier {
     }
   }
 
-  static Future<void>? _recoveringBackupSettings;
+  static Future<void> _backupRestores = Future<void>.value();
+
+  /// Keeps SQLite replacement, preference replay and journal cleanup in
+  /// order across confirmed restores and startup recovery. An operation's
+  /// error goes to its own caller and does not hold back the next one.
+  static Future<void> serializeBackupRestore(Future<void> Function() restore) {
+    final result = _backupRestores.then((_) => restore());
+    _backupRestores = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
+  }
 
   /// Finishes a committed restore if the app stopped while writing its
   /// preferences. A transient storage failure leaves it queued for next time.
   static Future<void> recoverBackupSettings() =>
-      _recoveringBackupSettings ??= _recoverBackupSettings().whenComplete(
-        () => _recoveringBackupSettings = null,
-      );
+      serializeBackupRestore(_recoverBackupSettings);
 
   static Future<void> _recoverBackupSettings() async {
     final db = AppDatabase.instance;
