@@ -360,7 +360,7 @@ const Map<String, Object> it = {
   'backupNever': "Mai salvato",
   'backupLast': "Ultimo salvataggio: {day}",
   'backupSave': "Salva un backup",
-  'backupSaveHint': "Tutte le attività, i gruppi e le impostazioni in un file",
+  'backupSaveHint': "Attività, gruppi, impostazioni e allegati disponibili",
   'backupRestore': "Ripristina da un backup",
   'backupRestoreHint': "Sostituisci tutto qui con un file salvato",
   'backupNote':
@@ -380,10 +380,16 @@ const Map<String, Object> it = {
       "Un backup viene salvato in questa cartella quando Caldo viene aperto ed è il momento, e si tengono gli ultimi sette. Una cartella sincronizzata con un computer o con il cloud li conserva anche fuori dal telefono.",
   'backupAutoNoteDesktop':
       "Un backup viene salvato in questa cartella quando Caldo viene aperto ed è il momento, e si tengono gli ultimi sette. Una cartella sincronizzata con il cloud o con un altro dispositivo li conserva anche fuori da questo computer.",
+  'backupAutoFileNote':
+      "I backup automatici salvano i dettagli degli allegati. Per includere i file, salva un backup manuale.",
   'backupNotCaldo': "Questo file non è un backup di Caldo",
   'backupNewer':
       "Questo backup viene da un Caldo più recente. Aggiorna prima, poi ripristinalo.",
   'backupUnreadable': "Impossibile leggere il file",
+  'backupFileBundled': "Nel backup",
+  'backupFileLocal': "Su questo dispositivo",
+  'backupFileMissing': "Mancante",
+  'backupFile': "{name} · {state}",
   'restoreQuestion': "Ripristinare questo backup?",
   'restoreWarning':
       "Salvato {day}: {tasks}, {groups}. Tutto ciò che c'è ora in Caldo verrà sostituito. Non si può annullare.",

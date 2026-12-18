@@ -361,7 +361,7 @@ const Map<String, Object> fr = {
   'backupNever': "Jamais enregistrée",
   'backupLast': "Dernière sauvegarde : {day}",
   'backupSave': "Enregistrer une sauvegarde",
-  'backupSaveHint': "Toutes les tâches, groupes et réglages dans un fichier",
+  'backupSaveHint': "Tâches, groupes, réglages et pièces jointes disponibles",
   'backupRestore': "Restaurer une sauvegarde",
   'backupRestoreHint': "Remplacer tout ici par un fichier enregistré",
   'backupNote':
@@ -381,10 +381,16 @@ const Map<String, Object> fr = {
       "Une sauvegarde est enregistrée dans ce dossier à l'ouverture de Caldo quand elle est due, et les sept dernières sont gardées. Un dossier synchronisé avec un ordinateur ou le cloud les garde aussi hors du téléphone.",
   'backupAutoNoteDesktop':
       "Une sauvegarde est enregistrée dans ce dossier à l'ouverture de Caldo quand elle est due, et les sept dernières sont gardées. Un dossier synchronisé avec le cloud ou un autre appareil les garde aussi hors de cet ordinateur.",
+  'backupAutoFileNote':
+      "Les sauvegardes automatiques conservent les informations sur les pièces jointes. Faites une sauvegarde manuelle pour inclure les fichiers.",
   'backupNotCaldo': "Ce fichier n'est pas une sauvegarde Caldo",
   'backupNewer':
       "Cette sauvegarde vient d'un Caldo plus récent. Mettez à jour d'abord, puis restaurez-la.",
   'backupUnreadable': "Le fichier n'a pas pu être lu",
+  'backupFileBundled': "Dans la sauvegarde",
+  'backupFileLocal': "Sur cet appareil",
+  'backupFileMissing': "Manquant",
+  'backupFile': "{name} · {state}",
   'restoreQuestion': "Restaurer cette sauvegarde ?",
   'restoreWarning':
       "Enregistrée {day} : {tasks}, {groups}. Tout ce qui est dans Caldo sera remplacé. C'est irréversible.",

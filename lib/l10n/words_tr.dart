@@ -352,7 +352,7 @@ const Map<String, Object> tr = {
   'backupNever': "Hiç kaydedilmedi",
   'backupLast': "Son yedek: {day}",
   'backupSave': "Yedek kaydet",
-  'backupSaveHint': "Tüm görevler, gruplar ve ayarlar tek dosyada",
+  'backupSaveHint': "Görevler, gruplar, ayarlar ve kullanılabilir ekler",
   'backupRestore': "Yedekten geri yükle",
   'backupRestoreHint': "Buradaki her şeyi kaydedilmiş bir dosyayla değiştir",
   'backupNote':
@@ -371,10 +371,16 @@ const Map<String, Object> tr = {
       "Caldo açıldığında ve zamanı geldiğinde bu klasöre bir yedek kaydedilir; son yedisi tutulur. Bir bilgisayarla ya da bulutla eşitlenen bir klasör onları telefonun dışında da saklar.",
   'backupAutoNoteDesktop':
       "Caldo açıldığında ve zamanı geldiğinde bu klasöre bir yedek kaydedilir; son yedisi tutulur. Bulutla ya da başka bir cihazla eşitlenen bir klasör onları bu bilgisayarın dışında da saklar.",
+  'backupAutoFileNote':
+      "Otomatik yedekler eklerin bilgilerini saklar. Dosyaları da eklemek için elle yedek alın.",
   'backupNotCaldo': "Bu dosya bir Caldo yedeği değil",
   'backupNewer':
       "Bu yedek daha yeni bir Caldo'dan. Önce güncelleyin, sonra geri yükleyin.",
   'backupUnreadable': "Dosya okunamadı",
+  'backupFileBundled': "Yedekte",
+  'backupFileLocal': "Bu cihazda",
+  'backupFileMissing': "Eksik",
+  'backupFile': "{name} · {state}",
   'restoreQuestion': "Bu yedek geri yüklensin mi?",
   'restoreWarning':
       "Kaydedildiği gün {day}: {tasks}, {groups}. Caldo'da şu an olan her şey bununla değiştirilecek. Bu geri alınamaz.",

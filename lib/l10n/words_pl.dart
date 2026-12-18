@@ -374,7 +374,7 @@ const Map<String, Object> pl = {
   'backupNever': "Jeszcze nie zapisano",
   'backupLast': "Ostatnia kopia: {day}",
   'backupSave': "Zapisz kopię",
-  'backupSaveHint': "Wszystkie zadania, grupy i ustawienia w jednym pliku",
+  'backupSaveHint': "Zadania, grupy, ustawienia i dostępne załączniki",
   'backupRestore': "Przywróć z kopii",
   'backupRestoreHint': "Zastąp wszystko tutaj zapisanym plikiem",
   'backupNote':
@@ -394,10 +394,16 @@ const Map<String, Object> pl = {
       "Kopia jest zapisywana w tym folderze przy otwarciu Caldo, gdy przyszła na nią pora; zostaje siedem ostatnich. Folder synchronizowany z komputerem lub chmurą przechowa je także poza telefonem.",
   'backupAutoNoteDesktop':
       "Kopia jest zapisywana w tym folderze przy otwarciu Caldo, gdy przyszła na nią pora; zostaje siedem ostatnich. Folder synchronizowany z chmurą lub innym urządzeniem przechowa je także poza tym komputerem.",
+  'backupAutoFileNote':
+      "Automatyczne kopie zapisują informacje o załącznikach. Aby zapisać same pliki, utwórz kopię ręcznie.",
   'backupNotCaldo': "Ten plik nie jest kopią Caldo",
   'backupNewer':
       "Ta kopia pochodzi z nowszego Caldo. Najpierw zaktualizuj aplikację.",
   'backupUnreadable': "Nie udało się odczytać pliku",
+  'backupFileBundled': "W kopii zapasowej",
+  'backupFileLocal': "Na tym urządzeniu",
+  'backupFileMissing': "Brak pliku",
+  'backupFile': "{name} · {state}",
   'restoreQuestion': "Przywrócić tę kopię?",
   'restoreWarning':
       "Zapisana {day}: {tasks}, {groups}. Wszystko, co jest teraz w Caldo, zostanie zastąpione. Tego nie można cofnąć.",

@@ -57,6 +57,12 @@ cd android
 
 The JVM test covers engine coordination. WorkManager on a physical device, real push delivery, APK installation, and release packaging are outside the CI checks.
 
+## Backups
+
+**Save a backup** writes a `.caldo` bundle with one consistent SQLite snapshot, portable settings, and locally available attachments. The restore preview lists attachment files included in the bundle, already on the device, or missing. A damaged bundle is rejected before the task database changes. Vault entries remain sealed with the original master password.
+
+Automatic backups continue to write JSON with attachment details. Restore accepts those copies and older JSON backups. Restoring a bundle preserves existing file copies and gives incoming files new identities if their paths conflict.
+
 ## Linux updater
 
 The in-app updater verifies the SHA-256 digest published in the official GitHub release asset metadata before extracting the Linux archive. Python 3 and a filesystem that supports Linux atomic directory exchange are needed for self-update. The launcher can recover an interrupted update on the next launch. Caldo keeps the previous bundle and a SQLite snapshot until the candidate opens SQLite and acknowledges its first rendered frame. A failed trial restores both before opening the previous version. Sync, attachment cleanup and automatic backups start after the durable startup confirmation.
