@@ -358,7 +358,7 @@ const Map<String, Object> nl = {
   'backupNever': "Nog nooit opgeslagen",
   'backupLast': "Laatst opgeslagen: {day}",
   'backupSave': "Back-up opslaan",
-  'backupSaveHint': "Alle taken, groepen en instellingen in één bestand",
+  'backupSaveHint': "Taken, groepen, instellingen en beschikbare bijlagen",
   'backupRestore': "Back-up terugzetten",
   'backupRestoreHint': "Alles hier vervangen door een opgeslagen bestand",
   'backupNote':
@@ -378,10 +378,16 @@ const Map<String, Object> nl = {
       "Er wordt een back-up in deze map opgeslagen als Caldo wordt geopend en er een nodig is; de laatste zeven blijven bewaard. Een map die met een computer of de cloud synchroniseert, bewaart ze ook buiten de telefoon.",
   'backupAutoNoteDesktop':
       "Er wordt een back-up in deze map opgeslagen als Caldo wordt geopend en er een nodig is; de laatste zeven blijven bewaard. Een map die met de cloud of een ander apparaat synchroniseert, bewaart ze ook buiten deze computer.",
+  'backupAutoFileNote':
+      "Automatische back-ups bewaren gegevens over bijlagen. Maak handmatig een back-up om de bestanden mee te nemen.",
   'backupNotCaldo': "Dat bestand is geen Caldo-back-up",
   'backupNewer':
       "Die back-up komt van een nieuwere Caldo. Werk eerst bij en zet hem dan terug.",
   'backupUnreadable': "Het bestand kon niet worden gelezen",
+  'backupFileBundled': "In de back-up",
+  'backupFileLocal': "Op dit apparaat",
+  'backupFileMissing': "Ontbreekt",
+  'backupFile': "{name} · {state}",
   'restoreQuestion': "Deze back-up terugzetten?",
   'restoreWarning':
       "Opgeslagen {day}: {tasks}, {groups}. Alles wat nu in Caldo staat, wordt erdoor vervangen. Dit kan niet ongedaan worden gemaakt.",

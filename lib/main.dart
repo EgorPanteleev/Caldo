@@ -53,6 +53,7 @@ void main() async {
   // Before the first screen, because the first thing a screen does is load its
   // tasks, and loading tasks is what sets the alarms.
   if (acceptance == null) {
+    await SettingsProvider.recoverBackupSettings();
     await Reminders.instance.init();
     // A reminder put up over the lock screen starts the app to show it.
     await Reminders.instance.takeLaunch();
@@ -102,6 +103,7 @@ void main() async {
     // supervisor's snapshot. Start work outside that snapshot after commit.
     unawaited(
       acceptance.then((_) async {
+        await SettingsProvider.recoverBackupSettings();
         await Reminders.instance.init();
         // The first task read may already have run without reminders.
         Background.changed.value++;

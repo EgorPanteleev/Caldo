@@ -342,7 +342,7 @@ const Map<String, Object> en = {
   'backupNever': "Never saved",
   'backupLast': "Last saved {day}",
   'backupSave': "Save a backup",
-  'backupSaveHint': "Every task, group and setting, in one file",
+  'backupSaveHint': "Tasks, groups, settings and available attachments",
   'backupRestore': "Restore from a backup",
   'backupRestoreHint': "Replace everything here with a saved file",
   'backupNote':
@@ -362,10 +362,16 @@ const Map<String, Object> en = {
       "A copy is saved into this folder when Caldo is opened and one is due, and the last seven are kept. A folder that syncs to a computer or the cloud keeps them off the phone as well.",
   'backupAutoNoteDesktop':
       "A copy is saved into this folder when Caldo is opened and one is due, and the last seven are kept. A folder that syncs to the cloud or another device keeps them off this computer as well.",
+  'backupAutoFileNote':
+      "Automatic backups save attachment details. Save a manual backup to include the files.",
   'backupNotCaldo': "That file is not a Caldo backup",
   'backupNewer':
       "That backup is from a newer Caldo. Update first, then restore it.",
   'backupUnreadable': "The file could not be read",
+  'backupFileBundled': "In the backup",
+  'backupFileLocal': "On this device",
+  'backupFileMissing': "Missing",
+  'backupFile': "{name} · {state}",
   'restoreQuestion': "Restore this backup?",
   'restoreWarning':
       "Saved {day}: {tasks}, {groups}. Everything in Caldo now will be replaced by it. This cannot be undone.",

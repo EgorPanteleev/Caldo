@@ -165,7 +165,7 @@ class Attachments {
   /// Deletes every copy no task refers to.
   Future<void> sweep() async {
     if (dir == null) return;
-    await sweepAgainst(await AppDatabase.instance.getBoard());
+    await AppDatabase.instance.withTaskSnapshot(sweepAgainst);
   }
 
   /// Deletes the copies in [dir] that none of [tasks] refers to, unless
@@ -176,7 +176,10 @@ class Attachments {
     final d = dir;
     if (d == null) return;
     final folder = Directory(d);
-    if (!await folder.exists()) return;
+    if (await FileSystemEntity.type(d, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      return;
+    }
     final kept = {
       for (final t in tasks)
         for (final a in t.attachments) a.file,
@@ -185,7 +188,10 @@ class Attachments {
     // Each copy is in a folder of its own (see `Attachments.kt`), which
     // goes with it.
     final folders = <Directory>[];
-    await for (final entry in folder.list(recursive: true)) {
+    await for (final entry in folder.list(
+      recursive: true,
+      followLinks: false,
+    )) {
       if (entry is Directory) folders.add(entry);
       if (entry is! File || kept.contains(p.relative(entry.path, from: d))) {
         continue;

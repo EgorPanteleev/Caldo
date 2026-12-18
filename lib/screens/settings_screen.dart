@@ -1118,44 +1118,69 @@ Future<void> _restoreBackup(BuildContext context) async {
     if (context.mounted) _say(context, _backupProblem(s, e.problem));
     return;
   }
-  if (backup == null || !context.mounted) return;
-  final ok = await showAppDialog<bool>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(s.restoreQuestion),
-      content: Text(
-        s.restoreWarning(
-          day: Dates.dayDate(backup!.savedAt),
-          tasks: backup.taskCount,
-          groups: backup.groupCount,
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: Text(s.cancel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(ctx, true),
-          child: Text(s.restore),
-        ),
-      ],
-    ),
-  );
-  if (ok != true || !context.mounted) return;
-  final vault = context.read<VaultProvider>();
+  final opened = backup;
+  if (opened == null) return;
   try {
-    await backup.restore(
+    if (!context.mounted) return;
+    final files = opened.attachmentPreview();
+    final ok = await showAppDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.restoreQuestion),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              s.restoreWarning(
+                day: Dates.dayDate(opened.savedAt),
+                tasks: opened.taskCount,
+                groups: opened.groupCount,
+              ),
+            ),
+            if (files.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              for (final (name: name, state: state) in files)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    s.backupFile(name, switch (state) {
+                      BackupFileState.bundled => s.backupFileBundled,
+                      BackupFileState.onDevice => s.backupFileLocal,
+                      BackupFileState.missing => s.backupFileMissing,
+                    }),
+                  ),
+                ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(s.restore),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final vault = context.read<VaultProvider>();
+    await opened.restore(
       context.read<SettingsProvider>(),
       context.read<TaskProvider>(),
     );
     await vault.reload();
+    // In the restored language, which may not be the one the tap was made in.
+    if (context.mounted) _say(context, S.current.restored(opened.taskCount));
   } on BackupException catch (e) {
     if (context.mounted) _say(context, _backupProblem(s, e.problem));
-    return;
+  } finally {
+    await opened.close();
   }
-  // In the restored language, which may not be the one the tap was made in.
-  if (context.mounted) _say(context, S.current.restored(backup.taskCount));
 }
 
 /// Whether tasks are announced, and when.

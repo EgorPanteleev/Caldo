@@ -874,10 +874,16 @@ class S {
   String get backupFolder => _word('backupFolder');
   String get backupAutoFailed => _word('backupAutoFailed');
   String get backupAutoNote =>
-      _word(onDesktop ? 'backupAutoNoteDesktop' : 'backupAutoNote');
+      '${_word(onDesktop ? 'backupAutoNoteDesktop' : 'backupAutoNote')} '
+      '${_word('backupAutoFileNote')}';
   String get backupNotCaldo => _word('backupNotCaldo');
   String get backupNewer => _word('backupNewer');
   String get backupUnreadable => _word('backupUnreadable');
+  String get backupFileBundled => _word('backupFileBundled');
+  String get backupFileLocal => _word('backupFileLocal');
+  String get backupFileMissing => _word('backupFileMissing');
+  String backupFile(String name, String state) =>
+      _fill('backupFile', {'name': name, 'state': state});
   String get restoreQuestion => _word('restoreQuestion');
   String restoreWarning({
     required String day,
