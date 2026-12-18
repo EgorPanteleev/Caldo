@@ -229,13 +229,20 @@ class SyncStore {
             receipt.applied ? receipt.revision : sent.base,
           null => known.revision,
         };
+        final fields = _taskPatch(base, row.data);
         final mutation =
             known.pending ??
             TaskMutation(
               newUuid(),
               revision,
               row.data,
-              _taskPatch(base, row.data),
+              fields,
+              tickGuard: base != null && fields['tick_mark'] != null
+                  ? {
+                      for (final key in TaskMutation.tickPreconditions)
+                        key: base[key],
+                    }
+                  : null,
             );
         if (known.pending == null) {
           await txn.update(

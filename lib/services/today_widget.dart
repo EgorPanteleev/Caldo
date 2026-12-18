@@ -129,6 +129,7 @@ class TodayWidget {
         null => null,
       },
       'done': task.done,
+      'occurrence': task.occurrence,
       // A repeating task rolls on to its next date when ticked, so on the
       // widget, as in the app, its card leaves the run rather than sliding
       // to the end of it — unless this is its last round, which closes it.

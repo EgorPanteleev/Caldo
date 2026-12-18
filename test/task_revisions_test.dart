@@ -313,6 +313,7 @@ void main() {
     () async {
       final raw = await a.raw;
       await raw.execute('DROP TABLE task_revisions');
+      await raw.execute('ALTER TABLE tasks DROP COLUMN tick_mark');
       await raw.execute('DROP TABLE sync_rejected');
       await raw.execute('DROP TRIGGER sync_task_reparented');
       await raw.execute('DROP TRIGGER sync_task_removed');
@@ -416,6 +417,7 @@ void main() {
       });
       await raw.update('sync_rejected', {'attempted_schema': 18});
       await raw.execute('DROP TABLE task_revisions');
+      await raw.execute('ALTER TABLE tasks DROP COLUMN tick_mark');
       await raw.execute('PRAGMA user_version = 18');
       await a.db.close();
 

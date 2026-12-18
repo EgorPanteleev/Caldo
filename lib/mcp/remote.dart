@@ -15,6 +15,10 @@ abstract class Remote {
   /// changed.
   Future<void> push(List<ServerRow> rows);
 
+  /// Applies a task transition and its Done log change together, when the
+  /// revision the caller read is still current.
+  Future<bool> pushTaskTransition(int revision, ServerRow task, ServerRow? log);
+
   /// The account's rows written after [since], oldest first, at most [page].
   Future<List<ServerRow>> pull(int since, int page);
 }
@@ -209,6 +213,24 @@ class SupabaseRemote implements Remote {
         'rows': [for (final r in rows) r.toJson()],
       },
     );
+  }
+
+  @override
+  Future<bool> pushTaskTransition(
+    int revision,
+    ServerRow task,
+    ServerRow? log,
+  ) async {
+    await ready();
+    return await _client.rpc(
+          'sync_task_transition',
+          params: {
+            'expected_revision': revision,
+            'task_row': task.toJson(),
+            'log_row': log?.toJson(),
+          },
+        )
+        as bool;
   }
 
   @override
