@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:caldo/services/updates.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
+import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/popups.dart';
 import 'package:caldo/widgets/surface_box.dart';
@@ -311,11 +312,12 @@ void main() {
 
     Future<void> pump(
       WidgetTester tester,
-      GlobalKey<NavigatorState> navigator,
-    ) async {
+      GlobalKey<NavigatorState> navigator, {
+      ThemeData? theme,
+    }) async {
       await tester.pumpWidget(
         MaterialApp(
-          theme: AppTheme.dark(AppAccent.presets.first),
+          theme: theme ?? AppTheme.dark(AppAccent.presets.first),
           navigatorKey: navigator,
           builder: (context, child) => ValueListenableBuilder<Update?>(
             valueListenable: updates.offered,
@@ -327,6 +329,70 @@ void main() {
           ),
           home: const Scaffold(body: Text('Home')),
         ),
+      );
+    }
+
+    for (final urgent in [false, true]) {
+      testWidgets(
+        '${urgent ? 'urgent' : 'regular'} update keeps the unfilled track visible',
+        (tester) async {
+          tester.view.physicalSize = const Size(411, 731);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final accent = AppAccent.presets.first;
+          final look = Look.defaults.withColour(
+            Surface.field,
+            Brightness.dark,
+            accent.color,
+          );
+          final theme = AppTheme.dark(accent, look: look);
+          final update = Update('2.9.7', file, urgent: urgent);
+          if (urgent) {
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: theme,
+                home: UpdateWall(update: update),
+              ),
+            );
+          } else {
+            updates.offered.value = update;
+            await pump(tester, GlobalKey<NavigatorState>(), theme: theme);
+            await tester.pumpAndSettle();
+          }
+
+          final bar = find.byType(LinearProgressIndicator);
+          final painted = find.descendant(
+            of: bar,
+            matching: find.byType(CustomPaint),
+          );
+          for (final fraction in [0.25, 0.75]) {
+            updates.progress.value = fraction;
+            await tester.pump();
+            expect(
+              find.text('Downloading… ${(fraction * 100).round()}%'),
+              findsOneWidget,
+            );
+            final barWidth = tester.getSize(painted).width;
+            PaintPatternPredicate segment(double expectedWidth, bool filled) =>
+                (method, args) {
+                  final width = switch (method) {
+                    #drawRect => (args[0] as Rect).width,
+                    #drawRRect => (args[0] as RRect).width,
+                    _ => null,
+                  };
+                  return width == expectedWidth &&
+                      ((args[1] as Paint).color.toARGB32() ==
+                              accent.color.toARGB32()) ==
+                          filled;
+                };
+            expect(
+              tester.renderObject(painted),
+              paints
+                ..something(segment(barWidth, false))
+                ..something(segment(barWidth * fraction, true)),
+            );
+          }
+        },
       );
     }
 
