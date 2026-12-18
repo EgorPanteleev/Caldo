@@ -101,7 +101,18 @@ class ChatUsage {
   static ChatUsage? of(Object? json) {
     if (json is! Map) return null;
     int? whole(Object? n) => n is num ? n.round() : null;
-    final limits = json['limits'];
+    final limits = [
+      if (json['limits'] case final List rows)
+        for (final row in rows) ?UsageLimit.of(row),
+    ];
+    // Older workers kept the old secondary week when Codex moved the
+    // account's weekly allowance into the primary slot.
+    const week = 7 * 24 * 60;
+    if (limits.any((limit) => limit.name == 'primary' && limit.span == week)) {
+      limits.removeWhere(
+        (limit) => limit.name == 'secondary' && limit.span == week,
+      );
+    }
     final at = whole(json['limitsAt']);
     return ChatUsage(
       model: json['model'] is String ? json['model'] as String : null,
@@ -114,10 +125,7 @@ class ChatUsage {
       cost: json['cost'] is num ? (json['cost'] as num).toDouble() : null,
       turns: whole(json['turns']) ?? 0,
       working: Duration(milliseconds: whole(json['working']) ?? 0),
-      limits: [
-        if (limits is List)
-          for (final l in limits) ?UsageLimit.of(l),
-      ],
+      limits: limits,
       limited: json['limited'] is String ? json['limited'] as String : null,
       limitsAt: at == null ? null : DateTime.fromMillisecondsSinceEpoch(at),
     );
@@ -248,8 +256,8 @@ List<Map<String, Object?>> claudeLimitRows(Map answer) => [
       ),
 ];
 
-/// The limits in Codex's word on them (`account/rateLimits/*`): a short
-/// window and a long one, each a percent used and when it starts again.
+/// The limits in Codex's word on them (`account/rateLimits/*`): up to two
+/// windows, each a percent used and when it starts again.
 List<Map<String, Object?>> codexLimitRows(Map limits) => [
   for (final name in const ['primary', 'secondary'])
     if (limits[name] case final Map window when window['usedPercent'] is num)
@@ -260,6 +268,15 @@ List<Map<String, Object?>> codexLimitRows(Map limits) => [
         minutes: window['windowDurationMins'] as num?,
       ),
 ];
+
+/// Codex reports the whole bucket. Claude can report one window at a time.
+List<Map> mergeAccountLimits(String agent, Object? known, List heard) {
+  if (agent == 'codex') return heard.whereType<Map>().toList();
+  return {
+    for (final row in [if (known is List) ...known, ...heard])
+      if (row is Map) row['name']: row,
+  }.values.toList();
+}
 
 /// A chat stopped at the account's limit carries on only if the user asks:
 /// the worker puts a note in the chat marked `limit` (its body's `resets`
