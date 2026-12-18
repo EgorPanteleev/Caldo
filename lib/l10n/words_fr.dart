@@ -343,6 +343,11 @@ const Map<String, Object> fr = {
   'syncing': "Synchronisation…",
   'syncFailed': "Échec — nouvel essai bientôt",
   'syncPartial': "Modifications à synchroniser : {n}",
+  'syncConfirmOwner': "Confirmez le compte de synchronisation",
+  'syncConfirmOwnerNote':
+      "Les données de cet appareil seront envoyées au compte sur le serveur actuel.",
+  'syncOtherAccount':
+      "Les données de cet appareil appartiennent à un autre compte de synchronisation",
   'syncSignOut': "Se déconnecter",
   'syncSignOutHint': "Vos tâches restent sur cet appareil",
   'syncDelete': "Supprimer le compte",

@@ -335,6 +335,10 @@ const Map<String, Object> tr = {
   'syncing': "Eşitleniyor…",
   'syncFailed': "Eşitlenemedi — yeniden denenecek",
   'syncPartial': "Eşitleme bekleyen değişiklikler: {n}",
+  'syncConfirmOwner': "Eşitleme hesabını onaylayın",
+  'syncConfirmOwnerNote':
+      "Bu cihazdaki veriler mevcut sunucudaki hesaba yüklenecek.",
+  'syncOtherAccount': "Bu cihazdaki veriler başka bir eşitleme hesabına ait",
   'syncSignOut': "Oturumu kapat",
   'syncSignOutHint': "Görevlerin bu cihazda kalır",
   'syncDelete': "Hesabı sil",

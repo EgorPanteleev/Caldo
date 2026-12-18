@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -9,6 +10,10 @@ import 'file_sync.dart';
 abstract class SyncServer {
   /// Who is signed in, or null.
   String? get account;
+
+  String get address;
+
+  String keyFor(String user) => jsonEncode([address, user]);
 
   /// Asked before each round: a session that could not be renewed while
   /// offline is tried again here.
@@ -44,13 +49,36 @@ class Sync {
 
   final SyncStore store;
   final FileSync files;
-  SyncServer? server;
+  SyncServer? _server;
+  SyncServer? get server => _server;
 
   /// Called when a round has changed something here, to read the lists back.
   VoidCallback? onChanged;
 
-  Sync(this.store, {this.server, FileSync? files})
-    : files = files ?? FileSync(store.db);
+  Sync(this.store, {SyncServer? server, FileSync? files})
+    : _server = server,
+      files = files ?? FileSync(store.db);
+
+  void bind(SyncServer server) {
+    assert(_server == null && _round == null && _carrying == null);
+    _server = server;
+  }
+
+  /// Stop accepting work and finish everything that still holds this
+  /// session before its client can be signed out or disposed.
+  Future<void> drain() async {
+    _server = null;
+    _again = false;
+    _retryRejected = false;
+    _carryAgain = false;
+    _pullWanted = false;
+    _soon?.cancel();
+    _soon = null;
+    await _round;
+    await carried;
+    lastSynced.value = null;
+    error.value = null;
+  }
 
   static const _batch = 200;
   static const _page = 500;
@@ -90,12 +118,14 @@ class Sync {
   bool _pullWanted = false;
 
   void _schedule() {
+    final server = _server;
     if (server?.account == null) return;
     _soon?.cancel();
     _soon = Timer(const Duration(seconds: 2), () async {
       final pull = _pullWanted;
       _pullWanted = false;
-      if (pull || await store.hasOutgoing()) unawaited(run());
+      final wanted = pull || await store.hasOutgoing();
+      if (wanted && identical(server, _server)) unawaited(run());
     });
   }
 
@@ -104,17 +134,20 @@ class Sync {
   /// brought them down again to be left as they were; anything else is a
   /// change from elsewhere, and a round fetches it.
   Future<void> heard(Map<String, dynamic> row) async {
+    final server = _server;
+    if (server == null) return;
     try {
       if (await store.holds(SyncRow.fromJson(row))) return;
     } catch (_) {
       // Not a row this can read: the round will say.
     }
-    soon();
+    if (identical(server, _server)) soon();
   }
 
   /// Runs a round, or has one run after the one under way. Says whether
   /// anything here changed.
   Future<bool> run({bool retryRejected = false}) {
+    if (_server == null) return Future.value(false);
     _retryRejected |= retryRejected;
     if (_round != null) {
       _again = true;
@@ -140,43 +173,38 @@ class Sync {
     try {
       await server.ready();
       final account = server.account;
-      if (account == null) return false;
-      bool current() =>
-          identical(this.server, server) && server.account == account;
-      if (!current()) return false;
+      if (account == null || !identical(server, _server)) return false;
       running.value = true;
-      await store.adopt(account);
+      final fileStore = server.files;
+      final owner = server.keyFor(account);
+      await store.adopt(owner, user: account);
       final out = await store.outgoing();
       for (var i = 0; i < out.length; i += _batch) {
-        if (!current()) return false;
         final batch = out.sublist(i, (i + _batch).clamp(0, out.length));
         await server.push(batch);
-        if (!current()) return false;
         await store.sent(batch);
       }
       final (_, since) = await store.state();
       final down = <SyncRow>[];
       var cursor = since;
-      while (current()) {
+      while (true) {
         final page = await server.pull(cursor, _page);
         down.addAll(page);
         if (page.isNotEmpty) cursor = page.last.seq;
         if (page.length < _page) break;
       }
-      if (!current()) return false;
       final applied = await store.apply(
         down,
         cursor,
-        account: account,
+        account: owner,
         retryRejected: retryRejected,
       );
-      if (!current()) return false;
       if (applied.rejected == 0) lastSynced.value = DateTime.now();
       error.value = applied.rejected == 0
           ? null
           : SyncPartial(applied.rejected);
       if (applied.changed) onChanged?.call();
-      _carry();
+      if (fileStore != null && identical(server, _server)) _carry(fileStore);
       return applied.changed;
     } catch (e) {
       // Unsent rows stay marked, and the pull cursor commits with its rows.
@@ -197,19 +225,17 @@ class Sync {
   /// Carries the attachments' files after a round, apart from it: a photo
   /// on its way up should not hold back the next round's rows, and the
   /// rows naming a file have to be there before it.
-  void _carry() {
+  void _carry(FileStore store) {
     if (_carrying != null) {
       _carryAgain = true;
       return;
     }
-    _carrying = _carryAll().whenComplete(() => _carrying = null);
+    _carrying = _carryAll(store).whenComplete(() => _carrying = null);
   }
 
-  Future<void> _carryAll() async {
+  Future<void> _carryAll(FileStore store) async {
     do {
       _carryAgain = false;
-      final store = server?.files;
-      if (store == null || server?.account == null) return;
       try {
         if (await files.carry(store)) onChanged?.call();
       } catch (e) {

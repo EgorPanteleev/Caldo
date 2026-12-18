@@ -356,6 +356,11 @@ const Map<String, Object> pl = {
   'syncing': "Synchronizacja…",
   'syncFailed': "Nie udało się — spróbujemy ponownie",
   'syncPartial': "Zmiany oczekujące na synchronizację: {n}",
+  'syncConfirmOwner': "Potwierdź konto synchronizacji",
+  'syncConfirmOwnerNote':
+      "Dane z tego urządzenia zostaną przesłane na konto na bieżącym serwerze.",
+  'syncOtherAccount':
+      "Dane na tym urządzeniu należą do innego konta synchronizacji",
   'syncSignOut': "Wyloguj się",
   'syncSignOutHint': "Zadania zostaną na tym urządzeniu",
   'syncDelete': "Usuń konto",

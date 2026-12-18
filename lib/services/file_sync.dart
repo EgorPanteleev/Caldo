@@ -21,15 +21,13 @@ class FileRefused implements Exception {
 /// Where the account's attachment files are kept on the server, each under
 /// its key ([FileSync.keyOf]). Throws [FileRefused] for a file turned down.
 abstract class FileStore {
-  /// Every file kept, by key, with when it was put there.
-  Future<Map<String, DateTime>> list();
+  /// The keys of the files kept on the server.
+  Future<Set<String>> list();
 
   Future<void> put(String key, File file, String mime);
 
   /// The file under [key], or null when there is none.
   Future<Uint8List?> get(String key);
-
-  Future<void> remove(List<String> keys);
 }
 
 /// The files attached to tasks, carried beside the rows that name them.
@@ -40,10 +38,8 @@ abstract class FileStore {
 /// file is never on the server before a row naming it, and nothing has to
 /// be remembered of what was sent — the server's list says.
 ///
-/// A file no task here names any more is taken off the server a day after
-/// it was put there. Any device that had a row naming it has had a day to
-/// send it; and one let go by mistake comes back — a task undone, or a
-/// backup restored, names it again, and its copy here goes up anew.
+/// A device only sees the rows it has pulled. A file absent from that
+/// snapshot can still be named on the server, so this pass leaves it there.
 class FileSync {
   final AppDatabase db;
   final String? Function() _dir;
@@ -54,8 +50,6 @@ class FileSync {
   /// The free tier's ceiling. A bigger file stays on the device it was
   /// attached on, and shows as missing elsewhere.
   static const largest = 50 * 1024 * 1024;
-
-  static const _grace = Duration(days: 1);
 
   /// A file is the folder its copy sits in — a uuid made when it was
   /// attached — and the name it has in that folder. The uuid is the key.
@@ -74,7 +68,7 @@ class FileSync {
   /// Carries across what one side has and the other has not. Says whether
   /// anything came down. A file the server turns down is passed over and
   /// tried again next time; one too big is not tried at all.
-  Future<bool> carry(FileStore store, {DateTime? now}) async {
+  Future<bool> carry(FileStore store) async {
     final dir = _dir();
     if (dir == null) return false;
     final named = <String, Attachment>{
@@ -87,11 +81,11 @@ class FileSync {
       final file = File(p.join(dir, a.file));
       final here = await file.exists();
       try {
-        if (here && !there.containsKey(key)) {
+        if (here && !there.contains(key)) {
           if (await file.length() <= largest) {
             await store.put(key, file, a.mime);
           }
-        } else if (!here && there.containsKey(key)) {
+        } else if (!here && there.contains(key)) {
           final bytes = await store.get(key);
           if (bytes == null) continue;
           // Whole or not at all: a copy half written would show as there.
@@ -107,12 +101,6 @@ class FileSync {
         // Next time too. Anything else — offline — ends the pass.
       }
     }
-    final cutoff = (now ?? DateTime.now()).subtract(_grace);
-    final unnamed = [
-      for (final MapEntry(:key, value: made) in there.entries)
-        if (!named.containsKey(key) && made.isBefore(cutoff)) key,
-    ];
-    if (unnamed.isNotEmpty) await store.remove(unnamed);
     return fetched;
   }
 }

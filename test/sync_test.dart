@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -300,7 +301,11 @@ void main() {
     await b.db.update((await b.named('Ship'))!.copyWith(title: 'B later'));
     final store = SyncStore(b.db);
     final (_, since) = await store.state();
-    await store.apply(await server.pull(since, 500), 99, account: 'me');
+    await store.apply(
+      await server.pull(since, 500),
+      99,
+      account: server.keyFor('me'),
+    );
     expect(await b.named('B later'), isNotNull);
     expect(await b.dirty(), 1);
   });
@@ -406,15 +411,92 @@ void main() {
     expect((await b.named('Timed'))!.dueAt, at);
   });
 
-  test('signing in to another account sends everything here to it', () async {
-    await a.add('Ship');
+  test('another account leaves rows and pending changes local', () async {
+    final task = await a.add('Ship');
     await a.sync.run();
-    expect(await a.dirty(), 0);
+    final own = await a.sync.store.state();
 
+    await tick();
+    await a.db.update(task.copyWith(title: 'New local title'));
     server.account = 'other';
+    expect(await a.sync.run(), isFalse);
+    expect(a.sync.error.value, isA<SyncAccountMismatch>());
+    expect(await a.sync.store.state(), own);
+    expect(await a.named('New local title'), isNotNull);
+    expect(await a.dirty(), 1);
+    expect(await server.pull(0, 500), isEmpty);
+
+    server.account = 'me';
     await a.sync.run();
+    expect(a.sync.error.value, isNull);
     expect(await a.dirty(), 0);
-    expect((await server.pull(0, 500)).map((r) => r.table), contains('tasks'));
+  });
+
+  test('the same user ID on another server cannot take up this data', () async {
+    await a.add('Main server');
+    await a.sync.run();
+    final state = await a.sync.store.state();
+    await a.sync.drain();
+    final second = FakeServer(address: 'https://other.example');
+    a.sync.bind(second);
+
+    expect(await a.sync.run(), isFalse);
+    expect(a.sync.error.value, isA<SyncAccountMismatch>());
+    expect(await a.sync.store.state(), state);
+    expect(await second.pull(0, 500), isEmpty);
+  });
+
+  test('a legacy cursor requires confirmation even for the same ID', () async {
+    final db = await a.raw;
+    final task = await a.add('Offline edit');
+    await db.update('sync_state', {'account': 'me', 'cursor': 83});
+
+    expect(await a.sync.run(), isFalse);
+    expect((a.sync.error.value as SyncAccountMismatch).legacyOwner, isTrue);
+    expect(await a.sync.store.state(), ('me', 83));
+    expect(await server.pull(0, 500), isEmpty);
+    await expectLater(
+      a.sync.store.adopt(
+        server.keyFor('other'),
+        user: 'other',
+        confirmLegacy: true,
+      ),
+      throwsA(isA<SyncAccountMismatch>()),
+    );
+
+    await a.sync.store.adopt(
+      server.keyFor('me'),
+      user: 'me',
+      confirmLegacy: true,
+    );
+    await a.sync.run();
+    final (owner, position) = await a.sync.store.state();
+    expect(owner, server.keyFor('me'));
+    expect(position, lessThan(83));
+    expect(
+      server.dataOf('tasks', await a.uuidOf('tasks', task.id!)),
+      isNotNull,
+    );
+  });
+
+  test('draining waits for the old pull and refuses another round', () async {
+    final first = _PausedPullServer();
+    await a.sync.drain();
+    a.sync.bind(first);
+    await a.add('Queued');
+    final round = a.sync.run();
+    await first.pulling.future;
+
+    var drained = false;
+    final drain = a.sync.drain().then((_) => drained = true);
+    expect(await a.sync.run(), isFalse);
+    expect(drained, isFalse);
+    first.release.complete();
+    await round;
+    await drain;
+    expect(first.pulls, 1);
+    expect(await a.dirty(), 0);
+    expect(a.sync.server, isNull);
   });
 
   group('rejected sync rows', () {
@@ -437,8 +519,21 @@ void main() {
       updatedAt: 12,
     );
 
+    String owner() => server.keyFor('me');
+
     Future<List<Map<String, Object?>>> rejected() async =>
         (await a.raw).query('sync_rejected');
+
+    Future<void> useV17(String account, int cursor) async {
+      final old = await a.raw;
+      await old.execute('DROP TABLE sync_rejected');
+      await old.execute('DROP TRIGGER sync_task_reparented');
+      await old.execute('DROP TRIGGER sync_task_removed');
+      await old.execute('DROP TABLE sync_task_parents');
+      await old.update('sync_state', {'account': account, 'cursor': cursor});
+      await old.setVersion(17);
+      await a.db.close();
+    }
 
     Future<void> rejectRecoverable() async {
       await (await a.raw).execute("""
@@ -460,7 +555,7 @@ void main() {
 
       expect(await a.sync.run(), isTrue);
       expect(await a.named('Compatible'), isNotNull);
-      expect(await a.sync.store.state(), ('me', rows.last.seq));
+      expect(await a.sync.store.state(), (owner(), rows.last.seq));
       expect(
         a.sync.error.value,
         isA<SyncPartial>().having((error) => error.rejected, 'rejected', 1),
@@ -471,7 +566,7 @@ void main() {
       expect(await a.sync.store.outgoing(), isEmpty);
       final saved = (await rejected()).single;
       final serverRow = rows.singleWhere((r) => r.uuid == broken.uuid);
-      expect(saved['account'], 'me');
+      expect(saved['account'], owner());
       expect(saved['reason'], 'constraint');
       expect(jsonDecode(saved['payload'] as String), {
         ...serverRow.toJson(),
@@ -647,7 +742,7 @@ void main() {
       expect(await a.named('Recoverable'), isNotNull);
       expect(await rejected(), isEmpty);
       expect(restarted.error.value, isNull);
-      expect(await restarted.store.state(), ('me', cursor));
+      expect(await restarted.store.state(), (owner(), cursor));
     });
 
     test('a schema upgrade replays the saved row on the next round', () async {
@@ -673,20 +768,32 @@ void main() {
         await a.sync.run();
         await server.push([recoverable]);
         final latest = (await server.pull(0, 500)).last.seq;
-        final old = await a.raw;
-        await old.execute('DROP TABLE sync_rejected');
-        await old.execute('DROP TRIGGER sync_task_reparented');
-        await old.execute('DROP TRIGGER sync_task_removed');
-        await old.execute('DROP TABLE sync_task_parents');
-        await old.update('sync_state', {'cursor': latest});
-        await old.setVersion(17);
-        await a.db.close();
+        await useV17(owner(), latest);
 
-        expect(await a.sync.store.state(), ('me', 0));
+        expect(await a.sync.store.state(), (owner(), 0));
         expect(await a.named('Local task'), isNotNull);
         expect(await a.sync.run(), isTrue);
         expect(await a.named('Recoverable'), isNotNull);
         expect(await rejected(), isEmpty);
+      },
+    );
+
+    test(
+      'a v17 legacy cursor waits for owner confirmation before replay',
+      () async {
+        await server.push([recoverable]);
+        final latest = (await server.pull(0, 500)).last.seq;
+        await useV17('me', latest);
+
+        expect(await a.sync.run(), isFalse);
+        expect(await a.sync.store.state(), ('me', latest));
+        expect((a.sync.error.value as SyncAccountMismatch).legacyOwner, isTrue);
+        expect(await a.named('Recoverable'), isNull);
+
+        await a.sync.store.adopt(owner(), user: 'me', confirmLegacy: true);
+        expect(await a.sync.run(), isTrue);
+        expect(await a.named('Recoverable'), isNotNull);
+        expect(a.sync.error.value, isNull);
       },
     );
 
@@ -720,7 +827,7 @@ void main() {
       );
     }
 
-    test('replay is scoped to the current account', () async {
+    test('replay belongs to the confirmed server and user', () async {
       await a.sync.run();
       await rejectRecoverable();
       await server.push([recoverable]);
@@ -728,13 +835,22 @@ void main() {
       await (await a.raw).execute('DROP TRIGGER reject_recoverable');
 
       server.account = 'other';
-      await a.sync.run(retryRejected: true);
+      expect(await a.sync.run(retryRejected: true), isFalse);
+      expect(a.sync.error.value, isA<SyncAccountMismatch>());
       expect(await a.named('Recoverable'), isNull);
-      expect(a.sync.error.value, isNull);
-      expect((await rejected()).single['account'], 'me');
 
       server.account = 'me';
-      await a.sync.run(retryRejected: true);
+      await a.sync.drain();
+      final other = FakeServer(address: 'https://other.example');
+      a.sync.bind(other);
+      expect(await a.sync.run(retryRejected: true), isFalse);
+      expect(a.sync.error.value, isA<SyncAccountMismatch>());
+      expect(await a.named('Recoverable'), isNull);
+      expect((await rejected()).single['account'], owner());
+
+      await a.sync.drain();
+      a.sync.bind(server);
+      expect(await a.sync.run(retryRejected: true), isTrue);
       expect(await a.named('Recoverable'), isNotNull);
       expect(await rejected(), isEmpty);
     });
@@ -750,7 +866,7 @@ void main() {
       final result = await a.sync.store.apply(
         [row, compatible],
         cursor + 2,
-        account: 'me',
+        account: owner(),
       );
       expect(result, (changed: true, rejected: 1));
       expect(await a.named('Compatible'), isNotNull);
@@ -810,6 +926,28 @@ void main() {
       );
     });
 
+    test('draining waits for an upload bound to the old server', () async {
+      final old = server.kept = _PausedFiles();
+      await a.attach('Receipt', folder, 'paid');
+      await a.sync.run();
+      await old.uploading.future;
+
+      var drained = false;
+      final drain = a.sync.drain().then((_) => drained = true);
+      expect(await a.sync.run(), isFalse);
+      expect(drained, isFalse);
+      old.release.complete();
+      await drain;
+      expect(old.kept.keys, [folder]);
+
+      final second = FakeServer(address: 'https://other.example');
+      second.kept = FakeFiles();
+      a.sync.bind(second);
+      await a.round();
+      expect(second.kept!.kept, isEmpty);
+      expect(a.sync.error.value, isA<SyncAccountMismatch>());
+    });
+
     test('a file goes up once, and only after its row', () async {
       await a.attach('Receipt', folder, 'paid');
       expect(await server.pull(0, 500), isEmpty);
@@ -820,19 +958,33 @@ void main() {
       expect(server.kept!.kept[folder]!.$2, made, reason: 'not sent again');
     });
 
-    test('a file no task names goes from the server after a day', () async {
+    test('a stale device leaves a referenced cloud file available', () async {
+      await b.round();
+      final store = server.kept!
+        ..now = DateTime.now().subtract(const Duration(days: 2));
+      await a.attach('Receipt', folder, 'paid');
+      await a.round();
+
+      expect(await b.named('Receipt'), isNull);
+      // A file pass can run before this device has pulled the new task.
+      expect(await b.sync.files.carry(store), isFalse);
+      expect(store.kept, contains(folder));
+
+      await b.round();
+      expect(await b.copyOf(folder).readAsString(), 'paid');
+    });
+
+    test('removing an attachment leaves cloud cleanup to the server', () async {
+      final store = server.kept!
+        ..now = DateTime.now().subtract(const Duration(days: 2));
       final task = await a.attach('Receipt', folder, 'paid');
       await a.round();
+      expect(store.kept, contains(folder));
+
       await a.db.update(task.copyWith(attachments: const []));
       await a.round();
-      expect(server.kept!.kept, contains(folder), reason: 'a day to be named');
-
-      final store = server.kept!;
-      await a.sync.files.carry(
-        store,
-        now: DateTime.now().add(const Duration(days: 1, minutes: 1)),
-      );
-      expect(store.kept, isEmpty);
+      expect((await a.named('Receipt'))!.attachments, isEmpty);
+      expect(store.kept, contains(folder));
     });
 
     test('a file named anywhere but its own folder is left alone', () {
@@ -844,4 +996,30 @@ void main() {
       expect(FileSync.keyOf(named('$folder/a/b')), isNull);
     });
   });
+}
+
+class _PausedPullServer extends FakeServer {
+  final pulling = Completer<void>();
+  final release = Completer<void>();
+  int pulls = 0;
+
+  @override
+  Future<List<SyncRow>> pull(int since, int page) async {
+    pulls++;
+    if (!pulling.isCompleted) pulling.complete();
+    await release.future;
+    return super.pull(since, page);
+  }
+}
+
+class _PausedFiles extends FakeFiles {
+  final uploading = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<void> put(String key, File file, String mime) async {
+    uploading.complete();
+    await release.future;
+    await super.put(key, file, mime);
+  }
 }

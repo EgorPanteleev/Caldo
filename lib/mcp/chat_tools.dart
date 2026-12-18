@@ -176,7 +176,7 @@ class SupabaseChatDesk implements ChatDesk {
 
   @override
   Future<void> send(Map<String, Object?> row) async =>
-      (await _db).from('chat_in').insert(row);
+      (await _db).from('chat_in').insert({'key': newUuid(), ...row});
 
   @override
   Future<void> sendImage(
@@ -200,6 +200,7 @@ class SupabaseChatDesk implements ChatDesk {
       await db.from('chat_in').insert({
         'chat_id': chat,
         'kind': 'picture',
+        'key': newUuid(),
         'data': caption,
         'files': [image],
       });

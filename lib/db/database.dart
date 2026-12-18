@@ -200,9 +200,11 @@ class AppDatabase {
         }
         if (oldVersion < 18) {
           await _addSyncRecovery(db);
-          // Earlier releases advanced past rejected rows. Read the server's
-          // current rows once more so those versions can be recovered.
-          await db.update(_syncState, {'cursor': 0});
+          // Replay for confirmed server-and-user keys to recover earlier
+          // skips. A legacy user ID keeps its cursor until confirmation.
+          await db.update(_syncState, {
+            'cursor': 0,
+          }, where: "account LIKE '[%'");
         }
       },
     );

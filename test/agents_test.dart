@@ -27,6 +27,7 @@ import 'package:caldo/theme/effects.dart' show Effect, EffectKind, Surface;
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/surface_places.dart';
 import 'package:caldo/widgets/chat_usage.dart';
+import 'package:caldo/widgets/glass.dart';
 import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/limit_ring.dart';
 import 'package:caldo/widgets/quick_add_bar.dart' show BarFoot, BarRoom;
@@ -960,6 +961,30 @@ IFS= read -r unused
       expect(used.cost, isNull);
       expect([for (final l in used.limits) l.used], [0.12, 0.03]);
       expect([for (final l in used.limits) l.span], [300, 10080]);
+    });
+
+    test('a Codex feature bucket leaves the shared account limits intact', () {
+      final heard = _Heard();
+      final talk = CodexTalk(
+        const ChatAsk(id: 'c', agent: 'codex'),
+        heard,
+        dir: '/tmp',
+      );
+      void update(Map<String, Object?> limits) => talk.take({
+        'method': 'account/rateLimits/updated',
+        'params': {'rateLimits': limits},
+      });
+      update({
+        'limitId': 'codex',
+        'primary': {'usedPercent': 42, 'windowDurationMins': 10080},
+        'secondary': null,
+      });
+      update({
+        'limitId': 'codex_other',
+        'primary': {'usedPercent': 75, 'windowDurationMins': 300},
+      });
+      expect(heard.counted.limits.single.used, 0.42);
+      expect(heard.counted.limits.single.span, 10080);
     });
 
     test('a turn ended on background work waits on it, not finished', () {
@@ -4283,6 +4308,40 @@ IFS= read -r unused
       ]);
     });
 
+    test('a single Codex weekly window replaces the earlier two windows', () {
+      final previous = [
+        limitRow('primary', 0.4, minutes: 300),
+        limitRow('secondary', 0.3, minutes: 10080),
+      ];
+      final weekly = codexLimitRows({
+        'planType': 'prolite',
+        'primary': {
+          'usedPercent': 42,
+          'windowDurationMins': 10080,
+          'resetsAt': 1795400000,
+        },
+        'secondary': null,
+      });
+      final limits = mergeAccountLimits('codex', previous, weekly);
+      expect(limits, [
+        limitRow('primary', 0.42, minutes: 10080, resets: 1795400000),
+      ]);
+      expect(mergeAccountLimits('codex', limits, previous), previous);
+    });
+
+    test('a partial Claude update keeps the other account windows', () {
+      final fiveHours = limitRow('five_hour', 0.2);
+      final weekly = limitRow('seven_day', 0.4);
+      expect(
+        mergeAccountLimits(
+          'claude',
+          [fiveHours, limitRow('seven_day', 0.3)],
+          [weekly],
+        ),
+        [fiveHours, weekly],
+      );
+    });
+
     test('a limit whose window started again reads as used up to nothing', () {
       final past = DateTime.now().subtract(const Duration(minutes: 1));
       final ahead = DateTime.now().add(const Duration(hours: 1));
@@ -4743,6 +4802,22 @@ IFS= read -r unused
       );
       await tester.pump(const Duration(milliseconds: 300));
     }
+
+    testWidgets('a saved Codex duplicate shows one weekly limit', (
+      tester,
+    ) async {
+      final usage = ChatUsage.of({
+        'limits': [
+          limitRow('primary', 0.42, minutes: 10080),
+          limitRow('secondary', 0.3, minutes: 10080),
+        ],
+      })!;
+      final s = S.forCode('en');
+      await pump(tester, 'en', Scaffold(body: AccountLimits(usage: usage)));
+      expect(find.text(s.usageWeekly), findsOneWidget);
+      expect(find.text('42%'), findsOneWidget);
+      expect(limitsLine(s, usage), '${s.usageWeekShort} 42%');
+    });
 
     testWidgets('lends the tab bar its plus for a new chat', (tester) async {
       final s = S.forCode('en');
@@ -5287,7 +5362,9 @@ IFS= read -r unused
       expect(tool.body, {'name': 'Shell', 'done': true, 'output': 'Finished'});
     });
 
-    testWidgets('the head\'s islands float over the talk', (tester) async {
+    testWidgets('the chat fades behind its floating islands and message field', (
+      tester,
+    ) async {
       const insets = FakeViewPadding(top: 90, bottom: 72);
       tester.view.viewPadding = insets;
       tester.view.padding = insets;
@@ -5330,8 +5407,7 @@ IFS= read -r unused
           ..chats = const [];
       });
       await pump(tester, 'en', const ChatScreen(chat: 'floating'));
-      // Nothing behind them: the talk runs up under the islands, kept
-      // clear of them at rest by its padding.
+      // The talk runs up under the islands, kept clear at rest by its padding.
       final head = tester.getRect(
         find.ancestor(of: find.text('Floating'), matching: find.byType(Island)),
       );
@@ -5354,10 +5430,52 @@ IFS= read -r unused
       expect(head.top, greaterThanOrEqualTo(screen.top + 30));
       final bottom = screen.bottom;
       expect(tester.getRect(viewport).bottom, closeTo(bottom, 1));
-      expect(
-        tester.getRect(find.byType(TextField)).bottom,
-        lessThan(bottom - 24),
+      final field = find.byType(TextField);
+      final fieldBounds = tester.getRect(field);
+      expect(fieldBounds.bottom, lessThan(bottom - 24));
+
+      final topFade = find.byWidgetPredicate((w) => w is EdgeFade && w.atTop);
+      final bottomFade = find.byWidgetPredicate(
+        (w) => w is EdgeFade && !w.atTop,
       );
+      final topBounds = tester.getRect(topFade);
+      final bottomBounds = tester.getRect(bottomFade);
+      expect(topBounds.top, screen.top);
+      expect(topBounds.bottom, greaterThan(head.bottom));
+      expect(bottomBounds.top, lessThan(fieldBounds.top));
+      expect(bottomBounds.bottom, bottom);
+      for (final (fade, inner, edge) in [
+        (topFade, Alignment.bottomCenter, Alignment.topCenter),
+        (bottomFade, Alignment.topCenter, Alignment.bottomCenter),
+      ]) {
+        final paint = find.descendant(
+          of: fade,
+          matching: find.byType(DecoratedBox),
+        );
+        expect(paint.hitTestable(), findsNothing);
+        final box =
+            tester.widget<DecoratedBox>(paint).decoration as BoxDecoration;
+        final gradient = box.gradient! as LinearGradient;
+        final grey = AppTheme.of(tester.element(paint)).panelHi;
+        expect(gradient.begin, inner);
+        expect(gradient.end, edge);
+        expect(gradient.colors, [
+          grey.withValues(alpha: 0),
+          grey.withValues(alpha: 0.8),
+        ]);
+      }
+
+      // The bottom fade stays behind the field as the keyboard lifts it.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+      tester.view.padding = const FakeViewPadding(top: 90);
+      await tester.pump();
+      final lift = fieldBounds.bottom - tester.getRect(field).bottom;
+      expect(lift, closeTo(176, 1));
+      expect(tester.getRect(bottomFade), bottomBounds.translate(0, -lift));
+      expect(tester.getRect(topFade), topBounds);
+      tester.view.resetViewInsets();
+      tester.view.padding = insets;
+      await tester.pump();
 
       agents.workers = [
         AgentWorker(
@@ -5373,6 +5491,7 @@ IFS= read -r unused
 
       final notice = find.textContaining('Desk has been offline since');
       expect(notice, findsOneWidget);
+      expect(bottomFade, findsNothing);
       expect(tester.widget<TalkView>(find.byType(TalkView)).bottomOverlap, 0);
       expect(
         tester.getRect(viewport).bottom,
@@ -5547,12 +5666,14 @@ IFS= read -r unused
     group('a line over a chat\'s channel', () {
       late List<http.Request> requests;
       late int insertStatus;
+      late Completer<void>? firstInsert;
       late List<Map<String, dynamic>> queued;
       late SupabaseClient client;
 
       setUp(() {
         requests = [];
         insertStatus = 201;
+        firstInsert = null;
         queued = [];
         client = SupabaseClient(
           'https://example.invalid',
@@ -5566,6 +5687,9 @@ IFS= read -r unused
             requests.add(request);
             final path = request.url.path;
             if (path == '/rest/v1/chat_in' && request.method == 'POST') {
+              if ((jsonDecode(request.body) as Map)['data'] == 'First') {
+                await firstInsert?.future;
+              }
               return http.Response('', insertStatus, request: request);
             }
             if (path == '/rest/v1/chat_in') {
@@ -5600,6 +5724,25 @@ IFS= read -r unused
         expect(TalkFeed.pending(feed.items.single), isTrue);
         feed.dispose();
       });
+
+      test(
+        'a second input waits for the first insert in the same chat',
+        () async {
+          final gate = firstInsert = Completer<void>();
+          final first = Agents.instance.line('ordered', 'First');
+          final second = Agents.instance.line('ordered', 'Second');
+          await Future<void>.delayed(Duration.zero);
+          expect(requests.where(inserted), hasLength(1));
+          gate.complete();
+          await Future.wait([first, second]);
+          final rows = requests
+              .where(inserted)
+              .map((r) => jsonDecode(r.body) as Map)
+              .toList();
+          expect(rows.map((r) => r['data']), ['First', 'Second']);
+          expect(rows.map((r) => r['key']).toSet(), hasLength(2));
+        },
+      );
 
       test('is never broadcast, and taken back, when its row fails', () async {
         insertStatus = 500;

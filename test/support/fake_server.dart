@@ -10,6 +10,11 @@ import 'package:caldo/services/sync.dart';
 /// the winner handed back on the next pull.
 class FakeServer extends SyncServer {
   @override
+  final String address;
+
+  FakeServer({this.address = 'https://test.example'});
+
+  @override
   String? account = 'me';
 
   /// Kept files, once a test gives the server somewhere to keep them.
@@ -77,9 +82,7 @@ class FakeFiles implements FileStore {
   var now = DateTime.now();
 
   @override
-  Future<Map<String, DateTime>> list() async => {
-    for (final MapEntry(:key, value: (_, made)) in kept.entries) key: made,
-  };
+  Future<Set<String>> list() async => kept.keys.toSet();
 
   @override
   Future<void> put(String key, File file, String mime) async =>
@@ -87,7 +90,4 @@ class FakeFiles implements FileStore {
 
   @override
   Future<Uint8List?> get(String key) async => kept[key]?.$1;
-
-  @override
-  Future<void> remove(List<String> keys) async => keys.forEach(kept.remove);
 }

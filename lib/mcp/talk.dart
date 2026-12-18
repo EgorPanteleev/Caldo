@@ -147,28 +147,30 @@ abstract class Talk {
   /// the agent ahead of [text] but not shown in the chat: what a subchat
   /// is to know of its parent's. [shownAs] is its item's body in place
   /// of the words told: an edit's, shown as a note of it.
-  void say(
+  Future<void> say(
     String text, {
     String? id,
     List<Given> files = const [],
     Map? sender,
     String? before,
     Map<String, Object?>? shownAs,
+    bool confirm = false,
   });
 
   /// [choice] is `allow`, `always` or `deny`; or `answer` to questions
   /// asked of the user, [answers] by each question's words.
-  void answer(
+  Future<void> answer(
     String ask,
     String choice, {
     Map<String, String> answers = const {},
+    bool confirm = false,
   });
-  void interrupt();
+  Future<void> interrupt({bool confirm = false});
 
   /// What was said summed up by its program, as Claude's `/compact` does:
   /// the session goes on from the summary. Asked between turns, it ends
   /// as a turn of its own.
-  void compact();
+  Future<void> compact({bool confirm = false});
 
   Future<void> close();
 
@@ -240,10 +242,17 @@ abstract class Talk {
     }
   }
 
-  void _write(Map<String, Object?> message) {
+  Future<void> _write(Map<String, Object?> message, {bool confirm = false}) {
     // Read again, it was answered when it was said.
-    if (_replay != null) return;
-    _kept?.write(jsonEncode(message));
+    if (_replay != null) return Future.value();
+    final kept = _kept;
+    if (kept == null) {
+      return confirm
+          ? Future.error(StateError('The program is disconnected.'))
+          : Future.value();
+    }
+    final written = kept.write(jsonEncode(message));
+    return confirm ? written : written.then((_) {}, onError: (Object _) {});
   }
 
   Future<void> _stop() async {
@@ -368,13 +377,14 @@ class ClaudeTalk extends Talk {
   var _asked = 0;
 
   @override
-  void say(
+  Future<void> say(
     String text, {
     String? id,
     List<Given> files = const [],
     Map? sender,
     String? before,
     Map<String, Object?>? shownAs,
+    bool confirm = false,
   }) {
     sink.item(
       id ?? 'u${DateTime.now().microsecondsSinceEpoch}',
@@ -382,7 +392,7 @@ class ClaudeTalk extends Talk {
       shownAs ?? saidBody(text, files, sender: sender),
     );
     sink.stands('running');
-    _write({
+    return _write({
       'type': 'user',
       'message': {
         'role': 'user',
@@ -393,7 +403,7 @@ class ClaudeTalk extends Talk {
       },
       'parent_tool_use_id': null,
       'session_id': '',
-    });
+    }, confirm: confirm);
   }
 
   final _asks = <String, Map>{};
@@ -407,20 +417,21 @@ class ClaudeTalk extends Talk {
   }
 
   @override
-  void answer(
+  Future<void> answer(
     String id,
     String choice, {
     Map<String, String> answers = const {},
+    bool confirm = false,
   }) {
     final request = _asks.remove(id);
-    if (request == null) return;
+    if (request == null) return Future.value();
     final body = request['body'] as Map<String, Object?>;
     sink.item(id, 'ask', {
       ...body,
       'answer': choice,
       if (answers.isNotEmpty) 'answers': answers,
     });
-    _write({
+    final sent = _write({
       'type': 'control_response',
       'response': {
         'subtype': 'success',
@@ -431,28 +442,29 @@ class ClaudeTalk extends Talk {
           answers: answers,
         ),
       },
-    });
+    }, confirm: confirm);
     sink.stands(_asks.isEmpty ? 'running' : 'asking');
+    return sent;
   }
 
   @override
-  void interrupt() => _write({
+  Future<void> interrupt({bool confirm = false}) => _write({
     'type': 'control_request',
     'request_id': 'stop${_asked++}',
     'request': {'subtype': 'interrupt'},
-  });
+  }, confirm: confirm);
 
   /// Claude takes its own commands as words in `-p` too: it compacts and
   /// ends a turn of its own with no answer.
   @override
-  void compact() {
+  Future<void> compact({bool confirm = false}) {
     sink.stands('running', note: 'Compacting context');
-    _write({
+    return _write({
       'type': 'user',
       'message': {'role': 'user', 'content': '/compact'},
       'parent_tool_use_id': null,
       'session_id': '',
-    });
+    }, confirm: confirm);
   }
 
   @override
@@ -1207,13 +1219,14 @@ class CodexTalk extends Talk {
   }
 
   @override
-  void say(
+  Future<void> say(
     String text, {
     String? id,
     List<Given> files = const [],
     Map? sender,
     String? before,
     Map<String, Object?>? shownAs,
+    bool confirm = false,
   }) {
     sink.item(
       id ?? 'u${DateTime.now().microsecondsSinceEpoch}',
@@ -1225,13 +1238,17 @@ class CodexTalk extends Talk {
       withSender(withFiles(text, files), sender),
     );
     _pendingInput++;
-    _sending = _sending.then((_) => _send(input)).whenComplete(() {
-      _pendingInput--;
-      sink.inputSettled(this);
-    });
+    final sent = _sending
+        .then((_) => _send(input, confirm: confirm))
+        .whenComplete(() {
+          _pendingInput--;
+          sink.inputSettled(this);
+        });
+    _sending = sent.then((_) {}, onError: (Object _) {});
+    return sent;
   }
 
-  Future<void> _send(String text) async {
+  Future<void> _send(String text, {required bool confirm}) async {
     final thread = _thread;
     final turn = _turn;
     try {
@@ -1256,23 +1273,26 @@ class CodexTalk extends Talk {
         sink.turnEnded('', failed: true);
         sink.stands('idle');
       }
+      if (confirm) rethrow;
     }
   }
 
   @override
-  void answer(
+  Future<void> answer(
     String id,
     String choice, {
     Map<String, String> answers = const {},
+    bool confirm = false,
   }) {
     final asked = _asks.remove(id);
-    if (asked == null) return;
+    if (asked == null) return Future.value();
     sink.item(id, 'ask', {...asked.body, 'answer': choice});
-    _write({
+    final sent = _write({
       'id': asked.id,
       'result': codexVerdict(asked.method, asked.params, choice),
-    });
+    }, confirm: confirm);
     sink.stands(_asks.isEmpty ? 'running' : 'asking');
+    return sent;
   }
 
   @override
@@ -1301,21 +1321,20 @@ class CodexTalk extends Talk {
   }
 
   @override
-  void interrupt() {
+  Future<void> interrupt({bool confirm = false}) async {
     final thread = _thread, turn = _turn;
     if (thread == null || turn == null) return;
-    unawaited(
-      _call('turn/interrupt', {
-        'threadId': thread,
-        'turnId': turn,
-      }).catchError((_) => const <String, Object?>{}),
-    );
+    try {
+      await _call('turn/interrupt', {'threadId': thread, 'turnId': turn});
+    } catch (_) {
+      if (confirm) rethrow;
+    }
   }
 
   /// Codex compacts as a turn of its own (`thread/compacted` says so).
   @override
-  void compact() {
-    _sending = _sending.then((_) async {
+  Future<void> compact({bool confirm = false}) {
+    final sent = _sending.then((_) async {
       final thread = _thread;
       try {
         if (thread == null || _kept == null) {
@@ -1327,8 +1346,11 @@ class CodexTalk extends Talk {
         sink.item('e${_next++}', 'note', {'text': '$e', 'error': true});
         sink.turnEnded('', failed: true);
         sink.stands('finished');
+        if (confirm) rethrow;
       }
     });
+    _sending = sent.then((_) {}, onError: (Object _) {});
+    return sent;
   }
 
   @override
@@ -1455,10 +1477,13 @@ class CodexTalk extends Talk {
     );
   }
 
-  /// The account's limits: a short window and a long one, each a percent
-  /// used and when it starts again.
+  /// The account's limits: each window's percent used and when it starts
+  /// again.
   void _limits(Map limits) {
     _limited = limits;
+    // An extra bucket can stop this turn, but the account display shows
+    // the shared Codex allowance.
+    if (limits['limitId'] case final String id when id != 'codex') return;
     final rows = codexLimitRows(limits);
     if (rows.isEmpty) return;
     sink.usage(

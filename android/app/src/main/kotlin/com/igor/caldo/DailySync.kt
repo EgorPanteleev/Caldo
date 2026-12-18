@@ -1,6 +1,8 @@
 package com.igor.caldo
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -25,12 +27,9 @@ import kotlinx.coroutines.withContext
  * Twice a day, with a network: Android puts off a job of a little-used app
  * to once a day or so, and the slack keeps a round inside every day.
  *
- * The round is run by whichever engine holds the session. With the app's
- * engine alive (open, or only put away) it is asked to, through [app]; a
- * second engine renewing the same session would spend the refresh token the
- * first still holds, and Supabase takes a token used twice as stolen and
- * ends the session. Otherwise the widget's engine ([Headless]) runs it,
- * renews the session if it must and keeps the new one where the app reads it.
+ * An attached app engine normally handles the round. If it starts during a
+ * headless round, it waits before restoring auth, even if WorkManager has
+ * already timed out or cancelled its own wait for that round.
  */
 class DailySync(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
@@ -42,7 +41,7 @@ class DailySync(context: Context, params: WorkerParameters) :
                 // error, or a wait run out, is tried again.
                 if (going.isActive) going.resume(result == true)
             }
-            val app = app
+            val app = engines.foreground
             if (app != null) {
                 app.invokeMethod(
                     "sync",
@@ -56,7 +55,7 @@ class DailySync(context: Context, params: WorkerParameters) :
                         override fun notImplemented() = answer(false)
                     },
                 )
-            } else {
+            } else if (engines.beginHeadless()) {
                 // The widget's engine has no activity to ask where the
                 // attachments are kept.
                 val attachments = File(applicationContext.filesDir, Attachments.DIR).path
@@ -65,8 +64,11 @@ class DailySync(context: Context, params: WorkerParameters) :
                     "sync",
                     mapOf("attachments" to attachments),
                     PATIENCE,
-                    answer,
+                    settled = engines::endHeadless,
+                    done = answer,
                 )
+            } else {
+                answer(false)
             }
         }
         // Offline after all, or the server asleep: again in a while rather
@@ -84,8 +86,30 @@ class DailySync(context: Context, params: WorkerParameters) :
          */
         private const val PATIENCE = 8 * 60_000L
 
-        /** The app's own engine, while there is one; set by [MainActivity]. */
-        var app: MethodChannel? = null
+        internal val engines = SyncEngines<MethodChannel>()
+
+        /** Dart answers only after auth stops and the last token reaches disk. */
+        internal fun retire(engine: MethodChannel, dispose: () -> Unit) {
+            val main = Handler(Looper.getMainLooper())
+            engines.retire(engine, shutdown = { finished ->
+                fun ask() {
+                    engine.invokeMethod("retire", null, object : MethodChannel.Result {
+                        override fun success(result: Any?) {
+                            if (result == true) finished() else retry()
+                        }
+
+                        override fun error(code: String, message: String?, details: Any?) = retry()
+
+                        override fun notImplemented() = retry()
+
+                        private fun retry() {
+                            main.postDelayed({ ask() }, 1_000L)
+                        }
+                    })
+                }
+                ask()
+            }, dispose = dispose)
+        }
 
         /** While signed in. Kept as it is if already booked. */
         fun keep(context: Context) {

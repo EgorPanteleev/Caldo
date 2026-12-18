@@ -1,0 +1,477 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:caldo/mcp/agents.dart';
+import 'package:caldo/mcp/chat_inbox.dart';
+import 'package:caldo/mcp/remote.dart';
+import 'package:caldo/mcp/talk.dart';
+import 'package:caldo/mcp/terminal.dart';
+import 'package:caldo/mcp/worker.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:supabase/supabase.dart';
+
+const _chat = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1';
+const _worker = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+const _oneTurn = r'''
+reply() {
+  id=${1#*\"id\":}
+  printf '{"id":%s,"result":%s}\n' "${id%%,*}" "$2"
+}
+IFS= read -r initialize
+reply "$initialize" '{}'
+IFS= read -r initialized
+IFS= read -r thread
+reply "$thread" '{"thread":{"id":"inbox-thread"}}'
+IFS= read -r turn
+printf '%s' "$turn" > accepted
+reply "$turn" '{"turn":{"id":"turn-1"}}'
+IFS= read -r unused
+''';
+
+class _InboxServer {
+  _InboxServer({bool started = false}) {
+    row['delivery_started'] = started;
+  }
+
+  final row = <String, Object?>{
+    'id': 42,
+    'chat_id': _chat,
+    'key': 'send-42',
+    'kind': 'line',
+    'data': 'Tell me the time.',
+  };
+  final events = <String>[];
+  String? issue;
+  bool pending = true;
+  bool loseAcknowledgement = false;
+  Future<void> Function()? atAcknowledgement;
+  http.Response Function(http.Request)? download;
+
+  late final client = SupabaseClient(
+    'http://localhost:54321',
+    'test-key',
+    authOptions: const AuthClientOptions(autoRefreshToken: false),
+    httpClient: MockClient((request) async {
+      if (request.url.path.startsWith('/storage/v1/object/') &&
+          request.method == 'GET' &&
+          download != null) {
+        return download!(request);
+      }
+      final method = request.url.pathSegments.last;
+      http.Response answer(Object? value) =>
+          http.Response(jsonEncode(value), 200, request: request);
+      switch (method) {
+        case 'chat_inbox_open':
+          events.add('open');
+          return answer(true);
+        case 'chat_inbox_schedule':
+          events.add('schedule');
+          return answer({'next_at': null});
+        case 'chat_inbox_claim':
+          events.add('claim');
+          return answer([if (pending) row]);
+        case 'chat_inbox_begin':
+          events.add('begin');
+          row['delivery_started'] = true;
+          return answer(true);
+        case 'chat_inbox_finish':
+          final args = jsonDecode(request.body) as Map;
+          if (args['p_retry'] == true) {
+            events.add('retry');
+            return answer(true);
+          }
+          await atAcknowledgement?.call();
+          events.add('finish');
+          issue = args['p_issue'] as String?;
+          if (loseAcknowledgement) {
+            loseAcknowledgement = false;
+            return http.Response(
+              '{"message":"Lost acknowledgement."}',
+              500,
+              request: request,
+            );
+          }
+          pending = false;
+          return answer(true);
+        case 'chats':
+          if (request.method == 'PATCH') {
+            final row = jsonDecode(request.body) as Map;
+            if (row.containsKey('session') && row['session'] == null) {
+              events.add('context cleared');
+            }
+          }
+          return http.Response('', 204, request: request);
+        case 'chat_items':
+          if (request.method == 'GET') return answer([]);
+          final body = jsonDecode(request.body);
+          final rows = body is List ? body : [body];
+          for (final item in rows.cast<Map>()) {
+            if (item['id'] == 'usend-42') events.add('transcript');
+            if (item['id'] == 'inbox:line:send-42') events.add('delivery note');
+          }
+      }
+      return http.Response('', 204, request: request);
+    }),
+  );
+}
+
+class _Remote implements SupabaseRemote {
+  _Remote(this.client);
+
+  @override
+  final SupabaseClient client;
+
+  @override
+  Future<SupabaseClient> signedIn() async => client;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  test('an error before handoff retries the same command', () async {
+    final server = _InboxServer();
+    addTearDown(server.client.dispose);
+    final applied = <Object?>[];
+    var fails = true;
+    final inbox = ChatInbox(
+      _worker,
+      apply: (command, begin) async {
+        applied.add(command['id']);
+        if (fails) throw StateError('The program could not be opened yet.');
+        await begin();
+      },
+      report: (_, _) => fail('A safe retry should need no warning.'),
+      log: (_) {},
+    );
+
+    expect((await inbox.read(server.client, {_chat})).more, isFalse);
+    expect(server.events, ['open', 'schedule', 'claim', 'retry']);
+    fails = false;
+    expect((await inbox.read(server.client, {_chat})).more, isTrue);
+    expect(applied, [42, 42]);
+    expect(server.events, [
+      'open',
+      'schedule',
+      'claim',
+      'retry',
+      'schedule',
+      'claim',
+      'begin',
+      'finish',
+    ]);
+  });
+
+  test('a lost acknowledgement only repeats the acknowledgement', () async {
+    final server = _InboxServer()..loseAcknowledgement = true;
+    addTearDown(server.client.dispose);
+    var sent = 0;
+    final inbox = ChatInbox(
+      _worker,
+      apply: (_, begin) async {
+        await begin();
+        sent++;
+      },
+      report: (_, _) => fail('The worker still knows delivery succeeded.'),
+      log: (_) {},
+    );
+    await expectLater(
+      inbox.read(server.client, {_chat}),
+      throwsA(isA<PostgrestException>()),
+    );
+    await inbox.read(server.client, {_chat});
+    expect(sent, 1);
+    expect(server.events.where((event) => event == 'finish'), hasLength(2));
+    expect(server.pending, isFalse);
+  });
+
+  test('a restarted worker reports a possibly delivered command', () async {
+    final server = _InboxServer(started: true);
+    addTearDown(server.client.dispose);
+    final reported = <String>[];
+    final inbox = ChatInbox(
+      _worker,
+      apply: (_, _) => fail('The recovered command must not be sent again.'),
+      report: (_, issue) async => reported.add(issue),
+      log: (_) {},
+    );
+    await inbox.read(server.client, {_chat});
+    expect(reported.single, contains('Delivery could not be confirmed'));
+    expect(server.issue, reported.single);
+    expect(server.events, ['open', 'schedule', 'claim', 'finish']);
+  });
+
+  test(
+    'an older server keeps the promoted copy through an interrupted move',
+    () async {
+      final booking = {
+        'id': 14,
+        'chat_id': _chat,
+        'key': 'booking',
+        'data': 'Scheduled',
+        'send_at': '2026-01-01T00:00:00Z',
+      };
+      Map<String, Object?>? copy;
+      var booked = true;
+      var failDelete = true;
+      var copies = 0;
+      final client = SupabaseClient(
+        'http://localhost:54321',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) async {
+          final table = request.url.pathSegments.last;
+          http.Response response(Object? value, [int code = 200]) =>
+              http.Response(
+                value == null ? '' : jsonEncode(value),
+                code,
+                request: request,
+              );
+          if (table == 'chat_inbox_open') {
+            return response({
+              'code': 'PGRST202',
+              'message': 'Missing function',
+            }, 404);
+          }
+          if (table == 'chat_later') {
+            if (request.method == 'GET') return response([if (booked) booking]);
+            if (failDelete) {
+              failDelete = false;
+              return response({'message': 'Booking deletion lost.'}, 500);
+            }
+            booked = false;
+            return response([
+              {'id': 14},
+            ]);
+          }
+          if (table == 'chat_in') {
+            if (request.method == 'GET') return response([?copy]);
+            if (request.method == 'POST') {
+              copies++;
+              copy = {
+                ...(jsonDecode(request.body) as Map).cast<String, Object?>(),
+                'id': 42,
+              };
+              return response({'id': 42}, 201);
+            }
+            copy = null;
+            return response(null, 204);
+          }
+          return response({'message': 'Unexpected request'}, 500);
+        }),
+      );
+      addTearDown(client.dispose);
+      final delivered = <Object?>[];
+      ChatInbox reader() => ChatInbox(
+        _worker,
+        apply: (command, begin) async {
+          await begin();
+          delivered.add(command['key']);
+        },
+        report: (_, _) => fail('The worker stopped before handoff.'),
+        log: (_) {},
+      );
+
+      await expectLater(
+        reader().read(client, {_chat}),
+        throwsA(isA<PostgrestException>()),
+      );
+      expect(delivered, isEmpty);
+      await reader().read(client, {_chat});
+      expect(delivered, ['booking']);
+      expect(copies, 1);
+      expect(booked, isFalse);
+      expect(copy, isNull);
+    },
+  );
+
+  for (final MapEntry(key: failure, value: description) in {
+    'download':
+        'a temporary attachment download failure retries before handoff',
+    'write': 'a temporary attachment write failure retries before handoff',
+    'missing': 'a deleted attachment leaves a visible failure without handoff',
+  }.entries) {
+    test(description, () async {
+      final dir = Directory.systemTemp.createTempSync('caldo_inbox_attachment');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final server = _InboxServer();
+      addTearDown(server.client.dispose);
+      await server.client.auth.recoverSession(
+        jsonEncode({
+          'access_token': 'token',
+          'token_type': 'bearer',
+          'user': {'id': 'me'},
+        }),
+      );
+      server.row['files'] = [
+        {
+          'key': '$_chat/report',
+          'name': 'report.txt',
+          'mime': 'text/plain',
+          'size': 14,
+        },
+      ];
+      var downloads = 0;
+      server.download = (request) {
+        expect(request.url.path, endsWith('/me/$_chat/report'));
+        downloads++;
+        if (failure == 'missing') {
+          return http.Response(
+            '{"message":"Object not found"}',
+            400,
+            request: request,
+          );
+        }
+        if (failure == 'download' && downloads == 1) {
+          return http.Response(
+            'Temporarily unavailable',
+            503,
+            request: request,
+          );
+        }
+        return http.Response('report content', 200, request: request);
+      };
+
+      final tmux = Tmux(dir: dir.path);
+      final folder = '${tmux.givenOf(_chat)}/report';
+      final obstruction = File(folder);
+      if (failure == 'write') {
+        await obstruction.writeAsString('Blocking the directory');
+      }
+      final accepted = File('${dir.path}/accepted');
+      final attachment = File('$folder/report.txt');
+      final worker = Worker(
+        remote: _Remote(server.client),
+        tmux: tmux,
+        book: AgentBook(home: dir.path, config: dir.path),
+        state: WorkerState(File('${dir.path}/state')),
+        home: dir.path,
+        log: (_) {},
+      );
+      const ask = ChatAsk(id: _chat, title: 'Inbox', agent: 'codex');
+      final attached = await worker.attachTalkForTest(
+        ask,
+        const AgentSpec(id: 'codex', label: 'Codex', command: []),
+        (sink) =>
+            CodexTalk(ask, sink, dir: dir.path)..env = ['sh', '-c', _oneTurn],
+      );
+      addTearDown(attached.close);
+
+      if (failure == 'missing') {
+        expect(await worker.readInboxForTest(), isTrue);
+        expect(server.events, [
+          'open',
+          'schedule',
+          'claim',
+          'delivery note',
+          'finish',
+        ]);
+        expect(server.issue, contains('report.txt'));
+        expect(server.issue, contains('Message was not sent'));
+        expect(await accepted.exists(), isFalse);
+        expect(server.pending, isFalse);
+        return;
+      }
+
+      expect(await worker.readInboxForTest(), isFalse);
+      expect(server.events, ['open', 'schedule', 'claim', 'retry']);
+      expect(server.pending, isTrue);
+      expect(await accepted.exists(), isFalse);
+
+      if (failure == 'write') await obstruction.delete();
+      server.atAcknowledgement = () async {
+        final input = await accepted.readAsString();
+        expect(input, contains(attachment.path));
+        expect(input, isNot(contains('could not be fetched')));
+        expect(await attachment.readAsString(), 'report content');
+      };
+      expect(await worker.readInboxForTest(), isTrue);
+      expect(downloads, 2);
+      expect(server.events.where((event) => event == 'begin'), hasLength(1));
+      expect(server.events.where((event) => event == 'finish'), hasLength(1));
+      expect(server.pending, isFalse);
+    });
+  }
+
+  test(
+    'the worker acknowledges after Codex and the transcript have accepted the line',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('caldo_inbox_agent');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final server = _InboxServer();
+      addTearDown(server.client.dispose);
+      Worker launch() => Worker(
+        remote: _Remote(server.client),
+        tmux: Tmux(dir: dir.path),
+        book: AgentBook(home: dir.path, config: dir.path),
+        state: WorkerState(File('${dir.path}/state')),
+        home: dir.path,
+      );
+      const ask = ChatAsk(id: _chat, title: 'Inbox', agent: 'codex');
+      final accepted = File('${dir.path}/accepted');
+      server.atAcknowledgement = () async {
+        expect(await accepted.readAsString(), contains('Tell me the time.'));
+        expect(server.events, contains('transcript'));
+      };
+      final worker = launch();
+      final attached = await worker.attachTalkForTest(
+        ask,
+        const AgentSpec(id: 'codex', label: 'Codex', command: []),
+        (sink) =>
+            CodexTalk(ask, sink, dir: dir.path)..env = ['sh', '-c', _oneTurn],
+      );
+      var closed = false;
+      addTearDown(() async {
+        if (!closed) await attached.close();
+      });
+      expect(await worker.readInboxForTest(), isTrue);
+      expect(server.events.where((event) => event == 'begin'), hasLength(1));
+      expect(server.events.last, 'finish');
+
+      server.row.addAll({
+        'id': 43,
+        'kind': 'clear',
+        'key': 'clear-43',
+        'delivery_started': false,
+      });
+      server.pending = true;
+      server.atAcknowledgement = null;
+      expect(await worker.readInboxForTest(), isTrue);
+      expect(worker.state.deferred[_chat], 'clear');
+      expect(server.events, isNot(contains('context cleared')));
+      await attached.close();
+      closed = true;
+
+      final restarted = launch();
+      expect(restarted.state.deferred[_chat], 'clear');
+      final recovered = await restarted.attachTalkForTest(
+        ask,
+        const AgentSpec(id: 'codex', label: 'Codex', command: []),
+        (sink) => CodexTalk(ask, sink, dir: dir.path)
+          ..env = [
+            'sh',
+            '-c',
+            r"""
+reply() {
+  id=${1#*\"id\":}
+  printf '{"id":%s,"result":%s}\n' "${id%%,*}" "$2"
+}
+IFS= read -r initialize
+reply "$initialize" '{}'
+IFS= read -r initialized
+IFS= read -r thread
+reply "$thread" '{"thread":{"id":"recovered-thread"}}'
+IFS= read -r unused
+""",
+          ],
+      );
+      addTearDown(recovered.close);
+      await restarted.readInboxForTest();
+      expect(restarted.state.deferred, isEmpty);
+      expect(server.events, contains('context cleared'));
+    },
+  );
+}

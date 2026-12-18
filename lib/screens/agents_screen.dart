@@ -3846,8 +3846,24 @@ class _ChatScreenState extends State<ChatScreen> {
       );
     }
 
-    Widget compactComposer() =>
-        expanded ? SizedBox(height: _compactComposerHeight) : composer();
+    Widget compactComposer() {
+      if (expanded) return SizedBox(height: _compactComposerHeight);
+      final input = composer();
+      if (!composerFloats || Desk.wideOf(context)) return input;
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            top: -BarRoom.above,
+            bottom: -gestureInset,
+            child: const EdgeFade(),
+          ),
+          input,
+        ],
+      );
+    }
 
     final body = SafeArea(
       top: false,
@@ -3859,10 +3875,8 @@ class _ChatScreenState extends State<ChatScreen> {
         onCollapse: _collapseComposer,
         builder: (context, layout) => Column(
           children: [
-            // The head's islands float over what is said, nothing behind
-            // them but what passes under (asked 2026-12-09), as the
-            // projects over Agents' list do. The talk scrolls under them,
-            // its top kept clear of them at rest; the rest stands below.
+            // The talk scrolls under the islands and keeps them clear at
+            // rest. The fade reaches the status icons above them.
             Expanded(
               child: LayoutBuilder(
                 builder: (context, pane) {
@@ -3872,6 +3886,9 @@ class _ChatScreenState extends State<ChatScreen> {
                       ? layout.maxHeight - pane.maxHeight + gestureInset
                       : 0.0;
                   return GlassTop(
+                    underlay: (asChat || heldTalk) && talk != null
+                        ? const EdgeFade(atTop: true)
+                        : null,
                     below: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [

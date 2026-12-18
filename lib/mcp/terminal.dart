@@ -112,7 +112,7 @@ class Tmux {
   /// put them out.
   Future<void> keys(String chat, List<int> bytes) async {
     if (bytes.isEmpty) return;
-    await _tmux([
+    await _input([
       'send-keys',
       '-t',
       nameOf(chat),
@@ -127,7 +127,7 @@ class Tmux {
   Future<void> line(String chat, String text) async {
     final name = nameOf(chat);
     if (text.isNotEmpty) {
-      await _tmux([
+      await _input([
         'set-buffer',
         '-b',
         name,
@@ -144,7 +144,14 @@ class Tmux {
       ]);
       await Future<void>.delayed(const Duration(milliseconds: 150));
     }
-    await _tmux(['send-keys', '-t', name, 'Enter']);
+    await _input(['send-keys', '-t', name, 'Enter']);
+  }
+
+  Future<void> _input(List<String> args) async {
+    final result = await _tmux(args);
+    if (result.exitCode != 0) {
+      throw StateError('tmux could not deliver input: ${result.stderr}'.trim());
+    }
   }
 
   Future<void> resize(String chat, int cols, int rows) => _tmux([

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 import 'package:provider/provider.dart';
 
+import '../db/sync_store.dart' show SyncAccountMismatch;
 import '../l10n/strings.dart';
 import '../models/task_list.dart' show ListStyle;
 import '../data/holidays.dart';
@@ -770,9 +771,12 @@ class _SyncRows extends StatelessWidget {
         final server = account.server.value;
         final last = sync.lastSynced.value;
         final error = sync.error.value;
+        final confirmOwner = error is SyncAccountMismatch && error.legacyOwner;
         final syncing = sync.running.value;
         final status = switch ((syncing, error, last)) {
           (true, _, _) => s.syncing,
+          (_, SyncAccountMismatch(legacyOwner: true), _) => s.syncConfirmOwner,
+          (_, SyncAccountMismatch(), _) => s.syncOtherAccount,
           (_, SyncPartial(:final rejected), _) => s.syncPartial(rejected),
           (_, Object(), _) => s.syncFailed,
           (_, _, final DateTime at) => s.syncLast(
@@ -813,7 +817,9 @@ class _SyncRows extends StatelessWidget {
                   _Row(
                     icon: Icons.sync_rounded,
                     title: s.syncNow,
-                    onTap: () => sync.run(retryRejected: true),
+                    onTap: confirmOwner
+                        ? () => _confirmSyncOwner(context)
+                        : () => sync.run(retryRejected: true),
                   ),
                   if (account.admin.value)
                     _Row(
@@ -856,6 +862,39 @@ class _SyncRows extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+Future<void> _confirmSyncOwner(BuildContext context) async {
+  final session = Sync.instance.server;
+  final email = Account.instance.email.value;
+  if (session == null || email == null) return;
+  final s = S.of(context);
+  final confirmed = await showAppDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(s.syncConfirmOwner),
+      content: Text(
+        '${s.syncConfirmOwnerNote}\n\n${Account.nameIn(email)}\n'
+        '${session.address}',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text(s.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(s.syncNow),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true) return;
+  try {
+    await Account.instance.confirmLegacySync(session);
+  } catch (_) {
+    if (context.mounted) _say(context, s.syncUnreachable);
   }
 }
 

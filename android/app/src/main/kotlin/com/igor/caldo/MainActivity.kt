@@ -9,6 +9,8 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -128,6 +130,7 @@ class MainActivity : FlutterActivity() {
 
     /** Where the home-screen widget asks the app to go ([TodayWidget]). */
     private var launches: MethodChannel? = null
+    private var syncChannel: MethodChannel? = null
 
     /** A request to read the calendars, waiting on the user's answer. */
     private var askingCalendars: MethodChannel.Result? = null
@@ -408,17 +411,21 @@ class MainActivity : FlutterActivity() {
             }
         // Both ways: Dart books the daily round while signed in, and the
         // round, when it comes, is run here while this engine lives.
-        DailySync.app = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SYNC_CHANNEL)
-            .apply {
-                setMethodCallHandler { call, result ->
-                    when (call.method) {
-                        "keep" -> DailySync.keep(applicationContext)
-                        "stop" -> DailySync.stop(applicationContext)
-                        else -> return@setMethodCallHandler result.notImplemented()
-                    }
-                    result.success(null)
+        val sync = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SYNC_CHANNEL)
+        syncChannel = sync
+        DailySync.engines.attach(sync)
+        sync.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "foregroundReady" -> {
+                    DailySync.engines.whenReady(sync) { result.success(it) }
+                    return@setMethodCallHandler
                 }
+                "keep" -> DailySync.keep(applicationContext)
+                "stop" -> DailySync.stop(applicationContext)
+                else -> return@setMethodCallHandler result.notImplemented()
             }
+            result.success(null)
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ATTACHMENTS_CHANNEL)
             .setMethodCallHandler { call, result -> attachments.call(call, result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VAULT_CHANNEL)
@@ -459,12 +466,20 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    // The delegate detaches the Activity now. Dart must stay alive long
+    // enough to finish writing any token that its refresh just rotated.
+    override fun shouldDestroyEngineWithHost(): Boolean = false
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        // Gone with the engine: a round asked of it now would never answer,
-        // and the widget's engine takes the session over.
-        DailySync.app = null
+        val sync = syncChannel
+        syncChannel = null
         Push.dart = null
         super.cleanUpFlutterEngine(flutterEngine)
+        Handler(Looper.getMainLooper()).post {
+            // Run after the embedding detaches the Activity and its plugins.
+            if (sync == null) flutterEngine.destroy()
+            else DailySync.retire(sync, flutterEngine::destroy)
+        }
     }
 
     /**
