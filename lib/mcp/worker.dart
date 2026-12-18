@@ -299,6 +299,9 @@ class Worker {
   Future<void> takeAskedForTest(String chat, String from) =>
       _takeAsked(chat, from);
 
+  @visibleForTesting
+  Future<void> scanForTest() => _guard(_look);
+
   Future<({bool more, DateTime? next})> _readInbox(SupabaseClient db) async {
     // Restore a deferred clear before the next queued message could use
     // the old context after restart.
@@ -651,9 +654,11 @@ class Worker {
         .eq('worker_id', state.id)
         .eq('state', 'new');
     for (final row in asked) {
+      if (scoped?.revoked == true) return;
       await _takeAsked(row['id'] as String, 'new');
     }
     await _startDue();
+    if (scoped?.revoked == true) return;
     final (:more, :next) = await _readInbox(db);
     _nextLater?.cancel();
     if (next != null) {
@@ -679,9 +684,13 @@ class Worker {
           : requested;
       if (checked != null && checked.state != from) return;
     } on ScopedWorkerFailure catch (error) {
+      // The credential belongs to the worker, so revocation ends this scan
+      // and leaves every queued opening eligible after re-enrollment.
+      if (scoped?.revoked == true) rethrow;
       log('[${_short(id)}] automatic start will retry: $error');
       return;
     } on UndeliverableCommand catch (error) {
+      if (scoped?.revoked == true) return;
       final failed = await db
           .from('chats')
           .update({'state': 'failed', 'note': error.message})
@@ -698,6 +707,7 @@ class Worker {
     }
 
     // Use the claimed row so edits made while it was waiting are included.
+    if (scoped?.revoked == true) return;
     final claim = db
         .from('chats')
         .update({'state': 'running'})
@@ -753,7 +763,7 @@ class Worker {
   /// waits for that day — and ends those whose task went meanwhile.
   Future<void> _startDue() async {
     final caldo = this.caldo;
-    if (caldo == null) return;
+    if (caldo == null || scoped?.revoked == true) return;
     // Every write to a chat wakes the look, its worker's own among them:
     // the tasks are pulled for this a few times a minute at most.
     final now = DateTime.now();
@@ -770,6 +780,7 @@ class Worker {
     if (waiting.isEmpty) return;
     await caldo.refresh();
     for (final row in waiting) {
+      if (scoped?.revoked == true) return;
       final uuid = row['task_uuid'] as String?;
       final h = uuid == null
           ? null
@@ -1760,7 +1771,7 @@ class Worker {
     try {
       return await scoped?.status(chat);
     } on ScopedWorkerFailure catch (error) {
-      if (!error.permanent) rethrow;
+      if (!error.permanent || scoped?.revoked == true) rethrow;
       throw UndeliverableCommand(error.message);
     }
   }

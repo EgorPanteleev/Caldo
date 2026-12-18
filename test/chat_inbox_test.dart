@@ -2,16 +2,21 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:caldo/mcp/agents.dart';
+import 'package:caldo/mcp/book.dart';
 import 'package:caldo/mcp/chat_inbox.dart';
 import 'package:caldo/mcp/remote.dart';
 import 'package:caldo/mcp/scoped_worker.dart';
 import 'package:caldo/mcp/talk.dart';
 import 'package:caldo/mcp/terminal.dart';
+import 'package:caldo/mcp/tools.dart';
 import 'package:caldo/mcp/worker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase/supabase.dart';
+
+import 'support/fake_remote.dart';
+import 'support/fake_server.dart';
 
 const _chat = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1';
 const _worker = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -170,6 +175,167 @@ class _OpeningTalk extends Talk {
 }
 
 void main() {
+  for (final revokedDuring in ['new', 'waiting']) {
+    test(
+      'revocation during $revokedDuring scan preserves openings for re-enrollment',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('caldo_auto_revoked');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final tasks = FakeRemote(FakeServer());
+        const task = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+        await tasks.push([
+          const ServerRow(
+            table: 'tasks',
+            uuid: task,
+            updatedAt: 1,
+            data: {'title': 'Due task'},
+          ),
+        ]);
+        final states = [
+          if (revokedDuring == 'new') ...['new', 'new'],
+          'waiting',
+          'waiting',
+        ];
+        final rows = {
+          for (final (index, state) in states.indexed)
+            'dddddddd-dddd-4ddd-8ddd-ddddddddddd${index + 1}':
+                <String, Object?>{
+                  'id': 'dddddddd-dddd-4ddd-8ddd-ddddddddddd${index + 1}',
+                  'worker_id': _worker,
+                  'agent': 'shell',
+                  'mode': 'chat',
+                  'state': state,
+                  'prompt': 'Open ${index + 1}.',
+                  if (state == 'waiting') 'task_uuid': task,
+                },
+        };
+        final scans = <String>[];
+        final claims = <String>[];
+        final client = SupabaseClient(
+          'http://localhost:54321',
+          'test-key',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            timeout: const Duration(milliseconds: 100),
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+          ),
+          httpClient: MockClient((request) async {
+            final path = request.url.pathSegments.last;
+            final query = request.url.queryParameters;
+            final id = query['id']?.substring(3);
+            final state = query['state']?.substring(3);
+            http.Response answer(Object? value) =>
+                http.Response(jsonEncode(value), 200, request: request);
+            switch (path) {
+              case 'chats' when request.method == 'GET':
+                if (id != null) return answer([rows[id]!]);
+                scans.add(state!);
+                return answer([
+                  for (final row in rows.values)
+                    if (row['state'] == state) row,
+                ]);
+              case 'chats':
+                final row = rows[id]!;
+                if (state != row['state']) return answer(null);
+                final change = jsonDecode(request.body) as Map<String, dynamic>;
+                if (change['state'] == 'running') claims.add(id!);
+                row.addAll(change);
+                return answer(row);
+              case 'agent_allows':
+              case 'chat_items':
+                return answer([]);
+              case 'chat_inbox_open':
+                scans.add('inbox');
+                return answer(true);
+              case 'chat_inbox_schedule':
+                return answer({'next_at': null});
+              case 'chat_inbox_claim':
+                return answer([]);
+              default:
+                fail('Unexpected worker request: $path');
+            }
+          }),
+        );
+        addTearDown(client.dispose);
+        final checks = <String>[];
+        final talks = <_OpeningTalk>[];
+        final credentials = WorkerCredentialFile(dir.path);
+        Worker watcher({required bool revokeOnWake}) {
+          credentials.write(
+            WorkerCredential(
+              server: 'https://worker.example.invalid',
+              account: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+              worker: _worker,
+              token: (revokeOnWake ? 'c' : 'd') * 64,
+            ),
+          );
+          final access = ScopedWorker(
+            credentials.read()!,
+            client: MockClient((request) async {
+              expect(request.url.pathSegments.last, 'scoped_worker_chat');
+              final id = (jsonDecode(request.body) as Map)['p_chat'] as String;
+              checks.add(id);
+              if (revokeOnWake && checks.length == 2) {
+                return http.Response('{"code":"28000"}', 401);
+              }
+              return http.Response(
+                jsonEncode([
+                  {
+                    'id': id,
+                    'mode': rows[id]!['mode'],
+                    'state': rows[id]!['state'],
+                  },
+                ]),
+                200,
+              );
+            }),
+          );
+          addTearDown(access.close);
+          return Worker(
+            remote: _Remote(client),
+            caldo: Caldo(tasks),
+            scoped: access,
+            tmux: Tmux(dir: dir.path),
+            book: AgentBook(home: dir.path, config: dir.path),
+            state: WorkerState(File('${dir.path}/worker.json'))..id = _worker,
+            home: dir.path,
+            log: (_) {},
+            makeTalk: (_, ask, sink, dir, {given, promptFile}) {
+              final talk = _OpeningTalk(ask, sink, dir: dir);
+              talks.add(talk);
+              return talk;
+            },
+          );
+        }
+
+        final revoked = watcher(revokeOnWake: true);
+        await revoked.scanForTest();
+        expect(revoked.scoped!.revoked, isTrue);
+        expect(rows.values.map((row) => row['state']), states);
+        expect(rows.values.every((row) => row['note'] == null), isTrue);
+        expect(checks, [rows.keys.first, rows.keys.first]);
+        expect(claims, isEmpty);
+        expect(talks, isEmpty);
+        final expectedScans = [
+          'new',
+          if (revokedDuring == 'waiting') 'waiting',
+        ];
+        expect(scans, expectedScans);
+        await revoked.scanForTest();
+        expect(scans, expectedScans);
+
+        final enrolled = watcher(revokeOnWake: false);
+        await enrolled.scanForTest();
+        await enrolled.scanForTest();
+        expect(claims, rows.keys);
+        expect(talks.map((talk) => talk.starts), List.filled(rows.length, 1));
+        expect(talks.map((talk) => talk.openings.single), [
+          for (final row in rows.values) ('uopening', row['prompt']),
+        ]);
+      },
+    );
+  }
+
   for (final (source, wakeFailure) in [
     ('new', 503),
     ('waiting', 503),
@@ -197,7 +363,9 @@ void main() {
             final table = request.url.pathSegments.last;
             http.Response answer(Object? value) =>
                 http.Response(jsonEncode(value), 200, request: request);
-            if (table == 'chat_items') return answer([]);
+            if (table == 'chat_items' || table == 'agent_allows') {
+              return answer([]);
+            }
             expect(table, 'chats');
             if (request.method == 'GET') return answer([row]);
             final filter = request.url.queryParameters;
