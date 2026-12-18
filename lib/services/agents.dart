@@ -1047,6 +1047,19 @@ List<String> _strings(Object? list) => [
 // Keep the full database timestamp, including its fractional precision.
 typedef _ChatKey = ({String updatedAt, String id});
 
+/// A span skipped when the refreshed head has moved entirely past the old
+/// one. Keep its walk separate from the already loaded history below it.
+class _ChatHistoryGap {
+  final _ChatKey start;
+  final _ChatKey end;
+  final _after = <String?, _ChatKey?>{};
+
+  _ChatHistoryGap(this.start, this.end);
+
+  _ChatKey? next(String? project) =>
+      _after.containsKey(project) ? _after[project] : _after[null] ?? start;
+}
+
 /// The account's workers and chats, read from the server while the Agents
 /// tab is on show and kept up by realtime; nothing of it is stored here.
 class Agents extends ChangeNotifier {
@@ -1288,6 +1301,8 @@ class Agents extends ChangeNotifier {
   SupabaseClient? _listClient;
   String? _listAccount;
   _ChatKey? _historyStart;
+  _ChatKey? _recentNewest;
+  final _historyGaps = <_ChatHistoryGap>[];
   // A null cursor here means that this filter's history was exhausted.
   final _olderAfter = <String?, _ChatKey?>{};
   final _historyChats = <String>{};
@@ -1305,11 +1320,23 @@ class Agents extends ChangeNotifier {
       identical(_listClient, client) &&
       _listAccount == client?.auth.currentUser?.id;
 
+  _ChatHistoryGap? _nextHistoryGap(String? project) =>
+      _historyGaps.where((gap) => gap.next(project) != null).firstOrNull;
+
   bool hasOlderChats({String? project}) =>
-      _historyStart != null &&
       _isListClient(_client) &&
-      (!_olderAfter.containsKey(null) || _olderAfter[null] != null) &&
-      (!_olderAfter.containsKey(project) || _olderAfter[project] != null);
+      (_nextHistoryGap(project) != null ||
+          (_historyStart != null &&
+              (!_olderAfter.containsKey(null) || _olderAfter[null] != null) &&
+              (!_olderAfter.containsKey(project) ||
+                  _olderAfter[project] != null)));
+
+  static bool _newerThan(_ChatKey a, _ChatKey b) {
+    final time = DateTime.parse(
+      a.updatedAt,
+    ).compareTo(DateTime.parse(b.updatedAt));
+    return time > 0 || (time == 0 && a.id.compareTo(b.id) < 0);
+  }
 
   static _ChatKey _chatKey(Map<String, dynamic> row) =>
       (updatedAt: row['updated_at'] as String, id: row['id'] as String);
@@ -1318,6 +1345,7 @@ class Agents extends ChangeNotifier {
     SupabaseClient client, {
     required int limit,
     _ChatKey? before,
+    _ChatKey? until,
     bool open = false,
     String? project,
   }) async {
@@ -1325,10 +1353,17 @@ class Agents extends ChangeNotifier {
     if (open) query = query.not('state', 'in', '(ended,failed)');
     if (project != null) query = query.eq('project_id', project);
     if (before != null) {
-      query = query.or(
-        'updated_at.lt.${before.updatedAt},'
-        'and(updated_at.eq.${before.updatedAt},id.gt.${before.id})',
-      );
+      final older =
+          'updated_at.lt.${before.updatedAt},'
+          'and(updated_at.eq.${before.updatedAt},id.gt.${before.id})';
+      if (until == null) {
+        query = query.or(older);
+      } else {
+        final newer =
+            'updated_at.gt.${until.updatedAt},'
+            'and(updated_at.eq.${until.updatedAt},id.lt.${until.id})';
+        query = query.or('and(or($older),or($newer))');
+      }
     }
     return await query
         .order('updated_at', ascending: false)
@@ -1342,7 +1377,8 @@ class Agents extends ChangeNotifier {
   Future<void> loadOlderChats({String? project}) async {
     if (loadingOlderChats || !hasOlderChats(project: project)) return;
     final client = _listClient!;
-    final before = _olderAfter[project] ?? _historyStart!;
+    final gap = _nextHistoryGap(project);
+    final before = gap?.next(project) ?? _olderAfter[project] ?? _historyStart!;
     final changes = <String, Map<String, dynamic>?>{};
     _historyChanges = changes;
     notifyListeners();
@@ -1351,15 +1387,21 @@ class Agents extends ChangeNotifier {
         client,
         limit: _historyPage + 1,
         before: before,
+        until: gap?.end,
         project: project,
       );
       if (!identical(changes, _historyChanges) || !_isListClient(_client)) {
         return;
       }
       final page = rows.take(_historyPage);
-      _olderAfter[project] = rows.length > _historyPage
-          ? _chatKey(page.last)
-          : null;
+      final next = rows.length > _historyPage ? _chatKey(page.last) : null;
+      if (gap == null) {
+        _olderAfter[project] = next;
+      } else if (project == null && next == null) {
+        _historyGaps.remove(gap);
+      } else {
+        gap._after[project] = next;
+      }
       for (final row in page) {
         final id = row['id'] as String;
         if (changes.containsKey(id) && changes[id] == null) continue;
@@ -1395,6 +1437,8 @@ class Agents extends ChangeNotifier {
       _listClient = client;
       _listAccount = account;
       _historyStart = null;
+      _recentNewest = null;
+      _historyGaps.clear();
       _olderAfter.clear();
       _historyChats.clear();
       _recentChats.clear();
@@ -1498,15 +1542,25 @@ class Agents extends ChangeNotifier {
           }
         }
       }
-      if (_olderAfter.isEmpty && _historyChanges == null) {
-        _historyStart = rows.recent.length == _listed
-            ? _chatKey(rows.recent.last)
-            : null;
+      final tail = rows.recent.length == _listed
+          ? _chatKey(rows.recent.last)
+          : null;
+      if (_olderAfter.isEmpty &&
+          _historyChanges == null &&
+          _historyGaps.isEmpty) {
+        _historyStart = tail;
       } else {
-        // A new top row can push a previously shown row past the boundary
-        // of an already fetched history page.
+        // A refresh can jump over a span of unseen chats while we were
+        // away. Walk that span before resuming the older, saved cursor.
+        final previous = _recentNewest;
+        if (tail != null && previous != null && _newerThan(tail, previous)) {
+          _historyGaps.insert(0, _ChatHistoryGap(tail, previous));
+        }
+        // Keep the already visited head even when none of it is still
+        // among the latest rows.
         _historyChats.addAll(_recentChats);
       }
+      _recentNewest = rows.recent.isEmpty ? null : _chatKey(rows.recent.first);
       _recentChats = {for (final row in rows.recent) row['id'] as String};
       _historyChats.removeAll(_recentChats);
       // A chat begun here may not have reached the server when this read

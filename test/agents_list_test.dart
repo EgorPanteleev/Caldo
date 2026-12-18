@@ -40,6 +40,7 @@ void main() {
   final asked = <String>[];
   // How many of the latest chats the server has.
   var latest = 200;
+  var newer = 0;
   // Holds the chats back until completed.
   Completer<void>? chatsHeld;
   Completer<void>? historyHeld;
@@ -47,6 +48,7 @@ void main() {
   var historyFailed = false;
   final removedHistory = <String>{};
   const recentAt = '2026-11-25T10:00:00.123456Z';
+  const reconnectAt = '2026-11-26T10:00:00.654321Z';
   const olderAt = '2026-11-23T10:00:00.456789Z';
 
   List<Map<String, dynamic>> history() => [
@@ -66,9 +68,28 @@ void main() {
       },
   ];
 
+  List<Map<String, dynamic>> recent() => [
+    for (var i = 0; i < newer; i++)
+      {
+        ..._chat(
+          'incoming${i.toString().padLeft(3, '0')}',
+          state: 'ended',
+          at: reconnectAt,
+        ),
+        if (i.isOdd) 'project_id': 'work',
+      },
+    for (var i = 0; i < latest; i++)
+      _chat(
+        i == 0 ? 'new' : 'new${i.toString().padLeft(3, '0')}',
+        state: 'finished',
+        at: recentAt,
+      ),
+  ];
+
   setUp(() async {
     asked.clear();
     latest = 200;
+    newer = 0;
     chatsHeld = null;
     historyHeld = null;
     withHistory = false;
@@ -106,7 +127,7 @@ void main() {
           rows = [_chat('old', state: 'running')];
         } else if (query['id'] case final keys?) {
           rows = [
-            for (final row in history())
+            for (final row in [...recent(), if (withHistory) ...history()])
               if (keys.contains('"${row['id']}"') &&
                   !removedHistory.contains(row['id']))
                 row,
@@ -125,25 +146,24 @@ void main() {
           ).firstMatch(after)!;
           final at = boundary[1]!;
           final id = boundary[2]!;
+          final stop = RegExp(
+            r'updated_at\.gt\.([^,]+),and\(updated_at\.eq\.[^,]+,id\.lt\.([^\)]+)\)',
+          ).firstMatch(after);
+          int compare(Map<String, dynamic> row, String at, String id) {
+            final time = at.compareTo(row['updated_at'] as String);
+            return time != 0 ? time : (row['id'] as String).compareTo(id);
+          }
+
           rows = [
-            if (withHistory)
-              for (final row in history())
-                if (query['project_id'] == null ||
-                    query['project_id'] == "eq.${row['project_id']}")
-                  if ((row['updated_at'] as String).compareTo(at) < 0 ||
-                      (row['updated_at'] == at &&
-                          (row['id'] as String).compareTo(id) > 0))
-                    row,
+            for (final row in [...recent(), if (withHistory) ...history()])
+              if (query['project_id'] == null ||
+                  query['project_id'] == "eq.${row['project_id']}")
+                if (compare(row, at, id) > 0 &&
+                    (stop == null || compare(row, stop[1]!, stop[2]!) < 0))
+                  row,
           ].take(int.parse(query['limit']!)).toList();
         } else {
-          rows = [
-            for (var i = 0; i < latest; i++)
-              _chat(
-                i == 0 ? 'new' : 'new${i.toString().padLeft(3, '0')}',
-                state: 'finished',
-                at: recentAt,
-              ),
-          ];
+          rows = recent().take(int.parse(query['limit']!)).toList();
         }
         return http.Response(jsonEncode(rows), 200, request: request);
       }),
@@ -357,4 +377,83 @@ void main() {
     expect(chatQueries().last['or'], failed['or']);
     expect(agents.chats.map((chat) => chat.id), contains('zzz-tie'));
   });
+
+  test(
+    'a reconnect bridges more than 200 newer chats in bounded pages',
+    () async {
+      withHistory = true;
+      final agents = Agents.instance;
+      await agents.load();
+      await agents.loadOlderChats();
+      expect(agents.chats.map((chat) => chat.id), contains('past098'));
+      expect(agents.chats.map((chat) => chat.id), isNot(contains('past099')));
+
+      newer = 451;
+      await agents.load(recheckWorkers: true);
+      expect(agents.chats.map((chat) => chat.id), contains('incoming199'));
+      expect(
+        agents.chats.map((chat) => chat.id),
+        isNot(contains('incoming200')),
+      );
+      asked.clear();
+
+      for (var i = 0; i < 3; i++) {
+        await agents.loadOlderChats();
+      }
+      final gapReads = chatQueries();
+      expect(gapReads.map((q) => q['limit']), ['101', '101', '101']);
+      expect(gapReads.first['or'], contains('id.gt.incoming199'));
+      expect(gapReads.last['or'], contains('id.gt.incoming399'));
+      expect(gapReads.every((q) => q['or']!.contains('id.lt.new')), isTrue);
+      final loaded = agents.chats.map((chat) => chat.id).toList();
+      expect(loaded.where((id) => id.startsWith('incoming')), hasLength(451));
+      expect(loaded, hasLength(loaded.toSet().length));
+      expect(loaded.indexOf('incoming450'), lessThan(loaded.indexOf('new')));
+      expect(
+        loaded,
+        isNot(contains('past099')),
+        reason: 'older cursor is kept',
+      );
+
+      await agents.loadOlderChats();
+      expect(chatQueries().last['or'], contains('id.gt.past098'));
+      expect(agents.chats.map((chat) => chat.id), contains('past103'));
+      expect(agents.hasOlderChats(), isFalse);
+    },
+  );
+
+  test(
+    'a reconnect gap is offered even after a project was exhausted',
+    () async {
+      withHistory = true;
+      final agents = Agents.instance;
+      await agents.load();
+      await agents.loadOlderChats(project: 'work');
+      expect(agents.hasOlderChats(project: 'work'), isFalse);
+
+      newer = 405;
+      await agents.load(recheckWorkers: true);
+      expect(agents.hasOlderChats(project: 'work'), isTrue);
+      asked.clear();
+
+      await agents.loadOlderChats(project: 'work');
+      await agents.loadOlderChats(project: 'work');
+      final reads = chatQueries();
+      expect(reads.map((q) => q['project_id']), ['eq.work', 'eq.work']);
+      expect(reads.map((q) => q['limit']), ['101', '101']);
+      final loaded = agents.chats.map((chat) => chat.id);
+      expect(loaded, containsAll(['incoming201', 'incoming403', 'past103']));
+      expect(loaded, isNot(contains('incoming200')));
+      expect(agents.hasOlderChats(project: 'work'), isFalse);
+      expect(agents.hasOlderChats(), isTrue);
+
+      await agents.loadOlderChats();
+      expect(chatQueries().last['project_id'], isNull);
+      expect(agents.chats.map((chat) => chat.id), contains('incoming200'));
+      expect(
+        agents.chats.map((chat) => chat.id).toSet().length,
+        agents.chats.length,
+      );
+    },
+  );
 }
