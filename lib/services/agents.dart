@@ -3270,6 +3270,7 @@ class TalkFeed extends ChangeNotifier {
   bool _historyComplete = false;
   int? _before;
   Future<void>? _showHistoryAfter;
+  Set<String>? _liveDuringHistory;
 
   /// Whether the reader has come near the earliest item read, and the page
   /// before it is wanted ([wantOlder]).
@@ -3313,7 +3314,12 @@ class TalkFeed extends ChangeNotifier {
 
   /// An item as the worker writes it: for tests.
   @visibleForTesting
-  void hearItem(Map<String, dynamic> row) => _take([row]);
+  void hearItem(Map<String, dynamic> row) => _receiveItem(row);
+
+  void _receiveItem(Map<String, dynamic> row) {
+    _liveDuringHistory?.add(row['id'] as String);
+    _take([row]);
+  }
 
   TalkFeed._(
     SupabaseClient client,
@@ -3359,7 +3365,7 @@ class TalkFeed extends ChangeNotifier {
           ),
           callback: (change) {
             if (change.eventType != PostgresChangeEvent.delete) {
-              _take([change.newRecord]);
+              _receiveItem(change.newRecord);
             }
           },
         )
@@ -3370,7 +3376,7 @@ class TalkFeed extends ChangeNotifier {
         .onBroadcast(event: 'delta', callback: _piece)
         .onBroadcast(
           event: 'item',
-          callback: (message) => _take([_payloadOf(message)]),
+          callback: (message) => _receiveItem(_payloadOf(message)),
         )
         .onBroadcast(
           event: 'state',
@@ -3441,12 +3447,14 @@ class TalkFeed extends ChangeNotifier {
         if (before != null && !_wantOlder) break;
         final limit = before == null ? _recentCount : 200;
         final query = _rowsForChat();
+        final entrance = _showHistoryAfter;
+        final live = _liveDuringHistory = entrance == null ? null : <String>{};
         final rows = await (before == null ? query : query.lt('seq', before))
             .order('seq', ascending: false)
             .limit(limit);
         // Fetch during the slide, but merge and lay out the fetched history
         // once it ends. Cached and live messages can still show immediately.
-        if (_showHistoryAfter case final entrance?) {
+        if (entrance != null) {
           await entrance;
           _showHistoryAfter = null;
         }
@@ -3456,12 +3464,19 @@ class TalkFeed extends ChangeNotifier {
         final first = !loaded;
         loaded = true;
         if (before != null) _wantOlder = false;
-        _take(rows, history: true, announce: !first);
+        // The saved page can contain an older version of an item heard
+        // since this request started. Its row still counts for pagination.
+        final apply = live == null || live.isEmpty
+            ? rows
+            : rows.where((row) => !live.contains(row['id'])).toList();
+        _take(apply, history: true, announce: !first);
         if (first) notifyListeners();
       }
     } catch (_) {
       // Resume at the same page on the next poll, or the next scroll.
       _wantOlder = false;
+    } finally {
+      _liveDuringHistory = null;
     }
   }
 
