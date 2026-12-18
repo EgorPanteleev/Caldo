@@ -91,15 +91,22 @@ The verification workflow uses hosted runners, local containers, and no producti
 
 ### Scoped worker API
 
-The database can issue a separate credential for an already registered worker. The account owner calls `issue_worker_credential(p_worker)` with its authenticated client and hands the returned secret to the worker. Issuing again rotates the secret. `revoke_worker_credential(p_worker)` or deleting the worker invalidates it. The server stores its hash and returns the plaintext only at issuance.
+Scoped worker access is opt-in. The server stores a hash for each enrolled worker. The worker keeps the secret in a private local file and sends it only to the scoped RPCs over HTTPS or to a loopback development server. The owner commands run in a terminal outside agent chats, and print the worker ID only.
 
-A scoped process uses the project's public API key with no user session. It sends its credential as `p_token` in the RPC body over HTTPS and keeps it out of logs. This slice exposes three operations:
+1. Apply the additive scoped-worker migrations and install the compatible `caldo-mcp` through the normal release process. Existing unenrolled workers continue on their account sessions.
+2. On the worker machine, sign in with the account that owns its existing worker registration. With its watcher stopped, run `caldo-mcp worker-access enroll`. Start the watcher normally. Repeating enrollment rotates the credential.
+3. Run `caldo-mcp worker-access revoke` to revoke this worker or `caldo-mcp worker-access revoke WORKER-ID` from another signed-in owner terminal. A revoked worker's scoped calls fail closed. Enroll again and restart the watcher to resume them.
 
-- `scoped_worker_heartbeat(p_token)` updates the credential's worker and returns its ID.
-- `scoped_worker_chat(p_token, p_chat)` returns the ID, mode and state of an assigned chat.
-- `scoped_worker_post_text(p_token, p_chat, p_item, p_text)` appends a final reply and returns its transcript sequence. Reuse the same UUID in `p_item` when retrying the same reply.
+An enrolled worker uses the public project key and its own credential for `scoped_worker_heartbeat`, `scoped_worker_chat` when checking an assignment or waking a chat, and `scoped_worker_save_reply` for finalized plain-text replies within the scoped size limits. The reply retains its existing transcript ID and sequence, so streaming reconciliation, retries and reopening use the same item. The original `scoped_worker_post_text` API remains available for clients that use its server-allocated sequence and UUID.
 
-Deploy the additive migration before offering credentials. The shipped app and `caldo-mcp watch` continue using their existing account session. A scoped worker client still needs registration and settings, chat discovery and state transitions, inbox claim and acknowledgement, terminal and streaming output, attachment access, and any project, task or notification operations it needs. Keep those operations and credential provisioning in the trusted account process until their scoped replacements exist. Switch each chat to one transcript writer when enabling scoped posting. Caldo's filesystem Reach is enforced separately.
+The account session still serves these operations:
+
+- `workers` registration and metadata, `chats` discovery, full records and lifecycle updates, `recover_chat`, and task-chat claim and write-back where available.
+- `chat_inbox_open`, `chat_inbox_schedule`, `chat_inbox_claim`, `chat_inbox_begin`, `chat_inbox_finish`, and the older `chat_in` and `chat_later` queue paths.
+- `chat_out` terminal persistence, private Realtime channels, and `chat_items` reads and writes for user input, tools, questions, pictures, edits and replies outside the scope's size or ID limits. Scoped reply denials and retryable failures stay on the scoped path.
+- The `chat-files` Storage bucket, `push` notifications, `chat_subscriptions` and `chat_pulls`, agent settings and context (`agent_*` tables), Auth, and account-level MCP tools including `sync_pull`, `sync_push` and `sync_task_transition`.
+
+This rollout narrows the listed requests. The existing account session and Caldo's filesystem Reach still define the trust of a worker running under the same OS user and its agents. Deploy the migrations before offering enrollment. No app upgrade is required for the CLI path.
 
 ### Cloud attachment retention
 

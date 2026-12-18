@@ -6,6 +6,7 @@
 //                             password
 //   caldo-mcp logout
 //   caldo-mcp status
+//   caldo-mcp worker-access enroll|revoke [WORKER-ID]
 //   caldo-mcp call <tool> ['{"json": "arguments"}']
 //                             run one tool from a shell
 //   caldo-mcp watch [--dir ~] [--permission-mode worktree] [--timeout 30]
@@ -27,11 +28,13 @@ import 'package:caldo/mcp/agents.dart';
 import 'package:caldo/mcp/chat_tools.dart';
 import 'package:caldo/mcp/protocol.dart';
 import 'package:caldo/mcp/remote.dart';
+import 'package:caldo/mcp/scoped_worker.dart';
 import 'package:caldo/mcp/tools.dart';
 import 'package:caldo/mcp/terminal.dart';
 import 'package:caldo/mcp/watch.dart';
 import 'package:caldo/mcp/worker.dart';
 import 'package:caldo/services/caldo_server.dart';
+import 'package:supabase/supabase.dart' show PostgrestException;
 
 const _version = '1.0.0';
 
@@ -48,12 +51,15 @@ Future<void> main(List<String> args) async {
       exitCode = await _status(file);
     case 'call' when args.length >= 2:
       exitCode = await _call(file, args[1], args.length > 2 ? args[2] : '{}');
+    case 'worker-access':
+      exitCode = await _workerAccess(file, args.skip(1).toList());
     case 'watch':
       exitCode = await _watch(file, args.skip(1).toList());
     default:
       stderr.writeln(
         'Usage: caldo-mcp [serve | login [--server URL] | logout | status | '
-        'call <tool> [json] | watch [--dir D] [--permission-mode M] '
+        'call <tool> [json] | worker-access enroll|revoke [WORKER-ID] | '
+        'watch [--dir D] [--permission-mode M] '
         '[--timeout MIN] [--claude PATH] [--name NAME]]',
       );
       exitCode = 64;
@@ -188,6 +194,90 @@ Future<int> _call(SessionFile file, String name, String json) async {
   return answer['isError'] == true ? 1 : 0;
 }
 
+/// This is an owner operation, deliberately outside the MCP tool protocol.
+/// The owner session provisions the credential in place on the worker host.
+Future<int> _workerAccess(SessionFile file, List<String> args) async {
+  final action = args.firstOrNull;
+  final other = args.elementAtOrNull(1);
+  if ((action != 'enroll' && action != 'revoke') ||
+      args.length > 2 ||
+      (other != null &&
+          (action != 'revoke' || !workerIdShape.hasMatch(other)))) {
+    stderr.writeln('Usage: caldo-mcp worker-access enroll|revoke [WORKER-ID]');
+    return 64;
+  }
+  if (!stdin.hasTerminal || Platform.environment.containsKey(chatEnv)) {
+    stderr.writeln(
+      'Run worker-access in an owner terminal outside an agent chat.',
+    );
+    return 1;
+  }
+  final workerFile = File('${file.dir}/worker.json');
+  if (other == null && !workerFile.existsSync()) {
+    stderr.writeln('Register this worker using the existing watcher first.');
+    return 1;
+  }
+  final worker = other ?? WorkerState(workerFile).id;
+  final remote = SupabaseRemote(file);
+  final stored = WorkerCredentialFile(file.dir);
+  try {
+    final owner = await remote.signedIn();
+    final binding = WorkerCredential(
+      server: remote.server,
+      account: owner.auth.currentUser!.id,
+      worker: worker,
+      token: null,
+    );
+    // Serialize local rotation/revocation with any other owner command.
+    await file.locked(() async {
+      if (action == 'enroll') {
+        final token = await owner.rpc<String>(
+          'issue_worker_runtime_credential',
+          params: {'p_worker': worker},
+        );
+        stored.write(
+          WorkerCredential(
+            server: binding.server,
+            account: binding.account,
+            worker: binding.worker,
+            token: token,
+          ),
+        );
+      } else {
+        await owner.rpc<bool>(
+          'revoke_worker_credential',
+          params: {'p_worker': worker},
+        );
+        if (other == null) stored.write(binding);
+      }
+    });
+    stdout.writeln(
+      action == 'enroll'
+          ? 'Scoped access enrolled for worker $worker. Restart its watcher to use it.'
+          : 'Scoped access revoked for worker $worker.',
+    );
+    return 0;
+  } on PostgrestException catch (error) {
+    stderr.writeln(
+      error.code == 'PGRST202'
+          ? 'Deploy the scoped worker migration before managing credentials.'
+          : 'The server refused the worker access change. Check worker ownership.',
+    );
+    return 1;
+  } on ScopedWorkerFailure catch (error) {
+    stderr.writeln(error);
+    return 1;
+  } catch (_) {
+    // Never print a provisioning failure or response that may contain a token.
+    stderr.writeln(
+      'Could not manage scoped worker access. Check the owner session.',
+    );
+    return 1;
+  } finally {
+    await remote.client.dispose();
+  }
+}
+
 Future<int> _watch(SessionFile file, List<String> args) async {
   String? option(String name) {
     final at = args.indexOf('--$name');
@@ -219,11 +309,19 @@ Future<int> _watch(SessionFile file, List<String> args) async {
   Worker? worker;
   if (Tmux.installed) {
     final state = WorkerState(File('${file.dir}/worker.json'));
+    final WorkerCredential? credential;
+    try {
+      credential = WorkerCredentialFile(file.dir).read();
+    } on ScopedWorkerFailure catch (error) {
+      stderr.writeln(error);
+      return 1;
+    }
     if (option('name') case final name?) state.name = name;
     state.save();
     final cache = Platform.environment['XDG_CACHE_HOME'] ?? '$home/.cache';
     worker = Worker(
       remote: remote,
+      scoped: credential == null ? null : ScopedWorker(credential),
       tmux: Tmux(dir: '$cache/caldo/chats'),
       book: AgentBook(home: home, config: file.dir),
       state: state,

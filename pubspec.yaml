@@ -57,6 +57,7 @@ dependencies:
   # supabase_flutter: that one brings deep links and a browser launcher for
   # sign-in by link, and Caldo signs in with a code typed into the app.
   supabase: ^2.16.5
+  http: ^1.6.0
   # The vault's sealing: Argon2id for the master password and AES-GCM for
   # what it holds, in pure Dart so the phone and the desktop seal alike.
   # Already here under the Supabase client.
@@ -75,7 +76,6 @@ dev_dependencies:
   # profile mode on a device.
   integration_test:
     sdk: flutter
-  http: ^1.6.0
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is

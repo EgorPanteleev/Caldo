@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:caldo/mcp/agents.dart';
 import 'package:caldo/mcp/remote.dart';
+import 'package:caldo/mcp/scoped_worker.dart';
 import 'package:caldo/mcp/talk.dart';
 import 'package:caldo/mcp/terminal.dart';
 import 'package:caldo/mcp/worker.dart';
@@ -35,7 +36,7 @@ Future<void> _until(bool Function() condition) async {
 }
 
 void main() {
-  test('a Codex chat records the stated outcome of each turn', () async {
+  Future<void> checkTurns({required bool enrolled}) async {
     final dir = Directory.systemTemp.createTempSync('caldo_worker_status');
     addTearDown(() => dir.deleteSync(recursive: true));
     const ask = ChatAsk(
@@ -46,6 +47,32 @@ void main() {
     );
     final states = <String>[];
     final items = <Map<String, dynamic>>[];
+    final replies = <Map<String, dynamic>>[];
+    final attempts = <Map<String, dynamic>>[];
+    final state = WorkerState(File('${dir.path}/state'));
+    final scoped = enrolled
+        ? ScopedWorker(
+            WorkerCredential(
+              server: 'https://worker.example.invalid',
+              account: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+              worker: state.id,
+              token: 'c' * 64,
+            ),
+            client: MockClient((request) async {
+              expect(request.url.pathSegments.last, 'scoped_worker_save_reply');
+              final data = (jsonDecode(request.body) as Map)
+                  .cast<String, dynamic>();
+              expect(data['p_chat'], ask.id);
+              attempts.add(data);
+              if (attempts.length == 1) return http.Response('', 503);
+              if (!replies.any((reply) => reply['p_item'] == data['p_item'])) {
+                replies.add(data);
+              }
+              return http.Response(jsonEncode(data['p_seq']), 200);
+            }),
+          )
+        : null;
+    if (scoped != null) addTearDown(scoped.close);
     final client = SupabaseClient(
       'http://localhost:54321',
       'test-key',
@@ -72,7 +99,8 @@ void main() {
       remote: _Remote(client),
       tmux: Tmux(dir: dir.path),
       book: AgentBook(home: dir.path, config: dir.path),
-      state: WorkerState(File('${dir.path}/state')),
+      state: state,
+      scoped: scoped,
       home: dir.path,
     );
     const spec = AgentSpec(id: 'codex', label: 'Codex', command: []);
@@ -99,9 +127,9 @@ for turn in first second third; do
   reply "$start" '{}'
   printf '{"method":"turn/started","params":{"turn":{"id":"%s"}}}\n' "$turn"
   case "$turn" in
-    first) text='[caldo:needs-input]\nPlease send me the file.' ;;
-    second) text='[caldo:finished]\nDone. Want me to add an example?' ;;
-    third) text='Which file should I use?' ;;
+first) text='[caldo:needs-input]\nPlease send me the file.' ;;
+second) text='[caldo:finished]\nDone. Want me to add an example?' ;;
+third) text='Which file should I use?' ;;
   esac
   printf '{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"%s","text":"%s"}}}\n' "$turn" "$text"
   printf '{"method":"turn/completed","params":{"turn":{"id":"%s","status":"completed"}}}\n' "$turn"
@@ -121,20 +149,42 @@ IFS= read -r unused
       expect(states.skip(index * 2).take(2), ['running', expected]);
     }
     await _until(
-      () => items.where((item) => item['kind'] == 'text').length == 3,
+      () => enrolled
+          ? replies.length == 3
+          : items.where((item) => item['kind'] == 'text').length == 3,
     );
+    if (enrolled) {
+      expect(attempts.take(2).map((reply) => reply['p_item']), [
+        'first',
+        'first',
+      ]);
+      expect(attempts[0]['p_seq'], attempts[1]['p_seq']);
+      expect(items.where((item) => item['kind'] == 'text'), isEmpty);
+      expect(items.where((item) => item['kind'] == 'user'), hasLength(3));
+    }
     expect(
-      [
-        for (final item in items)
-          if (item['kind'] == 'text') (item['body'] as Map)['text'],
-      ],
+      enrolled
+          ? replies.map((reply) => reply['p_text']).toList()
+          : [
+              for (final item in items)
+                if (item['kind'] == 'text') (item['body'] as Map)['text'],
+            ],
       [
         'Please send me the file.',
         'Done. Want me to add an example?',
         'Which file should I use?',
       ],
     );
-  });
+  }
+
+  test(
+    'a Codex chat records the stated outcome of each turn',
+    () => checkTurns(enrolled: false),
+  );
+  test(
+    'an enrolled worker retries replies without using the account writer',
+    () => checkTurns(enrolled: true),
+  );
 
   for (final retune in [false, true]) {
     test(
