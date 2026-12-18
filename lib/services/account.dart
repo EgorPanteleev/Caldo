@@ -435,11 +435,25 @@ class Account {
     final address = server.value!;
     final was = Sync.instance.server!;
     await Sync.instance.drain();
+    final files = _Files(client, id);
     try {
-      // Stop any upload before removing files, so it cannot make one again.
-      await _Files(client, id).removeAll();
-      await client.rpc('delete_account');
+      // Pause uploads and authorize only the Storage requests for this deletion.
+      final deletionToken = await files.setAccountDeletion(true);
+      await files.removeAll(deletionToken: deletionToken);
+      if (deletionToken == null) {
+        await client.rpc('delete_account');
+      } else {
+        await client.rpc(
+          'finish_attachment_account_deletion',
+          params: {'p_token': deletionToken},
+        );
+      }
     } catch (_) {
+      try {
+        await files.setAccountDeletion(false);
+      } catch (e) {
+        debugPrint('Could not end attachment deletion: $e');
+      }
       Sync.instance.bind(was);
       rethrow;
     }
@@ -605,11 +619,29 @@ class _Files implements FileStore {
     }
   }
 
-  Future<void> removeAll() async {
+  Future<String?> setAccountDeletion(bool active) async {
+    try {
+      final token = await _client.rpc(
+        'set_attachment_account_deletion',
+        params: {'p_active': active},
+      );
+      return token as String?;
+    } on PostgrestException catch (error) {
+      // Older servers still authorize the explicit Storage call directly.
+      if (error.code == 'PGRST202') return null;
+      rethrow;
+    }
+  }
+
+  Future<void> removeAll({String? deletionToken}) async {
     final keys = (await list()).toList();
+    final bucket = _bucket;
+    if (deletionToken != null) {
+      bucket.setHeader('x-caldo-account-deletion', deletionToken);
+    }
     for (var i = 0; i < keys.length; i += _page) {
       final some = keys.sublist(i, (i + _page).clamp(0, keys.length));
-      await _bucket.remove([for (final k in some) '$_home/$k']);
+      await bucket.remove([for (final k in some) '$_home/$k']);
     }
   }
 }
