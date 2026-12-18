@@ -19,6 +19,7 @@ import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
+import 'package:caldo/theme/pipeline.dart';
 import 'package:caldo/theme/tweaks.dart';
 import 'package:caldo/utils/dates.dart';
 import 'package:caldo/widgets/day_sheet.dart';
@@ -295,7 +296,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Surfaces'));
     await tester.pumpAndSettle();
-    expect(find.text('Water the plants'), findsOneWidget);
+    final sample = find.text('Water the plants');
+    final overviewPosition = tester.getTopLeft(sample);
     final settings = Provider.of<SettingsProvider>(
       tester.element(find.byType(SettingsScreen, skipOffstage: false)),
       listen: false,
@@ -315,6 +317,7 @@ void main() {
     await tester.tap(find.text('Top of screens'));
     await tester.pumpAndSettle();
     expect(find.text('Colour'), findsOneWidget);
+    final surfacePosition = tester.getTopLeft(sample);
 
     // Its colour's opacity, tried on the page alone and kept when let go.
     await tester.drag(find.byType(Slider).first, const Offset(-600, 0));
@@ -344,6 +347,7 @@ void main() {
     await radius.moveBy(const Offset(-40, 0));
     await tester.pump();
     expect(settings.tried.value, isNotNull);
+    expect(tester.getTopLeft(sample), surfacePosition);
     await radius.moveBy(const Offset(-600, 0));
     await tester.pump();
     await radius.up();
@@ -410,6 +414,7 @@ void main() {
     // On a small phone, so an overflow on any row fails.
     await tester.scrollUntilVisible(find.text('Back to default'), 200);
     expect(find.text('Corners'), findsOneWidget);
+    expect(tester.getTopLeft(sample), overviewPosition);
     await tester.ensureVisible(find.text('Back to default'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Back to default'));
@@ -480,6 +485,8 @@ void main() {
 
     // On its own page, noise added reaches both, and the panels put on it.
     await open('Frost');
+    final sample = find.text('Water the plants');
+    final previewPosition = tester.getTopLeft(sample);
     await tester.scrollUntilVisible(
       find.text('Add effect'),
       200,
@@ -610,11 +617,86 @@ void main() {
     );
     await tester.ensureVisible(find.text('Delete pipeline'));
     await tester.pumpAndSettle();
+    expect(tester.getTopLeft(sample), previewPosition);
     await tester.tap(find.text('Delete pipeline'));
     await tester.pumpAndSettle();
     expect(settings.look.pipelines, isEmpty);
     expect(settings.look.effectsOf(Surface.panel), Surface.panel.stock);
     expect(find.text('New pipeline'), findsOneWidget);
+  });
+
+  testWidgets('an unused pipeline previews its last slider while dragging', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    final settings = tester
+        .element(find.byType(SettingsScreen))
+        .read<SettingsProvider>();
+    final pipeline = Pipeline(
+      id: 1,
+      name: 'Frost',
+      effects: [Effect(EffectKind.refraction)],
+    );
+    await tester.runAsync(
+      () => settings.update(look: Look.defaults.withPipeline(pipeline)),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Surfaces'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Frost'), 200);
+    await tester.tap(find.text('Frost'));
+    await tester.pumpAndSettle();
+
+    final sample = find
+        .byWidgetPredicate(
+          (w) =>
+              w is SurfaceBox &&
+              w.surface == Surface.bar &&
+              w.previewLook != null,
+        )
+        .first;
+    final position = tester.getTopLeft(sample);
+    double tintInSample() => tester
+        .widget<SurfaceBox>(sample)
+        .previewLook!
+        .effectsOf(Surface.bar)
+        .single
+        .number('tint');
+    expect(tintInSample(), 0);
+
+    final effect = find.text('1. Liquid glass');
+    final controls = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(effect, 200, scrollable: controls);
+    await tester.tap(effect);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Tint colour'),
+      200,
+      scrollable: controls,
+    );
+    await tester.pumpAndSettle();
+    final tint = find.byWidgetPredicate(
+      (w) => w is Slider && w.value == 0 && w.max == 1,
+    );
+    await tester.ensureVisible(tint);
+    await tester.pumpAndSettle();
+    expect(tint.hitTestable(), findsOneWidget);
+    final drag = await tester.startGesture(tester.getCenter(tint));
+    await drag.moveBy(const Offset(45, 0));
+    await tester.pump();
+    expect(tintInSample(), greaterThan(0));
+    expect(settings.look.pipelines.single, pipeline);
+    expect(tester.getTopLeft(sample), position);
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(
+      settings.look.pipelines.single.effects.single.number('tint'),
+      tintInSample(),
+    );
+    expect(settings.look.usersOf(pipeline), isEmpty);
   });
 
   testWidgets('an appearance is saved as a preset and put back with a tap', (

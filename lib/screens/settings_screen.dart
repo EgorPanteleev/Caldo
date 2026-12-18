@@ -306,8 +306,9 @@ class _Page extends StatelessWidget {
   /// Named in the language in force, which the page itself can change.
   final String Function(S s) title;
   final _Rows rows;
+  final _SurfacesPreview? preview;
 
-  const _Page({required this.title, required this.rows});
+  const _Page({required this.title, required this.rows, this.preview});
 
   @override
   Widget build(BuildContext context) {
@@ -317,13 +318,24 @@ class _Page extends StatelessWidget {
         // A look being tried is drawn here alone (`tryLook`).
         child: ListenableBuilder(
           listenable: settings.tried,
-          builder: (context, _) => ListView(
-            padding: const EdgeInsets.only(bottom: 24),
-            children: [
-              ScreenHeader(title: title(S.of(context)), showBack: true),
-              ...rows(context, settings, S.of(context)),
-            ],
-          ),
+          builder: (context, _) {
+            final s = S.of(context);
+            final pageRows = rows(context, settings, s);
+            if (preview case final sample?) {
+              return _AppearanceControls(
+                title: title(s),
+                preview: sample,
+                children: pageRows,
+              );
+            }
+            return ListView(
+              padding: const EdgeInsets.only(bottom: 24),
+              children: [
+                ScreenHeader(title: title(s), showBack: true),
+                ...pageRows,
+              ],
+            );
+          },
         ),
       ),
     );
@@ -504,7 +516,11 @@ List<Widget> _appearance(
         value: s.surfacesHint,
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => _Page(title: (s) => s.surfaces, rows: _surfaces),
+            builder: (_) => _Page(
+              title: (s) => s.surfaces,
+              rows: _surfaces,
+              preview: const _SurfacesPreview(),
+            ),
           ),
         ),
       ),

@@ -15,6 +15,33 @@ void main() {
 
   const red = Color(0xFFB03030);
 
+  testWidgets('Liquid Glass lets the backdrop through the stock tint', (
+    tester,
+  ) async {
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(AppAccent.presets.first),
+        home: Builder(
+          builder: (here) {
+            context = here;
+            return const SizedBox.expand();
+          },
+        ),
+      ),
+    );
+    SurfaceDrawn panel() =>
+        SurfaceBox.drawnOf(context, Surface.panel, colour: red);
+    expect(panel().colour, red);
+    Look.current = Look.defaults.withEffects(Surface.panel, [
+      Effect(EffectKind.refraction),
+    ]);
+    expect(panel().glass, isTrue);
+    expect(panel().colour.a, closeTo(0.45, 0.001));
+    Look.current = Look.current.withColour(Surface.panel, Brightness.dark, red);
+    expect(panel().colour, red);
+  });
+
   testWidgets('Screens blends the same on a tab and on its own route', (
     tester,
   ) async {
