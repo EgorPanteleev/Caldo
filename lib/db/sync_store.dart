@@ -187,11 +187,27 @@ class SyncStore {
         '${day.day.toString().padLeft(2, '0')}';
   }
 
-  static void _fromDay(Map<String, Object?> values) {
-    final due = values['due_at'];
-    if (due is! String) return;
+  static Object? _localDueAt(Object? due) {
+    if (due is! String) return due;
     // Parsed without a zone, a date is this device's own midnight.
-    values['due_at'] = DateTime.tryParse(due)?.millisecondsSinceEpoch;
+    final day = DateTime.tryParse(due);
+    if (day == null) throw _Rejection.invalidPayload;
+    return day.millisecondsSinceEpoch;
+  }
+
+  /// SQLite may store text or a fraction in an integer column. The model
+  /// readers cast those columns to int, and their text columns to String.
+  static Object? _readableValue(String type, Object? value) {
+    const integerLimit = 9223372036854775808.0;
+    return switch ((type, value)) {
+      (_, null) || ('INTEGER', int()) || ('TEXT', String()) => value,
+      ('INTEGER', final double n)
+          when n >= -integerLimit &&
+              n < integerLimit &&
+              n == n.truncateToDouble() =>
+        n.toInt(),
+      _ => throw _Rejection.invalidPayload,
+    };
   }
 
   /// Whether anything here is still to be sent.
@@ -274,7 +290,7 @@ class SyncStore {
         for (final t in _tables)
           t: {
             for (final c in await txn.rawQuery('PRAGMA table_info($t)'))
-              c['name'] as String,
+              c['name'] as String: c['type'] as String,
           },
       };
       final retained = await txn.rawQuery(
@@ -380,7 +396,7 @@ class SyncStore {
   Future<bool> _applyOne(
     Transaction txn,
     SyncRow r,
-    Set<String> columns,
+    Map<String, String> columns,
     List<(int, String, String)> unlinked,
     Set<int> touched,
   ) async {
@@ -424,17 +440,18 @@ class SyncStore {
       if (data == null) throw _Rejection.invalidPayload;
       final values = <String, Object?>{
         for (final MapEntry(:key, :value) in data.entries)
-          if (columns.contains(key) && !_local.contains(key)) key: value,
+          if (!_local.contains(key))
+            if (columns[key] case final String type)
+              key: _readableValue(
+                type,
+                r.table == 'tasks' && key == 'due_at'
+                    ? _localDueAt(value)
+                    : value,
+              ),
         'uuid': r.uuid,
         'updated_at': r.updatedAt,
         'dirty': 0,
       };
-      for (final value in values.values) {
-        if (value != null && value is! String && value is! num) {
-          throw _Rejection.invalidPayload;
-        }
-      }
-      if (r.table == 'tasks') _fromDay(values);
       final later = <(String, String)>[];
       for (final MapEntry(key: column, value: (target, name))
           in (_links[r.table] ?? const {}).entries) {

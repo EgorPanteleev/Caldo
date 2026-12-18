@@ -479,6 +479,43 @@ void main() {
       });
     });
 
+    test('an unreadable scalar is rejected beside a readable task', () async {
+      await a.sync.run();
+      const invalid = SyncRow(
+        table: 'tasks',
+        uuid: '10000000-0000-4000-8000-000000000004',
+        data: {
+          'title': 'Invalid priority',
+          'created_at': 13,
+          'priority': 'urgent',
+        },
+        updatedAt: 13,
+      );
+      const valid = SyncRow(
+        table: 'tasks',
+        uuid: '10000000-0000-4000-8000-000000000005',
+        data: {
+          'title': 'Readable',
+          'created_at': 14,
+          'priority': 2.0,
+          'due_at': '2026-11-16',
+        },
+        updatedAt: 14,
+      );
+      await server.push([invalid, valid]);
+
+      expect(await a.sync.run(), isTrue);
+      final tasks = await a.db.getBoard();
+      final task = tasks.single;
+      expect(task.title, 'Readable');
+      expect(task.priority, Priority.byIndex(2));
+      expect(task.dueAt, DateTime(2026, 11, 16).millisecondsSinceEpoch);
+      expect(a.sync.error.value, isA<SyncPartial>());
+      final saved = (await rejected()).single;
+      expect(saved['uuid'], invalid.uuid);
+      expect(saved['reason'], 'invalidPayload');
+    });
+
     test('manual retry reads the saved row after reopening SQLite', () async {
       await a.sync.run();
       await rejectRecoverable();
