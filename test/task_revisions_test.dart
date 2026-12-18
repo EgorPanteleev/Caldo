@@ -1,0 +1,364 @@
+import 'package:caldo/db/sync_store.dart';
+import 'package:caldo/models/task.dart';
+import 'package:caldo/services/sync.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/fake_server.dart';
+import 'support/test_db.dart';
+import 'sync_test.dart' show Device;
+
+void main() {
+  setUpAll(initTestDatabase);
+  late FakeServer server;
+  late Device a;
+  late Device b;
+  late String uuid;
+  late int id;
+  var count = 0;
+
+  setUp(() async {
+    server = FakeServer(revisioned: true);
+    a = Device('revision_a_${++count}.db', server);
+    b = Device('revision_b_$count.db', server);
+    final task = await a.add('Original');
+    id = task.id!;
+    await a.round();
+    await b.round();
+    uuid = await a.uuidOf('tasks', id);
+  });
+
+  tearDown(() async {
+    await a.db.close();
+    await b.db.close();
+    await a.files.delete();
+    await b.files.delete();
+  });
+
+  test(
+    'legacy rows with identical clocks still converge on a clean device',
+    () async {
+      final row = (await server.pull(
+        0,
+        500,
+      )).singleWhere((r) => r.uuid == uuid);
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: uuid,
+          updatedAt: row.updatedAt,
+          data: {'title': 'Remote winner'},
+        ),
+      ]);
+      await a.round();
+      expect(await a.named('Remote winner'), isNotNull);
+    },
+  );
+
+  test(
+    'disjoint edits merge, including across clocks and unknown fields',
+    () async {
+      final row = (await server.pull(
+        0,
+        500,
+      )).singleWhere((r) => r.uuid == uuid);
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: uuid,
+          updatedAt: row.updatedAt + 365 * Duration.millisecondsPerDay,
+          data: {'future_column': 'keep'},
+        ),
+      ]);
+      final before = (await a.named('Original'))!;
+      await a.db.update(before.copyWith(title: 'New title'));
+      await b.db.update(
+        (await b.named('Original'))!.copyWith(notes: 'New notes'),
+      );
+      await a.round();
+      await b.round();
+      await a.round();
+
+      expect((await a.named('New title'))!.notes, 'New notes');
+      expect((await b.named('New title'))!.notes, 'New notes');
+      expect(server.receivedEdits.map((e) => e.fields), [
+        {'title': 'New title'},
+        {'notes': 'New notes'},
+      ]);
+      expect(server.dataOf('tasks', uuid)!['future_column'], 'keep');
+      expect(await a.dirty(), 0);
+      expect(await b.dirty(), 0);
+    },
+  );
+
+  test('overlapping fields follow server commit order', () async {
+    await a.db.update((await a.named('Original'))!.copyWith(title: 'A'));
+    await b.db.update((await b.named('Original'))!.copyWith(title: 'B'));
+    await b.round();
+    await a.round();
+    await b.round();
+    expect(await a.named('A'), isNotNull);
+    expect(await b.named('A'), isNotNull);
+    expect(server.receivedEdits[0].base, server.receivedEdits[1].base);
+  });
+
+  test('an in-flight edit with the same timestamp stays dirty', () async {
+    final task = (await a.named('Original'))!;
+    await a.db.update(task.copyWith(title: 'Sent'));
+    server.afterEdits = () async {
+      server.afterEdits = null;
+      final raw = await a.raw;
+      await raw.transaction((txn) async {
+        await txn.update('sync_state', {'applying': 1});
+        await txn.update(
+          'tasks',
+          {'notes': 'In flight'},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        await txn.update('sync_state', {'applying': 0});
+      });
+      await b.db.update(
+        (await b.named('Original'))!.copyWith(priority: Priority.high),
+      );
+      await b.round();
+    };
+    await a.round();
+    expect(await a.dirty(), 1);
+    expect((await a.named('Sent'))!.notes, 'In flight');
+    expect((await a.named('Sent'))!.priority, Priority.high);
+    await a.round();
+    expect(server.receivedEdits.last.fields, {'notes': 'In flight'});
+    expect(await a.dirty(), 0);
+  });
+
+  test('reopen retries the same mutation after a lost response', () async {
+    await a.db.update((await a.named('Original'))!.copyWith(title: 'First'));
+    server.afterEdits = () async {
+      server.afterEdits = null;
+      throw StateError('lost response');
+    };
+    await a.round();
+    expect(a.sync.error.value, isNotNull);
+    final first = server.receivedEdits.single;
+    await a.db.close();
+    await b.round();
+    await b.db.update((await b.named('First'))!.copyWith(title: 'Later'));
+    await b.round();
+    await a.round();
+
+    expect(server.receivedEdits.last.id, first.id);
+    expect(server.dataOf('tasks', uuid)!['title'], 'Later');
+    expect(await a.named('Later'), isNotNull);
+    expect(await a.dirty(), 0);
+  });
+
+  test('a stale edit does not revive a remote tombstone', () async {
+    await a.db.update((await a.named('Original'))!.copyWith(title: 'Offline'));
+    await b.db.delete((await b.named('Original'))!.id!);
+    await b.round();
+    await a.round();
+    expect(server.dataOf('tasks', uuid), isNull);
+    expect(await a.named('Offline'), isNull);
+    expect(await a.dirty(), 0);
+  });
+
+  test('undo of an in-flight deletion restores against its receipt', () async {
+    final raw = await a.raw;
+    final original = (await raw.query(
+      'tasks',
+      where: 'id = ?',
+      whereArgs: [id],
+    )).single;
+    await a.db.delete(id);
+    server.afterEdits = () async {
+      server.afterEdits = null;
+      await raw.insert('tasks', original);
+    };
+    await a.round();
+    expect(await a.named('Original'), isNotNull);
+    expect(await a.dirty(), 1);
+    await a.round();
+    await b.round();
+    expect(await b.named('Original'), isNotNull);
+    expect(await a.dirty(), 0);
+  });
+
+  test('a patch can name a parent created in the same round', () async {
+    final parent = await a.add('Parent');
+    final original = (await a.named('Original'))!;
+    await a.db.update(original.copyWith(parentId: parent.id));
+    await a.round();
+    await b.round();
+    expect(
+      (await b.named('Original'))!.parentId,
+      (await b.named('Parent'))!.id,
+    );
+    expect(server.receivedEdits.single.fields, {
+      'parent_uuid': await a.uuidOf('tasks', parent.id!),
+    });
+  });
+
+  test(
+    'a v17 database replays clean task baselines without sending them',
+    () async {
+      final raw = await a.raw;
+      await raw.execute('DROP TABLE task_revisions');
+      await raw.execute('DROP TABLE sync_rejected');
+      await raw.execute('DROP TRIGGER sync_task_reparented');
+      await raw.execute('DROP TRIGGER sync_task_removed');
+      await raw.execute('DROP TABLE sync_task_parents');
+      await raw.execute('PRAGMA user_version = 17');
+      await a.db.close();
+
+      await a.round();
+      expect(await a.named('Original'), isNotNull);
+      expect(server.receivedEdits, isEmpty);
+      await a.db.update(
+        (await a.named('Original'))!.copyWith(title: 'Migrated'),
+      );
+      await a.round();
+      expect(server.receivedEdits.single.fields, {'title': 'Migrated'});
+    },
+  );
+
+  test('an invalid receipt keeps its canonical row and pending edit', () async {
+    final original = (await a.named('Original'))!;
+    final row = (await server.pull(0, 500)).singleWhere((r) => r.uuid == uuid);
+    await server.push([
+      SyncRow(
+        table: 'tasks',
+        uuid: uuid,
+        updatedAt: row.updatedAt + 1,
+        data: {'priority': 'urgent'},
+      ),
+    ]);
+    await a.db.update(original.copyWith(title: 'Sent'));
+    server.afterEdits = () async {
+      server.afterEdits = null;
+      await a.db.update(
+        (await a.named('Sent'))!.copyWith(priority: Priority.high),
+      );
+    };
+
+    await a.round();
+    final pending = server.receivedEdits.single;
+    final raw = await a.raw;
+    final saved = (await raw.query('sync_rejected')).single;
+    expect(saved['account'], server.keyFor('me'));
+    expect(saved['uuid'], uuid);
+    expect(saved['reason'], 'invalidPayload');
+    expect(saved['payload'], contains('"priority":"urgent"'));
+    expect(a.sync.error.value, isA<SyncPartial>());
+    expect(await a.dirty(), 1);
+    expect((await a.named('Sent'))!.priority, Priority.high);
+
+    final bad = (await server.pull(0, 500)).singleWhere((r) => r.uuid == uuid);
+    await server.push([
+      SyncRow(
+        table: 'tasks',
+        uuid: uuid,
+        updatedAt: bad.updatedAt + 1,
+        data: {'priority': Priority.low.index},
+      ),
+    ]);
+    await a.db.close();
+    await a.round();
+    expect(server.receivedEdits.last.id, pending.id);
+    expect(a.sync.error.value, isNull);
+    expect(await (await a.raw).query('sync_rejected'), isEmpty);
+    expect((await a.named('Sent'))!.priority, Priority.high);
+    await a.round();
+    expect(server.receivedEdits.last.fields, {'priority': Priority.high.index});
+    expect(await a.dirty(), 0);
+  });
+
+  test(
+    'v18 pending links survive revision receipts and later recovery',
+    () async {
+      const parentUuid = '10000000-0000-4000-8000-000000000008';
+      final row = (await server.pull(
+        0,
+        500,
+      )).singleWhere((r) => r.uuid == uuid);
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: uuid,
+          updatedAt: row.updatedAt + 1,
+          data: {'parent_uuid': parentUuid},
+        ),
+        const SyncRow(
+          table: 'tasks',
+          uuid: parentUuid,
+          data: {'title': 'Parent', 'created_at': 13, 'priority': 'urgent'},
+          updatedAt: 13,
+        ),
+      ]);
+      await a.round();
+      expect(a.sync.error.value, isA<SyncPartial>());
+      final raw = await a.raw;
+      final owner = server.keyFor('me');
+      expect((await raw.query('sync_task_parents')).single, {
+        'account': owner,
+        'child_uuid': uuid,
+        'parent_uuid': parentUuid,
+      });
+      await raw.update('sync_rejected', {'attempted_schema': 18});
+      await raw.execute('DROP TABLE task_revisions');
+      await raw.execute('PRAGMA user_version = 18');
+      await a.db.close();
+
+      await a.round();
+      expect(a.sync.error.value, isA<SyncPartial>());
+      expect((await a.named('Original'))!.parentId, isNull);
+      await a.db.update(
+        (await a.named('Original'))!.copyWith(notes: 'Waiting'),
+      );
+      await a.round();
+
+      expect(server.receivedEdits.single.fields, {'notes': 'Waiting'});
+      expect(server.dataOf('tasks', uuid)?['parent_uuid'], parentUuid);
+      expect(
+        (await (await a.raw).query('sync_rejected')).single['account'],
+        owner,
+      );
+      expect(
+        (await (await a.raw).query('sync_task_parents')).single['account'],
+        owner,
+      );
+
+      await server.push([
+        const SyncRow(
+          table: 'tasks',
+          uuid: parentUuid,
+          data: {'priority': 0},
+          updatedAt: 14,
+        ),
+      ]);
+      await a.round();
+      final child = (await a.named('Original'))!;
+      expect(child.parentId, (await a.named('Parent'))!.id);
+      expect(child.notes, 'Waiting');
+      expect(await (await a.raw).query('sync_task_parents'), isEmpty);
+      expect(await (await a.raw).query('sync_rejected'), isEmpty);
+      expect(a.sync.error.value, isNull);
+    },
+  );
+
+  test('an older server accepts the legacy fallback', () async {
+    server.revisioned = false;
+    await a.db.update((await a.named('Original'))!.copyWith(title: 'Legacy'));
+    await a.round();
+    await b.round();
+    expect(await b.named('Legacy'), isNotNull);
+    expect(await a.dirty(), 0);
+
+    server.revisioned = true;
+    await a.db.update(
+      (await a.named('Legacy'))!.copyWith(notes: 'After upgrade'),
+    );
+    await a.round();
+    expect(server.receivedEdits.single.fields, {'notes': 'After upgrade'});
+    expect(server.dataOf('tasks', uuid)!['title'], 'Legacy');
+  });
+}

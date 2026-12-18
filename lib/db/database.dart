@@ -19,7 +19,7 @@ class AppDatabase {
   factory AppDatabase.named(String name) => AppDatabase._(name);
 
   final String _dbName;
-  static const _dbVersion = 18;
+  static const _dbVersion = 20;
   static const _lists = 'lists';
   static const _tasks = 'tasks';
   static const _completions = 'completions';
@@ -98,6 +98,7 @@ class AppDatabase {
         await _addSyncRecovery(db);
         await _addVault(db);
         await _addSpecialDays(db);
+        await _addTaskRevisions(db);
         await db.insert(_lists, {
           'name': 'Personal',
           'style_id': 'violet',
@@ -200,8 +201,11 @@ class AppDatabase {
         }
         if (oldVersion < 18) {
           await _addSyncRecovery(db);
-          // Replay for confirmed server-and-user keys to recover earlier
-          // skips. A legacy user ID keeps its cursor until confirmation.
+        }
+        if (oldVersion < 20) {
+          await _addTaskRevisions(db);
+          // Replay confirmed accounts to recover earlier skips and learn
+          // task baselines. Legacy cursors still wait for owner confirmation.
           await db.update(_syncState, {
             'cursor': 0,
           }, where: "account LIKE '[%'");
@@ -209,6 +213,15 @@ class AppDatabase {
       },
     );
   }
+
+  static Future<void> _addTaskRevisions(DatabaseExecutor db) => db.execute('''
+    CREATE TABLE task_revisions (
+      uuid TEXT PRIMARY KEY NOT NULL,
+      revision INTEGER NOT NULL,
+      snapshot TEXT,
+      pending TEXT
+    )
+  ''');
 
   static Future<void> _addParents(DatabaseExecutor db) =>
       db.execute('CREATE INDEX idx_tasks_parent ON $_tasks (parent_id)');

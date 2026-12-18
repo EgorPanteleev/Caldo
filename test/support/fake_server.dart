@@ -12,7 +12,12 @@ class FakeServer extends SyncServer {
   @override
   final String address;
 
-  FakeServer({this.address = 'https://test.example'});
+  FakeServer({this.address = 'https://test.example', this.revisioned = false});
+
+  bool revisioned;
+  Future<void> Function()? afterEdits;
+  final receivedEdits = <TaskMutation>[];
+  final _receipts = <String, (int, bool)>{};
 
   @override
   String? account = 'me';
@@ -50,6 +55,56 @@ class FakeServer extends SyncServer {
         );
       }
     }
+  }
+
+  @override
+  Future<List<TaskReceipt>?> pushTaskEdits(
+    List<SyncRow> rows,
+    Map<String, TaskMutation> edits,
+  ) async {
+    if (!revisioned) return null;
+    final result = <TaskReceipt>[];
+    for (final row in rows) {
+      final edit = row.table == 'tasks' ? edits[row.uuid] : null;
+      if (edit == null) {
+        await push([row]);
+        continue;
+      }
+      receivedEdits.add(edit);
+      final key = '$account/tasks/${row.uuid}';
+      var held = _rows[key]!;
+      final receipt = _receipts.putIfAbsent('$account/${edit.id}', () {
+        final gone = edit.snapshot == null;
+        final applied = !held.gone || (!gone && edit.base == held.seq);
+        if (applied && (gone || held.gone || edit.fields.isNotEmpty)) {
+          held = (
+            data: gone ? null : {...?held.data, ...edit.fields},
+            at: held.at + 1,
+            gone: gone,
+            seq: ++_seq,
+          );
+          _rows[key] = held;
+        }
+        return (held.seq, applied);
+      });
+      result.add(
+        TaskReceipt(
+          edit.id,
+          receipt.$1,
+          receipt.$2,
+          SyncRow(
+            table: 'tasks',
+            uuid: row.uuid,
+            data: held.data,
+            updatedAt: held.at,
+            deleted: held.gone,
+            seq: held.seq,
+          ),
+        ),
+      );
+    }
+    await afterEdits?.call();
+    return result;
   }
 
   @override

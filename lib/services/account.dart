@@ -504,6 +504,35 @@ class _Server extends SyncServer {
   );
 
   @override
+  Future<List<TaskReceipt>?> pushTaskEdits(
+    List<SyncRow> rows,
+    Map<String, TaskMutation> edits,
+  ) async {
+    try {
+      final result = await _client.rpc(
+        'sync_push_task_edits',
+        params: {
+          'rows': [
+            for (final r in rows)
+              if ((r.table == 'tasks' ? edits[r.uuid] : null)
+                  case final TaskMutation edit)
+                {'tbl': r.table, 'uuid': r.uuid, 'edit': edit.toWire()}
+              else
+                r.toJson(),
+          ],
+        },
+      );
+      return [
+        for (final r in result as List)
+          TaskReceipt.fromJson(r as Map<String, dynamic>),
+      ];
+    } on PostgrestException catch (error) {
+      if (error.code == 'PGRST202') return null;
+      rethrow;
+    }
+  }
+
+  @override
   FileStore? get files => account == null ? null : _Files(_client, account!);
 
   @override

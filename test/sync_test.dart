@@ -526,6 +526,7 @@ void main() {
 
     Future<void> useV17(String account, int cursor) async {
       final old = await a.raw;
+      await old.execute('DROP TABLE task_revisions');
       await old.execute('DROP TABLE sync_rejected');
       await old.execute('DROP TRIGGER sync_task_reparented');
       await old.execute('DROP TRIGGER sync_task_removed');

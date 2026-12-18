@@ -22,6 +22,13 @@ abstract class SyncServer {
   /// Hands up rows changed here. The server keeps the later edit of each.
   Future<void> push(List<SyncRow> rows);
 
+  /// Null means the server predates the task edit RPC. Only in that case
+  /// does the caller fall back to the original full-row push.
+  Future<List<TaskReceipt>?> pushTaskEdits(
+    List<SyncRow> rows,
+    Map<String, TaskMutation> edits,
+  ) async => null;
+
   /// The account's rows written after [since], oldest first, at most [page].
   Future<List<SyncRow>> pull(int since, int page);
 
@@ -179,10 +186,38 @@ class Sync {
       final owner = server.keyFor(account);
       await store.adopt(owner, user: account);
       final out = await store.outgoing();
+      final settled = <String, SettledTask>{};
+      var canPatch = true;
       for (var i = 0; i < out.length; i += _batch) {
         final batch = out.sublist(i, (i + _batch).clamp(0, out.length));
-        await server.push(batch);
-        await store.sent(batch);
+        final edits = canPatch
+            ? await store.taskMutations(batch)
+            : const <String, TaskMutation>{};
+        final receipts = edits.isEmpty
+            ? null
+            : await server.pushTaskEdits(batch, edits);
+        if (receipts == null) {
+          if (edits.isNotEmpty) canPatch = false;
+          await server.push(batch);
+          await store.sent(batch);
+          continue;
+        }
+        final byId = {for (final receipt in receipts) receipt.id: receipt};
+        for (final MapEntry(key: uuid, value: mutation) in edits.entries) {
+          final receipt = byId[mutation.id];
+          if (receipt == null ||
+              receipt.row.uuid != uuid ||
+              receipt.row.table != 'tasks' ||
+              receipt.revision < mutation.base ||
+              receipt.row.seq < receipt.revision) {
+            throw StateError('Missing or invalid task sync receipt');
+          }
+          settled[uuid] = (mutation: mutation, receipt: receipt);
+        }
+        await store.sent([
+          for (final row in batch)
+            if (row.table != 'tasks' || !edits.containsKey(row.uuid)) row,
+        ]);
       }
       final (_, since) = await store.state();
       final down = <SyncRow>[];
@@ -198,6 +233,7 @@ class Sync {
         cursor,
         account: owner,
         retryRejected: retryRejected,
+        settled: settled,
       );
       if (applied.rejected == 0) lastSynced.value = DateTime.now();
       error.value = applied.rejected == 0
