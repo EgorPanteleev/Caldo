@@ -426,7 +426,10 @@ class Backup {
   /// Stages verified files before replacing the SQLite snapshot. A failed
   /// publication rolls back the rows. Complete copies published before a
   /// crash can remain unreferenced, with existing copies left intact.
-  Future<void> restore(SettingsProvider settings, TaskProvider tasks) async {
+  Future<void> restore(SettingsProvider settings, TaskProvider tasks) =>
+      SettingsProvider.serializeBackupRestore(() => _restore(settings, tasks));
+
+  Future<void> _restore(SettingsProvider settings, TaskProvider tasks) async {
     final root = Attachments.instance.dir;
     final copies = <({File staged, String folder, bool reuseEmpty})>[];
     final kept = <File>[];

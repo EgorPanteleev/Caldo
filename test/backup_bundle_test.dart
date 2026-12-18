@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -32,6 +33,18 @@ const local = Attachment(
   name: 'Legacy notes',
   mime: 'text/plain',
 );
+
+class _PausedSettings extends SettingsProvider {
+  final applying = Completer<void>();
+  final resume = Completer<void>();
+
+  @override
+  Future<void> restore(Map<String, Object?> values) async {
+    applying.complete();
+    await resume.future;
+    await super.restore(values);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -287,6 +300,87 @@ void main() {
       expect((await taskNamed('Old')).attachments, [local, absent]);
       expect(await outside.readAsString(), 'outside');
       expect(await copy(local).readAsBytes(), [5]);
+    },
+  );
+
+  test(
+    'overlapping restores keep task rows and preferences together',
+    () async {
+      await task('Current', []);
+      final snapshot = await db.dump();
+      Backup saved(String title, String theme) => Backup(
+        savedAt: DateTime(2026, 12, 18),
+        schema: AppDatabase.backupSchema,
+        tables: {
+          ...snapshot,
+          'tasks': [
+            {...snapshot['tasks']!.single, 'title': title},
+          ],
+        },
+        settings: {'theme_mode': theme},
+      );
+
+      final paused = _PausedSettings();
+      final settings = SettingsProvider();
+      final tasks = TaskProvider();
+      addTearDown(paused.dispose);
+      addTearDown(settings.dispose);
+      addTearDown(tasks.dispose);
+      final first = saved('Older', 'light').restore(paused, tasks);
+      await paused.applying.future;
+      final second = saved('Newer', 'dark').restore(settings, tasks);
+      try {
+        // The broken path can finish the second restore before the first
+        // starts writing preferences. With serialization it must wait.
+        await Future.any([
+          second,
+          Future<void>.delayed(const Duration(milliseconds: 200)),
+        ]);
+      } finally {
+        paused.resume.complete();
+        await Future.wait([first, second]);
+      }
+
+      final prefs = await SharedPreferences.getInstance();
+      expect((await db.getBoard()).single.title, 'Newer');
+      expect(prefs.getString('theme_mode'), 'dark');
+      expect(await db.pendingBackupSettings(), isNull);
+    },
+  );
+
+  test(
+    'startup recovery waits for a confirmed restore to finish replay',
+    () async {
+      await task('Restored', []);
+      final saved = Backup(
+        savedAt: DateTime(2026, 12, 18),
+        schema: AppDatabase.backupSchema,
+        tables: await db.dump(),
+        settings: const {'theme_mode': 'light'},
+      );
+
+      final paused = _PausedSettings();
+      final tasks = TaskProvider();
+      addTearDown(paused.dispose);
+      addTearDown(tasks.dispose);
+      final restoring = saved.restore(paused, tasks);
+      await paused.applying.future;
+      final recovering = SettingsProvider.recoverBackupSettings();
+      try {
+        await Future.any([
+          recovering,
+          Future<void>.delayed(const Duration(milliseconds: 200)),
+        ]);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('theme_mode'), isNull);
+        expect(await db.pendingBackupSettings(), isNotNull);
+      } finally {
+        paused.resume.complete();
+        await Future.wait([restoring, recovering]);
+      }
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('theme_mode'), 'light');
+      expect(await db.pendingBackupSettings(), isNull);
     },
   );
 
