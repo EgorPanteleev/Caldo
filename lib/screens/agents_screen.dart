@@ -2839,6 +2839,9 @@ class _ChatScreenState extends State<ChatScreen> {
   late final ValueNotifier<String> _draft;
   ChatFeed? _feed;
   TalkFeed? _talk;
+  bool _checkedEntrance = false;
+  Animation<double>? _entrance;
+  Completer<void>? _entered;
   double _font = _TermFont.standard;
 
   /// Which side is on show, once chosen: else the side holding the chat.
@@ -2863,11 +2866,39 @@ class _ChatScreenState extends State<ChatScreen> {
     Push.looking(widget.chat);
     _terminal.onOutput = _typed;
     _terminal.onResize = (cols, rows, _, _) => _sized(cols, rows);
-    _follow();
     unawaited(_readLater());
     _TermFont.read().then((size) {
       if (mounted) setState(() => _font = size);
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_checkedEntrance) return;
+    _checkedEntrance = true;
+    final route = ModalRoute.of(context);
+    final animation = route?.animation;
+    // Flutter can lay out the destination offstage for Hero measurement
+    // before the visible slide. Its animation looks complete in that frame.
+    if (animation != null &&
+        (route?.offstage == true ||
+            animation.status == AnimationStatus.forward)) {
+      _entered = Completer<void>();
+      _entrance = animation..addStatusListener(_entranceChanged);
+    }
+    _follow();
+  }
+
+  void _entranceChanged(AnimationStatus status) {
+    if (status == AnimationStatus.completed) _finishEntrance();
+  }
+
+  void _finishEntrance() {
+    _entrance?.removeStatusListener(_entranceChanged);
+    _entrance = null;
+    final entered = _entered;
+    if (entered != null && !entered.isCompleted) entered.complete();
   }
 
   void _saveDraft() => _draft.value = _input.text;
@@ -2902,6 +2933,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _agents.unwatch();
     _feed?.close();
     _talk?.dispose();
+    _finishEntrance();
     _sizing?.cancel();
     _flushing?.cancel();
     _laterCheck?.cancel();
@@ -2958,7 +2990,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (chat == null) return;
     if (chat.talks && _talk == null) {
       try {
-        _talk = _agents.talk(widget.chat);
+        _talk = _agents.talk(widget.chat, showHistoryAfter: _entered?.future);
       } catch (_) {
         // Signed out meanwhile.
       }

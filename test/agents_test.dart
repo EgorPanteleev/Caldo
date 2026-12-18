@@ -5195,6 +5195,82 @@ IFS= read -r unused
       expect(find.textContaining('has been offline'), findsNothing);
     });
 
+    testWidgets('fetched history waits for the chat to finish sliding in', (
+      tester,
+    ) async {
+      final now = DateTime.now();
+      final row = {
+        'id': 'sliding-chat',
+        'title': 'Sliding chat',
+        'agent': 'claude',
+        'mode': 'chat',
+        'state': 'finished',
+        'worker_id': 'worker',
+        'updated_at': now.toIso8601String(),
+      };
+      var requestedHistory = false;
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+          ),
+          httpClient: MockClient((request) async {
+            final table = request.url.pathSegments.last;
+            if (table == 'chat_items') requestedHistory = true;
+            final rows = switch (table) {
+              'chats' => [row],
+              'chat_items' => [
+                {
+                  'id': 'old',
+                  'seq': 1,
+                  'kind': 'text',
+                  'body': {'text': 'Fetched reply'},
+                },
+              ],
+              _ => const [],
+            };
+            return http.Response(jsonEncode(rows), 200, request: request);
+          }),
+        ),
+      ))!;
+      final agents = Agents.instance
+        ..clientForTest = client
+        ..chats = [Chat.fromJson(row)];
+      addTearDown(() async {
+        agents
+          ..clientForTest = null
+          ..chats = const [];
+        await client.dispose();
+      });
+
+      await pump(
+        tester,
+        'en',
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => openChat(context, 'sliding-chat'),
+            child: const Text('Open chat'),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open chat'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(requestedHistory, isTrue);
+      expect(find.text('Fetched reply'), findsNothing);
+      final talk = tester.widget<TalkView>(find.byType(TalkView));
+      talk.feed.said('Local message', 'local');
+      await tester.pump();
+      expect(find.text('Local message'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text('Fetched reply'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(client.realtime.disconnect);
+    });
+
     testWidgets('the head\'s islands float over the talk', (tester) async {
       const insets = FakeViewPadding(top: 90, bottom: 72);
       tester.view.viewPadding = insets;

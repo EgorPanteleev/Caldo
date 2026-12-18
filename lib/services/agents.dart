@@ -2832,7 +2832,7 @@ class Agents extends ChangeNotifier {
       ChatFeed._(_client!, chat, onData, _hold(chat), () => _release(chat));
 
   /// What [chat] has said as a chat, kept up as it says more.
-  TalkFeed talk(String chat) {
+  TalkFeed talk(String chat, {Future<void>? showHistoryAfter}) {
     if (talksForTest?.call(chat) case final feed?) return feed;
     late final TalkFeed feed;
     feed = TalkFeed._(
@@ -2845,6 +2845,7 @@ class Agents extends ChangeNotifier {
         if (feeds?.isEmpty ?? false) _talking.remove(chat);
         _release(chat);
       },
+      showHistoryAfter: showHistoryAfter,
       writtenBack: (key) {
         final lines = _unheard[chat];
         if (lines?.remove(key) != null && lines!.isEmpty) {
@@ -3268,6 +3269,7 @@ class TalkFeed extends ChangeNotifier {
   bool _readingRecent = false;
   bool _historyComplete = false;
   int? _before;
+  Future<void>? _showHistoryAfter;
 
   /// Whether the reader has come near the earliest item read, and the page
   /// before it is wanted ([wantOlder]).
@@ -3318,9 +3320,11 @@ class TalkFeed extends ChangeNotifier {
     this.chat,
     RealtimeChannel line,
     VoidCallback release, {
+    Future<void>? showHistoryAfter,
     void Function(String key)? writtenBack,
   }) : _client = client,
        _release = release,
+       _showHistoryAfter = showHistoryAfter,
        _writtenBack = writtenBack {
     final user = client.auth.currentUser?.id;
     if (user != null) {
@@ -3440,6 +3444,12 @@ class TalkFeed extends ChangeNotifier {
         final rows = await (before == null ? query : query.lt('seq', before))
             .order('seq', ascending: false)
             .limit(limit);
+        // Fetch during the slide, but merge and lay out the fetched history
+        // once it ends. Cached and live messages can still show immediately.
+        if (_showHistoryAfter case final entrance?) {
+          await entrance;
+          _showHistoryAfter = null;
+        }
         if (_closed) return;
         if (rows.isNotEmpty) _before = rows.last['seq'] as int;
         _historyComplete = rows.length < limit;
