@@ -75,6 +75,7 @@ class Account {
   Future<void> _changes = Future.value();
   Future<bool>? _opening;
   bool _retiring = false;
+  bool _signingOut = false;
 
   /// The client, while signed in: for what lives on the server only (the
   /// Agents tab's chats), not the synced rows.
@@ -264,7 +265,8 @@ class Account {
         ? await prefs.remove(_sessionKey)
         : await prefs.setString(_sessionKey, jsonEncode(session.toJson()));
     if (!saved) throw StateError('Could not save Caldo session');
-    if (_retiring && session != null) return;
+    // Removing the push registration can itself require a token refresh.
+    if ((_retiring || _signingOut) && session != null) return;
     email.value = session?.user.email;
     if (session == null) {
       admin.value = false;
@@ -387,21 +389,26 @@ class Account {
   });
 
   Future<void> _signOut() async {
-    await _pause();
-    await Push.signingOut(client);
-    final old = _client;
-    await old?.token.retire();
+    _signingOut = true;
     try {
-      await old?.auth.signOut(scope: SignOutScope.local);
-    } catch (_) {
-      // Signed out here whether or not the server heard.
+      await _pause();
+      await Push.signingOut(client);
+      final old = _client;
+      await old?.token.retire();
+      try {
+        await old?.auth.signOut(scope: SignOutScope.local);
+      } catch (_) {
+        // Signed out here whether or not the server heard.
+      }
+      if (old == null) {
+        await _persist(null, null);
+      } else {
+        await old.token.save();
+      }
+      await _dispose();
+    } finally {
+      _signingOut = false;
     }
-    if (old == null) {
-      await _persist(null, null);
-    } else {
-      await old.token.save();
-    }
-    await _dispose();
   }
 
   /// Legacy installations saved a user ID without the server that issued
