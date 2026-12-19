@@ -24,6 +24,7 @@ import '../widgets/control_motion.dart';
 import '../widgets/day_sheet.dart';
 import '../widgets/desk.dart';
 import '../widgets/groups.dart';
+import '../widgets/islands.dart';
 import '../widgets/day_hours.dart';
 import '../widgets/month_grid.dart';
 import '../widgets/put_off.dart';
@@ -34,6 +35,8 @@ import '../widgets/quick_add_bar.dart';
 import '../widgets/reorderable_task_list.dart';
 import 'search_screen.dart';
 import 'task_edit_screen.dart';
+
+enum _DesktopCalendarView { week, compact, expanded }
 
 /// A month grid of the user's dated tasks, with the selected day's tasks
 /// listed underneath. Swipe or use the arrows to move between months, and
@@ -142,11 +145,15 @@ class _CalendarScreenState extends State<CalendarScreen>
     });
   }
 
-  /// Whether this is drawn for a desktop's wide window (`Desk`): the month
-  /// opened out over all the height there is, and the day it is showing
-  /// down the right of it rather than under it. There the grid has one
-  /// state, not three, and none of what moves it between them applies.
+  /// The desktop keeps its day pane beside the grid in every view. Its
+  /// explicit view selection is independent of the phone's drag.
   bool _wide = false;
+  var _desktopView = _DesktopCalendarView.expanded;
+
+  bool get _wideWeek => _wide && _desktopView == _DesktopCalendarView.week;
+
+  PageController get _visiblePager =>
+      (_wide ? _wideWeek : _weekShown.value) ? _weekController : _controller;
 
   @override
   void didChangeDependencies() {
@@ -165,15 +172,32 @@ class _CalendarScreenState extends State<CalendarScreen>
 
   void _reread() => setState(() {});
 
-  /// What a desktop's keys ask of the calendar: the day so many days on,
-  /// or the month so many months on.
+  void _selectDesktopView(_DesktopCalendarView view) {
+    if (view == _desktopView) return;
+    if (view == _DesktopCalendarView.week && _weekController.hasClients) {
+      // The first weekday can change while the month is on show.
+      final page = _weekPageOf(_selected, _mondayFirst);
+      if (_weekController.page?.round() != page) {
+        _weekController.jumpToPage(page);
+      }
+    }
+    setState(() => _desktopView = view);
+  }
+
+  /// The desktop keys move the selected day or turn the period on show.
   void _step({int days = 0, int months = 0}) {
     if (months != 0) {
-      if (!_controller.hasClients) return;
-      _goToPage((_controller.page?.round() ?? _basePage) + months);
-      return;
+      unawaited(_turnVisiblePage(months));
+    } else {
+      _selectDay(addDays(_selected, days), openSheet: false);
     }
-    _selectDay(addDays(_selected, days), openSheet: false);
+  }
+
+  Future<void> _turnVisiblePage(int step) async {
+    final pager = _visiblePager;
+    final page = pager.hasClients ? pager.page?.round() : null;
+    if (page == null) return;
+    await _goToPage(page + step, pager: pager);
   }
 
   @override
@@ -487,11 +511,18 @@ class _CalendarScreenState extends State<CalendarScreen>
   /// weeks a month's grid can show.
   static const _passThrough = 42;
 
-  Future<void> _goToPage(int page) => _controller.animateToPage(
-    page,
-    duration: const Duration(milliseconds: 260),
-    curve: Curves.easeOutCubic,
-  );
+  Future<void> _goToPage(int page, {PageController? pager}) async {
+    final controller = pager ?? _controller;
+    if (_wide && MediaQuery.disableAnimationsOf(context)) {
+      controller.jumpToPage(page);
+    } else {
+      await controller.animateToPage(
+        page,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
 
   /// Slides the day panel to [day], past the days between, for anything
   /// within a grid's span ([_passThrough]): any day picked on the month on
@@ -544,7 +575,7 @@ class _CalendarScreenState extends State<CalendarScreen>
     if (!_controller.hasClients) return;
     final current = _controller.page?.round() ?? page;
     if (current == page) return;
-    if (!jump && (current - page).abs() <= 3) {
+    if (!jump && !_wideWeek && (current - page).abs() <= 3) {
       await _goToPage(page);
     } else {
       _controller.jumpToPage(page);
@@ -583,12 +614,9 @@ class _CalendarScreenState extends State<CalendarScreen>
     final page = _weekPageOf(day, _mondayFirst);
     final current = _weekController.page?.round() ?? page;
     if (current == page) return;
-    if (_weekShown.value && (current - page).abs() == 1) {
-      await _weekController.animateToPage(
-        page,
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeOutCubic,
-      );
+    if (identical(_visiblePager, _weekController) &&
+        (current - page).abs() == 1) {
+      await _goToPage(page, pager: _weekController);
     } else {
       _weekController.jumpToPage(page);
     }
@@ -616,22 +644,15 @@ class _CalendarScreenState extends State<CalendarScreen>
       if (_wheeled.sign != delta.dy.sign) _wheeled = 0;
       _wheeled += delta.dy;
       if (_wheeled.abs() < 40) return;
-      final pager = _weekShown.value && !_wide ? _weekController : _controller;
-      if (!pager.hasClients) return;
-      final forward = _wheeled > 0;
+      final step = _wheeled.sign.toInt();
       _wheeled = 0;
       _wheelTurning = true;
-      const duration = Duration(milliseconds: 260);
-      const curve = Curves.easeOutCubic;
-      (forward
-              ? pager.nextPage(duration: duration, curve: curve)
-              : pager.previousPage(duration: duration, curve: curve))
-          .whenComplete(() => _wheelTurning = false);
+      _turnVisiblePage(step).whenComplete(() => _wheelTurning = false);
     });
   }
 
   void _onWeekPageChanged(int i) {
-    if (_driving) return;
+    if (_driving || (_wide && !_wideWeek)) return;
     final day = _dayOfWeekPage(i, _mondayFirst);
     if (day == _selected) return;
     _selectDay(day, openSheet: false, jump: true);
@@ -651,7 +672,7 @@ class _CalendarScreenState extends State<CalendarScreen>
     setState(() {});
     // A task carried across months: the day it was picked up from is still
     // the day below the grid, holding its list, until the carry is over.
-    if (_driving || carried != null) return;
+    if (_driving || carried != null || _wideWeek) return;
     _followMonth(month);
   }
 
@@ -727,7 +748,9 @@ class _CalendarScreenState extends State<CalendarScreen>
           ? (_controller.page?.round() ?? _basePage)
           : _basePage;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_carry.active) _followMonth(_monthOfPage(page));
+        if (mounted && !_carry.active && !_wideWeek) {
+          _followMonth(_monthOfPage(page));
+        }
       });
       return;
     }
@@ -737,7 +760,11 @@ class _CalendarScreenState extends State<CalendarScreen>
     var edge = 0;
     final pointer = _carry.pointer;
     final box = _grid.currentContext?.findRenderObject() as RenderBox?;
-    if (pointer != null && box != null && box.attached && box.hasSize) {
+    if (!_wideWeek &&
+        pointer != null &&
+        box != null &&
+        box.attached &&
+        box.hasSize) {
       final local = box.globalToLocal(pointer);
       if (local.dy >= 0 && local.dy < box.size.height) {
         if (local.dx < _edgeWidth) edge = -1;
@@ -759,7 +786,11 @@ class _CalendarScreenState extends State<CalendarScreen>
   }
 
   void _turn() {
-    if (!mounted || !_carry.active || _edge == 0 || !_controller.hasClients) {
+    if (!mounted ||
+        _wideWeek ||
+        !_carry.active ||
+        _edge == 0 ||
+        !_controller.hasClients) {
       return;
     }
     final page = _controller.page?.round() ?? _basePage;
@@ -784,10 +815,9 @@ class _CalendarScreenState extends State<CalendarScreen>
     final page = _controller.hasClients
         ? (_controller.page?.round() ?? _basePage)
         : _basePage;
-    // A desktop's month is always the whole of it.
-    final t = _wide ? 0.0 : _expansion.value;
+    final t = _wide ? (_wideWeek ? -1.0 : 0.0) : _expansion.value;
     final layout = MonthLayout(
-      month: _monthOfPage(page),
+      month: _wideWeek ? _selected : _monthOfPage(page),
       mondayFirst: context.read<SettingsProvider>().weekStartsMonday,
       selected: _selected,
       weekCollapse: t < 0 ? -t : 0,
@@ -912,15 +942,8 @@ class _CalendarScreenState extends State<CalendarScreen>
     );
   }
 
-  /// The calendar in a desktop's wide window: the month opened out, every
-  /// day's tasks written in it, and the day picked down the right.
-  ///
-  /// One state where the phone has three. There is room for the opened
-  /// month and the day at once, so nothing has to be dragged between them,
-  /// and a day picked is shown beside the month rather than in a sheet over
-  /// it. The month is turned by the arrows over it, the wheel, and Page Up
-  /// and Down; a title in it is clicked to open its task, and dragged to
-  /// another day to move it there, as a card from the day's list is.
+  /// The desktop's grid and the selected day stand side by side, with the
+  /// same day pane while the grid changes between week and month views.
   Widget _buildWide(
     AppPalette p,
     TaskProvider provider,
@@ -964,63 +987,33 @@ class _CalendarScreenState extends State<CalendarScreen>
                             surface: Surface.calendar,
                             child: Column(
                               children: [
-                                _WideMonthBar(
-                                  title: Dates.monthYear(shownMonth),
+                                _WideCalendarHeader(
+                                  title: Dates.monthYear(
+                                    _wideWeek ? _selected : shownMonth,
+                                  ),
+                                  view: _desktopView,
+                                  onView: _selectDesktopView,
                                   onPrevious: () => _step(months: -1),
                                   onNext: () => _step(months: 1),
                                   onToday: _jumpToToday,
                                 ),
                                 WeekdayRow(
                                   mondayFirst: mondayFirst,
-                                  expansion: 1,
+                                  expansion:
+                                      _desktopView ==
+                                          _DesktopCalendarView.expanded
+                                      ? 1
+                                      : 0,
                                   sizes: sizes,
                                 ),
                                 Expanded(
-                                  child: Stack(
-                                    children: [
-                                      SizedBox.expand(
-                                        key: _grid,
-                                        child: Listener(
-                                          onPointerSignal: _onWheel,
-                                          child: PageView.builder(
-                                            controller: _controller,
-                                            onPageChanged: _onMonthPageChanged,
-                                            itemBuilder: (context, i) =>
-                                                MonthGrid(
-                                                  month: _monthOfPage(i),
-                                                  selected: _selected,
-                                                  mondayFirst: mondayFirst,
-                                                  tasksByDay:
-                                                      provider.tasksByDay,
-                                                  holidaysByDay: provider
-                                                      .daysAround(
-                                                        country,
-                                                        _monthOfPage(i),
-                                                      ),
-                                                  eventsByDay:
-                                                      events?.byDay ?? const {},
-                                                  lists: provider.lists,
-                                                  expansion: 1,
-                                                  sizes: sizes,
-                                                  onSelect: _selectDay,
-                                                  onOpen: _openFromMonth,
-                                                  onMove: _moveInMonth,
-                                                ),
-                                          ),
-                                        ),
-                                      ),
-                                      // Where holding a carried card turns
-                                      // the month.
-                                      Positioned.fill(
-                                        child: IgnorePointer(
-                                          child: _EdgeHints(
-                                            carry: _carry,
-                                            edge: _edgeShown,
-                                            hold: _hold,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
+                                  child: _wideGrid(
+                                    provider,
+                                    events,
+                                    shownMonth,
+                                    sizes,
+                                    mondayFirst: mondayFirst,
+                                    country: country,
                                   ),
                                 ),
                                 const SizedBox(height: 8),
@@ -1082,6 +1075,102 @@ class _CalendarScreenState extends State<CalendarScreen>
       ),
     );
   }
+
+  Widget _wideGrid(
+    TaskProvider provider,
+    EventsProvider? events,
+    DateTime shownMonth,
+    MonthSizes sizes, {
+    required bool mondayFirst,
+    required String? country,
+  }) => LayoutBuilder(
+    builder: (context, box) {
+      final rows = _rowsOf(shownMonth, mondayFirst);
+      final compactHeight = math.min(box.maxHeight, rows * 56.0);
+      final expanded = _desktopView == _DesktopCalendarView.expanded;
+
+      Widget grid(DateTime month, DateTime selected, {bool week = false}) =>
+          MonthGrid(
+            month: month,
+            selected: selected,
+            mondayFirst: mondayFirst,
+            tasksByDay: provider.tasksByDay,
+            holidaysByDay: provider.daysAround(country, month),
+            eventsByDay: events?.byDay ?? const {},
+            lists: provider.lists,
+            expansion: expanded && !week ? 1 : 0,
+            weekCollapse: week ? 1 : 0,
+            sizes: sizes,
+            onSelect: _selectDay,
+            onOpen: _openFromMonth,
+            onMove: _moveInMonth,
+          );
+
+      // Keep the hidden pager in step without laying out its day cells.
+      // Switching the view then reveals the matching week or month.
+      Widget pager({required bool hidden, required Widget child}) => Offstage(
+        offstage: hidden,
+        child: ExcludeFocus(excluding: hidden, child: child),
+      );
+
+      return Align(
+        alignment: Alignment.topCenter,
+        child: SizedBox(
+          key: _grid,
+          height: switch (_desktopView) {
+            _DesktopCalendarView.week =>
+              compactHeight / rows * MonthLayout.weekScale,
+            _DesktopCalendarView.compact => compactHeight,
+            _DesktopCalendarView.expanded => box.maxHeight,
+          },
+          child: Listener(
+            onPointerSignal: _onWheel,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                pager(
+                  hidden: _wideWeek,
+                  child: PageView.builder(
+                    key: const PageStorageKey('calendar-month'),
+                    controller: _controller,
+                    onPageChanged: _onMonthPageChanged,
+                    itemBuilder: (context, i) => _wideWeek
+                        ? const SizedBox.shrink()
+                        : grid(_monthOfPage(i), _selected),
+                  ),
+                ),
+                pager(
+                  hidden: !_wideWeek,
+                  child: PageView.builder(
+                    key: const PageStorageKey('calendar-week'),
+                    controller: _weekController,
+                    onPageChanged: _onWeekPageChanged,
+                    itemBuilder: (context, i) {
+                      if (!_wideWeek) return const SizedBox.shrink();
+                      final day = _dayOfWeekPage(i, mondayFirst);
+                      return grid(
+                        DateTime(day.year, day.month),
+                        day,
+                        week: true,
+                      );
+                    },
+                  ),
+                ),
+                if (!_wideWeek)
+                  IgnorePointer(
+                    child: _EdgeHints(
+                      carry: _carry,
+                      edge: _edgeShown,
+                      hold: _hold,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
 
   /// The narrowest a day of the month is given a desktop's measures
   /// ([MonthSizes.desk]): room for ten letters of a title.
@@ -1286,6 +1375,9 @@ class _CalendarScreenState extends State<CalendarScreen>
                                                         child: pager,
                                                       ),
                                               child: PageView.builder(
+                                                key: const PageStorageKey(
+                                                  'calendar-month',
+                                                ),
                                                 controller: _controller,
                                                 onPageChanged:
                                                     _onMonthPageChanged,
@@ -1334,6 +1426,9 @@ class _CalendarScreenState extends State<CalendarScreen>
                                                 minHeight: week,
                                                 maxHeight: week,
                                                 child: PageView.builder(
+                                                  key: const PageStorageKey(
+                                                    'calendar-week',
+                                                  ),
                                                   controller: _weekController,
                                                   onPageChanged:
                                                       _onWeekPageChanged,
@@ -1808,20 +1903,19 @@ class _MonthBar extends StatelessWidget {
   }
 }
 
-/// The calendar's header in a desktop's wide window: the month and its year
-/// in full, and at the far end the way to the month before, back to today,
-/// and to the month after. One row, where the phone has two: the groups and
-/// search are in the sidebar, and there is width to spare. The arrows the
-/// phone's header lost are back, since a month is swiped with a finger and
-/// nobody drags one with a mouse.
-class _WideMonthBar extends StatelessWidget {
+/// Desktop navigation and direct access to the three calendar views.
+class _WideCalendarHeader extends StatelessWidget {
   final String title;
+  final _DesktopCalendarView view;
+  final ValueChanged<_DesktopCalendarView> onView;
   final VoidCallback onPrevious;
   final VoidCallback onNext;
   final VoidCallback onToday;
 
-  const _WideMonthBar({
+  const _WideCalendarHeader({
     required this.title,
+    required this.view,
+    required this.onView,
     required this.onPrevious,
     required this.onNext,
     required this.onToday,
@@ -1831,34 +1925,58 @@ class _WideMonthBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     final s = S.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 10, 10),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              title,
-              key: monthTitleKey,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+    final week = view == _DesktopCalendarView.week;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 10, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  key: monthTitleKey,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              IconButton(
+                icon: Icon(Icons.chevron_left, color: p.muted),
+                tooltip: week ? s.previousWeek : s.previousMonth,
+                onPressed: onPrevious,
+              ),
+              TodayButton(onTap: onToday),
+              IconButton(
+                icon: Icon(Icons.chevron_right, color: p.muted),
+                tooltip: week ? s.nextWeek : s.nextMonth,
+                onPressed: onNext,
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Island(
+            child: IslandRow(
+              children: [
+                for (final (option, label) in [
+                  (_DesktopCalendarView.week, s.calendarWeek),
+                  (_DesktopCalendarView.compact, s.calendarCompactMonth),
+                  (_DesktopCalendarView.expanded, s.calendarExpandedMonth),
+                ])
+                  IslandTab(
+                    label: label,
+                    selected: option == view,
+                    onTap: () => onView(option),
+                  ),
+              ],
             ),
           ),
-          IconButton(
-            icon: Icon(Icons.chevron_left, color: p.muted),
-            tooltip: s.previousMonth,
-            onPressed: onPrevious,
-          ),
-          TodayButton(onTap: onToday),
-          IconButton(
-            icon: Icon(Icons.chevron_right, color: p.muted),
-            tooltip: s.nextMonth,
-            onPressed: onNext,
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
