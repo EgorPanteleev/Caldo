@@ -2500,7 +2500,7 @@ class Worker {
   }
 
   Future<void> _sendTaskReport(SupabaseClient db, TaskReport report) async {
-    final note = report.note;
+    final note = report.note?.trim();
     try {
       final handled = await db.rpc<bool>(
         'report_task_chat',
@@ -2509,16 +2509,19 @@ class Worker {
           'p_worker': state.id,
           'p_report': report.id,
           'p_state': report.state,
-          'p_note': note == null
+          'p_note': note == null || note.isEmpty
               ? null
               : '${agentLine(report.who, report.at)}\n$note',
         },
       );
-      if (handled) return;
+      if (!handled) {
+        throw StateError('The server did not settle the task report.');
+      }
+      return;
     } on PostgrestException catch (error) {
       if (error.code != 'PGRST202') rethrow;
     }
-    // Older servers and assignments made before the handoff contract.
+    // Servers without the report RPC still use task sync for write-back.
     await caldo?.agentSays(
       report.task,
       state: report.state,

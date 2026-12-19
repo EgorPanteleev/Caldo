@@ -1,5 +1,5 @@
 begin;
-select plan(13);
+select plan(17);
 
 insert into auth.users (id, email)
 values ('12111111-1111-4111-8111-111111111111', 'upgrade-handoffs@caldo.test');
@@ -50,7 +50,7 @@ create function pg_temp.claim(n integer) returns jsonb language sql as $$
 $$;
 create function pg_temp.report(n integer) returns boolean language sql as $$
   select public.report_task_chat(pg_temp.chat(n), pg_temp.worker(),
-    gen_random_uuid(), 'review', 'Legacy answer')
+    pg_temp.chat(n + 50), 'review', 'Legacy answer')
 $$;
 
 select is(pg_temp.dispatch(1) ->> 'state', 'waiting', 'new assignment can be queued');
@@ -60,8 +60,15 @@ select is((select state from public.chats where id = pg_temp.chat(1)), 'ended',
 select is(pg_temp.claim(11) ->> 'state', 'running', 'the replacement can start');
 select is(pg_temp.claim(2) ->> 'state', 'running', 'a current pre-upgrade waiting chat can start');
 select is(pg_temp.claim(2), null::jsonb, 'a current pre-upgrade chat starts only once');
-select is(pg_temp.report(2), false, 'a current pre-upgrade chat uses legacy write-back');
-select is(pg_temp.report(4), false, 'a chat already working before upgrade keeps legacy write-back');
+select ok(pg_temp.report(2), 'a current pre-upgrade chat writes back');
+select ok(pg_temp.report(2), 'the report from before a worker restart is acknowledged again');
+select is((select data ->> 'notes' from public.sync_rows where tbl = 'tasks' and uuid = pg_temp.task(2)),
+  E'Notes from before the upgrade\n\nLegacy answer', 'a pre-upgrade answer is appended exactly once');
+select ok(pg_temp.report(4), 'a chat already working before upgrade can write back');
+select is((select data ->> 'notes' from public.sync_rows where tbl = 'tasks' and uuid = pg_temp.task(4)),
+  E'Notes from before the upgrade\n\nLegacy answer', 'a busy legacy chat appends its answer');
+select is((select data ->> 'agent_state' from public.sync_rows where tbl = 'tasks' and uuid = pg_temp.task(4)),
+  'review', 'a busy legacy chat moves to review');
 select is(pg_temp.dispatch(3) ->> 'state', 'waiting', 'new assignment can supersede a busy chat');
 select is(pg_temp.report(3), true, 'a superseded busy chat settles without write-back');
 delete from public.chats where id = pg_temp.chat(13);

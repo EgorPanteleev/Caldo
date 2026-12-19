@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:caldo/mcp/agents.dart';
 import 'package:caldo/mcp/remote.dart';
 import 'package:caldo/mcp/talk.dart';
+import 'package:caldo/mcp/task_report.dart';
 import 'package:caldo/mcp/terminal.dart';
 import 'package:caldo/mcp/tools.dart';
 import 'package:caldo/mcp/worker.dart';
@@ -34,7 +35,76 @@ class _LocalRemote implements SupabaseRemote {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _LegacyCaldo extends Caldo {
+  _LegacyCaldo() : super(FakeRemote(FakeServer()));
+
+  final answers = <String?>[];
+
+  @override
+  Future<void> agentSays(
+    String uuid, {
+    String? state,
+    String? note,
+    String who = 'Agent',
+  }) async {
+    answers.add(note);
+  }
+}
+
 void main() {
+  test('only an absent report RPC uses the legacy write path', () async {
+    final dir = Directory.systemTemp.createTempSync('caldo_legacy_report');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final legacy = _LegacyCaldo();
+    var rpcAvailable = true;
+    final client = SupabaseClient(
+      'http://localhost:54321',
+      'test-key',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+      httpClient: MockClient((request) async {
+        expect(request.url.pathSegments.last, 'report_task_chat');
+        return http.Response(
+          rpcAvailable
+              ? 'false'
+              : '{"code":"PGRST202","message":"Missing RPC"}',
+          rpcAvailable ? 200 : 404,
+          request: request,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    addTearDown(client.dispose);
+    final state = WorkerState(File('${dir.path}/state'));
+    final report = TaskReport(
+      id: 'legacy-report',
+      owner: '["http://localhost:54321","owner"]',
+      chat: 'legacy-chat',
+      task: 'legacy-task',
+      state: 'review',
+      note: 'Legacy answer',
+      who: 'Codex',
+      at: DateTime(2026, 12, 19),
+    );
+    state.taskReports.add(report);
+    final worker = Worker(
+      remote: _LocalRemote(client),
+      tmux: Tmux(dir: dir.path),
+      book: AgentBook(home: dir.path, config: dir.path),
+      state: state,
+      home: dir.path,
+      caldo: legacy,
+    );
+
+    await expectLater(worker.sendTaskReportsForTest(), throwsStateError);
+    expect(legacy.answers, isEmpty);
+    expect(state.taskReports.single.id, report.id);
+
+    rpcAvailable = false;
+    await worker.sendTaskReportsForTest();
+    expect(legacy.answers, ['Legacy answer']);
+    expect(state.taskReports, isEmpty);
+  });
+
   test(
     'a stand-in answer survives lost write-back acknowledgement and restart',
     () async {

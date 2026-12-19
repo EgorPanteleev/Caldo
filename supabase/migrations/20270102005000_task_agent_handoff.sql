@@ -10,7 +10,6 @@ create table public.task_agent_handoffs (
   cancelled boolean not null,
   completed_at bigint,
   tick_mark text,
-  answered boolean not null default false,
   legacy boolean not null default false,
   primary key (user_id, id)
 );
@@ -20,7 +19,7 @@ create index task_agent_latest on public.task_agent_handoffs
   (user_id, task_uuid, ordered desc) where accepted;
 
 -- Older apps assign a task through a normal chat insert. Give that
--- assignment the same ordering while keeping its original task-write path.
+-- assignment the same ordering as a managed handoff.
 create function public.remember_legacy_task_assignment()
 returns trigger language plpgsql security definer set search_path = ''
 as $$
@@ -38,13 +37,14 @@ create trigger task_assignment_order after insert on public.chats
   for each row when (new.task_uuid is not null and new.state in ('new', 'waiting'))
   execute function public.remember_legacy_task_assignment();
 
+-- Chats that predate the migration also get report receipts. Recording a
+-- report from such a chat does not create a new assignment.
 create table public.task_agent_report_receipts (
-  user_id uuid not null,
+  user_id uuid not null references auth.users (id) on delete cascade,
   chat_id uuid not null,
   report_id uuid not null,
-  primary key (user_id, chat_id, report_id),
-  foreign key (user_id, chat_id)
-    references public.task_agent_handoffs (user_id, id) on delete cascade
+  reviewed boolean not null,
+  primary key (user_id, chat_id, report_id)
 );
 alter table public.task_agent_report_receipts enable row level security;
 revoke all on public.task_agent_report_receipts from public, anon, authenticated;
@@ -314,20 +314,27 @@ begin
 
   select * into handoff from public.task_agent_handoffs
     where user_id = me and id = p_chat;
-  if handoff.cancelled or handoff.answered
-    or public.task_agent_has_replacement(chat, handoff.ordered) then
-    return true;
-  end if;
-  -- Older assignments still publish through their legacy worker path.
-  if handoff.id is null or handoff.legacy then return false; end if;
-
-  select * into task from public.sync_rows
-    where user_id = me and tbl = 'tasks' and uuid = handoff.task_uuid;
-  if not public.task_agent_open(task, handoff.completed_at, handoff.tick_mark) then
+  if handoff.cancelled or public.task_agent_has_replacement(chat, handoff.ordered) then
     return true;
   end if;
 
-  insert into public.task_agent_report_receipts values (me, p_chat, p_report)
+  select * into task from public.sync_rows where user_id = me and tbl = 'tasks'
+    and uuid = coalesce(handoff.task_uuid, chat.task_uuid);
+  -- The old assignment has no occurrence snapshot. Keep its original
+  -- open-task guard and use the exact occurrence for managed handoffs.
+  if task.uuid is null or task.deleted or coalesce(task.data ->> 'done', '0') <> '0'
+    or (handoff.legacy is false
+      and not public.task_agent_open(task, handoff.completed_at, handoff.tick_mark)) then
+    return true;
+  end if;
+
+  if exists (
+    select 1 from public.task_agent_report_receipts
+    where user_id = me and chat_id = p_chat and reviewed
+  ) then return true; end if;
+  insert into public.task_agent_report_receipts
+    (user_id, chat_id, report_id, reviewed)
+    values (me, p_chat, p_report, p_state = 'review')
     on conflict do nothing;
   if not found then return true; end if;
 
@@ -344,10 +351,6 @@ begin
   perform public.sync_task_transition(
     task.seq, jsonb_build_object('tbl', 'tasks', 'uuid', task.uuid, 'data', patch)
   );
-  if p_state = 'review' then
-    update public.task_agent_handoffs set answered = true
-      where user_id = me and id = p_chat;
-  end if;
   return true;
 end
 $$;

@@ -1,5 +1,5 @@
 begin;
-select plan(52);
+select plan(60);
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'handoffs@caldo.test');
@@ -138,8 +138,11 @@ select is(pg_temp.claim(9), null::jsonb, 'legacy assignment supersedes a queued 
 select is((select state from public.chats where id = pg_temp.chat(9)), 'ended',
   'show why the stale chat did not start');
 select is(pg_temp.claim(10) ->> 'state', 'running', 'the legacy assignment still claims normally');
-select is(pg_temp.report(10, 8, 'review', 'Legacy answer'), false,
-  'a current legacy chat retains the old write-back path');
+select ok(pg_temp.report(10, 8, 'review', 'Legacy answer'),
+  'a current legacy chat writes its answer in the report transaction');
+select ok(pg_temp.report(10, 8, 'review', 'Legacy answer'), 'legacy answer receipt replays safely');
+select is(pg_temp.field(7, 'notes'), E'Original\n\nLegacy answer', 'legacy replay appends only once');
+select is(pg_temp.field(7, 'agent_state'), 'review', 'legacy answer sets review');
 
 select pg_temp.edit(8, '{"title":"Already running","notes":"Edited from phone","done":0}');
 select pg_temp.dispatch(8, 11);
@@ -151,6 +154,18 @@ select pg_temp.edit(8, '{"agent":"Claude","agent_state":"working"}');
 select ok(pg_temp.report(11, 9, 'review', 'Stale answer'), 'settle a superseded answer');
 select is(pg_temp.field(8, 'notes'), 'Edited from phone', 'the stale answer cannot append notes');
 select is(pg_temp.field(8, 'agent_state'), 'working', 'the stale answer cannot replace the legacy assignment status');
+
+-- Exercise both sides of the old check-then-write gap.
+select pg_temp.edit(9, '{"title":"Legacy race","notes":"Original","done":0}');
+insert into public.chats (id, task_uuid, worker_id, agent, mode, state, preface)
+values (pg_temp.chat(13), pg_temp.task(9),
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'claude', 'chat', 'new', 'Legacy opening');
+select ok(pg_temp.report(13, 10, 'working'), 'the incumbent finishes writing before a replacement');
+select is(pg_temp.field(9, 'agent_state'), 'working', 'the incumbent RPC has already written');
+select pg_temp.dispatch(9, 14);
+select ok(pg_temp.report(13, 11, 'review', 'Late legacy answer'), 'settle a report after reassignment');
+select is(pg_temp.field(9, 'notes'), 'Original', 'stale legacy report cannot append its answer');
+select is(pg_temp.field(9, 'agent_state'), 'waiting', 'stale legacy report cannot overwrite status');
 
 select * from finish();
 rollback;
