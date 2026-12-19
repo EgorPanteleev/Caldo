@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart' show immutable, mapEquals;
 
 import '../mcp/wire.dart';
 
+typedef ChatReaction = ({String? emoji, int version});
+
 /// One thing said in a chat: the user's words, the agent's, its thinking, a
 /// tool it used (and what came of it), a question for the user, a note.
 @immutable
@@ -13,6 +15,10 @@ class ChatItem {
   final int seq;
   final String kind;
   final Map<String, dynamic> body;
+  static const reactionChoices = ['👍', '👎', '❤️', '😂', '🎉'];
+
+  /// Absent on worker broadcasts and on servers without reaction support.
+  final ChatReaction? reaction;
 
   /// When it was first said, in local time: the server's stamp, or until
   /// the row brings one, when this device first heard it. Null for items
@@ -25,9 +31,16 @@ class ChatItem {
     required this.kind,
     required this.body,
     this.at,
+    this.reaction,
   });
 
   String get text => body['text'] as String? ?? '';
+
+  static ChatReaction? reactionFromJson(Map row) {
+    final version = row['reaction_version'];
+    if (version is! int) return null;
+    return (emoji: row['reaction'] as String?, version: version);
+  }
 
   factory ChatItem.fromJson(Map json) => ChatItem(
     id: json['id'] as String,
@@ -35,6 +48,7 @@ class ChatItem {
     kind: json['kind'] as String,
     body: Map<String, dynamic>.from(json['body'] as Map? ?? const {}),
     at: DateTime.tryParse('${json['at']}')?.toLocal(),
+    reaction: reactionFromJson(json),
   );
 }
 
@@ -84,20 +98,29 @@ class ChatTranscript {
       // The persisted timestamp replaces the live estimate. A historical
       // item without a timestamp keeps its old value, including null.
       final at = item.at ?? (was != null ? was.at : (history ? null : _now()));
+      final previous = was?.reaction;
+      final incoming = item.reaction;
+      final reaction =
+          previous != null &&
+              (incoming == null || incoming.version <= previous.version)
+          ? previous
+          : incoming;
       if (was != null &&
           was.seq == item.seq &&
           was.kind == item.kind &&
           mapEquals(was.body, item.body) &&
-          was.at == at) {
+          was.at == at &&
+          was.reaction == reaction) {
         continue;
       }
-      if (at != item.at) {
+      if (at != item.at || reaction != item.reaction) {
         item = ChatItem(
           id: item.id,
           seq: item.seq,
           kind: item.kind,
           body: item.body,
           at: at,
+          reaction: reaction,
         );
       }
       _byId[item.id] = item;
@@ -180,6 +203,21 @@ class ChatTranscript {
         kind: was.kind,
         body: {...was.body, 'text': text, 'edited': true},
         at: was.at,
+      ),
+    ]);
+  }
+
+  bool reacted(String id, ChatReaction reaction) {
+    final was = _byId[id];
+    if (was == null) return false;
+    return take([
+      ChatItem(
+        id: id,
+        seq: was.seq,
+        kind: was.kind,
+        body: was.body,
+        at: was.at,
+        reaction: reaction,
       ),
     ]);
   }

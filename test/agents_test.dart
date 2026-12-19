@@ -1491,6 +1491,7 @@ IFS= read -r unused
         seq: 2,
         kind: 'text',
         at: at,
+        reaction: (emoji: null, version: 0),
         body: const {
           'text': 'Here it **is**',
           'files': [
@@ -1521,13 +1522,14 @@ IFS= read -r unused
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
-        ),
-      ),
+    final messageActions = <String>[];
+    final view = TalkView(
+      feed: feed,
+      working: false,
+      onAnswer: (_, _, _) {},
+      onMessage: (item, _, _) => messageActions.add(item.id),
     );
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: view)));
     await tester.runAsync(() async {
       for (
         var i = 0;
@@ -1570,8 +1572,11 @@ IFS= read -r unused
       ),
       isTrue,
     );
+    await tester.longPress(photo('reply.png'));
+    expect(messageActions, ['reply']);
     await tester.tap(photo('reply.png'));
     await tester.pumpAndSettle();
+    expect(messageActions, ['reply']);
     expect(find.byType(InteractiveViewer), findsOneWidget);
     expect(find.text('reply.png'), findsOneWidget);
     final viewerCaption = find.descendant(
@@ -1598,13 +1603,7 @@ IFS= read -r unused
     // Built again, as when scrolled out and back, a photo already read is
     // drawn at its own size at once: nothing fetched, nothing shoved.
     await tester.pumpWidget(const SizedBox());
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
-        ),
-      ),
-    );
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: view)));
     expect(tester.getRect(photo('reply.png')), incoming);
     expect(tester.getRect(photo('upload.png')), outgoing);
     expect(requested, hasLength(2));
@@ -2265,7 +2264,7 @@ IFS= read -r unused
             feed: feed,
             working: false,
             onAnswer: (_, _, _) {},
-            onSaid: (item, _, _) => tapped.add(item.id),
+            onMessage: (item, _, _) => tapped.add(item.id),
           ),
         ),
       ),
@@ -4890,6 +4889,200 @@ IFS= read -r unused
       await tester.pump(const Duration(milliseconds: 300));
     }
 
+    testWidgets('reactions can be set, replaced and removed from messages', (
+      tester,
+    ) async {
+      const id = 'chat-reactions';
+      final now = DateTime.now().toIso8601String();
+      final chat = {
+        'id': id,
+        'title': 'Reactions chat',
+        'agent': 'codex',
+        'mode': 'chat',
+        'state': 'finished',
+        'updated_at': now,
+      };
+      final rows = [
+        {
+          'id': 'reply',
+          'seq': 2,
+          'kind': 'text',
+          'body': {'text': 'Agent reply'},
+          'at': now,
+          'reaction': null,
+          'reaction_version': 0,
+        },
+        {
+          'id': 'u1',
+          'seq': 1,
+          'kind': 'user',
+          'body': {'text': 'Sent message'},
+          'at': now,
+          'reaction': null,
+          'reaction_version': 0,
+        },
+        {
+          'id': 'legacy',
+          'seq': 0,
+          'kind': 'text',
+          'body': {'text': 'Legacy reply'},
+          'at': now,
+        },
+      ];
+      final writes = <(String, String?)>[];
+      var fail = false;
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+            disconnectOnEmptyChannelsAfter: Duration.zero,
+          ),
+          httpClient: MockClient((request) async {
+            final table = request.url.pathSegments.last;
+            if (table == 'chat_items' && request.method == 'PATCH') {
+              final query = request.url.queryParameters;
+              expect(query['chat_id'], 'eq.$id');
+              final row = rows.singleWhere(
+                (row) => 'eq.${row['id']}' == query['id'],
+              );
+              final body = jsonDecode(request.body) as Map;
+              expect(body.keys, ['reaction']);
+              final emoji = body['reaction'] as String?;
+              if (fail) {
+                return http.Response(
+                  '{"message":"Unavailable"}',
+                  503,
+                  request: request,
+                );
+              }
+              writes.add((row['id'] as String, emoji));
+              row['reaction'] = emoji;
+              row['reaction_version'] = (row['reaction_version'] as int) + 1;
+              return http.Response(
+                jsonEncode({
+                  'reaction': emoji,
+                  'reaction_version': row['reaction_version'],
+                }),
+                200,
+                headers: {'content-type': 'application/json; charset=utf-8'},
+                request: request,
+              );
+            }
+            return http.Response(
+              jsonEncode(switch (table) {
+                'chat_items' => rows,
+                'chats' => [chat],
+                _ => [],
+              }),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+              request: request,
+            );
+          }),
+        ),
+      ))!;
+      final agents = Agents.instance
+        ..chats = [Chat.fromJson(chat)]
+        ..signedInForTest = true
+        ..clientForTest = client;
+      addTearDown(() async {
+        agents
+          ..chats = const []
+          ..signedInForTest = null
+          ..clientForTest = null;
+        await client.dispose();
+      });
+
+      final s = S.forCode('en');
+      final chip = find.byTooltip(s.chatReaction);
+      Future<void> tap(Finder finder) async {
+        await tester.tap(finder);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+
+      Future<void> pick(String emoji) => tap(
+        find.ancestor(
+          of: find.text(emoji),
+          matching: find.byWidgetPredicate(
+            (w) => w is IconButton && w.isSelected != null,
+          ),
+        ),
+      );
+
+      Future<void> open() async {
+        await pump(tester, 'en', const ChatScreen(chat: id));
+        await tester.runAsync(() async {
+          for (
+            var i = 0;
+            i < 10 && find.text('Agent reply').evaluate().isEmpty;
+            i++
+          ) {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+            await tester.pump();
+          }
+        });
+        expect(find.byType(TalkView), findsOneWidget);
+        expect(
+          tester.widget<TalkView>(find.byType(TalkView)).feed.items,
+          hasLength(3),
+        );
+      }
+
+      await open();
+      await tap(find.text('Legacy reply'));
+      expect(find.text('👍'), findsNothing);
+
+      await tap(find.text('Agent reply'));
+      await pick('👍');
+      expect(chip, findsOneWidget);
+      await tap(chip);
+      await pick('❤️');
+      expect(
+        find.descendant(of: chip, matching: find.text('❤️')),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await open();
+      expect(
+        find.descendant(of: chip, matching: find.text('❤️')),
+        findsOneWidget,
+      );
+      await tap(chip);
+      await pick('❤️');
+      expect(chip, findsNothing);
+
+      await tester.tap(
+        find.text('Sent message'),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(s.chatCopy), findsOneWidget);
+      await pick('🎉');
+      expect(chip, findsOneWidget);
+      expect(writes, [
+        ('reply', '👍'),
+        ('reply', '❤️'),
+        ('reply', null),
+        ('u1', '🎉'),
+      ]);
+
+      fail = true;
+      await tap(chip);
+      await pick('👎');
+      expect(find.text(s.chatReactionFailed), findsOneWidget);
+      expect(
+        find.descendant(of: chip, matching: find.text('🎉')),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('a saved Codex duplicate shows one weekly limit', (
       tester,
     ) async {
@@ -5403,10 +5596,23 @@ IFS= read -r unused
                   'kind': 'text',
                   'body': {'text': 'Fetched reply'},
                 },
+                {
+                  'id': 'edited-reply',
+                  'seq': 0,
+                  'kind': 'text',
+                  'body': {'text': 'Earlier reply'},
+                  'reaction': '👍',
+                  'reaction_version': 1,
+                },
               ],
               _ => const [],
             };
-            return http.Response(jsonEncode(rows), 200, request: request);
+            return http.Response(
+              jsonEncode(rows),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+              request: request,
+            );
           }),
         ),
       ))!;
@@ -5443,13 +5649,28 @@ IFS= read -r unused
           'seq': 2,
           'kind': 'tool',
           'body': {'name': 'Shell', 'done': true, 'output': 'Finished'},
+        })
+        ..hearItem({
+          'id': 'edited-reply',
+          'seq': 0,
+          'kind': 'text',
+          'body': {'text': 'New version of the reply'},
         });
       await tester.pump();
       expect(find.text('Local message'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pump();
+      expect(
+        talk.feed.items.map((item) => item.text),
+        contains('Fetched reply'),
+      );
       expect(find.text('Fetched reply'), findsOneWidget);
       final tool = talk.feed.items.singleWhere((item) => item.id == 'tool');
+      final reply = talk.feed.items.singleWhere(
+        (item) => item.id == 'edited-reply',
+      );
+      expect(reply.text, 'New version of the reply');
+      expect(reply.reaction?.emoji, '👍');
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(client.realtime.disconnect);
       expect(tool.body, {'name': 'Shell', 'done': true, 'output': 'Finished'});
