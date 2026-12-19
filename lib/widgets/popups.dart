@@ -293,6 +293,7 @@ Future<T?> showAppMenu<T>({
 Future<T?> showMessageMenu<T>({
   required BuildContext bubble,
   required List<PopupMenuEntry<T>> items,
+  bool alignRight = true,
 }) {
   final navigator = Navigator.of(bubble);
   final box = bubble.findRenderObject()! as RenderBox;
@@ -302,6 +303,7 @@ Future<T?> showMessageMenu<T>({
     _MessageMenuRoute<T>(
       anchor: anchor,
       items: items,
+      alignRight: alignRight,
       themes: InheritedTheme.capture(from: bubble, to: navigator.context),
       barrierLabel: MaterialLocalizations.of(bubble).menuDismissLabel,
       reduceMotion: MediaQuery.disableAnimationsOf(bubble),
@@ -312,12 +314,14 @@ Future<T?> showMessageMenu<T>({
 class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
   final Rect anchor;
   final List<PopupMenuEntry<T>> items;
+  final bool alignRight;
   final CapturedThemes themes;
   final bool reduceMotion;
 
   _MessageMenuRoute({
     required this.anchor,
     required this.items,
+    required this.alignRight,
     required this.themes,
     required this.barrierLabel,
     required this.reduceMotion,
@@ -355,6 +359,7 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
                 anchor,
                 insets,
                 Curves.easeOutCubic.transform(animation.value),
+                alignRight,
               ),
               child: child,
             ),
@@ -385,8 +390,9 @@ class _MessageMenuLayout extends SingleChildLayoutDelegate {
   final Rect anchor;
   final EdgeInsets insets;
   final double progress;
+  final bool alignRight;
 
-  _MessageMenuLayout(this.anchor, this.insets, this.progress);
+  _MessageMenuLayout(this.anchor, this.insets, this.progress, this.alignRight);
 
   EdgeInsets get _margins => insets + const EdgeInsets.all(8);
 
@@ -415,14 +421,20 @@ class _MessageMenuLayout extends SingleChildLayoutDelegate {
     final y =
         (opensBelow ? below : above) + (opensBelow ? -8 : 8) * (1 - progress);
     return Offset(
-      (anchor.right - child.width).clamp(margins.left, right),
+      (alignRight ? anchor.right - child.width : anchor.left).clamp(
+        margins.left,
+        right,
+      ),
       y.clamp(margins.top, bottom),
     );
   }
 
   @override
   bool shouldRelayout(_MessageMenuLayout old) =>
-      anchor != old.anchor || insets != old.insets || progress != old.progress;
+      anchor != old.anchor ||
+      insets != old.insets ||
+      progress != old.progress ||
+      alignRight != old.alignRight;
 }
 
 /// A scrollable popup growing down from the island in the navigator overlay.

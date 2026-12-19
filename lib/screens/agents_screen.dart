@@ -3026,6 +3026,50 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
+class _ReactionChoices extends PopupMenuEntry<String> {
+  final String? selected;
+
+  const _ReactionChoices({required this.selected});
+
+  @override
+  double get height => 48;
+
+  @override
+  bool represents(String? value) => ChatItem.reactionChoices.contains(value);
+
+  @override
+  State<_ReactionChoices> createState() => _ReactionChoicesState();
+}
+
+class _ReactionChoicesState extends State<_ReactionChoices> {
+  @override
+  Widget build(BuildContext context) => Wrap(
+    alignment: WrapAlignment.center,
+    children: [
+      for (final emoji in ChatItem.reactionChoices)
+        SizedBox(
+          width: 42,
+          height: widget.height,
+          child: IconButton(
+            isSelected: emoji == widget.selected,
+            style: IconButton.styleFrom(
+              padding: EdgeInsets.zero,
+              backgroundColor: emoji == widget.selected
+                  ? Theme.of(context).colorScheme.secondaryContainer
+                  : null,
+            ),
+            onPressed: () => Navigator.pop(context, emoji),
+            icon: Text(
+              emoji,
+              style: const TextStyle(fontSize: 22),
+              textScaler: TextScaler.noScaling,
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
 class _ChatScreenState extends State<ChatScreen> {
   final _agents = Agents.instance;
   final _terminal = Terminal(maxLines: 10000);
@@ -3364,20 +3408,24 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  /// A tap on a message of the user's own: edited in the field, as a
-  /// messenger's are, or copied.
-  Future<void> _saidTapped(
+  Future<void> _messageTapped(
     ChatItem item,
     BuildContext bubble, {
+    required TalkFeed talk,
     required bool read,
     required bool canEdit,
   }) async {
     final s = S.of(context);
     final at = item.at;
+    final outgoing = item.kind == 'user' && item.body['sender'] is! Map;
+    final reactions = talk.canReact(item);
     final what = await showMessageMenu<String>(
       bubble: bubble,
+      alignRight: outgoing,
       items: [
-        if (at != null) ...[
+        if (reactions) _ReactionChoices(selected: item.reaction?.emoji),
+        if (reactions && outgoing) const PopupMenuDivider(),
+        if (outgoing && at != null) ...[
           PopupMenuItem<String>(
             enabled: false,
             child: Row(
@@ -3404,15 +3452,16 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
           const PopupMenuDivider(),
         ],
-        PopupMenuItem(
-          value: 'copy',
-          child: ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.copy_outlined),
-            title: Text(s.chatCopy),
+        if (outgoing)
+          PopupMenuItem(
+            value: 'copy',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.copy_outlined),
+              title: Text(s.chatCopy),
+            ),
           ),
-        ),
-        if (canEdit)
+        if (outgoing && canEdit)
           PopupMenuItem(
             value: 'edit',
             child: ListTile(
@@ -3424,6 +3473,21 @@ class _ChatScreenState extends State<ChatScreen> {
       ],
     );
     if (what == null || !mounted) return;
+    if (ChatItem.reactionChoices.contains(what)) {
+      try {
+        await talk.setReaction(
+          item,
+          item.reaction?.emoji == what ? null : what,
+        );
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.maybeOf(
+            context,
+          )?.showSnackBar(SnackBar(content: Text(s.chatReactionFailed)));
+        }
+      }
+      return;
+    }
     if (what == 'copy') {
       await Clipboard.setData(ClipboardData(text: item.text));
       if (!mounted) return;
@@ -4220,13 +4284,14 @@ class _ChatScreenState extends State<ChatScreen> {
                                     // A held chat's first message is edited as the task
                                     // it was made as; what was said after it waits in
                                     // the server for its worker, and is only copied.
-                                    onSaid: (item, bubble, read) =>
+                                    onMessage: (item, bubble, read) =>
                                         heldTalk &&
                                             item.id == 'u${Wire.openingKey}'
                                         ? _editHeld(chat)
-                                        : _saidTapped(
+                                        : _messageTapped(
                                             item,
                                             bubble,
+                                            talk: talk,
                                             read: read,
                                             canEdit:
                                                 canCompose &&

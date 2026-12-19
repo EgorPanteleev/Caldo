@@ -784,6 +784,8 @@ const Map<String, Object> ru = {
   'chatEditing': "Редактирование",
   'chatCopy': "Копировать",
   'chatCopied': "Скопировано",
+  'chatReaction': "Реакция",
+  'chatReactionFailed': "Не удалось сохранить реакцию. Попробуйте ещё раз.",
   'chatAttachFiles': "Прикрепить",
   'chatFileTooBig': "Больше 50 МБ, в чат не отправить: {name}",
   'chatFilesFailed':

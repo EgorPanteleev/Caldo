@@ -77,4 +77,32 @@ void main() {
     expect(transcript.pieces, isEmpty);
     expect(transcript.latestConfirmedSeq, 2);
   });
+
+  test('reaction versions survive live echoes, old pages and edits', () {
+    ChatItem reply(
+      String words, {
+      String? emoji,
+      int? version,
+    }) => ChatItem.fromJson({
+      'id': 'reply',
+      'seq': 2,
+      'kind': 'text',
+      'body': {'text': words},
+      if (version != null) ...{'reaction': emoji, 'reaction_version': version},
+    });
+
+    final transcript = ChatTranscript()
+      ..take([reply('First version', emoji: '👍', version: 1)])
+      ..take([reply('Edited in a worker broadcast')])
+      ..reacted('reply', (emoji: null, version: 2));
+    expect(transcript.items.single.text, 'Edited in a worker broadcast');
+    expect(transcript.items.single.reaction, (emoji: null, version: 2));
+
+    transcript.take([reply('Refetched', emoji: '👍', version: 1)]);
+    final reopened = ChatTranscript()..restoreRecent(transcript.recent(1));
+    expect(reopened.items.single.reaction, (emoji: null, version: 2));
+    expect(reopened.reacted('reply', (emoji: '😂', version: 3)), isTrue);
+    expect(reopened.reacted('reply', (emoji: '👍', version: 1)), isFalse);
+    expect(reopened.items.single.reaction, (emoji: '😂', version: 3));
+  });
 }

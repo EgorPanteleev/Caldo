@@ -785,6 +785,8 @@ const Map<String, Object> be = {
   'chatEditing': "Рэдагаванне",
   'chatCopy': "Капіяваць",
   'chatCopied': "Скапіявана",
+  'chatReaction': "Рэакцыя",
+  'chatReactionFailed': "Не ўдалося захаваць рэакцыю. Паспрабуйце яшчэ раз.",
   'chatAttachFiles': "Прымацаваць",
   'chatFileTooBig': "Больш за 50 МБ, у чат не адправіць: {name}",
   'chatFilesFailed':

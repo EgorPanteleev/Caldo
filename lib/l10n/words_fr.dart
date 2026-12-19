@@ -757,6 +757,8 @@ const Map<String, Object> fr = {
   'chatEditing': "Modification",
   'chatCopy': "Copier",
   'chatCopied': "Copié",
+  'chatReaction': "Réaction",
+  'chatReactionFailed': "Impossible d’enregistrer la réaction. Réessayez.",
   'chatAttachFiles': "Joindre",
   'chatFileTooBig':
       "Plus de 50 Mo, impossible de l'envoyer dans un chat : {name}",

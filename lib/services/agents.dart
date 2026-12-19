@@ -4058,11 +4058,22 @@ class TalkFeed extends ChangeNotifier {
         if (before != null) _wantOlder = false;
         // The saved page can contain an older version of an item heard
         // since this request started. Its row still counts for pagination.
-        final apply = live == null || live.isEmpty
-            ? rows
-            : rows.where((row) => !live.contains(row['id'])).toList();
-        _take(apply, history: true, announce: !first);
-        if (first) notifyListeners();
+        var apply = rows;
+        var reactionsChanged = false;
+        if (live != null && live.isNotEmpty) {
+          apply = [];
+          for (final row in rows) {
+            final id = row['id'] as String;
+            if (!live.contains(id)) {
+              apply.add(row);
+            } else if (ChatItem.reactionFromJson(row) case final reaction?) {
+              // A newer worker broadcast may carry no reaction of its own.
+              reactionsChanged |= _transcript.reacted(id, reaction);
+            }
+          }
+        }
+        _take(apply, history: true, announce: !first && !reactionsChanged);
+        if (first || reactionsChanged) notifyListeners();
       }
     } catch (_) {
       // Resume at the same page on the next poll, or the next scroll.
@@ -4202,6 +4213,32 @@ class TalkFeed extends ChangeNotifier {
 
   /// Whether [item] is still on its way to the agent.
   static bool pending(ChatItem item) => ChatTranscript.pending(item);
+
+  bool canReact(ChatItem item) =>
+      _client != null &&
+      item.reaction != null &&
+      !pending(item) &&
+      (item.kind == 'user' || item.kind == 'text');
+
+  final _savingReactions = <String>{};
+
+  Future<void> setReaction(ChatItem item, String? emoji) async {
+    if (_closed || !canReact(item) || !_savingReactions.add(item.id)) return;
+    try {
+      // Only write the reaction. The worker may edit the message meanwhile.
+      final row = await _client!
+          .from('chat_items')
+          .update({'reaction': emoji})
+          .eq('chat_id', chat)
+          .eq('id', item.id)
+          .select('reaction,reaction_version')
+          .single();
+      final reaction = ChatItem.reactionFromJson(row)!;
+      if (!_closed && _transcript.reacted(item.id, reaction)) _changed();
+    } finally {
+      _savingReactions.remove(item.id);
+    }
+  }
 
   /// A message of the user's shown edited at once, before the worker has
   /// written it so.
