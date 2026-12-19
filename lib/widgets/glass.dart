@@ -29,9 +29,16 @@ class EdgeFade extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final drawn = SurfaceBox.drawnOf(context, surface, colour: colour);
+    final ground = SurfaceBox.groundColourOf(context);
+    // Sample the surface over the screen colour. Blur leaves a flat colour
+    // uniform, and spatial effects have no single colour for the fade.
+    final fill = Effects.fillOf([
+      for (final effect in drawn.effects)
+        if (effect.kind.shader == null) effect,
+    ], drawn.glass ? ground : drawn.colour)!;
     final tint = drawn.glass
-        ? drawn.colour
-        : Effects.fillOf(drawn.effects, drawn.colour) ?? drawn.colour;
+        ? Color.alphaBlend(drawn.colour, fill)
+        : Color.alphaBlend(fill, ground);
     return IgnorePointer(
       child: DecoratedBox(
         decoration: BoxDecoration(
