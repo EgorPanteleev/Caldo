@@ -1220,6 +1220,7 @@ final screenItems = [
     Icons.calendar_month_outlined,
     Icons.calendar_month,
     (s) => s.calendar,
+    glyph: (selected, color) => CalendarGlyph(selected: selected, color: color),
   ),
   ScreenItem(Icons.view_kanban_outlined, Icons.view_kanban, (s) => s.board),
   ScreenItem(Icons.task_alt_outlined, Icons.task_alt, (s) => s.done),
@@ -1262,6 +1263,67 @@ class ScreenItem {
   final Widget Function(bool selected, Color color)? glyph;
 
   const ScreenItem(this.icon, this.activeIcon, this.label, {this.glyph});
+}
+
+/// The two-line Calendar page shared by the tab and sidebar.
+class CalendarGlyph extends StatelessWidget {
+  final bool selected;
+  final Color color;
+
+  const CalendarGlyph({super.key, required this.selected, required this.color});
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size.square(22),
+    painter: _CalendarPainter(selected, color),
+  );
+}
+
+class _CalendarPainter extends CustomPainter {
+  final bool selected;
+  final Color color;
+
+  const _CalendarPainter(this.selected, this.color);
+
+  static final _page = Path.combine(
+    PathOperation.union,
+    Path()
+      ..addRRect(const RRect.fromLTRBXY(2.75, 3.65, 19.25, 20.15, 1.85, 1.85)),
+    Path()
+      ..addRect(const Rect.fromLTRB(5.5, 1.85, 7.35, 4.5))
+      ..addRect(const Rect.fromLTRB(14.65, 1.85, 16.5, 4.5)),
+  );
+  static const _longLine = RRect.fromLTRBXY(7, 11.15, 15, 12.65, 0.55, 0.55);
+  static const _shortLine = RRect.fromLTRBXY(7, 14.8, 12.4, 16.3, 0.55, 0.55);
+  static final _outline = Path.from(_page)
+    ..fillType = PathFillType.evenOdd
+    ..addRect(const Rect.fromLTRB(4.6, 5.5, 17.4, 7.35))
+    ..addRect(const Rect.fromLTRB(4.6, 9.15, 17.4, 18.3))
+    ..addRRect(_longLine)
+    ..addRRect(_shortLine);
+  // The cutouts reveal the selected surface, including its glass effects.
+  static final _filled = Path.from(_page)
+    ..fillType = PathFillType.evenOdd
+    ..addRRect(const RRect.fromLTRBXY(4.95, 5.9, 17.05, 7.1, 0.5, 0.5))
+    ..addRRect(_longLine)
+    ..addRRect(_shortLine);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = size.shortestSide / 22;
+    canvas.save();
+    canvas.translate(
+      (size.width - 22 * scale) / 2,
+      (size.height - 22 * scale) / 2,
+    );
+    canvas.scale(scale);
+    canvas.drawPath(selected ? _filled : _outline, Paint()..color = color);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_CalendarPainter old) =>
+      old.selected != selected || old.color != color;
 }
 
 /// The rounded Vault padlock shared by the tab and sidebar.
