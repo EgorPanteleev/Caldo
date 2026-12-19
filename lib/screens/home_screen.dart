@@ -1349,14 +1349,13 @@ class _VaultPainter extends CustomPainter {
   static const _weight = 1.55;
   static const _body = RRect.fromLTRBXY(3.65, 8.5, 18.35, 19.9, 3.35, 3.35);
   static final _inside = _body.deflate(_weight);
+  static const _shackleCorner = Radius.circular(2.9);
   static final _shackle = Path()
     ..moveTo(7.075, 9.2)
-    ..arcTo(
-      Rect.fromCircle(center: const Offset(11, 6.8), radius: 3.925),
-      math.pi,
-      math.pi,
-      false,
-    )
+    ..lineTo(7.075, 5.775)
+    ..arcToPoint(const Offset(9.975, 2.875), radius: _shackleCorner)
+    ..lineTo(12.025, 2.875)
+    ..arcToPoint(const Offset(14.925, 5.775), radius: _shackleCorner)
     ..lineTo(14.925, 9.2);
   static final _keyhole = Path()
     ..addOval(Rect.fromCircle(center: const Offset(11, 13.32), radius: 1.32))
