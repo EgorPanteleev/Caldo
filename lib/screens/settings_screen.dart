@@ -34,6 +34,7 @@ import '../utils/platform.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/choice_sheet.dart';
 import '../widgets/colour_selector.dart';
+import '../widgets/control_motion.dart';
 import '../widgets/date_time_pickers.dart';
 import '../widgets/desk.dart';
 import '../widgets/islands.dart';
@@ -272,15 +273,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
               alignment: Alignment.topLeft,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: _pageWidth),
-                child: ListView(
-                  // A page of its own for each, so one page's scroll is
-                  // not another's.
-                  key: ValueKey(_page),
-                  padding: const EdgeInsets.only(bottom: 24),
-                  children: [
-                    ScreenHeader(title: page.title(s)),
-                    ...page.rows(context, settings, s),
-                  ],
+                child: ControlSlide(
+                  selection: _page < entries.length ? _page : 0,
+                  child: ListView(
+                    // A page of its own for each, so one page's scroll is
+                    // not another's.
+                    key: ValueKey(_page),
+                    padding: const EdgeInsets.only(bottom: 24),
+                    children: [
+                      ScreenHeader(title: page.title(s)),
+                      ...page.rows(context, settings, s),
+                    ],
+                  ),
                 ),
               ),
             ),

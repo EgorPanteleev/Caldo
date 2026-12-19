@@ -394,8 +394,13 @@ void main() {
     final field = find.byKey(newSubtaskFieldKey);
     await tester.ensureVisible(field);
     await tester.enterText(field, 'Buy paint');
+    final emptyY = tester.getTopLeft(field).dy;
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    final movingY = tester.getTopLeft(field).dy;
+    await tester.pumpAndSettle();
+    expect(movingY, inExclusiveRange(emptyY, tester.getTopLeft(field).dy));
 
     // Filed as a step of its own, with the field cleared and still held for
     // the next one.

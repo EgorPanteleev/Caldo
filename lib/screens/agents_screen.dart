@@ -37,6 +37,7 @@ import '../widgets/chat_attachment_picker.dart';
 import '../widgets/chat_usage.dart';
 import '../widgets/choice_sheet.dart';
 import '../widgets/colour_selector.dart';
+import '../widgets/control_motion.dart';
 import '../widgets/date_time_pickers.dart';
 import '../widgets/desk.dart';
 import '../widgets/islands.dart';
@@ -1179,16 +1180,23 @@ class _Fold extends StatelessWidget {
           width: _RowShape.box,
           height: _RowShape.fold + 4,
           child: Center(
-            child: folded
-                ? Text(
-                    '+$count',
-                    style: TextStyle(
-                      color: ink,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  )
-                : Icon(Icons.expand_less_rounded, size: 16, color: ink),
+            child: AnimatedSwitcher(
+              duration: controlMotionOf(context),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, animation) =>
+                  ScaleTransition(scale: animation, child: child),
+              child: folded
+                  ? Text(
+                      '+$count',
+                      style: TextStyle(
+                        color: ink,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    )
+                  : Icon(Icons.expand_less_rounded, size: 16, color: ink),
+            ),
           ),
         ),
       ),
@@ -5332,25 +5340,28 @@ class _ComposerLayout extends StatelessWidget {
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop && expanded != null) onCollapse();
     },
-    child: Stack(
-      fit: StackFit.expand,
-      children: [
-        // Keep the transcript mounted and laid out at its usual size.
-        Offstage(
-          offstage: expanded != null,
-          child: FocusTraversalGroup(
-            descendantsAreTraversable: expanded == null,
-            child: LayoutBuilder(builder: builder),
+    child: ControlSlide(
+      selection: expanded == null ? 0 : 1,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Keep the transcript mounted and laid out at its usual size.
+          Offstage(
+            offstage: expanded != null,
+            child: FocusTraversalGroup(
+              descendantsAreTraversable: expanded == null,
+              child: LayoutBuilder(builder: builder),
+            ),
           ),
-        ),
-        if (expanded != null)
-          Column(
-            children: [
-              Expanded(child: SafeArea(bottom: false, child: expanded!)),
-              const KeyboardRoom(),
-            ],
-          ),
-      ],
+          if (expanded != null)
+            Column(
+              children: [
+                Expanded(child: SafeArea(bottom: false, child: expanded!)),
+                const KeyboardRoom(),
+              ],
+            ),
+        ],
+      ),
     ),
   );
 }
@@ -5571,27 +5582,28 @@ class _InputRow extends StatelessWidget {
         );
       },
     );
-    final previews = files.isEmpty
-        ? null
-        : SizedBox(
-            height: _FileChip.stripHeight(context),
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-              children: [
-                for (final a in files)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: _FileChip(
-                      file: a,
-                      onRemove: sending || onUnattach == null
-                          ? null
-                          : () => onUnattach!(a),
-                    ),
-                  ),
-              ],
-            ),
-          );
+    final previews = ControlReveal(
+      open: files.isNotEmpty,
+      child: SizedBox(
+        height: _FileChip.stripHeight(context),
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+          children: [
+            for (final a in files)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: _FileChip(
+                  file: a,
+                  onRemove: sending || onUnattach == null
+                      ? null
+                      : () => onUnattach!(a),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
 
     if (expanded) {
       return TextFieldTapRegion(
@@ -5628,7 +5640,7 @@ class _InputRow extends StatelessWidget {
               ),
             ),
             Expanded(child: field),
-            ?previews,
+            previews,
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
               child: Row(children: [?attach, const Spacer(), send]),
@@ -5683,7 +5695,7 @@ class _InputRow extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ?previews,
+          previews,
           Padding(
             padding: const EdgeInsets.fromLTRB(10, _top, 10, 8),
             // One of the fields, but built frosted over the chat, as
@@ -5732,6 +5744,8 @@ class _SendSurface extends StatelessWidget {
     surface: Surface.sendButton,
     oval: true,
     child: Material(
+      animationDuration: controlMotionOf(context),
+      animateColor: true,
       color: accent ?? Colors.transparent,
       shape: const CircleBorder(),
       child: child,

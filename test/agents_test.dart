@@ -6841,7 +6841,12 @@ IFS= read -r unused
       controller.selection = const TextSelection.collapsed(offset: 5);
       final compactHeight = tester.getSize(field).height;
       await tester.tap(expand);
+      await tester.pump();
+      final startX = tester.getTopLeft(field).dx;
+      await tester.pump(const Duration(milliseconds: 60));
+      final midX = tester.getTopLeft(field).dx;
       await tester.pumpAndSettle();
+      expect(midX, inExclusiveRange(tester.getTopLeft(field).dx, startX));
 
       expect(find.text(title), findsNothing);
       expect(input().expands, isTrue);

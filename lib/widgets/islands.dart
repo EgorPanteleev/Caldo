@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import 'control_motion.dart';
 import 'surface_box.dart';
 import 'surface_places.dart';
 
@@ -317,9 +318,33 @@ class IslandTab extends StatelessWidget {
         builder: (context, box) => Center(
           child: ConstrainedBox(
             constraints: BoxConstraints(minWidth: box.minWidth),
-            child: selected
-                ? PillSurface(surface: Surface.chips, child: tab)
-                : tab,
+            child: Stack(
+              alignment: Alignment.center,
+              fit: StackFit.passthrough,
+              children: [
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(end: selected ? 1 : 0),
+                      duration: controlMotionOf(context),
+                      curve: Curves.easeOutCubic,
+                      child: const PillSurface(
+                        surface: Surface.chips,
+                        child: SizedBox.expand(),
+                      ),
+                      builder: (context, amount, child) => amount == 0
+                          ? const SizedBox.shrink()
+                          : FractionallySizedBox(
+                              widthFactor: amount,
+                              heightFactor: 1,
+                              child: child,
+                            ),
+                    ),
+                  ),
+                ),
+                tab,
+              ],
+            ),
           ),
         ),
       ),

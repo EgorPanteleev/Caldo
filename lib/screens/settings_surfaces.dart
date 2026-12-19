@@ -2600,12 +2600,15 @@ class _EffectTile extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (params.isNotEmpty)
-                      Icon(
-                        open
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded,
-                        size: 20,
-                        color: p.muted,
+                      AnimatedRotation(
+                        turns: open ? .5 : 0,
+                        duration: controlMotionOf(context),
+                        curve: Curves.easeOutCubic,
+                        child: Icon(
+                          Icons.expand_more_rounded,
+                          size: 20,
+                          color: p.muted,
+                        ),
                       ),
                     IconButton(
                       tooltip: s.remove,
@@ -2617,14 +2620,21 @@ class _EffectTile extends StatelessWidget {
               ),
             ),
           ),
-          if (open && params.isNotEmpty) ...[
-            const _Hairline(),
-            KeyedSubtree(
-              key: firstControlKey,
-              child: _param(context, params.first),
+          if (params.isNotEmpty)
+            ControlReveal(
+              open: open,
+              enter: true,
+              child: Column(
+                children: [
+                  const _Hairline(),
+                  KeyedSubtree(
+                    key: firstControlKey,
+                    child: _param(context, params.first),
+                  ),
+                  for (final param in params.skip(1)) _param(context, param),
+                ],
+              ),
             ),
-            for (final param in params.skip(1)) _param(context, param),
-          ],
         ],
       ),
     );
