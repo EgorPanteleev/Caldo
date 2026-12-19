@@ -140,6 +140,38 @@ void main() {
     await drain(tester);
   });
 
+  testWidgets('Settings uses the rounded gear in both navigation layouts', (
+    tester,
+  ) async {
+    await pumpApp(tester, wide);
+
+    Finder inNavigation(Key key, Finder matching) =>
+        find.descendant(of: find.byKey(key), matching: matching);
+
+    void expectGear(Key key, {required bool selected}) {
+      final gear = inNavigation(key, find.byType(SettingsGlyph));
+      expect(gear, findsOneWidget);
+      expect(tester.getSize(gear), const Size.square(22));
+      final palette = AppTheme.of(tester.element(gear));
+      expect(
+        tester.widget<SettingsGlyph>(gear).color,
+        selected ? palette.text : palette.muted,
+      );
+    }
+
+    expectGear(deskSidebarKey, selected: false);
+    await show(tester, 'Settings');
+    expectGear(deskSidebarKey, selected: true);
+
+    tester.view.physicalSize = const Size(390, 800);
+    await tester.pumpAndSettle();
+    expectGear(tabBarKey, selected: true);
+    await tester.tap(inNavigation(tabBarKey, find.text('Tasks')));
+    await tester.pumpAndSettle();
+    expectGear(tabBarKey, selected: false);
+    await drain(tester);
+  }, variant: linux);
+
   testWidgets('Tasks returns to the last visible task view', (tester) async {
     await pumpApp(tester, wide);
     final sidebar = find.byKey(deskSidebarKey);
