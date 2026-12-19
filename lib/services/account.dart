@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +10,7 @@ import '../db/sync_store.dart';
 import '../theme/tweaks.dart';
 import '../utils/platform.dart';
 import 'account_token.dart';
+import 'attachment_storage.dart';
 import 'caldo_server.dart';
 import 'file_sync.dart';
 import 'push.dart';
@@ -114,7 +114,7 @@ class Account {
         if (_retiring || await _opening == false) return false;
         await Sync.instance.run();
         await Sync.instance.carried;
-        return _reachedServer;
+        return _reachedServer && !Sync.instance.attachmentWorkPending;
       });
     }
     // A cold WorkManager engine may already be saving a rotated session.
@@ -175,7 +175,10 @@ class Account {
     try {
       final changed = await Sync.instance.run();
       await Sync.instance.carried;
-      return (reached: _reachedServer, changed: changed);
+      return (
+        reached: _reachedServer && !Sync.instance.attachmentWorkPending,
+        changed: changed,
+      );
     } finally {
       // WorkManager may time out its wait, but the headless engine still
       // owns auth until a rotated token has reached disk.
@@ -568,22 +571,22 @@ class _Server extends SyncServer {
 
 /// The account's attachment files, in its own folder of the `attachments`
 /// bucket (`supabase/migrations/…_attachments.sql`).
-class _Files implements FileStore {
+class _Files extends AttachmentStorage {
   final SupabaseClient _client;
-  final String _home;
+  final String _owner;
 
-  _Files(this._client, this._home);
+  _Files(this._client, this._owner)
+    : super(_client.storage.from('attachments'), _owner);
 
   StorageFileApi get _bucket => _client.storage.from('attachments');
 
   static const _page = 1000;
 
-  @override
-  Future<Set<String>> list() async {
+  Future<Set<String>> _deletionKeys() async {
     final kept = <String>{};
     for (var offset = 0; ; offset += _page) {
       final page = await _bucket.list(
-        path: _home,
+        path: _owner,
         searchOptions: SearchOptions(limit: _page, offset: offset),
       );
       for (final f in page) {
@@ -592,30 +595,6 @@ class _Files implements FileStore {
         kept.add(f.name);
       }
       if (page.length < _page) return kept;
-    }
-  }
-
-  @override
-  Future<void> put(String key, File file, String mime) async {
-    try {
-      await _bucket.upload(
-        '$_home/$key',
-        file,
-        fileOptions: FileOptions(contentType: mime, upsert: true),
-      );
-    } on StorageException catch (e) {
-      throw FileRefused(e);
-    }
-  }
-
-  @override
-  Future<Uint8List?> get(String key) async {
-    try {
-      return await _bucket.download('$_home/$key');
-    } on StorageException catch (e) {
-      // Not found is answered as a 400 as well as a 404.
-      if (e.statusCode == '400' || e.statusCode == '404') return null;
-      throw FileRefused(e);
     }
   }
 
@@ -634,14 +613,14 @@ class _Files implements FileStore {
   }
 
   Future<void> removeAll({String? deletionToken}) async {
-    final keys = (await list()).toList();
+    final keys = (await _deletionKeys()).toList();
     final bucket = _bucket;
     if (deletionToken != null) {
       bucket.setHeader('x-caldo-account-deletion', deletionToken);
     }
     for (var i = 0; i < keys.length; i += _page) {
       final some = keys.sublist(i, (i + _page).clamp(0, keys.length));
-      await bucket.remove([for (final k in some) '$_home/$k']);
+      await bucket.remove([for (final k in some) '$_owner/$k']);
     }
   }
 }

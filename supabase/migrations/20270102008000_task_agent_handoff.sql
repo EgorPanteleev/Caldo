@@ -233,7 +233,8 @@ $$;
 -- may have been completed, deleted, or superseded since it was assigned.
 -- Return the existing answer shape, including for chats from older apps.
 create function public.claim_task_chat(
-  p_chat uuid, p_worker uuid, p_from text, p_task_revision bigint default null
+  p_chat uuid, p_worker uuid, p_from text,
+  p_task_revision bigint default null, p_mode text default null
 )
 returns jsonb language plpgsql security definer set search_path = ''
 as $$
@@ -252,7 +253,8 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtextextended(me::text, 0));
   select * into pending from public.chats
-    where id = p_chat and user_id = me and worker_id = p_worker and state = p_from;
+    where id = p_chat and user_id = me and worker_id = p_worker and state = p_from
+      and (p_mode is null or mode = p_mode);
   if not found then return null; end if;
 
   select * into handoff from public.task_agent_handoffs
@@ -268,7 +270,8 @@ begin
     )) then
     update public.chats set state = 'ended',
       note = 'Its task was completed, deleted or reassigned before it started.'
-      where id = p_chat and user_id = me and worker_id = p_worker and state = p_from;
+      where id = p_chat and user_id = me and worker_id = p_worker and state = p_from
+      and (p_mode is null or mode = p_mode);
     return null;
   end if;
   -- The worker evaluated the due time for this snapshot. If it moved
@@ -277,7 +280,7 @@ begin
     and task.seq <> p_task_revision then return null; end if;
   update public.chats c set state = 'running'
     where c.id = p_chat and c.user_id = me and c.worker_id = p_worker
-      and c.state = p_from
+      and c.state = p_from and (p_mode is null or c.mode = p_mode)
     returning to_jsonb(c) into claimed;
   if claimed is not null and task.uuid is not null then
     return claimed || jsonb_build_object('handoff_task', task.data);
@@ -359,8 +362,8 @@ revoke execute on function public.remember_legacy_task_assignment(),
   public.task_agent_open(public.sync_rows, bigint, text),
   public.task_agent_has_replacement(public.chats, bigint),
   public.dispatch_task_chat(jsonb, text, bigint, text, text, boolean, boolean),
-  public.claim_task_chat(uuid, uuid, text, bigint),
+  public.claim_task_chat(uuid, uuid, text, bigint, text),
   public.report_task_chat(uuid, uuid, uuid, text, text) from public, anon;
 grant execute on function public.dispatch_task_chat(jsonb, text, bigint, text, text, boolean, boolean),
-  public.claim_task_chat(uuid, uuid, text, bigint),
+  public.claim_task_chat(uuid, uuid, text, bigint, text),
   public.report_task_chat(uuid, uuid, uuid, text, text) to authenticated;

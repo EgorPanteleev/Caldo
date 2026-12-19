@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:caldo/db/sync_store.dart';
@@ -234,12 +233,21 @@ class FakeFiles implements FileStore {
   var now = DateTime.now();
 
   @override
-  Future<Set<String>> list() async => kept.keys.toSet();
+  Future<FileProbe> probe(String key, {int? offset}) async {
+    final stored = kept[key];
+    return stored == null ? const FileAbsent() : FilePresent(stored.$1.length);
+  }
 
   @override
-  Future<void> put(String key, File file, String mime) async =>
-      kept[key] = (await file.readAsBytes(), now);
+  Future<void> put(String key, Uint8List payload, String mime) async =>
+      kept[key] = (payload, now);
 
   @override
-  Future<Uint8List?> get(String key) async => kept[key]?.$1;
+  Stream<List<int>> get(String key) async* {
+    if (kept[key] case (final bytes, _)) {
+      yield bytes;
+    } else {
+      throw const FileRefused('Missing copy');
+    }
+  }
 }

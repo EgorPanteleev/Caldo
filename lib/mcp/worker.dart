@@ -18,6 +18,7 @@ import 'kept.dart';
 import 'model_catalog.dart';
 import 'notices.dart';
 import 'remote.dart';
+import 'scoped_worker.dart';
 import 'subscriptions.dart';
 import 'talk.dart';
 import 'task_report.dart';
@@ -223,6 +224,16 @@ class _NoNul implements StringSink {
   }
 }
 
+typedef TalkFactory =
+    Talk? Function(
+      AgentSpec spec,
+      ChatAsk ask,
+      TalkSink sink,
+      String dir, {
+      String? given,
+      String? promptFile,
+    });
+
 /// Runs the agents the app asks this computer for, each in a terminal of
 /// its own ([Tmux]), and is the way between them and the app: what the
 /// terminal writes goes up as `chat_out`, a few times a second at most;
@@ -232,11 +243,13 @@ class _NoNul implements StringSink {
 /// catches what it dropped.
 class Worker {
   final SupabaseRemote remote;
+  final ScopedWorker? scoped;
   final Tmux tmux;
   final AgentBook book;
   final WorkerState state;
   final String home;
   final void Function(String line) log;
+  final TalkFactory _makeTalk;
 
   final Map<String, _Live> _live = {};
 
@@ -258,9 +271,12 @@ class Worker {
     required this.state,
     required this.home,
     this.caldo,
+    this.scoped,
     void Function(String line)? log,
     GitHub? github,
+    TalkFactory makeTalk = Talk.of,
   }) : log = log ?? print,
+       _makeTalk = makeTalk,
        github = github ?? GitHub();
 
   @visibleForTesting
@@ -290,6 +306,13 @@ class Worker {
 
   @visibleForTesting
   Future<bool> readInboxForTest() async => (await _readInbox(await _db)).more;
+
+  @visibleForTesting
+  Future<void> takeAskedForTest(String chat, String from) =>
+      _takeAsked(chat, from);
+
+  @visibleForTesting
+  Future<void> scanForTest() => _guard(_look);
 
   Future<({bool more, DateTime? next})> _readInbox(SupabaseClient db) async {
     // Restore a deferred clear before the next queued message could use
@@ -380,12 +403,20 @@ class Worker {
   /// Says this worker is here, and what it can run.
   Future<void> _hello() async {
     final db = await _db;
+    final access = scoped;
+    if (access != null) {
+      access.credential.check(
+        server: remote.server,
+        account: db.auth.currentUser?.id,
+        worker: state.id,
+      );
+      await access.heartbeat();
+    }
     final agents = book.read();
     await _modelCatalog.refresh(agents);
     final usage = await _usage.read();
     final seenAt = DateTime.now().toUtc().toIso8601String();
     final fields = <String, Object?>{
-      'id': state.id,
       'name': name,
       'home': home,
       'agents': [
@@ -396,17 +427,27 @@ class Worker {
           ),
       ],
       'dirs': book.dirs(),
-      'seen_at': seenAt,
     };
+    Future<void> publish(Map<String, Object?> metadata) async {
+      final workers = db.from('workers');
+      if (access == null) {
+        await workers.upsert({'id': state.id, 'seen_at': seenAt, ...metadata});
+      } else {
+        // Capabilities and resource samples are still account operations.
+        // This update must not refresh the heartbeat or recreate the worker.
+        await workers.update(metadata).eq('id', state.id);
+      }
+    }
+
     try {
-      await db.from('workers').upsert({
+      await publish({
         ...fields,
         'resources': usage.isEmpty ? null : {...usage, 'sampled_at': seenAt},
       });
     } on PostgrestException catch (e) {
       // A worker can still register while its server awaits the migration.
       if (e.code != 'PGRST204' || !e.message.contains('resources')) rethrow;
-      await db.from('workers').upsert(fields);
+      await publish(fields);
     }
   }
 
@@ -618,6 +659,7 @@ class Worker {
 
   /// Starts the chats asked of this worker, and puts in what was typed.
   Future<void> _look() async {
+    if (scoped?.revoked == true) return;
     final db = await _db;
     final asked = await db
         .from('chats')
@@ -625,6 +667,7 @@ class Worker {
         .eq('worker_id', state.id)
         .eq('state', 'new');
     for (final row in asked) {
+      if (scoped?.revoked == true) return;
       await _takeAsked(
         row['id'] as String,
         'new',
@@ -632,6 +675,7 @@ class Worker {
       );
     }
     await _startDue();
+    if (scoped?.revoked == true) return;
     final (:more, :next) = await _readInbox(db);
     _nextLater?.cancel();
     if (next != null) {
@@ -651,13 +695,48 @@ class Worker {
     int? taskRevision,
   }) async {
     final db = await _db;
+    ScopedChatStatus? checked;
+    try {
+      final requested = await _statusForCommand(id);
+      if (requested != null && requested.state != from) return;
+      // Do the chat's wake authorization while its opening is still pending.
+      // The claim below checks the newly verified state, assignment and mode.
+      checked = requested?.mode == 'chat'
+          ? await _statusForCommand(id)
+          : requested;
+      if (checked != null && checked.state != from) return;
+    } on ScopedWorkerFailure catch (error) {
+      // The credential belongs to the worker, so revocation ends this scan
+      // and leaves every queued opening eligible after re-enrollment.
+      if (scoped?.revoked == true) rethrow;
+      log('[${_short(id)}] automatic start will retry: $error');
+      return;
+    } on UndeliverableCommand catch (error) {
+      if (scoped?.revoked == true) return;
+      final failed = await db
+          .from('chats')
+          .update({'state': 'failed', 'note': error.message})
+          .eq('id', id)
+          .eq('worker_id', state.id)
+          .eq('state', from)
+          .select('task_uuid')
+          .maybeSingle();
+      if (failed?['task_uuid'] case final String task) {
+        _taskOf[id] = task;
+        _follow(id, 'failed', error.message);
+      }
+      return;
+    }
+
     // Use the claimed row so edits made while it was waiting are included.
+    if (scoped?.revoked == true) return;
     final row = await _claim(
       db,
       id,
       from,
       task: task,
       taskRevision: taskRevision,
+      mode: checked?.mode,
     );
     if (row == null) return;
     var ask = ChatAsk.fromJson(row);
@@ -669,8 +748,9 @@ class Worker {
       ask = ChatAsk.fromJson({...row, 'prompt': told});
     }
     await _guard(
-      () async =>
-          ask.mode == 'chat' ? await _startTalk(ask) : await _start(ask),
+      () async => ask.mode == 'chat'
+          ? await _startTalk(ask, checkedStatus: checked)
+          : await _start(ask),
     );
   }
 
@@ -679,6 +759,7 @@ class Worker {
     String id,
     String from, {
     required bool task,
+    required String? mode,
     int? taskRevision,
   }) async {
     if (task) {
@@ -690,6 +771,7 @@ class Worker {
             'p_worker': state.id,
             'p_from': from,
             'p_task_revision': ?taskRevision,
+            'p_mode': ?mode,
           },
         );
         return (row as Map?)?.cast<String, dynamic>();
@@ -697,12 +779,15 @@ class Worker {
         if (error.code != 'PGRST202') rethrow;
       }
     }
-    return db
+    // The scoped credential can be revoked while the RPC was in flight.
+    if (scoped?.revoked == true) return null;
+    final claim = db
         .from('chats')
         .update({'state': 'running'})
         .eq('id', id)
         .eq('worker_id', state.id)
-        .eq('state', from)
+        .eq('state', from);
+    return (mode == null ? claim : claim.eq('mode', mode))
         .select()
         .maybeSingle();
   }
@@ -753,7 +838,7 @@ class Worker {
   /// waits for that day — and ends those whose task went meanwhile.
   Future<void> _startDue() async {
     final caldo = this.caldo;
-    if (caldo == null) return;
+    if (caldo == null || scoped?.revoked == true) return;
     // Every write to a chat wakes the look, its worker's own among them:
     // the tasks are pulled for this a few times a minute at most.
     final now = DateTime.now();
@@ -770,6 +855,7 @@ class Worker {
     if (waiting.isEmpty) return;
     await caldo.refresh();
     for (final row in waiting) {
+      if (scoped?.revoked == true) return;
       final uuid = row['task_uuid'] as String?;
       final h = uuid == null
           ? null
@@ -1052,11 +1138,9 @@ class Worker {
         await handOff();
         await _retune(chat, from: row['data'] as String?);
       case 'start' when live == null && talker == null:
-        await handOff();
-        await _restart(chat);
+        await _restart(chat, begin: begin);
       case 'start' when talker != null && talker.talk == null:
-        await handOff();
-        await talker.wake();
+        await talker.wake(begin: begin);
       case 'stop' when live != null:
         await handOff();
         await tmux.kill(chat);
@@ -1727,7 +1811,8 @@ class Worker {
 
   /// An ended chat of this worker's started again: Claude takes up its own
   /// session; any other agent starts afresh in the same chat.
-  Future<void> _restart(String chat) async {
+  Future<void> _restart(String chat, {BeginDelivery? begin}) async {
+    final status = await _statusForCommand(chat);
     final db = await _db;
     final row = await db
         .from('chats')
@@ -1735,13 +1820,40 @@ class Worker {
         .eq('id', chat)
         .eq('worker_id', state.id)
         .maybeSingle();
-    if (row == null) return;
-    final ask = ChatAsk.fromJson(row);
-    if (ask.mode == 'chat') {
-      await _startTalk(ask, resume: ask.session);
+    if (row == null) {
+      if (status != null) {
+        throw const UndeliverableCommand(
+          'The chat is no longer assigned here.',
+        );
+      }
       return;
     }
+    final ask = ChatAsk.fromJson(row);
+    if (status != null && status.mode != ask.mode) {
+      throw const UndeliverableCommand(
+        'The chat changed mode before starting.',
+      );
+    }
+    if (ask.mode == 'chat') {
+      if (status == null) await begin?.call();
+      await _startTalk(
+        ask,
+        resume: ask.session,
+        begin: status == null ? null : begin,
+      );
+      return;
+    }
+    await begin?.call();
     await _start(ask, resume: ask.agent == 'claude' ? ask.session : null);
+  }
+
+  Future<ScopedChatStatus?> _statusForCommand(String chat) async {
+    try {
+      return await scoped?.status(chat);
+    } on ScopedWorkerFailure catch (error) {
+      if (!error.permanent || scoped?.revoked == true) rethrow;
+      throw UndeliverableCommand(error.message);
+    }
   }
 
   /// [chat]'s settings changed in the app — its model, effort,
@@ -2003,18 +2115,31 @@ class Worker {
   /// [ask] with its context read again ([_withContext]) — its own
   /// instructions and notes from its row too — for a program started
   /// again in a chat already under way; as it was if that can't be read.
-  Future<ChatAsk> _afresh(ChatAsk ask) async {
+  Future<ChatAsk> _afresh(ChatAsk ask, {bool checkAssignment = false}) async {
     try {
       final row = await (await _db)
           .from('chats')
           .select()
           .eq('id', ask.id)
           .maybeSingle();
+      if (checkAssignment) {
+        if (row == null || row['worker_id'] != state.id) {
+          throw const UndeliverableCommand(
+            'The chat is no longer assigned here.',
+          );
+        }
+        if (row['mode'] != ask.mode) {
+          throw const UndeliverableCommand(
+            'The chat changed mode before starting.',
+          );
+        }
+      }
       if (row == null) return ask;
       return await _withContext(
         ask.withRow({'context': row['context'], 'notes': row['notes']}),
       );
     } catch (e) {
+      if (checkAssignment) rethrow;
       log('[${_short(ask.id)}] its context not read again: $e');
       return ask;
     }
@@ -2133,6 +2258,8 @@ class Worker {
     ChatAsk ask, {
     String? resume,
     String? prompt,
+    BeginDelivery? begin,
+    ScopedChatStatus? checkedStatus,
   }) async {
     _know(ask);
     final place = await _placeOf(ask);
@@ -2156,11 +2283,16 @@ class Worker {
       parent = row;
     }
     try {
-      await talker.wake();
+      await talker.wake(begin: begin, checkedStatus: checkedStatus);
     } catch (e) {
       _talks.remove(ask.id);
       await talker.close();
-      await _set(ask.id, 'failed', '$e');
+      if (begin != null) rethrow;
+      await _set(
+        ask.id,
+        'failed',
+        e is UndeliverableCommand ? e.message : '$e',
+      );
       return null;
     }
     if (parent != null) {
@@ -3130,8 +3262,8 @@ class _Talker implements TalkSink {
   int _seq;
   final _seqs = <String, int>{};
   late final _writes = TranscriptWriter(
-    writeBatch: _writeItems,
-    writeItem: _writeItems,
+    writeBatch: _writeBatch,
+    writeItem: _writeItem,
     log: (message) => worker.log('[${_short(ask.id)}] $message'),
   );
 
@@ -3229,7 +3361,7 @@ class _Talker implements TalkSink {
     // never saved: what was said is on the server already.
     final kept = Kept.find(_files, offset ?? 1 << 62);
     if (kept == null) return false;
-    final made = Talk.of(
+    final made = worker._makeTalk(
       spec,
       ask,
       this,
@@ -3246,9 +3378,13 @@ class _Talker implements TalkSink {
   /// Its program started, if it is not up: carrying on its session. Asked
   /// twice at once — two messages heard together — it starts once, and
   /// neither is said before it is up.
-  Future<void> wake() => talk != null && _waking == null
+  Future<void> wake({BeginDelivery? begin, ScopedChatStatus? checkedStatus}) =>
+      talk != null && _waking == null
       ? Future.value()
-      : _waking ??= _wake().whenComplete(() => _waking = null);
+      : _waking ??= _wake(
+          begin,
+          checkedStatus,
+        ).whenComplete(() => _waking = null);
 
   Future<void>? _waking;
 
@@ -3280,20 +3416,29 @@ class _Talker implements TalkSink {
     return _sleeping = was.close().whenComplete(() => _sleeping = null);
   }
 
-  Future<void> _wake() async {
+  Future<void> _wake(
+    BeginDelivery? begin,
+    ScopedChatStatus? checkedStatus,
+  ) async {
     // Wait for the old process to finish before opening the same session.
     await _forgetting;
     await _sleeping;
     await _switching;
     if (_closing || forgotten) throw StateError('The chat is closed.');
     if (talk != null) return;
+    final status = checkedStatus ?? await worker._statusForCommand(ask.id);
+    if (status != null && status.mode != 'chat') {
+      throw const UndeliverableCommand(
+        'The chat changed mode before starting.',
+      );
+    }
     lastActivity = DateTime.now();
     await ask.workspace?.restoreIfMissing(worker.home);
     // Its context as it is now: its notes above all, kept by its agent for
     // the program that comes after a cleared context or a quiet spell.
-    ask = await worker._afresh(ask);
+    ask = await worker._afresh(ask, checkAssignment: status != null);
     if (_closing || forgotten || talk != null) return;
-    final made = Talk.of(
+    final made = worker._makeTalk(
       spec,
       ask,
       this,
@@ -3304,6 +3449,7 @@ class _Talker implements TalkSink {
     if (made == null) {
       throw StateError('${spec.label} has no chat, only a terminal.');
     }
+    await begin?.call();
     if (made is CodexTalk) made.since = _since;
     made.env = worker._envOf(ask);
     _since = null;
@@ -3758,9 +3904,11 @@ class _Talker implements TalkSink {
         '${body['output'] ?? ''}',
       );
     }
-    // Heard at once on the channel; the row, a quarter of a second behind,
-    // is what is kept. One too big for a broadcast comes by the row alone.
-    if (jsonEncode(body).length < 100000) _broadcast('item', row);
+    // Enrolled chats announce items with their confirmed server position.
+    // Live reply fragments still arrive by ID as soon as they're available.
+    if (worker.scoped == null && jsonEncode(body).length < 100000) {
+      _broadcast('item', row);
+    }
     unawaited(_writes.add(row));
   }
 
@@ -3783,14 +3931,66 @@ class _Talker implements TalkSink {
       'files': [file],
     });
     // The input is acknowledged only once it can be read from history.
+    if (worker.scoped != null) {
+      await _writeItems([row], insertOnly: true);
+      return;
+    }
     final db = await worker._db;
     await db.from('chat_items').upsert(row, ignoreDuplicates: true);
     _broadcast('item', row);
   }
 
-  Future<void> _writeItems(Object rows) async {
+  bool _scopedReply(TranscriptRow row) =>
+      worker.scoped != null && ScopedWorker.supports(row);
+
+  Future<void> _writeBatch(List<TranscriptRow> rows) async {
+    if (!rows.any(_scopedReply)) return _writeItems(rows);
+    final ordinary = <TranscriptRow>[];
+    for (final row in rows) {
+      if (!_scopedReply(row)) {
+        ordinary.add(row);
+        continue;
+      }
+      if (ordinary.isNotEmpty) {
+        await _writeItems(ordinary);
+        ordinary.clear();
+      }
+      await _writeItem(row);
+    }
+    if (ordinary.isNotEmpty) await _writeItems(ordinary);
+  }
+
+  Future<void> _writeItem(TranscriptRow row) async {
+    if (!_scopedReply(row)) return _writeItems([row]);
+    final seq = await worker.scoped!.saveReply(row);
+    _confirmItem(row, seq);
+  }
+
+  void _confirmItem(TranscriptRow row, int seq) {
+    _seqs[row['id'] as String] = seq;
+    _seq = max(_seq, seq + 1);
+    if (!forgotten && jsonEncode(row['body']).length < 100000) {
+      _broadcast('item', {...row, 'seq': seq});
+    }
+  }
+
+  Future<void> _writeItems(
+    List<TranscriptRow> rows, {
+    bool insertOnly = false,
+  }) async {
     final db = await worker._db;
-    await db.from('chat_items').upsert(rows);
+    final write = db
+        .from('chat_items')
+        .upsert(rows, ignoreDuplicates: insertOnly);
+    if (worker.scoped == null) {
+      await write;
+      return;
+    }
+    final confirmed = await write.select('id, seq');
+    final seqs = {for (final item in confirmed) item['id']: item['seq'] as int};
+    for (final row in rows) {
+      if (seqs[row['id']] case final seq?) _confirmItem(row, seq);
+    }
   }
 
   void discard() {
@@ -3800,7 +4000,12 @@ class _Talker implements TalkSink {
 
   @override
   void delta(String id, String text) {
-    if (forgotten || _whole.contains(id) || text.isEmpty) return;
+    if (forgotten ||
+        worker.scoped?.revoked == true ||
+        _whole.contains(id) ||
+        text.isEmpty) {
+      return;
+    }
     (_pieces[id] ??= StringBuffer()).write(text);
     _piecing ??= Timer(const Duration(milliseconds: 40), _sendPieces);
   }

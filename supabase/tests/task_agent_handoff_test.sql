@@ -1,5 +1,5 @@
 begin;
-select plan(60);
+select plan(64);
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'handoffs@caldo.test');
@@ -37,10 +37,10 @@ create function pg_temp.dispatch(
     'preface','Please report back', 'mode','chat', 'state','waiting'
   ), 'Codex', completed, mark, reopened, cancel, remove)
 $$;
-create function pg_temp.claim(ticket integer, revision bigint default null)
+create function pg_temp.claim(ticket integer, revision bigint default null, mode text default null)
 returns jsonb language sql as $$
   select public.claim_task_chat(
-    pg_temp.chat(ticket), 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'waiting', revision
+    pg_temp.chat(ticket), 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'waiting', revision, mode
   )
 $$;
 create function pg_temp.report(
@@ -166,6 +166,16 @@ select pg_temp.dispatch(9, 14);
 select ok(pg_temp.report(13, 11, 'review', 'Late legacy answer'), 'settle a report after reassignment');
 select is(pg_temp.field(9, 'notes'), 'Original', 'stale legacy report cannot append its answer');
 select is(pg_temp.field(9, 'agent_state'), 'waiting', 'stale legacy report cannot overwrite status');
+
+-- Scoped access verified chat mode before the user switched it.
+select pg_temp.edit(10, '{"title":"Switch mode","done":0}');
+select is(pg_temp.dispatch(10, 15) ->> 'mode', 'chat', 'assignment started in verified mode');
+update public.chats set mode = 'terminal' where id = pg_temp.chat(15);
+select is(pg_temp.claim(15, mode => 'chat'), null::jsonb, 'stale mode cannot claim a task chat');
+select is((select state from public.chats where id = pg_temp.chat(15)), 'waiting',
+  'a mode mismatch leaves the opening queued');
+select is(pg_temp.claim(15, mode => 'terminal') ->> 'state', 'running',
+  'a fresh verification can claim the new mode');
 
 select * from finish();
 rollback;

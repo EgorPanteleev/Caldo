@@ -66,11 +66,18 @@ class SyncFixture(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.requests.append((self.path, None))
-        self.reply(200, USER if self.path == "/auth/v1/user" else [])
+        if self.path.startswith("/storage/v1/object/info/"):
+            self.reply(404, {"message": "Legacy gateway has no metadata route"})
+        else:
+            self.reply(200, USER if self.path == "/auth/v1/user" else [])
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         storage_prefix = "/storage/v1/object/"
+        if self.path == f"{storage_prefix}list/attachments":
+            self.server.requests.append((self.path, json.loads(body)))
+            self.reply(200, [])
+            return
         if self.path.startswith(storage_prefix):
             self.server.requests.append((self.path, None))
             self.reply(200, {"Key": self.path.removeprefix(storage_prefix)})
@@ -208,9 +215,23 @@ def trial(root, bundle, env, server, *, reject):
             and any(row.get("data", {}).get("title") == "Pending fixture" for row in body["rows"])
             for path, body in server.requests
         ))
+        key = FILE.split("/")[0]
+        wait_until(lambda: any(
+            path == f"/storage/v1/object/info/attachments/{USER['id']}/{key}"
+            for path, _ in server.requests
+        ))
+        wait_until(lambda: any(
+            path == "/storage/v1/object/list/attachments"
+            and body["prefix"] == USER["id"] and body["search"] == key and body["limit"] == 2
+            for path, body in server.requests
+        ))
+        wait_until(lambda: any(
+            path == f"/storage/v1/object/attachments/{USER['id']}/{key}"
+            for path, _ in server.requests
+        ))
         wait_until(lambda: not orphan.exists())
         wait_until(lambda: any((root / "backups").iterdir()))
-        print("Accepted real first frame: pending edit sent, obsolete attachment swept, backup saved.")
+        print("Accepted real first frame: pending edit and attachment sent, obsolete attachment swept, backup saved.")
 
 
 def run(bundle):

@@ -12,6 +12,8 @@ import '../utils/days.dart';
 import 'sync_columns.dart';
 import 'task_dispatch.dart';
 
+part 'attachment_scan.dart';
+
 /// Thin wrapper around the local sqflite database that stores task lists and
 /// the tasks they contain.
 class AppDatabase {
@@ -1512,6 +1514,7 @@ class AppDatabase {
         await txn.delete(_restoreSettings);
         await txn.insert(_restoreSettings, {'data': portableSettings});
       }
+      await AttachmentScan._reset(txn);
       // A file must be complete before a committed task can refer to it.
       // Publishing only new copies also makes a crash before commit safe.
       publishFiles?.call();
