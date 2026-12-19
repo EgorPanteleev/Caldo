@@ -36,6 +36,7 @@ import 'package:caldo/widgets/task_card.dart';
 import 'package:caldo/widgets/tick_off.dart';
 import 'package:caldo/widgets/month_grid.dart';
 import 'package:caldo/widgets/screen_header.dart';
+import 'package:caldo/widgets/sliver_surface.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -227,19 +228,20 @@ void main() {
     Finder ofTask(String title) =>
         find.ancestor(of: find.text(title), matching: find.byType(TaskCard));
     Finder panelOf(Finder row) =>
-        find.ancestor(of: row, matching: find.byType(DecoratedSliver));
+        find.ancestor(of: row, matching: find.byType(SliverSurface));
     Finder inRow(Finder row, Key key) =>
         find.descendant(of: row, matching: find.byKey(key));
 
     final ship = ofTask('Ship');
     final pack = ofTask('Pack boxes');
-    final panel = tester.widget<DecoratedSliver>(panelOf(ship));
-    expect(tester.widget<DecoratedSliver>(panelOf(pack)), same(panel));
+    final panel = tester.widget<SliverSurface>(panelOf(ship));
+    expect(tester.widget<SliverSurface>(panelOf(pack)), same(panel));
     expect(
-      tester.widget<DecoratedSliver>(panelOf(ofTask('Water'))),
+      tester.widget<SliverSurface>(panelOf(ofTask('Water'))),
       isNot(same(panel)),
     );
-    expect((panel.decoration as BoxDecoration).color, AppColors.darkPanel);
+    expect(panel.surface, Surface.panel);
+    expect(panel.colour, AppColors.darkPanel);
     expect(find.byType(CardGlass), findsNothing);
     expect(find.text('All day'), findsNothing);
     expect(find.textContaining(RegExp(r'(3|15):00')), findsOneWidget);
@@ -258,6 +260,111 @@ void main() {
       expect(tick.size, const Size.square(44));
       expect(tick.center.dy, stripeRect.center.dy);
     }
+    await drainDatabase(tester);
+  });
+
+  testWidgets(
+    'Schedule paints Panels with the configured opacity and effects',
+    (tester) async {
+      final previousLook = Look.current;
+      addTearDown(() => Look.current = previousLook);
+      const tint = Color(0x80F07020);
+      final look = Look.current = Look.defaults
+          .withColour(Surface.panel, Brightness.dark, tint)
+          .withEffects(Surface.panel, [
+            Effect(EffectKind.luminosity, {'saturation': 0.0}),
+          ]);
+      final theme = AppTheme.dark(AppAccent.presets.first, look: look);
+      final palette = theme.extension<AppPalette>()!;
+      const sample = Key('panel-surface-sample');
+      const frame = Key('panel-surface-frame');
+      await pumpScreen(
+        tester,
+        Stack(
+          key: frame,
+          children: [
+            const TasksScreen(),
+            Positioned(
+              top: 0,
+              left: 0,
+              width: 20,
+              height: 20,
+              child: ColoredBox(
+                color: palette.bg,
+                child: Consumer<SettingsProvider>(
+                  builder: (_, _, _) => SurfaceBox(
+                    key: sample,
+                    surface: Surface.panel,
+                    colour: palette.panel,
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        size: narrow,
+        theme: theme,
+      );
+
+      final row = find.ancestor(
+        of: find.text('Ship'),
+        matching: find.byType(TaskCard),
+      );
+      final rect = tester.getRect(row);
+      final at = Offset(rect.right - 20, rect.center.dy);
+      final reference = tester.getCenter(find.byKey(sample));
+      Future<List<int>> pixels() async => (await tester.runAsync(() async {
+        final image = await captureImage(tester.element(find.byKey(frame)));
+        final bytes = (await image.toByteData())!;
+        final width = image.width;
+        image.dispose();
+        return [
+          for (final point in [at, reference])
+            bytes.getUint32((point.dy.round() * width + point.dx.round()) * 4),
+        ];
+      }))!;
+      final before = await pixels();
+      expect(before.first, before.last);
+      expect(before.first, isNot(0xF07020FF));
+      expect(before.first, isNot(0x111112FF));
+
+      final settings = tester.element(row).read<SettingsProvider>();
+      await tester.runAsync(
+        () => settings.update(
+          look: look.withColour(
+            Surface.panel,
+            Brightness.dark,
+            tint.withAlpha(48),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final after = await pixels();
+      expect(after.first, after.last);
+      expect(after.first, isNot(before.first));
+      await drainDatabase(tester);
+    },
+  );
+
+  testWidgets('Schedule uses one configured blur behind a day of tasks', (
+    tester,
+  ) async {
+    final previousLook = Look.current;
+    addTearDown(() => Look.current = previousLook);
+    Look.current = Look.defaults.withEffects(Surface.panel, [
+      Effect(EffectKind.blur),
+    ]);
+    await pumpScreen(tester, const TasksScreen(), size: narrow);
+
+    final panel = find.ancestor(
+      of: find.text('Ship'),
+      matching: find.byType(SliverSurface),
+    );
+    expect(
+      find.descendant(of: panel, matching: find.byType(BackdropFilter)),
+      findsOneWidget,
+    );
     await drainDatabase(tester);
   });
 

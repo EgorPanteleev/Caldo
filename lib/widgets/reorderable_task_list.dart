@@ -198,6 +198,7 @@ Widget liftedCard(
   Widget child,
   Animation<double> animation, {
   EdgeInsets margin = TaskCard.margin,
+  Widget? background,
   GlobalKey? under,
   GlobalKey? over,
   Carry<Object>? carry,
@@ -214,12 +215,14 @@ Widget liftedCard(
             Positioned.fill(
               child: Padding(
                 padding: margin,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: ground,
-                    borderRadius: BorderRadius.circular(TaskCard.radius),
-                  ),
-                ),
+                child:
+                    background ??
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: ground,
+                        borderRadius: BorderRadius.circular(TaskCard.radius),
+                      ),
+                    ),
               ),
             ),
             inner!,
