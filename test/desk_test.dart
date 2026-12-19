@@ -156,6 +156,25 @@ void main() {
     await drain(tester);
   }, variant: linux);
 
+  testWidgets('a Settings page slides beside its category list', (
+    tester,
+  ) async {
+    await pumpApp(tester, wide);
+    await show(tester, 'Settings');
+    final appearance = find.text('Appearance');
+    final category = tester.getRect(appearance);
+    await tester.tap(appearance);
+    await tester.pump();
+    final heading = appearance.last;
+    final start = tester.getTopLeft(heading).dx;
+    await tester.pump(const Duration(milliseconds: 60));
+    final moving = tester.getTopLeft(heading).dx;
+    await tester.pumpAndSettle();
+    expect(moving, inExclusiveRange(tester.getTopLeft(heading).dx, start));
+    expect(tester.getRect(appearance.first), category);
+    await drain(tester);
+  }, variant: linux);
+
   testWidgets('every screen fits in the narrowest wide window', (tester) async {
     // Overflows fail the run, as on the phones the other screens are
     // pumped at.

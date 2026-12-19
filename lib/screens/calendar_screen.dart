@@ -20,6 +20,7 @@ import '../theme/look.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/carry.dart';
+import '../widgets/control_motion.dart';
 import '../widgets/day_sheet.dart';
 import '../widgets/desk.dart';
 import '../widgets/groups.dart';
@@ -2140,13 +2141,9 @@ class _ViewSwitch extends StatelessWidget {
           // As tall as the date beside it, so the bar keeps its height.
           child: MouseRegion(
             cursor: SystemMouseCursors.click,
-            child: Container(
+            child: SizedBox(
               width: 38,
               height: 24,
-              decoration: BoxDecoration(
-                color: on ? p.panelHi : Colors.transparent,
-                borderRadius: BorderRadius.circular(12),
-              ),
               child: Icon(icon, size: 16, color: on ? p.text : p.faint),
             ),
           ),
@@ -2159,11 +2156,31 @@ class _ViewSwitch extends StatelessWidget {
       radius: BorderRadius.circular(13),
       child: Padding(
         padding: const EdgeInsets.all(1),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+        child: Stack(
           children: [
-            half(Icons.view_agenda_outlined, s.dayAsList, !hours, false),
-            half(Icons.schedule, s.dayAsHours, hours, true),
+            Positioned.fill(
+              child: AnimatedAlign(
+                duration: controlMotionOf(context),
+                curve: Curves.easeOutCubic,
+                alignment: hours
+                    ? AlignmentDirectional.centerEnd
+                    : AlignmentDirectional.centerStart,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: p.panelHi,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const SizedBox(width: 38, height: 24),
+                ),
+              ),
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                half(Icons.view_agenda_outlined, s.dayAsList, !hours, false),
+                half(Icons.schedule, s.dayAsHours, hours, true),
+              ],
+            ),
           ],
         ),
       ),

@@ -178,8 +178,11 @@ void main() {
       expect(find.byType(Island), findsOneWidget);
       // All, the three groups and the plus, and the plus has no words.
       expect(find.byType(IslandTab), findsNWidgets(5));
-      Finder pillOf(String name) => find.ancestor(
-        of: find.text(name),
+      Finder pillOf(String name) => find.descendant(
+        of: find.ancestor(
+          of: find.text(name),
+          matching: find.byType(IslandTab),
+        ),
         matching: find.byType(PillSurface),
       );
       expect(pillOf('All'), findsOneWidget);

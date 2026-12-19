@@ -7,6 +7,7 @@ import '../services/attachments.dart';
 import '../theme/app_theme.dart';
 import '../utils/platform.dart';
 import '../theme/effects.dart';
+import 'control_motion.dart';
 import 'surface_box.dart';
 
 /// A task's attachments in the form: its photos as a row of thumbnails, its
@@ -45,58 +46,63 @@ class AttachmentsField extends StatelessWidget {
       surface: Surface.panel,
       radius: BorderRadius.circular(10),
       rim: BorderSide(color: p.border),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (images.isNotEmpty)
+      child: AnimatedSize(
+        duration: controlMotionOf(context),
+        alignment: Alignment.topCenter,
+        curve: Curves.easeOutCubic,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (images.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 2),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final image in images)
+                      _Thumb(
+                        key: ObjectKey(image),
+                        image: image,
+                        onTap: () => showAttachedPhotos(context, images, image),
+                        onRemove: () => onRemove(image),
+                      ),
+                  ],
+                ),
+              ),
+            for (final file in files)
+              _FileRow(
+                key: ObjectKey(file),
+                file: file,
+                onRemove: () => onRemove(file),
+              ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 2),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Row(
                 children: [
-                  for (final image in images)
-                    _Thumb(
-                      key: ObjectKey(image),
-                      image: image,
-                      onTap: () => showAttachedPhotos(context, images, image),
-                      onRemove: () => onRemove(image),
+                  _Add(
+                    key: attachPhotoKey,
+                    icon: Icons.photo_outlined,
+                    label: s.attachPhoto,
+                    onTap: () => onAdd(AttachFrom.photos),
+                  ),
+                  // A desktop has no camera app to hand a file to.
+                  if (!onDesktop)
+                    _Add(
+                      icon: Icons.photo_camera_outlined,
+                      label: s.attachCamera,
+                      onTap: () => onAdd(AttachFrom.camera),
                     ),
+                  _Add(
+                    icon: Icons.attach_file,
+                    label: s.attachFile,
+                    onTap: () => onAdd(AttachFrom.files),
+                  ),
                 ],
               ),
             ),
-          for (final file in files)
-            _FileRow(
-              key: ObjectKey(file),
-              file: file,
-              onRemove: () => onRemove(file),
-            ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            child: Row(
-              children: [
-                _Add(
-                  key: attachPhotoKey,
-                  icon: Icons.photo_outlined,
-                  label: s.attachPhoto,
-                  onTap: () => onAdd(AttachFrom.photos),
-                ),
-                // A desktop has no camera app to hand a file to.
-                if (!onDesktop)
-                  _Add(
-                    icon: Icons.photo_camera_outlined,
-                    label: s.attachCamera,
-                    onTap: () => onAdd(AttachFrom.camera),
-                  ),
-                _Add(
-                  icon: Icons.attach_file,
-                  label: s.attachFile,
-                  onTap: () => onAdd(AttachFrom.files),
-                ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

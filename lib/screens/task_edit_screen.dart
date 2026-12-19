@@ -22,6 +22,7 @@ import '../utils/platform.dart';
 import '../widgets/attachments_field.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/colour_selector.dart';
+import '../widgets/control_motion.dart';
 import '../widgets/choice_sheet.dart';
 import '../widgets/date_time_pickers.dart';
 import '../widgets/desk.dart';
@@ -853,29 +854,32 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
                               ),
                               const SizedBox(height: 12),
                               // Only a task with a start can have an end.
-                              if (_time != null) ...[
-                                _FieldTile(
-                                  icon: Icons.timelapse_outlined,
-                                  label: s.endsAt,
-                                  value: _duration == null
-                                      ? s.none
-                                      : Dates.clock(
-                                          _endTime!,
-                                          h24:
-                                              MediaQuery.alwaysUse24HourFormatOf(
-                                                context,
-                                              ),
-                                        ),
-                                  onTap: _pickEnd,
-                                  onClear: _duration == null
-                                      ? null
-                                      : () {
-                                          _touched();
-                                          setState(() => _duration = null);
-                                        },
+                              ControlReveal(
+                                open: _time != null,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: _FieldTile(
+                                    icon: Icons.timelapse_outlined,
+                                    label: s.endsAt,
+                                    value: _duration == null
+                                        ? s.none
+                                        : Dates.clock(
+                                            _endTime!,
+                                            h24:
+                                                MediaQuery.alwaysUse24HourFormatOf(
+                                                  context,
+                                                ),
+                                          ),
+                                    onTap: _pickEnd,
+                                    onClear: _duration == null
+                                        ? null
+                                        : () {
+                                            _touched();
+                                            setState(() => _duration = null);
+                                          },
+                                  ),
                                 ),
-                                const SizedBox(height: 12),
-                              ],
+                              ),
                               // A task with no date has nothing to repeat
                               // from, so the row waits for one.
                               Opacity(
@@ -1365,55 +1369,72 @@ class _Checklist extends StatelessWidget {
         padding: const EdgeInsets.only(left: 14, right: 4),
         child: Column(
           children: [
-            for (final step in steps)
-              Row(
-                key: ObjectKey(step),
+            AnimatedSize(
+              duration: controlMotionOf(context),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: Column(
                 children: [
-                  GestureDetector(
-                    onTap: () => onToggle(step),
-                    behavior: HitTestBehavior.opaque,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: Container(
-                        width: 20,
-                        height: 20,
-                        decoration: BoxDecoration(
-                          color: step.done ? p.muted : Colors.transparent,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: p.muted, width: 1.6),
-                        ),
-                        child: CustomPaint(
-                          painter: CheckMark(
-                            progress: step.done ? 1 : 0,
-                            color: p.panel,
+                  for (final step in steps)
+                    Row(
+                      key: ObjectKey(step),
+                      children: [
+                        GestureDetector(
+                          onTap: () => onToggle(step),
+                          behavior: HitTestBehavior.opaque,
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 12),
+                            child: TweenAnimationBuilder<double>(
+                              tween: Tween(end: step.done ? 1 : 0),
+                              duration: controlMotionOf(context),
+                              curve: Curves.easeOutCubic,
+                              builder: (context, amount, _) => Container(
+                                width: 20,
+                                height: 20,
+                                decoration: BoxDecoration(
+                                  color: p.muted.withValues(alpha: amount),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: p.muted,
+                                    width: 1.6,
+                                  ),
+                                ),
+                                child: CustomPaint(
+                                  painter: CheckMark(
+                                    progress: amount,
+                                    color: p.panel,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                        Expanded(
+                          child: TextField(
+                            scrollPadding: _reveal,
+                            controller: step.title,
+                            textCapitalization: TextCapitalization.sentences,
+                            decoration: _bare,
+                            style: TextStyle(
+                              color: step.done ? p.faint : p.text,
+                              fontSize: 15,
+                              decoration: step.done
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                              decorationColor: p.faint,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: Icon(Icons.close, size: 18, color: p.faint),
+                          tooltip: S.of(context).remove,
+                          onPressed: () => onRemove(step),
+                        ),
+                      ],
                     ),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      scrollPadding: _reveal,
-                      controller: step.title,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: _bare,
-                      style: TextStyle(
-                        color: step.done ? p.faint : p.text,
-                        fontSize: 15,
-                        decoration: step.done
-                            ? TextDecoration.lineThrough
-                            : null,
-                        decorationColor: p.faint,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: Icon(Icons.close, size: 18, color: p.faint),
-                    tooltip: S.of(context).remove,
-                    onPressed: () => onRemove(step),
-                  ),
                 ],
               ),
+            ),
             Row(
               children: [
                 Padding(

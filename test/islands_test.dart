@@ -54,12 +54,66 @@ void main() {
     expect(widthOf(tester, 'All'), moreOrLessEquals(inside / 2));
     expect(widthOf(tester, 'Caldo'), moreOrLessEquals(inside / 2));
     // The picked one's pill is as wide as its share.
-    final pill = find.ancestor(
-      of: find.text('All'),
+    final pill = find.descendant(
+      of: find.ancestor(of: find.text('All'), matching: find.byType(IslandTab)),
       matching: find.byType(PillSurface),
     );
     expect(tester.getSize(pill).width, moreOrLessEquals(inside / 2));
   });
+
+  for (final reduced in [false, true]) {
+    testWidgets('a group selection moves with reduced motion set to $reduced', (
+      tester,
+    ) async {
+      var picked = 'All';
+      await pump(
+        tester,
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: StatefulBuilder(
+                builder: (context, setState) => Island(
+                  child: IslandRow(
+                    children: [
+                      for (final name in ['All', 'Work'])
+                        IslandTab(
+                          label: name,
+                          selected: picked == name,
+                          onTap: () => setState(() => picked = name),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Finder pill(String name) => find.descendant(
+        of: find.ancestor(
+          of: find.text(name),
+          matching: find.byType(IslandTab),
+        ),
+        matching: find.byType(PillSurface),
+      );
+      final width = widthOf(tester, 'Work');
+      await tester.tap(find.text('Work'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      if (reduced) {
+        expect(pill('All'), findsNothing);
+        expect(tester.getSize(pill('Work')).width, width);
+      } else {
+        expect(tester.getSize(pill('All')).width, inExclusiveRange(0, width));
+        expect(tester.getSize(pill('Work')).width, inExclusiveRange(0, width));
+      }
+      await tester.pumpAndSettle();
+      expect(tester.getSize(pill('Work')).width, width);
+      expect(pill('All'), findsNothing);
+    });
+  }
 
   testWidgets('a long name keeps its width, the rest is shared out', (
     tester,

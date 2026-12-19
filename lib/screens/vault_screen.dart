@@ -9,6 +9,7 @@ import '../services/vault_device.dart';
 import '../theme/app_theme.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
+import '../widgets/control_motion.dart';
 import '../widgets/glass.dart';
 import '../widgets/quick_add_bar.dart' show BarRoom, KeyboardRoom;
 import '../widgets/popups.dart';
@@ -180,16 +181,21 @@ class _VaultState extends State<_Vault> with WidgetsBindingObserver {
             ],
           ),
         ),
-        body: switch (vault.state) {
-          VaultState.loading => const _Waiting(),
-          VaultState.none when vault.looking => _Waiting(words: s.vaultLooking),
-          VaultState.none => const _SetUp(),
-          VaultState.locked => _Locked(
-            onFinger: vault.fingerOn ? _unlockByFinger : null,
-            fingerProblem: _fingerProblem,
-          ),
-          VaultState.open => const _Open(),
-        },
+        body: ControlSlide(
+          selection: vault.state.index,
+          child: switch (vault.state) {
+            VaultState.loading => const _Waiting(),
+            VaultState.none when vault.looking => _Waiting(
+              words: s.vaultLooking,
+            ),
+            VaultState.none => const _SetUp(),
+            VaultState.locked => _Locked(
+              onFinger: vault.fingerOn ? _unlockByFinger : null,
+              fingerProblem: _fingerProblem,
+            ),
+            VaultState.open => const _Open(),
+          },
+        ),
       ),
     );
   }

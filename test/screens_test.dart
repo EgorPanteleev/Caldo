@@ -27,6 +27,7 @@ import 'package:caldo/theme/tweaks.dart';
 import 'package:caldo/utils/dates.dart';
 import 'package:caldo/widgets/day_sheet.dart';
 import 'package:caldo/widgets/day_hours.dart';
+import 'package:caldo/widgets/control_motion.dart';
 import 'package:caldo/widgets/put_off.dart';
 import 'package:caldo/widgets/quick_add_bar.dart';
 import 'package:caldo/widgets/reorderable_task_list.dart';
@@ -200,6 +201,55 @@ void main() {
     expect(find.text(Dates.dayDate(dayOf(DateTime.now()))), findsOneWidget);
   });
 
+  testWidgets('Schedule closes the gap after a single task is deleted', (
+    tester,
+  ) async {
+    final provider = await pumpScreen(tester, const TasksScreen());
+    final ship = find.text('Ship');
+    final start = tester.getTopLeft(ship).dy;
+    await tester.runAsync(() async {
+      final water = await taskNamed('Water');
+      await provider.remove(water.id!);
+    });
+    await tester.pump();
+    expect(find.text('Water'), findsNothing);
+    expect(tester.getTopLeft(ship).dy, start);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final moving = tester.getTopLeft(ship).dy;
+    await tester.pumpAndSettle();
+    expect(moving, inExclusiveRange(tester.getTopLeft(ship).dy, start));
+    await drainDatabase(tester);
+  });
+
+  testWidgets('Schedule makes room when an all-day task is added', (
+    tester,
+  ) async {
+    final provider = await pumpScreen(tester, const TasksScreen());
+    final ship = find.text('Ship');
+    final start = tester.getTopLeft(ship).dy;
+    await tester.runAsync(
+      () => provider.add(
+        Task(
+          title: 'Pack boxes',
+          listId: provider.lists.first.id!,
+          dueAt: dayOf(DateTime.now()).millisecondsSinceEpoch,
+          priority: Priority.high,
+          createdAt: DateTime.now().millisecondsSinceEpoch,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Pack boxes'), findsOneWidget);
+    expect(tester.getTopLeft(ship).dy, start);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final moving = tester.getTopLeft(ship).dy;
+    await tester.pumpAndSettle();
+    expect(moving, inExclusiveRange(start, tester.getTopLeft(ship).dy));
+    await drainDatabase(tester);
+  });
+
   testWidgets('the calendar lists the selected day below the month grid', (
     tester,
   ) async {
@@ -369,7 +419,12 @@ void main() {
     await tester.ensureVisible(find.text('1. Blur'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('1. Blur'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    final effect = find.byType(ControlReveal);
+    final openingHeight = tester.getSize(effect).height;
     await tester.pumpAndSettle();
+    expect(openingHeight, inExclusiveRange(0, tester.getSize(effect).height));
     expect(find.text('17'), findsOneWidget);
     final radius = await tester.startGesture(
       tester.getCenter(
@@ -1638,8 +1693,27 @@ void main() {
   testWidgets('the day bar switches the day to hours and back', (tester) async {
     await pumpScreen(tester, const CalendarScreen());
     expect(find.byType(DayHours), findsNothing);
-    await tester.tap(find.byTooltip('Hours').first);
+    final hours = find.byTooltip('Hours').hitTestable().first;
+    final list = find.byTooltip('List').hitTestable().first;
+    final track = find.ancestor(of: hours, matching: find.byType(Stack)).first;
+    final indicator = find.descendant(
+      of: track,
+      matching: find.byType(AnimatedAlign),
+    );
+    double pillX() => tester
+        .getCenter(
+          find.descendant(of: indicator, matching: find.byType(DecoratedBox)),
+        )
+        .dx;
+    final start = tester.getCenter(list).dx;
+    final end = tester.getCenter(hours).dx;
+    expect(pillX(), start);
+    await tester.tap(hours);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(pillX(), inExclusiveRange(start, end));
     await tester.pumpAndSettle();
+    expect(pillX(), end);
     expect(find.byType(DayHours), findsWidgets);
     // Ship is timed, so it is a block on the hours rather than a card.
     expect(find.text('Ship'), findsOneWidget);
