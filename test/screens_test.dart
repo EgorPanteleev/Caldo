@@ -3237,6 +3237,16 @@ void main() {
   ) async {
     tester.view.viewPadding = const FakeViewPadding(bottom: 72);
     tester.view.padding = const FakeViewPadding(bottom: 72);
+    const barColour = Color(0xFF194E64);
+    final pipeline = Pipeline(
+      id: 1,
+      name: 'Bar',
+    ).withBase(Brightness.dark, barColour);
+    final previousLook = Look.current;
+    Look.current = Look.defaults
+        .withPipeline(pipeline)
+        .using(Surface.bar, pipeline);
+    addTearDown(() => Look.current = previousLook);
     await pumpScreen(tester, const HomeScreen());
 
     final fade = find.byKey(tabBarFadeKey);
@@ -3254,8 +3264,10 @@ void main() {
     final gradient = box.gradient! as LinearGradient;
     expect(gradient.begin, Alignment.topCenter);
     expect(gradient.end, Alignment.bottomCenter);
-    expect(gradient.colors.first.a, 0);
-    expect(gradient.colors.last.a, closeTo(0.8, 0.001));
+    expect(gradient.colors, [
+      barColour.withValues(alpha: 0),
+      barColour.withValues(alpha: 0.8),
+    ]);
     await drainDatabase(tester);
   });
 

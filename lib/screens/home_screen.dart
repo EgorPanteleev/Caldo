@@ -661,8 +661,12 @@ class _HomeScreenState extends State<HomeScreen>
               right: 0,
               bottom: -below,
               height: BarRoom.room + below,
-              child: const _WhileKeyboardDown(
-                child: EdgeFade(key: tabBarFadeKey),
+              child: _WhileKeyboardDown(
+                child: EdgeFade(
+                  key: tabBarFadeKey,
+                  surface: Surface.bar,
+                  colour: BarRoom.tint(p),
+                ),
               ),
             ),
             // Over the screen rather than under it, so the ground the screen

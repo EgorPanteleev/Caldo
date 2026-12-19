@@ -12,22 +12,33 @@ import '../theme/look.dart';
 import 'desk.dart';
 import 'surface_box.dart';
 
-/// The tab bar's grey fading in from clear to 80% at the screen edge.
+/// A floating control's surface colour, fading in from clear to 80% at
+/// the screen edge.
 class EdgeFade extends StatelessWidget {
+  final Surface surface;
+  final Color? colour;
   final bool atTop;
 
-  const EdgeFade({super.key, this.atTop = false});
+  const EdgeFade({
+    super.key,
+    required this.surface,
+    this.colour,
+    this.atTop = false,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final grey = AppTheme.of(context).panelHi;
+    final drawn = SurfaceBox.drawnOf(context, surface, colour: colour);
+    final tint = drawn.glass
+        ? drawn.colour
+        : Effects.fillOf(drawn.effects, drawn.colour) ?? drawn.colour;
     return IgnorePointer(
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: atTop ? Alignment.bottomCenter : Alignment.topCenter,
             end: atTop ? Alignment.topCenter : Alignment.bottomCenter,
-            colors: [grey.withValues(alpha: 0), grey.withValues(alpha: 0.8)],
+            colors: [tint.withValues(alpha: 0), tint.withValues(alpha: 0.8)],
           ),
         ),
       ),
