@@ -1353,9 +1353,7 @@ String _capital(String text) => text.isEmpty
     ? text
     : Characters(text).first.toUpperCase() + Characters(text).skip(1).string;
 
-/// A section: its name above when it needs one, its rows on one panel with
-/// a hairline between each, and a line of explanation under it when it
-/// needs one.
+/// A section with its rows on one panel and an optional label and footnote.
 class _Group extends StatelessWidget {
   final String? label;
   final List<Widget> children;
@@ -1383,14 +1381,7 @@ class _Group extends StatelessWidget {
               surface: Surface.panel,
               child: Material(
                 type: MaterialType.transparency,
-                child: Column(
-                  children: [
-                    for (var i = 0; i < children.length; i++) ...[
-                      if (i > 0) const _Hairline(),
-                      children[i],
-                    ],
-                  ],
-                ),
+                child: Column(children: children),
               ),
             ),
           ),
@@ -1406,20 +1397,6 @@ class _Group extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The line between two rows, starting where their titles do rather than at
-/// the panel's edge, so the icons down the side read as one column.
-class _Hairline extends StatelessWidget {
-  const _Hairline();
-
-  @override
-  Widget build(BuildContext context) => Divider(
-    height: 1,
-    thickness: 1,
-    indent: _Row.textStart,
-    color: AppTheme.of(context).border,
-  );
 }
 
 /// A row of a section: an icon, what the row is, and under it what it is
@@ -1692,31 +1669,29 @@ class _CalendarPickerState extends State<_CalendarPicker> {
         }
         return Column(
           children: [
-            for (var i = 0; i < calendars.length; i++) ...[
-              if (i > 0) const _Hairline(),
+            for (final calendar in calendars)
               _Row(
                 leading: Align(
                   child: _CalendarTick(
-                    color: calendars[i].color,
-                    on: !widget.hidden.contains(calendars[i].id),
+                    color: calendar.color,
+                    on: !widget.hidden.contains(calendar.id),
                   ),
                 ),
-                title: calendars[i].name,
+                title: calendar.name,
                 value:
-                    calendars[i].account.isNotEmpty &&
-                        calendars[i].account != calendars[i].name
-                    ? calendars[i].account
+                    calendar.account.isNotEmpty &&
+                        calendar.account != calendar.name
+                    ? calendar.account
                     : null,
                 trailing: const SizedBox.shrink(),
                 onTap: () {
                   final hidden = {...widget.hidden};
-                  if (!hidden.remove(calendars[i].id)) {
-                    hidden.add(calendars[i].id);
+                  if (!hidden.remove(calendar.id)) {
+                    hidden.add(calendar.id);
                   }
                   widget.onChanged(hidden);
                 },
               ),
-            ],
           ],
         );
       },

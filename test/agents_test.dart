@@ -7514,6 +7514,7 @@ IFS= read -r unused
       final s = S.forCode('en');
       expect(find.text(s.reachWorktree), findsOneWidget);
       expect(find.text('auto'), findsNothing);
+      expect(find.byType(Divider), findsNothing);
 
       await tester.tap(find.text(s.chatPermission));
       await tester.pumpAndSettle();

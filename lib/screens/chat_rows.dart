@@ -32,20 +32,7 @@ class _RowGroup extends StatelessWidget {
               colour: p.panel,
               child: Material(
                 type: MaterialType.transparency,
-                child: Column(
-                  children: [
-                    for (var i = 0; i < children.length; i++) ...[
-                      if (i > 0)
-                        Divider(
-                          height: 1,
-                          thickness: 1,
-                          indent: _ChoiceRow.textStart,
-                          color: p.border,
-                        ),
-                      children[i],
-                    ],
-                  ],
-                ),
+                child: Column(children: children),
               ),
             ),
           ),
@@ -79,9 +66,6 @@ class _ChoiceRow extends StatelessWidget {
     this.onTap,
     this.trailing,
   });
-
-  /// Where the titles start, from the panel's edge.
-  static const textStart = 16.0 + 22 + 16;
 
   @override
   Widget build(BuildContext context) {
