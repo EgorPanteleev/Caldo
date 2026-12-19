@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:caldo/db/database.dart';
 import 'package:caldo/db/sync_store.dart';
 import 'package:caldo/models/task.dart';
+import 'package:caldo/providers/settings_provider.dart';
+import 'package:caldo/providers/task_provider.dart' show TaskProvider;
 import 'package:caldo/services/backup.dart';
 import 'package:caldo/services/backup_bundle.dart';
 import 'package:caldo/services/file_sync.dart';
@@ -12,6 +14,7 @@ import 'package:caldo/services/sync.dart';
 import 'package:caldo/utils/days.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_server.dart';
 import 'support/test_db.dart';
@@ -317,6 +320,69 @@ void main() {
       expect(await files.list().length, 1);
     },
   );
+
+  test('restore only retires receipts for copies it removes', () async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = SettingsProvider();
+    final provider = TaskProvider();
+    addTearDown(settings.dispose);
+    addTearDown(provider.dispose);
+    await bindDestination();
+    await db.insert(const Task(listId: 1, title: 'My task', createdAt: 10));
+    final before = Backup.decode((await Backup.take()).encode());
+    final source = await bundle();
+    final sourceBytes = await source.readAsBytes();
+    final copy = (await Backup.read(source)).prepareImport();
+    expect(await save(copy), BackupCopyResult.copied);
+    final after = Backup.decode((await Backup.take()).encode());
+    final firstAttachment = (await taskNamed('Copied task')).attachments.single;
+
+    await expectLater(
+      db.replaceAll(
+        before.tables,
+        publishFiles: () {
+          throw const FileSystemException('publication interrupted');
+        },
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+    await db.close();
+    expect(await save(copy), BackupCopyResult.alreadyCopied);
+    expect(await db.dump(), after.tables);
+
+    await after.restore(settings, provider);
+    await db.close();
+    expect(await save(copy), BackupCopyResult.alreadyCopied);
+    expect(await db.dump(), after.tables);
+
+    // A surviving task still belongs to the copy after moving groups.
+    await db.replaceAll({
+      ...before.tables,
+      'tasks': [
+        ...before.tables['tasks']!,
+        for (final row in after.tables['tasks']!)
+          if (row['title'] == 'Copied task') {...row, 'list_id': 1},
+      ],
+    });
+    expect(await save(copy), BackupCopyResult.alreadyCopied);
+
+    await before.restore(settings, provider);
+    expect(await db.dump(), before.tables);
+    expect(await store.state(), (owner(), 0));
+    await db.close();
+    expect(await save(copy), BackupCopyResult.copied);
+    expect(
+      (await allTasks()).map((t) => t.title),
+      unorderedEquals(['My task', 'Copied task', 'Copied child']),
+    );
+    final secondAttachment = (await taskNamed(
+      'Copied task',
+    )).attachments.single;
+    expect(secondAttachment.file, isNot(firstAttachment.file));
+    expect(await source.readAsBytes(), sourceBytes);
+    await db.close();
+    expect(await save(copy), BackupCopyResult.alreadyCopied);
+  });
 
   test(
     'an offline legacy copy syncs only new scoped rows after reconnect',
