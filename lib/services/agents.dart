@@ -21,6 +21,7 @@ import '../utils/platform.dart';
 import 'account.dart';
 import 'attachments.dart';
 import 'chat_files.dart';
+import 'chat_photos.dart';
 import 'chat_transcript.dart';
 import 'chat_unread.dart';
 import 'desktop.dart';
@@ -2651,16 +2652,7 @@ class Agents extends ChangeNotifier {
     // opens, not a read later — by which its worker may have begun it,
     // and an opening begun is no longer shown as held. Named as
     // [ChatFiles.upload] names them.
-    _firstFiles[id] = Future.value([
-      for (final a in files)
-        if (Attachments.instance.fileOf(a) != null)
-          {
-            'key': '$id/${p.dirname(a.file)}',
-            'name': a.name,
-            'mime': a.mime,
-            'size': a.size,
-          },
-    ]);
+    _firstFiles[id] = Future.value(_fileReferences(id, files));
     _chatRows[id] = row;
     final chat = Chat.fromJson(row);
     chats = Chat.listOrder([chat, ...chats.where((c) => c.id != id)]);
@@ -2878,15 +2870,32 @@ class Agents extends ChangeNotifier {
   Future<void> keys(String chat, String data) => _in(chat, 'keys', data: data);
 
   /// A message: pasted, then Enter — or, to a chat [over] its feed, said
-  /// there at once as well as kept. [files] go up first, and the message
-  /// only once they are there; if they cannot, nothing is sent.
+  /// there at once as well as kept. The worker receives the message only
+  /// after its [files] are uploaded.
   Future<void> line(
     String chat,
     String text, {
     TalkFeed? over,
     List<Attachment> files = const [],
-  }) async =>
-      _in(chat, 'line', data: text, over: over, files: await _put(chat, files));
+  }) async {
+    final client = _client!;
+    final user = client.auth.currentUser?.id;
+    final copies = _keepPhotos(chat, files);
+    final sent = _in(
+      chat,
+      'line',
+      data: text,
+      over: over,
+      files: _fileReferences(chat, files),
+      prepare: files.isEmpty ? null : () => _put(chat, files, copies: copies),
+    );
+    if (user != null) {
+      for (final file in files.where((file) => file.isImage)) {
+        ChatPhotos.instance.sending(client, user, _fileKey(chat, file), sent);
+      }
+    }
+    await sent;
+  }
 
   /// [item], a message of the user's, edited to [text]: shown so at once
   /// [over] the chat's feed; its worker keeps the new words and tells the
@@ -2908,22 +2917,59 @@ class Agents extends ChangeNotifier {
   /// Latin in a key, and the name goes beside it.
   Future<List<Map<String, Object?>>> _put(
     String chat,
-    List<Attachment> files,
-  ) async {
+    List<Attachment> files, {
+    Future<void>? copies,
+  }) async {
     if (files.isEmpty) return const [];
-    return [
+    final client = _client!;
+    final kept = copies ?? _keepPhotos(chat, files);
+    try {
+      return [
+        for (final a in files)
+          if (Attachments.instance.fileOf(a) case final file?)
+            await ChatFiles.upload(
+              client,
+              _fileKey(chat, a),
+              file,
+              name: a.name,
+              mime: a.mime,
+              size: a.size,
+              upsert: true,
+            ),
+      ];
+    } finally {
+      // The compose flow can delete its picked copies as soon as we return.
+      await kept;
+    }
+  }
+
+  static String _fileKey(String chat, Attachment file) =>
+      '$chat/${p.dirname(file.file)}';
+
+  static List<Map<String, Object?>> _fileReferences(
+    String chat,
+    List<Attachment> files,
+  ) => [
+    for (final a in files)
+      if (Attachments.instance.fileOf(a) != null)
+        {
+          'key': _fileKey(chat, a),
+          'name': a.name,
+          'mime': a.mime,
+          'size': a.size,
+        },
+  ];
+
+  Future<void> _keepPhotos(String chat, List<Attachment> files) async {
+    final client = _client;
+    final user = client?.auth.currentUser?.id;
+    if (client == null || user == null) return;
+    await Future.wait([
       for (final a in files)
-        if (Attachments.instance.fileOf(a) case final file?)
-          await ChatFiles.upload(
-            _client!,
-            '$chat/${p.dirname(a.file)}',
-            file,
-            name: a.name,
-            mime: a.mime,
-            size: a.size,
-            upsert: true,
-          ),
-    ];
+        if (a.isImage)
+          if (Attachments.instance.fileOf(a) case final file?)
+            ChatPhotos.instance.remember(client, user, _fileKey(chat, a), file),
+    ]);
   }
 
   /// The most a file sent to a chat may be: the bucket's own limit.
@@ -3402,16 +3448,25 @@ class Agents extends ChangeNotifier {
     int? rows,
     TalkFeed? over,
     List<Map<String, Object?>> files = const [],
+    Future<List<Map<String, Object?>>> Function()? prepare,
   }) {
     final line = _lines[chat];
     final key = _key();
     final kept = kind == 'line';
-    if (kept) over?.said(data ?? '', key, files: files);
     final client = _client!;
+    final user = client.auth.currentUser?.id;
+    if (kept) over?.said(data ?? '', key, files: files);
     final sent = (_inputSends[chat] ?? Future<void>.value()).then((_) async {
+      List<Map<String, Object?>> sentFiles;
       try {
         await _madeFirst(chat);
-        if (!identical(client, _client)) {
+        if (!identical(client, _client) ||
+            client.auth.currentUser?.id != user) {
+          throw StateError('The account changed.');
+        }
+        sentFiles = prepare == null ? files : await prepare();
+        if (!identical(client, _client) ||
+            client.auth.currentUser?.id != user) {
           throw StateError('The account changed.');
         }
         await client.from('chat_in').insert({
@@ -3421,7 +3476,7 @@ class Agents extends ChangeNotifier {
           'cols': ?cols,
           'rows': ?rows,
           'key': key,
-          if (files.isNotEmpty) 'files': files,
+          if (sentFiles.isNotEmpty) 'files': sentFiles,
         });
       } catch (_) {
         if (kept) over?.unsaid(key);
@@ -3431,12 +3486,12 @@ class Agents extends ChangeNotifier {
         _unheard[chat] ??= {};
         _unheard[chat]![key] = (
           text: data ?? '',
-          files: files,
+          files: sentFiles,
           at: DateTime.now(),
         );
         for (final feed in {?over, ...?_talking[chat]}) {
           feed
-            ..said(data ?? '', key, files: files)
+            ..said(data ?? '', key, files: sentFiles)
             ..queued(key);
         }
       }
@@ -3445,7 +3500,7 @@ class Agents extends ChangeNotifier {
           'kind': kind,
           'data': data,
           'key': key,
-          if (files.isNotEmpty) 'files': files,
+          if (sentFiles.isNotEmpty) 'files': sentFiles,
         });
       }
     });
@@ -3839,6 +3894,7 @@ typedef ChatPull = ({String repo, int number, String? url, DateTime? at});
 /// channel before the item that ends them is.
 class TalkFeed extends ChangeNotifier {
   final SupabaseClient? _client;
+  final String? _photoUser;
   final String chat;
 
   static const _recentCount = 50;
@@ -3902,6 +3958,7 @@ class TalkFeed extends ChangeNotifier {
   @visibleForTesting
   TalkFeed.held(this.chat, List<ChatItem> items, {SupabaseClient? client})
     : _client = client,
+      _photoUser = client?.auth.currentUser?.id,
       _release = null,
       _writtenBack = null,
       _transcript = ChatTranscript() {
@@ -3930,6 +3987,7 @@ class TalkFeed extends ChangeNotifier {
     Future<void>? showHistoryAfter,
     void Function(String key)? writtenBack,
   }) : _client = client,
+       _photoUser = client.auth.currentUser?.id,
        _release = release,
        _showHistoryAfter = showHistoryAfter,
        _writtenBack = writtenBack,
@@ -4287,17 +4345,33 @@ class TalkFeed extends ChangeNotifier {
     return [for (final row in rows) ChatItem.fromJson(row)];
   }
 
-  Future<Uint8List> photo(String key) async {
+  ChatPhoto? knownPhoto(String key) {
     final client = _client;
-    final user = client?.auth.currentUser?.id;
-    if (client == null ||
-        user == null ||
-        ChatFiles.objectId(chat, key) == null) {
+    final user = _photoUser;
+    if (client == null || user == null || !_canReadPhoto(client, user, key)) {
+      return null;
+    }
+    return ChatPhotos.instance.known(client, user, key);
+  }
+
+  bool _canReadPhoto(SupabaseClient client, String user, String key) =>
+      user == client.auth.currentUser?.id &&
+      ChatFiles.objectId(chat, key) != null;
+
+  Future<ChatPhoto> photo(String key, {bool refresh = false}) async {
+    final client = _client;
+    final user = _photoUser;
+    if (client == null || user == null || !_canReadPhoto(client, user, key)) {
       throw StateError('Photo unavailable');
     }
-    // A new chat's first photos go up after it opens.
-    await Agents.instance._madeFirst(chat);
-    return client.storage.from(ChatFiles.bucket).download('$user/$key');
+    return ChatPhotos.instance.read(
+      client,
+      user,
+      key,
+      // Only a cloud read needs to wait for the first upload.
+      () => Agents.instance._madeFirst(chat),
+      refresh: refresh,
+    );
   }
 
   void _piece(Map<String, dynamic> message) {

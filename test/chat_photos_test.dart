@@ -1,0 +1,168 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:caldo/models/task.dart';
+import 'package:caldo/services/agents.dart';
+import 'package:caldo/services/attachments.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:path/path.dart' as p;
+import 'package:supabase/supabase.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('caldo/backup');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final portrait = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAABQAAAAoCAIAAABxU02MAAAAJElEQVR4nGMICW8gGzGMah7V'
+    'PKp5VPOo5lHNo5pHNY9qJhcBAGZzpo4L92TVAAAAAElFTkSuQmCC',
+  );
+  final landscape = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAJElEQVR4nGMICW8YEMQwavGo'
+    'xaMWj1o8avGoxaMWj1o8ciwGAOR0po4n7NN/AAAAAElFTkSuQmCC',
+  );
+  final root = Directory.systemTemp.createTempSync('caldo-chat-photos');
+  messenger.setMockMethodCallHandler(channel, (_) async => root.path);
+  tearDownAll(() async {
+    messenger.setMockMethodCallHandler(channel, null);
+    await root.delete(recursive: true);
+  });
+
+  Future<SupabaseClient> signIn(
+    String server,
+    String user,
+    MockClientHandler handle,
+  ) async {
+    final client = SupabaseClient(
+      server,
+      'anon',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+      httpClient: MockClient(handle),
+    );
+    addTearDown(client.dispose);
+    await client.auth.recoverSession(
+      jsonEncode({
+        'access_token': 'token',
+        'token_type': 'bearer',
+        'user': {'id': user},
+      }),
+    );
+    return client;
+  }
+
+  test('a picked photo is sized locally before its upload finishes', () async {
+    final uploads = <Completer<http.Response>>[
+      Completer<http.Response>(),
+      Completer<http.Response>(),
+    ];
+    final deliveries = <Map>[];
+    var started = 0;
+    final client = await signIn('https://local.invalid', 'me', (request) async {
+      if (request.method == 'POST' &&
+          request.url.path.startsWith('/storage/v1/object/')) {
+        return uploads[started++].future;
+      }
+      if (request.url.path == '/rest/v1/chat_in') {
+        deliveries.add(jsonDecode(request.body) as Map);
+        return http.Response('', 201, request: request);
+      }
+      fail('Unexpected request ${request.method} ${request.url.path}');
+    });
+    final agents = Agents.instance..clientForTest = client;
+    final attachments = Attachments.instance;
+    final oldDir = attachments.dir;
+    attachments.dir = p.join(root.path, 'picked');
+    addTearDown(() {
+      attachments.dir = oldDir;
+      agents.clientForTest = null;
+    });
+    const photo = Attachment(
+      file: 'one/portrait.png',
+      name: 'portrait.png',
+      mime: 'image/png',
+      size: 95,
+    );
+    final picked = attachments.fileOf(photo)!;
+    await picked.parent.create(recursive: true);
+    await picked.writeAsBytes(portrait);
+
+    final feed = TalkFeed.held('outgoing', [], client: client);
+    addTearDown(feed.dispose);
+    final failed = agents.line('outgoing', '', over: feed, files: [photo]);
+    final failure = expectLater(failed, throwsA(isA<StorageException>()));
+    expect(feed.items, hasLength(1));
+    final showing = await feed.photo('outgoing/one');
+    expect(showing.size, const Size(20, 40));
+    expect(showing.image, isA<FileImage>());
+    expect(deliveries, isEmpty);
+    uploads[0].complete(http.Response('{"message":"unavailable"}', 500));
+    await failure;
+    expect(feed.items, isEmpty);
+    expect(deliveries, isEmpty);
+
+    final retry = agents.line('outgoing', '', over: feed, files: [photo]);
+    uploads[1].complete(http.Response('{"Key":"me/outgoing/one"}', 200));
+    await retry;
+    expect(started, 2);
+    expect(deliveries.single['files'], [
+      {
+        'key': 'outgoing/one',
+        'name': 'portrait.png',
+        'mime': 'image/png',
+        'size': 95,
+      },
+    ]);
+    await picked.delete();
+    final reopened = TalkFeed.held('outgoing', [], client: client);
+    addTearDown(reopened.dispose);
+    expect((await reopened.photo('outgoing/one')).size, const Size(20, 40));
+  });
+
+  test(
+    'a downloaded photo survives reopening and is scoped to its owner',
+    () async {
+      const server = 'https://remote.invalid';
+      const key = 'photo-chat/photo';
+      var downloads = 0;
+      final client = await signIn(server, 'me', (request) async {
+        expect(request.url.path, '/storage/v1/object/chat-files/me/$key');
+        downloads++;
+        return http.Response.bytes(landscape, 200);
+      });
+      final feed = TalkFeed.held('photo-chat', [], client: client);
+      addTearDown(feed.dispose);
+      final first = await feed.photo(key);
+      expect(first.size, const Size(40, 20));
+      expect(first.image, isA<FileImage>());
+      expect(downloads, 1);
+
+      final offline = await signIn(server, 'me', (_) async {
+        fail('A photo already on disk should open offline');
+      });
+      final reopened = TalkFeed.held('photo-chat', [], client: offline);
+      addTearDown(reopened.dispose);
+      expect(reopened.knownPhoto(key)?.size, const Size(40, 20));
+      expect((await reopened.photo(key)).image, first.image);
+      await expectLater(reopened.photo('other-chat/photo'), throwsStateError);
+
+      for (final (host, user) in [
+        (server, 'other'),
+        ('https://other.invalid', 'me'),
+      ]) {
+        final other = await signIn(host, user, (request) async {
+          expect(request.url.path, '/storage/v1/object/chat-files/$user/$key');
+          return http.Response.bytes(portrait, 200);
+        });
+        final otherFeed = TalkFeed.held('photo-chat', [], client: other);
+        addTearDown(otherFeed.dispose);
+        expect(otherFeed.knownPhoto(key), isNull);
+        expect((await otherFeed.photo(key)).size, const Size(20, 40));
+      }
+    },
+  );
+}

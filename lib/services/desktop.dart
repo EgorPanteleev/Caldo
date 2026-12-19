@@ -77,6 +77,8 @@ class Desktop {
   /// The directory the attachments' copies are kept in.
   static String get attachments => p.join(_data!, 'attachments');
 
+  static String? get cache => _cache;
+
   /// Where an update is downloaded to.
   static String get updates => p.join(_cache!, 'updates');
 

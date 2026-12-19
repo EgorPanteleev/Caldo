@@ -10,6 +10,7 @@ import '../l10n/strings.dart';
 import '../mcp/allows.dart' show refusedByAuto;
 import '../mcp/usage.dart' show CarryOn, ChatUsage, CutOff;
 import '../services/agents.dart';
+import '../services/chat_photos.dart';
 import '../services/chat_unread.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
@@ -1472,54 +1473,18 @@ class _ChatPhoto extends StatefulWidget {
   State<_ChatPhoto> createState() => _ChatPhotoState();
 }
 
-typedef _Photo = ({Uint8List bytes, Size size});
-
 class _ChatPhotoState extends State<_ChatPhoto> {
-  /// Photos read for each feed, kept while it lives: a photo scrolled out
-  /// of the list and back would otherwise be fetched again and drawn at a
-  /// guessed size first, its growth shoving every message around it.
-  static final _read = Expando<Map<String, Future<_Photo>>>();
-  static final _known = Expando<Map<String, _Photo>>();
+  late Future<ChatPhoto> _photo = widget.feed.photo(widget.object);
 
-  late var _photo = _load();
-
-  Future<_Photo> _load() {
-    final feed = widget.feed, object = widget.object;
-    final read = _read[feed] ??= {};
-    return read[object] ??= _fetch(feed, object).then(
-      (photo) => (_known[feed] ??= {})[object] = photo,
-      onError: (Object error, StackTrace trace) {
-        // A failed read is tried again on the next tap or build.
-        read.remove(object);
-        Error.throwWithStackTrace(error, trace);
-      },
-    );
-  }
-
-  static Future<_Photo> _fetch(TalkFeed feed, String object) async {
-    final bytes = await feed.photo(object);
-    // Read the dimensions without decoding a full-size image for the preview.
-    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    try {
-      final descriptor = await ui.ImageDescriptor.encoded(buffer);
-      try {
-        return (
-          bytes: bytes,
-          size: Size(descriptor.width.toDouble(), descriptor.height.toDouble()),
-        );
-      } finally {
-        descriptor.dispose();
-      }
-    } finally {
-      buffer.dispose();
-    }
-  }
+  void _retry() => setState(() {
+    _photo = widget.feed.photo(widget.object, refresh: true);
+  });
 
   @override
   void didUpdateWidget(_ChatPhoto oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.feed != widget.feed || oldWidget.object != widget.object) {
-      _photo = _load();
+      _photo = widget.feed.photo(widget.object);
     }
   }
 
@@ -1542,10 +1507,11 @@ class _ChatPhotoState extends State<_ChatPhoto> {
           ),
         );
         return FutureBuilder(
+          key: ValueKey(_photo),
           future: _photo,
-          initialData: _known[widget.feed]?[widget.object],
+          initialData: widget.feed.knownPhoto(widget.object),
           builder: (context, snapshot) {
-            final photo = snapshot.data;
+            final photo = snapshot.hasError ? null : snapshot.data;
             final size = bounds.constrainSizeAndAttemptToPreserveAspectRatio(
               photo == null
                   ? const Size(180, 135)
@@ -1576,25 +1542,30 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                 ),
               ),
             );
-            final preview = photo != null
+            final thumbnail = photo == null
+                ? null
+                : ResizeImage(
+                    photo.image,
+                    width: (size.width * dpr).ceil().clamp(1, 4096),
+                    height: (size.height * dpr).ceil().clamp(1, 4096),
+                    policy: ResizeImagePolicy.fit,
+                  );
+            final preview = photo != null && thumbnail != null
                 ? InkWell(
                     onTap: () => showPhotoViewer(
                       context,
-                      image: MemoryImage(photo.bytes),
+                      image: photo.image,
+                      preview: thumbnail,
                       name: widget.name,
                       caption: caption,
                       time: at == null ? null : _when(context, at),
                     ),
                     child: Image(
-                      image: ResizeImage(
-                        MemoryImage(photo.bytes),
-                        width: (size.width * dpr).ceil().clamp(1, 4096),
-                        height: (size.height * dpr).ceil().clamp(1, 4096),
-                        policy: ResizeImagePolicy.fit,
-                      ),
+                      image: thumbnail,
                       semanticLabel: widget.name,
                       fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => fallback,
+                      errorBuilder: (_, _, _) =>
+                          InkWell(onTap: _retry, child: fallback),
                     ),
                   )
                 : snapshot.hasError
@@ -1602,10 +1573,7 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                     message: MaterialLocalizations.of(
                       context,
                     ).refreshIndicatorSemanticLabel,
-                    child: InkWell(
-                      onTap: () => setState(() => _photo = _load()),
-                      child: fallback,
-                    ),
+                    child: InkWell(onTap: _retry, child: fallback),
                   )
                 : Center(child: Icon(Icons.image_outlined, color: p.faint));
 
