@@ -34,6 +34,7 @@ import '../utils/dates.dart';
 import '../utils/platform.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/chat_attachment_picker.dart';
+import '../widgets/chat_formatting.dart';
 import '../widgets/chat_send_surface.dart';
 import '../widgets/chat_usage.dart';
 import '../widgets/choice_sheet.dart';
@@ -4053,6 +4054,7 @@ class _ChatScreenState extends State<ChatScreen> {
         controller: _input,
         focus: _inputFocus,
         undo: _undoInput,
+        richText: asChat || heldTalk,
         onExpand: _expandComposer,
         onCollapse: expanded ? _collapseComposer : null,
         onSend: _send,
@@ -5576,6 +5578,7 @@ class _InputRow extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focus;
   final UndoHistoryController undo;
+  final bool richText;
   final VoidCallback onExpand;
   final VoidCallback? onCollapse;
   final VoidCallback onSend;
@@ -5606,6 +5609,7 @@ class _InputRow extends StatelessWidget {
     required this.controller,
     required this.focus,
     required this.undo,
+    required this.richText,
     required this.onExpand,
     required this.onCollapse,
     required this.onSend,
@@ -5660,12 +5664,44 @@ class _InputRow extends StatelessWidget {
       // Enter sends on a desktop; Shift+Enter is a new line.
       bindings: {
         if (onDesktop) const SingleActivator(LogicalKeyboardKey.enter): onSend,
+        if (richText)
+          for (final format in ChatFormat.values)
+            if (format.key case final key?) ...{
+              SingleActivator(key, control: true): () =>
+                  format.apply(controller),
+              SingleActivator(key, meta: true): () => format.apply(controller),
+            },
       },
       child: TextField(
         key: inputKey,
         controller: controller,
         focusNode: focus,
         undoController: undo,
+        contextMenuBuilder: (context, field) {
+          if (!richText ||
+              !controller.selection.isValid ||
+              controller.selection.isCollapsed) {
+            return SystemContextMenu.isSupportedByField(field)
+                ? SystemContextMenu.editableText(editableTextState: field)
+                : AdaptiveTextSelectionToolbar.editableText(
+                    editableTextState: field,
+                  );
+          }
+          return AdaptiveTextSelectionToolbar.buttonItems(
+            anchors: field.contextMenuAnchors,
+            buttonItems: [
+              ...field.contextMenuButtonItems,
+              for (final format in ChatFormat.values)
+                ContextMenuButtonItem(
+                  label: format.label(s),
+                  onPressed: () {
+                    field.hideToolbar();
+                    format.apply(controller);
+                  },
+                ),
+            ],
+          );
+        },
         expands: expanded,
         minLines: expanded ? null : 1,
         maxLines: expanded ? null : 5,

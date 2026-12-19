@@ -22,6 +22,9 @@ class MarkdownText extends StatelessWidget {
 
   static const mono = 'JetBrains Mono';
 
+  static bool hasBlockFormatting(String text) =>
+      _parsedOf(text).any((block) => block is! _Para);
+
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
@@ -65,13 +68,19 @@ class MarkdownText extends StatelessWidget {
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
       final trimmed = line.trimLeft();
-      final fence = RegExp(r'^(```+|~~~+)\s*(\S*)').firstMatch(trimmed);
+      final fence = RegExp(
+        r'^(```+|~~~+)\s*([^`\s]*)[^`]*$',
+      ).firstMatch(trimmed);
       if (fence != null) {
         endPara();
         final close = fence[1]!;
         final code = <String>[];
         for (i++; i < lines.length; i++) {
-          if (lines[i].trimLeft().startsWith(close)) break;
+          final end = lines[i].trim();
+          if (end.startsWith(close) &&
+              end.codeUnits.every((c) => c == close.codeUnitAt(0))) {
+            break;
+          }
           code.add(lines[i]);
         }
         out.add(_Code(code.join('\n'), fence[2] ?? ''));
@@ -92,7 +101,10 @@ class MarkdownText extends StatelessWidget {
         out.add(const _Rule());
         continue;
       }
-      if (trimmed.startsWith('|')) {
+      if (trimmed.startsWith('|') &&
+          i + 1 < lines.length &&
+          lines[i + 1].trimLeft().startsWith('|') &&
+          _Table.divider.hasMatch(lines[i + 1].trim())) {
         endPara();
         final rows = <String>[];
         for (; i < lines.length && lines[i].trimLeft().startsWith('|'); i++) {
@@ -154,7 +166,10 @@ class _Para extends _Block {
 
   @override
   Widget build(BuildContext context, AppPalette p, double size) =>
-      _InlineText(text, TextStyle(color: p.text, fontSize: size, height: 1.4));
+      MarkdownParagraph(
+        text,
+        TextStyle(color: p.text, fontSize: size, height: 1.4),
+      );
 }
 
 class _Heading extends _Block {
@@ -166,21 +181,22 @@ class _Heading extends _Block {
   double gapAbove(double size) => size * 0.9;
 
   @override
-  Widget build(BuildContext context, AppPalette p, double size) => _InlineText(
-    text,
-    TextStyle(
-      color: p.text,
-      fontSize:
-          size +
-          (level == 1
-              ? 4
-              : level == 2
-              ? 2
-              : 0.5),
-      fontWeight: FontWeight.w700,
-      height: 1.3,
-    ),
-  );
+  Widget build(BuildContext context, AppPalette p, double size) =>
+      MarkdownParagraph(
+        text,
+        TextStyle(
+          color: p.text,
+          fontSize:
+              size +
+              (level == 1
+                  ? 4
+                  : level == 2
+                  ? 2
+                  : 0.5),
+          fontWeight: FontWeight.w700,
+          height: 1.3,
+        ),
+      );
 }
 
 class _Item extends _Block {
@@ -204,7 +220,7 @@ class _Item extends _Block {
             width: size * (mark == '•' ? 1.1 : 1.6),
             child: Text(mark, style: style.copyWith(color: p.muted)),
           ),
-          Expanded(child: _InlineText(text, style)),
+          Expanded(child: MarkdownParagraph(text, style)),
         ],
       ),
     );
@@ -221,7 +237,7 @@ class _Quote extends _Block {
     decoration: BoxDecoration(
       border: Border(left: BorderSide(color: p.border, width: 3)),
     ),
-    child: _InlineText(
+    child: MarkdownParagraph(
       text,
       TextStyle(color: p.muted, fontSize: size, height: 1.4),
     ),
@@ -304,6 +320,8 @@ class _Table extends _Block {
   final List<String> rows;
   const _Table(this.rows);
 
+  static final divider = RegExp(r'^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$');
+
   static List<String> _cells(String row) {
     var r = row.trim();
     if (r.startsWith('|')) r = r.substring(1);
@@ -348,7 +366,7 @@ class _Table extends _Block {
                     ),
                     child: ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: size * 18),
-                      child: _InlineText(
+                      child: MarkdownParagraph(
                         c < r.length ? r[c] : '',
                         i == 0
                             ? style.copyWith(fontWeight: FontWeight.w600)
@@ -365,26 +383,30 @@ class _Table extends _Block {
 }
 
 final _inline = RegExp(
-  r'`([^`]+)`'
-  r'|\*\*(.+?)\*\*'
-  r'|__(.+?)__'
-  r'|~~(.+?)~~'
-  r'|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)'
-  r'|(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)'
-  r'|\[([^\]]+)\]\((?:<([^>]+)>|((?:[^()\s]|\([^()\s]*\))+))\)',
+  r'\\(?<escape>[\\`*_{}\[\]()#+.!>|~-])'
+  r'|(?<!`)(?<ticks>`+)(?!`)(?<code>.+?)(?<!`)\k<ticks>(?!`)'
+  r'|\*\*\*(?!\s)(?<both>.+?)(?<!\s)\*\*\*'
+  r'|\*\*(?![\s*])(?<bold>.+?)(?<!\s)\*\*'
+  r'|__(?!\s)(?<strong>.+?)(?<!\s)__'
+  r'|~~(?!\s)(?<strike>.+?)(?<!\s)~~'
+  r'|(?<!\*)\*(?![\s*])(?<italic>.+?)(?<!\s)\*(?!\*)'
+  r'|(?<!\w)_(?!\s)(?<em>.+?)(?<!\s)_(?!\w)'
+  r'|\[(?<label>[^\]]+)\]\((?:<(?<path>[^>]+)>|(?<target>(?:[^()\s]|\([^()\s]*\))+))\)',
 );
 
-class _InlineText extends StatefulWidget {
+/// A paragraph that can share its shaped text with the bubble's stamp layout.
+class MarkdownParagraph extends StatefulWidget {
   final String text;
   final TextStyle style;
+  final Widget Function(Text)? builder;
 
-  const _InlineText(this.text, this.style);
+  const MarkdownParagraph(this.text, this.style, {super.key, this.builder});
 
   @override
-  State<_InlineText> createState() => _InlineTextState();
+  State<MarkdownParagraph> createState() => _MarkdownParagraphState();
 }
 
-class _InlineTextState extends State<_InlineText> {
+class _MarkdownParagraphState extends State<MarkdownParagraph> {
   final _taps = <String, TapGestureRecognizer>{};
 
   void _disposeTaps() {
@@ -395,7 +417,7 @@ class _InlineTextState extends State<_InlineText> {
   }
 
   @override
-  void didUpdateWidget(covariant _InlineText oldWidget) {
+  void didUpdateWidget(covariant MarkdownParagraph oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.text != oldWidget.text) _disposeTaps();
   }
@@ -407,8 +429,15 @@ class _InlineTextState extends State<_InlineText> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      Text.rich(TextSpan(style: widget.style, children: _spans(widget.text)));
+  Widget build(BuildContext context) {
+    final message = _inline.hasMatch(widget.text)
+        ? Text.rich(
+            TextSpan(children: _spans(widget.text)),
+            style: widget.style,
+          )
+        : Text(widget.text, style: widget.style);
+    return widget.builder?.call(message) ?? message;
+  }
 
   Future<void> _follow(String target, {required bool web}) async {
     if (web && await openPage(target)) return;
@@ -446,10 +475,12 @@ class _InlineTextState extends State<_InlineText> {
     for (final m in _inline.allMatches(text)) {
       if (m.start > at) spans.add(TextSpan(text: text.substring(at, m.start)));
       at = m.end;
-      if (m[1] != null) {
+      if (m.namedGroup('escape') case final plain?) {
+        spans.add(TextSpan(text: plain));
+      } else if (m.namedGroup('code') case final code?) {
         spans.add(
           TextSpan(
-            text: m[1],
+            text: code,
             style: TextStyle(
               fontFamily: MarkdownText.mono,
               fontSize: (widget.style.fontSize ?? 15) - 1.5,
@@ -457,29 +488,46 @@ class _InlineTextState extends State<_InlineText> {
             ),
           ),
         );
-      } else if (m[2] != null || m[3] != null) {
+      } else if (m.namedGroup('both') case final both?) {
         spans.add(
           TextSpan(
-            children: _spans(m[2] ?? m[3]!),
+            children: _spans(both),
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+        );
+      } else if ((m.namedGroup('bold') ?? m.namedGroup('strong'))
+          case final bold?) {
+        spans.add(
+          TextSpan(
+            children: _spans(bold),
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
         );
-      } else if (m[4] != null) {
+      } else if (m.namedGroup('strike') case final strike?) {
         spans.add(
           TextSpan(
-            children: _spans(m[4]!),
+            children: _spans(strike),
             style: const TextStyle(decoration: TextDecoration.lineThrough),
           ),
         );
-      } else if (m[5] != null || m[6] != null) {
+      } else if ((m.namedGroup('italic') ?? m.namedGroup('em'))
+          case final italic?) {
         spans.add(
           TextSpan(
-            children: _spans(m[5] ?? m[6]!),
+            children: _spans(italic),
             style: const TextStyle(fontStyle: FontStyle.italic),
           ),
         );
       } else {
-        spans.add(_link(m[7]!, m[8] ?? m[9]!));
+        spans.add(
+          _link(
+            m.namedGroup('label')!,
+            m.namedGroup('path') ?? m.namedGroup('target')!,
+          ),
+        );
       }
     }
     if (at < text.length) spans.add(TextSpan(text: text.substring(at)));

@@ -938,7 +938,6 @@ class _Said extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 9, 14, 10),
           child: _content(
-            p,
             right: true,
             stamp: at == null && !edited
                 ? null
@@ -1021,7 +1020,7 @@ class _Said extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 5),
-              _content(p, right: false),
+              _content(right: false),
             ],
           ),
         ),
@@ -1039,14 +1038,8 @@ class _Said extends StatelessWidget {
     );
   }
 
-  Widget _content(AppPalette p, {required bool right, Widget? stamp}) {
-    final message = Text(
-      text,
-      style: TextStyle(color: p.text, fontSize: 15, height: 1.35),
-    );
-    final words = stamp == null
-        ? message
-        : _MessageWithStamp(message: message, stamp: stamp);
+  Widget _content({required bool right, Widget? stamp}) {
+    final words = _MessageWords(text: text, stamp: stamp);
     final sent = files;
     if (sent is! List || sent.isEmpty) {
       return text.isEmpty && stamp != null ? stamp : words;
@@ -1068,6 +1061,33 @@ class _Said extends StatelessWidget {
   }
 }
 
+class _MessageWords extends StatelessWidget {
+  final String text;
+  final Widget? stamp;
+
+  const _MessageWords({required this.text, this.stamp});
+
+  @override
+  Widget build(BuildContext context) {
+    final stamp = this.stamp;
+    if (MarkdownText.hasBlockFormatting(text)) {
+      final message = MarkdownText(text);
+      if (stamp == null) return message;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [message, const SizedBox(height: 2), stamp],
+      );
+    }
+    return MarkdownParagraph(
+      text,
+      TextStyle(color: AppTheme.of(context).text, fontSize: 15, height: 1.35),
+      builder: stamp == null
+          ? null
+          : (message) => _MessageWithStamp(message: message, stamp: stamp),
+    );
+  }
+}
+
 /// Lay out the message at its full width so the stamp cannot push words
 /// onto another line. Keep the stamp a separate, unselectable widget.
 class _MessageWithStamp extends StatelessWidget {
@@ -1082,6 +1102,7 @@ class _MessageWithStamp extends StatelessWidget {
     final style = defaults.style.merge(message.style);
     final span = TextSpan(
       text: message.data,
+      children: message.textSpan == null ? null : [message.textSpan!],
       style: MediaQuery.boldTextOf(context)
           ? style.copyWith(fontWeight: FontWeight.bold)
           : style,
@@ -1486,14 +1507,7 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               if (widget.right)
-                                Text(
-                                  caption,
-                                  style: TextStyle(
-                                    color: p.text,
-                                    fontSize: 15,
-                                    height: 1.35,
-                                  ),
-                                )
+                                _MessageWords(text: caption)
                               else
                                 _Answer(text: caption),
                               if (stamp != null)

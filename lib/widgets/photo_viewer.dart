@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'markdown_text.dart';
+
 /// Opens a draft or sent chat photo with room to zoom and pan; [action]
 /// stands at the end of its head, as the gallery's selection mark does.
 Future<void> showPhotoViewer(
@@ -114,12 +116,9 @@ class _PhotoViewerState extends State<_PhotoViewer> {
                         padding: const EdgeInsets.all(16),
                         child: SizedBox(
                           width: double.infinity,
-                          child: Text(
-                            widget.caption,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 16,
-                            ),
+                          child: Theme(
+                            data: ThemeData.dark(),
+                            child: MarkdownText(widget.caption, size: 16),
                           ),
                         ),
                       ),
