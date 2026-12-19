@@ -1920,7 +1920,7 @@ IFS= read -r unused
     expect(prefs.getInt('chatSeen.c'), 8);
   });
 
-  testWidgets('a long tool run opens below its header in chat history', (
+  testWidgets('a long tool run keeps its header in place when toggled', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 640);
@@ -1980,10 +1980,24 @@ IFS= read -r unused
       greaterThan(commandTop),
     );
 
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -180));
+    await tester.pumpAndSettle();
+    final scrolledTop = tester.getTopLeft(header.hitTestable()).dy;
+    expect(scrolledTop, lessThan(top - 100));
     await tester.tap(header);
     await tester.pump();
-    expect(tester.getTopLeft(header).dy, closeTo(top, 0.01));
+    expect(tester.getTopLeft(header).dy, closeTo(scrolledTop, 0.01));
     expect(find.text('Command 0'), findsNothing);
+
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(header).dy, closeTo(scrolledTop, 0.01));
+    final scroll = tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!;
+    final heldFoot = scroll.position.maxScrollExtent;
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 220));
+    await tester.pumpAndSettle();
+    expect(scroll.position.maxScrollExtent, lessThan(heldFoot));
   });
 
   group('unread', () {
