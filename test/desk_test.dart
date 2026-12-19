@@ -237,8 +237,12 @@ void main() {
         picture.dispose();
         final bytes = (await image.toByteData())!;
         image.dispose();
-        int alpha(int x, int y) =>
-            bytes.getUint8(((y * ratio) * size + x * ratio) * 4 + 3);
+        int alpha(double x, double y) => bytes.getUint8(
+          ((y * ratio).round() * size + (x * ratio).round()) * 4 + 3,
+        );
+        // The crest extends beyond the old dome, but the shoulder curves in.
+        expect(alpha(9, 2.25), 255);
+        expect(alpha(7, 3), 0);
         return (
           shackle: alpha(11, 3),
           gap: alpha(11, 6),
