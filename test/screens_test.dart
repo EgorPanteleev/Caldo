@@ -28,6 +28,7 @@ import 'package:caldo/utils/dates.dart';
 import 'package:caldo/widgets/day_sheet.dart';
 import 'package:caldo/widgets/day_hours.dart';
 import 'package:caldo/widgets/control_motion.dart';
+import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/put_off.dart';
 import 'package:caldo/widgets/quick_add_bar.dart';
 import 'package:caldo/widgets/reorderable_task_list.dart';
@@ -199,6 +200,49 @@ void main() {
     // own used to replace the date, leaving the one day most likely to be
     // looked up as the one day not written down.
     expect(find.text(Dates.dayDate(dayOf(DateTime.now()))), findsOneWidget);
+  });
+
+  testWidgets('the Schedule group island floats below the header background', (
+    tester,
+  ) async {
+    const headColour = Color(0xFF194E64);
+    final previousLook = Look.current;
+    Look.current = Look.defaults.withColour(
+      Surface.head,
+      Brightness.dark,
+      headColour,
+    );
+    addTearDown(() => Look.current = previousLook);
+    await pumpScreen(tester, const TasksScreen(), size: const Size(1080, 900));
+
+    final island = find.byType(Island);
+    final islandBounds = tester.getRect(island);
+    expect(tester.widget<Island>(island).onGround, isTrue);
+    expect(
+      tester.getTopLeft(find.text('Overdue')).dy,
+      greaterThan(islandBounds.bottom),
+    );
+
+    final scroll = Scrollable.of(tester.element(find.text('Overdue')));
+    scroll.position.jumpTo(64);
+    await tester.pumpAndSettle();
+
+    final background = find.byWidgetPredicate(
+      (widget) =>
+          widget is DecoratedBox &&
+          widget.decoration is BoxDecoration &&
+          (widget.decoration as BoxDecoration).gradient?.colors.first ==
+              headColour,
+    );
+    expect(background, findsOneWidget);
+    expect(tester.getRect(island), islandBounds);
+    final headerBounds = tester.getRect(background);
+    expect(
+      headerBounds.contains(tester.getCenter(find.byKey(screenTitleKey))),
+      isTrue,
+    );
+    expect(headerBounds.bottom, lessThan(islandBounds.top));
+    await drainDatabase(tester);
   });
 
   testWidgets('Schedule closes the gap after a single task is deleted', (
