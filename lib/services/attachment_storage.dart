@@ -4,8 +4,8 @@ import 'package:supabase/supabase.dart';
 
 import 'file_sync.dart';
 
-/// The same Storage contract as older Caldo servers. The existing list
-/// search only returns a small page for this one UUID.
+/// Use exact metadata if supported. Older Storage servers can resume the
+/// bounded name search without assuming a full page proves absence.
 class AttachmentStorage implements FileStore {
   AttachmentStorage(this._bucket, this._home);
 
@@ -13,26 +13,48 @@ class AttachmentStorage implements FileStore {
   final String _home;
 
   @override
-  Future<({int? bytes})?> probe(String key) async {
+  Future<FileProbe> probe(String key, {int? offset}) async {
+    if (offset == null) return _metadata(key);
     const limit = 2;
     final page = await _bucket.list(
       path: _home,
-      searchOptions: SearchOptions(limit: limit, search: key),
+      searchOptions: SearchOptions(limit: limit, offset: offset, search: key),
     );
     for (final entry in page) {
       if (entry.id == null || entry.name != key) continue;
-      final size = switch (entry.metadata?['size']) {
-        final int value => value,
-        final String value => int.tryParse(value),
-        _ => null,
-      };
-      return (bytes: size != null && size >= 0 ? size : null);
+      return FilePresent(_size(entry.metadata?['size']));
     }
-    // A full page of substring matches cannot establish absence.
-    if (page.length >= limit) {
-      throw const FileRefused('Storage lookup did not resolve the exact key');
+    return page.length < limit
+        ? const FileAbsent()
+        : FileProbeMore(offset + page.length);
+  }
+
+  Future<FileProbe> _metadata(String key) async {
+    try {
+      final exact = await _bucket.info('$_home/$key');
+      return FilePresent(_size(exact.size ?? exact.metadata?['size']));
+    } on StorageException catch (error) {
+      final status = int.tryParse(error.statusCode ?? '');
+      // A 400 or 404 can describe either the object or an older gateway's
+      // unsupported endpoint. Confirm absence through the listing.
+      if (status != 400 && status != 404 && status != 405 && status != 501) {
+        rethrow;
+      }
+    } on FormatException {
+      // Some old gateways return a success envelope without file metadata.
+    } on TypeError {
+      // The SDK expects fields those gateways omit.
     }
-    return null;
+    return const FileProbeMore(0);
+  }
+
+  static int? _size(Object? value) {
+    final size = switch (value) {
+      final int bytes => bytes,
+      final String bytes => int.tryParse(bytes),
+      _ => null,
+    };
+    return size != null && size >= 0 ? size : null;
   }
 
   @override
@@ -41,7 +63,8 @@ class AttachmentStorage implements FileStore {
       await _bucket.uploadBinary(
         '$_home/$key',
         payload,
-        fileOptions: FileOptions(contentType: mime, upsert: true),
+        // A concurrent upload can arrive after the check. Keep its bytes.
+        fileOptions: FileOptions(contentType: mime),
         retryAttempts: 0,
       );
     } on FormatException catch (error) {

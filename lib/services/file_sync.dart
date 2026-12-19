@@ -21,13 +21,32 @@ class FileRefused implements Exception {
 /// The bounded, read/write part of attachment storage. Account deletion
 /// owns its separate listing and removal flow.
 abstract class FileStore {
-  /// Null means the exact key is absent. Older objects may have no size.
-  Future<({int? bytes})?> probe(String key);
+  /// One request. An offset resumes the legacy search after an
+  /// inconclusive metadata response or a full page.
+  Future<FileProbe> probe(String key, {int? offset});
 
   Future<void> put(String key, Uint8List payload, String mime);
 
   /// Reports a missing object as a refusal, distinct from an empty file.
   Stream<List<int>> get(String key);
+}
+
+sealed class FileProbe {
+  const FileProbe();
+}
+
+class FilePresent extends FileProbe {
+  const FilePresent(this.bytes);
+  final int? bytes;
+}
+
+class FileAbsent extends FileProbe {
+  const FileAbsent();
+}
+
+class FileProbeMore extends FileProbe {
+  const FileProbeMore(this.offset);
+  final int offset;
 }
 
 typedef FilePass = ({bool changed, bool more, Object? interruption});
@@ -43,6 +62,7 @@ class FileSync {
       _dir = dir ?? (() => Attachments.instance.dir);
 
   static const referencesPerPass = 100;
+  static const lookupsPerPass = 100;
   static const transfersPerPass = 4;
   static const largest = 50 * 1024 * 1024;
 
@@ -68,6 +88,7 @@ class FileSync {
     try {
       while (running() &&
           budget.references < referencesPerPass &&
+          budget.lookups < lookupsPerPass &&
           budget.transfers < transfersPerPass &&
           budget.bytes < largest) {
         if (task == null || task.id != position.task) {
@@ -91,7 +112,8 @@ class FileSync {
               store,
               budget,
               root!,
-              window.id,
+              window,
+              position,
               task,
               attachment,
               running,
@@ -127,7 +149,8 @@ class FileSync {
     FileStore store,
     _FileBudget budget,
     String root,
-    int scan,
+    AttachmentWindow window,
+    AttachmentPosition position,
     AttachmentTask task,
     Attachment attachment,
     bool Function() running,
@@ -137,17 +160,17 @@ class FileSync {
     final local = _type(file.path) == FileSystemEntityType.file;
     // A row that changed during the sync round must reach the server first.
     if (local && task.dirty) return (false, false);
-    final remote = await store.probe(keyOf(attachment)!);
-    if (!running()) return (false, true);
-    if ((remote != null) == local) return (false, false);
+    final key = keyOf(attachment)!;
+    final remote = await _probe(store, budget, window, position, key, running);
+    if (remote == null) return (false, true);
+    if ((remote is FilePresent) == local) return (false, false);
 
-    final length = local ? await file.length() : remote?.bytes;
+    final length = local ? await file.length() : (remote as FilePresent).bytes;
     if (length != null && length > largest) return (false, false);
     final reserve = length ?? largest;
     if (reserve > largest - budget.bytes) return (false, true);
     budget.transfers++;
     budget.bytes += reserve;
-    final key = keyOf(attachment)!;
     if (local) {
       // Read at most the reserved bytes. The SDK's upload buffers a single
       // payload, so do not pass it a path it could reopen after a change.
@@ -163,7 +186,7 @@ class FileSync {
       }
       if (!running()) return (false, true);
       final current = await _scan.withReference(
-        scan,
+        window.id,
         task,
         attachment.file,
         running,
@@ -181,13 +204,38 @@ class FileSync {
       expected: length,
       active: running,
       publish: (install) => _scan.withReference(
-        scan,
+        window.id,
         task,
         attachment.file,
         () => running() && install(),
       ),
     );
     return (downloaded, false);
+  }
+
+  /// The page position belongs to the account, attachment and scan. Save
+  /// it before another request so a restart never loses a completed page.
+  Future<FileProbe?> _probe(
+    FileStore store,
+    _FileBudget budget,
+    AttachmentWindow window,
+    AttachmentPosition position,
+    String key,
+    bool Function() running,
+  ) async {
+    final saved = position == window.from ? window.lookup : null;
+    var offset = saved?.key == key ? saved?.offset : null;
+    while (running() && budget.lookups < lookupsPerPass) {
+      budget.lookups++;
+      final result = await store.probe(key, offset: offset);
+      if (!running()) return null;
+      if (result is! FileProbeMore) return result;
+      offset = result.offset;
+      if (!await _scan.saveLookup(window.id, position, key, offset)) {
+        return null;
+      }
+    }
+    return null;
   }
 
   static Future<bool> _download(
@@ -260,6 +308,7 @@ class FileSync {
 
 class _FileBudget {
   int references = 0;
+  int lookups = 0;
   int transfers = 0;
   int bytes = 0;
 }

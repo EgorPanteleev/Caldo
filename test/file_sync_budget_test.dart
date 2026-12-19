@@ -368,12 +368,12 @@ class _Storage implements FileStore {
   }
 
   @override
-  Future<({int? bytes})?> probe(String key) async {
+  Future<FileProbe> probe(String key, {int? offset}) async {
     probes.add(key);
     final object = objects[key];
     return object == null
-        ? null
-        : (bytes: object.unknown ? null : object.bytes);
+        ? const FileAbsent()
+        : FilePresent(object.unknown ? null : object.bytes);
   }
 
   @override
