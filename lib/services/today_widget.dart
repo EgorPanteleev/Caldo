@@ -11,6 +11,7 @@ import '../models/task_list.dart';
 import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/days.dart' show CivilDate;
+import 'widget_appearance.dart';
 
 /// Hands the home-screen widget what it shows (`TodayWidget.kt`).
 ///
@@ -27,6 +28,7 @@ class TodayWidget {
   TodayWidget._();
 
   static const key = 'today_widget';
+  static const chatsKey = 'widget_chats';
 
   static bool _enabled = false;
 
@@ -35,6 +37,51 @@ class TodayWidget {
   static TaskAgenda? _last;
 
   static void enable() => _enabled = true;
+
+  static Future<void> publishAppearance(
+    SharedPreferences prefs,
+    SettingsProvider settings,
+  ) async {
+    if (!_enabled) return;
+    try {
+      await WidgetAppearance.save(prefs, settings);
+    } catch (error) {
+      debugPrint('Could not update widget appearance: $error');
+    }
+  }
+
+  static Future<void> publishChats({
+    required String user,
+    required bool Function() current,
+    required Iterable<({String id, String title})> chats,
+  }) async {
+    if (!_enabled) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      if (!current()) return;
+      final session = prefs.getString('sync_session');
+      if (session == null || jsonDecode(session)['user']?['id'] != user) {
+        return;
+      }
+      await prefs.setString(
+        chatsKey,
+        jsonEncode({
+          'user': user,
+          'server': prefs.getString('sync_server'),
+          'chats': [
+            for (final chat in chats.take(8))
+              {
+                'id': chat.id,
+                'title': String.fromCharCodes(chat.title.runes.take(120)),
+              },
+          ],
+        }),
+      );
+    } catch (error) {
+      debugPrint('Could not update widget chats: $error');
+    }
+  }
 
   static const _launches = MethodChannel('caldo/widget');
 
@@ -45,21 +92,25 @@ class TodayWidget {
   /// one the app was started by, if it was. The launches come down one
   /// channel, the widget's being the first there was.
   static Future<void> listen(
-    void Function(int? task) open, {
+    void Function(int? task, String? day) open, {
     required void Function(String invite) invited,
     required void Function(String chat) chat,
+    required void Function(String tab) tab,
   }) async {
     if (!_enabled) return;
     void take(Object? request) {
       if (request is! Map) return;
       final invite = request['invite'];
       final asked = request['chat'];
+      final screen = request['tab'];
       if (invite is String) {
         invited(invite);
       } else if (asked is String) {
         chat(asked);
+      } else if (screen is String) {
+        tab(screen);
       } else {
-        open(request['task'] as int?);
+        open(request['task'] as int?, request['day'] as String?);
       }
     }
 

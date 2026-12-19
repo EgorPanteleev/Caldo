@@ -345,6 +345,8 @@ class MainActivity : FlutterActivity() {
                         result.success(launchRequest(intent))
                         intent.removeExtra(TodayWidget.EXTRA_OPEN_TASK)
                         intent.removeExtra(TodayWidget.EXTRA_NEW_TASK)
+                        intent.removeExtra(TodayWidget.EXTRA_NEW_DAY)
+                        intent.removeExtra(TodayWidget.EXTRA_OPEN_TAB)
                         intent.removeExtra(Push.EXTRA_OPEN_CHAT)
                         intent.data = null
                     } else {
@@ -817,7 +819,10 @@ class MainActivity : FlutterActivity() {
             return link.lastPathSegment?.let { mapOf("invite" to it) }
         }
         intent.getStringExtra(Push.EXTRA_OPEN_CHAT)?.let { return mapOf("chat" to it) }
-        if (intent.getBooleanExtra(TodayWidget.EXTRA_NEW_TASK, false)) return mapOf("task" to null)
+        intent.getStringExtra(TodayWidget.EXTRA_OPEN_TAB)?.let { return mapOf("tab" to it) }
+        if (intent.getBooleanExtra(TodayWidget.EXTRA_NEW_TASK, false)) {
+            return mapOf("task" to null, "day" to intent.getStringExtra(TodayWidget.EXTRA_NEW_DAY))
+        }
         val id = intent.getLongExtra(TodayWidget.EXTRA_OPEN_TASK, -1)
         return if (id >= 0) mapOf("task" to id) else null
     }

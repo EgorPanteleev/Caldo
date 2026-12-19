@@ -260,6 +260,7 @@ class _HomeScreenState extends State<HomeScreen>
       _openFromWidget,
       invited: _openInvite,
       chat: _openChatFromPush,
+      tab: _openWidgetTab,
     );
     // One that started the app is already waiting by the first frame.
     Reminders.opened.addListener(_openReminder);
@@ -403,17 +404,48 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
+  void _openWidgetTab(String tab) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final hidden = context.read<SettingsProvider>().hiddenScreens;
+      if (tab == 'tasks') {
+        final views = taskViews.where((screen) => !hidden.contains(screen));
+        if (views.isEmpty) return;
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        _show(
+          views.any((view) => view.index == _lastView)
+              ? _lastView
+              : views.first.index,
+        );
+        return;
+      }
+      final page = switch (tab) {
+        'calendar' => AppScreen.calendar.index,
+        'vault' => _vault,
+        'agents' => _agentsPage,
+        'settings' => AppScreen.values.length,
+        _ => null,
+      };
+      if (page == null) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      _show(page);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   /// A row of the home-screen widget opens its task's form, and the
   /// widget's plus a new one on today, over whichever screen is showing —
   /// and over nothing else: a form left open from before is closed first.
-  Future<void> _openFromWidget(int? id) async {
+  Future<void> _openFromWidget(int? id, [String? day]) async {
     final task = id == null ? null : await AppDatabase.instance.getTask(id);
     if (!mounted || (id != null && task == null)) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
     await openTaskForm(
       context,
       task: task,
-      initialDate: task == null ? dayOf(DateTime.now()) : null,
+      initialDate: task == null
+          ? CivilDate.tryParse(day)?.calendar ?? dayOf(DateTime.now())
+          : null,
     );
   }
 

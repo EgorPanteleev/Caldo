@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Written by tool/make_widget_ticks.py; edit that, not this. -->
 <!-- A task card in magenta, as Schedule draws one: a pane of frosted glass
-     (`TaskCard`, `CardPane`) — its ink, the grain over it and its rim in
+     (`TaskCard`, `CardPane`) — its ink and its rim in
      front — then the tick, the title and under it the time or "All day".
      The outer frame's padding is the gap to the next card, and its top
      margin is where it stands in the widget. Each part plays its piece of a
      tick as the app's card does, on an animator started by flipping its
      enabled state (TodayWidgetRuns): the row slides, the card fades when it
-     is leaving, the ink sinks with the grain and the rim, and the title is
+     is leaving, the ink and the rim sink, and the title is
      crossed out. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_row"
@@ -33,14 +33,6 @@
             android:src="@drawable/widget_ink"
             android:stateListAnimator="@animator/widget_ink"/>
 
-        <ImageView
-            android:id="@+id/widget_grain"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:alpha="0.0682"
-            android:scaleType="fitXY"
-            android:src="@drawable/widget_grain"
-            android:stateListAnimator="@animator/widget_grain"/>
 
         <LinearLayout
             android:layout_width="match_parent"

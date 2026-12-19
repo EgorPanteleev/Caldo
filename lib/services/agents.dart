@@ -27,6 +27,7 @@ import 'desktop.dart';
 import 'sealing.dart' show Sealing;
 import 'sync.dart';
 import 'task_dispatch.dart';
+import 'today_widget.dart';
 
 export 'chat_transcript.dart' show ChatItem;
 
@@ -1236,6 +1237,7 @@ class Agents extends ChangeNotifier {
     unawaited(loadProjects());
     final client = _client;
     if (client == null) return;
+    final user = client.auth.currentUser?.id;
     _lifecycle = AppLifecycleListener(
       onResume: () => unawaited(load(recheckWorkers: true)),
     );
@@ -1245,7 +1247,12 @@ class Agents extends ChangeNotifier {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'chats',
-          callback: (change) => _changed(_chatRows, change),
+          callback: (change) {
+            if (identical(client, _client) &&
+                client.auth.currentUser?.id == user) {
+              _changed(_chatRows, change);
+            }
+          },
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -1403,6 +1410,7 @@ class Agents extends ChangeNotifier {
       _unreadChanges.clear();
       if (!_isListClient(client) || !identical(client, _client)) return;
       if (changed.isNotEmpty) {
+        _publishWidgetChats();
         unawaited(
           unread.update(
             client,
@@ -1427,6 +1435,20 @@ class Agents extends ChangeNotifier {
   void _chatsFromRows() => chats = Chat.listOrder([
     for (final r in _chatRows.values) Chat.fromJson(r),
   ]);
+
+  void _publishWidgetChats() {
+    final client = _client;
+    final user = client?.auth.currentUser?.id;
+    bool current() => _isListClient(client) && identical(client, _client);
+    if (user == null || !current()) return;
+    unawaited(
+      TodayWidget.publishChats(
+        user: user,
+        current: current,
+        chats: chats.map((chat) => (id: chat.id, title: chat.title)),
+      ),
+    );
+  }
 
   Timer? _later;
 
@@ -1746,6 +1768,7 @@ class Agents extends ChangeNotifier {
         _chatRows.putIfAbsent(key, () => value);
       }
       _chatsFromRows();
+      _publishWidgetChats();
       unawaited(unread.update(client, chats, live: true));
       error = null;
     } catch (e) {
