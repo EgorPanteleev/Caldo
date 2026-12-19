@@ -7241,6 +7241,182 @@ IFS= read -r unused
       );
     }
 
+    for (final (label, remembered, useDefault) in [
+      ('a cold-loaded subchat saves with its inherited account', false, false),
+      (
+        'a remembered account survives a failed discovery and retry',
+        true,
+        false,
+      ),
+      (
+        'a late account reply respects an explicit default account',
+        false,
+        true,
+      ),
+    ]) {
+      testWidgets(label, (tester) async {
+        final agents = Agents.instance;
+        final wasLoaded = agents.loaded;
+        final now = DateTime.now().toUtc().toIso8601String();
+        final parent = {
+          'id': 'account-parent',
+          'title': 'Account parent',
+          'worker_id': 'w',
+          'agent': 'claude',
+          'account': 'extra',
+          'state': 'finished',
+          'updated_at': now,
+        };
+        Map<String, Object> account(
+          String id,
+          String name, {
+          bool main = false,
+        }) => {
+          'id': id,
+          'worker_id': 'w',
+          'agent': 'claude',
+          'state': 'ready',
+          'name': name,
+          'main': main,
+        };
+        final main = account('main', 'Worker account', main: true);
+        final extra = account('extra', 'Inherited account');
+        final accountsHeld = Completer<void>();
+        final inserted = <Map<String, dynamic>>[];
+        var accountRequests = 0;
+        var failOnce = remembered;
+        final client = (await tester.runAsync(
+          () async => SupabaseClient(
+            'https://example.invalid',
+            'anon',
+            authOptions: const AuthClientOptions(autoRefreshToken: false),
+            realtimeClientOptions: RealtimeClientOptions(
+              transport: (_, _) => throw StateError('Realtime unavailable'),
+              disconnectOnEmptyChannelsAfter: Duration.zero,
+            ),
+            httpClient: MockClient((request) async {
+              http.Response reply(Object data, [int status = 200]) =>
+                  http.Response(jsonEncode(data), status, request: request);
+              switch (request.url.pathSegments.last) {
+                case 'workers':
+                  return reply([
+                    {
+                      'id': 'w',
+                      'name': 'Desk',
+                      'seen_at': now,
+                      'agents': [
+                        {
+                          'id': 'claude',
+                          'label': 'Claude',
+                          'accounts': true,
+                          'held': true,
+                          'subchats': true,
+                        },
+                      ],
+                    },
+                  ]);
+                case 'chats':
+                  if (request.method == 'POST') {
+                    final row =
+                        jsonDecode(request.body) as Map<String, dynamic>;
+                    inserted.add(row);
+                    return reply({...row, 'updated_at': now}, 201);
+                  }
+                  return reply([parent]);
+                case 'agent_accounts':
+                  accountRequests++;
+                  await accountsHeld.future;
+                  if (failOnce) {
+                    failOnce = false;
+                    return reply({'message': 'Accounts unavailable'}, 400);
+                  }
+                  return reply([main, extra]);
+                default:
+                  return reply([]);
+              }
+            }),
+          ),
+        ))!;
+        agents
+          ..clientForTest = client
+          ..loaded = false
+          ..chats = const []
+          ..workers = const []
+          ..accounts = [if (useDefault) AgentAccount.fromJson(main)];
+        addTearDown(() async {
+          if (!accountsHeld.isCompleted) accountsHeld.complete();
+          agents
+            ..clientForTest = null
+            ..loaded = wasLoaded
+            ..chats = const []
+            ..accounts = const [];
+          await client.dispose();
+        });
+        if (remembered) {
+          SharedPreferences.setMockInitialValues({
+            'agents_last': jsonEncode({
+              'worker': 'w',
+              'agent': 'claude',
+              'account': 'extra',
+            }),
+          });
+        }
+
+        final strings = S.forCode('en');
+        await pump(tester, 'en', const AgentsScreen());
+        await tester.pumpAndSettle();
+        expect(find.text('Account parent'), findsOneWidget);
+        expect(agents.account('extra'), isNull);
+        expect(accountRequests, 1);
+
+        final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+        unawaited(
+          navigator.push<void>(
+            MaterialPageRoute(
+              builder: (_) =>
+                  NewChatScreen(parent: remembered ? null : 'account-parent'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (useDefault) {
+          await tester.ensureVisible(find.text(strings.chatAccount));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(strings.chatAccount));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Worker account').last);
+          await tester.pumpAndSettle();
+          accountsHeld.complete();
+          await tester.pumpAndSettle();
+        }
+
+        await tester.tap(find.text(strings.save));
+        await tester.pumpAndSettle();
+        if (!useDefault) {
+          expect(inserted, isEmpty);
+          expect(accountRequests, 1, reason: 'Save joins the in-flight read');
+          accountsHeld.complete();
+          await tester.pumpAndSettle();
+        }
+        if (remembered) {
+          expect(inserted, isEmpty);
+          expect(find.text(strings.chatSendFailed), findsOneWidget);
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(strings.save));
+          await tester.pumpAndSettle();
+          expect(accountRequests, 2);
+        }
+
+        expect(
+          inserted.single['parent_id'],
+          remembered ? null : 'account-parent',
+        );
+        expect(inserted.single['account'], useDefault ? null : 'extra');
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+
     testWidgets('keeps each agent\'s own permission across chats', (
       tester,
     ) async {

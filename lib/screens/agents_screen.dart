@@ -1897,8 +1897,10 @@ class _NewChatScreenState extends State<NewChatScreen> {
   Set<String>? _plugins;
   final Set<String> _skills = {};
 
-  /// The account it runs under; null for its worker's own.
+  /// Keep an inherited or remembered ID while the accounts are being read.
+  /// Null is the selected worker's own account.
   String? _account;
+  bool _pickedDestination = false;
 
   /// Chosen roles ([AgentRole]), by id: kept across agents, since a role
   /// is the user's, not the agent's.
@@ -2029,7 +2031,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
           _plugins = {...plugins.where(kind.plugins.contains)};
         }
         _skills.addAll(parent.skills.where(kind.skills.contains));
-        if (_ready(parent.account)) _account = parent.account;
+        _account = parent.account;
       }
     }
   }
@@ -2048,11 +2050,16 @@ class _NewChatScreenState extends State<NewChatScreen> {
     final last = _last;
     if (last == null || _agents.workers.isEmpty) return;
     _last = null;
-    if (_agents.worker(last['worker'] as String?) != null) {
-      _pickWorker(last['worker'] as String);
+    if (!_pickedDestination) {
+      if (_agents.worker(last['worker'] as String?) != null) {
+        _pickWorker(last['worker'] as String);
+      }
+      final kind = _kinds.where((a) => a.id == last['agent']).firstOrNull;
+      if (kind != null) _pickAgent(kind);
+      if (_worker == last['worker'] && _agent == last['agent']) {
+        _account = last['account'] as String?;
+      }
     }
-    final kind = _kinds.where((a) => a.id == last['agent']).firstOrNull;
-    if (kind != null) _pickAgent(kind);
     // After the picks, which keep the form's first choices over these.
     for (final MapEntry(:key, :value)
         in (last['agents'] as Map? ?? const {}).entries) {
@@ -2067,9 +2074,6 @@ class _NewChatScreenState extends State<NewChatScreen> {
     if (widget.project == null &&
         _agents.project(last['project'] as String?) != null) {
       _project = last['project'] as String;
-    }
-    if (_ready(last['account'] as String?)) {
-      _account = last['account'] as String;
     }
     _roles.addAll([for (final id in last['roles'] as List? ?? const []) '$id']);
   }
@@ -2113,8 +2117,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
     final workers = _agents.workers;
     final online = workers.where((w) => w.online);
     final w = _agents.worker(id) ?? online.firstOrNull ?? workers.firstOrNull;
+    if (_worker != w?.id) _account = null;
     _worker = w?.id;
-    if (!_ready(_account)) _account = null;
     if (w == null) return;
     final keep = _kinds.where((a) => a.id == _agent).firstOrNull;
     final first = keep ?? _kinds.firstOrNull;
@@ -2145,7 +2149,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
       _permission = had['permission'] as String?;
     }
     _agent = kind.id;
-    if (!_ready(_account)) _account = null;
+    if (!same) _account = null;
     if (!kind.efforts.contains(_effort)) _effort = null;
     _permission = fitPermission(kind, _permission) ?? _usualPermission(kind);
     final plugins = _plugins;
@@ -2200,6 +2204,15 @@ class _NewChatScreenState extends State<NewChatScreen> {
     await _restoring;
     final font = await _TermFont.read();
     if (!mounted) return;
+    if (_account != null && !_ready(_account)) {
+      final read = await _agents.readAccounts();
+      if (!mounted) return;
+      if (!read && _account != null && !_ready(_account)) {
+        return _retryStart();
+      }
+      // A completed read can confirm that a saved choice is unavailable.
+      if (!_ready(_account)) _account = null;
+    }
     // A cached worker makes Save available before the catalogs come back.
     // Wait when using them to resolve policy, including any role's opening.
     if (_needsRules || _needsSets || _needsRoles) {
@@ -2209,13 +2222,10 @@ class _NewChatScreenState extends State<NewChatScreen> {
           _needsSets && !options.allowSets ||
           _needsRoles && !options.roles) {
         _options = null;
-        setState(() => _starting = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(S.of(context).chatSendFailed)));
-        return;
+        return _retryStart();
       }
     }
+    if (_account != null && !_ready(_account)) return _retryStart();
     final kind = _kind;
     final worker = _worker;
     final parent = _parent;
@@ -2225,7 +2235,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
       return setState(() => _starting = false);
     }
     final (cols, rows) = _TermFont.fit(MediaQuery.sizeOf(context), font);
-    if (_forTasks) return _startEach(kind, worker, cols, rows);
+    final account = _account;
+    if (_forTasks) return _startEach(kind, worker, cols, rows, account);
     final plugins = _plugins;
     final rules = _told;
     try {
@@ -2251,7 +2262,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
         allowSets: _pickedSets,
         roles: _pickedRoles,
         prompt: _opening(kind, rules),
-        account: _ready(_account) ? _account : null,
+        account: account,
         cols: cols,
         rows: rows,
         inChat: kind.talks,
@@ -2275,6 +2286,13 @@ class _NewChatScreenState extends State<NewChatScreen> {
     }
   }
 
+  void _retryStart() {
+    setState(() => _starting = false);
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(S.of(context).chatSendFailed)));
+  }
+
   /// A chat for each task, one after another, each with the form's
   /// choices: told what is written here (or the rules' openings), then its
   /// task. One task opens its chat; more go back to where they were sent
@@ -2284,6 +2302,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     String worker,
     int cols,
     int rows,
+    String? account,
   ) async {
     final s = S.of(context);
     final navigator = Navigator.of(context);
@@ -2327,7 +2346,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
           selectedTask: task,
           taskAgentLabel: mark,
           waitForTaskDate: whenDue,
-          account: _ready(_account) ? _account : null,
+          account: account,
           cols: cols,
           rows: rows,
           inChat: kind.talks,
@@ -2676,7 +2695,12 @@ class _NewChatScreenState extends State<NewChatScreen> {
                 ),
             ],
           );
-          if (got != null) setState(() => _pickWorker(got));
+          if (got != null) {
+            setState(() {
+              _pickedDestination = true;
+              _pickWorker(got);
+            });
+          }
         },
       ),
     if (w != null)
@@ -2692,7 +2716,12 @@ class _NewChatScreenState extends State<NewChatScreen> {
             options: [for (final a in _kinds) Option(a.id, a.label)],
           );
           final picked = _kinds.where((a) => a.id == got).firstOrNull;
-          if (picked != null) setState(() => _pickAgent(picked));
+          if (picked != null) {
+            setState(() {
+              _pickedDestination = true;
+              _pickAgent(picked);
+            });
+          }
         },
       ),
     if (kind != null) ...[
@@ -2741,7 +2770,10 @@ class _NewChatScreenState extends State<NewChatScreen> {
             worker: w,
             kind: kind,
             chosen: _ready(_account) ? _account : null,
-            onPick: (id) => setState(() => _account = id),
+            onPick: (id) => setState(() {
+              _pickedDestination = true;
+              _account = id;
+            }),
           ),
         ),
     ],
