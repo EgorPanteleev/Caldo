@@ -5770,6 +5770,13 @@ IFS= read -r unused
       const insets = FakeViewPadding(top: 90, bottom: 72);
       tester.view.viewPadding = insets;
       tester.view.padding = insets;
+      const islands = Color(0xFF365713);
+      const messageBar = Color(0xFF542871);
+      final previousLook = Look.current;
+      Look.current = Look.defaults
+          .withColour(Surface.islands, Brightness.dark, islands)
+          .withColour(Surface.messageBar, Brightness.dark, messageBar);
+      addTearDown(() => Look.current = previousLook);
       final now = DateTime.now();
       final agents = Agents.instance
         ..signedInForTest = true
@@ -5846,9 +5853,9 @@ IFS= read -r unused
       expect(topBounds.bottom, greaterThan(head.bottom));
       expect(bottomBounds.top, lessThan(fieldBounds.top));
       expect(bottomBounds.bottom, bottom);
-      for (final (fade, inner, edge) in [
-        (topFade, Alignment.bottomCenter, Alignment.topCenter),
-        (bottomFade, Alignment.topCenter, Alignment.bottomCenter),
+      for (final (fade, inner, edge, colour) in [
+        (topFade, Alignment.bottomCenter, Alignment.topCenter, islands),
+        (bottomFade, Alignment.topCenter, Alignment.bottomCenter, messageBar),
       ]) {
         final paint = find.descendant(
           of: fade,
@@ -5858,12 +5865,11 @@ IFS= read -r unused
         final box =
             tester.widget<DecoratedBox>(paint).decoration as BoxDecoration;
         final gradient = box.gradient! as LinearGradient;
-        final grey = AppTheme.of(tester.element(paint)).panelHi;
         expect(gradient.begin, inner);
         expect(gradient.end, edge);
         expect(gradient.colors, [
-          grey.withValues(alpha: 0),
-          grey.withValues(alpha: 0.8),
+          colour.withValues(alpha: 0),
+          colour.withValues(alpha: 0.8),
         ]);
       }
 

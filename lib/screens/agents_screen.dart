@@ -4159,7 +4159,7 @@ class _ChatScreenState extends State<ChatScreen> {
             right: 0,
             top: -BarRoom.above,
             bottom: -gestureInset,
-            child: const EdgeFade(),
+            child: const EdgeFade(surface: Surface.messageBar),
           ),
           input,
         ],
@@ -4188,7 +4188,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       : 0.0;
                   return GlassTop(
                     underlay: (asChat || heldTalk) && talk != null
-                        ? const EdgeFade(atTop: true)
+                        ? const EdgeFade(surface: Surface.islands, atTop: true)
                         : null,
                     below: Column(
                       mainAxisSize: MainAxisSize.min,
