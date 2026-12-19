@@ -63,7 +63,7 @@ The JVM test covers engine coordination. WorkManager on a physical device, real 
 
 Automatic backups continue to write JSON with attachment details. Restore accepts those copies and older JSON backups. Restoring a bundle preserves existing file copies and gives incoming files new identities if their paths conflict.
 
-**Copy from backup** adds groups and tasks to the signed-in account after showing its login, server and the copy scope. First sync the destination account on an installation that belongs to it. Then the copy can be made offline while signed in. Copied rows and bundled attachments within the sync size limit receive new identities. Vault data, completion history, special days, agent assignments and settings stay out of the copy. A completed copy of the same content is recorded locally so retrying it does not duplicate tasks.
+**Copy from backup** adds groups and tasks to the signed-in account after showing its login, server and the copy scope. First sync the destination account on an installation that belongs to it. Then the copy can be made offline while signed in. Copied rows and bundled attachments within the sync size limit receive new identities. Vault data, completion history, special days, agent assignments and settings stay out of the copy. A completed copy of the same content is recorded locally so retrying it does not duplicate tasks. Restoring a snapshot that removes the copy lets you copy the backup again.
 
 ## Linux updater
 

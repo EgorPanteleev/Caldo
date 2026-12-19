@@ -1427,9 +1427,9 @@ class AppDatabase {
   /// does not have.
   static const _laterTables = {_vaultKeys, _secrets, _specialDays};
 
-  // Local restore bookkeeping, created with the first restore that uses it.
-  // It carries no portable table data and does not change the backup schema.
+  // Local backup bookkeeping, created on demand outside the portable schema.
   static const _restoreSettings = 'backup_restore_settings';
+  static const _backupCopyReceipts = 'backup_import_receipts';
 
   static int get schema => _dbVersion;
 
@@ -1510,6 +1510,7 @@ class AppDatabase {
       // A backup from before v11 has no uuids, and its rows were given
       // fresh ones as they went in.
       await _claimDefault(txn);
+      await _pruneBackupCopyReceipts(txn);
       if (portableSettings != null) {
         // Preferences have their own storage. Commit the desired values
         // with the rows, so a process stopped before writing preferences
@@ -1525,6 +1526,46 @@ class AppDatabase {
       // Publishing only new copies also makes a crash before commit safe.
       publishFiles?.call();
     });
+  }
+
+  static Future<List<String>> _rowUuids(
+    DatabaseExecutor db,
+    String table, {
+    int? first,
+  }) async => [
+    for (final row in await db.query(
+      table,
+      columns: ['uuid'],
+      where: first == null ? null : 'id >= ?',
+      whereArgs: first == null ? null : [first],
+    ))
+      if (row['uuid'] case final String uuid) uuid,
+  ];
+
+  static Future<void> _pruneBackupCopyReceipts(DatabaseExecutor db) async {
+    final present = await db.rawQuery(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+      [_backupCopyReceipts],
+    );
+    if (present.isEmpty) return;
+    final receipts = await db.query(_backupCopyReceipts);
+    if (receipts.isEmpty) return;
+    final groups = (await _rowUuids(db, _lists)).toSet();
+    final tasks = (await _rowUuids(db, _tasks)).toSet();
+    for (final receipt in receipts) {
+      final rows = jsonDecode(receipt['row_uuids'] as String) as Map;
+      // UUIDs survive restore. Keep the receipt if any part of the copy
+      // remains, even if its tasks have moved to other groups.
+      if ((rows[_lists] as List).any(groups.contains) ||
+          (rows[_tasks] as List).any(tasks.contains)) {
+        continue;
+      }
+      await db.delete(
+        _backupCopyReceipts,
+        where: 'account = ? AND fingerprint = ?',
+        whereArgs: [receipt['account'], receipt['fingerprint']],
+      );
+    }
   }
 
   Future<String?> backupCopyOwner() async =>
@@ -1547,16 +1588,16 @@ class AppDatabase {
         final held = (await txn.query(_syncState)).single['account'];
         if (held != owner || !isCurrent()) return BackupCopyResult.wrongAccount;
         // Local bookkeeping like the restore settings journal, never exported.
-        const receipts = 'backup_import_receipts';
         await txn.execute('''
-          CREATE TABLE IF NOT EXISTS $receipts (
+          CREATE TABLE IF NOT EXISTS $_backupCopyReceipts (
             account TEXT NOT NULL,
             fingerprint TEXT NOT NULL,
+            row_uuids TEXT NOT NULL,
             PRIMARY KEY (account, fingerprint)
           )
         ''');
         final seen = await txn.query(
-          receipts,
+          _backupCopyReceipts,
           where: 'account = ? AND fingerprint = ?',
           whereArgs: [owner, fingerprint],
           limit: 1,
@@ -1594,9 +1635,17 @@ class AppDatabase {
             );
           }
         }
-        await txn.insert(receipts, {
+        // Both tables allocate increasing IDs. Only this transaction has
+        // written rows from the first inserted ID onward.
+        await txn.insert(_backupCopyReceipts, {
           'account': owner,
           'fingerprint': fingerprint,
+          'row_uuids': jsonEncode({
+            _lists: await _rowUuids(txn, _lists, first: groupIds.values.first),
+            _tasks: taskIds.isEmpty
+                ? const []
+                : await _rowUuids(txn, _tasks, first: taskIds.values.first),
+          }),
         });
         await AttachmentScan._reset(txn);
         if (!isCurrent()) throw const _BackupDestinationChanged();
