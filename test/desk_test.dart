@@ -142,6 +142,67 @@ void main() {
     await drain(tester);
   });
 
+  testWidgets('Calendar fills its page around two lines when selected', (
+    tester,
+  ) async {
+    await pumpApp(tester, wide);
+
+    Finder inNavigation(Key key, Finder matching) =>
+        find.descendant(of: find.byKey(key), matching: matching);
+
+    Future<void> expectCalendar(Key key, {required bool selected}) async {
+      final glyph = inNavigation(key, find.byType(CalendarGlyph));
+      const size = Size.square(22);
+      expect(tester.getSize(glyph), size);
+      final palette = AppTheme.of(tester.element(glyph));
+      expect(
+        tester.widget<CalendarGlyph>(glyph).color,
+        selected ? palette.text : palette.muted,
+      );
+      final painter = tester
+          .widget<CustomPaint>(
+            find.descendant(of: glyph, matching: find.byType(CustomPaint)),
+          )
+          .painter!;
+      await tester.runAsync(() async {
+        const ratio = 4;
+        const width = 22 * ratio;
+        final recorder = ui.PictureRecorder();
+        painter.paint(Canvas(recorder)..scale(ratio.toDouble()), size);
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(width, width);
+        picture.dispose();
+        final bytes = (await image.toByteData())!;
+        image.dispose();
+
+        int alpha(int x, int y) =>
+            bytes.getUint8(((y * ratio) * width + x * ratio) * 4 + 3);
+
+        expect(alpha(6, 3), 255);
+        expect(alpha(11, 6), 0);
+        final page = selected ? 255 : 0;
+        final line = selected ? 0 : 255;
+        expect(alpha(9, 12), line);
+        expect(alpha(14, 12), line);
+        expect(alpha(9, 14), page);
+        expect(alpha(9, 15), line);
+        expect(alpha(14, 15), page);
+      });
+    }
+
+    await expectCalendar(deskSidebarKey, selected: false);
+    await show(tester, 'Calendar');
+    await expectCalendar(deskSidebarKey, selected: true);
+
+    tester.view.physicalSize = const Size(390, 800);
+    await tester.pumpAndSettle();
+    await expectCalendar(tabBarKey, selected: true);
+    await tester.tap(inNavigation(tabBarKey, find.text('Tasks')));
+    await tester.pumpAndSettle();
+    await expectCalendar(tabBarKey, selected: false);
+    await drain(tester);
+  }, variant: linux);
+
   testWidgets('Vault fills the padlock around its keyhole when selected', (
     tester,
   ) async {
