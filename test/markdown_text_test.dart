@@ -6,6 +6,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/text_runs.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const browser = MethodChannel('caldo/updates');
@@ -121,11 +123,13 @@ void main() {
     final paragraph = tester.widget<Text>(
       find.text('Both, gone, *literal*, a`b'),
     );
-    final spans = (paragraph.textSpan! as TextSpan).children!.cast<TextSpan>();
-    expect(spans[0].style!.fontWeight, FontWeight.w700);
-    expect(spans[0].style!.fontStyle, FontStyle.italic);
-    expect(spans[2].style!.decoration, TextDecoration.lineThrough);
-    expect(spans.last.style!.fontFamily, MarkdownText.mono);
+    final styles = Map.fromEntries(
+      textRuns(paragraph.textSpan).map((run) => MapEntry(run.$1, run.$2)),
+    );
+    expect(styles['Both']!.fontWeight, FontWeight.w700);
+    expect(styles['Both']!.fontStyle, FontStyle.italic);
+    expect(styles['gone']!.decoration, TextDecoration.lineThrough);
+    expect(styles['a`b']!.fontFamily, MarkdownText.mono);
     expect(MarkdownText.hasBlockFormatting('| a command prompt'), isFalse);
     expect(MarkdownText.hasBlockFormatting('| Name |\n| --- |\n| A |'), isTrue);
   });

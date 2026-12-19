@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:markdown/markdown.dart' as md;
 
 import '../l10n/strings.dart';
 import '../services/agents.dart' show openPage;
@@ -382,17 +383,42 @@ class _Table extends _Block {
   }
 }
 
-final _inline = RegExp(
-  r'\\(?<escape>[\\`*_{}\[\]()#+.!>|~-])'
-  r'|(?<!`)(?<ticks>`+)(?!`)(?<code>.+?)(?<!`)\k<ticks>(?!`)'
-  r'|\*\*\*(?!\s)(?<both>.+?)(?<!\s)\*\*\*'
-  r'|\*\*(?![\s*])(?<bold>.+?)(?<!\s)\*\*'
-  r'|__(?!\s)(?<strong>.+?)(?<!\s)__'
-  r'|~~(?!\s)(?<strike>.+?)(?<!\s)~~'
-  r'|(?<!\*)\*(?![\s*])(?<italic>.+?)(?<!\s)\*(?!\*)'
-  r'|(?<!\w)_(?!\s)(?<em>.+?)(?<!\s)_(?!\w)'
-  r'|\[(?<label>[^\]]+)\]\((?:<(?<path>[^>]+)>|(?<target>(?:[^()\s]|\([^()\s]*\))+))\)',
+final _inline = md.Document(
+  encodeHtml: false,
+  withDefaultInlineSyntaxes: false,
+  inlineSyntaxes: [
+    md.EscapeSyntax(),
+    md.CodeSyntax(),
+    md.EmphasisSyntax.asterisk(),
+    md.EmphasisSyntax.underscore(),
+    md.DelimiterSyntax(
+      r'~+',
+      requiresDelimiterRun: true,
+      allowIntraWord: true,
+      startCharacter: '~'.codeUnitAt(0),
+      tags: [md.DelimiterTag('del', 2)],
+    ),
+    _ChatLinkSyntax(),
+  ],
 );
+
+/// Keep the worker's absolute path verbatim for Copy, including spaces.
+class _ChatLinkSyntax extends md.InlineSyntax {
+  _ChatLinkSyntax()
+    : super(
+        r'\[([^\]]+)\]\((?:<([^>]+)>|((?:[^()\s]|\([^()\s]*\))+))\)',
+        startCharacter: '['.codeUnitAt(0),
+      );
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(
+      md.Element.text('a', match[1]!)
+        ..attributes['href'] = match[2] ?? match[3]!,
+    );
+    return true;
+  }
+}
 
 /// A paragraph that can share its shaped text with the bubble's stamp layout.
 class MarkdownParagraph extends StatefulWidget {
@@ -408,6 +434,11 @@ class MarkdownParagraph extends StatefulWidget {
 
 class _MarkdownParagraphState extends State<MarkdownParagraph> {
   final _taps = <String, TapGestureRecognizer>{};
+  static final _inlineMarks = RegExp(r'[\\`*_~\[]');
+  late var _nodes = _parse(widget.text);
+
+  static List<md.Node> _parse(String text) =>
+      _inlineMarks.hasMatch(text) ? _inline.parseInline(text) : [md.Text(text)];
 
   void _disposeTaps() {
     for (final tap in _taps.values) {
@@ -419,7 +450,10 @@ class _MarkdownParagraphState extends State<MarkdownParagraph> {
   @override
   void didUpdateWidget(covariant MarkdownParagraph oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.text != oldWidget.text) _disposeTaps();
+    if (widget.text != oldWidget.text) {
+      _nodes = _parse(widget.text);
+      _disposeTaps();
+    }
   }
 
   @override
@@ -430,12 +464,13 @@ class _MarkdownParagraphState extends State<MarkdownParagraph> {
 
   @override
   Widget build(BuildContext context) {
-    final message = _inline.hasMatch(widget.text)
-        ? Text.rich(
-            TextSpan(children: _spans(widget.text)),
+    final p = AppTheme.of(context);
+    final message = _nodes.length == 1 && _nodes.single is md.Text
+        ? Text(_nodes.single.textContent, style: widget.style)
+        : Text.rich(
+            TextSpan(children: [for (final node in _nodes) _span(node, p)]),
             style: widget.style,
-          )
-        : Text(widget.text, style: widget.style);
+          );
     return widget.builder?.call(message) ?? message;
   }
 
@@ -468,69 +503,28 @@ class _MarkdownParagraphState extends State<MarkdownParagraph> {
     );
   }
 
-  List<InlineSpan> _spans(String text) {
-    final p = AppTheme.of(context);
-    final spans = <InlineSpan>[];
-    var at = 0;
-    for (final m in _inline.allMatches(text)) {
-      if (m.start > at) spans.add(TextSpan(text: text.substring(at, m.start)));
-      at = m.end;
-      if (m.namedGroup('escape') case final plain?) {
-        spans.add(TextSpan(text: plain));
-      } else if (m.namedGroup('code') case final code?) {
-        spans.add(
-          TextSpan(
-            text: code,
-            style: TextStyle(
-              fontFamily: MarkdownText.mono,
-              fontSize: (widget.style.fontSize ?? 15) - 1.5,
-              backgroundColor: p.panelHi,
-            ),
-          ),
-        );
-      } else if (m.namedGroup('both') case final both?) {
-        spans.add(
-          TextSpan(
-            children: _spans(both),
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontStyle: FontStyle.italic,
-            ),
-          ),
-        );
-      } else if ((m.namedGroup('bold') ?? m.namedGroup('strong'))
-          case final bold?) {
-        spans.add(
-          TextSpan(
-            children: _spans(bold),
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-        );
-      } else if (m.namedGroup('strike') case final strike?) {
-        spans.add(
-          TextSpan(
-            children: _spans(strike),
-            style: const TextStyle(decoration: TextDecoration.lineThrough),
-          ),
-        );
-      } else if ((m.namedGroup('italic') ?? m.namedGroup('em'))
-          case final italic?) {
-        spans.add(
-          TextSpan(
-            children: _spans(italic),
-            style: const TextStyle(fontStyle: FontStyle.italic),
-          ),
-        );
-      } else {
-        spans.add(
-          _link(
-            m.namedGroup('label')!,
-            m.namedGroup('path') ?? m.namedGroup('target')!,
-          ),
-        );
-      }
-    }
-    if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
-    return spans;
-  }
+  TextSpan _span(md.Node node, AppPalette p) => switch (node) {
+    md.Element(tag: 'a', :final attributes) => _link(
+      node.textContent,
+      attributes['href']!,
+    ),
+    md.Element(tag: 'code') => TextSpan(
+      text: node.textContent,
+      style: TextStyle(
+        fontFamily: MarkdownText.mono,
+        fontSize: (widget.style.fontSize ?? 15) - 1.5,
+        backgroundColor: p.panelHi,
+      ),
+    ),
+    md.Element(:final tag, children: final children?) => TextSpan(
+      style: switch (tag) {
+        'strong' => const TextStyle(fontWeight: FontWeight.w700),
+        'em' => const TextStyle(fontStyle: FontStyle.italic),
+        'del' => const TextStyle(decoration: TextDecoration.lineThrough),
+        _ => null,
+      },
+      children: [for (final child in children) _span(child, p)],
+    ),
+    _ => TextSpan(text: node.textContent),
+  };
 }
