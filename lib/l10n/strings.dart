@@ -216,6 +216,10 @@ class S {
   String shownForNext(int days) => _count('shownForNext', days);
   String get expandMonth => _word('expandMonth');
   String get collapseMonth => _word('collapseMonth');
+  String get calendarWeek => _word('calendarWeek');
+  String get calendarCompactMonth => _word('calendarCompactMonth');
+  String get calendarExpandedMonth => _word('calendarExpandedMonth');
+  String get previousWeek => _word('previousWeek');
   String get nothingOnDay => _word('nothingOnDay');
   String get addOneBelow => _word('addOneBelow');
   String get addWithForm => _word('addWithForm');
