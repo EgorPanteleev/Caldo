@@ -1,4 +1,4 @@
-import 'dart:ui' show PictureRecorder;
+import 'dart:ui' as ui;
 
 import 'package:caldo/main.dart';
 import 'package:caldo/providers/settings_provider.dart';
@@ -142,6 +142,70 @@ void main() {
     await drain(tester);
   });
 
+  testWidgets('Agents fills the terminal around its prompt when selected', (
+    tester,
+  ) async {
+    await pumpApp(tester, wide);
+
+    Finder inNavigation(Key key, Finder matching) =>
+        find.descendant(of: find.byKey(key), matching: matching);
+
+    Future<void> expectTerminal(Key key, {required bool selected}) async {
+      final glyph = inNavigation(key, find.byType(AgentsGlyph));
+      expect(tester.getSize(glyph), const Size.square(22));
+      final palette = AppTheme.of(tester.element(glyph));
+      expect(
+        tester.widget<AgentsGlyph>(glyph).color,
+        selected ? palette.text : palette.muted,
+      );
+      final painter = tester
+          .widget<CustomPaint>(
+            find.descendant(of: glyph, matching: find.byType(CustomPaint)),
+          )
+          .painter!;
+      final opacity = await tester.runAsync(() async {
+        const ratio = 4;
+        const size = 22 * ratio;
+        final recorder = ui.PictureRecorder();
+        painter.paint(
+          Canvas(recorder)..scale(ratio.toDouble()),
+          const Size.square(22),
+        );
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(size, size);
+        picture.dispose();
+        final bytes = (await image.toByteData())!;
+        image.dispose();
+        int alpha(double x, double y) => bytes.getUint8(
+          ((y * ratio).round() * size + (x * ratio).round()) * 4 + 3,
+        );
+        return (
+          frame: alpha(11, 4.5),
+          screen: alpha(13.5, 8),
+          cursor: alpha(13.5, 13.4),
+        );
+      });
+      expect(
+        opacity,
+        selected
+            ? (frame: 255, screen: 255, cursor: 0)
+            : (frame: 255, screen: 0, cursor: 255),
+      );
+    }
+
+    await expectTerminal(deskSidebarKey, selected: false);
+    await show(tester, 'Agents');
+    await expectTerminal(deskSidebarKey, selected: true);
+
+    tester.view.physicalSize = const Size(390, 800);
+    await tester.pumpAndSettle();
+    await expectTerminal(tabBarKey, selected: true);
+    await tester.tap(inNavigation(tabBarKey, find.text('Tasks')));
+    await tester.pumpAndSettle();
+    await expectTerminal(tabBarKey, selected: false);
+    await drain(tester);
+  }, variant: linux);
+
   testWidgets('Settings fills the gear when selected in both layouts', (
     tester,
   ) async {
@@ -164,7 +228,7 @@ void main() {
         find.descendant(of: gear, matching: find.byType(CustomPaint)),
       );
       await tester.runAsync(() async {
-        final recorder = PictureRecorder();
+        final recorder = ui.PictureRecorder();
         paint.painter!.paint(Canvas(recorder), size);
         final picture = recorder.endRecording();
         final image = await picture.toImage(22, 22);
