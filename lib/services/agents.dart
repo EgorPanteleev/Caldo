@@ -1687,17 +1687,6 @@ class Agents extends ChangeNotifier {
       }
     }
 
-    Future<void> readAccounts() async {
-      try {
-        final rows = await _readAccounts(client);
-        if (!current()) return;
-        accounts = rows;
-        notifyListeners();
-      } catch (_) {
-        // Account details can be retried without holding up the chat list.
-      }
-    }
-
     final accountRead = readAccounts();
     try {
       final (_, rows, history) = await (
@@ -1769,32 +1758,68 @@ class Agents extends ChangeNotifier {
     await accountRead;
   }
 
-  /// The accounts alone read again: one changes as its worker reads its
-  /// limits, every two minutes, which used to read the whole list again.
+  /// Read again after an account changed, even if a previous snapshot was
+  /// already on its way when the worker published the change.
   Future<void> _reloadAccounts() async {
     final client = _client;
-    if (client == null) return;
-    final read = await _readAccounts(client);
-    if (!identical(client, _client)) return;
-    accounts = read;
-    notifyListeners();
+    final owner = client?.auth.currentUser?.id;
+    final reading = _readingAccounts;
+    if (reading != null &&
+        identical(reading.client, client) &&
+        reading.owner == owner) {
+      await reading.future;
+    }
+    if (identical(client, _client) && client?.auth.currentUser?.id == owner) {
+      await readAccounts();
+    }
   }
 
   Timer? _accountsLater;
+  ({SupabaseClient client, String? owner, Future<bool> future})?
+  _readingAccounts;
 
-  /// The accounts, the workers' own first, then as they were added; none
-  /// from a server without the table.
-  Future<List<AgentAccount>> _readAccounts(SupabaseClient client) async {
+  /// A form confirming its chosen account can share the list's pending read.
+  Future<bool> readAccounts() {
+    final client = _client;
+    if (client == null) return Future.value(false);
+    final owner = client.auth.currentUser?.id;
+    final reading = _readingAccounts;
+    if (reading != null &&
+        identical(reading.client, client) &&
+        reading.owner == owner) {
+      return reading.future;
+    }
+    late final Future<bool> future;
+    future = _fetchAccounts(client, owner).whenComplete(() {
+      if (identical(_readingAccounts?.future, future)) _readingAccounts = null;
+    });
+    _readingAccounts = (client: client, owner: owner, future: future);
+    return future;
+  }
+
+  Future<bool> _fetchAccounts(SupabaseClient client, String? owner) async {
+    bool current() =>
+        identical(_client, client) && client.auth.currentUser?.id == owner;
     try {
       final rows = await client
           .from('agent_accounts')
           .select()
           .order('main', ascending: false)
           .order('created_at', ascending: true);
-      return [for (final r in rows) AgentAccount.fromJson(r)];
-    } on PostgrestException {
-      return const [];
+      if (!current()) return false;
+      accounts = [for (final row in rows) AgentAccount.fromJson(row)];
+    } on PostgrestException catch (error) {
+      // Older servers have no catalog. A failed read on a newer server
+      // does not establish that the chosen account is gone.
+      if (!current() || error.code != 'PGRST205' && error.code != '42P01') {
+        return false;
+      }
+      accounts = const [];
+    } catch (_) {
+      return false;
     }
+    notifyListeners();
+    return true;
   }
 
   AgentAccount? account(String? id) =>
