@@ -1223,7 +1223,12 @@ final screenItems = [
   ),
   ScreenItem(Icons.view_kanban_outlined, Icons.view_kanban, (s) => s.board),
   ScreenItem(Icons.task_alt_outlined, Icons.task_alt, (s) => s.done),
-  ScreenItem(Icons.lock_outline_rounded, Icons.lock_rounded, (s) => s.vault),
+  ScreenItem(
+    Icons.lock_outline_rounded,
+    Icons.lock_rounded,
+    (s) => s.vault,
+    glyph: (selected, color) => VaultGlyph(selected: selected, color: color),
+  ),
   ScreenItem(
     Icons.terminal_rounded,
     Icons.terminal_rounded,
@@ -1257,6 +1262,79 @@ class ScreenItem {
   final Widget Function(bool selected, Color color)? glyph;
 
   const ScreenItem(this.icon, this.activeIcon, this.label, {this.glyph});
+}
+
+/// The rounded Vault padlock shared by the tab and sidebar.
+class VaultGlyph extends StatelessWidget {
+  final bool selected;
+  final Color color;
+
+  const VaultGlyph({super.key, required this.selected, required this.color});
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size.square(22),
+    painter: _VaultPainter(selected, color),
+  );
+}
+
+class _VaultPainter extends CustomPainter {
+  final bool selected;
+  final Color color;
+
+  const _VaultPainter(this.selected, this.color);
+
+  static const _weight = 1.55;
+  static const _body = RRect.fromLTRBXY(3.65, 8.5, 18.35, 19.9, 3.35, 3.35);
+  static final _inside = _body.deflate(_weight);
+  static final _shackle = Path()
+    ..moveTo(7.075, 9.2)
+    ..arcTo(
+      Rect.fromCircle(center: const Offset(11, 6.8), radius: 3.925),
+      math.pi,
+      math.pi,
+      false,
+    )
+    ..lineTo(14.925, 9.2);
+  static final _keyhole = Path()
+    ..addOval(Rect.fromCircle(center: const Offset(11, 13.32), radius: 1.32))
+    ..addRRect(const RRect.fromLTRBXY(10.27, 13.25, 11.73, 16.9, 0.73, 0.73));
+  // Let the selection surface show through the keyhole, including on glass.
+  static final _filled = Path.combine(
+    PathOperation.difference,
+    Path()..addRRect(_body),
+    _keyhole,
+  );
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = size.shortestSide / 22;
+    final ink = Paint()..color = color;
+    canvas.save();
+    canvas.translate(
+      (size.width - 22 * scale) / 2,
+      (size.height - 22 * scale) / 2,
+    );
+    canvas.scale(scale);
+    canvas.drawPath(
+      _shackle,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = _weight,
+    );
+    if (selected) {
+      canvas.drawPath(_filled, ink);
+    } else {
+      canvas.drawDRRect(_body, _inside, ink);
+      canvas.drawPath(_keyhole, ink);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_VaultPainter old) =>
+      old.selected != selected || old.color != color;
 }
 
 /// The Agents terminal window shared by the tab and sidebar.
