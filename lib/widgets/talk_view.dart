@@ -16,6 +16,7 @@ import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
 import '../utils/dates.dart';
 import 'chat_usage.dart' show limitBrief, limitLifts, limitSpan;
+import 'control_motion.dart';
 import 'limit_ring.dart';
 import 'markdown_text.dart';
 import 'photo_viewer.dart';
@@ -100,7 +101,8 @@ class TalkView extends StatefulWidget {
   State<TalkView> createState() => _TalkViewState();
 }
 
-class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
+class _TalkViewState extends State<TalkView>
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   late final _scroll = _TalkScrollController(
     () => _atFoot,
     () => _placing ? widget.padding.top + 8 : null,
@@ -117,6 +119,7 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
   /// their first item's id.
   final _openRuns = <String>{};
   final _shutRuns = <String>{};
+  final _runMotion = <String, AnimationController>{};
 
   /// The last item read when the chat was left before, as kept on the
   /// device; null for a chat opened at its foot, unmarked.
@@ -270,6 +273,12 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (controlMotionOf(context) == Duration.zero) _clearRunMotion();
+  }
+
+  @override
   void didUpdateWidget(TalkView old) {
     super.didUpdateWidget(old);
     if (old.feed != widget.feed) {
@@ -284,6 +293,7 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
       _placing = false;
       _toolAnchor = null;
       _movingBoundary = false;
+      _clearRunMotion();
       _readThrough = -1;
       _atFoot = true;
       _place();
@@ -296,6 +306,7 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
     widget.unread?.closed(widget.feed.chat);
     WidgetsBinding.instance.removeObserver(this);
     widget.feed.removeListener(_changed);
+    _clearRunMotion();
     _scroll.dispose();
     super.dispose();
   }
@@ -404,6 +415,7 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
         _open.add(item.id);
       }
     });
+    if (runOpen != null) unawaited(_animateRun(item.id, open: !runOpen));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _toolAnchor != anchor) return;
       _toolAnchor = null;
@@ -412,9 +424,49 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
     });
   }
 
+  Future<void> _animateRun(String id, {required bool open}) async {
+    final duration = controlMotionOf(context);
+    if (duration == Duration.zero) return;
+    final motion = _runMotion.putIfAbsent(
+      id,
+      () => AnimationController(
+        vsync: this,
+        value: open ? 0 : 1,
+        animationBehavior: AnimationBehavior.preserve,
+      ),
+    );
+    try {
+      await motion
+          .animateTo(
+            open ? 1 : 0,
+            duration: duration,
+            curve: Curves.easeOutCubic,
+          )
+          .orCancel;
+    } on TickerCanceled {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Include the final layout before releasing the held scroll offset.
+      if (!mounted || _runMotion[id] != motion || motion.isAnimating) return;
+      setState(() => _runMotion.remove(id));
+      motion.dispose();
+      _scrolled();
+    });
+  }
+
+  void _clearRunMotion() {
+    for (final motion in _runMotion.values) {
+      motion.dispose();
+    }
+    _runMotion.clear();
+  }
+
   double? _toolScrollCorrection(ScrollPosition at) {
     final anchor = _toolAnchor;
-    if (anchor == null) return null;
+    // The run now grows down from the tapped header. Keep the current
+    // offset through its height changes, including while the reader scrolls.
+    if (anchor == null) return _runMotion.isEmpty ? null : 0;
     if (_movingBoundary) {
       _movingBoundary = false;
       // Put the new boundary near its old height so the row is laid out.
@@ -622,26 +674,39 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
   Widget _tile(List<ChatItem> list, int i, int live, bool stamp) {
     final item = list[i];
     final layout = _layout;
+    final run = layout.runOf[i];
+    final motion = _runMotion[run?.id];
     // Folded into the run of tools it is part of: nothing of its own.
-    if (layout.hidden(i)) return SizedBox.shrink(key: ValueKey(item.id));
+    if (layout.hidden(i) && motion == null) {
+      return SizedBox.shrink(key: ValueKey(item.id));
+    }
     final tile = _itemTile(list, i, live, stamp);
     final day = layout.dayAt[i];
     final news = layout.newAt == i ? layout.newCount : 0;
     final marks = layout.marksAt[i] ?? const <TalkMark>[];
-    if (day == null && news == 0 && marks.isEmpty) return tile;
     // A day's pill, what happened before the item, and the line over what
     // came while the chat was left, above the item they begin with.
-    return Column(
-      key: ValueKey(item.id),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (day != null) _DayPill(day: day, first: i == 0),
-        for (final mark in marks)
-          KeyedSubtree(key: ValueKey('m${mark.id}'), child: mark.line),
-        if (news > 0) _NewSince(count: news),
-        KeyedSubtree(key: const ValueKey('item'), child: tile),
-      ],
-    );
+    final row = day == null && news == 0 && marks.isEmpty
+        ? tile
+        : Column(
+            key: ValueKey(item.id),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (day != null) _DayPill(day: day, first: i == 0),
+              for (final mark in marks)
+                KeyedSubtree(key: ValueKey('m${mark.id}'), child: mark.line),
+              if (news > 0) _NewSince(count: news),
+              KeyedSubtree(key: const ValueKey('item'), child: tile),
+            ],
+          );
+    return run == null || i == run.start
+        ? row
+        : _RunReveal(
+            key: ValueKey(item.id),
+            motion: motion,
+            open: layout.open(run),
+            child: row,
+          );
   }
 
   Widget _itemTile(List<ChatItem> list, int i, int live, bool stamp) {
@@ -672,14 +737,17 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
                       }
                     },
                   ),
-                  if (open)
-                    Padding(
+                  _RunReveal(
+                    motion: _runMotion[run.id],
+                    open: open,
+                    child: Padding(
                       padding: const EdgeInsetsDirectional.only(
                         start: 12,
                         top: 6,
                       ),
                       child: shown,
                     ),
+                  ),
                 ],
               )
             : Padding(
@@ -2820,6 +2888,48 @@ class _Layout {
   late final int _lastAgent = items.lastIndexWhere(
     (item) => item.kind != 'user',
   );
+}
+
+/// One shared animation clips the run's rows in their lazy list slots.
+class _RunReveal extends StatelessWidget {
+  final Animation<double>? motion;
+  final bool open;
+  final Widget child;
+
+  const _RunReveal({
+    super.key,
+    required this.motion,
+    required this.open,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final size =
+        motion ?? (open ? kAlwaysCompleteAnimation : kAlwaysDismissedAnimation);
+    return AnimatedBuilder(
+      animation: size,
+      child: IgnorePointer(
+        ignoring: !open,
+        child: ExcludeSemantics(
+          excluding: !open,
+          child: ExcludeFocus(excluding: !open, child: child),
+        ),
+      ),
+      builder: (context, child) {
+        final amount = size.value;
+        if (amount == 0) return const SizedBox.shrink();
+        return ClipRect(
+          clipBehavior: amount == 1 ? Clip.none : Clip.hardEdge,
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: amount,
+            child: child,
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// A run of tools as one line: how many, which, and how they went; a tap
