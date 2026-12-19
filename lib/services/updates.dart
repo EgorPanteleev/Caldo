@@ -57,17 +57,18 @@ typedef DownloadProgress = double?;
 /// apps yet, the download failed, or Android's installer turned it down.
 enum InstallHitch { allow, failed, refused }
 
-/// Finds out whether a newer Caldo has been released, fetches it, and hands
-/// it to Android to install over this one.
+/// What a check requested from Settings could establish.
+enum UpdateCheck { available, current, failed, busy }
+
+/// Finds releases for this device and hands a downloaded update to the
+/// Android or Linux installer.
 ///
 /// Releases are the GitHub ones, read from the public API with no account
 /// and no token: the repository is public for exactly this reason, since an
 /// app that can read a private repository carries a key to it that anyone
-/// with the APK can take out. Each release carries the same three APKs, and
-/// the one fetched is the one built for this phone's processor. A release
-/// that carries [linuxFile] as well is offered to a desktop, which unpacks
-/// it over itself (`Desktop.replaceWith`); one that does not is offered to
-/// phones alone.
+/// with the APK can take out. Android selects the processor's APK or a
+/// universal one. Linux selects [linuxFile] and installs it through
+/// `Desktop.replaceWith`.
 ///
 /// The app checks only after `main` calls [enable]. Android's periodic job
 /// calls [backgroundNotice] when there may be no activity.
@@ -204,13 +205,37 @@ class Updates {
   /// release can stay on screen without being used by the notification action.
   Future<Update?> look({bool force = false}) async {
     if (!_enabled || _starting || progress.value != null) return null;
-    if (_looking case final ongoing?) return ongoing;
     final now = DateTime.now();
     if (_looked case final last?
-        when !force && now.difference(last) < _lookGap) {
+        when _looking == null && !force && now.difference(last) < _lookGap) {
       return null;
     }
-    _looked = now;
+    try {
+      return await _refresh();
+    } catch (error) {
+      debugPrint('Could not check for a Caldo update: $error');
+      return null;
+    }
+  }
+
+  /// An explicit check skips the automatic interval and shares an active
+  /// lookup with the app or notification action.
+  Future<UpdateCheck> check() async {
+    if (!_enabled) return UpdateCheck.failed;
+    if (_starting || progress.value != null) return UpdateCheck.busy;
+    try {
+      return await _refresh() == null
+          ? UpdateCheck.current
+          : UpdateCheck.available;
+    } catch (error) {
+      debugPrint('Could not check for a Caldo update: $error');
+      return UpdateCheck.failed;
+    }
+  }
+
+  Future<Update?> _refresh() {
+    if (_looking case final ongoing?) return ongoing;
+    _looked = DateTime.now();
     _looking = _look().whenComplete(() {
       _looking = null;
     });
@@ -219,14 +244,9 @@ class Updates {
 
   Future<Update?> _look() async {
     final prefs = await SharedPreferences.getInstance();
-    final Map<String, Object?>? info;
-    try {
-      info = await _info();
-    } catch (_) {
-      return null;
-    }
-    final installed = info?['version'] as String?;
-    if (info == null || installed == null || installed.isEmpty) return null;
+    final info = await _info();
+    if (info == null) throw StateError('No installed build information');
+    final installed = _installedVersion(info);
     // The urgent release found before bars the app before GitHub has
     // answered, and whether or not it can.
     if (offered.value == null) {
@@ -236,12 +256,7 @@ class Updates {
       }
     }
 
-    final Update? update;
-    try {
-      update = await _fetch(info, desktop: onDesktop);
-    } catch (_) {
-      return null;
-    }
+    final update = await _fetch(info, installed: installed, desktop: onDesktop);
     if (update == null) {
       // Nothing newer after all — installed, or the release taken down,
       // which must not leave the app barred behind a file that is gone.
@@ -289,7 +304,9 @@ class Updates {
   /// so Android can retry while leaving the last notification in place.
   static Future<Map<String, String>> backgroundNotice(
     Map<String, Object?> info,
-  ) async => _notice(await _fetch(info, desktop: false));
+  ) async => _notice(
+    await _fetch(info, installed: _installedVersion(info), desktop: false),
+  );
 
   static String _keep(Update update) => jsonEncode({
     'version': update.version,
@@ -331,29 +348,21 @@ class Updates {
     offered.value = null;
   }
 
-  /// The newer release, if there is one. Null on any failure at all — no
-  /// network, GitHub out of reach or rate-limited, a release with no file
-  /// for this phone — because not hearing about an update is the cost of
-  /// every one of those, and none of them is worth telling anyone about.
-  Future<Update?> check() async {
-    if (!_enabled) return null;
-    try {
-      final info = await _info();
-      return info == null ? null : await _fetch(info, desktop: onDesktop);
-    } catch (_) {
-      return null;
-    }
+  static final _versionPattern = RegExp(r'^\d+(?:\.\d+)*(?:\+\d+)?$');
+
+  static String _installedVersion(Map<String, Object?> info) {
+    final version = info['version'];
+    if (version is String && _versionPattern.hasMatch(version)) return version;
+    throw StateError('Invalid installed version');
   }
 
   /// The newer release, or null when there is none; throws when that can't
   /// be found out.
   static Future<Update?> _fetch(
     Map<String, Object?> info, {
+    required String installed,
     required bool desktop,
   }) async {
-    final installed = info['version'] as String? ?? '';
-    // A build that cannot say what it is has nothing to be newer than.
-    if (installed.isEmpty) return null;
     final abi = info['abi'] as String? ?? '';
 
     // No falling back on a desktop: the APK for every phone is still
@@ -362,11 +371,7 @@ class Updates {
     final names = desktop
         ? [if (Abi.current() == Abi.linuxX64) linuxFile]
         : [apkFor(abi), 'Caldo-universal.apk'];
-    return pick(
-      await _getJson(_releases) as List<dynamic>,
-      installed: installed,
-      names: names,
-    );
+    return pick(await _getReleases(), installed: installed, names: names);
   }
 
   /// The newest of [releases] (GitHub's list) newer than [installed], with
@@ -381,48 +386,60 @@ class Updates {
     final newer = <(String, Map<dynamic, dynamic>)>[
       for (final r in releases)
         if (r is Map && r['draft'] != true && r['prerelease'] != true)
-          if (_versionOf(r) case final v when isNewer(v, than: installed))
+          if (_versionOf(r) case final String v
+              when isNewer(v, than: installed))
             (v, r),
-    ]..sort((a, b) => isNewer(a.$1, than: b.$1) ? -1 : 1);
-    if (newer.isEmpty) return null;
+    ]..sort((a, b) => _compareVersions(b.$1, a.$1));
+    for (final (version, release) in newer) {
+      final asset = _assetFor(release, names);
+      if (asset == null) continue;
 
-    final (version, latest) = newer.first;
-    final assets = [
-      for (final a in latest['assets'] as List<dynamic>? ?? const [])
-        if (a is Map) a,
-    ];
-    String? url;
-    String? linuxSha256;
+      // Include only releases the selected download would catch up through.
+      final bodies = [
+        for (final (v, r) in newer)
+          if (!isNewer(v, than: version))
+            if (r['body'] case final String body) (v, body),
+      ];
+      return Update(
+        version,
+        asset.file,
+        linuxSha256: asset.sha256,
+        notes: [
+          for (final (v, body) in bodies)
+            if (cleanNotes(body) case final text when text.isNotEmpty)
+              ReleaseNotes(v, text),
+        ],
+        urgent: bodies.any((b) => urgentMark.hasMatch(b.$2)),
+      );
+    }
+    return null;
+  }
+
+  static ({Uri file, String? sha256})? _assetFor(
+    Map<dynamic, dynamic> release,
+    List<String> names,
+  ) {
+    final assets = release['assets'];
+    if (assets is! List) return null;
     for (final name in names) {
-      for (final asset in assets) {
+      for (final asset in assets.whereType<Map>()) {
+        if (asset['name'] != name) continue;
         final download = asset['browser_download_url'];
-        if (url != null || asset['name'] != name || download is! String) {
+        final file = download is String ? Uri.tryParse(download) : null;
+        if (file == null || !file.isScheme('https') || file.host.isEmpty) {
           continue;
         }
-        url = download;
-        if (asset['digest'] case final String digest when name == linuxFile) {
-          linuxSha256 = _sha256(
-            digest.startsWith('sha256:') ? digest.substring(7) : null,
-          );
-        }
+        final digest = asset['digest'];
+        final sha256 =
+            name == linuxFile &&
+                digest is String &&
+                digest.startsWith('sha256:')
+            ? _sha256(digest.substring(7))
+            : null;
+        return (file: file, sha256: sha256);
       }
     }
-    if (url == null) return null;
-
-    final bodies = [
-      for (final (v, r) in newer) (v, r['body'] as String? ?? ''),
-    ];
-    return Update(
-      version,
-      Uri.parse(url),
-      linuxSha256: linuxSha256,
-      notes: [
-        for (final (v, body) in bodies)
-          if (cleanNotes(body) case final text when text.isNotEmpty)
-            ReleaseNotes(v, text),
-      ],
-      urgent: bodies.any((b) => urgentMark.hasMatch(b.$2)),
-    );
+    return null;
   }
 
   static String? _sha256(Object? raw) =>
@@ -430,9 +447,11 @@ class Updates {
       ? raw.toLowerCase()
       : null;
 
-  static String _versionOf(Map<dynamic, dynamic> release) {
-    final tag = release['tag_name'] as String? ?? '';
-    return tag.startsWith('v') ? tag.substring(1) : tag;
+  static String? _versionOf(Map<dynamic, dynamic> release) {
+    final tag = release['tag_name'];
+    if (tag is! String) return null;
+    final version = tag.startsWith('v') ? tag.substring(1) : tag;
+    return _versionPattern.hasMatch(version) ? version : null;
   }
 
   /// A release's notes as they read on its page: without comments (the
@@ -557,25 +576,44 @@ class Updates {
     return outcome == 'started';
   }
 
-  static Future<Object?> _getJson(Uri url) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+  static Future<List<dynamic>> _getReleases() async {
     try {
-      final request = await client.getUrl(url);
+      return await _readReleases();
+    } catch (error) {
+      final retry = switch (error) {
+        SocketException() || TimeoutException() || HttpException() => true,
+        _ReleaseStatus(:final code) => code == 408 || code >= 500,
+        _ => false,
+      };
+      if (!retry) rethrow;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    return _readReleases();
+  }
+
+  static Future<List<dynamic>> _readReleases() async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    Future<List<dynamic>> read() async {
+      final request = await client.getUrl(_releases);
       // GitHub turns away requests without one.
       request.headers
         ..set(HttpHeaders.userAgentHeader, 'Caldo')
         ..set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
-      final response = await request.close().timeout(
-        const Duration(seconds: 10),
-      );
-      if (response.statusCode != 200) {
-        throw HttpException('status ${response.statusCode}');
+      final response = await request.close();
+      if (response.statusCode != 200) throw _ReleaseStatus(response.statusCode);
+      final body = jsonDecode(await response.transform(utf8.decoder).join());
+      if (body is! List ||
+          body.any(
+            (r) =>
+                r is! Map || r['tag_name'] is! String || r['assets'] is! List,
+          )) {
+        throw const FormatException('Invalid GitHub release list');
       }
-      final body = await response
-          .transform(utf8.decoder)
-          .join()
-          .timeout(const Duration(seconds: 20));
-      return jsonDecode(body);
+      return body;
+    }
+
+    try {
+      return await read().timeout(const Duration(seconds: 10));
     } finally {
       client.close(force: true);
     }
@@ -584,7 +622,10 @@ class Updates {
   /// Whether [version] comes after [than], read as dotted numbers — so 1.3.10
   /// is after 1.3.9, which comparing them as text gets backwards.
   @visibleForTesting
-  static bool isNewer(String version, {required String than}) {
+  static bool isNewer(String version, {required String than}) =>
+      _compareVersions(version, than) > 0;
+
+  static int _compareVersions(String version, String than) {
     List<int> parts(String v) => [
       for (final p in v.split('+').first.split('.')) int.tryParse(p) ?? 0,
     ];
@@ -593,9 +634,9 @@ class Updates {
     for (var i = 0; i < a.length || i < b.length; i++) {
       final x = i < a.length ? a[i] : 0;
       final y = i < b.length ? b[i] : 0;
-      if (x != y) return x > y;
+      if (x != y) return x.compareTo(y);
     }
-    return false;
+    return 0;
   }
 
   /// Which of a release's three APKs is built for a phone whose processor
@@ -606,4 +647,13 @@ class Updates {
     'armeabi-v7a' => 'Caldo-armv7.apk',
     _ => 'Caldo-universal.apk',
   };
+}
+
+class _ReleaseStatus implements Exception {
+  final int code;
+
+  const _ReleaseStatus(this.code);
+
+  @override
+  String toString() => 'GitHub release request returned HTTP $code';
 }

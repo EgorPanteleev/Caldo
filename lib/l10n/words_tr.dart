@@ -32,6 +32,12 @@ const Map<String, Object> tr = {
   'updateOut': "Caldo {version} çıktı",
   'downloading': "İndiriliyor… %{percent}",
   'updateReady': "Yeni sürüm hazır",
+  'checkForUpdates': "Güncellemeleri denetle",
+  'checkingUpdates': "Güncellemeler denetleniyor…",
+  'upToDate': "Caldo güncel",
+  'updateCheckFailed':
+      "Güncellemeler denetlenemedi. Tekrar denemek için dokun.",
+  'updateInProgress': "Güncelleme zaten devam ediyor",
   'updateImportantLine': "Önemli güncelleme — lütfen yükleyin",
   'updateRequired': "Bu güncelleme yüklenene kadar Caldo kullanılamaz",
   'updateImportant': "Önemli",

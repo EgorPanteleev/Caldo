@@ -42,6 +42,7 @@ class _ReleaseClient extends Fake implements HttpClient {
   _ReleaseClient(this.replies);
 
   final Map<Uri, Object> replies;
+  final nextReplies = <Object>[];
   final requests = <_ReleaseRequest>[];
 
   @override
@@ -49,7 +50,10 @@ class _ReleaseClient extends Fake implements HttpClient {
 
   @override
   Future<HttpClientRequest> getUrl(Uri url) async {
-    final request = _ReleaseRequest(url, replies[url]);
+    final request = _ReleaseRequest(
+      url,
+      nextReplies.isNotEmpty ? nextReplies.removeAt(0) : replies[url],
+    );
     requests.add(request);
     return request;
   }
@@ -83,7 +87,11 @@ class _RequestHeaders extends Fake implements HttpHeaders {
 class _ReleaseResponse extends StreamView<List<int>>
     implements HttpClientResponse {
   _ReleaseResponse(Object? reply)
-    : statusCode = reply == null ? HttpStatus.notFound : HttpStatus.ok,
+    : statusCode = switch (reply) {
+        int status => status,
+        null => HttpStatus.notFound,
+        _ => HttpStatus.ok,
+      },
       super(Stream.value(utf8.encode(jsonEncode(reply))));
 
   @override
@@ -154,7 +162,7 @@ void main() {
     }
   });
 
-  test('the notification installs the right APK', () async {
+  test('foreground checks and notifications share release selection', () async {
     const releases =
         'https://api.github.com/repos/EgorPanteleev/Caldo/releases';
     final recent = Uri.parse('$releases?per_page=20');
@@ -207,7 +215,7 @@ void main() {
     });
 
     await HttpOverrides.runZoned(() async {
-      expect(await updates.check(), isNull);
+      expect(await updates.check(), UpdateCheck.failed);
       await updates.look();
       expect(client.requests, isEmpty);
 
@@ -280,6 +288,42 @@ void main() {
       expect(installs, [apk.path, apk.path]);
       expect(notices.last, isEmpty);
       expect(updates.offered.value, isNull);
+
+      // Settings bypasses the automatic gap, but joins an active check.
+      final beforeManual = client.requests.length;
+      final automatic = updates.look(force: true);
+      expect(await updates.check(), UpdateCheck.current);
+      expect(await automatic, isNull);
+      expect(client.requests, hasLength(beforeManual + 1));
+
+      // A transient server failure gets one retry. A compatible new
+      // release found that way is offered through the normal prompt.
+      client.nextReplies.add(HttpStatus.serviceUnavailable);
+      client.replies[recent] = [_release('v2.53.0')];
+      expect(await updates.check(), UpdateCheck.available);
+      final recovered = updates.available.value!;
+      expect(recovered.version, '2.53.0');
+      expect(client.requests, hasLength(beforeManual + 3));
+
+      for (final failure in [
+        HttpStatus.tooManyRequests,
+        {'message': 'Invalid response'},
+        [null],
+      ]) {
+        final beforeFailure = client.requests.length;
+        client.replies[recent] = failure;
+        expect(await updates.check(), UpdateCheck.failed);
+        expect(client.requests, hasLength(beforeFailure + 1));
+        expect(updates.available.value, same(recovered));
+        expect(updates.offered.value, same(recovered));
+        expect(notices.last['version'], '2.53.0');
+      }
+
+      final beforeOutage = client.requests.length;
+      client.replies[recent] = HttpStatus.serviceUnavailable;
+      expect(await updates.check(), UpdateCheck.failed);
+      expect(client.requests, hasLength(beforeOutage + 2));
+      expect(updates.available.value, same(recovered));
     }, createHttpClient: (_) => client);
   });
 
@@ -325,6 +369,36 @@ void main() {
       names: _phone,
     )!;
     expect(plain.urgent, isFalse);
+  });
+
+  test('each device is offered its latest compatible stable release', () {
+    const linux = Updates.linuxFile;
+    final releases = [
+      _release('v2.10.0', body: '<!-- priority: high -->\nAndroid only'),
+      _release('v2.9.9', body: 'Both platforms', files: [linux, ..._phone]),
+      _release('v2.9.8', body: '<!-- priority: high -->\nEarlier fix'),
+      _release('v99.example', files: [linux]),
+    ];
+    final selected = Updates.pick(
+      releases,
+      installed: '2.9.7',
+      names: [linux],
+    )!;
+    expect(selected.version, '2.9.9');
+    expect(selected.notes.map((note) => note.text), [
+      'Both platforms',
+      'Earlier fix',
+    ]);
+    expect(selected.urgent, isTrue);
+    final afterFix = Updates.pick(
+      releases,
+      installed: '2.9.8',
+      names: [linux],
+    )!;
+    expect(afterFix.urgent, isFalse);
+    final android = Updates.pick(releases, installed: '2.9.8', names: _phone)!;
+    expect(android.version, '2.10.0');
+    expect(android.urgent, isTrue);
   });
 
   test('Later puts off that version only, never an urgent one', () {
