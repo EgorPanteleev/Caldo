@@ -1,22 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Les tâches du jour, le programme et les tâches sans date sur votre écran d’accueil</string>
     <string name="widget_schedule">Programme</string>
     <string name="widget_overdue">En retard</string>
     <string name="widget_today">Aujourd’hui</string>
     <string name="widget_tomorrow">Demain</string>
     <string name="widget_nothing">Rien de prévu</string>
     <string name="widget_no_date">Sans date</string>
-    <string name="widget_tab_selected">Sélectionné</string>
-    <string name="widget_tasks">Tâches</string>
+    <string name="widget_day_selected">Sélectionné</string>
     <string name="widget_calendar">Calendrier</string>
-    <string name="widget_vault">Coffre</string>
-    <string name="widget_agents">Agents</string>
-    <string name="widget_settings">Réglages</string>
-    <string name="widget_open">Ouvrir Caldo</string>
+    <string name="widget_chats">Discussions</string>
+    <string name="widget_untitled_chat">Discussion sans titre</string>
     <string name="widget_no_chats">Pas encore de chats</string>
     <string name="widget_agents_sign_in">Connectez-vous pour utiliser les agents</string>
-    <string name="widget_vault_locked">Le coffre est verrouillé</string>
     <string name="widget_nothing_on_day">Rien ce jour-là</string>
     <string name="widget_all_day">Toute la journée</string>
     <string name="widget_new_task">Nouvelle tâche</string>

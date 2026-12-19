@@ -401,12 +401,14 @@ class _HomeScreenState extends State<HomeScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final hidden = context.read<SettingsProvider>().hiddenScreens;
-      if (tab == 'tasks') {
+      if (tab == 'schedule' || tab == 'tasks') {
         final views = taskViews.where((screen) => !hidden.contains(screen));
         if (views.isEmpty) return;
         Navigator.of(context).popUntil((route) => route.isFirst);
         _show(
-          views.any((view) => view.index == _lastView)
+          tab == 'schedule' && !hidden.contains(AppScreen.schedule)
+              ? AppScreen.schedule.index
+              : views.any((view) => view.index == _lastView)
               ? _lastView
               : views.first.index,
         );
@@ -414,9 +416,7 @@ class _HomeScreenState extends State<HomeScreen>
       }
       final page = switch (tab) {
         'calendar' => AppScreen.calendar.index,
-        'vault' => _vault,
         'agents' => _agentsPage,
-        'settings' => AppScreen.values.length,
         _ => null,
       };
       if (page == null) return;

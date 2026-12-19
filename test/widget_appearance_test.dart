@@ -15,7 +15,7 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test(
-    'widget appearance follows the saved tabs and both app palettes',
+    'widgets follow the saved palettes and week start independently of app tabs',
     () async {
       TodayWidget.enable();
       final settings = SettingsProvider();
@@ -38,16 +38,20 @@ void main() {
       Map read() => jsonDecode(prefs.getString(WidgetAppearance.key)!) as Map;
       final snapshot = read();
       expect(snapshot['mode'], 'light');
-      expect(snapshot['visible'], ['tasks', 'calendar', 'agents', 'settings']);
-      expect(snapshot['schedule'], isFalse);
       expect(snapshot['monday'], isFalse);
       expect((snapshot['dark'] as Map)['ground'], 0xFF20232A);
       expect((snapshot['light'] as Map)['bar'], 0xFFDDEEFF);
 
       await settings.update(
-        hiddenScreens: {AppScreen.schedule, AppScreen.board, AppScreen.done},
+        hiddenScreens: {
+          AppScreen.schedule,
+          AppScreen.board,
+          AppScreen.done,
+          AppScreen.calendar,
+          AppScreen.agents,
+        },
       );
-      expect(read()['visible'], ['calendar', 'vault', 'agents', 'settings']);
+      expect(read(), snapshot);
     },
   );
 

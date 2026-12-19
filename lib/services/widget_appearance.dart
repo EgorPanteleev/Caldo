@@ -7,7 +7,6 @@ import '../l10n/strings.dart';
 import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
-import '../widgets/task_views.dart';
 
 /// The launcher draws Caldo's colours and words through Android RemoteViews.
 /// Keep both palettes so system theme changes work with Caldo closed.
@@ -44,8 +43,6 @@ class WidgetAppearance {
           ('calendar', calendar),
           ('bar', bar),
           ('calendarBar', calendarBar),
-          ('selection', fill(Surface.selection, bar)),
-          ('calendarSelection', fill(Surface.selection, calendarBar)),
           ('rim', p.rim),
           ('dayBadge', look.colourOf(Surface.pills, brightness) ?? p.text),
           ('text', p.text),
@@ -58,33 +55,15 @@ class WidgetAppearance {
     }
 
     final s = S.current;
-    final hidden = settings.hiddenScreens;
     await prefs.setString(
       key,
       jsonEncode({
-        'visible': [
-          if (taskViews.any((screen) => !hidden.contains(screen))) 'tasks',
-          for (final screen in [
-            AppScreen.calendar,
-            AppScreen.vault,
-            AppScreen.agents,
-          ])
-            if (!hidden.contains(screen)) screen.name,
-          'settings',
-        ],
-        'schedule': !hidden.contains(AppScreen.schedule),
         'mode': settings.themeMode.name,
         'monday': settings.weekStartsMonday,
         'lang': s.code,
         'labels': {
-          'tasks': s.tasks,
-          'calendar': s.calendar,
-          'vault': s.vault,
-          'agents': s.agents,
-          'settings': s.settings,
           'schedule': s.schedule,
           'emptyDay': s.nothingOnDay,
-          'vaultLocked': s.vaultLocked,
           'noChats': s.noChats,
           'agentsSignIn': s.agentsSignIn,
         },
