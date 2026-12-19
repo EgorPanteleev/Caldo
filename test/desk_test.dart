@@ -140,6 +140,80 @@ void main() {
     await drain(tester);
   });
 
+  testWidgets('Tasks returns to the last visible task view', (tester) async {
+    await pumpApp(tester, wide);
+    final sidebar = find.byKey(deskSidebarKey);
+    bool selected(String label) => tester
+        .widgetList<Semantics>(
+          find.ancestor(of: inSidebar(label), matching: find.byType(Semantics)),
+        )
+        .any((widget) => widget.properties.selected == true);
+
+    expect(
+      tester.getTopLeft(inSidebar('Board')).dy,
+      inExclusiveRange(
+        tester.getTopLeft(inSidebar('Tasks')).dy,
+        tester.getTopLeft(inSidebar('Calendar')).dy,
+      ),
+    );
+    expect(selected('Tasks'), isTrue);
+    expect(selected('Schedule'), isTrue);
+
+    // The visual order matches the phone while Ctrl+3 still opens Board.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(selected('Board'), isTrue);
+    expect(selected('Schedule'), isFalse);
+
+    await show(tester, 'Calendar');
+    expect(selected('Calendar'), isTrue);
+    expect(selected('Tasks'), isFalse);
+    await show(tester, 'Tasks');
+    expect(selected('Tasks'), isTrue);
+    expect(selected('Board'), isTrue);
+
+    await show(tester, 'Calendar');
+    final settings = tester.element(sidebar).read<SettingsProvider>();
+    await tester.runAsync(
+      () => settings.update(hiddenScreens: {AppScreen.board}),
+    );
+    await tester.pumpAndSettle();
+    expect(inSidebar('Board'), findsNothing);
+    await show(tester, 'Tasks');
+    expect(selected('Schedule'), isTrue);
+
+    await show(tester, 'Calendar');
+    await tester.runAsync(
+      () => settings.update(
+        hiddenScreens: {AppScreen.schedule, AppScreen.board, AppScreen.done},
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(inSidebar('Tasks'), findsNothing);
+    expect(inSidebar('Schedule'), findsNothing);
+    expect(inSidebar('Done'), findsNothing);
+    expect(inSidebar('1'), findsOneWidget);
+    await drain(tester);
+  }, variant: linux);
+
+  testWidgets('sidebar navigation keeps focus when selected by keyboard', (
+    tester,
+  ) async {
+    await pumpApp(tester, wide);
+    // New task, Search, Tasks, Schedule, Board.
+    for (var i = 0; i < 5; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    }
+    final boardFocus = FocusManager.instance.primaryFocus;
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.byKey(boardLanesKey).hitTestable(), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus, same(boardFocus));
+    await drain(tester);
+  }, variant: linux);
+
   testWidgets('the wide sidebar stays put as its pages slide', (tester) async {
     await pumpApp(tester, wide);
     final sidebar = find.byKey(deskSidebarKey);
