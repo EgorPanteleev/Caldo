@@ -1900,6 +1900,8 @@ IFS= read -r unused
     await tester.tap(header);
     await tester.pump();
     expect(tester.getTopLeft(header).dy, closeTo(headerTop, 0.01));
+    await tester.pump(const Duration(milliseconds: 180));
+    expect(tester.getTopLeft(header).dy, closeTo(headerTop, 0.01));
     expect(find.text('r1.dart'), findsOneWidget);
     expect(find.text('e1.dart'), findsOneWidget);
     // The run under way is open while it goes.
@@ -1963,11 +1965,19 @@ IFS= read -r unused
     final top = tester.getTopLeft(header).dy;
     final prompt = find.text('Prompt 9');
     final promptTop = tester.getTopLeft(prompt).dy;
+    final reply = find.text('Finished.');
+    final foldedReplyTop = tester.getTopLeft(reply).dy;
     await tester.tap(header);
     await tester.pump();
 
     expect(tester.getTopLeft(header).dy, closeTo(top, 0.01));
     expect(tester.getTopLeft(prompt).dy, closeTo(promptTop, 0.01));
+    expect(tester.getTopLeft(reply).dy, closeTo(foldedReplyTop, 0.01));
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(tester.getTopLeft(header).dy, closeTo(top, 0.01));
+    expect(find.text('Command 79'), findsNothing);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(header).dy, closeTo(top, 0.01));
     final command = find.text('Command 0').hitTestable();
     expect(tester.getTopLeft(command).dy, greaterThan(top));
     expect(find.text('Command 79').hitTestable(), findsNothing);
@@ -1988,10 +1998,12 @@ IFS= read -r unused
     await tester.tap(header);
     await tester.pump();
     expect(tester.getTopLeft(header).dy, closeTo(scrolledTop, 0.01));
-    expect(find.text('Command 0'), findsNothing);
+    expect(find.text('Command 0'), findsOneWidget);
+    expect(find.text('Command 0').hitTestable(), findsNothing);
 
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(header).dy, closeTo(scrolledTop, 0.01));
+    expect(find.text('Command 0'), findsNothing);
     final scroll = tester
         .widget<CustomScrollView>(find.byType(CustomScrollView))
         .controller!;
@@ -2000,6 +2012,81 @@ IFS= read -r unused
     await tester.pumpAndSettle();
     expect(scroll.position.maxScrollExtent, lessThan(heldFoot));
   });
+
+  for (final reducedMotion in [false, true]) {
+    testWidgets(
+      'a short tool run toggles with reduced motion ${reducedMotion ? 'on' : 'off'}',
+      (tester) async {
+        final feed = TalkFeed.held('c', [
+          for (var i = 0; i < 3; i++)
+            ChatItem(
+              id: 'tool$i',
+              seq: i,
+              kind: 'tool',
+              body: {'name': 'Shell', 'line': 'Command $i', 'done': true},
+            ),
+          const ChatItem(
+            id: 'reply',
+            seq: 3,
+            kind: 'text',
+            body: {'text': 'Finished.'},
+          ),
+          for (var i = 4; i < 10; i++)
+            ChatItem(
+              id: 'm$i',
+              seq: i,
+              kind: 'text',
+              body: {'text': 'Next $i'},
+            ),
+        ]);
+        addTearDown(feed.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(disableAnimations: reducedMotion),
+              child: Scaffold(
+                body: TalkView(
+                  feed: feed,
+                  working: false,
+                  onAnswer: (_, _, _) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        final header = find.text('Ran 3 tools');
+        final headerTop = tester.getTopLeft(header).dy;
+        final reply = find.text('Finished.');
+        double replyTop() => tester.getTopLeft(reply).dy;
+        final folded = replyTop();
+        await tester.tap(header);
+        await tester.pump();
+        if (!reducedMotion) {
+          expect(replyTop(), closeTo(folded, 0.01));
+          await tester.pump(const Duration(milliseconds: 40));
+          expect(replyTop(), greaterThan(folded));
+          final opening = replyTop();
+          await tester.tap(header);
+          await tester.pump();
+          expect(replyTop(), closeTo(opening, 0.01));
+          await tester.pump(const Duration(milliseconds: 40));
+          expect(replyTop(), inExclusiveRange(folded, opening));
+          await tester.pumpAndSettle();
+          expect(replyTop(), closeTo(folded, 0.01));
+          await tester.tap(header);
+          await tester.pumpAndSettle();
+        }
+        expect(tester.getTopLeft(header).dy, closeTo(headerTop, 0.01));
+        expect(find.text('Command 2').hitTestable(), findsOneWidget);
+        expect(replyTop(), greaterThan(folded));
+        await tester.tap(header);
+        await tester.pump();
+        if (!reducedMotion) await tester.pumpAndSettle();
+        expect(replyTop(), closeTo(folded, 0.01));
+        expect(tester.getTopLeft(header).dy, closeTo(headerTop, 0.01));
+      },
+    );
+  }
 
   group('unread', () {
     ChatItem said(int seq, {String kind = 'text'}) => ChatItem(
@@ -2310,7 +2397,7 @@ IFS= read -r unused
     expect(top('begun late'), greaterThan(top('Found it.')));
     // Opened, the run shows it between the tools it came between.
     await tester.tap(find.text('Ran 3 tools'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(top('t2.dart'), lessThan(top('begun mid')));
     expect(top('begun mid'), lessThan(top('t3.dart')));
   });
