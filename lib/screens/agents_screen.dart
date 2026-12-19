@@ -4150,7 +4150,7 @@ class _ChatScreenState extends State<ChatScreen> {
     Widget compactComposer() {
       if (expanded) return SizedBox(height: _compactComposerHeight);
       final input = composer();
-      if (!composerFloats || Desk.wideOf(context)) return input;
+      if (!composerFloats) return input;
       return Stack(
         clipBehavior: Clip.none,
         children: [

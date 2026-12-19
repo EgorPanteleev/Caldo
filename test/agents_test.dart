@@ -27,6 +27,7 @@ import 'package:caldo/theme/effects.dart' show Effect, EffectKind, Surface;
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/surface_places.dart';
 import 'package:caldo/widgets/chat_usage.dart';
+import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/glass.dart';
 import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/limit_ring.dart';
@@ -4956,9 +4957,12 @@ IFS= read -r unused
       String code,
       Widget home, {
       ThemeData? theme,
+      bool wide = false,
     }) async {
-      tester.view.physicalSize = const Size(960, 1920);
-      tester.view.devicePixelRatio = 3;
+      tester.view.physicalSize = wide
+          ? const Size(1240, 780)
+          : const Size(960, 1920);
+      tester.view.devicePixelRatio = wide ? 1 : 3;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         MaterialApp(
@@ -4971,7 +4975,7 @@ IFS= read -r unused
             GlobalCupertinoLocalizations.delegate,
           ],
           theme: theme ?? AppTheme.dark(AppAccent.presets.first),
-          home: home,
+          home: wide ? Desk(wide: true, child: home) : home,
         ),
       );
       await tester.pump(const Duration(milliseconds: 300));
@@ -6704,6 +6708,7 @@ IFS= read -r unused
       List<Map<String, dynamic>> items = const [],
       String id = 'begun-chat',
       List<String>? sent,
+      bool wide = false,
     }) async {
       final agents = Agents.instance;
       final row = {
@@ -6752,7 +6757,7 @@ IFS= read -r unused
           ..chats = const [];
         await client.dispose();
       });
-      await pump(tester, 'en', ChatScreen(chat: id));
+      await pump(tester, 'en', ChatScreen(chat: id), wide: wide);
       // Running, it shows a spinner that never settles.
       for (var i = 0; i < 3; i++) {
         await tester.runAsync(
@@ -6804,6 +6809,69 @@ IFS= read -r unused
         await tester.pump(const Duration(milliseconds: 100));
       }
     }
+
+    testWidgets(
+      'wide Linux chat floats its composer and Enter sends',
+      (tester) async {
+        const ground = Color(0xFF1B2433);
+        const messageBar = Color(0x80542871);
+        final previousLook = Look.current;
+        Look.current = Look.defaults
+            .withColour(Surface.ground, Brightness.dark, ground)
+            .withColour(Surface.messageBar, Brightness.dark, messageBar)
+            .withEffects(Surface.messageBar, const []);
+        addTearDown(() => Look.current = previousLook);
+        final sent = <String>[];
+        await openBegun(tester, id: 'linux-composer', sent: sent, wide: true);
+
+        final talk = find.byType(TalkView);
+        final view = find.descendant(
+          of: talk,
+          matching: find.byType(CustomScrollView),
+        );
+        final screen = tester.getRect(find.byType(ChatScreen));
+        final fade = find.byWidgetPredicate(
+          (w) => w is EdgeFade && w.surface == Surface.messageBar,
+        );
+        expect(tester.widget<TalkView>(talk).bottomOverlap, greaterThan(0));
+        expect(tester.getRect(view).bottom, closeTo(screen.bottom, 1));
+        expect(tester.getRect(fade).bottom, screen.bottom);
+        expect(
+          tester.getRect(fade).top,
+          lessThan(tester.getRect(draftField).top),
+        );
+        final paint = find.descendant(
+          of: fade,
+          matching: find.byType(DecoratedBox),
+        );
+        final decoration =
+            tester.widget<DecoratedBox>(paint).decoration as BoxDecoration;
+        final tint = Color.alphaBlend(messageBar, ground);
+        expect((decoration.gradient! as LinearGradient).colors, [
+          tint.withValues(alpha: 0),
+          tint.withValues(alpha: 0.8),
+        ]);
+        expect(paint.hitTestable(), findsNothing);
+        expect(find.byType(Island), findsNWidgets(3));
+        expect(
+          tester
+              .widgetList<Island>(find.byType(Island))
+              .every((i) => i.onGround),
+          isTrue,
+        );
+
+        await tester.enterText(draftField, 'From Linux');
+        await tester.runAsync(() async {
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        });
+        await tester.pump();
+        expect(sent, ['From Linux']);
+        expect(draftOf(tester).text, isEmpty);
+        expect(saidInTalk('From Linux'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
 
     testWidgets('formats a selected chat draft and sends its Markdown', (
       tester,
