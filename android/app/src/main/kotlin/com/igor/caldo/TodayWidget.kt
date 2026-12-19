@@ -17,6 +17,9 @@ import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -51,7 +54,7 @@ class TodayWidget : AppWidgetProvider() {
     override fun onDeleted(context: Context, ids: IntArray) {
         val edit = tabs(context).edit()
         for (id in ids) {
-            edit.remove(id.toString())
+            edit.remove(id.toString()).remove("day:$id")
             TodayWidgetRuns.forget(id)
         }
         edit.apply()
@@ -59,18 +62,34 @@ class TodayWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            ACTION_TAB -> {
+            ACTION_TAB, ACTION_DAY -> {
                 val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-                val tab = WidgetTab.fromKey(intent.getStringExtra(EXTRA_TAB)) ?: return
                 val manager = AppWidgetManager.getInstance(context)
                 if (manager.getAppWidgetInfo(id)?.provider != ComponentName(context, TodayWidget::class.java)) return
+                val appearance = WidgetAppearance(context)
                 val selection = tabs(context)
-                if (selection.getString(id.toString(), WidgetTab.SCHEDULE.key) == tab.key) return
-                selection.edit().putString(id.toString(), tab.key).apply()
+                val active = WidgetTab.selected(selection.getString(id.toString(), null), appearance.visible)
+                if (intent.action == ACTION_TAB) {
+                    val tab = WidgetTab.fromKey(intent.getStringExtra(EXTRA_TAB)) ?: return
+                    if (tab == active || tab !in appearance.visible) return
+                    selection.edit().putString(id.toString(), tab.key).apply()
+                } else {
+                    val day = intent.getStringExtra(EXTRA_DAY) ?: return
+                    if (active != WidgetTab.CALENDAR ||
+                        WidgetTab.week(LocalDate.now(), appearance.monday).none { it.toString() == day }
+                    ) return
+                    selection.edit().putString("day:$id", day).apply()
+                }
                 TodayWidgetRuns.forget(id)
                 manager.updateAppWidget(id, views(context, manager, id))
             }
             ACTION_ITEM -> {
+                if (intent.getStringExtra(EXTRA_OP) == OP_CHAT) {
+                    val chat = intent.getStringExtra(Push.EXTRA_OPEN_CHAT) ?: return
+                    if (chats(context).none { it.optString("id") == chat }) return
+                    context.startActivity(openApp(context, null).putExtra(Push.EXTRA_OPEN_CHAT, chat))
+                    return
+                }
                 val id = intent.getLongExtra(EXTRA_TASK, -1)
                 if (id < 0) return
                 when (intent.getStringExtra(EXTRA_OP)) {
@@ -227,7 +246,10 @@ class TodayWidget : AppWidgetProvider() {
     companion object {
         const val ACTION_ITEM = "com.igor.caldo.widget.ITEM"
         private const val ACTION_TAB = "com.igor.caldo.widget.TAB"
+        private const val ACTION_DAY = "com.igor.caldo.widget.DAY"
         private const val EXTRA_TAB = "tab"
+        private const val EXTRA_DAY = "day"
+        private const val OP_CHAT = "chat"
         // Named for what it first woke the widget for; kept, since a wake
         // already booked carries it.
         const val ACTION_WAKE = "com.igor.caldo.widget.MIDNIGHT"
@@ -262,6 +284,8 @@ class TodayWidget : AppWidgetProvider() {
 
         /** Read by [MainActivity]: the add button was tapped. */
         const val EXTRA_NEW_TASK = "caldo.new_task"
+        const val EXTRA_OPEN_TAB = "caldo.open_tab"
+        const val EXTRA_NEW_DAY = "caldo.new_day"
 
         /** Where the app leaves the copy, as `shared_preferences` writes it. */
         const val PREFS = "FlutterSharedPreferences"
@@ -279,8 +303,9 @@ class TodayWidget : AppWidgetProvider() {
          * one chosen in Caldo's Settings need not be that.
          */
         fun language(context: Context): Locale {
-            val copy = prefs(context).getString(KEY, null) ?: return Locale.getDefault()
-            val code = runCatching { JSONObject(copy).optString("lang") }.getOrNull()
+            val prefs = prefs(context)
+            val code = objectIn(prefs.getString(WidgetAppearance.KEY, null))?.optString("lang")
+                ?.takeIf { it.isNotEmpty() } ?: objectIn(prefs.getString(KEY, null))?.optString("lang")
             return if (code.isNullOrEmpty()) Locale.getDefault() else Locale(code)
         }
 
@@ -312,94 +337,212 @@ class TodayWidget : AppWidgetProvider() {
             for (id in ids) manager.updateAppWidget(id, views(context, manager, id))
         }
 
+        fun objectIn(value: String?): JSONObject? =
+            value?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+        private fun chats(context: Context): List<JSONObject> {
+            val account = WidgetAccount.read(context) ?: return emptyList()
+            val copy = objectIn(prefs(context).getString(WidgetAccount.CHATS, null)) ?: return emptyList()
+            if (!account.matches(copy)) return emptyList()
+            val rows = copy.optJSONArray("chats") ?: return emptyList()
+            return (0 until minOf(rows.length(), 8)).mapNotNull(rows::optJSONObject)
+        }
+
+        private fun widgetTap(context: Context, id: Int, action: String, key: String, value: String) =
+            PendingIntent.getBroadcast(
+                context,
+                id,
+                Intent(context, TodayWidget::class.java)
+                    .setAction(action)
+                    .setData(Uri.parse("caldo://widget/$key/$value"))
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                    .putExtra(key, value),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
+        private fun openTab(context: Context, tab: WidgetTab) = PendingIntent.getActivity(
+            context, tab.label, openApp(context, null).putExtra(EXTRA_OPEN_TAB, tab.key),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        private fun RemoteViews.tint(view: Int, colour: Int) = setInt(view, "setColorFilter", colour)
+
+        private fun RemoteViews.selected(context: Context, view: Int, active: Boolean) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                setCharSequence(view, "setStateDescription", if (active) context.getText(R.string.widget_tab_selected) else null)
+            }
+        }
+
         private fun views(context: Context, manager: AppWidgetManager, id: Int): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_today)
-            val words = speaking(context, language(context))
-            val tab = WidgetTab.fromKey(tabs(context).getString(id.toString(), null)) ?: WidgetTab.SCHEDULE
-            for (choice in WidgetTab.entries) {
-                val selected = choice == tab
-                views.setTextViewText(choice.button, words.getString(choice.label))
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    views.setCharSequence(
-                        choice.button,
-                        "setStateDescription",
-                        if (selected) words.getString(R.string.widget_tab_selected) else null,
-                    )
+            val locale = language(context)
+            val words = speaking(context, locale)
+            val appearance = WidgetAppearance(context)
+            val tab = WidgetTab.selected(tabs(context).getString(id.toString(), null), appearance.visible)
+            val today = LocalDate.now()
+            val week = WidgetTab.week(today, appearance.monday)
+            val day = week.firstOrNull { it.toString() == tabs(context).getString("day:$id", null) } ?: today
+            val agenda = tab == WidgetTab.TASKS || tab == WidgetTab.CALENDAR
+            val runs = if (agenda) TodayWidgetRuns(context, id, appearance, day.takeIf { tab == WidgetTab.CALENDAR })
+                .apply { load() } else null
+            if (runs != null) wake(context, runs.nextLate)
+            val overdue = runs?.hasOverdue ?: hasOverdue(context, today.toString())
+            views.setInt(
+                R.id.widget_ground, "setBackgroundColor",
+                if (tab == WidgetTab.CALENDAR) appearance.calendar else appearance.ground,
+            )
+            views.tint(R.id.widget_bar_fill, appearance.bar(tab))
+            views.tint(R.id.widget_bar_rim, appearance.rim)
+            views.removeAllViews(R.id.widget_tabs)
+            fun label(choice: WidgetTab) = appearance.label(choice.key, words.getString(choice.label))
+            for (choice in appearance.visible) {
+                val active = choice == tab
+                val ink = if (active) appearance.text else appearance.muted
+                val button = RemoteViews(context.packageName, R.layout.widget_tab)
+                button.setContentDescription(R.id.widget_tab, label(choice))
+                button.selected(words, R.id.widget_tab, active)
+                button.setTextViewText(R.id.widget_tab_label, label(choice))
+                button.setTextColor(R.id.widget_tab_label, ink)
+                button.setImageViewResource(R.id.widget_tab_icon, if (active) choice.activeIcon else choice.icon)
+                button.tint(R.id.widget_tab_icon, ink)
+                button.tint(R.id.widget_tab_selection, appearance.selection(tab))
+                button.setViewVisibility(R.id.widget_tab_selection, if (active) View.VISIBLE else View.GONE)
+                if (choice == WidgetTab.TASKS) {
+                    button.setViewVisibility(R.id.widget_tab_tick, View.VISIBLE)
+                    button.setInt(R.id.widget_tab_tick, "setImageAlpha", if (active) 255 else 175)
                 }
-                views.setInt(
-                    choice.button,
-                    "setBackgroundResource",
-                    if (selected) R.drawable.widget_tab_selected else 0,
-                )
-                views.setTextColor(choice.button, if (selected) 0xFFE9E9EB.toInt() else 0xFFB0B0B8.toInt())
-                views.setOnClickPendingIntent(
-                    choice.button,
-                    PendingIntent.getBroadcast(
-                        context,
-                        id,
-                        Intent(context, TodayWidget::class.java)
-                            .setAction(ACTION_TAB)
-                            .setData(Uri.parse("caldo://widget/tab/${choice.key}"))
-                            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                            .putExtra(EXTRA_TAB, choice.key),
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                    ),
-                )
+                val lateTab = if (appearance.hasSchedule) WidgetTab.TASKS else WidgetTab.CALENDAR
+                val dot = overdue && choice == lateTab
+                button.setViewVisibility(R.id.widget_tab_dot, if (dot) View.VISIBLE else View.GONE)
+                button.tint(R.id.widget_tab_dot, appearance.overdue)
+                button.setOnClickPendingIntent(R.id.widget_tab, widgetTap(context, id, ACTION_TAB, EXTRA_TAB, choice.key))
+                views.addView(R.id.widget_tabs, button)
             }
-            views.setTextViewText(R.id.widget_empty, words.getString(tab.empty))
-            views.setContentDescription(R.id.widget_add, words.getString(R.string.widget_new_task))
-            val runs = TodayWidgetRuns(context, id, tab).apply { load() }
-            if (tab != WidgetTab.NO_DATE) wake(context, runs.nextLate)
-            val width = cardWidth(context, manager, id)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                // The agenda is the one row of a list, which scrolls it; the
-                // row keeps its id and its layout, so the launcher draws the
-                // new one over the view it has rather than making another.
-                val page = RemoteViews(context.packageName, R.layout.widget_page)
-                runs.addTo(page, R.id.widget_page, width)
-                views.setRemoteAdapter(
-                    R.id.widget_list,
-                    RemoteViews.RemoteCollectionItems.Builder()
-                        .addItem(tab.button.toLong(), page)
-                        .setHasStableIds(true)
-                        .setViewTypeCount(1)
-                        .build(),
+
+            val header = when (tab) {
+                WidgetTab.TASKS -> appearance.label("schedule", words.getString(R.string.widget_schedule))
+                WidgetTab.CALENDAR -> capitalised(
+                    day.format(DateTimeFormatter.ofPattern(pattern(locale, "yMMMM", "MMMM yyyy"), locale)), locale,
                 )
-                // Inside a list a card cannot carry an intent of its own:
-                // each fills in which task and which tap, on this one.
+                else -> label(tab)
+            }
+            views.setTextViewText(R.id.widget_title_bar, header)
+            views.setTextColor(R.id.widget_title_bar, appearance.text)
+            views.setOnClickPendingIntent(R.id.widget_title_bar, openTab(context, tab))
+            views.setViewVisibility(R.id.widget_add, if (agenda) View.VISIBLE else View.GONE)
+            views.tint(R.id.widget_add_icon, appearance.text)
+            views.tint(R.id.widget_add_fill, appearance.bar(tab))
+            views.tint(R.id.widget_add_rim, appearance.rim)
+            views.setContentDescription(R.id.widget_add, words.getString(R.string.widget_new_task))
+            views.setOnClickPendingIntent(
+                R.id.widget_add,
+                PendingIntent.getActivity(
+                    context, 2, openApp(context, null).putExtra(EXTRA_NEW_TASK, true)
+                        .putExtra(EXTRA_NEW_DAY, day.toString().takeIf { tab == WidgetTab.CALENDAR }),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+
+            views.setViewVisibility(R.id.widget_week, if (tab == WidgetTab.CALENDAR) View.VISIBLE else View.GONE)
+            views.removeAllViews(R.id.widget_week)
+            if (tab == WidgetTab.CALENDAR) {
+                val weekday = DateTimeFormatter.ofPattern("EEE", locale)
+                val date = DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL).withLocale(locale)
+                for (d in week) {
+                    val cell = RemoteViews(context.packageName, R.layout.widget_day)
+                    cell.setTextViewText(R.id.widget_weekday, d.format(weekday))
+                    cell.setTextColor(R.id.widget_weekday, if (d.dayOfWeek == DayOfWeek.SUNDAY) appearance.weekend else appearance.muted)
+                    cell.setTextViewText(R.id.widget_day_number, d.format(DateTimeFormatter.ofPattern("d", locale)))
+                    cell.setTextColor(R.id.widget_day_number, if (d.dayOfWeek == DayOfWeek.SUNDAY) appearance.weekend else appearance.text)
+                    cell.setContentDescription(R.id.widget_day, d.format(date))
+                    cell.selected(words, R.id.widget_day, d == day)
+                    cell.setViewVisibility(R.id.widget_day_dot, if (d == day) View.VISIBLE else View.INVISIBLE)
+                    cell.tint(R.id.widget_day_dot, appearance.text)
+                    cell.setOnClickPendingIntent(R.id.widget_day, widgetTap(context, id, ACTION_DAY, EXTRA_DAY, d.toString()))
+                    views.addView(R.id.widget_week, cell)
+                }
+            }
+
+            val agents = if (tab == WidgetTab.AGENTS) chats(context) else emptyList()
+            val hasRows = runs?.isEmpty == false || agents.isNotEmpty()
+            fun populate(parent: RemoteViews, container: Int) {
+                if (runs != null) {
+                    runs.addTo(parent, container, cardWidth(context, manager, id))
+                } else {
+                    parent.removeAllViews(container)
+                    if (agents.isNotEmpty()) parent.addView(container, agentRows(context, agents, appearance))
+                }
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
+                if (hasRows) {
+                    val page = RemoteViews(context.packageName, R.layout.widget_page)
+                    populate(page, R.id.widget_page)
+                    items.addItem(tab.ordinal * 100L + if (tab == WidgetTab.CALENDAR) day.dayOfMonth else 0, page)
+                }
+                views.setRemoteAdapter(R.id.widget_list, items.build())
                 views.setPendingIntentTemplate(
                     R.id.widget_list,
                     PendingIntent.getBroadcast(
-                        context,
-                        0,
-                        Intent(context, TodayWidget::class.java).setAction(ACTION_ITEM),
+                        context, 0, Intent(context, TodayWidget::class.java).setAction(ACTION_ITEM),
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
                     ),
                 )
             } else {
-                runs.addTo(views, R.id.widget_runs, width)
+                populate(views, R.id.widget_runs)
             }
-            views.setViewVisibility(R.id.widget_content, if (runs.isEmpty) View.GONE else View.VISIBLE)
-            views.setViewVisibility(R.id.widget_empty, if (runs.isEmpty) View.VISIBLE else View.GONE)
-            views.setOnClickPendingIntent(
-                R.id.widget_empty,
-                PendingIntent.getActivity(
-                    context,
-                    1,
-                    openApp(context, null),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
-            views.setOnClickPendingIntent(
-                R.id.widget_add,
-                PendingIntent.getActivity(
-                    context,
-                    2,
-                    openApp(context, null).putExtra(EXTRA_NEW_TASK, true),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
+            val open = words.getString(R.string.widget_open)
+            val empty = when (tab) {
+                WidgetTab.TASKS -> words.getString(R.string.widget_nothing)
+                WidgetTab.CALENDAR -> appearance.label("emptyDay", words.getString(R.string.widget_nothing_on_day))
+                WidgetTab.VAULT -> appearance.label("vaultLocked", words.getString(R.string.widget_vault_locked)) + "\n" + open
+                WidgetTab.SETTINGS -> open
+                WidgetTab.AGENTS -> if (WidgetAccount.read(context) == null)
+                    appearance.label("agentsSignIn", words.getString(R.string.widget_agents_sign_in))
+                else appearance.label("noChats", words.getString(R.string.widget_no_chats))
+            }
+            views.setTextViewText(R.id.widget_empty, empty)
+            views.setTextColor(R.id.widget_empty, appearance.muted)
+            views.setViewVisibility(R.id.widget_empty, if (hasRows) View.GONE else View.VISIBLE)
+            views.setOnClickPendingIntent(R.id.widget_empty, openTab(context, tab))
             return views
+        }
+
+        private fun agentRows(context: Context, chats: List<JSONObject>, appearance: WidgetAppearance): RemoteViews {
+            val rows = RemoteViews(context.packageName, R.layout.widget_agents)
+            for (chat in chats) {
+                val id = chat.optString("id")
+                val row = RemoteViews(context.packageName, R.layout.widget_agent)
+                row.setTextViewText(R.id.widget_agent_title, chat.optString("title"))
+                row.setTextColor(R.id.widget_agent_title, appearance.text)
+                row.tint(R.id.widget_agent_icon, appearance.muted)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    row.setOnClickFillInIntent(
+                        R.id.widget_agent, Intent().putExtra(EXTRA_OP, OP_CHAT).putExtra(Push.EXTRA_OPEN_CHAT, id),
+                    )
+                } else {
+                    row.setOnClickPendingIntent(
+                        R.id.widget_agent,
+                        PendingIntent.getBroadcast(
+                            context, 0, Intent(context, TodayWidget::class.java).setAction(ACTION_ITEM)
+                                .setData(Uri.parse("caldo://widget/chat/$id")).putExtra(EXTRA_OP, OP_CHAT)
+                                .putExtra(Push.EXTRA_OPEN_CHAT, id),
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                        ),
+                    )
+                }
+                rows.addView(R.id.widget_agents_rows, row)
+            }
+            return rows
+        }
+
+        private fun hasOverdue(context: Context, today: String): Boolean {
+            val rows = objectIn(prefs(context).getString(KEY, null))?.optJSONArray("tasks") ?: return false
+            return (0 until rows.length()).any {
+                val row = rows.getJSONObject(it)
+                !row.optBoolean("done") && !row.isNull("day") && row.optString("day") < today
+            }
         }
 
         /**

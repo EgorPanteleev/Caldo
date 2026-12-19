@@ -1,26 +1,33 @@
 package com.igor.caldo
 
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class WidgetTabTest {
     @Test
-    fun storedKeysRestoreTheSameTab() {
+    fun widgetUsesPhoneTabOrder() {
+        assertEquals(listOf("tasks", "calendar", "vault", "agents", "settings"), WidgetTab.entries.map { it.key })
         for (tab in WidgetTab.entries) assertEquals(tab, WidgetTab.fromKey(tab.key))
-        assertNull(WidgetTab.fromKey(null))
         assertNull(WidgetTab.fromKey("unknown"))
     }
 
     @Test
-    fun todayFollowsTheLocalDateWhileScheduleKeepsTheBacklogAndFuture() {
-        val today = "2026-12-19"
-        val yesterday = "2026-12-18"
-        val tomorrow = "2026-12-20"
-        val days = listOf(yesterday, today, tomorrow, null)
-        assertEquals(listOf(today), days.filter { WidgetTab.TODAY.shows(it, today) })
-        assertEquals(listOf(yesterday, today, tomorrow), days.filter { WidgetTab.SCHEDULE.shows(it, today) })
-        assertEquals(listOf(null), days.filter { WidgetTab.NO_DATE.shows(it, today) })
-        assertEquals(listOf(tomorrow), days.filter { WidgetTab.TODAY.shows(it, tomorrow) })
+    fun hiddenTabsAndOldDateFiltersFallBackToAVisibleTab() {
+        val visible = listOf(WidgetTab.TASKS, WidgetTab.AGENTS, WidgetTab.SETTINGS)
+        assertEquals(WidgetTab.AGENTS, WidgetTab.selected("agents", visible))
+        assertEquals(WidgetTab.TASKS, WidgetTab.selected("calendar", visible))
+        assertEquals(WidgetTab.TASKS, WidgetTab.selected("today", visible))
+        assertEquals(WidgetTab.SETTINGS, WidgetTab.selected("tasks", listOf(WidgetTab.SETTINGS)))
+    }
+
+    @Test
+    fun calendarUsesTheConfiguredWeekStartAcrossYears() {
+        val today = LocalDate.of(2027, 1, 1)
+        val week = WidgetTab.week(today, monday = true)
+        assertEquals(LocalDate.of(2026, 12, 28), week.first())
+        assertEquals(LocalDate.of(2027, 1, 3), week.last())
+        assertEquals(LocalDate.of(2026, 12, 27), WidgetTab.week(today, monday = false).first())
     }
 }

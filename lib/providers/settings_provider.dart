@@ -453,6 +453,7 @@ class SettingsProvider extends ChangeNotifier {
     await _holdBase();
     S.use(languageInForce);
     Dates.use24Hour = use24Hour;
+    await TodayWidget.publishAppearance(prefs, this);
     await _tellReminders();
     // Reminders are on out of the box, so the first run is where Android has
     // to be asked — nothing else in the app would ever ask, and a permission
@@ -552,6 +553,7 @@ class SettingsProvider extends ChangeNotifier {
     await _holdBase();
     S.use(languageInForce);
     Dates.use24Hour = use24Hour;
+    await TodayWidget.publishAppearance(prefs, this);
     await _tellReminders();
     notifyListeners();
   }
@@ -821,6 +823,14 @@ class SettingsProvider extends ChangeNotifier {
     if (fullScreenReminders != null) {
       _fullScreen = fullScreenReminders;
       await prefs.setBool(_kFullScreen, fullScreenReminders);
+    }
+    if (hiddenScreens != null ||
+        themeMode != null ||
+        look != null ||
+        weekStartsMonday != null ||
+        clearLanguage ||
+        language != null) {
+      await TodayWidget.publishAppearance(prefs, this);
     }
     if (reminders != null ||
         reminderMinutes != null ||
