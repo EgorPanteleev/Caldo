@@ -312,8 +312,14 @@ class _Page extends StatelessWidget {
   final String Function(S s) title;
   final _Rows rows;
   final _SurfacesPreview? preview;
+  final bool limitDesktopWidth;
 
-  const _Page({required this.title, required this.rows, this.preview});
+  const _Page({
+    required this.title,
+    required this.rows,
+    this.preview,
+    this.limitDesktopWidth = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -333,12 +339,19 @@ class _Page extends StatelessWidget {
                 children: pageRows,
               );
             }
-            return ListView(
+            final list = ListView(
               padding: const EdgeInsets.only(bottom: 24),
               children: [
                 ScreenHeader(title: title(s), showBack: true),
                 ...pageRows,
               ],
+            );
+            if (!limitDesktopWidth || !Desk.wideOf(context)) return list;
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: Desk.column),
+                child: list,
+              ),
             );
           },
         ),
@@ -469,82 +482,96 @@ List<Widget> _general(BuildContext context, SettingsProvider settings, S s) {
 }
 
 /// The theme and the accent.
-List<Widget> _appearance(
-  BuildContext context,
-  SettingsProvider settings,
-  S s,
-) => [
-  _Group(
-    children: [
-      _Row(
-        icon: Icons.contrast,
-        title: s.theme,
-        value: _themeNames(s)[settings.themeMode]!,
-        onTap: () async {
-          final mode = await choose(
-            context,
-            title: s.theme,
-            selected: settings.themeMode,
-            options: [
-              Option(
-                ThemeMode.dark,
-                s.themeDark,
-                icon: Icons.dark_mode_outlined,
-              ),
-              Option(
-                ThemeMode.light,
-                s.themeLight,
-                icon: Icons.light_mode_outlined,
-              ),
-              Option(
-                ThemeMode.system,
-                s.themeSystem,
-                icon: Icons.brightness_auto_outlined,
-              ),
-            ],
-          );
-          if (mode == null || !context.mounted) return;
-          // Cross-faded rather than snapped from one to the other.
-          void apply() => settings.update(themeMode: mode);
-          final switcher = ThemeSwitcher.of(context);
-          switcher == null ? apply() : switcher.change(apply);
-        },
+List<Widget> _appearance(BuildContext context, SettingsProvider settings, S s) {
+  final wide = Desk.wideOf(context);
+  final presets = _Row(
+    icon: Icons.bookmarks_outlined,
+    title: s.presets,
+    value: switch (settings.presetInForce) {
+      final preset? when wide && preset.isBuiltIn => null,
+      final preset? => _presetName(preset, s),
+      null => s.presetsHint,
+    },
+    onTap: () => Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _Page(
+          title: (s) => s.presets,
+          rows: _presets,
+          limitDesktopWidth: true,
+        ),
       ),
-      _AccentPicker(
-        title: s.accent,
-        selected: settings.accent,
-        onChanged: (accent) => settings.update(accent: accent),
+    ),
+  );
+  return [
+    if (wide) ...[
+      _PresetGallery(
+        title: s.presetsBuiltIn,
+        presets: LookPreset.builtIn,
+        active: settings.presetInForce,
+        apply: (preset) => _applyPreset(context, settings, preset),
       ),
-      _Row(
-        icon: Icons.blur_on_rounded,
-        title: s.surfaces,
-        value: s.surfacesHint,
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => _Page(
-              title: (s) => s.surfaces,
-              rows: _surfaces,
-              preview: const _SurfacesPreview(),
+      _Group(children: [presets]),
+    ],
+    _Group(
+      children: [
+        _Row(
+          icon: Icons.contrast,
+          title: s.theme,
+          value: _themeNames(s)[settings.themeMode]!,
+          onTap: () async {
+            final mode = await choose(
+              context,
+              title: s.theme,
+              selected: settings.themeMode,
+              options: [
+                Option(
+                  ThemeMode.dark,
+                  s.themeDark,
+                  icon: Icons.dark_mode_outlined,
+                ),
+                Option(
+                  ThemeMode.light,
+                  s.themeLight,
+                  icon: Icons.light_mode_outlined,
+                ),
+                Option(
+                  ThemeMode.system,
+                  s.themeSystem,
+                  icon: Icons.brightness_auto_outlined,
+                ),
+              ],
+            );
+            if (mode == null || !context.mounted) return;
+            // Cross-faded rather than snapped from one to the other.
+            void apply() => settings.update(themeMode: mode);
+            final switcher = ThemeSwitcher.of(context);
+            switcher == null ? apply() : switcher.change(apply);
+          },
+        ),
+        _AccentPicker(
+          title: s.accent,
+          selected: settings.accent,
+          onChanged: (accent) => settings.update(accent: accent),
+        ),
+        _Row(
+          icon: Icons.blur_on_rounded,
+          title: s.surfaces,
+          value: s.surfacesHint,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => _Page(
+                title: (s) => s.surfaces,
+                rows: _surfaces,
+                preview: const _SurfacesPreview(),
+              ),
             ),
           ),
         ),
-      ),
-      _Row(
-        icon: Icons.bookmarks_outlined,
-        title: s.presets,
-        value: switch (settings.presetInForce) {
-          final preset? => _presetName(preset, s),
-          null => s.presetsHint,
-        },
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => _Page(title: (s) => s.presets, rows: _presets),
-          ),
-        ),
-      ),
-    ],
-  ),
-];
+        if (!wide) presets,
+      ],
+    ),
+  ];
+}
 
 /// The week, the holidays and the phone's own calendars, a panel each.
 List<Widget> _calendar(BuildContext context, SettingsProvider settings, S s) {
