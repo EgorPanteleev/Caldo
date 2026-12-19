@@ -6068,8 +6068,11 @@ class _FileChip extends StatelessWidget {
             InkWell(
               onTap: image == null
                   ? null
-                  : () =>
-                        showPhotoViewer(context, image: image, name: file.name),
+                  : () => showPhotoViewer(
+                      context,
+                      image: () => image,
+                      name: file.name,
+                    ),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(4, 4, 0, 4),
                 child: Row(

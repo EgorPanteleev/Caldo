@@ -1347,6 +1347,8 @@ class _SharedPhotoState extends State<_SharedPhoto> {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
+    final feed = widget.feed;
+    final object = widget.object;
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: SurfaceBox(
@@ -1373,7 +1375,7 @@ class _SharedPhotoState extends State<_SharedPhoto> {
             return InkWell(
               onTap: () => showPhotoViewer(
                 context,
-                image: photo.image,
+                image: () async => (await feed.photo(object)).image,
                 preview: preview,
                 name: widget.name,
                 caption: widget.caption,
