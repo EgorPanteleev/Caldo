@@ -52,16 +52,16 @@ deno test supabase/functions
 
 The Flutter and SQL compatibility fixtures pin representative v2.31.1 chat and task payloads. The Flutter tests use current app and worker readers. The SQL test exercises the prior enqueue and transcript contract against the current schema under row-level security. These are contract checks. Installed older binaries and live Realtime delivery across versions require separate smoke testing.
 
-The Android job runs the foreground/headless engine handoff fixture. With the Android SDK configured and Flutter dependencies installed, prepare the Gradle wrapper and run the focused JVM check.
+The Android job runs the JVM tests for foreground/headless engine handoff and home-screen widget tabs. With the Android SDK configured and Flutter dependencies installed, prepare the Gradle wrapper and run the tests.
 
 ```sh
 flutter build apk --debug --config-only --no-pub
 cd android
-./gradlew --no-daemon :app:testDebugUnitTest --tests com.igor.caldo.SyncEnginesTest
+./gradlew --no-daemon :app:testDebugUnitTest
 ./gradlew --stop
 ```
 
-The JVM test covers engine coordination. WorkManager on a physical device, real push delivery, APK installation, and release packaging are outside the CI checks.
+Launcher rendering, WorkManager on a physical device, real push delivery, APK installation, and release packaging are outside the CI checks.
 
 ## Backups
 

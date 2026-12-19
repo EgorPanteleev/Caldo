@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Ciò che è in ritardo e ciò che arriva, da spuntare dalla schermata Home</string>
+    <string name="widget_description">Le attività di oggi, l’agenda e le attività senza data sulla schermata Home</string>
     <string name="widget_schedule">Agenda</string>
     <string name="widget_overdue">In ritardo</string>
     <string name="widget_today">Oggi</string>
     <string name="widget_tomorrow">Domani</string>
     <string name="widget_nothing">Niente in programma</string>
+    <string name="widget_no_date">Senza data</string>
+    <string name="widget_nothing_undated">Nessuna attività senza data</string>
+    <string name="widget_tab_selected">Selezionata</string>
     <string name="widget_all_day">Tutto il giorno</string>
     <string name="widget_new_task">Nuova attività</string>
     <string name="widget_nothing_today">Niente per oggi</string>

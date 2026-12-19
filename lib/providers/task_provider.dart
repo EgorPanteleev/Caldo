@@ -116,6 +116,7 @@ class TaskProvider extends ChangeNotifier {
     overdue: _allOverdue,
     upcoming: _allUpcoming,
     upcomingByDay: _allUpcomingByDay,
+    undated: _allUndated,
   );
 
   /// The group a task goes into when nothing says otherwise — the oldest,

@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Lo atrasado y lo que viene, para marcar desde la pantalla de inicio</string>
+    <string name="widget_description">Las tareas de hoy, la agenda y las tareas sin fecha en la pantalla de inicio</string>
     <string name="widget_schedule">Agenda</string>
     <string name="widget_overdue">Atrasadas</string>
     <string name="widget_today">Hoy</string>
     <string name="widget_tomorrow">Mañana</string>
     <string name="widget_nothing">Nada programado</string>
+    <string name="widget_no_date">Sin fecha</string>
+    <string name="widget_nothing_undated">No hay tareas sin fecha</string>
+    <string name="widget_tab_selected">Seleccionada</string>
     <string name="widget_all_day">Todo el día</string>
     <string name="widget_new_task">Nueva tarea</string>
     <string name="widget_nothing_today">Nada para hoy</string>

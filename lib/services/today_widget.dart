@@ -73,9 +73,7 @@ class TodayWidget {
     }
   }
 
-  /// Writes the full [agenda]: the overdue backlog and then the dated
-  /// days in order, each in the order its screen shows it. Undated tasks
-  /// stay out — the widget is about what is due.
+  /// Writes the backlog, dated days, and undated tasks in Schedule order.
   static Future<void> publish(TaskAgenda agenda) async {
     if (!_enabled) return;
     _last = agenda;
@@ -85,6 +83,7 @@ class TodayWidget {
         for (final day in agenda.upcomingByDay.keys.toList()..sort())
           for (final task in agenda.upcomingByDay[day]!)
             _row(task, agenda.lists),
+        for (final task in agenda.undated) _row(task, agenda.lists),
       ];
       // Written every time, though most re-reads of the lists change
       // nothing the widget shows: Android only reports a value that differs
@@ -119,12 +118,14 @@ class TodayWidget {
   }
 
   static Map<String, Object?> _row(Task task, List<TaskList> lists) {
-    final due = task.due!;
+    final due = task.due;
     return {
       'id': task.id,
       'title': task.title,
-      'day': (task.dueDate ?? CivilDate.of(due)).toString(),
-      'time': task.hasTime ? due.hour * 60 + due.minute : null,
+      'day': due == null
+          ? null
+          : (task.dueDate ?? CivilDate.of(due)).toString(),
+      'time': task.hasTime && due != null ? due.hour * 60 + due.minute : null,
       'end': switch (task.end) {
         final end? => end.hour * 60 + end.minute,
         null => null,
