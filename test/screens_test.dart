@@ -233,6 +233,24 @@ void main() {
     expect(find.text('Overdue'), findsOneWidget);
   });
 
+  testWidgets('Settings lets users retry a failed update check', (
+    tester,
+  ) async {
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    final check = find.text('Check for updates');
+    await tester.drag(find.byType(ListView), const Offset(0, -350));
+    await tester.pumpAndSettle();
+    expect(check.hitTestable(), findsOneWidget);
+    await tester.tap(check);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Couldn’t check for updates. Tap to try again.'),
+      findsOne,
+    );
+    expect(find.text('Caldo is up to date'), findsNothing);
+    expect(check.hitTestable(), findsOneWidget);
+  });
+
   testWidgets('settings is a list of pages, and each one opens', (
     tester,
   ) async {

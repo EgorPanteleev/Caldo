@@ -31,6 +31,12 @@ const Map<String, Object> es = {
   'updateOut': "Ya está Caldo {version}",
   'downloading': "Descargando… {percent} %",
   'updateReady': "Hay una versión nueva",
+  'checkForUpdates': "Buscar actualizaciones",
+  'checkingUpdates': "Buscando actualizaciones…",
+  'upToDate': "Caldo está al día",
+  'updateCheckFailed':
+      "No se pudo buscar actualizaciones. Toca para reintentar.",
+  'updateInProgress': "Ya hay una actualización en curso",
   'updateImportantLine': "Actualización importante: instálala",
   'updateRequired': "Caldo no se puede usar hasta instalar esta actualización",
   'updateImportant': "Importante",

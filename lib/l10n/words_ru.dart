@@ -31,6 +31,12 @@ const Map<String, Object> ru = {
   'updateOut': "Вышла Caldo {version}",
   'downloading': "Загрузка… {percent}%",
   'updateReady': "Новая версия готова",
+  'checkForUpdates': "Проверить обновления",
+  'checkingUpdates': "Проверяем обновления…",
+  'upToDate': "Установлена последняя версия Caldo",
+  'updateCheckFailed':
+      "Не удалось проверить обновления. Нажмите, чтобы повторить.",
+  'updateInProgress': "Обновление уже выполняется",
   'updateImportantLine': "Важное обновление — установите его",
   'updateRequired':
       "Caldo можно будет использовать только после этого обновления",

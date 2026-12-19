@@ -31,6 +31,12 @@ const Map<String, Object> uk = {
   'updateOut': "Вийшла Caldo {version}",
   'downloading': "Завантаження… {percent}%",
   'updateReady': "Нова версія готова",
+  'checkForUpdates': "Перевірити оновлення",
+  'checkingUpdates': "Перевіряємо оновлення…",
+  'upToDate': "Встановлено останню версію Caldo",
+  'updateCheckFailed':
+      "Не вдалося перевірити оновлення. Торкніться, щоб повторити.",
+  'updateInProgress': "Оновлення вже триває",
   'updateImportantLine': "Важливе оновлення — встановіть його",
   'updateRequired':
       "Caldo можна буде використовувати лише після цього оновлення",

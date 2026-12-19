@@ -187,6 +187,11 @@ class S {
   String updateOut(String version) => _fill('updateOut', {'version': version});
   String downloading(int percent) => _fill('downloading', {'percent': percent});
   String get updateReady => _word('updateReady');
+  String get checkForUpdates => _word('checkForUpdates');
+  String get checkingUpdates => _word('checkingUpdates');
+  String get upToDate => _word('upToDate');
+  String get updateCheckFailed => _word('updateCheckFailed');
+  String get updateInProgress => _word('updateInProgress');
   String get updateImportantLine => _word('updateImportantLine');
   String get updateRequired => _word('updateRequired');
   String get updateImportant => _word('updateImportant');
