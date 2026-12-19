@@ -758,6 +758,8 @@ const Map<String, Object> it = {
   'chatEditing': "Modifica in corso",
   'chatCopy': "Copia",
   'chatCopied': "Copiato",
+  'chatReaction': "Reazione",
+  'chatReactionFailed': "Impossibile salvare la reazione. Riprova.",
   'chatAttachFiles': "Allega",
   'chatFileTooBig': "Oltre 50 MB, non può andare in una chat: {name}",
   'chatFilesFailed':

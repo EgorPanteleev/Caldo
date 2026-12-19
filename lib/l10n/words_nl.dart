@@ -754,6 +754,9 @@ const Map<String, Object> nl = {
   'chatEditing': "Bewerken",
   'chatCopy': "Kopiëren",
   'chatCopied': "Gekopieerd",
+  'chatReaction': "Reactie",
+  'chatReactionFailed':
+      "De reactie kon niet worden opgeslagen. Probeer het opnieuw.",
   'chatAttachFiles': "Bijvoegen",
   'chatFileTooBig': "Groter dan 50 MB, kan niet naar een chat: {name}",
   'chatFilesFailed':

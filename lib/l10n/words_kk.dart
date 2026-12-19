@@ -744,6 +744,8 @@ const Map<String, Object> kk = {
   'chatEditing': "Өңдеу",
   'chatCopy': "Көшіру",
   'chatCopied': "Көшірілді",
+  'chatReaction': "Реакция",
+  'chatReactionFailed': "Реакцияны сақтау мүмкін болмады. Қайталап көріңіз.",
   'chatAttachFiles': "Тіркеу",
   'chatFileTooBig': "50 МБ-тан асады, чатқа жіберілмейді: {name}",
   'chatFilesFailed':

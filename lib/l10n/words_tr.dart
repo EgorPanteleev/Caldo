@@ -739,6 +739,8 @@ const Map<String, Object> tr = {
   'chatEditing': "Düzenleniyor",
   'chatCopy': "Kopyala",
   'chatCopied': "Kopyalandı",
+  'chatReaction': "Tepki",
+  'chatReactionFailed': "Tepki kaydedilemedi. Tekrar dene.",
   'chatAttachFiles': "Ekle",
   'chatFileTooBig': "50 MB'tan büyük, sohbete gönderilemez: {name}",
   'chatFilesFailed':

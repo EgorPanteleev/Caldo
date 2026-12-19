@@ -75,9 +75,8 @@ class TalkView extends StatefulWidget {
   /// item at the foot.
   final List<TalkMark> marks;
 
-  /// A tap on a message of the user's own: what can be done to it (edit,
-  /// copy); null where nothing is offered.
-  final void Function(ChatItem item, BuildContext bubble, bool read)? onSaid;
+  /// Opens the actions for a message.
+  final void Function(ChatItem item, BuildContext bubble, bool read)? onMessage;
 
   const TalkView({
     super.key,
@@ -93,7 +92,7 @@ class TalkView extends StatefulWidget {
     this.bottomOverlap = 0,
     this.unread,
     this.marks = const [],
-    this.onSaid,
+    this.onMessage,
   });
 
   @override
@@ -632,28 +631,80 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
       return _Spaced(
         key: ValueKey(item.id),
         top: above == null ? 0 : 8,
-        child: _ChatAttachments(
-          feed: widget.feed,
-          files: files,
-          right: item.kind == 'user',
-          caption: item.text,
-          at: at,
-          stamp: stamp,
+        child: _withReaction(
+          item,
+          i,
+          _ChatAttachments(
+            feed: widget.feed,
+            files: files,
+            right: item.kind == 'user',
+            caption: item.text,
+            at: at,
+            stamp: stamp,
+            onActions: _reactionActions(item, i),
+          ),
         ),
       );
     }
     final shown = _shown(item, i, live);
+    final actions = item.kind == 'user' && item.body['sender'] is! Map
+        ? null // The outgoing bubble provides its own anchor.
+        : _reactionActions(item, i);
+    final message = actions == null
+        ? shown
+        : _MessageActions(onActions: actions, child: shown);
     return _Spaced(
       key: ValueKey(item.id),
       top: above == null ? 0 : (close ? 4 : 14),
       // The user's own words carry their time inside their bubble.
-      child:
-          stamp &&
-              at != null &&
-              !_carriedOn(item) &&
-              !(item.kind == 'user' && item.body['sender'] is! Map)
-          ? _Stamped(at: at, right: false, child: shown)
-          : shown,
+      child: _withReaction(
+        item,
+        i,
+        stamp &&
+                at != null &&
+                !_carriedOn(item) &&
+                !(item.kind == 'user' && item.body['sender'] is! Map)
+            ? _Stamped(at: at, right: false, child: message)
+            : message,
+      ),
+    );
+  }
+
+  ValueChanged<BuildContext>? _reactionActions(ChatItem item, int i) =>
+      widget.onMessage != null &&
+          widget.feed.canReact(item) &&
+          !_carriedOn(item) &&
+          item.body['edit'] == null
+      ? (bubble) => widget.onMessage!(item, bubble, _layout.answered(i))
+      : null;
+
+  Widget _withReaction(ChatItem item, int i, Widget message) {
+    final emoji = item.reaction?.emoji;
+    if (emoji == null) return message;
+    final actions = _reactionActions(item, i);
+    final right = item.kind == 'user' && item.body['sender'] is! Map;
+    final p = AppTheme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        message,
+        Align(
+          alignment: right ? Alignment.centerRight : Alignment.centerLeft,
+          child: SelectionContainer.disabled(
+            child: Builder(
+              builder: (context) => IconButton(
+                tooltip: S.of(context).chatReaction,
+                style: IconButton.styleFrom(
+                  backgroundColor: p.panelHi,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+                onPressed: actions == null ? null : () => actions(context),
+                icon: Text(emoji, style: const TextStyle(fontSize: 16)),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -680,9 +731,9 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
       read: _layout.answered(i),
       pending: TalkFeed.pending(item),
       edited: item.body['edited'] == true,
-      onTap: widget.onSaid == null || item.body['sender'] is Map
+      onTap: widget.onMessage == null || item.body['sender'] is Map
           ? null
-          : (bubble) => widget.onSaid!(item, bubble, _layout.answered(i)),
+          : (bubble) => widget.onMessage!(item, bubble, _layout.answered(i)),
     ),
     'text' when item.body['files'] is List => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -892,6 +943,21 @@ class _Spaced extends StatelessWidget {
       Padding(padding: EdgeInsets.fromLTRB(16, top, 16, 0), child: child);
 }
 
+class _MessageActions extends StatelessWidget {
+  final ValueChanged<BuildContext> onActions;
+  final Widget child;
+
+  const _MessageActions({required this.onActions, required this.child});
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: () => onActions(context),
+    onSecondaryTapUp: (_) => onActions(context),
+    child: child,
+  );
+}
+
 /// A chat input from the user, a subscription, or another assistant.
 class _Said extends StatelessWidget {
   final String text;
@@ -949,12 +1015,7 @@ class _Said extends StatelessWidget {
         right: true,
         child: onTap == null
             ? bubble
-            : Builder(
-                builder: (context) => GestureDetector(
-                  onTap: () => onTap!(context),
-                  child: bubble,
-                ),
-              ),
+            : _MessageActions(onActions: onTap!, child: bubble),
       );
     }
 
@@ -1214,6 +1275,7 @@ class _ChatAttachments extends StatelessWidget {
   final String caption;
   final DateTime? at;
   final bool stamp;
+  final ValueChanged<BuildContext>? onActions;
 
   const _ChatAttachments({
     required this.feed,
@@ -1222,6 +1284,7 @@ class _ChatAttachments extends StatelessWidget {
     this.caption = '',
     this.at,
     this.stamp = false,
+    this.onActions,
   });
 
   @override
@@ -1243,6 +1306,7 @@ class _ChatAttachments extends StatelessWidget {
                   caption: identical(file, files.last) ? caption : '',
                   at: at,
                   stamp: stamp && identical(file, files.last),
+                  onActions: onActions,
                 )
               : _FileLabel(
                   name: '${file['name']}',
@@ -1290,6 +1354,7 @@ class _ChatPhoto extends StatefulWidget {
   final String caption;
   final DateTime? at;
   final bool stamp;
+  final ValueChanged<BuildContext>? onActions;
 
   const _ChatPhoto({
     super.key,
@@ -1300,6 +1365,7 @@ class _ChatPhoto extends StatefulWidget {
     required this.caption,
     required this.at,
     required this.stamp,
+    this.onActions,
   });
 
   @override
@@ -1445,7 +1511,8 @@ class _ChatPhotoState extends State<_ChatPhoto> {
 
             // The user's own in their bubble's surface, an agent's among
             // its cards.
-            return SurfaceBox(
+            final onActions = widget.onActions;
+            final card = SurfaceBox(
               surface: widget.right ? Surface.bubble : Surface.chatCards,
               radius: BorderRadius.circular(16),
               colour: p.panelHi,
@@ -1469,7 +1536,13 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              preview,
+                              onActions == null
+                                  ? preview
+                                  : GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onLongPress: () => onActions(context),
+                                      child: preview,
+                                    ),
                               if (!hasCaption && stamp != null)
                                 Positioned(
                                   right: 6,
@@ -1523,6 +1596,9 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                 ),
               ),
             );
+            return onActions == null
+                ? card
+                : _MessageActions(onActions: onActions, child: card);
           },
         );
       },

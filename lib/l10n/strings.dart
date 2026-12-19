@@ -585,6 +585,8 @@ class S {
   String get chatEditing => _word('chatEditing');
   String get chatCopy => _word('chatCopy');
   String get chatCopied => _word('chatCopied');
+  String get chatReaction => _word('chatReaction');
+  String get chatReactionFailed => _word('chatReactionFailed');
   String get chatToTerminal => _word('chatToTerminal');
   String get chatToChat => _word('chatToChat');
   String get chatInTerminalNow => _word('chatInTerminalNow');
