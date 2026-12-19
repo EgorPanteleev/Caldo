@@ -1377,7 +1377,7 @@ class _SettingsPainter extends CustomPainter {
         ..addOval(
           Rect.fromCircle(
             center: Offset.zero,
-            radius: _ringRadius - _strokeWidth / 2,
+            radius: _ringRadius + _strokeWidth / 2,
           ),
         );
 
