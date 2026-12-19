@@ -142,6 +142,71 @@ void main() {
     await drain(tester);
   });
 
+  testWidgets('Vault fills the padlock around its keyhole when selected', (
+    tester,
+  ) async {
+    await pumpApp(tester, wide);
+
+    Finder inNavigation(Key key, Finder matching) =>
+        find.descendant(of: find.byKey(key), matching: matching);
+
+    Future<void> expectPadlock(Key key, {required bool selected}) async {
+      final glyph = inNavigation(key, find.byType(VaultGlyph));
+      expect(tester.getSize(glyph), const Size.square(22));
+      final palette = AppTheme.of(tester.element(glyph));
+      expect(
+        tester.widget<VaultGlyph>(glyph).color,
+        selected ? palette.text : palette.muted,
+      );
+      final painter = tester
+          .widget<CustomPaint>(
+            find.descendant(of: glyph, matching: find.byType(CustomPaint)),
+          )
+          .painter!;
+      final opacity = await tester.runAsync(() async {
+        const ratio = 4;
+        const size = 22 * ratio;
+        final recorder = ui.PictureRecorder();
+        painter.paint(
+          Canvas(recorder)..scale(ratio.toDouble()),
+          const Size.square(22),
+        );
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(size, size);
+        picture.dispose();
+        final bytes = (await image.toByteData())!;
+        image.dispose();
+        int alpha(int x, int y) =>
+            bytes.getUint8(((y * ratio) * size + x * ratio) * 4 + 3);
+        return (
+          shackle: alpha(11, 3),
+          gap: alpha(11, 6),
+          body: alpha(7, 14),
+          keyhole: alpha(11, 13),
+          stem: alpha(11, 16),
+        );
+      });
+      expect(
+        opacity,
+        selected
+            ? (shackle: 255, gap: 0, body: 255, keyhole: 0, stem: 0)
+            : (shackle: 255, gap: 0, body: 0, keyhole: 255, stem: 255),
+      );
+    }
+
+    await expectPadlock(deskSidebarKey, selected: false);
+    await show(tester, 'Vault');
+    await expectPadlock(deskSidebarKey, selected: true);
+
+    tester.view.physicalSize = const Size(390, 800);
+    await tester.pumpAndSettle();
+    await expectPadlock(tabBarKey, selected: true);
+    await tester.tap(inNavigation(tabBarKey, find.text('Tasks')));
+    await tester.pumpAndSettle();
+    await expectPadlock(tabBarKey, selected: false);
+    await drain(tester);
+  }, variant: linux);
+
   testWidgets('Agents fills the terminal around its prompt when selected', (
     tester,
   ) async {
