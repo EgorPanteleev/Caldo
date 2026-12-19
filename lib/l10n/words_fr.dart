@@ -362,6 +362,16 @@ const Map<String, Object> fr = {
   'backupLast': "Dernière sauvegarde : {day}",
   'backupSave': "Enregistrer une sauvegarde",
   'backupSaveHint': "Tâches, groupes, réglages et pièces jointes disponibles",
+  'backupImport': "Copier depuis une sauvegarde",
+  'backupImportDestination': "Copier vers {account} sur {server}",
+  'backupImportCounts': "{tasks} dans {groups} de la sauvegarde du {day}.",
+  'backupImportFiles': "Fichiers inclus ({files}), ignorés ({skipped}).",
+  'backupImportScope':
+      "Des copies sont ajoutées. Les tâches sources et existantes sont conservées. Coffre, historique, jours spéciaux, affectations aux agents et réglages sont exclus. Seuls les fichiers inclus respectant la limite de synchronisation sont copiés.",
+  'backupImportAccount':
+      "Connectez-vous sur un appareil dont les tâches appartiennent au compte de destination, puis relancez l’import.",
+  'backupImportDone': "Copié. Caldo synchronisera dès que possible.",
+  'backupImportAlready': "Cette sauvegarde a déjà été copiée vers ce compte.",
   'backupRestore': "Restaurer une sauvegarde",
   'backupRestoreHint': "Remplacer tout ici par un fichier enregistré",
   'backupNote':

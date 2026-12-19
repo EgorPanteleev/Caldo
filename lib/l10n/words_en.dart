@@ -343,6 +343,16 @@ const Map<String, Object> en = {
   'backupLast': "Last saved {day}",
   'backupSave': "Save a backup",
   'backupSaveHint': "Tasks, groups, settings and available attachments",
+  'backupImport': "Copy from backup",
+  'backupImportDestination': "Copy to {account} on {server}",
+  'backupImportCounts': "{tasks} in {groups} from {day}.",
+  'backupImportFiles': "Files included ({files}), files skipped ({skipped}).",
+  'backupImportScope':
+      "This adds copies. The source and existing tasks stay intact. Vault, history, special days, agent assignments and settings are excluded. Only bundled files within the sync size limit are copied.",
+  'backupImportAccount':
+      "Sign in on a device whose tasks belong to the destination account, then open the import again.",
+  'backupImportDone': "Copied. Caldo will sync when it can.",
+  'backupImportAlready': "This backup was already copied to this account.",
   'backupRestore': "Restore from a backup",
   'backupRestoreHint': "Replace everything here with a saved file",
   'backupNote':

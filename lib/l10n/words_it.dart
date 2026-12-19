@@ -361,6 +361,16 @@ const Map<String, Object> it = {
   'backupLast': "Ultimo salvataggio: {day}",
   'backupSave': "Salva un backup",
   'backupSaveHint': "Attività, gruppi, impostazioni e allegati disponibili",
+  'backupImport': "Copia da un backup",
+  'backupImportDestination': "Copia in {account} su {server}",
+  'backupImportCounts': "{tasks} in {groups} dal backup del {day}.",
+  'backupImportFiles': "File inclusi ({files}), ignorati ({skipped}).",
+  'backupImportScope':
+      "Vengono aggiunte copie. Le attività di origine e quelle esistenti vengono conservate. Cassaforte, cronologia, giorni speciali, assegnazioni agli agenti e impostazioni sono esclusi. Si copiano solo i file inclusi entro il limite di sincronizzazione.",
+  'backupImportAccount':
+      "Accedi su un dispositivo le cui attività appartengono all’account di destinazione e riapri l’importazione.",
+  'backupImportDone': "Copiato. Caldo sincronizzerà appena possibile.",
+  'backupImportAlready': "Questo backup è già stato copiato in questo account.",
   'backupRestore': "Ripristina da un backup",
   'backupRestoreHint': "Sostituisci tutto qui con un file salvato",
   'backupNote':

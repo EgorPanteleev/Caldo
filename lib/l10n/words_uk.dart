@@ -363,6 +363,16 @@ const Map<String, Object> uk = {
   'backupLast': "Збережено: {day}",
   'backupSave': "Зберегти копію",
   'backupSaveHint': "Завдання, групи, налаштування й доступні вкладення",
+  'backupImport': "Скопіювати з копії",
+  'backupImportDestination': "Копіювання в {account} на сервері {server}",
+  'backupImportCounts': "{tasks}, {groups}, копія від {day}.",
+  'backupImportFiles': "Файлів включено ({files}), пропущено ({skipped}).",
+  'backupImportScope':
+      "Буде додано копії. Вихідні та наявні завдання збережуться. Сховище, історія, особливі дні, призначення агентам і налаштування не копіюються. Копіюються лише файли з архіву в межах ліміту синхронізації.",
+  'backupImportAccount':
+      "Увійдіть на пристрої, завдання якого належать цільовому акаунту, й відкрийте імпорт знову.",
+  'backupImportDone': "Скопійовано. Caldo синхронізує дані, коли зможе.",
+  'backupImportAlready': "Цю копію вже імпортовано в цей акаунт.",
   'backupRestore': "Відновити з копії",
   'backupRestoreHint': "Замінити все тут збереженим файлом",
   'backupNote':

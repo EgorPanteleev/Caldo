@@ -3,17 +3,22 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
+import 'package:pointycastle/digests/sha256.dart';
 import 'package:sqflite/sqflite.dart' show DatabaseException;
 
 import '../db/database.dart';
 import '../models/task.dart';
+import '../models/task_list.dart';
 import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../utils/platform.dart';
 import 'attachments.dart';
 import 'backup_bundle.dart';
 import 'desktop.dart';
+import 'file_sync.dart';
 import 'sealing.dart';
+
+part 'backup_import.dart';
 
 /// Why a file could not be restored.
 enum BackupProblem {
@@ -420,6 +425,19 @@ class Backup {
       if (await staging.exists()) await staging.delete();
     } on FileSystemException {
       // The scratch copy is in an application-private temporary directory.
+    }
+  }
+
+  /// Previews supported data for a separate, additive copy into an account.
+  BackupImport prepareImport() {
+    try {
+      return BackupImport._from(this);
+    } on TypeError {
+      throw const BackupException(BackupProblem.notCaldo);
+    } on FormatException {
+      throw const BackupException(BackupProblem.notCaldo);
+    } on ArgumentError {
+      throw const BackupException(BackupProblem.notCaldo);
     }
   }
 
