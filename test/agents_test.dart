@@ -30,6 +30,7 @@ import 'package:caldo/widgets/chat_usage.dart';
 import 'package:caldo/widgets/glass.dart';
 import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/limit_ring.dart';
+import 'package:caldo/widgets/markdown_text.dart' show MarkdownText;
 import 'package:caldo/widgets/quick_add_bar.dart' show BarFoot, BarRoom;
 import 'package:caldo/widgets/selection.dart';
 import 'package:caldo/widgets/surface_box.dart';
@@ -49,6 +50,8 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase/supabase.dart';
 import 'package:xterm/xterm.dart';
+
+import 'support/text_runs.dart';
 
 /// What a talk said, as the worker would have sent it on.
 class _Heard implements TalkSink {
@@ -6435,21 +6438,24 @@ IFS= read -r unused
     Finder saidInTalk(String text) =>
         find.descendant(of: find.byType(TalkView), matching: find.text(text));
 
-    testWidgets('formats a selected chat draft and sends its Markdown', (
-      tester,
+    final draftField = find.byType(TextField);
+
+    TextEditingController draftOf(WidgetTester tester) =>
+        tester.widget<TextField>(draftField).controller!;
+
+    Future<void> formatSelection(
+      WidgetTester tester,
+      String words,
+      String action,
     ) async {
-      final sent = <String>[];
-      await openBegun(tester, id: 'formatted-draft', sent: sent);
-      final s = S.forCode('en');
-      final field = find.byType(TextField);
-      await tester.enterText(field, 'Please review this');
+      final draft = draftOf(tester);
+      final start = draft.text.indexOf(words);
+      draft.selection = TextSelection(
+        baseOffset: start,
+        extentOffset: start + words.length,
+      );
       final editable = tester.state<EditableTextState>(
         find.byType(EditableText),
-      );
-      final controller = tester.widget<TextField>(field).controller!;
-      controller.selection = const TextSelection(
-        baseOffset: 7,
-        extentOffset: 13,
       );
       editable.showToolbar();
       await tester.pump();
@@ -6457,9 +6463,29 @@ IFS= read -r unused
         find.byType(AdaptiveTextSelectionToolbar),
       );
       toolbar.buttonItems!
-          .singleWhere((item) => item.label == s.chatBold)
+          .singleWhere((item) => item.label == action)
           .onPressed!();
       await tester.pump();
+    }
+
+    Future<void> sendDraft(WidgetTester tester) async {
+      await tester.tap(find.byTooltip(S.forCode('en').chatSendNow));
+      for (var i = 0; i < 3; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    testWidgets('formats a selected chat draft and sends its Markdown', (
+      tester,
+    ) async {
+      final sent = <String>[];
+      await openBegun(tester, id: 'formatted-draft', sent: sent);
+      await tester.enterText(draftField, 'Please review this');
+      await formatSelection(tester, 'review', S.forCode('en').chatBold);
+      final controller = draftOf(tester);
       expect(controller.text, 'Please **review** this');
       expect(controller.selection.textInside(controller.text), 'review');
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -6467,22 +6493,77 @@ IFS= read -r unused
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       expect(controller.text, 'Please ***review*** this');
 
-      await tester.tap(find.byTooltip(s.chatSendNow));
-      for (var i = 0; i < 3; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump(const Duration(milliseconds: 100));
-      }
+      await sendDraft(tester);
       expect(sent, ['Please ***review*** this']);
       expect(controller.text, isEmpty);
       final words = tester.widget<Text>(saidInTalk('Please review this'));
-      final span = words.textSpan! as TextSpan;
-      final emphasis = span.children![1] as TextSpan;
-      expect(emphasis.style!.fontWeight, FontWeight.w700);
-      expect(emphasis.style!.fontStyle, FontStyle.italic);
+      final emphasis = textRuns(
+        words.textSpan,
+      ).singleWhere((run) => run.$1 == 'review').$2;
+      expect(emphasis.fontWeight, FontWeight.w700);
+      expect(emphasis.fontStyle, FontStyle.italic);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    for (final (label, original, source) in [
+      ('an interior backtick', 'a`b', '``a`b``'),
+      ('backticks at the edges', '`a``', '``` `a`` ```'),
+      ('backticks across lines', 'a`b\n``c', '``a`b``\n``` ``c ```'),
+    ]) {
+      testWidgets('renders code with $label after composing and sending', (
+        tester,
+      ) async {
+        final sent = <String>[];
+        await openBegun(tester, id: 'code-$label', sent: sent);
+        await tester.enterText(draftField, original);
+        await formatSelection(tester, original, S.forCode('en').chatCode);
+        expect(draftOf(tester).text, source);
+        await sendDraft(tester);
+        expect(sent, [source]);
+        final bubble = tester.widget<Text>(saidInTalk(original));
+        expect([
+          for (final (text, style) in textRuns(bubble.textSpan))
+            if (style.fontFamily == MarkdownText.mono) text,
+        ], original.split('\n'));
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    for (final outerBold in [true, false]) {
+      final (outer, inner) = outerBold
+          ? ('bold', 'italic')
+          : ('italic', 'bold');
+      testWidgets('renders $inner inside $outer after composing and sending', (
+        tester,
+      ) async {
+        final sent = <String>[];
+        final s = S.forCode('en');
+        await openBegun(tester, id: 'nested-$outer', sent: sent);
+        await tester.enterText(draftField, 'one two');
+        await formatSelection(
+          tester,
+          'one two',
+          outerBold ? s.chatBold : s.chatItalic,
+        );
+        await formatSelection(
+          tester,
+          'two',
+          outerBold ? s.chatItalic : s.chatBold,
+        );
+        final source = outerBold ? '**one *two***' : '*one **two***';
+        expect(draftOf(tester).text, source);
+        await sendDraft(tester);
+        expect(sent, [source]);
+        final bubble = tester.widget<Text>(saidInTalk('one two'));
+        final runs = textRuns(bubble.textSpan).toList();
+        expect(runs.map((run) => run.$1), ['one ', 'two']);
+        expect(runs.first.$2.fontWeight, outerBold ? FontWeight.w700 : null);
+        expect(runs.first.$2.fontStyle, outerBold ? null : FontStyle.italic);
+        expect(runs.last.$2.fontWeight, FontWeight.w700);
+        expect(runs.last.$2.fontStyle, FontStyle.italic);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
 
     testWidgets('uses the custom send colour with or without a draft', (
       tester,

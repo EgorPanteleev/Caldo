@@ -68,6 +68,7 @@ dependencies:
   # The Agents tab's terminal: what an agent's terminal on a worker writes,
   # drawn as that terminal drew it.
   xterm: ^4.0.0
+  markdown: ^7.4.0
 
 dev_dependencies:
   flutter_test:
