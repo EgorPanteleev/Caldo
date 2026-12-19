@@ -142,6 +142,70 @@ void main() {
     await drain(tester);
   });
 
+  testWidgets('Tasks fills only the top card when selected', (tester) async {
+    await pumpApp(tester, wide);
+
+    Finder inNavigation(Key key, Finder matching) =>
+        find.descendant(of: find.byKey(key), matching: matching);
+
+    Future<void> expectCards(Key key, {required bool selected}) async {
+      final glyph = inNavigation(key, find.byType(TasksGlyph));
+      const size = Size.square(22);
+      expect(tester.getSize(glyph), size);
+      final palette = AppTheme.of(tester.element(glyph));
+      expect(
+        tester.widget<TasksGlyph>(glyph).color,
+        selected ? palette.text : palette.muted,
+      );
+      final painter = tester
+          .widget<CustomPaint>(
+            find.descendant(of: glyph, matching: find.byType(CustomPaint)),
+          )
+          .painter!;
+      final opacity = await tester.runAsync(() async {
+        const ratio = 4;
+        const width = 22 * ratio;
+        final recorder = ui.PictureRecorder();
+        painter.paint(Canvas(recorder)..scale(ratio.toDouble()), size);
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(width, width);
+        picture.dispose();
+        final bytes = (await image.toByteData())!;
+        image.dispose();
+
+        int alpha(double x, double y) => bytes.getUint8(
+          ((y * ratio).round() * width + (x * ratio).round()) * 4 + 3,
+        );
+        return (
+          outline: alpha(11, 4.5),
+          face: alpha(11, 9),
+          gap: alpha(11, 16),
+          lowerEdge: alpha(11, 17.5),
+          pastEnd: alpha(2.5, 13.25),
+        );
+      });
+      expect(opacity, (
+        outline: 255,
+        face: selected ? 255 : 0,
+        gap: 0,
+        lowerEdge: 255,
+        pastEnd: 0,
+      ));
+    }
+
+    await expectCards(deskSidebarKey, selected: true);
+    await show(tester, 'Calendar');
+    await expectCards(deskSidebarKey, selected: false);
+
+    tester.view.physicalSize = const Size(390, 800);
+    await tester.pumpAndSettle();
+    await expectCards(tabBarKey, selected: false);
+    await tester.tap(inNavigation(tabBarKey, find.text('Tasks')));
+    await tester.pumpAndSettle();
+    await expectCards(tabBarKey, selected: true);
+    await drain(tester);
+  }, variant: linux);
+
   testWidgets('Calendar fills its page around two lines when selected', (
     tester,
   ) async {

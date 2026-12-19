@@ -1244,14 +1244,12 @@ final screenItems = [
   ),
 ];
 
-/// The bar's one tab for the three task views. Drawn, not a font icon: a
-/// lone checkbox read as a form field, not as a screen of tasks, and the
-/// font has no checklist with a tick in its own colour.
+/// The shared entry point for the three task views.
 final tasksItem = ScreenItem(
   Icons.check_box_outlined,
   Icons.check_box,
   (s) => s.tasks,
-  glyph: (selected, color) => _TasksGlyph(selected: selected, color: color),
+  glyph: (selected, color) => TasksGlyph(selected: selected, color: color),
 );
 
 class ScreenItem {
@@ -1560,68 +1558,66 @@ class _SettingsPainter extends CustomPainter {
       old.selected != selected || old.color != color;
 }
 
-/// A short checklist: a ticked line over an open one. The tick is the one
-/// purple in the bar — asked for — dimmer unlit so the tab doesn't outshine
-/// the one that is lit; lit, the rest only brightens, since filling the
-/// ring would tick it. Two rows of boxes and dashes looked cramped at this
-/// size; a clipboard, and a box with a tick breaking out of it, came next.
-class _TasksGlyph extends StatelessWidget {
+/// Two stacked cards shared by the Tasks tab and sidebar.
+class TasksGlyph extends StatelessWidget {
   final bool selected;
   final Color color;
 
-  const _TasksGlyph({required this.selected, required this.color});
-
-  static const purple = Color(0xFF8B6CF0);
+  const TasksGlyph({super.key, required this.selected, required this.color});
 
   @override
-  Widget build(BuildContext context) {
-    return SizedBox.square(
-      dimension: 22,
-      child: CustomPaint(
-        painter: _TasksPainter(
-          ink: color,
-          tick: selected ? purple : Color.lerp(purple, color, 0.45)!,
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size.square(22),
+    painter: _TasksPainter(selected, color),
+  );
 }
 
 class _TasksPainter extends CustomPainter {
-  final Color ink;
-  final Color tick;
+  final bool selected;
+  final Color color;
 
-  const _TasksPainter({required this.ink, required this.tick});
+  const _TasksPainter(this.selected, this.color);
+
+  static final _card = Path()
+    ..moveTo(4.42, 10.31)
+    ..quadraticBezierTo(2, 8.9, 4.42, 7.49)
+    ..lineTo(8.58, 5.06)
+    ..quadraticBezierTo(11, 3.65, 13.42, 5.06)
+    ..lineTo(17.58, 7.49)
+    ..quadraticBezierTo(20, 8.9, 17.58, 10.31)
+    ..lineTo(13.42, 12.74)
+    ..quadraticBezierTo(11, 14.15, 8.58, 12.74)
+    ..close();
+
+  // The rear card shows only its shorter, rounded lower edge.
+  static final _lowerEdge = Path()
+    ..moveTo(3.65, 13.98)
+    ..lineTo(8.72, 16.96)
+    ..quadraticBezierTo(11, 18.3, 13.28, 16.96)
+    ..lineTo(18.35, 13.98);
 
   @override
   void paint(Canvas canvas, Size size) {
-    // In a 22-unit square, near the font icons' weight of two units. The
-    // top line ends clear of the overdue dot.
-    final u = size.width / 22;
-    Paint stroke(double width, Color color) => Paint()
+    final scale = size.shortestSide / 22;
+    final stroke = Paint()
+      ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = width * u
+      ..strokeWidth = 1.55
       ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..color = color;
-
-    canvas.drawPath(
-      Path()
-        ..moveTo(2.8 * u, 6.6 * u)
-        ..lineTo(4.8 * u, 8.6 * u)
-        ..lineTo(8.6 * u, 4.6 * u),
-      stroke(2.2, tick),
+      ..strokeJoin = StrokeJoin.round;
+    canvas.save();
+    canvas.translate(
+      (size.width - 22 * scale) / 2,
+      (size.height - 22 * scale) / 2,
     );
-    canvas.drawCircle(Offset(5.6 * u, 15.2 * u), 2.6 * u, stroke(1.9, ink));
-    final line = stroke(2.2, ink);
-    canvas.drawLine(Offset(11.5 * u, 6.8 * u), Offset(19.5 * u, 6.8 * u), line);
-    canvas.drawLine(
-      Offset(11.5 * u, 15.2 * u),
-      Offset(19.5 * u, 15.2 * u),
-      line,
-    );
+    canvas.scale(scale);
+    if (selected) canvas.drawPath(_card, Paint()..color = color);
+    canvas.drawPath(_card, stroke);
+    canvas.drawPath(_lowerEdge, stroke);
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_TasksPainter old) => old.ink != ink || old.tick != tick;
+  bool shouldRepaint(_TasksPainter old) =>
+      old.selected != selected || old.color != color;
 }
