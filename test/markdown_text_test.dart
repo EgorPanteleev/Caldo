@@ -106,4 +106,27 @@ void main() {
     expect(opened, isEmpty);
     expect(copied, isEmpty);
   });
+
+  testWidgets('combines emphasis and keeps escaped marks and code literal', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(AppAccent.presets.first),
+        home: const Scaffold(
+          body: MarkdownText(r'***Both***, ~~gone~~, \*literal\*, ``a`b``'),
+        ),
+      ),
+    );
+    final paragraph = tester.widget<Text>(
+      find.text('Both, gone, *literal*, a`b'),
+    );
+    final spans = (paragraph.textSpan! as TextSpan).children!.cast<TextSpan>();
+    expect(spans[0].style!.fontWeight, FontWeight.w700);
+    expect(spans[0].style!.fontStyle, FontStyle.italic);
+    expect(spans[2].style!.decoration, TextDecoration.lineThrough);
+    expect(spans.last.style!.fontFamily, MarkdownText.mono);
+    expect(MarkdownText.hasBlockFormatting('| a command prompt'), isFalse);
+    expect(MarkdownText.hasBlockFormatting('| Name |\n| --- |\n| A |'), isTrue);
+  });
 }

@@ -454,6 +454,10 @@ class S {
   String get chatCollapseComposer => _word('chatCollapseComposer');
   String get chatUndo => _word('chatUndo');
   String get chatRedo => _word('chatRedo');
+  String get chatBold => _word('chatBold');
+  String get chatItalic => _word('chatItalic');
+  String get chatStrike => _word('chatStrike');
+  String get chatCode => _word('chatCode');
   String get chatStop => _word('chatStop');
   String get chatAgain => _word('chatAgain');
   String get chatStartsWhenDue => _word('chatStartsWhenDue');

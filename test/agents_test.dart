@@ -1489,7 +1489,7 @@ IFS= read -r unused
         kind: 'text',
         at: at,
         body: const {
-          'text': 'Here it is',
+          'text': 'Here it **is**',
           'files': [
             {'name': 'reply.png', 'mime': 'image/png', 'key': 'chat/reply'},
           ],
@@ -1576,6 +1576,12 @@ IFS= read -r unused
       matching: find.text('Here it is'),
     );
     expect(viewerCaption, findsOneWidget);
+    final captionSpan =
+        tester.widget<Text>(viewerCaption).textSpan! as TextSpan;
+    expect(
+      (captionSpan.children!.last as TextSpan).style!.fontWeight,
+      FontWeight.w700,
+    );
     await tester.tap(find.byType(InteractiveViewer));
     await tester.pumpAndSettle();
     expect(find.text('reply.png'), findsNothing);
@@ -1790,7 +1796,12 @@ IFS= read -r unused
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    const messages = ['Hi', 'First line here\nShort', 'Full last line!'];
+    const messages = [
+      'Hi',
+      'First line here\n**Short**',
+      'Full last line!',
+      '# Heading\n\n- A bullet',
+    ];
     final now = DateTime.now();
     final feed = TalkFeed.held('c', [
       for (final (i, message) in messages.indexed)
@@ -1813,7 +1824,8 @@ IFS= read -r unused
         ),
       ),
     );
-    Rect words(int i) => tester.getRect(find.text(messages[i]));
+    Rect words(int i) =>
+        tester.getRect(find.text(messages[i].replaceAll('**', '')));
     Rect time(int i) => tester.getRect(find.text('14:0$i'));
     expect(time(0).left, greaterThan(words(0).right));
     expect(time(0).center.dy, inInclusiveRange(words(0).top, words(0).bottom));
@@ -1825,6 +1837,12 @@ IFS= read -r unused
     expect(time(2).top, greaterThanOrEqualTo(words(2).bottom));
     expect(time(2).right, greaterThan(words(2).center.dx));
     expect(words(2).height, words(0).height);
+    expect(find.text('Heading'), findsOneWidget);
+    expect(find.text('•'), findsOneWidget);
+    expect(
+      time(3).top,
+      greaterThan(tester.getBottomLeft(find.text('A bullet')).dy),
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -6355,6 +6373,7 @@ IFS= read -r unused
       WidgetTester tester, {
       List<Map<String, dynamic>> items = const [],
       String id = 'begun-chat',
+      List<String>? sent,
     }) async {
       final agents = Agents.instance;
       final row = {
@@ -6379,6 +6398,9 @@ IFS= read -r unused
           ),
           httpClient: MockClient((request) async {
             final table = request.url.pathSegments.last;
+            if (table == 'chat_in' && request.method == 'POST') {
+              sent?.add(jsonDecode(request.body)['data'] as String);
+            }
             return http.Response(
               jsonEncode(switch (table) {
                 'chats' => [row],
@@ -6412,6 +6434,55 @@ IFS= read -r unused
 
     Finder saidInTalk(String text) =>
         find.descendant(of: find.byType(TalkView), matching: find.text(text));
+
+    testWidgets('formats a selected chat draft and sends its Markdown', (
+      tester,
+    ) async {
+      final sent = <String>[];
+      await openBegun(tester, id: 'formatted-draft', sent: sent);
+      final s = S.forCode('en');
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'Please review this');
+      final editable = tester.state<EditableTextState>(
+        find.byType(EditableText),
+      );
+      final controller = tester.widget<TextField>(field).controller!;
+      controller.selection = const TextSelection(
+        baseOffset: 7,
+        extentOffset: 13,
+      );
+      editable.showToolbar();
+      await tester.pump();
+      final toolbar = tester.widget<AdaptiveTextSelectionToolbar>(
+        find.byType(AdaptiveTextSelectionToolbar),
+      );
+      toolbar.buttonItems!
+          .singleWhere((item) => item.label == s.chatBold)
+          .onPressed!();
+      await tester.pump();
+      expect(controller.text, 'Please **review** this');
+      expect(controller.selection.textInside(controller.text), 'review');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyI);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(controller.text, 'Please ***review*** this');
+
+      await tester.tap(find.byTooltip(s.chatSendNow));
+      for (var i = 0; i < 3; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(sent, ['Please ***review*** this']);
+      expect(controller.text, isEmpty);
+      final words = tester.widget<Text>(saidInTalk('Please review this'));
+      final span = words.textSpan! as TextSpan;
+      final emphasis = span.children![1] as TextSpan;
+      expect(emphasis.style!.fontWeight, FontWeight.w700);
+      expect(emphasis.style!.fontStyle, FontStyle.italic);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets('uses the custom send colour with or without a draft', (
       tester,
