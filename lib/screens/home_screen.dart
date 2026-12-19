@@ -1229,7 +1229,7 @@ final screenItems = [
     Icons.settings_outlined,
     Icons.settings,
     (s) => s.settings,
-    glyph: (_, color) => SettingsGlyph(color: color),
+    glyph: (selected, color) => SettingsGlyph(selected: selected, color: color),
   ),
 ];
 
@@ -1256,23 +1256,44 @@ class ScreenItem {
 
 /// The rounded, six-tooth Settings gear shared by the tab and sidebar.
 class SettingsGlyph extends StatelessWidget {
+  final bool selected;
   final Color color;
 
-  const SettingsGlyph({super.key, required this.color});
+  const SettingsGlyph({super.key, required this.selected, required this.color});
 
   @override
   Widget build(BuildContext context) => CustomPaint(
     size: const Size.square(22),
-    painter: _SettingsPainter(color),
+    painter: _SettingsPainter(selected, color),
   );
 }
 
 class _SettingsPainter extends CustomPainter {
+  final bool selected;
   final Color color;
 
-  const _SettingsPainter(this.color);
+  const _SettingsPainter(this.selected, this.color);
 
-  static final _gear = _gearPath();
+  static const _strokeWidth = 1.45;
+  static const _ringRadius = 3.15;
+  static const _tip = 8.48;
+  // Match the outline's outer edge while keeping the center open.
+  static const _filledScale = 1 + _strokeWidth / (2 * _tip);
+
+  static final _contour = _gearPath();
+  static final _outline = Path.from(_contour)
+    ..addOval(Rect.fromCircle(center: Offset.zero, radius: _ringRadius));
+  static final _filled =
+      _contour.transform(
+          Matrix4.diagonal3Values(_filledScale, _filledScale, 1).storage,
+        )
+        ..fillType = PathFillType.evenOdd
+        ..addOval(
+          Rect.fromCircle(
+            center: Offset.zero,
+            radius: _ringRadius - _strokeWidth / 2,
+          ),
+        );
 
   static Path _gearPath() {
     // Each tooth runs between two valleys, so rotating it joins the
@@ -1282,9 +1303,9 @@ class _SettingsPainter extends CustomPainter {
       ..moveTo(-3.25, valley)
       ..cubicTo(-2.85, valley - 0.23, -2.60, -6.18, -2.44, -6.67)
       ..lineTo(-2.20, -7.40)
-      ..cubicTo(-1.97, -8.12, -1.54, -8.48, -0.8, -8.48)
-      ..lineTo(0.8, -8.48)
-      ..cubicTo(1.54, -8.48, 1.97, -8.12, 2.20, -7.40)
+      ..cubicTo(-1.97, -8.12, -1.54, -_tip, -0.8, -_tip)
+      ..lineTo(0.8, -_tip)
+      ..cubicTo(1.54, -_tip, 1.97, -8.12, 2.20, -7.40)
       ..lineTo(2.44, -6.67)
       ..cubicTo(2.60, -6.18, 2.85, valley - 0.23, 3.25, valley);
     final gear = Path()..addPath(tooth, Offset.zero);
@@ -1295,9 +1316,7 @@ class _SettingsPainter extends CustomPainter {
         matrix4: Matrix4.rotationZ(i * math.pi / 3).storage,
       );
     }
-    return gear
-      ..close()
-      ..addOval(Rect.fromCircle(center: Offset.zero, radius: 3.15));
+    return gear..close();
   }
 
   @override
@@ -1307,18 +1326,19 @@ class _SettingsPainter extends CustomPainter {
     canvas.translate(size.width / 2, size.height / 2);
     canvas.scale(scale);
     canvas.drawPath(
-      _gear,
+      selected ? _filled : _outline,
       Paint()
         ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.45
+        ..style = selected ? PaintingStyle.fill : PaintingStyle.stroke
+        ..strokeWidth = _strokeWidth
         ..strokeJoin = StrokeJoin.round,
     );
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_SettingsPainter old) => old.color != color;
+  bool shouldRepaint(_SettingsPainter old) =>
+      old.selected != selected || old.color != color;
 }
 
 /// A short checklist: a ticked line over an open one. The tick is the one

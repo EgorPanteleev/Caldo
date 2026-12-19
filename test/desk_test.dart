@@ -1,3 +1,5 @@
+import 'dart:ui' show PictureRecorder;
+
 import 'package:caldo/main.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
@@ -140,7 +142,7 @@ void main() {
     await drain(tester);
   });
 
-  testWidgets('Settings uses the rounded gear in both navigation layouts', (
+  testWidgets('Settings fills the gear when selected in both layouts', (
     tester,
   ) async {
     await pumpApp(tester, wide);
@@ -148,27 +150,44 @@ void main() {
     Finder inNavigation(Key key, Finder matching) =>
         find.descendant(of: find.byKey(key), matching: matching);
 
-    void expectGear(Key key, {required bool selected}) {
+    Future<void> expectGear(Key key, {required bool selected}) async {
       final gear = inNavigation(key, find.byType(SettingsGlyph));
       expect(gear, findsOneWidget);
-      expect(tester.getSize(gear), const Size.square(22));
+      const size = Size.square(22);
+      expect(tester.getSize(gear), size);
       final palette = AppTheme.of(tester.element(gear));
       expect(
         tester.widget<SettingsGlyph>(gear).color,
         selected ? palette.text : palette.muted,
       );
+      final paint = tester.widget<CustomPaint>(
+        find.descendant(of: gear, matching: find.byType(CustomPaint)),
+      );
+      await tester.runAsync(() async {
+        final recorder = PictureRecorder();
+        paint.painter!.paint(Canvas(recorder), size);
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(22, 22);
+        picture.dispose();
+        final pixels = (await image.toByteData())!;
+        image.dispose();
+
+        int alphaAt(int x, int y) => pixels.getUint8((y * 22 + x) * 4 + 3);
+        expect(alphaAt(11, 6), selected ? 255 : 0);
+        expect(alphaAt(11, 11), 0);
+      });
     }
 
-    expectGear(deskSidebarKey, selected: false);
+    await expectGear(deskSidebarKey, selected: false);
     await show(tester, 'Settings');
-    expectGear(deskSidebarKey, selected: true);
+    await expectGear(deskSidebarKey, selected: true);
 
     tester.view.physicalSize = const Size(390, 800);
     await tester.pumpAndSettle();
-    expectGear(tabBarKey, selected: true);
+    await expectGear(tabBarKey, selected: true);
     await tester.tap(inNavigation(tabBarKey, find.text('Tasks')));
     await tester.pumpAndSettle();
-    expectGear(tabBarKey, selected: false);
+    await expectGear(tabBarKey, selected: false);
     await drain(tester);
   }, variant: linux);
 
