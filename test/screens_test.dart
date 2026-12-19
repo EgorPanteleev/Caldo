@@ -3454,6 +3454,63 @@ void main() {
     await drainDatabase(tester);
   });
 
+  testWidgets('the lifted quick-add field covers the cards behind it', (
+    tester,
+  ) async {
+    final look = Look.defaults
+        .withColour(Surface.ground, Brightness.dark, const Color(0x80204060))
+        .withColour(Surface.field, Brightness.dark, const Color(0x40708090));
+    final previousLook = Look.current;
+    Look.current = look;
+    addTearDown(() => Look.current = previousLook);
+    const home = HomeScreen(start: AppScreen.schedule);
+    await pumpScreen(
+      tester,
+      home,
+      theme: AppTheme.dark(AppAccent.presets.first, look: look),
+    );
+    final card = find.ancestor(
+      of: find.text('Water'),
+      matching: find.byType(TaskCard),
+    );
+    final field = find.descendant(
+      of: find.byType(QuickAddBar),
+      matching: find.byWidgetPredicate(
+        (w) => w is SurfaceBox && w.surface == Surface.field,
+      ),
+    );
+
+    await tester.tap(find.byKey(barAddKey));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pump();
+    final lift = tester.getCenter(field).dy - tester.getCenter(card).dy;
+    tester.view.viewInsets = FakeViewPadding(bottom: 300 + 3 * lift);
+    await tester.pump();
+    final point = tester.getCenter(field) + const Offset(50, 0);
+    expect(tester.getRect(card).contains(point), isTrue);
+
+    final fieldContext = tester.element(field);
+    final fill = SurfaceBox.drawnOf(fieldContext, Surface.field).colour;
+    final ground = SurfaceBox.groundColourOf(fieldContext);
+    final expected = Color.alphaBlend(fill, ground).toARGB32();
+    final homeContext = tester.element(find.byType(HomeScreen));
+    final pixel = (await tester.runAsync(() async {
+      final image = await captureImage(homeContext);
+      final bytes = await image.toByteData();
+      final i = (point.dy.round() * image.width + point.dx.round()) * 4;
+      image.dispose();
+      return bytes!.getUint32(i);
+    }))!;
+    // The chosen field tint blends with Screens even over a blue card.
+    for (final (rgbaShift, argbShift) in [(24, 16), (16, 8), (8, 0)]) {
+      expect(
+        (pixel >> rgbaShift) & 0xFF,
+        closeTo((expected >> argbShift) & 0xFF, 2),
+      );
+    }
+    await drainDatabase(tester);
+  });
+
   testWidgets('the plus is only on the screens with a field', (tester) async {
     await pumpScreen(tester, const HomeScreen());
     expect(find.byKey(barAddKey).hitTestable(), findsOneWidget);

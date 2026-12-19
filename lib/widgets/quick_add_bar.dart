@@ -390,47 +390,47 @@ class _QuickAddBarState extends State<QuickAddBar> {
       listenable: KeyboardGap.instance.changes,
       builder: (context, _) {
         final opened = writing && KeyboardGap.up(context);
+        final radius = BorderRadius.circular(opened ? 22 : 26);
+        final panel = SurfaceBox(
+          surface: Surface.field,
+          colour: p.field,
+          radius: radius,
+          rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              field,
+              // Android pictures the floating field fully open before the
+              // keyboard comes up. The inline field grows into its tools.
+              if (inBar)
+                opened ? tools : const SizedBox(width: double.infinity)
+              else
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  alignment: Alignment.topCenter,
+                  child: opened
+                      ? tools
+                      : const SizedBox(width: double.infinity),
+                ),
+            ],
+          ),
+        );
         return Row(
           children: [
             Expanded(
-              // A filled grey with the tab bar's rim. Outlined on true black
-              // and left unfilled, the pill read as a hole cut in the
-              // screen; filled and unrimmed, it was a grey smudge beside the
-              // bar's crisp edge.
-              //
-              // The fields' surface (`Surface.field`): on Android, while
-              // carried on the keys, the field is a picture Android draws
-              // (`KeysCarry`), and a glass there shows its colour over
-              // nothing of what was under it.
-              child: SurfaceBox(
-                surface: Surface.field,
-                colour: p.field,
-                radius: BorderRadius.circular(opened ? 22 : 26),
-                rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    field,
-                    // Grown into rather than popped in, as the keyboard
-                    // comes up under it; the title keeps its place. Not
-                    // in the bar's room, where the field is only drawn
-                    // open and is pictured for Android to carry the moment
-                    // it is: a picture taken there caught it half grown.
-                    if (inBar)
-                      opened ? tools : const SizedBox(width: double.infinity)
-                    else
-                      AnimatedSize(
-                        duration: const Duration(milliseconds: 180),
-                        curve: Curves.easeOut,
-                        alignment: Alignment.topCenter,
-                        child: opened
-                            ? tools
-                            : const SizedBox(width: double.infinity),
+              // The floating field blends with Screens so cards underneath
+              // stay out of the editor and the picture Android carries.
+              child: inBar
+                  ? DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: SurfaceBox.groundColourOf(context),
+                        borderRadius: radius,
                       ),
-                  ],
-                ),
-              ),
+                      child: panel,
+                    )
+                  : panel,
             ),
             if (!opened) ...[const SizedBox(width: 10), button],
           ],
