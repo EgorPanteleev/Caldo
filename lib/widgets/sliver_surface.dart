@@ -22,11 +22,16 @@ class SliverSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _SliverBackground(
-    background: SurfaceBox(
-      surface: surface,
-      colour: colour,
-      radius: radius,
-      child: const SizedBox.expand(),
+    background: Builder(
+      builder: (context) => SurfaceBox(
+        surface: surface,
+        colour: colour,
+        radius: radius,
+        grainBounds: () => context
+            .findAncestorRenderObjectOfType<_RenderSliverSurface>()!
+            .visibleBackground,
+        child: const SizedBox.expand(),
+      ),
     ),
     sliver: sliver,
   );
@@ -95,6 +100,13 @@ class _RenderSliverSurface extends RenderSliver
       AxisDirection.right => Offset(before, 0),
       AxisDirection.left => Offset(after, 0),
     };
+  }
+
+  /// The visible window in the background's own coordinates. Its box
+  /// stays full size so the panel's corners and grain origin move together.
+  Rect get visibleBackground {
+    final data = _background.parentData! as SliverPhysicalParentData;
+    return paintBounds.shift(-data.paintOffset);
   }
 
   @override

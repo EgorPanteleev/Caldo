@@ -829,7 +829,7 @@ abstract final class Effects {
   /// [opacity] lets it through at that much; [origin], where the tile is
   /// laid from, is the shape's corner unless a surface painted in parts
   /// lays them all from one; those parts are not [smooth]ed at their
-  /// edges.
+  /// edges. [grainBounds] limits the tile work for partially visible surfaces.
   static void paintSolid(
     Canvas canvas,
     RRect shape,
@@ -839,6 +839,7 @@ abstract final class Effects {
     double opacity = 1,
     Offset? origin,
     bool smooth = true,
+    Rect? grainBounds,
   }) {
     final stages = Effects.stages(
       effects,
@@ -879,6 +880,7 @@ abstract final class Effects {
         ratio: ratio,
         opacity: opacity,
         smooth: smooth,
+        bounds: grainBounds,
       );
       return;
     }
@@ -1518,8 +1520,8 @@ class EffectTile {
 
   /// Paints [shape] laid with it from [origin] on, for a screen of [ratio]
   /// pixels to a point, at [opacity]: as sprites, each the part of a tile
-  /// that lies in the shape's bounds, all in one draw. A rounded shape is
-  /// clipped to, [smooth] at its edge; a rectangle needs no clip.
+  /// that lies in the shape and the optional visible [bounds], all in one
+  /// draw. The full rounded shape clips the result, [smooth] at its edge.
   void paint(
     Canvas canvas,
     RRect shape, {
@@ -1527,8 +1529,13 @@ class EffectTile {
     required double ratio,
     double opacity = 1,
     bool smooth = true,
+    Rect? bounds,
   }) {
-    final sprites = spritesOf(shape.outerRect, origin, ratio, image.width, pad);
+    final visible = bounds == null
+        ? shape.outerRect
+        : shape.outerRect.intersect(bounds);
+    if (visible.isEmpty) return;
+    final sprites = spritesOf(visible, origin, ratio, image.width, pad);
     if (sprites.isEmpty) return;
     final rounded = !shape.isRect;
     if (rounded) {

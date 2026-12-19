@@ -1,9 +1,10 @@
-import 'dart:ui' show ImageByteFormat, ImageFilter, TileMode;
+import 'dart:ui' show ImageByteFormat, ImageFilter, RSTransform, TileMode;
 
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/glass.dart';
+import 'package:caldo/widgets/sliver_surface.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/task_card.dart';
 import 'package:flutter/material.dart';
@@ -150,6 +151,73 @@ void main() {
       expect(pane, paintsExactlyCountTimes(#saveLayer, 0));
     }
   }, skip: !Effects.shaders);
+
+  for (final (label, effects) in [
+    ('solid', [noise]),
+    ('blurred', [blur, noise]),
+  ]) {
+    testWidgets(
+      'a long day generates only visible grain sprites when $label',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(400, 480);
+        addTearDown(tester.view.reset);
+        final scroll = ScrollController(keepScrollOffset: false);
+        addTearDown(scroll.dispose);
+        final look = Look.defaults
+            .withColour(Surface.panel, Brightness.dark, const Color(0xE08C8C8C))
+            .withEffects(Surface.panel, effects);
+
+        for (final rows in [30, 10000]) {
+          await pumpIn(
+            tester,
+            look,
+            () => CustomScrollView(
+              controller: scroll,
+              slivers: [
+                SliverSurface(
+                  surface: Surface.panel,
+                  radius: const BorderRadius.all(Radius.circular(14)),
+                  sliver: SliverFixedExtentList.builder(
+                    itemExtent: 64,
+                    itemCount: rows,
+                    itemBuilder: (_, _) => const SizedBox.expand(),
+                  ),
+                ),
+              ],
+            ),
+          );
+          final painted = tester.renderObject<RenderCustomPaint>(
+            find.descendant(
+              of: find.byType(SliverSurface),
+              matching: find.byType(CustomPaint),
+            ),
+          );
+          for (final offset in [700.0, 720.0]) {
+            scroll.jumpTo(offset);
+            await tester.pump();
+            // The effect still sees the whole rounded panel.
+            expect(painted.size.height, rows * 64);
+            expect(
+              painted,
+              paints..something((method, args) {
+                if (method != #drawAtlas) return false;
+                final positions = args[1] as List<RSTransform>;
+                final sources = args[2] as List<Rect>;
+                // 400 points spans two tile columns. Both scroll windows
+                // meet three tile rows, even with thousands of tasks below.
+                expect(positions, hasLength(6));
+                expect(positions.first.ty, offset);
+                expect(sources.first.top, EffectTile.pad + offset % 256);
+                return true;
+              }),
+            );
+          }
+        }
+      },
+      skip: !Effects.shaders,
+    );
+  }
 
   testWidgets('a square tab head paints its multiply tint over the blur', (
     tester,
