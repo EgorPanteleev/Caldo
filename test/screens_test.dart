@@ -192,14 +192,73 @@ void main() {
     expect(find.text('Water'), findsOneWidget);
     expect(find.text('Ship'), findsOneWidget);
     expect(find.text('Today'), findsOneWidget);
-    // Undated tasks come last, under their own heading — and each card says
-    // the same thing under its title, so there is more than one of it.
-    expect(find.text('No date'), findsWidgets);
+    // Undated tasks come last, under their own heading.
+    expect(find.text('No date'), findsOneWidget);
     expect(find.text('Someday idea'), findsOneWidget);
     // Today wears the word on a badge and the date beside it: the word on its
     // own used to replace the date, leaving the one day most likely to be
     // looked up as the one day not written down.
     expect(find.text(Dates.dayDate(dayOf(DateTime.now()))), findsOneWidget);
+  });
+
+  testWidgets('Schedule shares one neutral panel across groups on a day', (
+    tester,
+  ) async {
+    final provider = await pumpScreen(
+      tester,
+      const TasksScreen(),
+      size: narrow,
+    );
+    await tester.runAsync(() async {
+      final ship = await taskNamed('Ship');
+      await provider.add(
+        Task(
+          title: 'Pack boxes',
+          listId: provider.lists
+              .firstWhere((list) => list.id != ship.listId)
+              .id!,
+          dueAt: dayOf(DateTime.now()).millisecondsSinceEpoch,
+          createdAt: 0,
+        ),
+      );
+    });
+    await tester.pumpAndSettle();
+
+    Finder ofTask(String title) =>
+        find.ancestor(of: find.text(title), matching: find.byType(TaskCard));
+    Finder panelOf(Finder row) =>
+        find.ancestor(of: row, matching: find.byType(DecoratedSliver));
+    Finder inRow(Finder row, Key key) =>
+        find.descendant(of: row, matching: find.byKey(key));
+
+    final ship = ofTask('Ship');
+    final pack = ofTask('Pack boxes');
+    final panel = tester.widget<DecoratedSliver>(panelOf(ship));
+    expect(tester.widget<DecoratedSliver>(panelOf(pack)), same(panel));
+    expect(
+      tester.widget<DecoratedSliver>(panelOf(ofTask('Water'))),
+      isNot(same(panel)),
+    );
+    expect((panel.decoration as BoxDecoration).color, AppColors.darkPanel);
+    expect(find.byType(CardGlass), findsNothing);
+    expect(find.text('All day'), findsNothing);
+    expect(find.textContaining(RegExp(r'(3|15):00')), findsOneWidget);
+
+    for (final row in [ship, pack]) {
+      final stripe = inRow(row, taskCardStripeKey);
+      final task = tester.widget<TaskCard>(row);
+      final color =
+          (tester.widget<AnimatedContainer>(stripe).decoration as BoxDecoration)
+              .color;
+      expect(color, task.list!.style.color);
+      final stripeRect = tester.getRect(stripe);
+      expect(stripeRect.size, const Size(4, 32));
+      expect(stripeRect.right, tester.getRect(row).right - 8);
+      final tick = tester.getRect(inRow(row, taskCardTickKey));
+      expect(tick.size, const Size.square(44));
+      expect(tick.center.dy, stripeRect.center.dy);
+    }
+    await drainDatabase(tester);
   });
 
   testWidgets('the Schedule group island floats below the header background', (

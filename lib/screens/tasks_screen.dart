@@ -111,11 +111,6 @@ class _TasksScreenState extends State<TasksScreen> {
       ...provider.daysAround(country, horizon),
     };
 
-    // One card for everything on a day. A timed task was a bare row with a
-    // lone colour bar on it and its hour stranded at the far edge, which read
-    // as unfinished beside the filled cards it sat between — and the card
-    // already writes the hour where an all-day one writes "All day", so the
-    // row was drawing a distinction the card had covered.
     // A done task is not overdue, so ticking one in the backlog takes it out
     // of the run; ticked anywhere else it stays where it is, crossed out.
     final overdueIds = {for (final t in overdue) t.id};
@@ -129,6 +124,7 @@ class _TasksScreenState extends State<TasksScreen> {
       builder: (context, shown) => TaskCard(
         task: shown,
         list: provider.listById(task.listId),
+        schedule: true,
         onTap: () => _openEditor(task),
         onToggle: () => tickOff(context, shown),
         ticking: provider.isTicking(task),
@@ -142,7 +138,16 @@ class _TasksScreenState extends State<TasksScreen> {
       scope: 'schedule',
       id: task.id ?? task,
       trigger: provider.rearranging,
-      child: wide ? card(task) : PutOff(task: task, child: card(task)),
+      child: wide
+          ? card(task)
+          : ClipRect(
+              // A swiped row moves inside the edges of the shared panel.
+              child: PutOff(
+                task: task,
+                actionInset: const EdgeInsets.fromLTRB(0, 4, 4, 4),
+                child: card(task),
+              ),
+            ),
     );
 
     final field = DeskColumn(
@@ -215,7 +220,7 @@ class _TasksScreenState extends State<TasksScreen> {
                           // Room at the top for the head laid over it.
                           top: HeadRoom.of(context),
                           bottom: barRoom,
-                          ground: p.bg,
+                          panel: p.panel,
                           entry: entry,
                           onReorder: provider.reorder,
                           onMove: provider.moveAllToDay,
@@ -380,7 +385,7 @@ class _RunOfDays extends StatefulWidget {
   /// laid over the top and the foot of it.
   final double top;
   final double bottom;
-  final Color ground;
+  final Color panel;
   final Widget Function(Task) entry;
   final ValueChanged<List<Task>> onReorder;
 
@@ -402,7 +407,7 @@ class _RunOfDays extends StatefulWidget {
     this.gutter = 0,
     this.top = 0,
     this.bottom = 0,
-    required this.ground,
+    required this.panel,
     required this.entry,
     required this.onReorder,
     required this.onMove,
@@ -504,12 +509,8 @@ class _RunOfDaysState extends State<_RunOfDays> {
         : null;
     final box = below ?? _cardOf(run.tasks.last);
     if (box == null) return null;
-    final card = TaskCard.margin.deflateRect(
-      box.localToGlobal(Offset.zero) & box.size,
-    );
-    final y = below != null
-        ? card.top - TaskCard.margin.top
-        : card.bottom + TaskCard.margin.bottom;
+    final card = box.localToGlobal(Offset.zero) & box.size;
+    final y = below != null ? card.top : card.bottom;
     return Rect.fromLTRB(card.left + 8, y, card.right - 8, y);
   }
 
@@ -576,8 +577,14 @@ class _RunOfDaysState extends State<_RunOfDays> {
       onReorderEnd: (_) => _carry.end(),
       // Held inside the schedule rather than inside its own run: every
       // other day on it is somewhere the card can be put down.
-      proxyDecorator: (child, _, animation) =>
-          liftedCard(context, widget.ground, child, animation, carry: _carry),
+      proxyDecorator: (child, _, animation) => liftedCard(
+        context,
+        widget.panel,
+        child,
+        animation,
+        margin: EdgeInsets.zero,
+        carry: _carry,
+      ),
       itemBuilder: (context, t) {
         final task = run.tasks[from + t];
         return pickUpListener(
@@ -624,22 +631,41 @@ class _RunOfDaysState extends State<_RunOfDays> {
       final firstDone = run.tasks.indexWhere((t) => t.done);
       final open = firstDone < 0 ? run.tasks.length : firstDone;
       _openCounts[run.id] = open;
-      if (open > 0) slivers.add(_section(context, run, 0, open, run.id));
-      if (open < run.tasks.length) {
-        if (open > 0) {
-          slivers.add(
-            // Keyed, so a line turning up in one run is not taken for
-            // the next run's, which would fade that one in again.
-            SliverToBoxAdapter(
-              key: ValueKey('done-${run.id}'),
-              child: DoneDivider(count: run.tasks.length - open),
+      if (run.tasks.isEmpty) continue;
+      slivers.add(
+        SliverPadding(
+          key: ValueKey(('schedule-panel', run.id)),
+          padding: TaskCard.margin,
+          sliver: DecoratedSliver(
+            decoration: BoxDecoration(
+              color: widget.panel,
+              borderRadius: BorderRadius.circular(TaskCard.radius),
             ),
-          );
-        }
-        slivers.add(
-          _section(context, run, open, run.tasks.length, '${run.id}/done'),
-        );
-      }
+            // Both lists stay lazy and keep their own reorder targets.
+            sliver: SliverPadding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  if (open > 0) _section(context, run, 0, open, run.id),
+                  if (open > 0 && open < run.tasks.length)
+                    SliverToBoxAdapter(
+                      key: ValueKey('done-${run.id}'),
+                      child: DoneDivider(count: run.tasks.length - open),
+                    ),
+                  if (open < run.tasks.length)
+                    _section(
+                      context,
+                      run,
+                      open,
+                      run.tasks.length,
+                      '${run.id}/done',
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
     }
 
     slivers.add(
