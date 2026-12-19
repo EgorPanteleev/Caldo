@@ -31,6 +31,11 @@ const Map<String, Object> be = {
   'updateOut': "Выйшла Caldo {version}",
   'downloading': "Загрузка… {percent}%",
   'updateReady': "Новая версія гатовая",
+  'checkForUpdates': "Праверыць абнаўленні",
+  'checkingUpdates': "Правяраем абнаўленні…",
+  'upToDate': "Усталявана апошняя версія",
+  'updateCheckFailed': "Не ўдалося праверыць абнаўленні. Паспрабуйце яшчэ раз.",
+  'updateInProgress': "Ужо ідзе абнаўленне",
   'updateImportantLine': "Важнае абнаўленне — усталюйце яго",
   'updateRequired':
       "Caldo можна будзе карыстацца толькі пасля гэтага абнаўлення",

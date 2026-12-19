@@ -72,6 +72,7 @@ class _SlideIntoPlaceState extends State<SlideIntoPlace>
   /// Found to have moved, and drawn at its old place, but not yet sliding:
   /// the slide is started after the frame that found it.
   bool _starting = false;
+  bool _reduceMotion = false;
 
   ScrollableState? _scrollable;
   late ValueListenable<bool> _tickerMode;
@@ -90,6 +91,12 @@ class _SlideIntoPlaceState extends State<SlideIntoPlace>
     super.didChangeDependencies();
     _scrollable = Scrollable.maybeOf(context);
     _tickerMode = TickerMode.getNotifier(context);
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (_reduceMotion) {
+      _stood.remove(_key);
+      _starting = false;
+      _slide.stop();
+    }
   }
 
   @override
@@ -122,7 +129,7 @@ class _SlideIntoPlaceState extends State<SlideIntoPlace>
   }
 
   void _note() {
-    if (!_tickerMode.value) return;
+    if (_reduceMotion || !_tickerMode.value) return;
     final box = context.findRenderObject() as RenderBox?;
     final y = box == null ? null : _y(box);
     // Where it is seen, which mid-slide is not where it is laid out.
@@ -155,6 +162,7 @@ class _SlideIntoPlaceState extends State<SlideIntoPlace>
   /// arrangement, then the slide to it, was a stutter at the start of every
   /// one.
   double _paintShift(RenderBox box) {
+    if (_reduceMotion) return 0;
     final stood = _stood[_key];
     if (stood != null) {
       if (DateTime.now().difference(stood.at) > _stale) {
@@ -168,7 +176,7 @@ class _SlideIntoPlaceState extends State<SlideIntoPlace>
           _from = stood.y - y;
           _starting = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
+            if (!mounted || _reduceMotion) return;
             _starting = false;
             _slide.forward(from: 0);
           });

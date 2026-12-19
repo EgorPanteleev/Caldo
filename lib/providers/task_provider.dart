@@ -538,16 +538,19 @@ class TaskProvider extends ChangeNotifier {
 
   Future<void> add(Task task) async {
     await _db.insert(task);
+    rearranging.value++;
     await _reloadAll();
   }
 
   Future<void> update(Task task) async {
     await _db.update(task);
+    rearranging.value++;
     await _reloadAll();
   }
 
   Future<void> remove(int id) async {
     await _db.delete(id);
+    rearranging.value++;
     await _reloadAll();
   }
 
