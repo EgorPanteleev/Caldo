@@ -5770,12 +5770,20 @@ IFS= read -r unused
       const insets = FakeViewPadding(top: 90, bottom: 72);
       tester.view.viewPadding = insets;
       tester.view.padding = insets;
-      const islands = Color(0xFF365713);
+      const ground = Color(0xFF1B2433);
+      const islandBase = Color(0x33111112);
+      const islandEffect = Color(0xCC233F60);
       const messageBar = Color(0xFF542871);
       final previousLook = Look.current;
       Look.current = Look.defaults
-          .withColour(Surface.islands, Brightness.dark, islands)
-          .withColour(Surface.messageBar, Brightness.dark, messageBar);
+          .withColour(Surface.ground, Brightness.dark, ground)
+          .withColour(Surface.islands, Brightness.dark, islandBase)
+          .withColour(Surface.messageBar, Brightness.dark, messageBar)
+          .withEffects(Surface.islands, [
+            Effect(EffectKind.blur, const {'radius': 12.0}),
+            Effect(EffectKind.color, {'colour': islandEffect.toARGB32()}),
+            Effect(EffectKind.noise, const {'noise': 0.12}),
+          ]);
       addTearDown(() => Look.current = previousLook);
       final now = DateTime.now();
       final agents = Agents.instance
@@ -5853,6 +5861,10 @@ IFS= read -r unused
       expect(topBounds.bottom, greaterThan(head.bottom));
       expect(bottomBounds.top, lessThan(fieldBounds.top));
       expect(bottomBounds.bottom, bottom);
+      final islands = Color.alphaBlend(
+        islandBase,
+        Color.alphaBlend(islandEffect, ground),
+      );
       for (final (fade, inner, edge, colour) in [
         (topFade, Alignment.bottomCenter, Alignment.topCenter, islands),
         (bottomFade, Alignment.topCenter, Alignment.bottomCenter, messageBar),

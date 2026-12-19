@@ -3281,11 +3281,17 @@ void main() {
   ) async {
     tester.view.viewPadding = const FakeViewPadding(bottom: 72);
     tester.view.padding = const FakeViewPadding(bottom: 72);
-    const barColour = Color(0xFF194E64);
+    const barBase = Color(0x33111112);
+    const barEffect = Color(0xFF194E64);
     final pipeline = Pipeline(
       id: 1,
       name: 'Bar',
-    ).withBase(Brightness.dark, barColour);
+      opacity: barBase.a,
+      effects: [
+        Effect(EffectKind.blur, const {'radius': 12.0}),
+        Effect(EffectKind.color, {'colour': barEffect.toARGB32()}),
+      ],
+    ).withBase(Brightness.dark, barBase);
     final previousLook = Look.current;
     Look.current = Look.defaults
         .withPipeline(pipeline)
@@ -3308,6 +3314,7 @@ void main() {
     final gradient = box.gradient! as LinearGradient;
     expect(gradient.begin, Alignment.topCenter);
     expect(gradient.end, Alignment.bottomCenter);
+    final barColour = Color.alphaBlend(barBase, barEffect);
     expect(gradient.colors, [
       barColour.withValues(alpha: 0),
       barColour.withValues(alpha: 0.8),
