@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Wat te laat is en wat eraan komt, af te vinken vanaf het startscherm</string>
+    <string name="widget_description">Taken voor vandaag, je planning en taken zonder datum op het startscherm</string>
     <string name="widget_schedule">Planning</string>
     <string name="widget_overdue">Te laat</string>
     <string name="widget_today">Vandaag</string>
     <string name="widget_tomorrow">Morgen</string>
     <string name="widget_nothing">Niets gepland</string>
+    <string name="widget_no_date">Geen datum</string>
+    <string name="widget_nothing_undated">Geen taken zonder datum</string>
+    <string name="widget_tab_selected">Geselecteerd</string>
     <string name="widget_all_day">Hele dag</string>
     <string name="widget_new_task">Nieuwe taak</string>
     <string name="widget_nothing_today">Niets meer voor vandaag</string>

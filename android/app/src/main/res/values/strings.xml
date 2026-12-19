@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">What is overdue and what is coming, ticked off from the home screen</string>
+    <string name="widget_description">Today, Schedule and undated tasks, right on your home screen</string>
     <string name="widget_schedule">Schedule</string>
     <string name="widget_overdue">Overdue</string>
     <string name="widget_today">Today</string>
     <string name="widget_tomorrow">Tomorrow</string>
     <string name="widget_nothing">Nothing planned</string>
+    <string name="widget_no_date">No date</string>
+    <string name="widget_nothing_undated">No undated tasks</string>
+    <string name="widget_tab_selected">Selected</string>
     <string name="widget_all_day">All day</string>
     <string name="widget_new_task">New task</string>
     <string name="widget_nothing_today">Nothing left for today</string>

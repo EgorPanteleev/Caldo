@@ -119,8 +119,10 @@ TEXT = """            <LinearLayout
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:paddingTop="12dp"
-                android:paddingBottom="12dp">
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
+                android:paddingTop="7dp"
+                android:paddingBottom="7dp">
 
                 <FrameLayout
                     android:layout_width="match_parent"
@@ -176,7 +178,7 @@ def row(name):
     android:id="@+id/widget_row"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingBottom="8dp"
+    android:paddingBottom="5dp"
     android:stateListAnimator="@animator/widget_slide">
 
     <FrameLayout

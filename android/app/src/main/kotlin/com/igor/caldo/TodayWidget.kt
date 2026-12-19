@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -22,8 +23,8 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * The home-screen widget: what is overdue and what is coming, each with a
- * tick that works without opening the app.
+ * The home-screen widget shows today's agenda, the full schedule, or
+ * undated tasks. Its ticks work without opening the app.
  *
  * It draws from a copy of the agenda the app leaves in its preferences
  * (`today_widget.dart`), and is redrawn whenever that copy changes
@@ -47,8 +48,28 @@ class TodayWidget : AppWidgetProvider() {
         manager.updateAppWidget(id, views(context, manager, id))
     }
 
+    override fun onDeleted(context: Context, ids: IntArray) {
+        val edit = tabs(context).edit()
+        for (id in ids) {
+            edit.remove(id.toString())
+            TodayWidgetRuns.forget(id)
+        }
+        edit.apply()
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
+            ACTION_TAB -> {
+                val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+                val tab = WidgetTab.fromKey(intent.getStringExtra(EXTRA_TAB)) ?: return
+                val manager = AppWidgetManager.getInstance(context)
+                if (manager.getAppWidgetInfo(id)?.provider != ComponentName(context, TodayWidget::class.java)) return
+                val selection = tabs(context)
+                if (selection.getString(id.toString(), WidgetTab.SCHEDULE.key) == tab.key) return
+                selection.edit().putString(id.toString(), tab.key).apply()
+                TodayWidgetRuns.forget(id)
+                manager.updateAppWidget(id, views(context, manager, id))
+            }
             ACTION_ITEM -> {
                 val id = intent.getLongExtra(EXTRA_TASK, -1)
                 if (id < 0) return
@@ -132,7 +153,7 @@ class TodayWidget : AppWidgetProvider() {
             return
         }
         val prefs = prefs(context)
-        val leaves = task.getString("day") < today() ||
+        val leaves = (!task.isNull("day") && task.getString("day") < today()) ||
             task.optBoolean("repeats") ||
             !prefs.getBoolean(KEY_SHOW_DONE, true)
         main.postDelayed({
@@ -184,9 +205,9 @@ class TodayWidget : AppWidgetProvider() {
             val at = (0 until tasks.length()).firstOrNull { tasks.getJSONObject(it).getLong("id") == id }
                 ?: return@edit
             val task = tasks.getJSONObject(at)
-            val day = task.getString("day")
+            val day = task.get("day")
             tasks.remove(at)
-            val end = (0 until tasks.length()).lastOrNull { tasks.getJSONObject(it).getString("day") == day }
+            val end = (0 until tasks.length()).lastOrNull { tasks.getJSONObject(it).get("day") == day }
             // A JSONArray only appends; the rest is moved along by hand.
             val to = if (end == null) at else end + 1
             tasks.put(task)
@@ -205,6 +226,8 @@ class TodayWidget : AppWidgetProvider() {
 
     companion object {
         const val ACTION_ITEM = "com.igor.caldo.widget.ITEM"
+        private const val ACTION_TAB = "com.igor.caldo.widget.TAB"
+        private const val EXTRA_TAB = "tab"
         // Named for what it first woke the widget for; kept, since a wake
         // already booked carries it.
         const val ACTION_WAKE = "com.igor.caldo.widget.MIDNIGHT"
@@ -231,9 +254,6 @@ class TodayWidget : AppWidgetProvider() {
         /** From crossed out to moving to the end of its day (`TaskProvider.hold`). */
         const val HOLD = 150L
 
-        /** The id of the list's one row (see [views]). */
-        private const val PAGE = 1L
-
         /** How long a leaving card takes to fade and close up (`TaskProvider.leave`). */
         const val LEAVE = 280L
 
@@ -250,6 +270,8 @@ class TodayWidget : AppWidgetProvider() {
         const val KEY_24_HOUR = "flutter.use_24_hour"
 
         fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+        private fun tabs(context: Context) = context.getSharedPreferences("widget_tabs", Context.MODE_PRIVATE)
 
         /**
          * The language the app is speaking, which the copy carries: the
@@ -293,10 +315,41 @@ class TodayWidget : AppWidgetProvider() {
         private fun views(context: Context, manager: AppWidgetManager, id: Int): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_today)
             val words = speaking(context, language(context))
-            views.setTextViewText(R.id.widget_screen, words.getString(R.string.widget_schedule))
-            views.setTextViewText(R.id.widget_empty_text, words.getString(R.string.widget_nothing))
-            val runs = TodayWidgetRuns(context, id).apply { load() }
-            wake(context, runs.nextLate)
+            val tab = WidgetTab.fromKey(tabs(context).getString(id.toString(), null)) ?: WidgetTab.SCHEDULE
+            for (choice in WidgetTab.entries) {
+                val selected = choice == tab
+                views.setTextViewText(choice.button, words.getString(choice.label))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    views.setCharSequence(
+                        choice.button,
+                        "setStateDescription",
+                        if (selected) words.getString(R.string.widget_tab_selected) else null,
+                    )
+                }
+                views.setInt(
+                    choice.button,
+                    "setBackgroundResource",
+                    if (selected) R.drawable.widget_tab_selected else 0,
+                )
+                views.setTextColor(choice.button, if (selected) 0xFFE9E9EB.toInt() else 0xFFB0B0B8.toInt())
+                views.setOnClickPendingIntent(
+                    choice.button,
+                    PendingIntent.getBroadcast(
+                        context,
+                        id,
+                        Intent(context, TodayWidget::class.java)
+                            .setAction(ACTION_TAB)
+                            .setData(Uri.parse("caldo://widget/tab/${choice.key}"))
+                            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                            .putExtra(EXTRA_TAB, choice.key),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                )
+            }
+            views.setTextViewText(R.id.widget_empty, words.getString(tab.empty))
+            views.setContentDescription(R.id.widget_add, words.getString(R.string.widget_new_task))
+            val runs = TodayWidgetRuns(context, id, tab).apply { load() }
+            if (tab != WidgetTab.NO_DATE) wake(context, runs.nextLate)
             val width = cardWidth(context, manager, id)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 // The agenda is the one row of a list, which scrolls it; the
@@ -307,7 +360,7 @@ class TodayWidget : AppWidgetProvider() {
                 views.setRemoteAdapter(
                     R.id.widget_list,
                     RemoteViews.RemoteCollectionItems.Builder()
-                        .addItem(PAGE, page)
+                        .addItem(tab.button.toLong(), page)
                         .setHasStableIds(true)
                         .setViewTypeCount(1)
                         .build(),
@@ -326,9 +379,10 @@ class TodayWidget : AppWidgetProvider() {
             } else {
                 runs.addTo(views, R.id.widget_runs, width)
             }
+            views.setViewVisibility(R.id.widget_content, if (runs.isEmpty) View.GONE else View.VISIBLE)
             views.setViewVisibility(R.id.widget_empty, if (runs.isEmpty) View.VISIBLE else View.GONE)
             views.setOnClickPendingIntent(
-                R.id.widget_header,
+                R.id.widget_empty,
                 PendingIntent.getActivity(
                     context,
                     1,

@@ -86,7 +86,7 @@ jobs:
       - run: deno test supabase/functions
 
   android:
-    name: Android engine handoff
+    name: Android JVM tests
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -106,10 +106,10 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
       - run: flutter pub get --enforce-lockfile
-      - name: Configure Flutter and run the JVM handoff test
+      - name: Configure Flutter and run the JVM tests
         env:
           CALDO_FIREBASE_CONFIG: ${{ runner.temp }}/caldo-ci-no-firebase.json
         run: |
           flutter build apk --debug --config-only --no-pub
           cd android
-          ./gradlew --no-daemon :app:testDebugUnitTest --tests com.igor.caldo.SyncEnginesTest
+          ./gradlew --no-daemon :app:testDebugUnitTest

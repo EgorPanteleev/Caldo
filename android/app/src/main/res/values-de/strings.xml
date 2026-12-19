@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Überfälliges und Kommendes – direkt vom Startbildschirm abhaken</string>
+    <string name="widget_description">Heutige, geplante und undatierte Aufgaben direkt auf dem Startbildschirm</string>
     <string name="widget_schedule">Zeitplan</string>
     <string name="widget_overdue">Überfällig</string>
     <string name="widget_today">Heute</string>
     <string name="widget_tomorrow">Morgen</string>
     <string name="widget_nothing">Nichts geplant</string>
+    <string name="widget_no_date">Ohne Datum</string>
+    <string name="widget_nothing_undated">Keine Aufgaben ohne Datum</string>
+    <string name="widget_tab_selected">Ausgewählt</string>
     <string name="widget_all_day">Ganztägig</string>
     <string name="widget_new_task">Neue Aufgabe</string>
     <string name="widget_nothing_today">Heute nichts mehr</string>
