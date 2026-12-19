@@ -177,32 +177,29 @@ class _TasksScreenState extends State<TasksScreen> {
           // bottom of it is out of reach while the keyboard is up.
           resizeToAvoidBottomInset: false,
           body: GlassTop(
-            // The groups stand on the full blur, which ends square at their
-            // foot: a strip fading out below them was asked off.
             fade: 0,
-            head: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DeskColumn(
-                  child: ScreenHeader(
-                    title: S.of(context).schedule,
-                    view: AppScreen.schedule,
-                    actions: [
-                      if (!wide)
-                        IconButton(
-                          icon: Icon(Icons.search, color: p.muted),
-                          tooltip: S.of(context).search,
-                          onPressed: () => openSearch(context),
-                        ),
-                      TodayButton(onTap: _jumpToToday),
-                      const SizedBox(width: 6),
-                    ],
-                  ),
-                ),
-                // The groups are in the sidebar in a wide window.
-                if (!wide) const GroupChipsOnGlass(),
-              ],
+            head: DeskColumn(
+              child: ScreenHeader(
+                title: S.of(context).schedule,
+                view: AppScreen.schedule,
+                actions: [
+                  if (!wide)
+                    IconButton(
+                      icon: Icon(Icons.search, color: p.muted),
+                      tooltip: S.of(context).search,
+                      onPressed: () => openSearch(context),
+                    ),
+                  TodayButton(onTap: _jumpToToday),
+                  const SizedBox(width: 6),
+                ],
+              ),
             ),
+            below: wide
+                ? null
+                : const Padding(
+                    padding: EdgeInsets.only(top: 2, bottom: 8),
+                    child: GroupChips(onGround: true),
+                  ),
             // The run of days fades into the ground the add field sits on
             // rather than being cut off square by it, the same way the day's
             // tasks do under the calendar.

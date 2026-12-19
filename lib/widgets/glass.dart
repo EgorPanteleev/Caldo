@@ -290,12 +290,9 @@ class HeadRoom extends InheritedWidget {
   bool updateShouldNotify(HeadRoom old) => height != old.height;
 }
 
-/// A screen whose top — the phone's status bar, the header, a row of groups
-/// under it — is clear at rest and picks up its surface as content scrolls
-/// beneath it. What passes under is blurred and dimmed
-/// into the ground, the blur thinning out towards the head's foot so there
-/// is no edge where the glass ends. A list cut off square at the header's
-/// foot, and running sharp under the groups, was asked to be blurred.
+/// A screen whose top is clear at rest and picks up its surface as content
+/// scrolls beneath it. The surface can blur and dim what passes underneath,
+/// with the blur thinning out towards the head's foot.
 ///
 /// The body is laid out the full height and given the head's height as
 /// [HeadRoom] in the same frame. A desktop's wide window has no status bar
@@ -309,16 +306,12 @@ class GlassTop extends StatefulWidget {
   /// A backdrop spanning the status inset and floating controls.
   final Widget? underlay;
 
-  /// What stands right under the head, over the body, but not on the
-  /// glass: Agents' projects were asked to float over the chats with no
-  /// blur behind them, as Telegram's folders do. The body is kept clear of
-  /// it at rest as of the head.
+  /// What floats over the body below the head's surface, such as Schedule's
+  /// groups and Agents' projects. The body leaves room for both at rest.
   final Widget? below;
 
-  /// How long the blur takes to fade out, ending at the head's foot; else
-  /// [leadOf]. The groups under Schedule's title were asked to stand on the
-  /// full blur, as the title does, and a strip fading out below them was
-  /// asked off, so there it is 0 and the glass ends square.
+  /// How long the blur takes to fade out, ending at the head's foot. Defaults
+  /// to [leadOf]. Zero gives the surface a sharp lower edge.
   final double? fade;
 
   const GlassTop({
