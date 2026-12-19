@@ -6529,6 +6529,84 @@ IFS= read -r unused
       });
     }
 
+    for (final (label, bold, selected, following, source, styled) in [
+      (
+        'a leading tilde',
+        false,
+        '~5 minutes',
+        '\nStill here',
+        '~~\\~5 minutes~~\nStill here',
+        '~5 minutes',
+      ),
+      ('an asterisk on its own line', true, '*', '', r'**\***', '*'),
+      (
+        'tildes across lines',
+        false,
+        '~first\nlast~',
+        '',
+        '~~\\~first~~\n~~last\\~~~',
+        '~first\nlast~',
+      ),
+      (
+        'an escaped asterisk',
+        true,
+        r'already \*',
+        '',
+        r'**already \***',
+        'already *',
+      ),
+      ('a trailing backslash', true, r'path\', '', r'**path\\**', r'path\'),
+    ]) {
+      testWidgets('formats $label without hiding it', (tester) async {
+        final sent = <String>[];
+        final s = S.forCode('en');
+        final original = '$selected$following';
+        await openBegun(tester, id: 'literal-delimiter', sent: sent);
+        await tester.enterText(draftField, original);
+        await formatSelection(
+          tester,
+          selected,
+          bold ? s.chatBold : s.chatStrike,
+        );
+        await sendDraft(tester);
+
+        final visible = '$styled$following';
+        final bubble = tester.widget<Text>(saidInTalk(visible));
+        final runs = textRuns(bubble.textSpan).toList();
+        expect([
+          for (final (words, style) in runs)
+            if (bold
+                ? style.fontWeight == FontWeight.w700
+                : style.decoration == TextDecoration.lineThrough)
+              words,
+        ], styled.split('\n'));
+        expect(sent, [source]);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    testWidgets('formatting toggles keep nested styles and literal escapes', (
+      tester,
+    ) async {
+      final s = S.forCode('en');
+      await openBegun(tester, id: 'formatting-toggles');
+      await tester.enterText(draftField, '*one*');
+      await formatSelection(tester, '*one*', s.chatBold);
+      expect(draftOf(tester).text, '***one***');
+      await formatSelection(tester, 'one', s.chatBold);
+      expect(draftOf(tester).text, '*one*');
+      await formatSelection(tester, '*one*', s.chatItalic);
+      expect(draftOf(tester).text, 'one');
+
+      await tester.enterText(draftField, '~5 minutes');
+      await formatSelection(tester, '~5 minutes', s.chatStrike);
+      final draft = draftOf(tester);
+      expect(draft.selection.textInside(draft.text), r'\~5 minutes');
+      await formatSelection(tester, r'\~5 minutes', s.chatStrike);
+      expect(draft.text, r'\~5 minutes');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     for (final outerBold in [true, false]) {
       final (outer, inner) = outerBold
           ? ('bold', 'italic')

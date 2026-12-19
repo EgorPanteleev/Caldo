@@ -7,6 +7,7 @@ import '../l10n/strings.dart';
 import '../services/agents.dart' show openPage;
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
+import '../utils/chat_markdown.dart';
 import 'surface_box.dart';
 
 /// An agent's answer, written in Markdown, drawn as it reads: paragraphs,
@@ -383,43 +384,6 @@ class _Table extends _Block {
   }
 }
 
-final _inline = md.Document(
-  encodeHtml: false,
-  withDefaultInlineSyntaxes: false,
-  inlineSyntaxes: [
-    md.EscapeSyntax(),
-    md.CodeSyntax(),
-    md.EmphasisSyntax.asterisk(),
-    md.EmphasisSyntax.underscore(),
-    md.DelimiterSyntax(
-      r'~+',
-      requiresDelimiterRun: true,
-      allowIntraWord: true,
-      startCharacter: '~'.codeUnitAt(0),
-      tags: [md.DelimiterTag('del', 2)],
-    ),
-    _ChatLinkSyntax(),
-  ],
-);
-
-/// Keep the worker's absolute path verbatim for Copy, including spaces.
-class _ChatLinkSyntax extends md.InlineSyntax {
-  _ChatLinkSyntax()
-    : super(
-        r'\[([^\]]+)\]\((?:<([^>]+)>|((?:[^()\s]|\([^()\s]*\))+))\)',
-        startCharacter: '['.codeUnitAt(0),
-      );
-
-  @override
-  bool onMatch(md.InlineParser parser, Match match) {
-    parser.addNode(
-      md.Element.text('a', match[1]!)
-        ..attributes['href'] = match[2] ?? match[3]!,
-    );
-    return true;
-  }
-}
-
 /// A paragraph that can share its shaped text with the bubble's stamp layout.
 class MarkdownParagraph extends StatefulWidget {
   final String text;
@@ -434,11 +398,7 @@ class MarkdownParagraph extends StatefulWidget {
 
 class _MarkdownParagraphState extends State<MarkdownParagraph> {
   final _taps = <String, TapGestureRecognizer>{};
-  static final _inlineMarks = RegExp(r'[\\`*_~\[]');
-  late var _nodes = _parse(widget.text);
-
-  static List<md.Node> _parse(String text) =>
-      _inlineMarks.hasMatch(text) ? _inline.parseInline(text) : [md.Text(text)];
+  late var _nodes = parseChatInline(widget.text);
 
   void _disposeTaps() {
     for (final tap in _taps.values) {
@@ -451,7 +411,7 @@ class _MarkdownParagraphState extends State<MarkdownParagraph> {
   void didUpdateWidget(covariant MarkdownParagraph oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.text != oldWidget.text) {
-      _nodes = _parse(widget.text);
+      _nodes = parseChatInline(widget.text);
       _disposeTaps();
     }
   }
