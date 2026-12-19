@@ -23,7 +23,9 @@ function expect(actual: unknown, expected: unknown) {
 }
 
 Deno.test("cleanup requires its scheduler secret and fails closed if unconfigured", async () => {
+  let calls = 0;
   const unexpected: typeof fetch = () => {
+    calls++;
     throw new Error("Unauthorized requests must never reach Supabase");
   };
   expect((await cleanup(env, unexpected)(request("different"))).status, 401);
@@ -31,6 +33,28 @@ Deno.test("cleanup requires its scheduler secret and fails closed if unconfigure
     (await cleanup({ ...env, secret: "" }, unexpected)(request())).status,
     503,
   );
+  expect(calls, 0);
+});
+
+Deno.test("cleanup stops when the candidate listing fails", async () => {
+  const failures = [
+    () => Response.json({ error: "Unavailable" }, { status: 503 }),
+    () => new Response("Invalid JSON"),
+    () => {
+      throw new TypeError("Connection closed");
+    },
+  ];
+  for (const fail of failures) {
+    const calls: string[] = [];
+    const send: typeof fetch = (input) => {
+      calls.push(new URL(input as URL).pathname);
+      return Promise.resolve(fail());
+    };
+    const response = await cleanup(env, send)(request());
+    expect(response.status, 502);
+    expect(await response.json(), { error: "Could not read candidates" });
+    expect(calls, ["/rest/v1/rpc/attachment_cleanup_candidates"]);
+  }
 });
 
 Deno.test("cleanup removes server candidates only and retries a refused path on a later pass", async () => {
@@ -76,4 +100,42 @@ Deno.test("cleanup removes server candidates only and retries a refused path on 
     deferred: 0,
   });
   expect(attempts, ["owner/first", "owner/second", "owner/first"]);
+});
+
+Deno.test("cleanup limits concurrent deletions and lets later paths finish after an error", async () => {
+  const candidates = Array.from({ length: 10 }, (_, n) => ({
+    name: `owner/file-${n}`,
+  }));
+  const attempts: string[] = [];
+  let active = 0;
+  let peak = 0;
+  const send: typeof fetch = async (input, init) => {
+    const { pathname } = new URL(input as URL);
+    if (pathname === "/rest/v1/rpc/attachment_cleanup_candidates") {
+      return Response.json(candidates);
+    }
+
+    expect(pathname, "/storage/v1/object/attachments");
+    const { prefixes } = JSON.parse(init?.body as string);
+    expect(prefixes.length, 1);
+    const [name] = prefixes;
+    attempts.push(name);
+    peak = Math.max(peak, ++active);
+    try {
+      // Let the other deletions in the same batch enter fetch.
+      await Promise.resolve();
+      if (name === candidates[0].name) throw new TypeError("Connection closed");
+      if (name === candidates[1].name) {
+        return Response.json({ unexpected: true });
+      }
+      return Response.json([{ name }]);
+    } finally {
+      active--;
+    }
+  };
+  const response = await cleanup(env, send)(request());
+  expect(response.status, 502);
+  expect(await response.json(), { offered: 10, removed: 8, deferred: 2 });
+  expect(attempts, candidates.map(({ name }) => name));
+  expect(peak, 4);
 });

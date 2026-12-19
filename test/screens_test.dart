@@ -2714,30 +2714,51 @@ void main() {
     expect(provider.movedTo, other);
   });
 
-  testWidgets('search finds a task in any list by title or notes', (
+  testWidgets('search spans groups and refreshes title and note matches', (
     tester,
   ) async {
-    await pumpScreen(tester, const SearchScreen());
+    final provider = await pumpScreen(tester, const SearchScreen());
+    final ship = (await tester.runAsync(() => taskNamed('Ship')))!;
+    await tester.runAsync(() async {
+      await provider.update(
+        ship.copyWith(title: 'Купить хлеб', notes: 'Завтра утром'),
+      );
+      final other = await taskNamed('Someday idea');
+      await provider.update(
+        other.copyWith(listId: provider.defaultGroup, notes: 'Завтра вечером'),
+      );
+      provider.showGroup(ship.listId);
+    });
+    await drainDatabase(tester);
+    await tester.pumpAndSettle();
 
-    // Nothing is claimed until something has been typed.
     expect(find.text('Search your tasks'), findsOneWidget);
 
-    await tester.enterText(find.byKey(searchFieldKey), 'Ship');
-    await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    final field = find.byKey(searchFieldKey);
+    final bread = find.widgetWithText(TaskCard, 'Купить хлеб');
+    final someday = find.widgetWithText(TaskCard, 'Someday idea');
+    await tester.enterText(field, '  ХЛЕБ  ');
     await tester.pumpAndSettle();
-    // Scoped to a result row: the field itself now reads "Ship" too.
-    expect(
-      find.descendant(of: find.byType(TaskCard), matching: find.text('Ship')),
-      findsOneWidget,
-    );
+    expect(bread, findsOneWidget);
+    expect(someday, findsNothing);
 
-    await tester.enterText(find.byKey(searchFieldKey), 'nothing matches this');
-    await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.enterText(field, 'хлебзавтра');
     await tester.pumpAndSettle();
     expect(find.text('Nothing found'), findsOneWidget);
+
+    await tester.enterText(field, 'ЗАВТРА');
+    await tester.pumpAndSettle();
+    expect(bread, findsOneWidget);
+    expect(someday, findsOneWidget);
+
+    await tester.runAsync(() async {
+      final task = await taskNamed('Купить хлеб');
+      await provider.update(task.copyWith(notes: 'На следующей неделе'));
+    });
     await drainDatabase(tester);
+    await tester.pumpAndSettle();
+    expect(bread, findsNothing);
+    expect(someday, findsOneWidget);
   });
 
   testWidgets('search lays out what it finds as Schedule lays out days', (

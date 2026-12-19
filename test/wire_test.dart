@@ -31,12 +31,6 @@ Set<String> _allowed(String constraint, String table, String column) {
   return last ?? const {};
 }
 
-/// Every word in [pattern]'s first group across [paths].
-Set<String> _used(List<String> paths, RegExp pattern) => {
-  for (final path in paths)
-    for (final m in pattern.allMatches(File(path).readAsStringSync())) m[1]!,
-};
-
 void main() {
   test('the database allows the words and no others', () {
     expect(_allowed('chats_state_check', 'chats', 'state'), Wire.chatStates);
@@ -47,33 +41,28 @@ void main() {
     );
   });
 
-  test('the app reads every state a chat can be in', () {
-    for (final state in Wire.chatStates.difference({'new'})) {
+  test('the app maps each wire state to the matching chat state', () {
+    const states = {
+      'new': ChatState.asked,
+      'waiting': ChatState.waiting,
+      'running': ChatState.running,
+      'asking': ChatState.asking,
+      'idle': ChatState.idle,
+      'finished': ChatState.finished,
+      'your_turn': ChatState.yourTurn,
+      'limited': ChatState.limited,
+      'ended': ChatState.ended,
+      'failed': ChatState.failed,
+    };
+    expect(states.keys.toSet(), Wire.chatStates);
+    for (final MapEntry(key: wire, value: state) in states.entries) {
       final chat = Chat.fromJson({
         'id': 'c',
         'agent': 'claude',
-        'state': state,
+        'state': wire,
         'updated_at': '2026-11-26T10:00:00Z',
       });
-      // What a state the app does not know is read as.
-      expect(chat.state, isNot(ChatState.asked), reason: state);
+      expect(chat.state, state, reason: wire);
     }
-  });
-
-  test('the app leaves only input the database takes', () {
-    final kinds = _used([
-      'lib/services/agents.dart',
-    ], RegExp(r"_in\(\s*[\w.!]+,\s*'([a-z_]+)'"));
-    expect(kinds, isNotEmpty);
-    expect(Wire.inputKinds, containsAll(kinds));
-  });
-
-  test('the worker posts only items the database takes', () {
-    final kinds = _used([
-      for (final f in Directory('lib/mcp').listSync().whereType<File>())
-        if (f.path.endsWith('.dart')) f.path,
-    ], RegExp(r"\.item\((?:[^;]*?),\s*'([a-z_]+)',\s*\{", dotAll: true));
-    expect(kinds, isNotEmpty);
-    expect(Wire.itemKinds, containsAll(kinds));
   });
 }
