@@ -1892,24 +1892,98 @@ IFS= read -r unused
       await tester.pump();
     }
     // Three tools done: one line, folded, saying which.
-    expect(find.text('Ran 3 tools'), findsOneWidget);
+    final header = find.text('Ran 3 tools');
+    final headerTop = tester.getTopLeft(header).dy;
     expect(find.text('Read ×2 · Edit'), findsOneWidget);
     expect(find.text('r1.dart'), findsNothing);
-    await tester.tap(find.text('Ran 3 tools'));
+    await tester.tap(header);
     await tester.pump();
+    expect(tester.getTopLeft(header).dy, closeTo(headerTop, 0.01));
     expect(find.text('r1.dart'), findsOneWidget);
     expect(find.text('e1.dart'), findsOneWidget);
     // The run under way is open while it goes.
     expect(find.text('Running 2 tools'), findsOneWidget);
-    expect(find.text('b1.dart'), findsOneWidget);
     // A code block names its language.
     expect(find.text('dart'), findsOneWidget);
     // Read up to the first answer when last left: one answer came since.
     expect(find.text('1 new since you left'), findsOneWidget);
+    // The expanded run can push later rows below the viewport.
+    final scroll = tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!;
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pump();
+    expect(find.text('b1.dart').hitTestable(), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getInt('chatSeen.c'), 8);
+  });
+
+  testWidgets('a long tool run opens below its header in chat history', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final feed = TalkFeed.held('c', [
+      for (var i = 0; i < 10; i++)
+        ChatItem(id: 'u$i', seq: i, kind: 'user', body: {'text': 'Prompt $i'}),
+      for (var i = 0; i < 80; i++)
+        ChatItem(
+          id: 'tool$i',
+          seq: 10 + i,
+          kind: 'tool',
+          body: {
+            'name': 'Shell',
+            'line': 'Command $i',
+            'output': 'Output $i',
+            'done': true,
+          },
+        ),
+      const ChatItem(
+        id: 'reply',
+        seq: 90,
+        kind: 'text',
+        body: {'text': 'Finished.'},
+      ),
+    ]);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
+        ),
+      ),
+    );
+
+    final header = find.text('Ran 80 tools');
+    final top = tester.getTopLeft(header).dy;
+    final prompt = find.text('Prompt 9');
+    final promptTop = tester.getTopLeft(prompt).dy;
+    await tester.tap(header);
+    await tester.pump();
+
+    expect(tester.getTopLeft(header).dy, closeTo(top, 0.01));
+    expect(tester.getTopLeft(prompt).dy, closeTo(promptTop, 0.01));
+    final command = find.text('Command 0').hitTestable();
+    expect(tester.getTopLeft(command).dy, greaterThan(top));
+    expect(find.text('Command 79').hitTestable(), findsNothing);
+
+    final commandTop = tester.getTopLeft(command).dy;
+    await tester.tap(command);
+    await tester.pump();
+    expect(tester.getTopLeft(command).dy, closeTo(commandTop, 0.01));
+    expect(
+      tester.getTopLeft(find.text('Output 0')).dy,
+      greaterThan(commandTop),
+    );
+
+    await tester.tap(header);
+    await tester.pump();
+    expect(tester.getTopLeft(header).dy, closeTo(top, 0.01));
+    expect(find.text('Command 0'), findsNothing);
   });
 
   group('unread', () {

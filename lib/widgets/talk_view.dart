@@ -104,6 +104,7 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
     () => _atFoot,
     () => _placing ? widget.padding.top + 8 : null,
     () => _historyExtent,
+    _toolScrollCorrection,
   );
 
   /// How tall what stands above the live boundary is, the room at the top
@@ -135,14 +136,16 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
 
   /// Scrolled far enough up for the button down to be worth showing.
   bool _far = false;
-  final _liveStart = GlobalKey();
+  var _liveStart = GlobalKey();
 
-  /// Where the list is split, history growing up from it and what comes
-  /// growing down: the first item unread, or the first after the latest
-  /// when it opened. Its index, as the slivers last laid it out.
+  /// History grows up from this sequence, newer rows down. The split starts
+  /// at the unread marker or the foot, and can move to a tapped tool in history.
   int? _splitSeq;
   int _split = 0;
   int? _historyEnd;
+
+  ({String id, GlobalKey key, double top, bool run})? _toolAnchor;
+  bool _movingBoundary = false;
 
   /// Whether the foot is in view, so what comes is followed.
   bool _atFoot = true;
@@ -278,6 +281,8 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
       _seen = null;
       _placed = false;
       _placing = false;
+      _toolAnchor = null;
+      _movingBoundary = false;
       _readThrough = -1;
       _atFoot = true;
       _place();
@@ -365,15 +370,69 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
     if (!_open.remove(id)) _open.add(id);
   });
 
-  void _toggleRun(String id, bool open) => setState(() {
-    if (open) {
-      _openRuns.remove(id);
-      _shutRuns.add(id);
-    } else {
-      _openRuns.add(id);
-      _shutRuns.remove(id);
+  void _toggleTool(
+    BuildContext row,
+    ChatItem item,
+    int index, {
+    bool? runOpen,
+  }) {
+    final box = row.findRenderObject()! as RenderBox;
+    final viewport = RenderAbstractViewport.of(box);
+    final anchor = (
+      id: item.id,
+      key: GlobalKey(),
+      top: box.localToGlobal(Offset.zero, ancestor: viewport).dy,
+      run: runOpen != null,
+    );
+    setState(() {
+      _toolAnchor = anchor;
+      // History is laid out in reverse. Start the forward list at the tapped
+      // row so even a long run can open below it without laying out its end.
+      if (index < _split && _splitSeq != null) {
+        _splitSeq = item.seq;
+        _liveStart = GlobalKey();
+        _movingBoundary = true;
+      }
+      if (runOpen == true) {
+        _openRuns.remove(item.id);
+        _shutRuns.add(item.id);
+      } else if (runOpen == false) {
+        _openRuns.add(item.id);
+        _shutRuns.remove(item.id);
+      } else if (!_open.remove(item.id)) {
+        _open.add(item.id);
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _toolAnchor != anchor) return;
+      _toolAnchor = null;
+      _movingBoundary = false;
+      _scrolled();
+    });
+  }
+
+  double? _toolScrollCorrection(ScrollPosition at) {
+    final anchor = _toolAnchor;
+    if (anchor == null) return null;
+    if (_movingBoundary) {
+      _movingBoundary = false;
+      // Put the new boundary near its old height so the row is laid out.
+      final shift = at.viewportDimension - anchor.top - at.pixels;
+      if (shift.abs() > 0.01) return shift;
     }
-  });
+    final box = anchor.key.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return 0;
+    final viewport = RenderAbstractViewport.of(box);
+    final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+    return top.isFinite ? top - anchor.top : 0;
+  }
+
+  Key? _toolAnchorKey(ChatItem item, {required bool run}) {
+    final anchor = _toolAnchor;
+    return anchor != null && anchor.id == item.id && anchor.run == run
+        ? anchor.key
+        : null;
+  }
 
   /// What is laid out around the items, worked out once a build.
   late _Layout _layout;
@@ -426,8 +485,8 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
         _atFoot = true;
       }
     }
-    // Hold the opening boundary fixed. History grows up from it while
-    // live messages grow down, keeping scroll offsets on both sides stable.
+    // Keep the boundary through feed updates so paging above it and receiving
+    // messages below it preserve the scroll offsets on both sides.
     final boundary = _splitSeq ?? end + 1;
     final firstLive = items.indexWhere((item) => item.seq >= boundary);
     final split = _split = firstLive < 0 ? items.length : firstLive;
@@ -475,6 +534,7 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
             },
           ),
           SliverList.builder(
+            key: ObjectKey(_liveStart),
             itemCount: split,
             findChildIndexCallback: (key) {
               final i = indices[key];
@@ -602,9 +662,14 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _RunHead(
+                    key: _toolAnchorKey(item, run: true),
                     items: list.sublist(run.start, run.end + 1),
                     open: open,
-                    onTap: () => _toggleRun(item.id, open),
+                    onTap: (row) {
+                      if (!run.mustOpen) {
+                        _toggleTool(row, item, i, runOpen: open);
+                      }
+                    },
                   ),
                   if (open)
                     Padding(
@@ -749,9 +814,10 @@ class _TalkViewState extends State<TalkView> with WidgetsBindingObserver {
       onTap: () => _toggle(item.id),
     ),
     'tool' => _Tool(
+      key: _toolAnchorKey(item, run: false),
       body: item.body,
       open: _open.contains(item.id),
-      onTap: () => _toggle(item.id),
+      onTap: (row) => _toggleTool(row, item, i),
       onAllow: widget.onAllow == null || !refusedByAuto(item.body)
           ? null
           : () => widget.onAllow!(item),
@@ -807,8 +873,14 @@ class _TalkScrollController extends ScrollController {
   /// How tall what stands above the list's middle is, as last laid out.
   final double Function() historyExtent;
 
-  _TalkScrollController(this.followsFoot, this.placesAt, this.historyExtent)
-    : super(keepScrollOffset: false);
+  final double? Function(ScrollPosition) toolScrollCorrection;
+
+  _TalkScrollController(
+    this.followsFoot,
+    this.placesAt,
+    this.historyExtent,
+    this.toolScrollCorrection,
+  ) : super(keepScrollOffset: false);
 
   @override
   ScrollPosition createScrollPosition(
@@ -822,6 +894,7 @@ class _TalkScrollController extends ScrollController {
     followsFoot: followsFoot,
     placesAt: placesAt,
     historyExtent: historyExtent,
+    toolScrollCorrection: toolScrollCorrection,
   );
 }
 
@@ -829,6 +902,8 @@ class _TalkScrollPosition extends ScrollPositionWithSingleContext {
   final bool Function() followsFoot;
   final double? Function() placesAt;
   final double Function() historyExtent;
+  final double? Function(ScrollPosition) toolScrollCorrection;
+  double? _toolFloor;
 
   _TalkScrollPosition({
     required super.physics,
@@ -837,6 +912,7 @@ class _TalkScrollPosition extends ScrollPositionWithSingleContext {
     required this.followsFoot,
     required this.placesAt,
     required this.historyExtent,
+    required this.toolScrollCorrection,
   }) : super(keepScrollOffset: false);
 
   @override
@@ -865,6 +941,25 @@ class _TalkScrollPosition extends ScrollPositionWithSingleContext {
         return false;
       }
       return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+    }
+    if (toolScrollCorrection(this) case final shift?) {
+      final target = min(pixels + shift, maxScrollExtent);
+      // Short chats may leave room above the first message when a tool opens.
+      // Keep that room only until the reader scrolls into the usual range.
+      _toolFloor = target < minScrollExtent ? target : null;
+      minScrollExtent = min(minScrollExtent, target);
+      if ((pixels - target).abs() > 0.01) {
+        correctPixels(target);
+        return false;
+      }
+      return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+    }
+    if (_toolFloor case final floor?) {
+      if (pixels >= minScrollExtent) {
+        _toolFloor = null;
+      } else {
+        minScrollExtent = min(minScrollExtent, floor);
+      }
     }
     if (pixels < minScrollExtent - 0.01) {
       correctPixels(minScrollExtent);
@@ -1666,12 +1761,13 @@ class _Thinking extends StatelessWidget {
 class _Tool extends StatelessWidget {
   final Map<String, dynamic> body;
   final bool open;
-  final VoidCallback onTap;
+  final ValueChanged<BuildContext> onTap;
 
   /// Under one auto mode refused: let it be done from now on.
   final VoidCallback? onAllow;
 
   const _Tool({
+    super.key,
     required this.body,
     required this.open,
     required this.onTap,
@@ -1692,7 +1788,7 @@ class _Tool extends StatelessWidget {
           icon: _iconOf('${body['name']}'),
           name: '${body['name']}',
           line: '${body['line'] ?? ''}',
-          onTap: detail.isEmpty && output.isEmpty ? null : onTap,
+          onTap: detail.isEmpty && output.isEmpty ? null : () => onTap(context),
           open: open,
           trailing: !done
               ? SizedBox.square(
@@ -2756,9 +2852,10 @@ class _Layout {
 class _RunHead extends StatelessWidget {
   final List<ChatItem> items;
   final bool open;
-  final VoidCallback onTap;
+  final ValueChanged<BuildContext> onTap;
 
   const _RunHead({
+    super.key,
     required this.items,
     required this.open,
     required this.onTap,
@@ -2793,7 +2890,7 @@ class _RunHead extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
+          onTap: () => onTap(context),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 9, 12, 9),
             child: Row(
