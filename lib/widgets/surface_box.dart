@@ -42,6 +42,9 @@ class SurfaceBox extends StatefulWidget {
   /// A rim drawn over it, in its shape.
   final BorderSide? rim;
 
+  /// A reserved blur variation for surfaces sharing a particular copy.
+  final double? blurShare;
+
   final Widget child;
 
   const SurfaceBox({
@@ -53,6 +56,7 @@ class SurfaceBox extends StatefulWidget {
     this.effects,
     this.previewLook,
     this.rim,
+    this.blurShare,
     required this.child,
   });
 
@@ -224,7 +228,7 @@ class _SurfaceBoxState extends State<SurfaceBox> {
       colour,
       ratio: MediaQuery.devicePixelRatioOf(context),
       // Told apart from the others reading its copy ([Effects.apart]).
-      blurShare: _apart,
+      blurShare: widget.blurShare ?? _apart,
       at: at,
     );
     final glass = Staged(

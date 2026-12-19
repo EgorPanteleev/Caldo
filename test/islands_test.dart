@@ -54,15 +54,13 @@ void main() {
     expect(widthOf(tester, 'All'), moreOrLessEquals(inside / 2));
     expect(widthOf(tester, 'Caldo'), moreOrLessEquals(inside / 2));
     // The picked one's pill is as wide as its share.
-    final pill = find.descendant(
-      of: find.ancestor(of: find.text('All'), matching: find.byType(IslandTab)),
-      matching: find.byType(PillSurface),
-    );
+    final pill = find.byType(PillSurface);
+    expect(pill, findsOneWidget);
     expect(tester.getSize(pill).width, moreOrLessEquals(inside / 2));
   });
 
   for (final reduced in [false, true]) {
-    testWidgets('a group selection moves with reduced motion set to $reduced', (
+    testWidgets('one pill slides with reduced motion set to $reduced', (
       tester,
     ) async {
       var picked = 'All';
@@ -91,27 +89,44 @@ void main() {
           ),
         ),
       );
-      Finder pill(String name) => find.descendant(
-        of: find.ancestor(
-          of: find.text(name),
-          matching: find.byType(IslandTab),
-        ),
-        matching: find.byType(PillSurface),
+      final pill = find.byType(PillSurface);
+      final start = tester.getCenter(find.text('All')).dx;
+      final end = tester.getCenter(find.text('Work')).dx;
+      final width = tester.getSize(pill).width;
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('Work')),
       );
-      final width = widthOf(tester, 'Work');
-      await tester.tap(find.text('Work'));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(tester.getCenter(pill).dx, start);
+      final ink = tester.widget<InkWell>(
+        find.ancestor(of: find.text('Work'), matching: find.byType(InkWell)),
+      );
+      expect(ink.splashFactory, NoSplash.splashFactory);
+      expect(ink.highlightColor, Colors.transparent);
+      await gesture.up();
+      await tester.pump();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 60));
-      if (reduced) {
-        expect(pill('All'), findsNothing);
-        expect(tester.getSize(pill('Work')).width, width);
-      } else {
-        expect(tester.getSize(pill('All')).width, inExclusiveRange(0, width));
-        expect(tester.getSize(pill('Work')).width, inExclusiveRange(0, width));
-      }
+      expect(pill, findsOneWidget);
+      expect(tester.getSize(pill).width, width);
+      expect(
+        tester.getCenter(pill).dx,
+        reduced ? end : inExclusiveRange(start, end),
+      );
       await tester.pumpAndSettle();
-      expect(tester.getSize(pill('Work')).width, width);
-      expect(pill('All'), findsNothing);
+      expect(tester.getCenter(pill).dx, end);
+
+      await tester.tap(find.text('All'));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(pill, findsOneWidget);
+      expect(
+        tester.getCenter(pill).dx,
+        reduced ? start : inExclusiveRange(start, end),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(pill).dx, start);
     });
   }
 
@@ -142,6 +157,18 @@ void main() {
     await tester.drag(find.byType(IslandRow), const Offset(-400, 0));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(find.text('Project 0')).dx, lessThan(0));
+  });
+
+  testWidgets('the pill scrolls with the selected project', (tester) async {
+    final names = [for (var i = 0; i < 12; i++) 'Project $i'];
+    await pump(tester, track(names, picked: names[2]));
+    final pill = find.byType(PillSurface);
+    final label = find.text(names[2]);
+    final start = tester.getCenter(pill).dx;
+    await tester.drag(find.byType(IslandRow), const Offset(-65, 0));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(pill).dx, lessThan(start));
+    expect(tester.getCenter(pill).dx, tester.getCenter(label).dx);
   });
 
   /// The folders' surface drawn as the track (the first [SurfaceBox] in it
