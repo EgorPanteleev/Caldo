@@ -688,6 +688,9 @@ abstract final class Effects {
   /// shell's copy with the tab bar and the plus.
   static const headApart = 0.998;
 
+  /// The plus uses the bar's surface and shares the shell's backdrop copy.
+  static const plusApart = 0.997;
+
   /// Runs built lately, the latest last.
   static final _built = <_StagesKey, List<ui.ImageFilter>>{};
 

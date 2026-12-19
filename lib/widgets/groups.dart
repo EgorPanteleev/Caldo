@@ -117,6 +117,7 @@ class _GroupChipsState extends State<GroupChips> {
   void _let(PointerEvent event) {
     if (event.pointer != _pointer) return;
     if (event is PointerUpEvent && _lifted != null && !_moved) _open = _lifted;
+    if (event is PointerCancelEvent) _carried.value = null;
     _pointer = null;
     _down = null;
     _lifted = null;
@@ -201,18 +202,18 @@ class _GroupChipsState extends State<GroupChips> {
                 child: Center(
                   child: ValueListenableBuilder<int?>(
                     valueListenable: _carried,
-                    builder: (context, carried, tab) => DecoratedBox(
+                    builder: (context, carried, _) => DecoratedBox(
                       decoration: ShapeDecoration(
                         color: carried == i ? ground : null,
                         shape: const StadiumBorder(),
                       ),
-                      child: tab,
-                    ),
-                    child: IslandTab(
-                      label: groupLabel(context, list),
-                      color: list.style.color,
-                      selected: shown == list.id,
-                      onTap: () => tasks.showGroup(list.id),
+                      child: IslandTab(
+                        label: groupLabel(context, list),
+                        color: list.style.color,
+                        selected: shown == list.id,
+                        dragging: carried != null,
+                        onTap: () => tasks.showGroup(list.id),
+                      ),
                     ),
                   ),
                 ),
