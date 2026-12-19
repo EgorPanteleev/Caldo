@@ -17,16 +17,20 @@ import 'support/fake_remote.dart';
 import 'support/fake_server.dart';
 
 class _LocalRemote implements SupabaseRemote {
-  _LocalRemote(this.client);
+  _LocalRemote(
+    this.client, {
+    this.userId = 'owner',
+    this.server = 'http://localhost:54321',
+  });
 
   @override
   final SupabaseClient client;
 
   @override
-  String get userId => 'owner';
+  final String userId;
 
   @override
-  String get server => 'http://localhost:54321';
+  final String server;
 
   @override
   Future<SupabaseClient> signedIn() async => client;
@@ -52,6 +56,79 @@ class _LegacyCaldo extends Caldo {
 }
 
 void main() {
+  test(
+    'a restarted worker sends reports only to their saved server and user',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('caldo_report_owner');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final checkpoint = File('${dir.path}/state');
+      final saved = WorkerState(checkpoint);
+      for (final (id, server, user) in [
+        ('other-server', 'http://localhost:54322', 'owner'),
+        ('other-user', 'http://localhost:54321', 'other'),
+        ('ours', 'http://localhost:54321', 'owner'),
+      ]) {
+        saved.taskReports.add(
+          TaskReport(
+            id: id,
+            owner: jsonEncode([server, user]),
+            chat: 'chat',
+            task: 'task',
+            state: 'review',
+            note: 'Answer for $id',
+            who: 'Codex',
+            at: DateTime(2026, 12, 19),
+          ),
+        );
+      }
+      saved.save(flush: true);
+
+      final sent = <(String, String)>[];
+      Future<void> deliver(String server, String user) async {
+        final client = SupabaseClient(
+          server,
+          'test-key',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          httpClient: MockClient((request) async {
+            expect(request.url.pathSegments.last, 'report_task_chat');
+            final args = jsonDecode(request.body) as Map<String, dynamic>;
+            sent.add((request.url.origin, args['p_report'] as String));
+            return http.Response(
+              'true',
+              200,
+              request: request,
+              headers: {'content-type': 'application/json'},
+            );
+          }),
+        );
+        addTearDown(client.dispose);
+        await Worker(
+          remote: _LocalRemote(client, server: server, userId: user),
+          tmux: Tmux(dir: dir.path),
+          book: AgentBook(home: dir.path, config: dir.path),
+          state: WorkerState(checkpoint),
+          home: dir.path,
+        ).sendTaskReportsForTest();
+      }
+
+      await deliver('http://localhost:54321', 'owner');
+      expect(sent, [('http://localhost:54321', 'ours')]);
+      expect(WorkerState(checkpoint).taskReports.map((report) => report.id), [
+        'other-server',
+        'other-user',
+      ]);
+
+      await deliver('http://localhost:54322', 'owner');
+      await deliver('http://localhost:54321', 'other');
+      expect(sent, [
+        ('http://localhost:54321', 'ours'),
+        ('http://localhost:54322', 'other-server'),
+        ('http://localhost:54321', 'other-user'),
+      ]);
+      expect(WorkerState(checkpoint).taskReports, isEmpty);
+    },
+  );
+
   test('only an absent report RPC uses the legacy write path', () async {
     final dir = Directory.systemTemp.createTempSync('caldo_legacy_report');
     addTearDown(() => dir.deleteSync(recursive: true));

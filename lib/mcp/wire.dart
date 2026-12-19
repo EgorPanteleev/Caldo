@@ -7,9 +7,9 @@
 /// constraints of `supabase/migrations`, and a word one of them used that
 /// another did not know cost a day: `chat_items_kind_check` refused a kind
 /// the worker began to post, and held back every later item of the chat.
-/// Here they are written once more, as the list every one of the others is
-/// checked against (`test/wire_test.dart`). A new word goes here, into a
-/// migration's constraint, and then into the code that uses it.
+/// The wire tests check these lists against the migrations and verify how
+/// the app reads each state. A new word goes here, into a migration's
+/// constraint, and then into the code that uses it.
 library;
 
 abstract final class Wire {

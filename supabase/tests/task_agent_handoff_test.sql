@@ -1,8 +1,9 @@
 begin;
-select plan(66);
+select plan(78);
 
 insert into auth.users (id, email) values
-  ('11111111-1111-4111-8111-111111111111', 'handoffs@caldo.test');
+  ('11111111-1111-4111-8111-111111111111', 'handoffs@caldo.test'),
+  ('22222222-2222-4222-8222-222222222222', 'other@caldo.test');
 
 set local role authenticated;
 select set_config('request.jwt.claims',
@@ -185,6 +186,37 @@ select is((select state from public.chats where id = pg_temp.chat(15)), 'waiting
   'a mode mismatch leaves the opening queued');
 select is(pg_temp.claim(15, mode => 'terminal') ->> 'state', 'running',
   'a fresh verification can claim the new mode');
+
+insert into public.workers (id, name) values
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Another worker');
+select pg_temp.edit(11, '{"title":"Owned task","notes":"Original","done":0}');
+select isnt(pg_temp.dispatch(11, 16), null::jsonb, 'assign the owner’s task');
+select is(public.claim_task_chat(
+  pg_temp.chat(16), 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'waiting'
+), null::jsonb, 'another worker on the same account cannot claim this assignment');
+select ok(public.report_task_chat(
+  pg_temp.chat(16), 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  '30000000-0000-4000-8000-000000000012', 'review', 'Wrong worker'
+), 'the server settles an obsolete report for a different worker');
+
+set local request.jwt.claims = '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated"}';
+select is(pg_temp.claim(16), null::jsonb, 'another account cannot claim with the assigned worker ID');
+select ok(pg_temp.report(16, 12, 'review', 'Wrong account'),
+  'a report from another account settles without acknowledging work');
+select pg_temp.edit(11, '{"title":"Different task with the same UUID","done":0}');
+select throws_ok($$select pg_temp.dispatch(11, 17)$$,
+  '22023', 'worker is unavailable', 'an assignment can only use its owner’s worker');
+select is(pg_temp.field(11, 'agent_state'), null, 'the refused assignment leaves that task untouched');
+
+set local request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}';
+select is((select state from public.chats where id = pg_temp.chat(16)), 'waiting',
+  'other workers and accounts leave the opening queued');
+select is(pg_temp.field(11, 'notes'), 'Original', 'only the assigned worker can add notes');
+select is(pg_temp.claim(16) ->> 'state', 'running', 'the assigned worker can still claim');
+select ok(pg_temp.report(16, 12, 'review', 'Correct answer'),
+  'unrelated requests do not reserve the assigned worker’s report receipt');
+select is(pg_temp.field(11, 'notes'), E'Original\n\nCorrect answer',
+  'the owner sees only the assigned worker’s answer');
 
 select * from finish();
 rollback;

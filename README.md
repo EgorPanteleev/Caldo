@@ -44,6 +44,12 @@ supabase test db
 supabase stop
 ```
 
+The Edge Function tests use Deno **2.9.8** and stand-ins for the Supabase API.
+
+```sh
+deno test supabase/functions
+```
+
 The Flutter and SQL compatibility fixtures pin representative v2.31.1 chat and task payloads. The Flutter tests use current app and worker readers. The SQL test exercises the prior enqueue and transcript contract against the current schema under row-level security. These are contract checks. Installed older binaries and live Realtime delivery across versions require separate smoke testing.
 
 The Android job runs the foreground/headless engine handoff fixture. With the Android SDK configured and Flutter dependencies installed, prepare the Gradle wrapper and run the focused JVM check.
@@ -137,4 +143,4 @@ select cron.schedule('caldo-attachment-cleanup', '*/15 * * * *', $job$
 $job$);
 ```
 
-The scheduler receives aggregate counts only. A failed deletion remains eligible unless a task re-attaches the file. The function uses the Storage API so the Storage service owns the bytes and metadata. To stop the sweep, unschedule the job. The migration itself installs no job and deletes no files. The function tests run locally with `deno test supabase/functions/attachment-cleanup/sweep_test.ts`.
+The scheduler receives aggregate counts only. A failed deletion remains eligible unless a task re-attaches the file. The function uses the Storage API so the Storage service owns the bytes and metadata. To stop the sweep, unschedule the job. The migration itself installs no job and deletes no files.
