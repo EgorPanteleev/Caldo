@@ -1,22 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Сегодняшние, запланированные и недатированные задачи на главном экране</string>
     <string name="widget_schedule">Расписание</string>
     <string name="widget_overdue">Просрочено</string>
     <string name="widget_today">Сегодня</string>
     <string name="widget_tomorrow">Завтра</string>
     <string name="widget_nothing">Ничего не запланировано</string>
     <string name="widget_no_date">Без даты</string>
-    <string name="widget_tab_selected">Выбрано</string>
-    <string name="widget_tasks">Задачи</string>
+    <string name="widget_day_selected">Выбрано</string>
     <string name="widget_calendar">Календарь</string>
-    <string name="widget_vault">Сейф</string>
-    <string name="widget_agents">Агенты</string>
-    <string name="widget_settings">Настройки</string>
-    <string name="widget_open">Открыть Caldo</string>
+    <string name="widget_chats">Чаты</string>
+    <string name="widget_untitled_chat">Чат без названия</string>
     <string name="widget_no_chats">Чатов пока нет</string>
     <string name="widget_agents_sign_in">Войдите, чтобы пользоваться агентами</string>
-    <string name="widget_vault_locked">Сейф заперт</string>
     <string name="widget_nothing_on_day">В этот день ничего нет</string>
     <string name="widget_all_day">Весь день</string>
     <string name="widget_new_task">Новая задача</string>

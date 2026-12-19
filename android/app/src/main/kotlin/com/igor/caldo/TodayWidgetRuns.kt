@@ -106,15 +106,11 @@ class TodayWidgetRuns(
      * null if none is still to come: its time is written in red from then
      * on, so the widget has to be drawn again then ([TodayWidget.wake]).
      */
-    var hasOverdue = false
-        private set
-
     var nextLate: Long? = null
         private set
 
     /** Reads the copy, as it is now, into runs. */
     fun load() {
-        hasOverdue = false
         nextLate = null
         val prefs = TodayWidget.prefs(context)
         val copy = prefs.getString(TodayWidget.KEY, null) ?: run {
@@ -146,7 +142,6 @@ class TodayWidgetRuns(
             val day = if (task.isNull("day")) null else task.getString("day")
             val minute = if (task.isNull("time")) null else task.getInt("time")
             val done = task.getBoolean("done")
-            if (day != null && day < today && !done) hasOverdue = true
             if (!done && day == today && minute != null && minute > minuteNow) {
                 val due = (now.clone() as Calendar).apply {
                     set(Calendar.HOUR_OF_DAY, minute / 60)

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/HomeWidget">
+
+    <LinearLayout
+        android:id="@+id/widget_ground"
+        style="@style/HomeWidgetBody">
+
+        <LinearLayout style="@style/HomeWidgetHeader">
+
+            <TextView
+                android:id="@+id/widget_title_bar"
+                style="@style/HomeWidgetTitle"
+                android:text="@string/widget_chats"/>
+        </LinearLayout>
+
+        <include layout="@layout/widget_content"/>
+    </LinearLayout>
+</FrameLayout>

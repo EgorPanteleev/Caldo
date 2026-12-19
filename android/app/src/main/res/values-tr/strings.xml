@@ -1,22 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Bugünün görevleri, program ve tarihsiz görevler ana ekranda</string>
     <string name="widget_schedule">Program</string>
     <string name="widget_overdue">Gecikmiş</string>
     <string name="widget_today">Bugün</string>
     <string name="widget_tomorrow">Yarın</string>
     <string name="widget_nothing">Planlanmış bir şey yok</string>
     <string name="widget_no_date">Tarihsiz</string>
-    <string name="widget_tab_selected">Seçili</string>
-    <string name="widget_tasks">Görevler</string>
+    <string name="widget_day_selected">Seçili</string>
     <string name="widget_calendar">Takvim</string>
-    <string name="widget_vault">Kasa</string>
-    <string name="widget_agents">Ajanlar</string>
-    <string name="widget_settings">Ayarlar</string>
-    <string name="widget_open">Caldo’yu aç</string>
+    <string name="widget_chats">Sohbetler</string>
+    <string name="widget_untitled_chat">Adsız sohbet</string>
     <string name="widget_no_chats">Henüz sohbet yok</string>
     <string name="widget_agents_sign_in">Ajanları kullanmak için giriş yapın</string>
-    <string name="widget_vault_locked">Kasa kilitli</string>
     <string name="widget_nothing_on_day">Bu gün bir şey yok</string>
     <string name="widget_all_day">Tüm gün</string>
     <string name="widget_new_task">Yeni görev</string>
