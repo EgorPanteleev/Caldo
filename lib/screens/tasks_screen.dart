@@ -9,6 +9,7 @@ import '../providers/settings_provider.dart';
 import '../services/device_calendars.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/carry.dart';
@@ -21,6 +22,7 @@ import '../widgets/reorderable_task_list.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/selection.dart';
 import '../widgets/slide_into_place.dart';
+import '../widgets/sliver_surface.dart';
 import '../widgets/task_card.dart';
 import '../widgets/tick_off.dart';
 import 'search_screen.dart';
@@ -535,6 +537,8 @@ class _RunOfDaysState extends State<_RunOfDays> {
 
   @override
   Widget build(BuildContext context) {
+    // Opacity and effects can change while the palette colours stay equal.
+    context.select((SettingsProvider settings) => settings.look);
     // The builder is for a context below `DragWithin`, which is where the
     // card being carried finds the box it has to stay inside.
     return CarryArea<_Slot>(
@@ -583,6 +587,12 @@ class _RunOfDaysState extends State<_RunOfDays> {
         child,
         animation,
         margin: EdgeInsets.zero,
+        background: SurfaceBox(
+          surface: Surface.panel,
+          colour: widget.panel,
+          radius: BorderRadius.circular(TaskCard.radius),
+          child: const SizedBox.expand(),
+        ),
         carry: _carry,
       ),
       itemBuilder: (context, t) {
@@ -636,11 +646,10 @@ class _RunOfDaysState extends State<_RunOfDays> {
         SliverPadding(
           key: ValueKey(('schedule-panel', run.id)),
           padding: TaskCard.margin,
-          sliver: DecoratedSliver(
-            decoration: BoxDecoration(
-              color: widget.panel,
-              borderRadius: BorderRadius.circular(TaskCard.radius),
-            ),
+          sliver: SliverSurface(
+            surface: Surface.panel,
+            colour: widget.panel,
+            radius: BorderRadius.circular(TaskCard.radius),
             // Both lists stay lazy and keep their own reorder targets.
             sliver: SliverPadding(
               padding: const EdgeInsets.symmetric(vertical: 4),
