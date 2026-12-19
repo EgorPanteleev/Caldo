@@ -239,6 +239,8 @@ void main() {
         int alphaAt(int x, int y) => pixels.getUint8((y * 22 + x) * 4 + 3);
         expect(alphaAt(11, 6), selected ? 255 : 0);
         expect(alphaAt(11, 11), 0);
+        // The selected cutout extends across the unselected center ring.
+        expect(alphaAt(13, 12), selected ? 0 : greaterThan(0));
       });
     }
 
