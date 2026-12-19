@@ -11,6 +11,7 @@ import '../services/chat_files.dart';
 import 'accounts.dart';
 import 'agents.dart';
 import 'asks_back.dart';
+import 'book.dart';
 import 'chat_inbox.dart';
 import 'context_files.dart';
 import 'kept.dart';
@@ -20,6 +21,7 @@ import 'remote.dart';
 import 'scoped_worker.dart';
 import 'subscriptions.dart';
 import 'talk.dart';
+import 'task_report.dart';
 import 'terminal.dart';
 import 'tools.dart';
 import 'transcript_writer.dart';
@@ -53,6 +55,9 @@ class WorkerState {
   /// A clear or compact accepted while a turn is still running.
   final deferred = <String, String>{};
 
+  /// Task reports live in the same restart checkpoint as the agent sessions.
+  final taskReports = <TaskReport>[];
+
   /// The folders a project's info was written into one way, before
   /// [ProjectSync] keeps its own list: read once, for their copies to go.
   final Set<String> projectDirs = {};
@@ -71,6 +76,10 @@ class WorkerState {
       deferred.addAll(
         (json['deferred'] as Map? ?? const {}).cast<String, String>(),
       );
+      taskReports.addAll([
+        for (final row in json['task_reports'] as List? ?? const [])
+          TaskReport.fromJson(row as Map),
+      ]);
       projectDirs.addAll([
         for (final d in json['project_dirs'] as List? ?? const []) '$d',
       ]);
@@ -83,7 +92,7 @@ class WorkerState {
   /// nothing: the worker saves every second while a terminal is open.
   String? _saved;
 
-  void save() {
+  void save({bool flush = false}) {
     final text = jsonEncode({
       'id': id,
       'name': name,
@@ -91,11 +100,13 @@ class WorkerState {
       'marks': marks,
       'talks': talks,
       'deferred': deferred,
+      'task_reports': [for (final report in taskReports) report.toJson()],
       'project_dirs': projectDirs.toList(),
     });
     if (text == _saved) return;
     file.parent.createSync(recursive: true);
-    final next = File('${file.path}.next')..writeAsStringSync(text);
+    final next = File('${file.path}.next')
+      ..writeAsStringSync(text, flush: flush);
     next.renameSync(file.path);
     _saved = text;
   }
@@ -280,6 +291,7 @@ class Worker {
     AgentSpec spec,
     Talk Function(TalkSink) build,
   ) async {
+    _know(ask);
     final talker = _talks[ask.id] = await _Talker.make(this, ask, spec);
     final talk = talker.talk = build(talker);
     await talk.start(files: talker._files);
@@ -363,6 +375,7 @@ class Worker {
     while (true) {
       await _guard(_look);
       await _guard(_answerWaiting);
+      await _guard(_sendTaskReports);
       await Future.any([
         _wake.future,
         Future<void>.delayed(const Duration(seconds: 15)),
@@ -650,12 +663,16 @@ class Worker {
     final db = await _db;
     final asked = await db
         .from('chats')
-        .select('id')
+        .select('id, task_uuid')
         .eq('worker_id', state.id)
         .eq('state', 'new');
     for (final row in asked) {
       if (scoped?.revoked == true) return;
-      await _takeAsked(row['id'] as String, 'new');
+      await _takeAsked(
+        row['id'] as String,
+        'new',
+        task: row['task_uuid'] != null,
+      );
     }
     await _startDue();
     if (scoped?.revoked == true) return;
@@ -671,7 +688,12 @@ class Worker {
   /// worker started with the same id — or this one looking twice — finds
   /// it taken and leaves it. A task's chat sent with words of its own
   /// ([ChatAsk] `preface`) is told its task as the task is now.
-  Future<void> _takeAsked(String id, String from) async {
+  Future<void> _takeAsked(
+    String id,
+    String from, {
+    bool task = false,
+    int? taskRevision,
+  }) async {
     final db = await _db;
     ScopedChatStatus? checked;
     try {
@@ -708,15 +730,14 @@ class Worker {
 
     // Use the claimed row so edits made while it was waiting are included.
     if (scoped?.revoked == true) return;
-    final claim = db
-        .from('chats')
-        .update({'state': 'running'})
-        .eq('id', id)
-        .eq('worker_id', state.id)
-        .eq('state', from);
-    final row = await (checked == null ? claim : claim.eq('mode', checked.mode))
-        .select()
-        .maybeSingle();
+    final row = await _claim(
+      db,
+      id,
+      from,
+      task: task,
+      taskRevision: taskRevision,
+      mode: checked?.mode,
+    );
     if (row == null) return;
     var ask = ChatAsk.fromJson(row);
     _know(ask);
@@ -733,6 +754,44 @@ class Worker {
     );
   }
 
+  Future<Map<String, dynamic>?> _claim(
+    SupabaseClient db,
+    String id,
+    String from, {
+    required bool task,
+    required String? mode,
+    int? taskRevision,
+  }) async {
+    if (task) {
+      try {
+        final row = await db.rpc(
+          'claim_task_chat',
+          params: {
+            'p_chat': id,
+            'p_worker': state.id,
+            'p_from': from,
+            'p_task_revision': ?taskRevision,
+            'p_mode': ?mode,
+          },
+        );
+        return (row as Map?)?.cast<String, dynamic>();
+      } on PostgrestException catch (error) {
+        if (error.code != 'PGRST202') rethrow;
+      }
+    }
+    // The scoped credential can be revoked while the RPC was in flight.
+    if (scoped?.revoked == true) return null;
+    final claim = db
+        .from('chats')
+        .update({'state': 'running'})
+        .eq('id', id)
+        .eq('worker_id', state.id)
+        .eq('state', from);
+    return (mode == null ? claim : claim.eq('mode', mode))
+        .select()
+        .maybeSingle();
+  }
+
   /// What a task's chat sent with a preface is told first, from its task
   /// as it is now — notes added since it was sent, say — or null to keep
   /// the words it was sent with.
@@ -741,19 +800,35 @@ class Worker {
     final task = row['task_uuid'] as String?;
     final caldo = this.caldo;
     if (preface == null || task == null || caldo == null) return null;
+    final canonical = row['handoff_task'] as Map?;
     try {
       await caldo.refresh();
     } catch (_) {
-      return null;
+      if (canonical == null) return null;
     }
     final h = caldo.book.tasks.where((t) => t.uuid == task).firstOrNull;
-    return h == null
+    final current = canonical == null
+        ? h?.task
+        : _handoffTask(canonical) ?? h?.task;
+    return current == null
         ? null
         : taskMessage(
-            h.task,
+            current,
             preface,
-            parents: [for (final p in caldo.book.parentsOf(h)) p.task],
+            parents: [
+              if (h != null)
+                for (final p in caldo.book.parentsOf(h)) p.task,
+            ],
           );
+  }
+
+  Task? _handoffTask(Map row) {
+    try {
+      return Book.taskOf(row.cast<String, Object?>());
+    } catch (error) {
+      log('Could not read claimed task: $error');
+      return null;
+    }
   }
 
   DateTime _dueLookedAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -797,7 +872,12 @@ class Worker {
       }
       if (!h.task.isDueBy(now)) continue;
       log('[${_short(row['id'] as String)}] its task is due');
-      await _takeAsked(row['id'] as String, 'waiting');
+      await _takeAsked(
+        row['id'] as String,
+        'waiting',
+        task: true,
+        taskRevision: caldo.book.row('tasks', h.uuid)?.seq,
+      );
     }
   }
 
@@ -2454,9 +2534,6 @@ class Worker {
   /// written again.
   final Map<String, String> _toldTask = {};
 
-  /// The task writes one after another: each reads the task afresh.
-  Future<void> _taskWrites = Future.value();
-
   void _know(ChatAsk ask) {
     if (ask.taskUuid case final task?) _taskOf[ask.id] = task;
   }
@@ -2510,19 +2587,78 @@ class Worker {
 
   void _tellTask(String chat, String stand, {String? note, String? who}) {
     final task = _taskOf[chat];
-    final caldo = this.caldo;
     if (task == null || caldo == null) return;
+    final user = remote.userId;
+    if (user == null) return;
+    final owner = jsonEncode([remote.server, user]);
     if (_toldTask[chat] == stand && note == null) return;
     _toldTask[chat] = stand;
-    _taskWrites = _taskWrites.then(
-      (_) => _guard(
-        () => caldo.agentSays(
-          task,
-          state: stand,
-          note: note,
-          who: who ?? 'Agent',
-        ),
+    state.taskReports.add(
+      TaskReport(
+        id: WorkerState._uuid(),
+        owner: owner,
+        chat: chat,
+        task: task,
+        state: stand,
+        note: note?.replaceAll('\u0000', ''),
+        who: who ?? 'Agent',
+        at: DateTime.now(),
       ),
+    );
+    try {
+      state.save(flush: true);
+    } catch (error) {
+      // If the disk is temporarily unavailable, keep the in-memory report
+      // and try saving again before it is sent.
+      log('Could not checkpoint task report: $error');
+    }
+    _wakeInbox();
+  }
+
+  @visibleForTesting
+  Future<void> sendTaskReportsForTest() => _sendTaskReports();
+
+  Future<void> _sendTaskReports() async {
+    if (state.taskReports.isEmpty) return;
+    final db = await _db;
+    final owner = jsonEncode([remote.server, remote.userId]);
+    state.save(flush: true);
+    for (final report in state.taskReports.toList()) {
+      if (report.owner != owner) continue;
+      await _sendTaskReport(db, report);
+      state.taskReports.remove(report);
+      state.save(flush: true);
+    }
+  }
+
+  Future<void> _sendTaskReport(SupabaseClient db, TaskReport report) async {
+    final note = report.note?.trim();
+    try {
+      final handled = await db.rpc<bool>(
+        'report_task_chat',
+        params: {
+          'p_chat': report.chat,
+          'p_worker': state.id,
+          'p_report': report.id,
+          'p_state': report.state,
+          'p_note': note == null || note.isEmpty
+              ? null
+              : '${agentLine(report.who, report.at)}\n$note',
+        },
+      );
+      if (!handled) {
+        throw StateError('The server did not settle the task report.');
+      }
+      return;
+    } on PostgrestException catch (error) {
+      if (error.code != 'PGRST202') rethrow;
+    }
+    // Servers without the report RPC still use task sync for write-back.
+    await caldo?.agentSays(
+      report.task,
+      state: report.state,
+      note: note,
+      who: report.who,
     );
   }
 

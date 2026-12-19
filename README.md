@@ -108,6 +108,10 @@ The account session still serves these operations:
 
 This rollout narrows the listed requests. The existing account session and Caldo's filesystem Reach still define the trust of a worker running under the same OS user and its agents. Deploy the migrations before offering enrollment. No app upgrade is required for the CLI path.
 
+### Task assignment and answer write-back
+
+Apply `20270102008000_task_agent_handoff.sql` before updating the worker and app. The new app uses a local SQLite dispatch queue. Requests stay queued if the server RPC is unavailable. A definitive destination rejection leaves a failed chat and frees the task for reassignment. The updated worker retries checkpointed reports using a stable ID. Assignments from older clients use the same server ordering and recorded reports. Workers fall back to task sync on servers that have yet to add the report RPC.
+
 ### Cloud attachment retention
 
 Caldo tracks attachments from the server's accepted task rows. A full day of grace starts when the last task reference goes away. An upload with no reference gets a day from upload, and a pre-migration orphan gets a day from migration. Undo and re-attach remove the cleanup candidate. The Storage write rechecks eligibility under the account's sync lock. If the file has already been removed at the end of grace, a device that still has the bytes can upload it again.

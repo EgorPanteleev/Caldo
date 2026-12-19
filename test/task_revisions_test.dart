@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:caldo/db/database.dart';
 import 'package:caldo/db/sync_store.dart';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/services/sync.dart';
@@ -533,7 +534,7 @@ void main() {
           (await reopened.rawQuery(
             'PRAGMA user_version',
           )).single['user_version'],
-          22,
+          AppDatabase.schema,
         );
         expect(
           await reopened.query(

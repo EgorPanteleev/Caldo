@@ -137,6 +137,9 @@ class _Remote implements SupabaseRemote {
   final SupabaseClient client;
 
   @override
+  String? get userId => client.auth.currentUser?.id;
+
+  @override
   Future<SupabaseClient> signedIn() async => client;
 
   @override
@@ -206,7 +209,7 @@ void main() {
                   'mode': 'chat',
                   'state': state,
                   'prompt': 'Open ${index + 1}.',
-                  if (state == 'waiting') 'task_uuid': task,
+                  'task_uuid': task,
                 },
         };
         final scans = <String>[];
@@ -241,6 +244,12 @@ void main() {
                 if (change['state'] == 'running') claims.add(id!);
                 row.addAll(change);
                 return answer(row);
+              case 'claim_task_chat':
+                return http.Response(
+                  '{"code":"PGRST202","message":"Missing RPC"}',
+                  404,
+                  request: request,
+                );
               case 'agent_allows':
               case 'chat_items':
                 return answer([]);
@@ -332,6 +341,109 @@ void main() {
         expect(talks.map((talk) => talk.openings.single), [
           for (final row in rows.values) ('uopening', row['prompt']),
         ]);
+      },
+    );
+  }
+
+  for (final olderServer in [false, true]) {
+    test(
+      'a task mode change prevents a scoped claim on the ${olderServer ? 'older server' : 'RPC'} path',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('caldo_auto_task_mode');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final row = <String, Object?>{
+          'id': _chat,
+          'worker_id': _worker,
+          'task_uuid': 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+          'agent': 'shell',
+          'mode': 'chat',
+          'state': 'new',
+          'prompt': 'Open only after verification.',
+        };
+        var rpcClaims = 0;
+        var fallbackClaims = 0;
+        final client = SupabaseClient(
+          'http://localhost:54321',
+          'test-key',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          httpClient: MockClient((request) async {
+            http.Response answer(Object? value, [int status = 200]) =>
+                http.Response(
+                  jsonEncode(value),
+                  status,
+                  request: request,
+                  headers: {'content-type': 'application/json'},
+                );
+            switch (request.url.pathSegments.last) {
+              case 'chats' when request.method == 'GET':
+                return answer([row]);
+              case 'claim_task_chat':
+                rpcClaims++;
+                final params = jsonDecode(request.body) as Map;
+                expect(params['p_mode'], 'chat');
+                expect(params['p_from'], 'new');
+                expect(row['mode'], 'terminal');
+                return olderServer
+                    ? answer({
+                        'code': 'PGRST202',
+                        'message': 'Missing RPC',
+                      }, 404)
+                    : answer(null);
+              case 'chats':
+                fallbackClaims++;
+                expect(request.url.queryParameters['mode'], 'eq.chat');
+                expect(request.url.queryParameters['state'], 'eq.new');
+                return answer(null);
+              case 'chat_inbox_open':
+                return answer(true);
+              case 'chat_inbox_schedule':
+                return answer({'next_at': null});
+              case 'chat_inbox_claim':
+                return answer([]);
+              default:
+                fail('Unexpected worker request: ${request.url}');
+            }
+          }),
+        );
+        addTearDown(client.dispose);
+        var checks = 0;
+        final access = ScopedWorker(
+          WorkerCredential(
+            server: 'https://worker.example.invalid',
+            account: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            worker: _worker,
+            token: 'c' * 64,
+          ),
+          client: MockClient((request) async {
+            expect(request.url.pathSegments.last, 'scoped_worker_chat');
+            final payload = jsonEncode([
+              {'id': _chat, 'mode': row['mode'], 'state': row['state']},
+            ]);
+            if (++checks == 2) row['mode'] = 'terminal';
+            return http.Response(payload, 200);
+          }),
+        );
+        addTearDown(access.close);
+        final errors = <String>[];
+        final worker = Worker(
+          remote: _Remote(client),
+          scoped: access,
+          tmux: Tmux(dir: dir.path),
+          book: AgentBook(home: dir.path, config: dir.path),
+          state: WorkerState(File('${dir.path}/worker.json'))..id = _worker,
+          home: dir.path,
+          log: errors.add,
+          makeTalk: (_, _, _, _, {given, promptFile}) =>
+              fail('The replacement mode was not verified'),
+        );
+
+        await worker.scanForTest();
+        expect(checks, 2);
+        expect(rpcClaims, 1);
+        expect(fallbackClaims, olderServer ? 1 : 0);
+        expect(row['state'], 'new');
+        expect(row['prompt'], 'Open only after verification.');
+        expect(errors, isEmpty);
       },
     );
   }

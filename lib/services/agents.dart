@@ -9,6 +9,8 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:path/path.dart' as p;
 import 'package:supabase/supabase.dart';
 
+import '../db/database.dart';
+import '../db/task_dispatch.dart';
 import '../l10n/strings.dart';
 import '../mcp/context_files.dart';
 import '../mcp/subscriptions.dart' show Subscription;
@@ -23,6 +25,8 @@ import 'chat_transcript.dart';
 import 'chat_unread.dart';
 import 'desktop.dart';
 import 'sealing.dart' show Sealing;
+import 'sync.dart';
+import 'task_dispatch.dart';
 
 export 'chat_transcript.dart' show ChatItem;
 
@@ -1062,6 +1066,12 @@ class _ChatHistoryGap {
       _after.containsKey(project) ? _after[project] : _after[null] ?? start;
 }
 
+class _TaskDispatchRefused implements Exception {
+  final String reason;
+
+  const _TaskDispatchRefused(this.reason);
+}
+
 /// The account's workers and chats, read from the server while the Agents
 /// tab is on show and kept up by realtime; nothing of it is stored here.
 class Agents extends ChangeNotifier {
@@ -1123,6 +1133,83 @@ class Agents extends ChangeNotifier {
   AppLifecycleListener? _lifecycle;
   Timer? _every;
   int _watching = 0;
+
+  final _taskDelivery = TaskDispatchDelivery(AppDatabase.instance);
+  final _taskRequests = <String, TaskDispatch>{};
+  bool _dispatchEnabled = false;
+  bool _readingDispatches = false;
+
+  /// Starts only from the accepted foreground engine. The outbox can drain
+  /// while the user is on any tab, including after a restart.
+  void enableTaskDispatches() {
+    if (_dispatchEnabled) return;
+    _dispatchEnabled = true;
+    Account.instance.email.addListener(_resumeTaskDispatches);
+    Timer.periodic(const Duration(seconds: 20), (_) => _resumeTaskDispatches());
+    _resumeTaskDispatches();
+  }
+
+  ({SupabaseClient client, SyncServer server, String owner})?
+  _dispatchAccount() {
+    final client = _client;
+    final server = Sync.instance.server;
+    final user = client?.auth.currentUser?.id;
+    if (client == null ||
+        server == null ||
+        user == null ||
+        server.account != user) {
+      return null;
+    }
+    return (client: client, server: server, owner: server.keyFor(user));
+  }
+
+  void _resumeTaskDispatches() => unawaited(_restoreTaskDispatches());
+
+  Future<void> _restoreTaskDispatches() async {
+    if (_readingDispatches) return;
+    _readingDispatches = true;
+    try {
+      final scope = _dispatchAccount();
+      final stale = _taskRequests.values
+          .where((request) => scope?.owner != request.owner)
+          .toList();
+      for (final request in stale) {
+        _taskRequests.remove(request.id);
+        _unmade.remove(request.id);
+        _chatRows.remove(request.id);
+        _forgetChat(request.id);
+      }
+      if (stale.isNotEmpty) {
+        _chatsFromRows();
+        notifyListeners();
+      }
+      if (scope == null) return;
+      final requests = await _taskDelivery.db.taskDispatches(scope.owner);
+      if (scope != _dispatchAccount()) return;
+      for (final request in requests) {
+        final id = request.id;
+        _taskRequests[id] = request;
+        if (request.failure case final reason?) {
+          if (!_chatRows.containsKey(id)) {
+            _showOpening({
+              ...request.chat,
+              'state': 'failed',
+              'note': reason,
+            }, const []);
+          }
+          continue;
+        }
+        if (!request.cancelled && !_chatRows.containsKey(id)) {
+          _showOpening(request.chat, const []);
+        }
+        if (!_making.containsKey(id)) _make(id);
+      }
+    } catch (error) {
+      debugPrint('Task dispatch outbox: $error');
+    } finally {
+      _readingDispatches = false;
+    }
+  }
 
   /// The list read once ahead of being looked at, as the app opens: the
   /// tab, first opened, then shows it at once rather than a spinner.
@@ -1431,7 +1518,12 @@ class Agents extends ChangeNotifier {
     final client = _client;
     final account = client?.auth.currentUser?.id;
     if (!_isListClient(client)) {
-      if (_listClient != null) _chatRows.clear();
+      if (_listClient != null) {
+        final owner = _dispatchAccount()?.owner;
+        _chatRows.removeWhere(
+          (id, _) => owner == null || _taskRequests[id]?.owner != owner,
+        );
+      }
       if (_listAccount != null && _listAccount != account) {
         chats = const [];
         loaded = false;
@@ -2225,6 +2317,16 @@ class Agents extends ChangeNotifier {
 
   /// The latest chat a task was done in, if any.
   Future<String?> chatOfTask(String taskUuid) async {
+    final owner = _dispatchAccount()?.owner;
+    for (final request in _taskRequests.values) {
+      if (request.owner == owner &&
+          request.task == taskUuid &&
+          !request.cancelled &&
+          request.failure == null &&
+          _chatRows.containsKey(request.id)) {
+        return request.id;
+      }
+    }
     final rows = await _client
         ?.from('chats')
         .select('id')
@@ -2276,6 +2378,9 @@ class Agents extends ChangeNotifier {
     List<String> roles = const [],
     String prompt = '',
     String? task,
+    Task? selectedTask,
+    String? taskAgentLabel,
+    bool waitForTaskDate = false,
     String? account,
     int cols = 80,
     int rows = 24,
@@ -2325,6 +2430,7 @@ class Agents extends ChangeNotifier {
       // A task chat can wait for its due date. Without a task, it waits
       // until started by hand ([startNow]).
       if (waiting) 'state': 'waiting',
+      if (selectedTask != null && waitForTaskDate) 'wait_for_task_date': true,
       // Opening instructions for a task chat. Its worker can put the
       // task as it is at launch after these words.
       'preface': ?preface,
@@ -2339,6 +2445,30 @@ class Agents extends ChangeNotifier {
       'cols': cols.clamp(10, 500),
       'rows': rows.clamp(5, 300),
     };
+    if (selectedTask != null) {
+      final scope = _dispatchAccount();
+      if (scope == null) throw StateError('Sign in before assigning a task.');
+      final request = await _taskDelivery.db.queueTaskDispatch(
+        owner: scope.owner,
+        selected: selectedTask,
+        label: taskAgentLabel!,
+        chat: made,
+      );
+      if (scope != _dispatchAccount()) {
+        throw StateError('The account changed before task dispatch.');
+      }
+      _taskRequests[request.id] = request;
+      final shown = chat(request.id) ?? _showOpening(request.chat, const []);
+      if (!_making.containsKey(request.id)) _make(request.id);
+      return shown;
+    }
+    final shown = _showOpening(made, files);
+    _make(id);
+    return shown;
+  }
+
+  Chat _showOpening(Map<String, Object?> made, List<Attachment> files) {
+    final id = made['id'] as String;
     final at = DateTime.now().toUtc().toIso8601String();
     final row = <String, dynamic>{
       ...made,
@@ -2363,9 +2493,8 @@ class Agents extends ChangeNotifier {
     ]);
     _chatRows[id] = row;
     final chat = Chat.fromJson(row);
-    chats = Chat.listOrder([chat, ...chats]);
+    chats = Chat.listOrder([chat, ...chats.where((c) => c.id != id)]);
     notifyListeners();
-    _make(id);
     return chat;
   }
 
@@ -2392,13 +2521,113 @@ class Agents extends ChangeNotifier {
     final making = _making[chat] = _send(chat);
     // Its error is told to whoever waits on it, and shown on the chat.
     unawaited(
-      making.then((_) {
-        if (identical(_making[chat], making)) _making.remove(chat);
-      }, onError: (Object _) {}),
+      making.then(
+        (_) {
+          if (identical(_making[chat], making)) _making.remove(chat);
+        },
+        onError: (Object _) {
+          if (_taskRequests.containsKey(chat) &&
+              identical(_making[chat], making)) {
+            _making.remove(chat);
+          }
+        },
+      ),
     );
   }
 
+  Future<void> _sendTask(TaskDispatch original) async {
+    final id = original.id;
+    final shown = _unmade[id]?.row;
+    final scope = _dispatchAccount();
+    if (scope == null ||
+        scope.owner != original.owner ||
+        original.failure != null) {
+      return;
+    }
+    final (:client, :server, owner: _) = scope;
+    try {
+      final row = await _taskDelivery.send(
+        original,
+        sync: () async {
+          await Sync.instance.run();
+          if (scope != _dispatchAccount() || !Sync.instance.reachedServer) {
+            throw Sync.instance.error.value ??
+                StateError('Task sync was interrupted.');
+          }
+        },
+        publish: (request) async {
+          if (scope != _dispatchAccount()) {
+            throw StateError('The account changed before task dispatch.');
+          }
+          try {
+            final result = await client.rpc(
+              'dispatch_task_chat',
+              params: {
+                'p_chat': request.chat,
+                'p_label': request.label,
+                'p_completed_at': request.completedAt,
+                'p_tick_mark': request.tickMark,
+                'p_reopen_mark': request.reopenMark,
+                'p_cancel': request.cancelled,
+                'p_remove': request.removeChat,
+              },
+            );
+            return (result as Map?)?.cast<String, dynamic>();
+          } on PostgrestException catch (error) {
+            if (error.code != '22023' || request.cancelled) rethrow;
+            throw _TaskDispatchRefused(error.message);
+          }
+        },
+      );
+      _taskRequests.remove(id);
+      if (scope != _dispatchAccount()) return;
+      _unmade.remove(id);
+      if (row != null) _lines[id]?.join();
+      if (shown != null && identical(_chatRows[id], shown)) {
+        _shown(
+          id,
+          row ??
+              {
+                ...shown,
+                'state': 'ended',
+                'note': 'The task changed before it could be sent.',
+              },
+        );
+      }
+      if (identical(server, Sync.instance.server)) Sync.instance.soon();
+      if (await _taskDelivery.db.taskDispatch(original.owner, id) != null) {
+        // A cancellation could have been committed while the create was
+        // in flight. Let this send clear its slot, then settle the cancel.
+        Timer.run(_resumeTaskDispatches);
+      }
+    } on _TaskDispatchRefused catch (error) {
+      final db = _taskDelivery.db;
+      await db.rejectTaskDispatch(original, error.reason);
+      final failed = await db.taskDispatch(original.owner, id);
+      if (scope != _dispatchAccount()) return;
+      if (failed == null) {
+        _taskRequests.remove(id);
+      } else {
+        _taskRequests[id] = failed;
+        if (shown != null && identical(_chatRows[id], shown)) {
+          _shown(id, {...shown, 'state': 'failed', 'note': error.reason});
+        }
+      }
+    } catch (error) {
+      if (scope == _dispatchAccount() && shown != null) {
+        final request = _unmade[id];
+        if (request != null) {
+          final failed = {...shown, 'state': 'failed', 'note': '$error'};
+          _unmade[id] = (made: request.made, files: request.files, row: failed);
+          _shown(id, failed);
+        }
+      }
+      rethrow;
+    }
+  }
+
   Future<void> _send(String chat) async {
+    if (_taskRequests[chat] case final request?) return _sendTask(request);
     final unmade = _unmade[chat];
     if (unmade == null) return;
     final (:made, :files, row: shown) = unmade;
@@ -2463,6 +2692,9 @@ class Agents extends ChangeNotifier {
   /// kept it from going.
   Future<void> _madeFirst(String chat) async {
     if (_making[chat] case final making?) await making;
+    if (_taskRequests[chat]?.failure case final reason?) {
+      throw StateError(reason);
+    }
   }
 
   /// [ids]' rows on the server, those that could go.
@@ -2642,11 +2874,15 @@ class Agents extends ChangeNotifier {
 
   Future<void> stop(String chat) => _in(chat, 'stop');
 
+  bool canStartAgain(String chat) => _taskRequests[chat]?.failure == null;
+
   /// Started again; begun here and never sent, sent again ([_make]).
   Future<void> again(String chat) async {
+    if (!canStartAgain(chat)) return;
     final unmade = _unmade[chat];
     if (unmade == null) return _in(chat, 'start');
-    if (_making.containsKey(chat) && unmade.row['state'] != 'failed') {
+    if (_making.containsKey(chat) &&
+        (_taskRequests.containsKey(chat) || unmade.row['state'] != 'failed')) {
       return _madeFirst(chat);
     }
     final row = {
@@ -2865,21 +3101,38 @@ class Agents extends ChangeNotifier {
     if (gone.isEmpty) return;
     // One begun here is deleted once it is there; one that never went,
     // here alone.
-    await _madeAll(gone);
-    await _client!.from('chats').delete().inFilter('id', [...gone]);
+    final queued = <String>{};
+    final failed = <String>{};
+    for (final chat in gone) {
+      final request = _taskRequests[chat];
+      if (request == null) continue;
+      final db = _taskDelivery.db;
+      if (await db.cancelTaskDispatch(request.owner, chat, removeChat: true)) {
+        queued.add(chat);
+      } else if (await db.removeFailedTaskDispatch(request)) {
+        _taskRequests.remove(chat);
+        failed.add(chat);
+      }
+    }
+    final remote = gone.difference({...queued, ...failed});
+    if (remote.isNotEmpty) {
+      await _madeAll(remote);
+      await _client!.from('chats').delete().inFilter('id', [...remote]);
+    }
     for (final chat in gone) {
       _letGo(_unmade.remove(chat)?.files ?? const []);
       _drafts.remove(chat);
       _unheard.remove(chat);
       _forgetChat(chat);
       _chatRows.remove(chat);
-      unawaited(_unput(chat));
+      if (!failed.contains(chat)) unawaited(_unput(chat));
     }
     chats = [
       for (final c in chats)
         if (!gone.contains(c.id)) c,
     ];
     notifyListeners();
+    if (queued.isNotEmpty) _resumeTaskDispatches();
   }
 
   /// [ids] pinned to the top of the list, or let go of. A pin is the

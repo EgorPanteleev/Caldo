@@ -2171,14 +2171,14 @@ class _NewChatScreenState extends State<NewChatScreen> {
     final now = DateTime.now();
     // Each task as it is now, not as it was picked out; and those left to
     // wait for their day.
-    final marked = <Task, String>{};
     final later = <Task>{};
     Chat? last;
     try {
       for (final task in widget.tasks) {
         if (_sent.contains(task.id)) continue;
-        final uuid = await AppDatabase.instance.taskUuid(task.id!);
-        final waits = whenDue && !task.isDueBy(now);
+        final fresh = await provider.fresh(task.id!);
+        if (fresh == null) continue;
+        final waits = whenDue && !fresh.isDueBy(now);
         last = await _agents.start(
           worker: worker,
           agent: kind.id,
@@ -2195,8 +2195,10 @@ class _NewChatScreenState extends State<NewChatScreen> {
           rules: _picked,
           allowSets: _pickedSets,
           roles: _pickedRoles,
-          prompt: taskMessage(task, said, parents: provider.parentsOf(task)),
-          task: uuid,
+          prompt: taskMessage(fresh, said, parents: provider.parentsOf(fresh)),
+          selectedTask: task,
+          taskAgentLabel: mark,
+          waitForTaskDate: whenDue,
           account: _ready(_account) ? _account : null,
           cols: cols,
           rows: rows,
@@ -2206,12 +2208,9 @@ class _NewChatScreenState extends State<NewChatScreen> {
           preface: said,
         );
         _sent.add(task.id!);
-        final read = provider.taskById(task.id!) ?? task;
-        marked[read] = mark;
-        if (waits) later.add(read);
+        if (last.state == ChatState.waiting) later.add(task);
       }
     } catch (e) {
-      unawaited(provider.sentToAgents(marked, later: later));
       // Those started stay started; Start again goes on with the rest.
       if (!mounted) return;
       setState(() => _starting = false);
@@ -2220,7 +2219,6 @@ class _NewChatScreenState extends State<NewChatScreen> {
       );
       return;
     }
-    unawaited(provider.sentToAgents(marked, later: later));
     unawaited(_remember());
     if (!mounted) return;
     // One left waiting has nothing to show yet: back to its card, which
@@ -3812,7 +3810,11 @@ class _ChatScreenState extends State<ChatScreen> {
         _files.isEmpty &&
         _editing == null;
     final gestureInset = MediaQuery.viewPaddingOf(context).bottom;
-    final again = chat != null && !live && chat.state != ChatState.asked
+    final again =
+        chat != null &&
+            !live &&
+            chat.state != ChatState.asked &&
+            _agents.canStartAgain(widget.chat)
         ? Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: SizedBox(
@@ -4135,7 +4137,8 @@ class _ChatScreenState extends State<ChatScreen> {
           item(Icons.stop_rounded, s.chatStop, () => _agents.stop(widget.chat))
         else if (chat != null &&
             chat.state != ChatState.asked &&
-            chat.state != ChatState.waiting)
+            chat.state != ChatState.waiting &&
+            _agents.canStartAgain(widget.chat))
           item(
             Icons.replay_rounded,
             s.chatAgain,
