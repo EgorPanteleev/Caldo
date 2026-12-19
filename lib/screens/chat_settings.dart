@@ -1334,7 +1334,15 @@ class _SharedPhoto extends StatefulWidget {
 }
 
 class _SharedPhotoState extends State<_SharedPhoto> {
-  late final Future<Uint8List> _bytes = widget.feed.photo(widget.object);
+  late var _photo = widget.feed.photo(widget.object);
+
+  @override
+  void didUpdateWidget(_SharedPhoto oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.feed != oldWidget.feed || widget.object != oldWidget.object) {
+      _photo = widget.feed.photo(widget.object);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1346,26 +1354,32 @@ class _SharedPhotoState extends State<_SharedPhoto> {
         radius: BorderRadius.circular(8),
         colour: p.panel,
         child: FutureBuilder(
-          future: _bytes,
+          key: ValueKey((widget.feed, widget.object)),
+          future: _photo,
+          initialData: widget.feed.knownPhoto(widget.object),
           builder: (context, snap) {
-            final bytes = snap.data;
-            if (bytes == null) {
+            final photo = snap.hasError ? null : snap.data;
+            if (photo == null) {
               return snap.hasError
                   ? Icon(Icons.broken_image_outlined, color: p.faint)
                   : const SizedBox.expand();
             }
+            final preview = ResizeImage(
+              photo.image,
+              width: 360,
+              height: 360,
+              policy: ResizeImagePolicy.fit,
+            );
             return InkWell(
               onTap: () => showPhotoViewer(
                 context,
-                image: MemoryImage(bytes),
+                image: photo.image,
+                preview: preview,
                 name: widget.name,
                 caption: widget.caption,
                 time: widget.at == null ? null : _whenShort(widget.at!),
               ),
-              child: Ink.image(
-                image: ResizeImage(MemoryImage(bytes), width: 360),
-                fit: BoxFit.cover,
-              ),
+              child: Ink.image(image: preview, fit: BoxFit.cover),
             );
           },
         ),

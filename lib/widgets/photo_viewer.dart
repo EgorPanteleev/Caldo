@@ -8,6 +8,7 @@ import 'markdown_text.dart';
 Future<void> showPhotoViewer(
   BuildContext context, {
   required ImageProvider image,
+  ImageProvider? preview,
   required String name,
   String caption = '',
   String? time,
@@ -18,6 +19,7 @@ Future<void> showPhotoViewer(
   builder: (context) => Dialog.fullscreen(
     child: _PhotoViewer(
       image: image,
+      preview: preview,
       name: name,
       caption: caption,
       time: time,
@@ -28,6 +30,7 @@ Future<void> showPhotoViewer(
 
 class _PhotoViewer extends StatefulWidget {
   final ImageProvider image;
+  final ImageProvider? preview;
   final String name;
   final String caption;
   final String? time;
@@ -35,6 +38,7 @@ class _PhotoViewer extends StatefulWidget {
 
   const _PhotoViewer({
     required this.image,
+    required this.preview,
     required this.name,
     required this.caption,
     required this.time,
@@ -51,6 +55,7 @@ class _PhotoViewerState extends State<_PhotoViewer> {
   @override
   Widget build(BuildContext context) {
     final time = widget.time;
+    final preview = widget.preview;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: ColoredBox(
@@ -67,6 +72,17 @@ class _PhotoViewerState extends State<_PhotoViewer> {
                     image: widget.image,
                     semanticLabel: widget.name,
                     fit: BoxFit.contain,
+                    frameBuilder: preview == null
+                        ? null
+                        : (context, child, frame, synchronous) =>
+                              frame != null || synchronous
+                              ? child
+                              : Image(
+                                  image: preview,
+                                  fit: BoxFit.contain,
+                                  excludeFromSemantics: true,
+                                  errorBuilder: (_, _, _) => const SizedBox(),
+                                ),
                     errorBuilder: (_, _, _) => const Icon(
                       Icons.broken_image_outlined,
                       color: Colors.white70,
