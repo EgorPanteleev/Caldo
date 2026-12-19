@@ -488,6 +488,22 @@ class Look {
     if (version < 7) _islandsOfFolders(effects, colours, uses);
     if (version < 8) {
       _copySurface('field', 'messageBar', effects, colours, uses);
+      final fields = pipelines.where((p) => p.id == uses['field']).firstOrNull;
+      if (fields != null &&
+          fields.id == uses['messageBar'] &&
+          fields.opacity == null) {
+        // A pipeline base without an opacity used the Fields stock fill
+        // of 100%. Keep it as the message bar's fallback for that theme
+        // so the shared pipeline can keep each user's own opacity.
+        for (final brightness in Brightness.values) {
+          if (fields.baseOf(brightness) case final base?) {
+            colours.putIfAbsent(
+              _keyOf(Surface.messageBar, brightness),
+              base.toARGB32,
+            );
+          }
+        }
+      }
       _copySurface('chatCards', 'usageLimit', effects, colours, uses);
     }
     final ids = {for (final p in pipelines) p.id};

@@ -1042,6 +1042,62 @@ void main() {
     expect(saved.colourOf(Surface.messageBar, Brightness.dark), isNull);
   });
 
+  test('the message bar keeps the Fields pipeline opacity from v7', () {
+    const darkBase = Color(0xFF263445);
+    const lightBase = Color(0xFFE6E6EB);
+    const localLight = Color(0xA0FFFFFF);
+    const localChips = Color(0x60FFFFFF);
+    final old = Look.fromStorage(
+      jsonEncode({
+        'v': 7,
+        'colours': {
+          'light.field': localLight.toARGB32(),
+          'dark.chips': localChips.toARGB32(),
+        },
+        'pipelines': [
+          {
+            'id': 12,
+            'name': 'Fields',
+            'colours': {
+              'dark': darkBase.toARGB32(),
+              'light': lightBase.toARGB32(),
+            },
+            'effects': [],
+          },
+        ],
+        'uses': {'field': 12, 'chips': 12},
+      }),
+    );
+    final pipeline = old.pipelines.single;
+    expect(pipeline.id, 12);
+    expect(pipeline.opacity, isNull);
+    expect(old.usersOf(pipeline), [
+      Surface.field,
+      Surface.chips,
+      Surface.messageBar,
+    ]);
+    expect(old.pipelineOf(Surface.messageBar)?.id, 12);
+    expect(old.effectsOf(Surface.messageBar), isEmpty);
+    final migrated = old.colourOf(Surface.messageBar, Brightness.dark)!;
+    expect(migrated.a, 1);
+    expect(migrated, darkBase);
+    expect(old.colourOf(Surface.field, Brightness.dark), darkBase);
+    expect(
+      old.colourOf(Surface.messageBar, Brightness.light),
+      lightBase.withValues(alpha: localLight.a),
+    );
+    expect(
+      old.colourOf(Surface.chips, Brightness.dark),
+      darkBase.withValues(alpha: localChips.a),
+    );
+    expect(Look.fromStorage(old.toStorage()), old);
+    const newBase = Color(0xFF3366CC);
+    final edited = old.withPipeline(
+      pipeline.withBase(Brightness.dark, newBase),
+    );
+    expect(edited.colourOf(Surface.messageBar, Brightness.dark), newBase);
+  });
+
   test('every effect, setting and choice has its words', () {
     final keys = <String>{
       for (final group in SurfaceGroup.values) 'fx_group_${group.name}',
