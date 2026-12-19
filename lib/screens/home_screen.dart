@@ -1224,7 +1224,12 @@ final screenItems = [
   ScreenItem(Icons.view_kanban_outlined, Icons.view_kanban, (s) => s.board),
   ScreenItem(Icons.task_alt_outlined, Icons.task_alt, (s) => s.done),
   ScreenItem(Icons.lock_outline_rounded, Icons.lock_rounded, (s) => s.vault),
-  ScreenItem(Icons.terminal_rounded, Icons.terminal_rounded, (s) => s.agents),
+  ScreenItem(
+    Icons.terminal_rounded,
+    Icons.terminal_rounded,
+    (s) => s.agents,
+    glyph: (selected, color) => AgentsGlyph(selected: selected, color: color),
+  ),
   ScreenItem(
     Icons.settings_outlined,
     Icons.settings,
@@ -1252,6 +1257,87 @@ class ScreenItem {
   final Widget Function(bool selected, Color color)? glyph;
 
   const ScreenItem(this.icon, this.activeIcon, this.label, {this.glyph});
+}
+
+/// The Agents terminal window shared by the tab and sidebar.
+class AgentsGlyph extends StatelessWidget {
+  final bool selected;
+  final Color color;
+
+  const AgentsGlyph({super.key, required this.selected, required this.color});
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size.square(22),
+    painter: _AgentsPainter(selected, color),
+  );
+}
+
+class _AgentsPainter extends CustomPainter {
+  final bool selected;
+  final Color color;
+
+  const _AgentsPainter(this.selected, this.color);
+
+  static const _window = RRect.fromLTRBXY(2.05, 3.9, 19.95, 18.1, 3.4, 3.4);
+  static final _screen = _window.deflate(1.55);
+  static final _prompt = _promptPath();
+  // The cutout shows the actual selection surface, including glass effects.
+  static final _filled = Path.combine(
+    PathOperation.difference,
+    Path()..addRRect(_window),
+    _prompt,
+  );
+
+  static Path _promptPath() {
+    const tip = Offset(8, 11);
+    const radius = 0.8;
+    const cap = Radius.circular(radius);
+
+    Path arm(Offset start) {
+      final delta = tip - start;
+      final shape = Path()
+        ..addRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTRB(-radius, -radius, delta.distance + radius, radius),
+            cap,
+          ),
+        );
+      final pose = Matrix4.rotationZ(delta.direction)
+        ..setTranslationRaw(start.dx, start.dy, 0);
+      return shape.transform(pose.storage);
+    }
+
+    return Path()
+      ..addPath(arm(const Offset(5.5, 8.6)), Offset.zero)
+      ..addPath(arm(const Offset(5.5, 13.4)), Offset.zero)
+      ..addRRect(
+        const RRect.fromLTRBXY(10.3, 12.6, 16.6, 14.2, radius, radius),
+      );
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = size.shortestSide / 22;
+    final ink = Paint()..color = color;
+    canvas.save();
+    canvas.translate(
+      (size.width - 22 * scale) / 2,
+      (size.height - 22 * scale) / 2,
+    );
+    canvas.scale(scale);
+    if (selected) {
+      canvas.drawPath(_filled, ink);
+    } else {
+      canvas.drawDRRect(_window, _screen, ink);
+      canvas.drawPath(_prompt, ink);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_AgentsPainter old) =>
+      old.selected != selected || old.color != color;
 }
 
 /// The rounded, six-tooth Settings gear shared by the tab and sidebar.
