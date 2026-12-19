@@ -1092,6 +1092,7 @@ void main() {
       'POP-UPS',
       'CONTROLS',
       'CONTENT',
+      'CHAT',
       'COLOURS ONLY',
     ]) {
       await tester.scrollUntilVisible(
@@ -1114,7 +1115,9 @@ void main() {
       Surface.chips: 'plants.jpg',
       Surface.pills: s.today,
       Surface.actionBars: s.undo,
+      Surface.messageBar: s.chatMessage,
       Surface.sendButton: s.chatMessage,
+      Surface.usageLimit: s.chatLimitTitle,
       Surface.panel: s.agents,
       Surface.calendar: '18',
       Surface.bubble: 'lib/main.dart',
@@ -1143,6 +1146,9 @@ void main() {
       }
       if (surface == Surface.panel) {
         expect(find.byType(Divider), findsNothing);
+      }
+      if (surface.group == SurfaceGroup.chat || surface == Surface.pills) {
+        expect(find.text('Colour').hitTestable(), findsOneWidget);
       }
       tester.state<NavigatorState>(find.byType(Navigator).last).pop();
       await tester.pumpAndSettle();

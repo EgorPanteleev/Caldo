@@ -201,7 +201,7 @@ void main() {
     for (final surface in Surface.values) {
       expect(Look.defaults.effectsOf(surface), surface.stock);
     }
-    expect(Look.defaults.toStorage(), '{"v":7}');
+    expect(Look.defaults.toStorage(), '{"v":8}');
     final look = Look.defaults.withEffects(Surface.head, [
       Effect(EffectKind.luminosity),
       Effect(EffectKind.blur, {'radius': 30.0}),
@@ -215,7 +215,7 @@ void main() {
     ]);
     expect(back.effectsOf(Surface.bar), Surface.bar.stock);
     // Reset, it is not kept at all.
-    expect(look.withEffects(Surface.head, null).toStorage(), '{"v":7}');
+    expect(look.withEffects(Surface.head, null).toStorage(), '{"v":8}');
     // Picked at its stock, it stays picked: a place built apart follows.
     final none = Look.defaults.withEffects(Surface.field, const []);
     expect(none.effectsSet(Surface.field), isTrue);
@@ -266,7 +266,7 @@ void main() {
     // Back to its stock, nothing is kept.
     expect(
       look.withColour(Surface.panel, Brightness.dark, null).toStorage(),
-      '{"v":7}',
+      '{"v":8}',
     );
     // Only those that are coloured are read.
     expect(
@@ -867,7 +867,9 @@ void main() {
       ]),
       [Effect(EffectKind.blur)],
     );
-    for (final surface in Surface.values) {
+    for (final surface in Surface.values.where(
+      (s) => s != Surface.messageBar,
+    )) {
       expect(surface.stock, isEmpty);
     }
   });
@@ -1012,8 +1014,37 @@ void main() {
     expect(piped.pipelineOf(Surface.islands)!.id, 1);
   });
 
+  test('older looks carry field and card settings to their chat surfaces', () {
+    final old = Look.fromStorage(
+      '{"v":7,"effects":{"field":[],"chatCards":[{"kind":"noise"}]},'
+      '"colours":{"dark.field":4280693829,"light.chatCards":4293850623},'
+      '"pipelines":[{"id":1,"name":"Frost","effects":[{"kind":"blur"}]}],'
+      '"uses":{"chatCards":1}}',
+    );
+    expect(old.effectsSet(Surface.messageBar), isTrue);
+    expect(old.effectsOf(Surface.messageBar), isEmpty);
+    expect(
+      old.colourOf(Surface.messageBar, Brightness.dark),
+      old.colourOf(Surface.field, Brightness.dark),
+    );
+    expect(
+      old.colourOf(Surface.usageLimit, Brightness.light),
+      old.colourOf(Surface.chatCards, Brightness.light),
+    );
+    expect(old.pipelineOf(Surface.usageLimit)?.id, 1);
+    expect(old.using(Surface.usageLimit, null).effectsOf(Surface.usageLimit), [
+      Effect(EffectKind.noise),
+    ]);
+    final edited = old.withColour(Surface.messageBar, Brightness.dark, null);
+    final saved = Look.fromStorage(edited.toStorage());
+    expect(saved, edited);
+    expect(saved.colourOf(Surface.field, Brightness.dark), isNotNull);
+    expect(saved.colourOf(Surface.messageBar, Brightness.dark), isNull);
+  });
+
   test('every effect, setting and choice has its words', () {
     final keys = <String>{
+      for (final group in SurfaceGroup.values) 'fx_group_${group.name}',
       for (final surface in Surface.values) 'fx_surface_${surface.name}',
       for (final kind in EffectKind.values) ...[
         'fx_e_${kind.name}',

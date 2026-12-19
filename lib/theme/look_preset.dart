@@ -130,6 +130,7 @@ class LookPreset {
       'dark.panel': 0xFF1F2B38,
       'dark.calendar': 0xFF17212B,
       'dark.field': 0xFF263445,
+      'dark.messageBar': 0xFF263445,
       'dark.text': 0xFFF5F7FA,
       'dark.muted': 0xFF7F91A4,
       'dark.faint': 0xFF566779,

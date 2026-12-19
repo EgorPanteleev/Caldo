@@ -34,6 +34,7 @@ import '../utils/dates.dart';
 import '../utils/platform.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/chat_attachment_picker.dart';
+import '../widgets/chat_send_surface.dart';
 import '../widgets/chat_usage.dart';
 import '../widgets/choice_sheet.dart';
 import '../widgets/colour_selector.dart';
@@ -5649,7 +5650,6 @@ class _InputRow extends StatelessWidget {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final style =
         (theme.useMaterial3
                 ? theme.textTheme.bodyLarge!
@@ -5709,7 +5709,7 @@ class _InputRow extends StatelessWidget {
         // A chat not begun has one button: Start while the field is
         // empty, Send once something is in it.
         if (onStart case final onStart? when !ready) {
-          return _SendSurface(
+          return ChatSendSurface(
             child: InkWell(
               key: const ValueKey('heldStart'),
               customBorder: const CircleBorder(),
@@ -5728,7 +5728,7 @@ class _InputRow extends StatelessWidget {
                             ),
                           ),
                         )
-                      : Icon(Icons.play_arrow_rounded, color: p.text),
+                      : const Icon(Icons.play_arrow_rounded),
                 ),
               ),
             ),
@@ -5742,8 +5742,9 @@ class _InputRow extends StatelessWidget {
                 onLater!();
               }
             : null;
-        return _SendSurface(
-          accent: emphasized ? colors.primary : null,
+        return ChatSendSurface(
+          ready: emphasized,
+          quiet: !emphasized && !stop,
           child: InkWell(
             customBorder: const CircleBorder(),
             onTap: sending
@@ -5774,11 +5775,6 @@ class _InputRow extends StatelessWidget {
                       )
                     : Icon(
                         stop ? Icons.stop_rounded : Icons.arrow_upward_rounded,
-                        color: emphasized
-                            ? colors.onPrimary
-                            : stop
-                            ? p.text
-                            : p.muted,
                       ),
               ),
             ),
@@ -5902,15 +5898,9 @@ class _InputRow extends StatelessWidget {
           previews,
           Padding(
             padding: const EdgeInsets.fromLTRB(10, _top, 10, 8),
-            // One of the fields, but built frosted over the chat, as
-            // it is kept until the fields are set otherwise.
             child: SurfaceBox(
-              surface: Surface.field,
+              surface: Surface.messageBar,
               radius: radius,
-              colour: p.field.withValues(alpha: 0.72),
-              effects: [
-                Effect(EffectKind.blur, const {'radius': 12.0}),
-              ],
               child: Material(
                 color: Colors.transparent,
                 shape: RoundedRectangleBorder(
@@ -5931,30 +5921,6 @@ class _InputRow extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The send button's circle: the send button's surface
-/// (`Surface.sendButton`), as set, with the accent laid over it once
-/// something is written, so a colour set there never hides that the
-/// message is ready to go. The same tree either way, so its ink is kept.
-class _SendSurface extends StatelessWidget {
-  final Color? accent;
-  final Widget child;
-
-  const _SendSurface({this.accent, required this.child});
-
-  @override
-  Widget build(BuildContext context) => SurfaceBox(
-    surface: Surface.sendButton,
-    oval: true,
-    child: Material(
-      animationDuration: controlMotionOf(context),
-      animateColor: true,
-      color: accent ?? Colors.transparent,
-      shape: const CircleBorder(),
-      child: child,
-    ),
-  );
 }
 
 /// A photo or file waiting to go with the message: a photo's own picture,

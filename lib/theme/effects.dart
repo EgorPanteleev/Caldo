@@ -13,7 +13,7 @@ import 'effect_pixels.dart';
 /// Where a [Surface] is listed in Settings › Appearance › Surfaces, like
 /// with like: what is everywhere, what pops up, what is touched, what is
 /// read, and the colours alone.
-enum SurfaceGroup { everywhere, popups, controls, content, colours }
+enum SurfaceGroup { everywhere, popups, controls, content, chat, colours }
 
 /// Every part of the app Settings › Appearance › Surfaces sets, the like
 /// ones as one (asked 2026-12-02: fifty-odd were too many to set): its
@@ -26,8 +26,8 @@ enum SurfaceGroup { everywhere, popups, controls, content, colours }
 /// an effect.
 ///
 /// Out of the box each is what was built. Where the parts made one were
-/// built apart — a text field and the chat's frosted field, a dialog and a
-/// sheet — each keeps what it was built with (`SurfaceBox`'s `colour`,
+/// built apart — a dialog and a sheet, for example — each keeps what it
+/// was built with (`SurfaceBox`'s `colour`,
 /// `effects`) until the surface's own is set.
 enum Surface {
   /// Every screen.
@@ -73,7 +73,7 @@ enum Surface {
   /// it frosts the screen behind.
   dim(SurfaceGroup.popups, fixed: Color(0xFF000000), fill: 0.5),
 
-  /// Every text field: the add field, the search, the chat's. A blur set
+  /// General text fields, including the add field and search. A blur set
   /// on them is a frost drawn over the screen's colour, never a glass
   /// ([frosts]).
   field(SurfaceGroup.controls, palette: 'field', owns: true, frosts: false),
@@ -98,11 +98,6 @@ enum Surface {
   /// putting off, editing a message, a terminal's keys.
   actionBars(SurfaceGroup.controls, palette: 'field'),
 
-  /// The chat's send button while nothing is written, its Stop, and Start
-  /// on a chat not begun: the raised grey, as built. Once something is
-  /// written it takes the accent, over whatever is set here.
-  sendButton(SurfaceGroup.controls, palette: 'panelHi'),
-
   /// The cards: each one's pane, under its words. Their colour is each
   /// task's own.
   cards(SurfaceGroup.content),
@@ -114,12 +109,22 @@ enum Surface {
   /// The month's grid.
   calendar(SurfaceGroup.content, palette: 'calendar', owns: true),
 
+  /// The compact field for writing a message, with its own frost.
+  messageBar(SurfaceGroup.chat, palette: 'field', fill: 0.72, frosts: false),
+
+  /// The chat's Send, Stop and Start button. Its ready state uses the
+  /// accent in the absence of a custom colour.
+  sendButton(SurfaceGroup.chat, palette: 'panelHi'),
+
+  /// The usage limit and auto-resume card at the foot of the transcript.
+  usageLimit(SurfaceGroup.chat, palette: 'panel'),
+
   /// What the user wrote in a chat.
-  bubble(SurfaceGroup.content, palette: 'panelHi'),
+  bubble(SurfaceGroup.chat, palette: 'panelHi'),
 
   /// What an agent shows in a chat beside its words: tools at work,
-  /// questions, limits, code and tables, messages from other chats.
-  chatCards(SurfaceGroup.content, palette: 'panel'),
+  /// questions, code and tables, messages from other chats.
+  chatCards(SurfaceGroup.chat, palette: 'panel'),
 
   /// The words, and the quieter words beside them.
   text(SurfaceGroup.colours, palette: 'text', owns: true, effects: false),
@@ -203,12 +208,16 @@ enum Surface {
 
   String label(S s) => s.fx('surface_$name');
 
-  /// What it has out of the box: nothing. The head and the bar were a
+  /// The message bar frosts over a solid fill. The head and the bar were a
   /// blur each until 2.66; any blur reads a copy of the screen drawn so
   /// far, and on a phone that copy was most of what each frame cost the
   /// GPU — Schedule at 110 frames a second, the calendar at 50. A blur is
   /// still there to be set, at that price.
-  List<Effect> get stock => const [];
+  List<Effect> get stock => this == messageBar ? _messageFrost : const [];
+
+  static final _messageFrost = List<Effect>.unmodifiable([
+    Effect(EffectKind.blur, const {'radius': 12.0}),
+  ]);
 }
 
 /// The colours that say something, set on the Signals page: the same in

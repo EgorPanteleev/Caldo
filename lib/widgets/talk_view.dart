@@ -2301,7 +2301,7 @@ class _Limit extends StatelessWidget {
     return SelectionContainer.disabled(
       // A Material, so the switch's row inks on it.
       child: SurfaceBox(
-        surface: Surface.chatCards,
+        surface: Surface.usageLimit,
         radius: BorderRadius.circular(14),
         colour: p.panel,
         rim: BorderSide(color: p.border),
