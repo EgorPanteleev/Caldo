@@ -966,23 +966,33 @@ class Chat {
   /// turn ending updates the chat's timestamp, bringing it to the top
   /// of its group.
   static List<Chat> listOrder(Iterable<Chat> chats) =>
-      chats.toList()..sort((a, b) {
-        final priority = a._listPriority.compareTo(b._listPriority);
-        if (priority != 0) return priority;
-        if (a.pinned && b.pinned) {
-          final pinned = b.pinnedAt!.compareTo(a.pinnedAt!);
-          if (pinned != 0) return pinned;
-        }
-        final recent = b.updatedAt.compareTo(a.updatedAt);
-        return recent != 0 ? recent : a.id.compareTo(b.id);
-      });
+      chats.toList()..sort(_compareListOrder);
+
+  static int _compareListOrder(Chat a, Chat b) {
+    final priority = a._listPriority.compareTo(b._listPriority);
+    if (priority != 0) return priority;
+    if (a.pinned && b.pinned) {
+      final pinned = b.pinnedAt!.compareTo(a.pinnedAt!);
+      if (pinned != 0) return pinned;
+    }
+    final recent = b.updatedAt.compareTo(a.updatedAt);
+    return recent != 0 ? recent : a.id.compareTo(b.id);
+  }
 
   /// [chats], in [listOrder], with each subchat under the chat it is part
   /// of, and how deep: a family goes where its first member in that order
   /// would, so a subchat asking for the user brings its parent up with it.
   /// A subchat whose parent isn't among them stands alone.
   static List<(Chat, int)> families(Iterable<Chat> chats) {
-    final ordered = listOrder(chats);
+    final ordered = chats.toList();
+    // The list service already sends chats in display order. Other callers
+    // can still pass a subset or an arbitrary order.
+    for (var i = 1; i < ordered.length; i++) {
+      if (_compareListOrder(ordered[i - 1], ordered[i]) > 0) {
+        ordered.sort(_compareListOrder);
+        break;
+      }
+    }
     final there = {for (final c in ordered) c.id};
     final under = <String, List<Chat>>{};
     final tops = <Chat>[];
@@ -1100,10 +1110,11 @@ class Agents extends ChangeNotifier {
   bool loaded = false;
   Object? error;
   bool _checkingWorkers = false;
+  bool get recheckingWorkers => _checkingWorkers;
   int _loadRevision = 0;
 
   /// How much of each chat is unread on this device, for the list.
-  late final unread = ChatUnread(notifyListeners);
+  final unread = ChatUnread();
 
   final _drafts = <String, ValueNotifier<String>>{};
 
@@ -1222,10 +1233,6 @@ class Agents extends ChangeNotifier {
   void watch() {
     if (_watching++ > 0) return;
     unawaited(load(recheckWorkers: true));
-    unawaited(loadRules());
-    unawaited(loadAllows());
-    unawaited(loadAllowSets());
-    unawaited(loadRoles());
     unawaited(loadProjects());
     final client = _client;
     if (client == null) return;
@@ -1314,45 +1321,104 @@ class Agents extends ChangeNotifier {
     Map<String, Map<String, dynamic>> rows,
     PostgresChangePayload change,
   ) {
+    final isChat = identical(rows, _chatRows);
+    final deleted = change.eventType == PostgresChangeEvent.delete;
+    final row = deleted ? change.oldRecord : change.newRecord;
+    final id = row['id'];
+    if (id is! String) return _soon();
     try {
-      if (change.eventType == PostgresChangeEvent.delete) {
-        final id = change.oldRecord['id'];
-        if (id is! String) return _soon();
-        if (identical(rows, _chatRows)) _forgetChat(id);
+      final was = rows[id];
+      if (deleted) {
+        if (isChat) _forgetChat(id);
         rows.remove(id);
       } else {
-        final row = change.newRecord;
-        final id = row['id'];
-        if (id is! String) return _soon();
-        if (identical(rows, _chatRows)) {
-          final changes = _historyChanges;
-          if (changes != null) changes[id] = {...?changes[id], ...row};
+        if (isChat && _historyChanges != null) {
+          final changes = _historyChanges!;
+          changes[id] = {...?changes[id], ...row};
         }
-        final was = rows[id];
-        // An update of a row not read yet may be missing what it left be.
+        // An update of a row not read yet may omit fields that did not change.
         if (was == null && change.eventType == PostgresChangeEvent.update) {
           return _soon();
         }
-        rows[id] = {...?was, ...row};
+        final merged = {...?was, ...row};
+        if (mapEquals(was, merged)) return;
+        rows[id] = merged;
       }
-      _fromRows();
-      unawaited(unread.update(_client, chats));
-      notifyListeners();
+      if (isChat) {
+        final next = deleted ? null : Chat.fromJson(rows[id]!);
+        _replaceChat(id, next);
+        _unreadChanges.add(id);
+      } else {
+        workers = [
+          for (final worker in workers)
+            if (worker.id != id) worker,
+          if (!deleted) AgentWorker.fromJson(rows[id]!),
+        ]..sort((a, b) => a.name.compareTo(b.name));
+      }
+      _announceRows();
     } catch (_) {
       // A row this app cannot read: the whole list, read afresh, says.
       _soon();
     }
   }
 
+  /// Keep untouched chat objects and their order when a single row changes.
+  void _replaceChat(String id, Chat? next) {
+    final updated = [...chats];
+    final old = updated.indexWhere((chat) => chat.id == id);
+    if (old >= 0) {
+      if (next != null && Chat._compareListOrder(updated[old], next) == 0) {
+        updated[old] = next;
+        chats = updated;
+        return;
+      }
+      updated.removeAt(old);
+    }
+    if (next != null) {
+      var low = 0;
+      var high = updated.length;
+      while (low < high) {
+        final middle = (low + high) ~/ 2;
+        if (Chat._compareListOrder(updated[middle], next) < 0) {
+          low = middle + 1;
+        } else {
+          high = middle;
+        }
+      }
+      updated.insert(low, next);
+    }
+    chats = updated;
+  }
+
+  final _unreadChanges = <String>{};
+  bool _announcingRows = false;
+
+  void _announceRows() {
+    if (_announcingRows) return;
+    _announcingRows = true;
+    final client = _client;
+    scheduleMicrotask(() {
+      _announcingRows = false;
+      final changed = {..._unreadChanges};
+      _unreadChanges.clear();
+      if (!_isListClient(client) || !identical(client, _client)) return;
+      if (changed.isNotEmpty) {
+        unawaited(
+          unread.update(
+            client,
+            chats,
+            changed: {for (final id in changed) id: chat(id)},
+          ),
+        );
+      }
+      notifyListeners();
+    });
+  }
+
   /// A change to the `chats` or `workers` table, as realtime would hand it.
   @visibleForTesting
   void heard(String table, PostgresChangePayload change) =>
       _changed(table == 'chats' ? _chatRows : _workerRows, change);
-
-  void _fromRows() {
-    _workersFromRows();
-    _chatsFromRows();
-  }
 
   void _workersFromRows() =>
       workers = [for (final r in _workerRows.values) AgentWorker.fromJson(r)]
@@ -1491,14 +1557,21 @@ class Agents extends ChangeNotifier {
       } else {
         gap._after[project] = next;
       }
+      final added = <String, Chat>{};
       for (final row in page) {
         final id = row['id'] as String;
         if (changes.containsKey(id) && changes[id] == null) continue;
-        _chatRows.putIfAbsent(id, () => {...row, ...?changes[id]});
+        if (!_chatRows.containsKey(id)) {
+          final merged = {...row, ...?changes[id]};
+          added[id] = Chat.fromJson(merged);
+          _chatRows[id] = merged;
+        }
         _historyChats.add(id);
       }
-      _chatsFromRows();
-      unawaited(unread.update(client, chats));
+      if (added.isNotEmpty) {
+        chats = Chat.listOrder([...chats, ...added.values]);
+        unawaited(unread.update(client, chats, changed: added));
+      }
     } finally {
       if (identical(changes, _historyChanges)) {
         _historyChanges = null;
@@ -1614,11 +1687,22 @@ class Agents extends ChangeNotifier {
       }
     }
 
+    Future<void> readAccounts() async {
+      try {
+        final rows = await _readAccounts(client);
+        if (!current()) return;
+        accounts = rows;
+        notifyListeners();
+      } catch (_) {
+        // Account details can be retried without holding up the chat list.
+      }
+    }
+
+    final accountRead = readAccounts();
     try {
-      final (_, rows, readAccounts, history) = await (
+      final (_, rows, history) = await (
         readWorkers(),
         readChats(),
-        _readAccounts(client),
         readHistory(),
       ).wait;
       if (!current()) return;
@@ -1674,7 +1758,6 @@ class Agents extends ChangeNotifier {
       }
       _chatsFromRows();
       unawaited(unread.update(client, chats, live: true));
-      accounts = readAccounts;
       error = null;
     } catch (e) {
       if (!current()) return;
@@ -1683,6 +1766,7 @@ class Agents extends ChangeNotifier {
     _checkingWorkers = false;
     loaded = true;
     notifyListeners();
+    await accountRead;
   }
 
   /// The accounts alone read again: one changes as its worker reads its
@@ -1787,7 +1871,14 @@ class Agents extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Read when watching begins and kept by this device's own edits: rules
+  /// Rules and roles are used when configuring a chat.
+  void readChatOptions() {
+    unawaited(loadRules());
+    unawaited(loadAllowSets());
+    unawaited(loadRoles());
+  }
+
+  /// Read when configuring chats and kept by this device's own edits: rules
   /// change seldom, and never on their own.
   Future<void> loadRules() async {
     final client = _client;
@@ -1842,8 +1933,7 @@ class Agents extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Read as rules are: when watching begins, and kept by this device's
-  /// own edits.
+  /// Read when watching begins and kept by this device's own edits.
   Future<void> loadProjects() async {
     final client = _client;
     if (client == null) return;
@@ -2011,8 +2101,7 @@ class Agents extends ChangeNotifier {
     ]);
   }
 
-  /// Read when watching begins and kept by this device's own edits, as
-  /// [rules] are.
+  /// Read when the allow rules are shown and kept by this device's edits.
   Future<void> loadAllows() async {
     final client = _client;
     if (client == null) return;
@@ -2336,7 +2425,31 @@ class Agents extends ChangeNotifier {
     return rows == null || rows.isEmpty ? null : rows.first['id'] as String;
   }
 
-  Chat? chat(String id) => chats.where((c) => c.id == id).firstOrNull;
+  List<Chat>? _indexedChats;
+  var _chatsById = <String, Chat>{};
+  var _childrenById = <String, List<Chat>>{};
+
+  void _indexChats() {
+    if (identical(_indexedChats, chats)) return;
+    _indexedChats = chats;
+    _chatsById = {for (final chat in chats) chat.id: chat};
+    _childrenById = {};
+    for (final chat in chats) {
+      if (chat.parentId case final parent?) {
+        (_childrenById[parent] ??= []).add(chat);
+      }
+    }
+  }
+
+  Chat? chat(String id) {
+    _indexChats();
+    return _chatsById[id];
+  }
+
+  List<Chat> childrenOf(String id) {
+    _indexChats();
+    return _childrenById[id] ?? const [];
+  }
 
   AgentWorker? worker(String? id) =>
       workers.where((w) => w.id == id).firstOrNull;
@@ -3084,8 +3197,8 @@ class Agents extends ChangeNotifier {
     final seen = {chat};
     for (var i = -1; i < out.length; i++) {
       final id = i < 0 ? chat : out[i].id;
-      for (final c in chats) {
-        if (c.parentId == id && seen.add(c.id)) out.add(c);
+      for (final c in childrenOf(id)) {
+        if (seen.add(c.id)) out.add(c);
       }
     }
     return out;

@@ -130,6 +130,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     super.initState();
     _agents.addListener(_changed);
     _agents.watch();
+    _agents.readChatOptions();
     _scroll.addListener(_scrolled);
     unawaited(_readSubs());
     unawaited(_readShared());

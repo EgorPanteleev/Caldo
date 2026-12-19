@@ -5050,6 +5050,12 @@ IFS= read -r unused
         matching: find.byType(InkWell),
       );
       expect(find.descendant(of: beta, matching: find.text('0')), findsNothing);
+      final otherRow = tester.widget(beta);
+      Agents.instance.unread.set('a', 7);
+      await tester.pumpAndSettle();
+      expect(find.text('7'), findsOneWidget);
+      expect(tester.widget(beta), same(otherRow));
+
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -9468,6 +9474,7 @@ IFS= read -r unused
             chat('a', 'Alpha', ago: 5),
             chat('b', 'Bravo', ago: 1),
             chat('a1', 'Alpha one', parent: 'a', ago: 3),
+            chat('a11', 'Alpha grandchild', parent: 'a1', ago: 2),
           ]);
         addTearDown(() {
           Agents.instance
@@ -9480,6 +9487,7 @@ IFS= read -r unused
         double left(String text) => tester.getTopLeft(find.text(text)).dx;
         expect(top('Alpha one'), greaterThan(top('Alpha')));
         expect(left('Alpha one'), greaterThan(left('Alpha')));
+        expect(left('Alpha grandchild'), greaterThan(left('Alpha one')));
         // Tied to its chat by a line, not an arrow.
         expect(
           find.byIcon(Icons.subdirectory_arrow_right_rounded),
@@ -9491,17 +9499,19 @@ IFS= read -r unused
                 w is CustomPaint &&
                 w.painter.runtimeType.toString() == '_FamilyPainter',
           ),
-          // Down from its parent's logo, and into its own.
-          findsNWidgets(2),
+          // The parent, its child and its grandchild share the connector.
+          findsNWidgets(3),
         );
 
         // Folded under its parent's logo, and unfolded again by the count.
-        await tester.tap(find.byIcon(Icons.expand_less_rounded));
+        await tester.tap(find.byIcon(Icons.expand_less_rounded).first);
         await tester.pump();
         expect(find.text('Alpha one'), findsNothing);
-        await tester.tap(find.text('+1'));
+        expect(find.text('Alpha grandchild'), findsNothing);
+        await tester.tap(find.text('+2'));
         await tester.pump();
         expect(find.text('Alpha one'), findsOneWidget);
+        expect(find.text('Alpha grandchild'), findsOneWidget);
 
         // Opened, a subchat names the chat it is part of, and that chat
         // its subchats.
