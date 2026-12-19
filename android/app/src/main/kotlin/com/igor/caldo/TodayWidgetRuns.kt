@@ -3,6 +3,7 @@ package com.igor.caldo
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -405,14 +406,25 @@ class TodayWidgetRuns(
     private fun heading(run: Run, heading: Heading): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_heading)
         if (heading.word == null) {
-            views.setViewVisibility(R.id.widget_badge_box, View.GONE)
+            views.setViewVisibility(R.id.widget_badge, View.GONE)
         } else {
-            views.setViewVisibility(R.id.widget_badge_box, View.VISIBLE)
+            views.setViewVisibility(R.id.widget_badge, View.VISIBLE)
             views.setTextViewText(R.id.widget_badge, heading.word)
-            views.setInt(
-                R.id.widget_badge_fill, "setColorFilter",
-                if (heading.overdue) appearance.overdue else appearance.dayBadge,
-            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setColorStateList(
+                    R.id.widget_badge, "setBackgroundTintList",
+                    ColorStateList.valueOf(if (heading.overdue) appearance.overdue else appearance.dayBadge),
+                )
+            } else {
+                views.setInt(
+                    R.id.widget_badge, "setBackgroundResource",
+                    when {
+                        heading.overdue -> R.drawable.widget_badge_overdue
+                        Color.luminance(appearance.ground) > 0.5 -> R.drawable.widget_badge_light_theme
+                        else -> R.drawable.widget_badge
+                    },
+                )
+            }
             views.setTextColor(R.id.widget_badge, if (heading.overdue) Color.WHITE else appearance.ground)
         }
         views.setViewVisibility(R.id.widget_heading, if (heading.date == null) View.GONE else View.VISIBLE)
