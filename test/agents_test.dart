@@ -7082,6 +7082,165 @@ IFS= read -r unused
       expect(find.byKey(const ValueKey('firstFilesAttach')), findsNothing);
     });
 
+    for (final subchat in [true, false]) {
+      testWidgets(
+        subchat
+            ? 'Save waits for a subchat’s inherited policy'
+            : 'Save retries a failed catalog before using a remembered role',
+        (tester) async {
+          final agents = Agents.instance;
+          final now = DateTime.now().toUtc().toIso8601String();
+          final worker = {
+            'id': 'w',
+            'name': 'Desk',
+            'seen_at': now,
+            'agents': [
+              {
+                'id': 'claude',
+                'label': 'Claude',
+                'held': true,
+                'rules': true,
+                'subchats': true,
+              },
+            ],
+          };
+          final parent = {
+            'id': 'p',
+            'worker_id': 'w',
+            'agent': 'claude',
+            'state': 'finished',
+            'title': 'Parent',
+            'updated_at': now,
+            'roles': ['review'],
+            'allow_sets': ['safe'],
+            'rules': [
+              {'name': 'Manual rule', 'body': 'Old text'},
+            ],
+          };
+          final catalogs = Completer<void>();
+          final inserted = <Map<String, dynamic>>[];
+          var failRoleRead = !subchat;
+          final client = (await tester.runAsync(
+            () async => SupabaseClient(
+              'https://example.invalid',
+              'anon',
+              authOptions: const AuthClientOptions(autoRefreshToken: false),
+              realtimeClientOptions: RealtimeClientOptions(
+                transport: (_, _) => throw StateError('Realtime unavailable'),
+                disconnectOnEmptyChannelsAfter: Duration.zero,
+              ),
+              httpClient: MockClient((request) async {
+                http.Response reply(Object data, [int status = 200]) =>
+                    http.Response(jsonEncode(data), status, request: request);
+                switch (request.url.pathSegments.last) {
+                  case 'workers':
+                    return reply([worker]);
+                  case 'chats':
+                    if (request.method == 'POST') {
+                      final row =
+                          jsonDecode(request.body) as Map<String, dynamic>;
+                      inserted.add(row);
+                      return reply({...row, 'updated_at': now}, 201);
+                    }
+                    return reply([if (subchat) parent]);
+                  case 'agent_rules':
+                    await catalogs.future;
+                    return reply([
+                      {
+                        'id': 'manual',
+                        'name': 'Manual rule',
+                        'body': 'Current text',
+                      },
+                      {
+                        'id': 'opening',
+                        'name': 'Role rule',
+                        'opening': 'Review the work.',
+                      },
+                    ]);
+                  case 'agent_allow_sets':
+                    await catalogs.future;
+                    return reply([
+                      {'id': 'safe', 'name': 'Safe commands'},
+                    ]);
+                  case 'agent_roles':
+                    await catalogs.future;
+                    if (failRoleRead) {
+                      failRoleRead = false;
+                      return reply({
+                        'message': 'Role catalog unavailable',
+                      }, 400);
+                    }
+                    return reply([
+                      {
+                        'id': 'review',
+                        'name': 'Review',
+                        'rules': ['opening'],
+                      },
+                    ]);
+                  default:
+                    return reply([]);
+                }
+              }),
+            ),
+          ))!;
+          agents
+            ..clientForTest = client
+            ..workers = [AgentWorker.fromJson(worker)]
+            ..chats = [if (subchat) Chat.fromJson(parent)]
+            ..rules = const []
+            ..allowSets = const []
+            ..roles = const [];
+          addTearDown(() async {
+            if (!catalogs.isCompleted) catalogs.complete();
+            agents
+              ..clientForTest = null
+              ..chats = const []
+              ..allowSets = const []
+              ..roles = const [];
+            await client.dispose();
+          });
+          if (!subchat) {
+            SharedPreferences.setMockInitialValues({
+              'agents_last': jsonEncode({
+                'worker': 'w',
+                'agent': 'claude',
+                'roles': ['review'],
+              }),
+            });
+          }
+          final strings = S.forCode('en');
+          await pump(tester, 'en', NewChatScreen(parent: subchat ? 'p' : null));
+          await tester.tap(find.text(strings.save));
+          await tester.pumpAndSettle();
+
+          expect(inserted, isEmpty);
+          expect(agents.chats.map((chat) => chat.id), [if (subchat) 'p']);
+          catalogs.complete();
+          await tester.pumpAndSettle();
+          if (!subchat) {
+            expect(inserted, isEmpty);
+            expect(find.text(strings.chatSendFailed), findsOneWidget);
+            await tester.pump(const Duration(seconds: 5));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(strings.save));
+            await tester.pumpAndSettle();
+          }
+
+          final sent = inserted.single;
+          expect(sent['roles'], ['review']);
+          expect(sent['prompt'], 'Review the work.');
+          if (subchat) {
+            expect(sent['parent_id'], 'p');
+            expect(sent['allow_sets'], ['safe']);
+            expect(sent['rules'], [
+              {'name': 'Manual rule', 'body': 'Current text'},
+            ]);
+          }
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+    }
+
     testWidgets('keeps each agent\'s own permission across chats', (
       tester,
     ) async {
