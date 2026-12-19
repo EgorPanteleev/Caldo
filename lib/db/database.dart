@@ -14,6 +14,12 @@ import 'task_dispatch.dart';
 
 part 'attachment_scan.dart';
 
+enum BackupCopyResult { copied, alreadyCopied, wrongAccount }
+
+class _BackupDestinationChanged implements Exception {
+  const _BackupDestinationChanged();
+}
+
 /// Thin wrapper around the local sqflite database that stores task lists and
 /// the tasks they contain.
 class AppDatabase {
@@ -1519,6 +1525,88 @@ class AppDatabase {
       // Publishing only new copies also makes a crash before commit safe.
       publishFiles?.call();
     });
+  }
+
+  Future<String?> backupCopyOwner() async =>
+      (await (await database).query(_syncState)).single['account'] as String?;
+
+  /// Adds a backup's supported rows without adopting a new owner or touching
+  /// existing tasks. Receipt and rows commit together, so retry after restart
+  /// cannot make another copy.
+  Future<BackupCopyResult> copyBackup({
+    required String owner,
+    required String fingerprint,
+    required bool Function() isCurrent,
+    required List<TaskList> groups,
+    required List<Task> tasks,
+    required void Function() publishFiles,
+  }) async {
+    final db = await database;
+    try {
+      return await db.transaction((txn) async {
+        final held = (await txn.query(_syncState)).single['account'];
+        if (held != owner || !isCurrent()) return BackupCopyResult.wrongAccount;
+        // Local bookkeeping like the restore settings journal, never exported.
+        const receipts = 'backup_import_receipts';
+        await txn.execute('''
+          CREATE TABLE IF NOT EXISTS $receipts (
+            account TEXT NOT NULL,
+            fingerprint TEXT NOT NULL,
+            PRIMARY KEY (account, fingerprint)
+          )
+        ''');
+        final seen = await txn.query(
+          receipts,
+          where: 'account = ? AND fingerprint = ?',
+          whereArgs: [owner, fingerprint],
+          limit: 1,
+        );
+        if (seen.isNotEmpty) return BackupCopyResult.alreadyCopied;
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final newest =
+            (await txn.rawQuery(
+                  'SELECT MAX(created_at) AS newest FROM $_lists',
+                )).single['newest']
+                as int?;
+        final createdAt = newest != null && newest > now ? newest : now;
+        final groupIds = <int, int>{};
+        for (final group in groups) {
+          final values = group.toMap()
+            ..remove('id')
+            ..['created_at'] = createdAt;
+          groupIds[group.id!] = await txn.insert(_lists, values);
+        }
+        final taskIds = <int, int>{};
+        for (final task in tasks) {
+          final values = task.toMap()
+            ..remove('id')
+            ..['list_id'] = groupIds[task.listId]
+            ..['parent_id'] = null;
+          taskIds[task.id!] = await txn.insert(_tasks, values);
+        }
+        for (final task in tasks) {
+          if (task.parentId case final parent?) {
+            await txn.update(
+              _tasks,
+              {'parent_id': taskIds[parent]},
+              where: 'id = ?',
+              whereArgs: [taskIds[task.id]],
+            );
+          }
+        }
+        await txn.insert(receipts, {
+          'account': owner,
+          'fingerprint': fingerprint,
+        });
+        await AttachmentScan._reset(txn);
+        if (!isCurrent()) throw const _BackupDestinationChanged();
+        // Keep publication inside the same lock used by attachment sweep.
+        publishFiles();
+        return BackupCopyResult.copied;
+      });
+    } on _BackupDestinationChanged {
+      return BackupCopyResult.wrongAccount;
+    }
   }
 
   Future<String?> pendingBackupSettings() async {

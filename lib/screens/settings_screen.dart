@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 import 'package:provider/provider.dart';
 
+import '../db/database.dart' show BackupCopyResult;
 import '../db/sync_store.dart' show SyncAccountMismatch;
 import '../l10n/strings.dart';
 import '../models/task_list.dart' show ListStyle;
@@ -994,6 +995,11 @@ List<Widget> _backup(BuildContext context, SettingsProvider settings, S s) => [
         onTap: () => _saveBackup(context),
       ),
       _Row(
+        icon: Icons.copy_all_outlined,
+        title: s.backupImport,
+        onTap: () => _importBackup(context),
+      ),
+      _Row(
         icon: Icons.settings_backup_restore_rounded,
         title: s.backupRestore,
         value: s.backupRestoreHint,
@@ -1180,6 +1186,76 @@ Future<void> _restoreBackup(BuildContext context) async {
     if (context.mounted) _say(context, _backupProblem(s, e.problem));
   } finally {
     await opened.close();
+  }
+}
+
+Future<void> _importBackup(BuildContext context) async {
+  final s = S.of(context);
+  final account = Account.instance;
+  final destination = account.backupDestination;
+  if (destination == null) {
+    _say(context, s.backupImportAccount);
+    return;
+  }
+  Backup? opened;
+  try {
+    opened = await Backup.open();
+    if (opened == null || !context.mounted) return;
+    final copy = opened.prepareImport();
+    final ok = await showAppDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.backupImport),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SelectableText(
+              s.backupImportDestination(destination.login, destination.server),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              s.backupImportCounts(
+                copy.tasks,
+                copy.groups,
+                Dates.dayDate(opened!.savedAt),
+              ),
+            ),
+            Text(s.backupImportFiles(copy.files, copy.skippedFiles)),
+            const SizedBox(height: 12),
+            Text(s.backupImportScope),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(s.backupImport),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final tasks = context.read<TaskProvider>();
+    final result = await account.importBackup(copy, destination);
+    if (result == BackupCopyResult.copied) await tasks.reloadImported();
+    if (context.mounted) {
+      _say(context, switch (result) {
+        BackupCopyResult.copied => s.backupImportDone,
+        BackupCopyResult.alreadyCopied => s.backupImportAlready,
+        BackupCopyResult.wrongAccount => s.backupImportAccount,
+      });
+    }
+  } on BackupException catch (e) {
+    if (context.mounted) _say(context, _backupProblem(s, e.problem));
+  } on StateError {
+    if (context.mounted) _say(context, s.backupImportAccount);
+  } finally {
+    await opened?.close();
   }
 }
 

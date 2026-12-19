@@ -360,6 +360,16 @@ const Map<String, Object> es = {
   'backupLast': "Última copia: {day}",
   'backupSave': "Guardar una copia",
   'backupSaveHint': "Tareas, grupos, ajustes y archivos adjuntos disponibles",
+  'backupImport': "Copiar desde una copia",
+  'backupImportDestination': "Copiar a {account} en {server}",
+  'backupImportCounts': "{tasks} en {groups} de la copia del {day}.",
+  'backupImportFiles': "Archivos incluidos ({files}), omitidos ({skipped}).",
+  'backupImportScope':
+      "Se añadirán copias. Se conservan las tareas de origen y las existentes. Se excluyen la bóveda, el historial, los días especiales, las asignaciones a agentes y los ajustes. Solo se copian archivos incluidos dentro del límite de sincronización.",
+  'backupImportAccount':
+      "Inicia sesión en un dispositivo cuyas tareas pertenezcan a la cuenta de destino y vuelve a abrir la importación.",
+  'backupImportDone': "Copiado. Caldo sincronizará cuando pueda.",
+  'backupImportAlready': "Esta copia ya se importó a esta cuenta.",
   'backupRestore': "Restaurar una copia",
   'backupRestoreHint': "Sustituir todo lo de aquí por un archivo guardado",
   'backupNote':

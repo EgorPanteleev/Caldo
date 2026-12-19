@@ -862,6 +862,21 @@ class S {
   String backupLast(String day) => _fill('backupLast', {'day': day});
   String get backupSave => _word('backupSave');
   String get backupSaveHint => _word('backupSaveHint');
+  String get backupImport => _word('backupImport');
+  String backupImportDestination(String account, String server) =>
+      _fill('backupImportDestination', {'account': account, 'server': server});
+  String backupImportCounts(int tasks, int groups, String day) =>
+      _fill('backupImportCounts', {
+        'tasks': _count('backupTasks', tasks),
+        'groups': _count('backupGroups', groups),
+        'day': day,
+      });
+  String backupImportFiles(int files, int skipped) =>
+      _fill('backupImportFiles', {'files': '$files', 'skipped': '$skipped'});
+  String get backupImportScope => _word('backupImportScope');
+  String get backupImportAccount => _word('backupImportAccount');
+  String get backupImportDone => _word('backupImportDone');
+  String get backupImportAlready => _word('backupImportAlready');
   String get backupRestore => _word('backupRestore');
   String get backupRestoreHint => _word('backupRestoreHint');
   String get backupNote =>

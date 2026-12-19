@@ -362,6 +362,16 @@ const Map<String, Object> be = {
   'backupLast': "Захавана: {day}",
   'backupSave': "Захаваць копію",
   'backupSaveHint': "Задачы, групы, налады і даступныя далучэнні",
+  'backupImport': "Скапіяваць з копіі",
+  'backupImportDestination': "Капіяванне ў {account} на серверы {server}",
+  'backupImportCounts': "{tasks}, {groups}, копія ад {day}.",
+  'backupImportFiles': "Файлаў уключана ({files}), прапушчана ({skipped}).",
+  'backupImportScope':
+      "Будуць дададзены копіі. Зыходныя і наяўныя задачы захаваюцца. Сховішча, гісторыя, асаблівыя дні, прызначэнні агентам і налады не капіююцца. Капіююцца толькі файлы з архіва ў межах ліміту сінхранізацыі.",
+  'backupImportAccount':
+      "Увайдзіце на прыладзе, задачы якой належаць мэтаваму акаўнту, і адкрыце імпарт зноў.",
+  'backupImportDone': "Скапіявана. Caldo сінхранізуе даныя, калі зможа.",
+  'backupImportAlready': "Гэтая копія ўжо імпартавана ў гэты акаўнт.",
   'backupRestore': "Аднавіць з копіі",
   'backupRestoreHint': "Замяніць усё тут захаваным файлам",
   'backupNote':

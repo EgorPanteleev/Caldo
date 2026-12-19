@@ -353,6 +353,18 @@ const Map<String, Object> tr = {
   'backupLast': "Son yedek: {day}",
   'backupSave': "Yedek kaydet",
   'backupSaveHint': "Görevler, gruplar, ayarlar ve kullanılabilir ekler",
+  'backupImport': "Yedekten kopyala",
+  'backupImportDestination':
+      "{server} sunucusundaki {account} hesabına kopyala",
+  'backupImportCounts': "{day} tarihli yedekten {tasks}, {groups}.",
+  'backupImportFiles':
+      "Dahil edilen dosya ({files}), atlanan dosya ({skipped}).",
+  'backupImportScope':
+      "Kopyalar eklenir. Kaynak ve mevcut görevler korunur. Kasa, geçmiş, özel günler, ajan atamaları ve ayarlar kapsam dışıdır. Yalnızca eşitleme sınırına uyan yedek dosyaları kopyalanır.",
+  'backupImportAccount':
+      "Görevleri hedef hesaba ait bir cihazda oturum açın ve içe aktarmayı yeniden başlatın.",
+  'backupImportDone': "Kopyalandı. Caldo mümkün olduğunda eşitleyecek.",
+  'backupImportAlready': "Bu yedek bu hesaba zaten kopyalanmış.",
   'backupRestore': "Yedekten geri yükle",
   'backupRestoreHint': "Buradaki her şeyi kaydedilmiş bir dosyayla değiştir",
   'backupNote':

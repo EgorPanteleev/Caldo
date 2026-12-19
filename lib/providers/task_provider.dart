@@ -878,6 +878,9 @@ class TaskProvider extends ChangeNotifier {
     await _reloadAll();
   }
 
+  /// Reads added copies without changing the selected group.
+  Future<void> reloadImported() => _reloadAll();
+
   Future<void> _reloadAll() async {
     _lists = await _db.getLists();
     // One notify for the lot. It was one for the month and another for the

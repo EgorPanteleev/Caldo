@@ -359,6 +359,17 @@ const Map<String, Object> nl = {
   'backupLast': "Laatst opgeslagen: {day}",
   'backupSave': "Back-up opslaan",
   'backupSaveHint': "Taken, groepen, instellingen en beschikbare bijlagen",
+  'backupImport': "Kopiëren uit back-up",
+  'backupImportDestination': "Kopiëren naar {account} op {server}",
+  'backupImportCounts': "{tasks} in {groups} uit de back-up van {day}.",
+  'backupImportFiles':
+      "Bestanden inbegrepen ({files}), overgeslagen ({skipped}).",
+  'backupImportScope':
+      "Kopieën worden toegevoegd. De bron en bestaande taken blijven behouden. Kluis, geschiedenis, speciale dagen, agenttoewijzingen en instellingen zijn uitgesloten. Alleen opgenomen bestanden binnen de synchronisatielimiet worden gekopieerd.",
+  'backupImportAccount':
+      "Meld je aan op een apparaat waarvan de taken bij het doelaccount horen en open de import opnieuw.",
+  'backupImportDone': "Gekopieerd. Caldo synchroniseert zodra dat kan.",
+  'backupImportAlready': "Deze back-up is al naar dit account gekopieerd.",
   'backupRestore': "Back-up terugzetten",
   'backupRestoreHint': "Alles hier vervangen door een opgeslagen bestand",
   'backupNote':

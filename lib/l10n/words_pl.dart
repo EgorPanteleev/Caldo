@@ -375,6 +375,18 @@ const Map<String, Object> pl = {
   'backupLast': "Ostatnia kopia: {day}",
   'backupSave': "Zapisz kopię",
   'backupSaveHint': "Zadania, grupy, ustawienia i dostępne załączniki",
+  'backupImport': "Skopiuj z kopii zapasowej",
+  'backupImportDestination': "Skopiuj do {account} na serwerze {server}",
+  'backupImportCounts': "{tasks}, {groups}, kopia z dnia {day}.",
+  'backupImportFiles': "Pliki uwzględnione ({files}), pominięte ({skipped}).",
+  'backupImportScope':
+      "Zostaną dodane kopie. Źródło i istniejące zadania zostaną zachowane. Sejf, historia, dni specjalne, przypisania agentów i ustawienia są pomijane. Kopiowane są tylko dołączone pliki mieszczące się w limicie synchronizacji.",
+  'backupImportAccount':
+      "Zaloguj się na urządzeniu, którego zadania należą do konta docelowego, i otwórz import ponownie.",
+  'backupImportDone':
+      "Skopiowano. Caldo zsynchronizuje dane, gdy będzie to możliwe.",
+  'backupImportAlready':
+      "Ta kopia zapasowa została już skopiowana na to konto.",
   'backupRestore': "Przywróć z kopii",
   'backupRestoreHint': "Zastąp wszystko tutaj zapisanym plikiem",
   'backupNote':

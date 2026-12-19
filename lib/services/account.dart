@@ -6,16 +6,21 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase/supabase.dart';
 
+import '../db/database.dart';
 import '../db/sync_store.dart';
 import '../models/task_edit.dart';
 import '../theme/tweaks.dart';
 import '../utils/platform.dart';
 import 'account_token.dart';
 import 'attachment_storage.dart';
+import 'attachments.dart';
+import 'backup.dart';
 import 'caldo_server.dart';
 import 'file_sync.dart';
 import 'push.dart';
 import 'sync.dart';
+
+typedef BackupDestination = ({String login, String server, String owner});
 
 /// Signing in, and the server a signed-in device syncs with.
 ///
@@ -430,6 +435,35 @@ class Account {
       confirmLegacy: true,
     );
     await Sync.instance.run();
+  });
+
+  BackupDestination? get backupDestination {
+    final user = client?.auth.currentUser;
+    final sync = Sync.instance.server;
+    final login = user?.email;
+    if (user == null ||
+        login == null ||
+        sync == null ||
+        sync.account != user.id) {
+      return null;
+    }
+    return (login: login, server: sync.address, owner: sync.keyFor(user.id));
+  }
+
+  /// Hold account changes until the copy commits, without waiting on a round
+  /// trip. The store independently checks the owner before adding any rows.
+  Future<BackupCopyResult> importBackup(
+    BackupImport copy,
+    BackupDestination expected,
+  ) => _change(() async {
+    final result = await copy.save(
+      db: Sync.instance.store.db,
+      owner: expected.owner,
+      isCurrent: () => backupDestination == expected,
+      root: Attachments.instance.dir,
+    );
+    if (result == BackupCopyResult.copied) Sync.instance.sendSoon();
+    return result;
   });
 
   /// Deletes this account's server copy. The device keeps its own data.
