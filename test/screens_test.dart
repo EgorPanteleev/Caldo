@@ -745,6 +745,25 @@ void main() {
               w.previewLook != null,
         )
         .first;
+    final preview = find.ancestor(of: sample, matching: find.byType(ClipRRect));
+    final backdrop = tester.widget<DecoratedBox>(
+      find.descendant(
+        of: preview.last,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).gradient is LinearGradient,
+        ),
+      ),
+    );
+    final gradient =
+        (backdrop.decoration as BoxDecoration).gradient! as LinearGradient;
+    final stops = gradient.stops!;
+    // The sample's own colours meet in transitions, without a hard seam.
+    for (var i = 1; i < stops.length; i++) {
+      expect(stops[i] - stops[i - 1], greaterThan(0.04));
+    }
     final position = tester.getTopLeft(sample);
     double tintInSample() => tester
         .widget<SurfaceBox>(sample)

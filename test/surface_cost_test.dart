@@ -678,6 +678,80 @@ void main() {
     skip: !Effects.shaders,
   );
 
+  testWidgets('liquid glass filters a narrow rim across the circle', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(100, 100);
+    addTearDown(tester.view.reset);
+    final boundary = GlobalKey();
+    final lens = Effect(EffectKind.refraction, const {
+      'blurRadius': 0.0,
+      'strength': 0.0,
+      'glare': 0.0,
+      'border': 0.0,
+      'shadow': 0.0,
+      'bezel': 1.0,
+      'glow': 1.0,
+    });
+
+    Future<List<int>> samples(Effect effect, List<(int, int)> points) async {
+      await pumpIn(
+        tester,
+        Look.defaults
+            .withEffects(Surface.bar, [effect])
+            .withColour(Surface.bar, Brightness.dark, Colors.transparent),
+        () => RepaintBoundary(
+          key: boundary,
+          child: const ColoredBox(
+            color: Colors.black,
+            child: Center(
+              child: SurfaceBox(
+                surface: Surface.bar,
+                radius: BorderRadius.all(Radius.circular(30)),
+                oval: true,
+                child: SizedBox.square(dimension: 60),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final box =
+          boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      return (await tester.runAsync(() async {
+        final image = await box.toImage();
+        try {
+          final data = (await image.toByteData(
+            format: ImageByteFormat.rawRgba,
+          ))!;
+          return [
+            for (final (x, y) in points)
+              data.getUint8((y * image.width + x) * 4),
+          ];
+        } finally {
+          image.dispose();
+        }
+      }))!;
+    }
+
+    final thin = await samples(lens, [(50, 20), (32, 26), (50, 19), (50, 22)]);
+    expect(thin[0], inInclusiveRange(25, 50));
+    expect(thin[1], closeTo(thin[0], 12));
+    expect(thin.sublist(2), [0, 0]);
+
+    final wide = await samples(
+      lens
+          .withValue('bezel', 120.0)
+          .withValue('glow', 0.0)
+          .withValue('glare', 1.0)
+          .withValue('glareAngle', 90),
+      [(50, 48), (50, 51), (50, 78)],
+    );
+    expect(wide.take(2), everyElement(lessThan(3)));
+    expect(wide[2], greaterThan(150));
+  }, skip: !Effects.shaders);
+
   test('a glass\'s noise is folded into a colour that can carry it', () {
     // Nearly opaque: what is under shows at 5%.
     const thick = Color(0xF2111112);
