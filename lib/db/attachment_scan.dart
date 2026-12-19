@@ -1,11 +1,17 @@
 part of 'database.dart';
 
 typedef AttachmentPosition = ({int task, int offset});
+typedef AttachmentLookup = ({String key, int offset});
 
 /// An account's current inventory pass. The ceiling keeps a pass finite
 /// while tasks are being added, and the scan ID invalidates a paused pass
 /// when a backup replaces the tasks.
-typedef AttachmentWindow = ({int id, int ceiling, AttachmentPosition from});
+typedef AttachmentWindow = ({
+  int id,
+  int ceiling,
+  AttachmentPosition from,
+  AttachmentLookup? lookup,
+});
 
 typedef AttachmentTask = ({
   int id,
@@ -34,7 +40,16 @@ class AttachmentScan {
   /// Local bookkeeping, installed on demand like the backup settings
   /// journal. It does not change the portable schema or consume a version.
   static Future<void> _prepare(DatabaseExecutor db) async {
-    if (await _exists(db)) return;
+    if (await _exists(db)) {
+      final columns = await db.rawQuery('PRAGMA table_info($_table)');
+      if (!columns.any((column) => column['name'] == 'lookup_key')) {
+        await db.execute('ALTER TABLE $_table ADD COLUMN lookup_key TEXT');
+        await db.execute(
+          'ALTER TABLE $_table ADD COLUMN lookup_offset INTEGER',
+        );
+      }
+      return;
+    }
     await db.execute('''
       CREATE TABLE $_table (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -42,6 +57,8 @@ class AttachmentScan {
         ceiling INTEGER NOT NULL,
         task INTEGER NOT NULL DEFAULT 0,
         position INTEGER NOT NULL DEFAULT 0,
+        lookup_key TEXT,
+        lookup_offset INTEGER,
         restart INTEGER NOT NULL DEFAULT 0
       )
     ''');
@@ -85,6 +102,10 @@ class AttachmentScan {
           id: saved['id'] as int,
           ceiling: saved['ceiling'] as int,
           from: (task: saved['task'] as int, offset: saved['position'] as int),
+          lookup: switch ((saved['lookup_key'], saved['lookup_offset'])) {
+            (final String key, final int offset) => (key: key, offset: offset),
+            _ => null,
+          },
         );
       }
       final last = (await txn.query(
@@ -100,7 +121,12 @@ class AttachmentScan {
         'account': account,
         'ceiling': ceiling,
       });
-      return (id: id, ceiling: ceiling, from: (task: 0, offset: 0));
+      return (
+        id: id,
+        ceiling: ceiling,
+        from: (task: 0, offset: 0),
+        lookup: null,
+      );
     });
   }
 
@@ -137,11 +163,30 @@ class AttachmentScan {
     }
   }
 
-  Future<bool> advance(int scan, AttachmentPosition next) async {
+  Future<bool> advance(int scan, AttachmentPosition next) =>
+      _savePosition(scan, next);
+
+  Future<bool> saveLookup(
+    int scan,
+    AttachmentPosition position,
+    String key,
+    int offset,
+  ) => _savePosition(scan, position, lookup: (key: key, offset: offset));
+
+  Future<bool> _savePosition(
+    int scan,
+    AttachmentPosition next, {
+    AttachmentLookup? lookup,
+  }) async {
     final database = await db.database;
     return (await database.update(
           _table,
-          {'task': next.task, 'position': next.offset},
+          {
+            'task': next.task,
+            'position': next.offset,
+            'lookup_key': lookup?.key,
+            'lookup_offset': lookup?.offset,
+          },
           where: 'id = ? AND account = $_owner',
           whereArgs: [scan],
         )) !=

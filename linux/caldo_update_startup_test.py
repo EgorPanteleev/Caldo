@@ -66,7 +66,10 @@ class SyncFixture(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.requests.append((self.path, None))
-        self.reply(200, USER if self.path == "/auth/v1/user" else [])
+        if self.path.startswith("/storage/v1/object/info/"):
+            self.reply(404, {"message": "Legacy gateway has no metadata route"})
+        else:
+            self.reply(200, USER if self.path == "/auth/v1/user" else [])
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
@@ -213,6 +216,10 @@ def trial(root, bundle, env, server, *, reject):
             for path, body in server.requests
         ))
         key = FILE.split("/")[0]
+        wait_until(lambda: any(
+            path == f"/storage/v1/object/info/attachments/{USER['id']}/{key}"
+            for path, _ in server.requests
+        ))
         wait_until(lambda: any(
             path == "/storage/v1/object/list/attachments"
             and body["prefix"] == USER["id"] and body["search"] == key and body["limit"] == 2

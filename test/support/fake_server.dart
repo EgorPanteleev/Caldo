@@ -233,9 +233,9 @@ class FakeFiles implements FileStore {
   var now = DateTime.now();
 
   @override
-  Future<({int? bytes})?> probe(String key) async {
+  Future<FileProbe> probe(String key, {int? offset}) async {
     final stored = kept[key];
-    return stored == null ? null : (bytes: stored.$1.length);
+    return stored == null ? const FileAbsent() : FilePresent(stored.$1.length);
   }
 
   @override
