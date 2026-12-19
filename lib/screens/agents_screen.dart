@@ -104,14 +104,22 @@ class _AgentsScreenState extends State<AgentsScreen> {
   /// The tab bar's, whose plus starts a new chat here.
   BarFoot? _foot;
 
-  /// The chats listed: all, or those of the project chosen.
-  List<Chat> get _shown {
-    final only = _agents.project(_only);
-    if (only == null) return _agents.chats;
-    return [
-      for (final c in _agents.chats)
-        if (c.projectId == only.id) c,
-    ];
+  List<Chat>? _familyChats;
+  String? _familyProject;
+  List<(Chat, int)> _family = const [];
+  _ChatListRows? _visible;
+
+  _ChatListRows _rowsOf(String? project) {
+    final chats = _agents.chats;
+    if (!identical(_familyChats, chats) || _familyProject != project) {
+      _familyChats = chats;
+      _familyProject = project;
+      _family = Chat.families(
+        project == null ? chats : chats.where((c) => c.projectId == project),
+      );
+      _visible = null;
+    }
+    return _visible ??= _ChatListRows(_family, _folded);
   }
 
   /// One project's chats listed, or all again: the tabs under the title.
@@ -128,13 +136,19 @@ class _AgentsScreenState extends State<AgentsScreen> {
   Future<void> _readFolds() async {
     final prefs = await SharedPreferences.getInstance();
     final kept = prefs.getStringList(_foldedKey) ?? const [];
-    if (mounted && kept.isNotEmpty) setState(() => _folded.addAll(kept));
+    if (mounted && kept.isNotEmpty) {
+      setState(() {
+        _folded.addAll(kept);
+        _visible = null;
+      });
+    }
   }
 
   void _fold(Chat chat) {
     HapticFeedback.selectionClick();
     setState(() {
       if (!_folded.remove(chat.id)) _folded.add(chat.id);
+      _visible = null;
     });
     // Older families can still be on a page the user hasn't loaded.
     SharedPreferences.getInstance().then(
@@ -164,11 +178,40 @@ class _AgentsScreenState extends State<AgentsScreen> {
     super.dispose();
   }
 
+  (List<Chat>, List<AgentProject>, bool, bool, bool, bool, bool)? _lastList;
+  List<(String, String, bool)> _lastWorkers = const [];
+  List<(String, String, String)> _lastLabels = const [];
+
   void _changed() {
     if (!mounted) return;
-    // A chat deleted elsewhere, or by its worker, is no longer picked.
-    final there = {for (final c in _agents.chats) c.id};
-    setState(() => _picked.retainAll(there));
+    if (_rememberList()) return;
+    setState(() => _picked.removeWhere((id) => _agents.chat(id) == null));
+  }
+
+  /// Keep settings and resource samples from invalidating the list.
+  bool _rememberList() {
+    final list = (
+      _agents.chats,
+      _agents.projects,
+      _agents.loaded,
+      _agents.signedIn,
+      _agents.loadingOlderChats,
+      _agents.recheckingWorkers,
+      _agents.hasOlderChats(project: _agents.project(_only)?.id),
+    );
+    final workers = [for (final w in _agents.workers) (w.id, w.name, w.online)];
+    final labels = [
+      for (final w in _agents.workers)
+        for (final a in w.agents) (w.id, a.id, a.label),
+    ];
+    final same =
+        _lastList == list &&
+        listEquals(_lastWorkers, workers) &&
+        listEquals(_lastLabels, labels);
+    _lastList = list;
+    _lastWorkers = workers;
+    _lastLabels = labels;
+    return same;
   }
 
   void _follow() {
@@ -189,10 +232,12 @@ class _AgentsScreenState extends State<AgentsScreen> {
 
   void _drop() => setState(_picked.clear);
 
-  List<Chat> get _pickedChats => [
-    for (final c in _agents.chats)
-      if (_picked.contains(c.id)) c,
-  ];
+  List<Chat> get _pickedChats => _picked.isEmpty
+      ? const []
+      : [
+          for (final c in _agents.chats)
+            if (_picked.contains(c.id)) c,
+        ];
 
   /// Something the server refused, said rather than lost: a server
   /// without the pins' column, say, or no connection.
@@ -314,12 +359,12 @@ class _AgentsScreenState extends State<AgentsScreen> {
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
-    final chats = _shown;
+    _rememberList();
     final canStart = _agents.signedIn && _agents.workers.isNotEmpty;
     final wide = Desk.wideOf(context);
     _lendPlus(lend: canStart && !wide && _picked.isEmpty);
-    final family = Chat.families(chats);
     final only = _agents.project(_only);
+    final rows = _rowsOf(only?.id);
     final hasOlder = _agents.hasOlderChats(project: only?.id);
     final Widget body;
     if (!_agents.signedIn) {
@@ -336,40 +381,11 @@ class _AgentsScreenState extends State<AgentsScreen> {
         s.agentsNoWorker,
         s.agentsNoWorkerHint,
       );
-    } else if (chats.isEmpty && !hasOlder) {
+    } else if (rows.items.isEmpty && !hasOlder) {
       body = only != null
           ? _empty(Icons.workspaces_outlined, s.noChats, s.chatOwnFolderHint)
           : _empty(Icons.terminal_rounded, s.noChats, s.noChatsHint);
     } else {
-      // A folded chat's subchats are left out, all the way down.
-      final rows = <(Chat, int, Widget?)>[];
-      int? under;
-      for (final (i, (chat, depth)) in family.indexed) {
-        if (under != null) {
-          if (depth > under) continue;
-          under = null;
-        }
-        final kin = [
-          for (final (c, d)
-              in family.skip(i + 1).takeWhile((r) => r.$2 > depth))
-            if (d > depth) c,
-        ];
-        final folded = kin.isNotEmpty && _folded.contains(chat.id);
-        if (folded) under = depth;
-        rows.add((
-          chat,
-          depth,
-          kin.isEmpty
-              ? null
-              : _Fold(
-                  folded: folded,
-                  count: kin.length,
-                  colour: folded ? _foldColour(kin) : null,
-                  onTap: () => _fold(chat),
-                ),
-        ));
-      }
-      final shown = [for (final (c, d, _) in rows) (c, d)];
       body = DeskGutter(
         builder: (context, gutter) => ListView.builder(
           // The rows keep their own 8pt sides, so a press lights the
@@ -380,9 +396,11 @@ class _AgentsScreenState extends State<AgentsScreen> {
             gutter,
             BarRoom.of(context) + 16,
           ),
-          itemCount: rows.length + (hasOlder ? 1 : 0),
+          itemCount: rows.items.length + (hasOlder ? 1 : 0),
+          findChildIndexCallback: (key) =>
+              rows.indices[(key as ValueKey<String>).value],
           itemBuilder: (context, i) {
-            if (i == rows.length) {
+            if (i == rows.items.length) {
               final loading = _agents.loadingOlderChats;
               return Center(
                 child: TextButton.icon(
@@ -405,28 +423,40 @@ class _AgentsScreenState extends State<AgentsScreen> {
                 ),
               );
             }
-            final (chat, depth, fold) = rows[i];
+            final item = rows.items[i];
+            final chat = item.chat;
+            final lines = item.lines;
             final row = _ChatRow(
               chat: chat,
-              depth: depth,
-              fold: fold,
+              depth: lines.depth,
+              fold: item.descendants == 0
+                  ? null
+                  : _Fold(
+                      folded: !lines.opens,
+                      count: item.descendants,
+                      colour: lines.opens ? null : item.foldColour,
+                      onTap: () => _fold(chat),
+                    ),
               picking: _picked.isNotEmpty,
               picked: _picked.contains(chat.id),
               onPick: () => _pick(chat),
             );
-            final lines = _FamilyLines.of(shown, i, folds: fold != null);
-            if (!lines.draws) return row;
-            return Stack(
-              children: [
-                row,
-                PositionedDirectional(
-                  start: _RowShape.side,
-                  end: _RowShape.side,
-                  top: 0,
-                  bottom: 0,
-                  child: IgnorePointer(child: lines),
-                ),
-              ],
+            return KeyedSubtree(
+              key: ValueKey(chat.id),
+              child: !lines.draws
+                  ? row
+                  : Stack(
+                      children: [
+                        row,
+                        PositionedDirectional(
+                          start: _RowShape.side,
+                          end: _RowShape.side,
+                          top: 0,
+                          bottom: 0,
+                          child: IgnorePointer(child: lines),
+                        ),
+                      ],
+                    ),
             );
           },
         ),
@@ -439,12 +469,12 @@ class _AgentsScreenState extends State<AgentsScreen> {
             // Its back arrow is Back's, which puts the picks down.
             showBack: true,
             actions: [
-              if (picked.length < chats.length)
+              if (picked.length < _family.length)
                 IconButton(
                   icon: Icon(Icons.select_all_rounded, color: p.muted),
                   tooltip: s.chatSelectAll,
                   onPressed: () => setState(
-                    () => _picked.addAll([for (final c in chats) c.id]),
+                    () => _picked.addAll(_family.map((entry) => entry.$1.id)),
                   ),
                 ),
               if (picked.every((c) => c.pinned))
@@ -542,19 +572,6 @@ class _AgentsScreenState extends State<AgentsScreen> {
         ),
       ),
     );
-  }
-
-  /// What a folded family's count is said in: the colour of the one most
-  /// wanting the user, if any does.
-  Color? _foldColour(List<Chat> kin) {
-    final states = {for (final c in kin) c.state};
-    if (states.contains(ChatState.asking) ||
-        states.contains(ChatState.yourTurn)) {
-      return AppColors.overdue;
-    }
-    if (states.contains(ChatState.failed)) return AppColors.danger;
-    if (states.contains(ChatState.limited)) return AppColors.limit;
-    return null;
   }
 
   Widget _empty(IconData icon, String title, String message) => Builder(
@@ -1036,9 +1053,7 @@ class _ChatRow extends StatelessWidget {
                                     ),
                                   ),
                                 ),
-                                if (Agents.instance.unread.of(chat.id)
-                                    case final unread when unread > 0)
-                                  _UnreadBadge(count: unread),
+                                _ChatUnreadBadge(chat: chat.id),
                               ],
                             ),
                             if (note case final note? when note.isNotEmpty)
@@ -1073,6 +1088,48 @@ class _ChatRow extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ChatUnreadBadge extends StatefulWidget {
+  final String chat;
+
+  const _ChatUnreadBadge({required this.chat});
+
+  @override
+  State<_ChatUnreadBadge> createState() => _ChatUnreadBadgeState();
+}
+
+class _ChatUnreadBadgeState extends State<_ChatUnreadBadge> {
+  final _unread = Agents.instance.unread;
+  late int _count;
+
+  @override
+  void initState() {
+    super.initState();
+    _count = _unread.of(widget.chat);
+    _unread.addListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(_ChatUnreadBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.chat != widget.chat) _count = _unread.of(widget.chat);
+  }
+
+  void _changed() {
+    final count = _unread.of(widget.chat);
+    if (count != _count) setState(() => _count = count);
+  }
+
+  @override
+  void dispose() {
+    _unread.removeListener(_changed);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _count == 0 ? const SizedBox.shrink() : _UnreadBadge(count: _count);
 }
 
 /// How many of the agent's words and questions came since the chat was
@@ -1256,6 +1313,91 @@ class _StartButtonState extends State<_StartButton> {
   }
 }
 
+/// Family metadata is computed when chats, the project or folds change.
+class _ChatListRows {
+  final items =
+      <({Chat chat, _FamilyLines lines, int descendants, Color? foldColour})>[];
+  final indices = <String, int>{};
+
+  _ChatListRows(List<(Chat, int)> family, Set<String> folded) {
+    final ends = List.filled(family.length, family.length);
+    final priority = List.filled(family.length, 0);
+    final descendantsPriority = List.filled(family.length, 0);
+    int attention(ChatState state) => switch (state) {
+      ChatState.asking || ChatState.yourTurn => 3,
+      ChatState.failed => 2,
+      ChatState.limited => 1,
+      _ => 0,
+    };
+    for (var i = family.length - 1; i >= 0; i--) {
+      final depth = family[i].$2;
+      var end = i + 1;
+      while (end < family.length && family[end].$2 > depth) {
+        final score = priority[end];
+        if (score > priority[i]) priority[i] = score;
+        end = ends[end];
+      }
+      ends[i] = end;
+      descendantsPriority[i] = priority[i];
+      final own = attention(family[i].$1.state);
+      if (own > priority[i]) priority[i] = own;
+    }
+    final shown = <(int, int, Color?)>[];
+    Color? colour;
+    for (var i = 0; i < family.length;) {
+      final (chat, depth) = family[i];
+      if (depth == 0) colour = _chatColour(chat);
+      final end = ends[i];
+      shown.add((i, end - i - 1, colour));
+      i = folded.contains(chat.id) ? end : i + 1;
+    }
+    // A row's lines continue to each successively shallower sibling.
+    // Share that chain with nearby rows instead of looking ahead while scrolling.
+    final branches = List<_FamilyBranch?>.filled(shown.length, null);
+    _FamilyBranch? branch;
+    for (var i = shown.length - 1; i >= 0; i--) {
+      final depth = family[shown[i].$1].$2;
+      while (branch != null && branch.depth > depth) {
+        branch = branch.next;
+      }
+      branches[i] = branch;
+      if (branch?.depth == depth) branch = branch!.next;
+      branch = _FamilyBranch(depth, branch);
+    }
+    for (final (i, (at, descendants, colour)) in shown.indexed) {
+      final (chat, depth) = family[at];
+      final opens = descendants > 0 && !folded.contains(chat.id);
+      indices[chat.id] = i;
+      items.add((
+        chat: chat,
+        descendants: descendants,
+        foldColour: opens || descendants == 0
+            ? null
+            : switch (descendantsPriority[at]) {
+                3 => AppColors.overdue,
+                2 => AppColors.danger,
+                1 => AppColors.limit,
+                _ => null,
+              },
+        lines: _FamilyLines(
+          depth: depth,
+          through: branches[i],
+          opens: opens,
+          folds: descendants > 0,
+          colour: colour,
+        ),
+      ));
+    }
+  }
+}
+
+class _FamilyBranch {
+  final int depth;
+  final _FamilyBranch? next;
+
+  const _FamilyBranch(this.depth, this.next);
+}
+
 /// The lines tying a subchat to the chat above it, in the family's
 /// colour: down from its parent's logo, an elbow into its own, carried on
 /// down while a later sibling, or an ancestor's later sibling, is still to
@@ -1265,7 +1407,7 @@ class _FamilyLines extends StatelessWidget {
   final int depth;
 
   /// Generations whose line runs on through this row to one below.
-  final Set<int> through;
+  final _FamilyBranch? through;
 
   /// Whether its own subchats are listed under it.
   final bool opens;
@@ -1281,38 +1423,6 @@ class _FamilyLines extends StatelessWidget {
     required this.folds,
     required this.colour,
   });
-
-  /// The lines of the [i]th row of [family]; [folds] whether a fold
-  /// stands under its logo.
-  factory _FamilyLines.of(
-    List<(Chat, int)> family,
-    int i, {
-    required bool folds,
-  }) {
-    final depth = family[i].$2;
-    // A generation runs on while a row of it is still to come before the
-    // family steps back above it.
-    final through = <int>{};
-    var shallowest = depth + 1;
-    for (final (_, d) in family.skip(i + 1)) {
-      if (d == 0) break;
-      if (d < shallowest) {
-        if (d <= depth) through.add(d);
-        shallowest = d;
-      }
-    }
-    var top = i;
-    while (family[top].$2 > 0) {
-      top--;
-    }
-    return _FamilyLines(
-      depth: depth,
-      through: through,
-      opens: i + 1 < family.length && family[i + 1].$2 > depth,
-      folds: folds,
-      colour: _chatColour(family[top].$1),
-    );
-  }
 
   /// Whether a row draws any line at all.
   bool get draws => depth > 0 || opens;
@@ -1338,7 +1448,7 @@ class _FamilyLines extends StatelessWidget {
 
 class _FamilyPainter extends CustomPainter {
   final int depth;
-  final Set<int> through;
+  final _FamilyBranch? through;
   final bool opens;
   final bool folds;
   final Color colour;
@@ -1365,7 +1475,9 @@ class _FamilyPainter extends CustomPainter {
       ..strokeWidth = 1.5
       ..style = PaintingStyle.stroke;
     double x(double from) => rtl ? size.width - from : from;
-    for (final g in through) {
+    for (var branch = through; branch != null && branch.depth > 0;) {
+      final g = branch.depth;
+      branch = branch.next;
       if (g == depth) continue;
       canvas.drawLine(
         Offset(x(middleOf(g - 1)), 0),
@@ -1385,7 +1497,7 @@ class _FamilyPainter extends CustomPainter {
         ..quadraticBezierTo(x(at), mid, x(at + r), mid)
         ..lineTo(x(end), mid);
       canvas.drawPath(elbow, paint);
-      if (through.contains(depth)) {
+      if (through?.depth == depth) {
         canvas.drawLine(
           Offset(x(at), mid - r),
           Offset(x(at), size.height),
@@ -1412,7 +1524,7 @@ class _FamilyPainter extends CustomPainter {
       old.folds != folds ||
       old.colour != colour ||
       old.rtl != rtl ||
-      !setEquals(old.through, through);
+      old.through != through;
 }
 
 /// Under a chat's head: the chat it is a subchat of, and those begun from
@@ -1432,9 +1544,7 @@ class _Family extends StatelessWidget {
     final s = S.of(context);
     final agents = Agents.instance;
     final parent = agents.chat(chat.parentId ?? '');
-    final subs = Chat.listOrder(
-      agents.chats.where((c) => c.parentId == chat.id),
-    );
+    final subs = Chat.listOrder(agents.childrenOf(chat.id));
     if (parent == null && subs.isEmpty && onSubchat == null) {
       return const SizedBox.shrink();
     }
@@ -1863,6 +1973,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     _files = widget.files;
     _agents.addListener(_changed);
     _agents.watch();
+    _agents.readChatOptions();
     if (widget.parent != null) {
       _seed();
       return;
@@ -2974,11 +3085,43 @@ class _ChatScreenState extends State<ChatScreen> {
 
   ChatState? _lastState;
   String? _lastNote;
+  Object? _lastChatView;
+  List<Chat> _lastChildren = const [];
 
   void _changed() {
     if (!mounted) return;
-    // The row has caught up with what was broadcast, or gone past it.
     final chat = _chat;
+    final worker = _agents.worker(chat?.workerId);
+    final kind = _kindOf(chat);
+    final children = _agents.childrenOf(widget.chat);
+    final snapshot = (
+      chat,
+      _agents.chat(chat?.parentId ?? ''),
+      _agents.signedIn,
+      _agents.loaded,
+      _agents.canStartAgain(widget.chat),
+      _agents.workers.length > 1 ? worker?.name : null,
+      (
+        chat != null && _agents.away(chat) != null,
+        chat != null && _agents.checkingWorker(chat),
+      ),
+      (
+        kind?.label,
+        kind?.prompt,
+        kind?.files,
+        kind?.later,
+        kind?.clears,
+        kind?.compacts,
+        _canSubchat,
+      ),
+      chat == null ? null : _agents.accountOf(chat),
+    );
+    if (snapshot == _lastChatView && listEquals(children, _lastChildren)) {
+      return;
+    }
+    _lastChatView = snapshot;
+    _lastChildren = children;
+    // The row has caught up with what was broadcast, or gone past it.
     if (chat?.live != true && !_held(chat)) _compactComposerHeight = null;
     final now = chat?.state;
     final reachedLimit = now == ChatState.limited && now != _lastState;
@@ -3973,14 +4116,15 @@ class _ChatScreenState extends State<ChatScreen> {
                                     padding: EdgeInsets.only(top: room),
                                     unread: _agents.unread,
                                     marks: [
-                                      for (final sub in _agents.chats)
-                                        if (sub.parentId == chat.id)
-                                          if (sub.createdAt case final at?)
-                                            (
-                                              id: sub.id,
-                                              at: at,
-                                              line: _BegunLine(chat: sub),
-                                            ),
+                                      for (final sub in _agents.childrenOf(
+                                        chat.id,
+                                      ))
+                                        if (sub.createdAt case final at?)
+                                          (
+                                            id: sub.id,
+                                            at: at,
+                                            line: _BegunLine(chat: sub),
+                                          ),
                                     ],
                                     bottomOverlap: bottomOverlap,
                                     // Nobody is working on a computer that is away.

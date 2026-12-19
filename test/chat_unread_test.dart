@@ -9,11 +9,11 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase/supabase.dart';
 
-Chat _chat(String id) => Chat.fromJson({
+Chat _chat(String id, {String at = '2026-11-25T10:00:00Z'}) => Chat.fromJson({
   'id': id,
   'agent': 'codex',
   'state': 'finished',
-  'updated_at': '2026-11-25T10:00:00Z',
+  'updated_at': at,
 });
 
 SupabaseClient _client(Future<http.Response> Function(http.Request) reply) =>
@@ -116,6 +116,57 @@ void main() {
     expect(unread.of('c1'), 3);
     expect((await ChatUnread.seenOf('c0')).seq, 20);
   });
+
+  test(
+    'bursts recount only changed rows and keep changes during a count',
+    () async {
+      final asked = <List<String>>[];
+      final began = Completer<void>();
+      final release = Completer<void>();
+      final client = _client((request) async {
+        final ids = _anchors(
+          request,
+        ).map((a) => a['chat_id'] as String).toList();
+        asked.add(ids);
+        if (asked.length == 2) {
+          began.complete();
+          await release.future;
+        }
+        return http.Response(
+          jsonEncode([
+            for (final id in ids) {'chat_id': id, 'unread': asked.length},
+          ]),
+          200,
+          request: request,
+        );
+      });
+      addTearDown(client.dispose);
+      final unread = ChatUnread();
+      final other = _chat('other');
+      final a = _chat('a');
+      final b = _chat('b');
+      await unread.update(client, [other, a, b]);
+      final a1 = _chat('a', at: '2026-11-26T10:00:00Z');
+      final b1 = _chat('b', at: '2026-11-26T10:00:00Z');
+      final first = unread.update(client, [other, a1, b], changed: {'a': a1});
+      final second = unread.update(client, [other, a1, b1], changed: {'b': b1});
+      await began.future;
+      final a2 = _chat('a', at: '2026-11-27T10:00:00Z');
+      await unread.update(client, [other, a2, b1], changed: {'a': a2});
+      release.complete();
+      await Future.wait([first, second]);
+      await pumpEventQueue();
+
+      expect(asked, [
+        ['other', 'a', 'b'],
+        ['a', 'b'],
+        ['a'],
+      ]);
+      expect(unread.of('a'), 3);
+      expect(unread.of('b'), 2);
+      expect(unread.of('other'), 1);
+    },
+  );
 
   test('an old server falls back to the same per-chat anchors', () async {
     final asked = <Uri>[];
