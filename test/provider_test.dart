@@ -251,6 +251,19 @@ void main() {
     expect(await find('сдать'), ['Сдать отчёт']);
   });
 
+  test('the search snapshot matches separate fields in any alphabet', () {
+    final task = Task(
+      listId: 1,
+      title: 'Купить хлеб',
+      notes: 'Завтра утром',
+      createdAt: 0,
+    );
+    final index = TaskSearch([task]);
+    expect(index.matching('ХЛЕБ'), [task]);
+    expect(index.matching('завтра'), [task]);
+    expect(index.matching('хлебзавтра'), isEmpty);
+  });
+
   test('done tasks can be kept off the screens, not off the widget', () async {
     final provider = await seedProvider();
     await provider.toggleDone(await taskNamed('Ship'));

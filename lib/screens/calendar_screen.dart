@@ -1106,7 +1106,16 @@ class _CalendarScreenState extends State<CalendarScreen>
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    final provider = context.watch<TaskProvider>();
+    // The shell keeps Calendar mounted to remember its scroll position.
+    // While it is hidden, Schedule edits do not need to rebuild its grids.
+    // Showing Calendar reads the month and wakes it through monthRead.
+    final active = TickerMode.getNotifier(context);
+    context.select<TaskProvider, Object?>(
+      (tasks) => active.value
+          ? (tasks.tasksByDay, tasks.lists, tasks.specialDays)
+          : null,
+    );
+    final provider = context.read<TaskProvider>();
     final settings = context.watch<SettingsProvider>();
     final mondayFirst = settings.weekStartsMonday;
     final country = settings.effectiveHolidayCountry;

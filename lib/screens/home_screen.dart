@@ -460,7 +460,7 @@ class _HomeScreenState extends State<HomeScreen>
     _agentsShown.value = i == _agentsPage;
     DeskActions.instance.onCalendar = i == AppScreen.calendar.index;
     final provider = context.read<TaskProvider>();
-    if (i == AppScreen.schedule.index) provider.loadTasks();
+    if (i == AppScreen.schedule.index) provider.catchUp();
     if (i == AppScreen.calendar.index) provider.loadMonth(provider.month);
   }
 

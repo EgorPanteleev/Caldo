@@ -676,19 +676,41 @@ class _UndoButton extends StatelessWidget {
 ///
 /// The card listens to the tick rather than to the provider, so drawing a
 /// tick or crossing a card out rebuilds that card and nothing around it.
-class AsShown extends StatelessWidget {
+class AsShown extends StatefulWidget {
   final Task task;
   final Widget Function(BuildContext context, Task task) builder;
 
   const AsShown({super.key, required this.task, required this.builder});
 
   @override
+  State<AsShown> createState() => _AsShownState();
+}
+
+class _AsShownState extends State<AsShown> {
+  TaskProvider? _provider;
+  int? _id;
+
+  void _changed() => setState(() {});
+
+  @override
+  void dispose() {
+    if (_id case final id?) _provider?.removeTickListener(id, _changed);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final provider = context.read<TaskProvider>();
-    return ListenableBuilder(
-      listenable: provider.ticked,
-      builder: (context, _) => builder(context, provider.shown(task)),
-    );
+    final provider = context.select<TaskProvider, TaskProvider>((p) => p);
+    final id = widget.task.id;
+    if (_provider != provider || _id != id) {
+      if (_id case final previous?) {
+        _provider?.removeTickListener(previous, _changed);
+      }
+      _provider = provider;
+      _id = id;
+      if (id != null) provider.addTickListener(id, _changed);
+    }
+    return widget.builder(context, provider.shown(widget.task));
   }
 }
 

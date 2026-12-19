@@ -3005,6 +3005,41 @@ void main() {
     await drainDatabase(tester);
   });
 
+  testWidgets('Schedule edits wait to update the hidden Calendar grid', (
+    tester,
+  ) async {
+    final tasks = await pumpScreen(tester, const HomeScreen());
+    await drainDatabase(tester);
+    await tester.pumpAndSettle();
+    final grids = find.byType(MonthGrid, skipOffstage: false);
+    bool showsNewTask() => tester
+        .widgetList<MonthGrid>(grids)
+        .any(
+          (grid) => grid.tasksByDay.values
+              .expand((day) => day)
+              .any((task) => task.title == 'Added from Schedule'),
+        );
+    expect(grids, findsWidgets);
+
+    await tester.runAsync(
+      () => tasks.add(
+        Task(
+          title: 'Added from Schedule',
+          listId: tasks.lists.first.id!,
+          createdAt: DateTime.now().millisecondsSinceEpoch,
+          dueDate: CivilDate.of(DateTime.now()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(showsNewTask(), isFalse);
+
+    await tester.tap(find.text('Calendar'));
+    await drainDatabase(tester);
+    await tester.pumpAndSettle();
+    expect(showsNewTask(), isTrue);
+  });
+
   testWidgets('Schedule, the board and Done share the Tasks tab', (
     tester,
   ) async {

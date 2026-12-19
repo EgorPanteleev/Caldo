@@ -216,6 +216,10 @@ void main() {
     await tester.runAsync(() async {
       provider = await seedProvider();
       await provider.toggleDone(await taskNamed('Someday idea'));
+      await AppDatabase.instance.complete(
+        await taskNamed('Ship'),
+        addDays(dayOf(DateTime.now()), -1).millisecondsSinceEpoch,
+      );
     });
     tester.view.physicalSize = const Size(960, 1920);
     tester.view.devicePixelRatio = 3;
@@ -244,6 +248,11 @@ void main() {
       greaterThanOrEqualTo(60),
     );
     expect(find.text('Someday idea'), findsOneWidget);
+    expect(find.text('Ship'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Someday idea')).dy,
+      lessThan(tester.getTopLeft(find.text('Ship')).dy),
+    );
     expect(find.text('today'), findsOneWidget);
     expect(find.text('Today'), findsOneWidget);
     expect(find.text('1'), findsWidgets);

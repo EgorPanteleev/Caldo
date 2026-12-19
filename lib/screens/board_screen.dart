@@ -41,6 +41,8 @@ class BoardScreen extends StatefulWidget {
 
 class _BoardScreenState extends State<BoardScreen> {
   List<Task> _all = const [];
+  (List<Task>, int?)? _columnInputs;
+  Map<Stage, List<Task>> _shownColumns = const {};
   late final TaskProvider _tasks = context.read<TaskProvider>();
 
   bool _listening = false;
@@ -195,13 +197,18 @@ class _BoardScreenState extends State<BoardScreen> {
     final s = S.of(context);
     final group = context.select<TaskProvider, int?>((t) => t.group);
     context.select<TaskProvider, List<TaskList>>((t) => t.lists);
-    final shown = group == null
-        ? _all
-        : [
-            for (final t in _all)
-              if (t.listId == group) t,
-          ];
-    final columns = _columns(shown);
+    if (_columnInputs != (_all, group)) {
+      _columnInputs = (_all, group);
+      _shownColumns = _columns(
+        group == null
+            ? _all
+            : [
+                for (final t in _all)
+                  if (t.listId == group) t,
+              ],
+      );
+    }
+    final columns = _shownColumns;
     // In a desktop's wide window the three lanes are on show at once, a
     // third of the board each, and only turned between when there is not
     // the room for that — beside the form's panel in a small window. The

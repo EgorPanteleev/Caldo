@@ -53,7 +53,11 @@ void main() {
       final crossedOut = Completer<void>();
       // The first notification follows the database write. Its timing varies
       // with the runner, so observe each phase through the card's notifier.
-      p.ticked.addListener(() {
+      final second = p.tasksForDay(day)[1];
+      var otherTicks = 0;
+      void otherTick() => otherTicks++;
+      p.addTickListener(second.id!, otherTick);
+      p.addTickListener(first.id!, () {
         if (p.isTicking(first)) {
           tickDrawn.complete();
         } else {
@@ -91,11 +95,70 @@ void main() {
       // jump.
       await ticking;
       expect(rearranged, 1);
+      expect(otherTicks, 0);
+      p.removeTickListener(second.id!, otherTick);
       expect(titles(p).last, first.title);
       expect(p.tasksForDay(day).last.done, isTrue);
       expect(p.upcomingByDay[day]!.last.title, first.title);
     },
   );
+
+  test(
+    'a queued agenda and full refresh publish one shared dated read',
+    () async {
+      final p = await provider();
+      addTearDown(p.dispose);
+      final today = dayOf(DateTime.now());
+      await p.loadMonth(today);
+      var notices = 0;
+      p.addListener(() => notices++);
+
+      await Future.wait([p.loadTasks(), p.reloadImported()]);
+
+      expect(notices, 1);
+      expect(p.tasksForDay(day), same(p.upcomingByDay[day]));
+    },
+  );
+
+  test(
+    'a remote calendar month stays separate from the agenda window',
+    () async {
+      final p = await provider();
+      addTearDown(p.dispose);
+      final far = addDays(day, 170);
+      await p.add(
+        Task(
+          title: 'Far away',
+          listId: p.lists.first.id!,
+          createdAt: 0,
+          dueDate: CivilDate.of(far),
+        ),
+      );
+      await p.loadMonth(far);
+      await p.reloadImported();
+
+      expect(p.tasksForDay(far).single.title, 'Far away');
+      expect(p.tasksForDay(day), isEmpty);
+      expect(p.upcomingByDay[day], hasLength(3));
+      expect(p.upcomingByDay[far], isNull);
+    },
+  );
+
+  test('a refresh queued during read-back publishes a new snapshot', () async {
+    final p = await provider();
+    addTearDown(p.dispose);
+    var notices = 0;
+    late Future<void> queued;
+    p.addListener(() {
+      notices++;
+      if (notices == 1) queued = p.reloadImported();
+    });
+
+    await p.loadTasks();
+    await queued;
+
+    expect(notices, 2);
+  });
 
   test('an undo puts a ticked task back as it was', () async {
     final p = await provider();
