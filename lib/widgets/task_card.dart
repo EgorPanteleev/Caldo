@@ -145,9 +145,9 @@ class TaskCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final selection = Selection.maybeOf(context);
     if (selection == null) return _build(context, null);
-    return ListenableBuilder(
-      listenable: selection,
-      builder: (context, _) => _build(context, selection),
+    return Selector<Selection, (bool, bool)>(
+      selector: (_, selection) => (selection.active, selection.has(task)),
+      builder: (context, _, _) => _build(context, selection),
     );
   }
 

@@ -35,6 +35,7 @@ class TaskProvider extends ChangeNotifier {
     _disposed = true;
     Background.changed.removeListener(_changedOutside);
     monthRead.dispose();
+    _taskTicks.clear();
     super.dispose();
   }
 
@@ -139,26 +140,34 @@ class TaskProvider extends ChangeNotifier {
   /// Puts the narrowed views back in step with what was read: the group on
   /// show, and the done tasks only if they are wanted.
   void _narrow() {
-    final id = _group;
-    final all = id == null && _showCompleted;
-    List<Task> keep(List<Task> tasks) => all
-        ? tasks
-        : [
-            for (final t in tasks)
-              if ((id == null || t.listId == id) && (_showCompleted || !t.done))
-                t,
-          ];
-    Map<DateTime, List<Task>> keepDays(Map<DateTime, List<Task>> days) => all
-        ? days
-        : {
-            for (final MapEntry(:key, :value) in days.entries)
-              if (keep(value) case final kept when kept.isNotEmpty) key: kept,
-          };
-    _byDay = keepDays(_allByDay);
-    _overdue = keep(_allOverdue);
-    _upcoming = keep(_allUpcoming);
-    _upcomingByDay = keepDays(_allUpcomingByDay);
-    _undated = keep(_allUndated);
+    _narrowMonth();
+    _narrowAgenda();
+  }
+
+  List<Task> _keep(List<Task> tasks) => _group == null && _showCompleted
+      ? tasks
+      : [
+          for (final t in tasks)
+            if ((_group == null || t.listId == _group) &&
+                (_showCompleted || !t.done))
+              t,
+        ];
+
+  Map<DateTime, List<Task>> _keepDays(Map<DateTime, List<Task>> days) =>
+      _group == null && _showCompleted
+      ? days
+      : {
+          for (final MapEntry(:key, :value) in days.entries)
+            if (_keep(value) case final kept when kept.isNotEmpty) key: kept,
+        };
+
+  void _narrowMonth() => _byDay = _keepDays(_allByDay);
+
+  void _narrowAgenda() {
+    _overdue = _keep(_allOverdue);
+    _upcoming = _keep(_allUpcoming);
+    _upcomingByDay = _keepDays(_allUpcomingByDay);
+    _undated = _keep(_allUndated);
   }
 
   TaskList? listById(int id) {
@@ -328,12 +337,14 @@ class TaskProvider extends ChangeNotifier {
   /// finger.
   Future<void> loadMonth(DateTime date, {DateTime? keep}) async {
     final kept = keep == null ? null : _allByDay[dayOf(keep)];
-    await _readMonth(date);
-    if (_disposed) return;
-    if (kept != null) {
-      _allByDay.putIfAbsent(dayOf(keep!), () => kept);
-      _narrow();
-    }
+    final request = ++_monthRequest;
+    _month = DateTime(date.year, date.month);
+    final (from, to) = _monthWindow(_month);
+    final tasks = await _db.getTasksInRange(from, to);
+    if (_disposed || request != _monthRequest) return;
+    _allByDay = _groupByDay(tasks);
+    if (kept != null) _allByDay.putIfAbsent(dayOf(keep!), () => kept);
+    _narrowMonth();
     monthRead.value++;
   }
 
@@ -342,15 +353,12 @@ class TaskProvider extends ChangeNotifier {
   /// Schedule, kept built behind the calendar, rebuilt with each month
   /// turned, in the middle of the swipe.
   final ValueNotifier<int> monthRead = ValueNotifier<int>(0);
+  int _monthRequest = 0;
 
-  Future<void> _readMonth(DateTime date) async {
-    _month = DateTime(date.year, date.month);
-    final from = addDays(DateTime(_month.year, _month.month - 1), -7);
-    final to = addDays(DateTime(_month.year, _month.month + 2), 7);
-    final tasks = await _db.getTasksInRange(from, to);
-    _allByDay = _groupByDay(tasks);
-    _narrow();
-  }
+  static (DateTime, DateTime) _monthWindow(DateTime month) => (
+    addDays(DateTime(month.year, month.month - 1), -7),
+    addDays(DateTime(month.year, month.month + 2), 7),
+  );
 
   /// Tasks due on [day], open ones first.
   /// The title of the task [task] is a subtask of, or null for one standing
@@ -378,45 +386,65 @@ class TaskProvider extends ChangeNotifier {
 
   List<Task> tasksForDay(DateTime day) => _byDay[dayOf(day)] ?? const [];
 
-  /// Loads what the Tasks screen shows: the overdue backlog, the next
-  /// [agendaDays] days of dated tasks, and everything with no date.
-  Future<bool> loadTasks({bool rebookPending = false}) async {
-    await readAgenda();
-    notifyListeners();
-    return _afterRead(rebookPending: rebookPending);
-  }
+  /// Loads the agenda and refreshes the reminders and home-screen widget.
+  Future<bool> loadTasks({bool rebookPending = false}) =>
+      _refresh(rebookPending: rebookPending);
 
-  /// Reads everything again if the date has moved on since the agenda was
-  /// read. An app left in the background overnight came back with yesterday
-  /// as Today and yesterday's leftovers not yet in the backlog, until some
-  /// change happened to read the lists back.
+  /// Catch the date up when the app returns or the user switches back.
   Future<void> catchUp({bool zoneChanged = false}) async {
-    if (_readOn == null || (!zoneChanged && _readOn == dayOf(DateTime.now()))) {
+    if (!zoneChanged && (_readOn == null || _readOn == dayOf(DateTime.now()))) {
       return;
     }
-    await _readMonth(_month);
-    await readAgenda();
-    notifyListeners();
-    await _afterRead(rebookPending: zoneChanged);
+    await _refresh(month: true, rebookPending: zoneChanged);
   }
 
-  /// Reads the agenda in whole before any of it is put in place, so nothing
-  /// that rebuilds in between sees a backlog from after a change beside days
-  /// from before it. Public for the background isolates, which read it to
-  /// redraw the widget and tell nobody.
-  Future<void> readAgenda() async {
+  /// The background isolate reads the agenda for the widget without
+  /// notifying any screen or booking alarms again.
+  Future<void> readAgenda() => _readAgenda(month: false);
+
+  Future<void> _readAgenda({required bool month}) async {
     final today = dayOf(DateTime.now());
-    _readOn = today;
     final to = addDays(today, agendaDays);
+    final monthRequest = _monthRequest;
+    final (monthFrom, monthTo) = _monthWindow(_month);
+    final sharesWindow =
+        month && !today.isBefore(monthFrom) && !to.isAfter(monthTo);
     final overdue = await _db.getOverdue(today);
-    final upcoming = await _db.getTasksInRange(today, to);
+    final dated = await _db.getTasksInRange(
+      sharesWindow ? monthFrom : today,
+      sharesWindow ? monthTo : to,
+    );
+    final calendar = !month
+        ? null
+        : sharesWindow
+        ? dated
+        : await _db.getTasksInRange(monthFrom, monthTo);
     final undated = await _db.getUndated();
-    _families = {for (final t in await _db.getFamilies()) t.id!: t};
+    final families = await _db.getFamilies();
+    if (_disposed) return;
+    bool inAgenda(DateTime day) => !day.isBefore(today) && day.isBefore(to);
+    final byDay = calendar == null ? null : _groupByDay(calendar);
+    _readOn = today;
+    _families = {for (final t in families) t.id!: t};
     _allOverdue = overdue;
-    _allUpcoming = upcoming;
+    _allUpcoming = sharesWindow
+        ? [
+            for (final t in dated)
+              if (t.dueDay case final day? when inAgenda(day)) t,
+          ]
+        : dated;
     _allUndated = undated;
-    _allUpcomingByDay = _groupByDay(upcoming);
-    _narrow();
+    _allUpcomingByDay = sharesWindow
+        ? {
+            for (final entry in byDay!.entries)
+              if (inAgenda(entry.key)) entry.key: entry.value,
+          }
+        : _groupByDay(dated);
+    _narrowAgenda();
+    if (byDay != null && monthRequest == _monthRequest) {
+      _allByDay = byDay;
+      _narrowMonth();
+    }
   }
 
   /// Notify the screens first so cards can begin sliding into place before
@@ -553,15 +581,19 @@ class TaskProvider extends ChangeNotifier {
   /// rather than the card vanishing from one place and turning up in another.
   final ValueNotifier<int> rearranging = ValueNotifier<int>(0);
 
-  /// Fires as a tick plays out — drawn, crossed out, taken back — which is
-  /// what a card listens to (`AsShown`) rather than to this provider.
-  ///
-  /// Only the card being ticked changes in those moments, and a notify from
-  /// here rebuilds both screens, the calendar's whole month and pager among
-  /// them: measured at 9–14ms a frame on the emulator, past the 8ms a 120Hz
-  /// phone has, at the very frame each step of the tick starts on. The lists
-  /// are read back, and this provider notifies, once the tick is over.
-  final ValueNotifier<int> ticked = ValueNotifier<int>(0);
+  // Cards can be mounted in several views. Only the copies of the task
+  // whose tick is playing need to change, and unmounted cards need no entry.
+  final _taskTicks = <int, _TaskTick>{};
+
+  void addTickListener(int id, VoidCallback listener) =>
+      (_taskTicks[id] ??= _TaskTick()).addListener(listener);
+
+  void removeTickListener(int id, VoidCallback listener) {
+    final tick = _taskTicks[id];
+    if (tick == null) return;
+    tick.removeListener(listener);
+    if (!tick.inUse) _taskTicks.remove(id);
+  }
 
   /// Tasks shown done, or not, ahead of the lists being read back.
   final Map<int, bool> _shownDone = {};
@@ -642,20 +674,20 @@ class TaskProvider extends ChangeNotifier {
     _shownDone[id] = done;
 
     if (!done) {
-      ticked.value++;
+      _taskTicks[id]?.changed();
       await Future<void>.delayed(settle);
       await _readBack(id, tick);
       return;
     }
     _ticking.add(id);
     if (rolls) _rolling.add(id);
-    ticked.value++;
+    _taskTicks[id]?.changed();
 
     await Future<void>.delayed(settle + linger);
     if (_ticks[id] == tick) {
       _ticking.remove(id);
       _settled.add(id);
-      ticked.value++;
+      _taskTicks[id]?.changed();
       // A card that is leaving fades out first; one that is staying only has
       // to be seen crossed out before it moves.
       await Future<void>.delayed(
@@ -690,7 +722,7 @@ class TaskProvider extends ChangeNotifier {
     _settled.remove(id);
     _rolling.remove(id);
     _shownDone.remove(id);
-    ticked.value++;
+    _taskTicks[id]?.changed();
     rearranging.value++;
     await _reloadAll();
   }
@@ -884,14 +916,60 @@ class TaskProvider extends ChangeNotifier {
   /// Reads added copies without changing the selected group.
   Future<void> reloadImported() => _reloadAll();
 
-  Future<void> _reloadAll() async {
-    _lists = await _db.getLists();
-    // One notify for the lot. It was one for the month and another for the
-    // agenda, three queries later — each a rebuild of both screens, and on a
-    // phone the second one landed a frame or two into the slide it started.
-    await _readMonth(_month);
-    await readAgenda();
-    notifyListeners();
-    await _afterRead();
+  Future<bool> _reloadAll() => _refresh(month: true, lists: true);
+
+  _TaskRefresh? _waiting;
+  bool _reading = false;
+
+  /// Requests queued before a read share it. A change that commits during
+  /// a read gets another pass, so a partially read snapshot cannot be the
+  /// last one published after that change.
+  Future<bool> _refresh({
+    bool month = false,
+    bool lists = false,
+    bool rebookPending = false,
+  }) {
+    if (_disposed) return Future.value(false);
+    final batch = _waiting ??= _TaskRefresh();
+    batch.month |= month;
+    batch.lists |= lists;
+    batch.rebookPending |= rebookPending;
+    if (!_reading) {
+      _reading = true;
+      scheduleMicrotask(_drainRefreshes);
+    }
+    return batch.result.future;
   }
+
+  Future<void> _drainRefreshes() async {
+    while (_waiting != null) {
+      final batch = _waiting!;
+      _waiting = null;
+      try {
+        if (batch.lists) _lists = await _db.getLists();
+        await _readAgenda(month: batch.month);
+        if (_disposed) {
+          batch.result.complete(false);
+          continue;
+        }
+        notifyListeners();
+        batch.result.complete(_afterRead(rebookPending: batch.rebookPending));
+      } catch (error, stack) {
+        batch.result.completeError(error, stack);
+      }
+    }
+    _reading = false;
+  }
+}
+
+class _TaskTick extends ChangeNotifier {
+  bool get inUse => hasListeners;
+  void changed() => notifyListeners();
+}
+
+class _TaskRefresh {
+  bool month = false;
+  bool lists = false;
+  bool rebookPending = false;
+  final result = Completer<bool>();
 }

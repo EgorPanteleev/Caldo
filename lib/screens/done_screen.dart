@@ -43,6 +43,9 @@ class DoneScreen extends StatefulWidget {
 
 class _DoneScreenState extends State<DoneScreen> {
   List<Completion> _log = const [];
+  List<Object> _rows = const [];
+  (List<Completion>, DateTime, bool)? _statsInputs;
+  late DoneStats _stats;
   late final TaskProvider _tasks = context.read<TaskProvider>();
 
   bool _listening = false;
@@ -81,7 +84,23 @@ class _DoneScreenState extends State<DoneScreen> {
     final log = await AppDatabase.instance.getCompletions(
       since.millisecondsSinceEpoch,
     );
-    if (mounted) setState(() => _log = log);
+    if (!mounted || !_listening) return;
+    final rows = <Object>[];
+    DateTime? last;
+    // The log already comes back latest first. Keep only the data and
+    // let the list create each heading or completion when it reaches it.
+    for (final done in log) {
+      final day = dayOf(done.at);
+      if (day != last) {
+        rows.add(day);
+        last = day;
+      }
+      rows.add(done);
+    }
+    setState(() {
+      _log = log;
+      _rows = rows;
+    });
   }
 
   Future<void> _open(Completion done) async {
@@ -96,21 +115,14 @@ class _DoneScreenState extends State<DoneScreen> {
     final mondayFirst = context.select<SettingsProvider, bool>(
       (s) => s.weekStartsMonday,
     );
-    final stats = DoneStats.of(_log, DateTime.now(), mondayFirst: mondayFirst);
-    // The log arrives latest first, so each day's run does too.
-    final days = <DateTime, List<Completion>>{};
-    for (final done in _log) {
-      days.putIfAbsent(dayOf(done.at), () => []).add(done);
+    final today = dayOf(DateTime.now());
+    if (_statsInputs != (_log, today, mondayFirst)) {
+      _statsInputs = (_log, today, mondayFirst);
+      _stats = DoneStats.of(_log, today, mondayFirst: mondayFirst);
     }
-    final rows = <Widget>[
-      _Summary(stats: stats),
-      for (final MapEntry(key: day, value: ticks) in days.entries) ...[
-        DayHeader(word: Dates.dayWord(day), label: Dates.dayDate(day)),
-        for (final done in ticks)
-          _DoneRow(done: done, onTap: () => _open(done)),
-      ],
-      const SizedBox(height: 24),
-    ];
+
+    final rows = _rows;
+    final stats = _stats;
 
     return AppScaffold(
       body: GlassTop.tall(
@@ -141,8 +153,20 @@ class _DoneScreenState extends State<DoneScreen> {
                       gutter,
                       BarRoom.of(context),
                     ),
-                    itemCount: rows.length,
-                    itemBuilder: (context, i) => rows[i],
+                    itemCount: rows.length + 2,
+                    itemBuilder: (context, i) {
+                      if (i == 0) return _Summary(stats: stats);
+                      if (i > rows.length) return const SizedBox(height: 24);
+                      final row = rows[i - 1];
+                      if (row is DateTime) {
+                        return DayHeader(
+                          word: Dates.dayWord(row),
+                          label: Dates.dayDate(row),
+                        );
+                      }
+                      final done = row as Completion;
+                      return _DoneRow(done: done, onTap: () => _open(done));
+                    },
                   ),
                 ),
         ),

@@ -699,15 +699,25 @@ class AppDatabase {
     // are JSON besides, which a LIKE for "done" or "mime" matched in every
     // task that had either. A LIKE over four columns read every row anyway.
     final needle = query.toLowerCase();
-    bool has(String text) => text.toLowerCase().contains(needle);
     return [
-      for (final t in tasks)
-        if (has(t.title) ||
-            has(t.notes) ||
-            t.subtasks.any((s) => has(s.title)) ||
-            t.attachments.any((a) => has(a.name)))
-          t,
+      for (final task in tasks)
+        if (_searchFields(
+          task,
+        ).any((text) => text.toLowerCase().contains(needle)))
+          task,
     ];
+  }
+
+  /// Keep fields separate so matching cannot span a title and its notes.
+  static Iterable<String> _searchFields(Task task) sync* {
+    yield task.title;
+    yield task.notes;
+    for (final step in task.subtasks) {
+      yield step.title;
+    }
+    for (final attachment in task.attachments) {
+      yield attachment.name;
+    }
   }
 
   /// Every dated task inside the calendar's half-open local day window.
@@ -984,13 +994,19 @@ class AppDatabase {
   /// card, its form and an agent it is sent to need of the rest.
   Future<List<Task>> getFamilies() async {
     final db = await database;
-    final rows = await db.query(
-      _tasks,
-      where:
-          'parent_id IS NOT NULL OR id IN '
-          '(SELECT parent_id FROM $_tasks WHERE parent_id IS NOT NULL)',
-      orderBy: 'created_at ASC, id ASC',
-    );
+    // Find both sets of IDs through the parent index before fetching the
+    // participating rows. Testing both conditions on every task scans the
+    // whole table, even when only a few tasks belong to a family.
+    final rows = await db.rawQuery('''
+      SELECT t.* FROM (
+        SELECT DISTINCT id FROM (
+          SELECT id FROM $_tasks WHERE parent_id IS NOT NULL
+          UNION ALL
+          SELECT parent_id FROM $_tasks WHERE parent_id IS NOT NULL
+        )
+      ) AS family JOIN $_tasks AS t ON t.id = family.id
+      ORDER BY t.created_at ASC, t.id ASC
+    ''');
     return rows.map(Task.fromMap).toList();
   }
 
@@ -1720,5 +1736,30 @@ class AppDatabase {
       );
     }
     await batch.commit(noResult: true);
+  }
+}
+
+/// Case-folded fields for a search that keeps the same task snapshot while
+/// the user types. Keeping fields separate preserves the one-shot match.
+class TaskSearch {
+  TaskSearch(List<Task> tasks)
+    : _rows = [
+        for (final task in tasks)
+          (
+            task,
+            AppDatabase._searchFields(
+              task,
+            ).map((text) => text.toLowerCase()).toList(),
+          ),
+      ];
+
+  final List<(Task, List<String>)> _rows;
+
+  List<Task> matching(String query) {
+    final needle = query.toLowerCase();
+    return [
+      for (final (task, fields) in _rows)
+        if (fields.any((text) => text.contains(needle))) task,
+    ];
   }
 }

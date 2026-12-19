@@ -77,8 +77,7 @@ class Selection extends ChangeNotifier {
   }
 
   /// The selection over [context], if it has one.
-  static Selection? maybeOf(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<_SelectionSpot>()?.selection;
+  static Selection? maybeOf(BuildContext context) => context.read<Selection?>();
 
   /// The tasks a card being carried takes with it: everything picked out,
   /// if it is one of them, and otherwise itself. What is picked out is let
@@ -130,15 +129,6 @@ class Selection extends ChangeNotifier {
     _down = null;
     _lifted = null;
   }
-}
-
-class _SelectionSpot extends InheritedWidget {
-  final Selection selection;
-
-  const _SelectionSpot({required this.selection, required super.child});
-
-  @override
-  bool updateShouldNotify(_SelectionSpot old) => old.selection != selection;
 }
 
 /// A screen whose cards can be picked out together: Schedule, the
@@ -193,7 +183,10 @@ class _SelectionScopeState extends State<SelectionScope> {
           },
           child: child!,
         ),
-        child: _SelectionSpot(selection: _selection, child: widget.child),
+        child: ChangeNotifierProvider.value(
+          value: _selection,
+          child: widget.child,
+        ),
       ),
     );
   }

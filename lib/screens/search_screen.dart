@@ -90,10 +90,9 @@ class _SearchScreenState extends State<SearchScreen> {
   List<Task> _results = const [];
   String _query = '';
 
-  /// Every task, read when the screen opens and again after each change,
-  /// and searched in memory as the query is typed: reading and decoding the
-  /// whole table again for every key was the cost of a search.
-  List<Task>? _all;
+  /// Rebuilt once when the task snapshot changes, so each keystroke can
+  /// scan the already case-folded fields.
+  TaskSearch? _all;
 
   /// Which search the results on screen came from. A slow query answering
   /// after a later one would otherwise overwrite fresher results.
@@ -129,7 +128,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final read = ++_reads;
     final all = await _tasks.searchAll('');
     if (!mounted || read != _reads) return;
-    _all = all;
+    _all = TaskSearch(all);
     _search(_controller.text);
   }
 
@@ -142,7 +141,7 @@ class _SearchScreenState extends State<SearchScreen> {
         _results = const [];
         _answered = '';
       } else if (all != null) {
-        _results = AppDatabase.matching(all, query);
+        _results = all.matching(query);
         _answered = query;
       }
     });

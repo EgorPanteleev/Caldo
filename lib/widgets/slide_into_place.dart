@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -74,6 +75,7 @@ class _SlideIntoPlaceState extends State<SlideIntoPlace>
   bool _reduceMotion = false;
 
   ScrollableState? _scrollable;
+  late ValueListenable<bool> _tickerMode;
 
   (String, Object) get _key => (widget.scope, widget.id);
 
@@ -88,6 +90,7 @@ class _SlideIntoPlaceState extends State<SlideIntoPlace>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _scrollable = Scrollable.maybeOf(context);
+    _tickerMode = TickerMode.getNotifier(context);
     _reduceMotion = MediaQuery.disableAnimationsOf(context);
     if (_reduceMotion) {
       _stood.remove(_key);
@@ -126,11 +129,18 @@ class _SlideIntoPlaceState extends State<SlideIntoPlace>
   }
 
   void _note() {
-    if (_reduceMotion) return;
+    if (_reduceMotion || !_tickerMode.value) return;
     final box = context.findRenderObject() as RenderBox?;
     final y = box == null ? null : _y(box);
     // Where it is seen, which mid-slide is not where it is laid out.
-    if (y != null) _stood[_key] = (y: y + _shift, at: DateTime.now());
+    if (box == null || y == null) return;
+    final position = _scrollable?.position;
+    final visible =
+        position == null ||
+        !position.hasViewportDimension ||
+        (y + _shift + box.size.height > position.pixels &&
+            y + _shift < position.pixels + position.viewportDimension);
+    if (visible) _stood[_key] = (y: y + _shift, at: DateTime.now());
   }
 
   /// Where [box] stands within its list's scrolling content.

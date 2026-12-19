@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
@@ -37,14 +38,6 @@ class TasksScreen extends StatefulWidget {
 class _TasksScreenState extends State<TasksScreen> {
   final _scroll = ScrollController();
   final _quickAdd = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<TaskProvider>().loadTasks();
-    });
-  }
 
   @override
   void dispose() {
@@ -88,7 +81,9 @@ class _TasksScreenState extends State<TasksScreen> {
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     final provider = context.watch<TaskProvider>();
-    final country = context.watch<SettingsProvider>().effectiveHolidayCountry;
+    final country = context.select<SettingsProvider, String?>(
+      (settings) => settings.effectiveHolidayCountry,
+    );
     final today = dayOf(DateTime.now());
     final overdue = provider.overdue;
     final byDay = provider.upcomingByDay;
@@ -439,6 +434,8 @@ class _RunOfDaysState extends State<_RunOfDays> {
       _lists.putIfAbsent(id, GlobalKey<SliverReorderableListState>.new);
 
   late final _carry = Carry<_Slot>(resolve: _slotAt);
+  final _openCounts = <String, int>{};
+  String? _sourceRun;
 
   @override
   void dispose() {
@@ -458,37 +455,44 @@ class _RunOfDaysState extends State<_RunOfDays> {
   /// The run a point on the screen is in, by the headings: each run runs
   /// from its own heading down to the next one.
   _Run? _runAt(double y) {
-    _Run? found;
-    for (final run in widget.runs) {
-      final top = _topOf(_anchorOf(run.id));
-      if (top == null) continue;
-      if (top > y) break;
-      found = run;
+    var first = 0;
+    var end = widget.runs.length;
+    while (first < end) {
+      final middle = (first + end) ~/ 2;
+      final top = _topOf(_anchorOf(widget.runs[middle].id));
+      if (top == null) return null;
+      if (top > y) {
+        end = middle;
+      } else {
+        first = middle + 1;
+      }
     }
-    return found;
+    return first == 0 ? null : widget.runs[first - 1];
   }
 
   /// Where a card let go at [global] would go, if into a run other than its
-  /// own: the run, and how many of its cards would be above it. Cards that
-  /// are not built are scrolled off one end or the other, and which end is
-  /// told by whether a built one has been passed yet.
+  /// own. The slivers give the indices of mounted cards directly, even
+  /// when the viewport is deep into a run with many tasks.
   _Slot? _slotAt(Task task, Offset global) {
     final run = _runAt(global.dy);
     if (run == null || !run.takesDrops) return null;
-    if (run.tasks.any((t) => t.id == task.id)) return null;
+    if (run.id == _sourceRun) return null;
+    final open = _openCounts[run.id];
+    if (open == null) return null;
     var index = 0;
-    var seen = false;
-    for (var i = 0; i < run.tasks.length; i++) {
-      final box = _cardOf(run.tasks[i]);
-      if (box == null) {
-        if (seen) break;
+    for (final (key, from) in [(run.id, 0), ('${run.id}/done', open)]) {
+      final sliver = _lists[key]?.currentContext?.findRenderObject();
+      if (sliver is! RenderSliverMultiBoxAdaptor) continue;
+      for (
+        var child = sliver.firstChild;
+        child != null;
+        child = sliver.childAfter(child)
+      ) {
+        final i = from + sliver.indexOf(child);
+        final middle = child.localToGlobal(child.size.center(Offset.zero)).dy;
+        if (middle >= global.dy) return (run: run.id, index: i);
         index = i + 1;
-        continue;
       }
-      seen = true;
-      final middle = box.localToGlobal(box.size.center(Offset.zero)).dy;
-      if (middle >= global.dy) break;
-      index = i + 1;
     }
     return (run: run.id, index: index);
   }
@@ -514,7 +518,8 @@ class _RunOfDaysState extends State<_RunOfDays> {
 
   void _drop(Task task, _Slot slot) {
     final run = widget.runs.where((r) => r.id == slot.run).firstOrNull;
-    if (run == null) return;
+    // A pull may have already moved the task while it was being carried.
+    if (run == null || run.tasks.any((other) => other.id == task.id)) return;
     final among = [...run.tasks]
       ..insert(slot.index.clamp(0, run.tasks.length), task);
     widget.onMove(Selection.carried(context, task), run.day, among: among);
@@ -568,6 +573,7 @@ class _RunOfDaysState extends State<_RunOfDays> {
         if (!Desk.isWide(context)) {
           Selection.maybeOf(context)?.lifted(task);
         }
+        _sourceRun = run.id;
         _carry.begin(task, () => _listOf(list).currentState?.cancelReorder());
       },
       onReorderEnd: (_) => _carry.end(),
@@ -588,6 +594,7 @@ class _RunOfDaysState extends State<_RunOfDays> {
   }
 
   Widget _build(BuildContext context) {
+    _openCounts.clear();
     final slivers = <Widget>[
       SliverToBoxAdapter(child: SizedBox(height: widget.top + 4)),
       if (widget.head != null) SliverToBoxAdapter(child: widget.head),
@@ -619,7 +626,8 @@ class _RunOfDaysState extends State<_RunOfDays> {
       // above the line until its tick is over and it slides down.
       final firstDone = run.tasks.indexWhere((t) => t.done);
       final open = firstDone < 0 ? run.tasks.length : firstDone;
-      slivers.add(_section(context, run, 0, open, run.id));
+      _openCounts[run.id] = open;
+      if (open > 0) slivers.add(_section(context, run, 0, open, run.id));
       if (open < run.tasks.length) {
         if (open > 0) {
           slivers.add(
