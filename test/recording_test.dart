@@ -141,7 +141,11 @@ void main() {
       {'kind': 'image'},
     ]);
     expect(render.last['graphs'], isFalse);
-    expect(render.last['effects'], isEmpty);
+    expect(render.last['effects'], {
+      'messageBar': [
+        {'kind': 'blur', 'radius': 12},
+      ],
+    });
     final frame = lines.singleWhere((l) => l['k'] == 'frame' && l['n'] == 123);
     expect(frame['vsyncOverhead'], 1.0);
     expect(frame['rasterWait'], 4.0);
