@@ -5,6 +5,7 @@ import 'package:caldo/db/sync_store.dart';
 import 'package:caldo/mcp/book.dart';
 import 'package:caldo/mcp/remote.dart';
 import 'package:caldo/models/task.dart';
+import 'package:caldo/models/task_edit.dart';
 import 'package:caldo/services/file_sync.dart';
 import 'package:caldo/services/sync.dart';
 
@@ -27,6 +28,47 @@ class FakeRemote implements Remote {
     await then?.call();
   }
 
+  /// A different device's write just before the revision RPC runs.
+  Future<void> Function()? beforeEdit;
+
+  /// A lost reply after the server has committed an edit.
+  bool loseEditReceipt = false;
+
+  /// A server response with no revision, from before revisioned sync.
+  bool omitRevisions = false;
+
+  final editAttempts = <TaskEdit>[];
+
+  @override
+  Future<TaskEditReceipt<ServerRow>?> pushTaskEdit(
+    String uuid,
+    TaskEdit edit,
+  ) async {
+    editAttempts.add(edit);
+    final then = beforeEdit;
+    beforeEdit = null;
+    await then?.call();
+    final rows = await server.pushTaskEdits(
+      [SyncRow(table: 'tasks', uuid: uuid, updatedAt: 0)],
+      {uuid: TaskMutation(edit.id, edit.base, edit.fields, edit.fields)},
+    );
+    if (rows == null) return null;
+    if (loseEditReceipt) {
+      loseEditReceipt = false;
+      throw const TaskEditUnconfirmed();
+    }
+    final receipt = rows.single;
+    final after = meanwhile;
+    meanwhile = null;
+    await after?.call();
+    return TaskEditReceipt(
+      receipt.id,
+      receipt.revision,
+      receipt.applied,
+      ServerRow.fromJson({...receipt.row.toJson(), 'seq': receipt.row.seq}),
+    );
+  }
+
   @override
   Future<bool> pushTaskTransition(
     int revision,
@@ -46,7 +88,7 @@ class FakeRemote implements Remote {
   @override
   Future<List<ServerRow>> pull(int since, int page) async => [
     for (final r in await server.pull(since, page))
-      ServerRow.fromJson({...r.toJson(), 'seq': r.seq}),
+      ServerRow.fromJson({...r.toJson(), 'seq': omitRevisions ? 0 : r.seq}),
   ];
 }
 

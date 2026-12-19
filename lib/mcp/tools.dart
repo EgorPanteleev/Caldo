@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import '../models/task.dart';
+import '../models/task_edit.dart';
 import '../utils/days.dart';
 import 'book.dart';
 import 'remote.dart';
@@ -405,7 +406,7 @@ class Caldo {
       group = to;
     }
     task = _changed(task, args);
-    return _save(h, task, group, 'Updated');
+    return _saveFieldEdit(h, task, group);
   }
 
   Future<String> completeTask(Map<String, Object?> args) async {
@@ -732,6 +733,65 @@ class Caldo {
       );
     }
     return task;
+  }
+
+  Future<String> _saveFieldEdit(Held h, Task task, String group) async {
+    final row = book.row('tasks', h.uuid)!;
+    final fields = taskFieldPatch(
+      Book.dataOf(h.task, h.group),
+      Book.dataOf(task, group),
+    );
+    if (fields.isEmpty) return 'Nothing to change on [${h.id}].';
+
+    final receipt = row.seq > 0
+        ? await _sendFieldEdit(h.uuid, TaskEdit(newUuid(), row.seq, fields))
+        : null;
+    if (receipt == null) {
+      await _write([
+        ServerRow(
+          table: 'tasks',
+          uuid: h.uuid,
+          data: fields,
+          updatedAt: _stamp(row.updatedAt),
+        ),
+      ]);
+    } else {
+      // Only a pull advances the book's cursor: a receipt may skip other rows.
+      await refresh();
+    }
+    final current = book.row('tasks', h.uuid);
+    if (receipt?.applied == false ||
+        current == null ||
+        current.deleted ||
+        current.data == null ||
+        fields.entries.any((e) => !_same(current.data![e.key], e.value))) {
+      throw const Refusal(
+        'The task changed on another device. Read it again before retrying.',
+      );
+    }
+    final saved = book.tasks.singleWhere((t) => t.uuid == h.uuid);
+    return 'Updated ${_line(saved, date: true, bullet: false)}';
+  }
+
+  Future<TaskEditReceipt<ServerRow>?> _sendFieldEdit(
+    String uuid,
+    TaskEdit edit,
+  ) async {
+    try {
+      return await remote.pushTaskEdit(uuid, edit);
+    } on TaskEditUnconfirmed {
+      // Retry the same command once. A missing RPC after an uncertain send
+      // does not establish that the first request failed to commit.
+      try {
+        final receipt = await remote.pushTaskEdit(uuid, edit);
+        if (receipt != null) return receipt;
+      } on TaskEditUnconfirmed {
+        // The user can read the task again to check what arrived.
+      }
+      throw const Refusal(
+        'Caldo could not confirm the edit. Read the task before retrying.',
+      );
+    }
   }
 
   Future<String> _save(Held h, Task task, String group, String said) async {

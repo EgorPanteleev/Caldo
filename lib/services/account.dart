@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase/supabase.dart';
 
 import '../db/sync_store.dart';
+import '../models/task_edit.dart';
 import '../theme/tweaks.dart';
 import '../utils/platform.dart';
 import 'account_token.dart';
@@ -532,13 +533,13 @@ class _Server extends SyncServer {
     try {
       final guarded = edits.values.any((edit) => edit.requiresCompletionRpc);
       final result = await _client.rpc(
-        guarded ? 'sync_push_task_changes' : 'sync_push_task_edits',
+        guarded ? 'sync_push_task_changes' : taskEditsRpc,
         params: {
           'rows': [
             for (final r in rows)
               if ((r.table == 'tasks' ? edits[r.uuid] : null)
                   case final TaskMutation edit)
-                {'tbl': r.table, 'uuid': r.uuid, 'edit': edit.toWire()}
+                TaskEdit.entry(r.uuid, edit.toWire())
               else
                 r.toJson(),
           ],

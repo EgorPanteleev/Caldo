@@ -244,6 +244,7 @@ declare
   task public.sync_rows%rowtype;
   pending public.chats%rowtype;
   claimed jsonb;
+  check_due_snapshot boolean := p_from = 'waiting' and p_task_revision is not null;
 begin
   if me is null then
     raise exception 'not signed in' using errcode = '28000';
@@ -259,9 +260,10 @@ begin
 
   select * into handoff from public.task_agent_handoffs
     where user_id = me and id = p_chat;
-  if handoff.legacy is false then
+  if handoff.legacy is false or check_due_snapshot then
     select * into task from public.sync_rows
-      where user_id = me and tbl = 'tasks' and uuid = handoff.task_uuid;
+      where user_id = me and tbl = 'tasks'
+        and uuid = coalesce(handoff.task_uuid, pending.task_uuid);
   end if;
   if public.task_agent_has_replacement(pending, handoff.ordered)
     or handoff.cancelled
@@ -274,15 +276,16 @@ begin
       and (p_mode is null or mode = p_mode);
     return null;
   end if;
-  -- The worker evaluated the due time for this snapshot. If it moved
-  -- since then, leave the chat waiting for the next check.
-  if handoff.legacy is false and p_from = 'waiting' and p_task_revision is not null
-    and task.seq <> p_task_revision then return null; end if;
+  -- A deferred start uses the worker's due snapshot for every assignment.
+  -- If the task moved or disappeared, let the worker check again.
+  if check_due_snapshot and (task.deleted or task.seq is distinct from p_task_revision) then
+    return null;
+  end if;
   update public.chats c set state = 'running'
     where c.id = p_chat and c.user_id = me and c.worker_id = p_worker
       and c.state = p_from and (p_mode is null or c.mode = p_mode)
     returning to_jsonb(c) into claimed;
-  if claimed is not null and task.uuid is not null then
+  if claimed is not null and handoff.legacy is false and task.uuid is not null then
     return claimed || jsonb_build_object('handoff_task', task.data);
   end if;
   return claimed;

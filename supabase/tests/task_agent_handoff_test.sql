@@ -1,5 +1,5 @@
 begin;
-select plan(64);
+select plan(66);
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'handoffs@caldo.test');
@@ -128,7 +128,7 @@ select is(pg_temp.claim(8, (select seq from old_due)), null::jsonb,
 
 
 -- The shipped app inserts the chat first and updates the task through sync.
-select pg_temp.edit(7, '{"title":"Reassigned","notes":"Original","done":0}');
+select pg_temp.edit(7, '{"title":"Reassigned","notes":"Original","done":0,"due_at":"2026-12-18"}');
 select isnt(pg_temp.dispatch(7, 9), null::jsonb, 'queue the managed assignment');
 insert into public.chats (id, task_uuid, worker_id, agent, mode, state, preface)
 values (pg_temp.chat(10), pg_temp.task(7),
@@ -137,7 +137,16 @@ select pg_temp.edit(7, '{"agent":"Claude","agent_state":"waiting"}');
 select is(pg_temp.claim(9), null::jsonb, 'legacy assignment supersedes a queued managed claim');
 select is((select state from public.chats where id = pg_temp.chat(9)), 'ended',
   'show why the stale chat did not start');
-select is(pg_temp.claim(10) ->> 'state', 'running', 'the legacy assignment still claims normally');
+create temp table legacy_due as select seq from public.sync_rows
+  where tbl = 'tasks' and uuid = pg_temp.task(7);
+select pg_temp.edit(7, '{"due_at":"2027-01-18"}');
+select is(pg_temp.claim(10, (select seq from legacy_due), 'chat'), null::jsonb,
+  'a rescheduled legacy chat refuses the worker’s old due snapshot');
+select is((select state from public.chats where id = pg_temp.chat(10)), 'waiting',
+  'a stale legacy claim keeps the chat waiting');
+select is(pg_temp.claim(10, (select seq from public.sync_rows
+  where tbl = 'tasks' and uuid = pg_temp.task(7)), 'chat') ->> 'state', 'running',
+  'a current legacy due snapshot still claims normally');
 select ok(pg_temp.report(10, 8, 'review', 'Legacy answer'),
   'a current legacy chat writes its answer in the report transaction');
 select ok(pg_temp.report(10, 8, 'review', 'Legacy answer'), 'legacy answer receipt replays safely');
