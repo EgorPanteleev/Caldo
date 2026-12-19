@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../mcp/book.dart' show newUuid;
 import '../models/task.dart';
+import '../models/task_edit.dart';
 import 'database.dart';
 import 'sync_columns.dart';
 
@@ -253,7 +254,7 @@ class SyncStore {
           null => known?.revision ?? 0,
         };
         final observed = revision == 0 ? known?.snapshot : null;
-        final fields = _taskPatch(
+        final fields = taskFieldPatch(
           revision == 0 && observed == null ? null : base,
           row.data,
         );
@@ -345,7 +346,7 @@ class SyncStore {
             );
           } else if (sent != null &&
               current != null &&
-              _taskPatch(sent, _wireRow('tasks', current).data).isEmpty) {
+              taskFieldPatch(sent, _wireRow('tasks', current).data).isEmpty) {
             await txn.update(
               'tasks',
               {'dirty': 0},
@@ -440,7 +441,7 @@ class SyncStore {
             final task = await _taskRow(txn, r.uuid);
             if (!r.deleted &&
                 (task == null ||
-                    _taskPatch(
+                    taskFieldPatch(
                       _wireRow('tasks', task).data,
                       r.data,
                     ).isNotEmpty)) {

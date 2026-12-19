@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:http/http.dart' show ClientException;
 import 'package:supabase/supabase.dart';
 
+import '../models/task_edit.dart';
 import '../services/caldo_server.dart';
 import 'book.dart';
 
@@ -15,12 +17,20 @@ abstract class Remote {
   /// changed.
   Future<void> push(List<ServerRow> rows);
 
+  /// Applies an immutable patch. Null means the server lacks the RPC.
+  Future<TaskEditReceipt<ServerRow>?> pushTaskEdit(String uuid, TaskEdit edit);
+
   /// Applies a task transition and its Done log change together, when the
   /// revision the caller read is still current.
   Future<bool> pushTaskTransition(int revision, ServerRow task, ServerRow? log);
 
   /// The account's rows written after [since], oldest first, at most [page].
   Future<List<ServerRow>> pull(int since, int page);
+}
+
+/// This request may have committed even though its receipt did not arrive.
+class TaskEditUnconfirmed implements Exception {
+  const TaskEditUnconfirmed();
 }
 
 /// Said when there is no session to go on, or the server has ended it.
@@ -213,6 +223,46 @@ class SupabaseRemote implements Remote {
         'rows': [for (final r in rows) r.toJson()],
       },
     );
+  }
+
+  @override
+  Future<TaskEditReceipt<ServerRow>?> pushTaskEdit(
+    String uuid,
+    TaskEdit edit,
+  ) async {
+    await ready();
+    try {
+      final rows =
+          await _client.rpc(
+                taskEditsRpc,
+                params: {
+                  'rows': [TaskEdit.entry(uuid, edit.toWire())],
+                },
+              )
+              as List;
+      final receipt = TaskEditReceipt.fromJson(
+        (rows.single as Map).cast<String, Object?>(),
+        ServerRow.fromJson,
+      );
+      if (receipt.id != edit.id ||
+          receipt.row.uuid != uuid ||
+          receipt.row.table != 'tasks') {
+        throw StateError('The task edit receipt does not match the request.');
+      }
+      return receipt;
+    } on PostgrestException catch (error) {
+      if (error.code == 'PGRST202') return null;
+      if (const {'502', '503', '504'}.contains(error.code)) {
+        throw const TaskEditUnconfirmed();
+      }
+      rethrow;
+    } on ClientException {
+      throw const TaskEditUnconfirmed();
+    } on IOException {
+      throw const TaskEditUnconfirmed();
+    } on TimeoutException {
+      throw const TaskEditUnconfirmed();
+    }
   }
 
   @override
