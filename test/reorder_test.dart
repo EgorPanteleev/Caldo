@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:caldo/models/task.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,11 +49,22 @@ void main() {
       final first = p.tasksForDay(day).first;
       var rearranged = 0;
       p.rearranging.addListener(() => rearranged++);
+      final tickDrawn = Completer<void>();
+      final crossedOut = Completer<void>();
+      // The first notification follows the database write. Its timing varies
+      // with the runner, so observe each phase through the card's notifier.
+      p.ticked.addListener(() {
+        if (p.isTicking(first)) {
+          tickDrawn.complete();
+        } else {
+          crossedOut.complete();
+        }
+      });
 
       // Not awaited: what is being pinned is what the run looks like while it
       // plays out, which is before this returns.
       final ticking = p.toggleDone(first);
-      await Future<void>.delayed(const Duration(milliseconds: 40));
+      await tickDrawn.future;
 
       // Ticked at once, where it stands — but not crossed out yet. Shown as
       // done rather than read back as done: the lists are only read again
@@ -64,7 +77,7 @@ void main() {
       // A beat later it is crossed out, still in place, and not fading: a day's
       // done tasks are still listed, and fading one out only for the reload to
       // put it back was a card disappearing and reappearing.
-      await untilCrossedOut();
+      await crossedOut.future;
       expect(p.isTicking(first), isFalse);
       expect(p.isLeaving(first), isFalse);
       expect(titles(p).first, first.title);
