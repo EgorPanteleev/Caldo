@@ -1362,12 +1362,6 @@ class _SurfacesPreview extends StatelessWidget {
         ],
       ),
     );
-    final hairline = Divider(
-      height: 1,
-      thickness: 1,
-      indent: 42,
-      color: p.border,
-    );
     return _on(
       Surface.panel,
       radius: 12,
@@ -1375,9 +1369,7 @@ class _SurfacesPreview extends StatelessWidget {
       Column(
         children: [
           row(Icons.calendar_month_outlined, s.calendar, s.today),
-          hairline,
           row(Icons.check_circle_outline_rounded, s.tasks, s.allGroups),
-          hairline,
           row(Icons.smart_toy_outlined, s.agents, s.lookSampleNext),
         ],
       ),
@@ -1630,8 +1622,7 @@ class _SurfacesPreview extends StatelessWidget {
     );
   }
 
-  /// The words in their three shades and the lines between them: a group
-  /// of rows, its footnote, and a line.
+  /// The words in their three shades, with a rule below for Lines.
   Widget _words(BuildContext context, AppPalette p) {
     final s = S.of(context);
     return _ground(
@@ -2508,7 +2499,6 @@ class _EffectRunState extends State<_EffectRun> {
                 ),
             ],
           ),
-        const _Hairline(),
         _Row(
           icon: Icons.add_rounded,
           title: s.fx('add'),
@@ -2578,7 +2568,6 @@ class _EffectTile extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (index > 0) const _Hairline(),
           ReorderableDelayedDragStartListener(
             index: index,
             child: Semantics(
@@ -2624,7 +2613,6 @@ class _EffectTile extends StatelessWidget {
               enter: true,
               child: Column(
                 children: [
-                  const _Hairline(),
                   KeyedSubtree(
                     key: firstControlKey,
                     child: _param(context, params.first),

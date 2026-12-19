@@ -159,6 +159,11 @@ void main() {
     expect(find.text('Mail'), findsOneWidget);
     expect(vault.secrets.single.title, 'Mail');
 
+    await tester.runAsync(() => vault.save(const Secret(title: 'Wi-Fi')));
+    await settle(tester);
+    expect(find.text('Wi-Fi'), findsOneWidget);
+    expect(find.byType(Divider), findsNothing);
+
     await tester.tap(find.byTooltip('Lock'));
     await tester.pump();
     expect(find.text('Mail'), findsNothing);

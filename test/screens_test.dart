@@ -305,6 +305,7 @@ void main() {
     tester,
   ) async {
     await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    expect(find.byType(Divider), findsNothing);
 
     // Each kind of setting opens a page of its own — on a small phone, so
     // an overflow on any of them fails here — and its arrow comes back.
@@ -327,6 +328,7 @@ void main() {
       await tester.tap(find.text(page));
       await tester.pumpAndSettle();
       expect(find.text(row), findsOneWidget, reason: '$page has $row');
+      expect(find.byType(Divider), findsNothing, reason: page);
       await tester.tap(find.byIcon(Icons.arrow_back));
       await tester.pumpAndSettle();
     }
@@ -425,6 +427,7 @@ void main() {
     final openingHeight = tester.getSize(effect).height;
     await tester.pumpAndSettle();
     expect(openingHeight, inExclusiveRange(0, tester.getSize(effect).height));
+    expect(find.byType(Divider), findsNothing);
     expect(find.text('17'), findsOneWidget);
     final radius = await tester.startGesture(
       tester.getCenter(
@@ -1137,6 +1140,9 @@ void main() {
       await tester.pumpAndSettle();
       if (shows[surface] case final words?) {
         expect(find.text(words), findsWidgets, reason: surface.name);
+      }
+      if (surface == Surface.panel) {
+        expect(find.byType(Divider), findsNothing);
       }
       tester.state<NavigatorState>(find.byType(Navigator).last).pop();
       await tester.pumpAndSettle();

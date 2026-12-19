@@ -643,16 +643,7 @@ class _OpenState extends State<_Open> {
                 clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
-                    for (var i = 0; i < shown.length; i++) ...[
-                      if (i > 0)
-                        Divider(
-                          height: 1,
-                          thickness: 1,
-                          indent: 16 + 38 + 14,
-                          color: p.border,
-                        ),
-                      _SecretRow(secret: shown[i]),
-                    ],
+                    for (final secret in shown) _SecretRow(secret: secret),
                   ],
                 ),
               ),
