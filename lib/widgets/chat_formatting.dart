@@ -1,7 +1,11 @@
+import 'dart:math' show max, min;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:markdown/markdown.dart' as md;
 
 import '../l10n/strings.dart';
+import '../utils/chat_markdown.dart';
 
 enum ChatFormat {
   bold('**', LogicalKeyboardKey.keyB),
@@ -21,12 +25,74 @@ enum ChatFormat {
     code => s.chatCode,
   };
 
-  bool _wraps(String text) =>
-      text.length > mark.length * 2 &&
-      text.startsWith(mark) &&
-      text.endsWith(mark) &&
-      // The middle marker in a triple run is the italic one.
-      (this != italic || !text.startsWith('**') || text.startsWith('***'));
+  bool _wraps(String text) {
+    if (text.length <= mark.length * 2 ||
+        !text.startsWith(mark) ||
+        !text.endsWith(mark) ||
+        (this == italic && text.startsWith('**') && !text.startsWith('***'))) {
+      return false;
+    }
+    final tag = switch (this) {
+      bold => 'strong',
+      italic => 'em',
+      strike => 'del',
+      code => 'code',
+    };
+    var node = parseChatInline(text).singleOrNull;
+    while (node is md.Element) {
+      if (node.tag == tag) return true;
+      node = node.children?.singleOrNull;
+    }
+    return false;
+  }
+
+  String _escapeEdges(String words) {
+    if (this == code) return words;
+    final delimiter = mark[0];
+    var trailing = _run(words, fromEnd: true);
+    final runStart = words.length - trailing;
+    var escapeStart = runStart;
+    while (escapeStart > 0 && words[escapeStart - 1] == r'\') {
+      escapeStart--;
+    }
+    final oddEscape = (runStart - escapeStart).isOdd;
+    // Keep an existing escape for the first trailing mark. Double a lone
+    // trailing backslash so it cannot escape the new closing marker.
+    final escapeBackslash = trailing == 0 && oddEscape;
+    if (trailing > 0 && oddEscape) trailing--;
+    if (!words.startsWith(delimiter) && trailing == 0 && !escapeBackslash) {
+      return words;
+    }
+
+    final nodes = parseChatInline(words);
+    final first = nodes.first;
+    final last = nodes.last;
+    // Text nodes keep the literal marks. Emphasis nodes can share a run with
+    // the new markers, as they do when bold wraps an existing italic phrase.
+    final leading = first is md.Text
+        ? min(_run(words), _run(first.textContent))
+        : 0;
+    trailing = last is md.Text
+        ? min(trailing, _run(last.textContent, fromEnd: true))
+        : 0;
+    final middleEnd = max(leading, words.length - trailing);
+    final escaped = '\\$delimiter';
+    return escaped * leading +
+        words.substring(leading, middleEnd) +
+        escaped * (words.length - middleEnd) +
+        (escapeBackslash ? r'\' : '');
+  }
+
+  int _run(String words, {bool fromEnd = false}) {
+    final delimiter = mark.codeUnitAt(0);
+    var length = 0;
+    while (length < words.length &&
+        words.codeUnitAt(fromEnd ? words.length - length - 1 : length) ==
+            delimiter) {
+      length++;
+    }
+    return length;
+  }
 
   static final _backticks = RegExp(r'`+');
 
@@ -79,7 +145,7 @@ enum ChatFormat {
               from + words.length,
               remove
                   ? words.substring(length, words.length - length)
-                  : '$open$words$close',
+                  : '$open${_escapeEdges(words)}$close',
             );
           })
           .join('\n');
@@ -120,11 +186,11 @@ enum ChatFormat {
     } else if (includesMarks) {
       replacement = content.substring(length, content.length - length);
     } else {
-      replacement = '$open$content$close';
+      replacement = '$open${_escapeEdges(content)}$close';
     }
     final selectedLength = wrapped || includesMarks
         ? replacement.length
-        : content.length;
+        : replacement.length - open.length - close.length;
     controller.value = TextEditingValue(
       text: text.replaceRange(start, end, replacement),
       selection: TextSelection(
