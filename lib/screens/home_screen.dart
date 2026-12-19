@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1224,7 +1225,12 @@ final screenItems = [
   ScreenItem(Icons.task_alt_outlined, Icons.task_alt, (s) => s.done),
   ScreenItem(Icons.lock_outline_rounded, Icons.lock_rounded, (s) => s.vault),
   ScreenItem(Icons.terminal_rounded, Icons.terminal_rounded, (s) => s.agents),
-  ScreenItem(Icons.settings_outlined, Icons.settings, (s) => s.settings),
+  ScreenItem(
+    Icons.settings_outlined,
+    Icons.settings,
+    (s) => s.settings,
+    glyph: (_, color) => SettingsGlyph(color: color),
+  ),
 ];
 
 /// The bar's one tab for the three task views. Drawn, not a font icon: a
@@ -1246,6 +1252,73 @@ class ScreenItem {
   final Widget Function(bool selected, Color color)? glyph;
 
   const ScreenItem(this.icon, this.activeIcon, this.label, {this.glyph});
+}
+
+/// The rounded, six-tooth Settings gear shared by the tab and sidebar.
+class SettingsGlyph extends StatelessWidget {
+  final Color color;
+
+  const SettingsGlyph({super.key, required this.color});
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size.square(22),
+    painter: _SettingsPainter(color),
+  );
+}
+
+class _SettingsPainter extends CustomPainter {
+  final Color color;
+
+  const _SettingsPainter(this.color);
+
+  static final _gear = _gearPath();
+
+  static Path _gearPath() {
+    // Each tooth runs between two valleys, so rotating it joins the
+    // curves into one outline with no seams at the valleys.
+    final valley = -3.25 * math.sqrt(3);
+    final tooth = Path()
+      ..moveTo(-3.25, valley)
+      ..cubicTo(-2.85, valley - 0.23, -2.60, -6.18, -2.44, -6.67)
+      ..lineTo(-2.20, -7.40)
+      ..cubicTo(-1.97, -8.12, -1.54, -8.48, -0.8, -8.48)
+      ..lineTo(0.8, -8.48)
+      ..cubicTo(1.54, -8.48, 1.97, -8.12, 2.20, -7.40)
+      ..lineTo(2.44, -6.67)
+      ..cubicTo(2.60, -6.18, 2.85, valley - 0.23, 3.25, valley);
+    final gear = Path()..addPath(tooth, Offset.zero);
+    for (var i = 1; i < 6; i++) {
+      gear.extendWithPath(
+        tooth,
+        Offset.zero,
+        matrix4: Matrix4.rotationZ(i * math.pi / 3).storage,
+      );
+    }
+    return gear
+      ..close()
+      ..addOval(Rect.fromCircle(center: Offset.zero, radius: 3.15));
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = size.shortestSide / 22;
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.scale(scale);
+    canvas.drawPath(
+      _gear,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.45
+        ..strokeJoin = StrokeJoin.round,
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_SettingsPainter old) => old.color != color;
 }
 
 /// A short checklist: a ticked line over an open one. The tick is the one
