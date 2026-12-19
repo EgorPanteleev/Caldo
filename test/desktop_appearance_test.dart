@@ -1,0 +1,132 @@
+import 'package:caldo/providers/settings_provider.dart';
+import 'package:caldo/screens/settings_screen.dart';
+import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart';
+import 'package:caldo/theme/look.dart';
+import 'package:caldo/theme/look_preset.dart';
+import 'package:caldo/widgets/desk.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  final linux = TargetPlatformVariant.only(TargetPlatform.linux);
+
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+  tearDown(() => Look.current = Look.defaults);
+
+  Future<SettingsProvider> openAppearance(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(Desk.breakpoint, 620);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final settings = SettingsProvider();
+    addTearDown(settings.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: settings,
+        child: Consumer<SettingsProvider>(
+          builder: (context, settings, _) => MaterialApp(
+            themeMode: settings.themeMode,
+            theme: AppTheme.light(settings.accent, look: settings.look),
+            darkTheme: AppTheme.dark(settings.accent, look: settings.look),
+            builder: (context, child) => Desk(wide: true, child: child!),
+            home: const Padding(
+              padding: EdgeInsets.only(left: Desk.sidebar),
+              child: SettingsScreen(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    return settings;
+  }
+
+  Finder tile(String name) => find.ancestor(
+    of: find.text(name),
+    matching: find.byWidgetPredicate(
+      (widget) => widget is Semantics && widget.properties.selected != null,
+    ),
+  );
+
+  testWidgets('wide Appearance offers built-ins before its theme controls', (
+    tester,
+  ) async {
+    final settings = await openAppearance(tester);
+    final dark = tile('Dark');
+    final light = tile('Light');
+    final indigo = tile('Indigo');
+    expect(dark.hitTestable(), findsOneWidget);
+    expect(light.hitTestable(), findsOneWidget);
+    expect(indigo.hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(dark).dy, tester.getTopLeft(indigo).dy);
+    expect(
+      tester.getBottomLeft(dark).dy,
+      lessThan(tester.getTopLeft(find.text('Theme')).dy),
+    );
+    expect(tester.widget<Semantics>(dark).properties.selected, isFalse);
+
+    await tester.tap(light);
+    await tester.pumpAndSettle();
+    expect(settings.presetInForce, LookPreset.builtIn[1]);
+    expect(tester.widget<Semantics>(light).properties.selected, isTrue);
+    expect(Theme.of(tester.element(light)).brightness, Brightness.light);
+    expect(find.text('Appearance'), findsNWidgets(2));
+    expect(find.text('Surfaces'), findsOneWidget);
+  }, variant: linux);
+
+  testWidgets('the wide preset gallery keeps saved looks and their actions', (
+    tester,
+  ) async {
+    final settings = await openAppearance(tester);
+    final saved = LookPreset(
+      name: 'Evening',
+      themeMode: ThemeMode.dark,
+      accent: AppAccent.byId('teal'),
+      look: Look.defaults.withColour(
+        Surface.sidebar,
+        Brightness.dark,
+        const Color(0xFF1F3932),
+      ),
+    );
+    await tester.runAsync(() => settings.addPresets([saved]));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Presets'));
+    await tester.pumpAndSettle();
+    final evening = tile('Evening');
+    expect(evening.hitTestable(), findsOneWidget);
+    expect(tile('Indigo').hitTestable(), findsOneWidget);
+    expect(find.text('Save current appearance'), findsOneWidget);
+    expect(find.text('Paste preset'), findsOneWidget);
+
+    await tester.tap(evening);
+    await tester.pumpAndSettle();
+    expect(settings.presetInForce, saved);
+    expect(settings.accent.id, 'teal');
+    expect(tester.widget<Semantics>(evening).properties.selected, isTrue);
+
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('Rename'), findsOneWidget);
+    expect(find.text('Delete'), findsOneWidget);
+    await tester.tap(find.text('Copy'));
+    await tester.pumpAndSettle();
+    final exported = LookPreset.fromText(copied!).single;
+    expect(exported.name, saved.name);
+    expect(exported.matches(saved.themeMode, saved.accent, saved.look), isTrue);
+  }, variant: linux);
+}
