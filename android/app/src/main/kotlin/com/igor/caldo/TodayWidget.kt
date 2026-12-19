@@ -437,7 +437,9 @@ class TodayWidget : AppWidgetProvider() {
             views.setOnClickPendingIntent(
                 R.id.widget_add,
                 PendingIntent.getActivity(
-                    context, 2, openApp(context, null).putExtra(EXTRA_NEW_TASK, true)
+                    context, 2, openApp(context, null)
+                        .setData(Uri.parse("caldo://widget/add/$id"))
+                        .putExtra(EXTRA_NEW_TASK, true)
                         .putExtra(EXTRA_NEW_DAY, day.toString().takeIf { tab == WidgetTab.CALENDAR }),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 ),
