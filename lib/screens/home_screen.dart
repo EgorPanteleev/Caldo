@@ -1361,25 +1361,19 @@ class _SettingsPainter extends CustomPainter {
   const _SettingsPainter(this.selected, this.color);
 
   static const _strokeWidth = 1.45;
-  static const _ringRadius = 3.15;
   static const _tip = 8.48;
   // Match the outline's outer edge while keeping the center open.
   static const _filledScale = 1 + _strokeWidth / (2 * _tip);
 
+  static final _centerRing = Rect.fromCircle(center: Offset.zero, radius: 3.15);
   static final _contour = _gearPath();
-  static final _outline = Path.from(_contour)
-    ..addOval(Rect.fromCircle(center: Offset.zero, radius: _ringRadius));
+  static final _outline = Path.from(_contour)..addOval(_centerRing);
   static final _filled =
       _contour.transform(
           Matrix4.diagonal3Values(_filledScale, _filledScale, 1).storage,
         )
         ..fillType = PathFillType.evenOdd
-        ..addOval(
-          Rect.fromCircle(
-            center: Offset.zero,
-            radius: _ringRadius + _strokeWidth / 2,
-          ),
-        );
+        ..addOval(_centerRing);
 
   static Path _gearPath() {
     // Each tooth runs between two valleys, so rotating it joins the

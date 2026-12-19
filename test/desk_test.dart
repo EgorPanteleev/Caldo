@@ -228,19 +228,27 @@ void main() {
         find.descendant(of: gear, matching: find.byType(CustomPaint)),
       );
       await tester.runAsync(() async {
+        const scale = 4;
+        const width = 22 * scale;
         final recorder = ui.PictureRecorder();
-        paint.painter!.paint(Canvas(recorder), size);
+        final canvas = Canvas(recorder)..scale(scale.toDouble());
+        paint.painter!.paint(canvas, size);
         final picture = recorder.endRecording();
-        final image = await picture.toImage(22, 22);
+        final image = await picture.toImage(width, width);
         picture.dispose();
         final pixels = (await image.toByteData())!;
         image.dispose();
 
-        int alphaAt(int x, int y) => pixels.getUint8((y * 22 + x) * 4 + 3);
+        int alphaAt(double x, double y) {
+          final index = (y * scale).floor() * width + (x * scale).floor();
+          return pixels.getUint8(index * 4 + 3);
+        }
+
         expect(alphaAt(11, 6), selected ? 255 : 0);
         expect(alphaAt(11, 11), 0);
-        // The selected cutout extends across the unselected center ring.
-        expect(alphaAt(13, 12), selected ? 0 : greaterThan(0));
+        // The cutout follows the middle of the unselected ring's stroke.
+        expect(alphaAt(13.75, 11), selected ? 0 : 255);
+        expect(alphaAt(14.5, 11), 255);
       });
     }
 
