@@ -326,7 +326,8 @@ class _SurfacesPreview extends StatelessWidget {
     Surface.islands => _islands(context, p),
     Surface.pills => _pills(context, p),
     Surface.actionBars => _actionBars(context, p),
-    Surface.sendButton => _sendButtons(context, p),
+    Surface.messageBar || Surface.sendButton => _messageBar(context, p),
+    Surface.usageLimit => _usageLimit(context, p),
     Surface.panel => _panel(context, p),
     Surface.calendar => _calendar(context, p),
     Surface.bubble || Surface.chatCards => _chat(context, p),
@@ -1134,7 +1135,7 @@ class _SurfacesPreview extends StatelessWidget {
   );
 
   /// The pills and buttons, each in the grey it was built in: Today, a
-  /// count, a button, a chat's Start, its day and its way down, the views'
+  /// count, a button, a chat's day and its way down, the views'
   /// switch and the projects' tabs.
   Widget _pills(BuildContext context, AppPalette p) {
     final s = S.of(context);
@@ -1190,7 +1191,6 @@ class _SurfacesPreview extends StatelessWidget {
               colour: p.text,
               height: 34,
             ),
-            pill(icon(Icons.play_arrow_rounded), colour: p.field, round: true),
             pill(
               _word(p, s.today, Surface.muted, size: 12),
               colour: p.panelHi,
@@ -1725,49 +1725,31 @@ class _SurfacesPreview extends StatelessWidget {
     );
   }
 
-  /// The chat's field as it stands: the send button with nothing written,
-  /// in the surface's colour; with something written, in the accent over
-  /// it; and Stop and Start, which stand where it does.
-  Widget _sendButtons(BuildContext context, AppPalette p) {
+  /// The message bar with empty and ready Send buttons. The button page
+  /// also shows Start and Stop, which share the same surface.
+  Widget _messageBar(BuildContext context, AppPalette p) {
     final s = S.of(context);
-    final colors = Theme.of(context).colorScheme;
     Widget button(IconData icon, {bool written = false}) => SizedBox.square(
       dimension: 40,
-      child: _on(
-        Surface.sendButton,
-        oval: true,
-        DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: written ? colors.primary : null,
-          ),
-          child: Icon(
-            icon,
-            size: 20,
-            color: written
-                ? colors.onPrimary
-                : icon == Icons.arrow_upward_rounded
-                ? p.muted
-                : p.text,
-          ),
-        ),
+      child: ChatSendSurface(
+        ready: written,
+        quiet: !written && icon == Icons.arrow_upward_rounded,
+        child: Icon(icon, size: 20),
       ),
     );
     Widget field(String text, Surface role, Widget end) => SizedBox(
       height: 48,
       child: _on(
-        Surface.field,
+        Surface.messageBar,
         radius: 24,
-        colour: p.field.withValues(alpha: 0.72),
-        effects: [
-          Effect(EffectKind.blur, const {'radius': 12.0}),
-        ],
         rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
           child: Row(
             children: [
               Expanded(child: _word(p, text, role, size: 14)),
+              Icon(Icons.attach_file_rounded, color: p.muted, size: 20),
+              const SizedBox(width: 8),
               end,
             ],
           ),
@@ -1783,15 +1765,17 @@ class _SurfacesPreview extends StatelessWidget {
           bottom: 10,
           child: Column(
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  button(Icons.play_arrow_rounded),
-                  const SizedBox(width: 8),
-                  button(Icons.stop_rounded),
-                ],
-              ),
-              const SizedBox(height: 6),
+              if (surface == Surface.sendButton) ...[
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    button(Icons.play_arrow_rounded),
+                    const SizedBox(width: 8),
+                    button(Icons.stop_rounded),
+                  ],
+                ),
+                const SizedBox(height: 6),
+              ],
               field(
                 s.lookSampleNext,
                 Surface.text,
@@ -1804,6 +1788,80 @@ class _SurfacesPreview extends StatelessWidget {
                 button(Icons.arrow_upward_rounded),
               ),
             ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _usageLimit(BuildContext context, AppPalette p) {
+    final s = S.of(context);
+    final reset = MaterialLocalizations.of(context).formatTimeOfDay(
+      const TimeOfDay(hour: 14, minute: 11),
+      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+    );
+    return Stack(
+      children: [
+        Positioned.fill(child: _underCards(context, p)),
+        Positioned(
+          left: 12,
+          right: 12,
+          bottom: 12,
+          child: _on(
+            Surface.usageLimit,
+            radius: 14,
+            rim: BorderSide(color: p.border),
+            Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.timelapse_rounded,
+                        size: 18,
+                        color: AppColors.limit,
+                      ),
+                      const SizedBox(width: 13),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _word(p, s.chatLimitTitle, Surface.text),
+                            const SizedBox(height: 2),
+                            _word(
+                              p,
+                              s.usageResets(reset),
+                              Surface.muted,
+                              size: 12.5,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, thickness: 1, color: p.border),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _word(p, s.chatCarryOnReset, Surface.text),
+                      ),
+                      Switch(
+                        value: false,
+                        onChanged: (_) {},
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ],
@@ -1825,7 +1883,9 @@ const _surfaceIcons = {
   Surface.islands: Icons.panorama_wide_angle_outlined,
   Surface.pills: Icons.smart_button_outlined,
   Surface.actionBars: Icons.undo_rounded,
+  Surface.messageBar: Icons.chat_bubble_outline_rounded,
   Surface.sendButton: Icons.arrow_circle_up_rounded,
+  Surface.usageLimit: Icons.timelapse_rounded,
   Surface.cards: Icons.view_agenda_outlined,
   Surface.panel: Icons.view_day_outlined,
   Surface.calendar: Icons.calendar_month_outlined,
@@ -1867,6 +1927,8 @@ class _SurfacePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
+    final colourFirst =
+        surface.group == SurfaceGroup.chat || surface == Surface.pills;
     return ListenableBuilder(
       // A look being tried is drawn here alone (`tryLook`).
       listenable: settings.tried,
@@ -1876,9 +1938,12 @@ class _SurfacePage extends StatelessWidget {
             title: surface.label(S.of(context)),
             preview: _SurfacesPreview(surface: surface),
             children: [
-              if (surface.effects) ..._pipeline(context, settings),
+              if (surface.effects && !colourFirst)
+                ..._pipeline(context, settings),
               if (surface.coloured) ..._colour(context, settings),
               if (surface == Surface.signals) ..._signals(context, settings),
+              if (surface.effects && colourFirst)
+                ..._pipeline(context, settings),
               if (surface.effects) ..._effects(context, settings),
             ],
           ),

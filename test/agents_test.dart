@@ -6413,8 +6413,9 @@ IFS= read -r unused
     Finder saidInTalk(String text) =>
         find.descendant(of: find.byType(TalkView), matching: find.text(text));
 
-    testWidgets('draws the send button on its own surface, the accent over it '
-        'once written', (tester) async {
+    testWidgets('uses the custom send colour with or without a draft', (
+      tester,
+    ) async {
       Finder button() => find.byWidgetPredicate(
         (w) => w is SurfaceBox && w.surface == Surface.sendButton,
       );
@@ -6432,34 +6433,40 @@ IFS= read -r unused
         SurfaceBox.drawnOf(context, Surface.sendButton).colour,
         AppTheme.of(context).panelHi,
       );
+      final field = find.byType(TextField).last;
+      await tester.enterText(field, 'Go on');
+      await tester.pump();
+      expect(accentOf(), Theme.of(context).colorScheme.primary);
       await tester.pumpWidget(const SizedBox.shrink());
 
       // Its own colour and effects, set apart from the menus'.
-      const navy = Color(0xFF1E2A44);
+      const colour = Color(0xFFFFFFC0);
       final noise = Effect(EffectKind.noise);
       Look.current = Look.defaults
-          .withColour(Surface.sendButton, Brightness.dark, navy)
+          .withColour(Surface.sendButton, Brightness.dark, colour)
           .withEffects(Surface.sendButton, [noise]);
       addTearDown(() => Look.current = Look.defaults);
       await openBegun(tester, id: 'send-button');
-      final drawn = SurfaceBox.drawnOf(
-        tester.element(button()),
-        Surface.sendButton,
-      );
-      expect(drawn.colour, navy);
-      expect(drawn.effects, [noise]);
+      SurfaceDrawn drawn() =>
+          SurfaceBox.drawnOf(tester.element(button()), Surface.sendButton);
+      expect(drawn().colour, colour);
+      expect(drawn().effects, [noise]);
       expect(
         SurfaceBox.drawnOf(tester.element(button()), Surface.menus).colour,
-        isNot(navy),
+        isNot(colour),
       );
       expect(accentOf(), Colors.transparent);
 
-      // Written, the accent says it is ready, whatever colour is set.
-      await tester.enterText(find.byType(TextField).last, 'Go on');
+      await tester.enterText(field, 'Go on');
       await tester.pump();
+      expect(accentOf(), Colors.transparent);
+      expect(drawn().colour, colour);
+      expect(drawn().effects, [noise]);
       expect(
-        accentOf(),
-        Theme.of(tester.element(button())).colorScheme.primary,
+        IconTheme.of(
+          tester.element(find.byIcon(Icons.arrow_upward_rounded)),
+        ).color,
+        const Color(0xFF111112),
       );
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -6682,9 +6689,7 @@ IFS= read -r unused
       await leave();
     });
 
-    testWidgets('the composer goes solid when the fields are picked solid', (
-      tester,
-    ) async {
+    testWidgets('the message bar has its own colour and frost', (tester) async {
       final agents = Agents.instance;
       final previous = agents.chats;
       const id = 'solid-composer';
@@ -6706,39 +6711,36 @@ IFS= read -r unused
         matching: find.byType(BackdropFilter),
       );
 
-      // Untouched, it is frosted as it was built: a frost over the
-      // screen's colour, made whole, never a glass reading the chat.
-      Look.current = Look.defaults;
+      const fieldColour = Color(0xFF556015);
+      const messageColour = Color(0xFF25405C);
+      final fields = Look.defaults
+          .withColour(Surface.field, Brightness.dark, fieldColour)
+          .withEffects(Surface.field, const []);
+      Look.current = fields;
       await pump(tester, 'en', const ChatScreen(chat: id));
       expect(frosted, findsNothing);
       final composer = find
           .ancestor(
             of: find.byType(TextField),
             matching: find.byWidgetPredicate(
-              (w) => w is SurfaceBox && w.surface == Surface.field,
+              (w) => w is SurfaceBox && w.surface == Surface.messageBar,
             ),
           )
           .first;
-      final box = tester.widget<SurfaceBox>(composer);
-      final drawn = SurfaceBox.drawnOf(
-        tester.element(composer),
-        Surface.field,
-        colour: box.colour,
-        effects: box.effects,
-      );
-      expect(drawn.glass, isFalse);
-      expect(drawn.colour.a, 1);
+      SurfaceDrawn drawn() =>
+          SurfaceBox.drawnOf(tester.element(composer), Surface.messageBar);
+      expect(drawn().glass, isFalse);
+      expect(drawn().effects, Surface.messageBar.stock);
+      expect(drawn().colour, isNot(fieldColour));
       await tester.pumpWidget(const SizedBox.shrink());
 
-      // A blur, then none again, as on the Fields page: none is the
-      // fields' stock, but picked, and kept through save and reload.
-      final picked = Look.defaults
-          .withEffects(Surface.field, [Effect(EffectKind.blur)])
-          .withEffects(Surface.field, const []);
+      final picked = fields
+          .withColour(Surface.messageBar, Brightness.dark, messageColour)
+          .withEffects(Surface.messageBar, const []);
       Look.current = Look.fromStorage(picked.toStorage());
-      expect(Look.current.effectsSet(Surface.field), isTrue);
       await pump(tester, 'en', const ChatScreen(chat: id));
-      expect(frosted, findsNothing);
+      expect(drawn().colour, messageColour);
+      expect(drawn().effects, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
 
       // Kept before a glass was one by its blur: Solid picked, or the
@@ -6750,6 +6752,7 @@ IFS= read -r unused
         Look.current = Look.fromStorage(kept);
         await pump(tester, 'en', const ChatScreen(chat: id));
         expect(frosted, findsNothing, reason: kept);
+        expect(drawn().effects, isEmpty, reason: kept);
         await tester.pumpWidget(const SizedBox.shrink());
       }
 
@@ -9316,6 +9319,14 @@ IFS= read -r unused
       testWidgets(
         'offers to carry on after the usage limit in ${S.names[code]}',
         (tester) async {
+          const colour = Color(0xFF5C4024);
+          final previous = Look.current;
+          Look.current = previous.withColour(
+            Surface.usageLimit,
+            Brightness.dark,
+            colour,
+          );
+          addTearDown(() => Look.current = previous);
           final resets = DateTime.now().add(const Duration(hours: 2));
           final said = [
             const ChatItem(
@@ -9369,6 +9380,16 @@ IFS= read -r unused
           // Which limit, and when it resets.
           expect(find.text(s.chatLimitTitle), findsOneWidget);
           expect(find.textContaining(s.usageFiveHours), findsOneWidget);
+          final card = find.ancestor(
+            of: find.text(s.chatLimitTitle),
+            matching: find.byWidgetPredicate(
+              (w) => w is SurfaceBox && w.surface == Surface.usageLimit,
+            ),
+          );
+          expect(
+            SurfaceBox.drawnOf(tester.element(card), Surface.usageLimit).colour,
+            colour,
+          );
           // Not asked for until switched on.
           final row = find.text(s.chatCarryOnReset);
           expect(row, findsOneWidget);

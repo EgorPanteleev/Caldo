@@ -32,6 +32,7 @@ import '../theme/tweaks.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
 import '../widgets/background_surface.dart';
+import '../widgets/chat_send_surface.dart';
 import '../widgets/choice_sheet.dart';
 import '../widgets/colour_selector.dart';
 import '../widgets/control_motion.dart';

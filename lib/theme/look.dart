@@ -73,8 +73,10 @@ class Look {
   /// The look in force. Set by `SettingsProvider`, never elsewhere.
   static Look current = defaults;
 
-  /// What [toStorage] writes as `v`: 7 since the folders' tracks are the
-  /// islands, read in from `folders`. At 6 they became a surface of their
+  /// What [toStorage] writes as `v`: 8 since the message bar and usage
+  /// limit card took their settings from the surfaces they belonged to.
+  /// At 7 the folders' tracks became islands, read in from `folders`.
+  /// At 6 they became a surface of their
   /// own, not the fields'. At 5 a surface became a glass
   /// by its blur, not a switch of its own. At 4 the like surfaces were made one
   /// (the tab bar and the plus, the fields and the chat's, the menus for
@@ -83,7 +85,7 @@ class Look {
   /// colour was laid by a tint effect; before, the glass's fill and grain,
   /// the cards' frost and the grain's size were sliders of their own. All
   /// are read in ([Look.fromStorage]).
-  static const _version = 7;
+  static const _version = 8;
 
   static String _keyOf(Surface surface, Brightness brightness) =>
       '${brightness.name}.${surface.name}';
@@ -271,8 +273,7 @@ class Look {
   /// colour over the palette's ([Surface.owns]) is built of the palette as
   /// shipped; the rest of [p] as it stands, so a glass over a ground set to
   /// another colour is tinted with it, and the chips follow the fields.
-  /// The islands are built of it as shipped too: they were set apart
-  /// from the fields, so a field's colour is not theirs.
+  /// The islands and message bar use the shipped field colour as well.
   /// The outline's unset colour follows the effective field and muted text,
   /// and so does the picked tab's.
   Color stockIn(Surface surface, AppPalette p, Brightness brightness) {
@@ -280,7 +281,10 @@ class Look {
     if (surface == Surface.selection) {
       return p.tabSelection.withValues(alpha: stockFillOf(surface));
     }
-    final from = surface.owns || surface == Surface.islands
+    final from =
+        surface.owns ||
+            surface == Surface.islands ||
+            surface == Surface.messageBar
         ? Tweaks.instance.applyTo(
             brightness == Brightness.dark ? AppPalette.dark : AppPalette.light,
             brightness.name,
@@ -482,6 +486,10 @@ class Look {
     }
     if (version < 6) _foldersOfFields(effects, colours, uses);
     if (version < 7) _islandsOfFolders(effects, colours, uses);
+    if (version < 8) {
+      _copySurface('field', 'messageBar', effects, colours, uses);
+      _copySurface('chatCards', 'usageLimit', effects, colours, uses);
+    }
     final ids = {for (final p in pipelines) p.id};
     final look = Look(
       colours: {
@@ -587,14 +595,22 @@ class Look {
     Map<String, List<Effect>> effects,
     Map<String, int> colours,
     Map<String, int> uses,
+  ) => _copySurface('field', 'folders', effects, colours, uses);
+
+  static void _copySurface(
+    String from,
+    String to,
+    Map<String, List<Effect>> effects,
+    Map<String, int> colours,
+    Map<String, int> uses,
   ) {
-    if (effects['field'] case final list?) {
-      effects.putIfAbsent('folders', () => list);
+    if (effects[from] case final list?) {
+      effects.putIfAbsent(to, () => list);
     }
-    if (uses['field'] case final int id) uses.putIfAbsent('folders', () => id);
+    if (uses[from] case final int id) uses.putIfAbsent(to, () => id);
     for (final b in Brightness.values) {
-      if (colours['${b.name}.field'] case final int colour) {
-        colours.putIfAbsent('${b.name}.folders', () => colour);
+      if (colours['${b.name}.$from'] case final int colour) {
+        colours.putIfAbsent('${b.name}.$to', () => colour);
       }
     }
   }
