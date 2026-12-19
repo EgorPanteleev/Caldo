@@ -1871,18 +1871,21 @@ class Agents extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Rules and roles are used when configuring a chat.
-  void readChatOptions() {
-    unawaited(loadRules());
-    unawaited(loadAllowSets());
-    unawaited(loadRoles());
+  /// Read the catalogs when configuring a chat so other tabs can load separately.
+  Future<({bool rules, bool allowSets, bool roles})> readChatOptions() async {
+    final (rules, allowSets, roles) = await (
+      loadRules(),
+      loadAllowSets(),
+      loadRoles(),
+    ).wait;
+    return (rules: rules, allowSets: allowSets, roles: roles);
   }
 
   /// Read when configuring chats and kept by this device's own edits: rules
   /// change seldom, and never on their own.
-  Future<void> loadRules() async {
+  Future<bool> loadRules() async {
     final client = _client;
-    if (client == null) return;
+    if (client == null) return false;
     try {
       final r = await client
           .from('agent_rules')
@@ -1890,8 +1893,10 @@ class Agents extends ChangeNotifier {
           .order('name', ascending: true);
       rules = [for (final row in r) AgentRule.fromJson(row)];
       notifyListeners();
+      return true;
     } catch (_) {
-      // Kept as they were; the next watch reads them again.
+      // The form can retry without losing the last displayed choices.
+      return false;
     }
   }
 
@@ -2149,15 +2154,17 @@ class Agents extends ChangeNotifier {
   }
 
   /// Read as [allows] are.
-  Future<void> loadAllowSets() async {
+  Future<bool> loadAllowSets() async {
     final client = _client;
-    if (client == null) return;
+    if (client == null) return false;
     try {
       final r = await client.from('agent_allow_sets').select().order('name');
       allowSets = _setsByName([for (final row in r) AllowSet.fromJson(row)]);
       notifyListeners();
+      return true;
     } catch (_) {
       // A server without the table yet, or offline: as they were.
+      return false;
     }
   }
 
@@ -2205,9 +2212,9 @@ class Agents extends ChangeNotifier {
         ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
   /// Roles and the subscriptions kept for them, read as [allowSets] are.
-  Future<void> loadRoles() async {
+  Future<bool> loadRoles() async {
     final client = _client;
-    if (client == null) return;
+    if (client == null) return false;
     try {
       final r = await client.from('agent_roles').select().order('name');
       final k = await client.from('agent_subscriptions').select();
@@ -2216,8 +2223,10 @@ class Agents extends ChangeNotifier {
         for (final row in k) KeptSubscription.fromJson(row),
       ]);
       notifyListeners();
+      return true;
     } catch (_) {
       // A server without the tables yet, or offline: as they were.
+      return false;
     }
   }
 

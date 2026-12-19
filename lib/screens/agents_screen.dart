@@ -1912,10 +1912,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
   /// is the user's, not the agent's.
   final Set<String> _roles = {};
 
-  /// A subchat's parent's rules and permission sets given by hand, from
-  /// before roles, by id: had by the subchat too.
-  final Set<String> _rules = {};
-  final Set<String> _sets = {};
+  Future<({bool rules, bool allowSets, bool roles})>? _options;
+  Future<void>? _restoring;
   bool _starting = false;
 
   /// Photos and files said with its first message, copies on this device
@@ -1942,10 +1940,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
   /// The chat a subchat is begun from, while it is listed.
   Chat? get _parent => _agents.chat(widget.parent ?? '');
 
-  /// Whether the parent's choices have been taken over: once, as soon as
-  /// it and its computer are read; its rules once they are.
+  /// Whether the parent's choices have been taken over, once its computer is read.
   bool _seeded = false;
-  bool _rulesSeeded = false;
 
   /// The tasks whose chats have started, by id: a second Start after one
   /// failed goes on with the rest rather than starting these again.
@@ -1973,7 +1969,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     _files = widget.files;
     _agents.addListener(_changed);
     _agents.watch();
-    _agents.readChatOptions();
+    _options = _agents.readChatOptions();
     if (widget.parent != null) {
       _seed();
       return;
@@ -1987,7 +1983,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
       setState(() => empty = !empty);
     });
     _pickWorker(null);
-    _restore();
+    _restoring = _restore();
   }
 
   @override
@@ -2025,6 +2021,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     if (!_seeded && _agents.worker(parent.workerId) != null) {
       _seeded = true;
       _worker = parent.workerId;
+      _roles.addAll(parent.roles);
       final kind = _kinds.where((a) => a.id == parent.agent).firstOrNull;
       final first = kind ?? _kinds.firstOrNull;
       if (first != null) _pickAgent(first);
@@ -2042,16 +2039,6 @@ class _NewChatScreenState extends State<NewChatScreen> {
         _skills.addAll(parent.skills.where(kind.skills.contains));
         if (_ready(parent.account)) _account = parent.account;
       }
-    }
-    if (_sets.isEmpty) _sets.addAll(parent.allowSets);
-    if (_roles.isEmpty) _roles.addAll(parent.roles);
-    if (!_rulesSeeded && (_agents.rules.isNotEmpty || parent.rules.isEmpty)) {
-      _rulesSeeded = true;
-      final names = {for (final r in parent.rules) r.name.trim()};
-      _rules.addAll([
-        for (final r in _agents.rules)
-          if (names.contains(r.name.trim())) r.id,
-      ]);
     }
   }
 
@@ -2206,21 +2193,49 @@ class _NewChatScreenState extends State<NewChatScreen> {
     return dir.startsWith('$home/') ? '~${dir.substring(home.length)}' : dir;
   }
 
+  bool get _needsRoles => (_kind?.rules ?? false) && _roles.isNotEmpty;
+
+  bool get _needsRules =>
+      _needsRoles ||
+      (_kind?.rules ?? false) && (_parent?.rules.isNotEmpty ?? false);
+
+  bool get _needsSets =>
+      _kind?.id == 'claude' && (_parent?.allowSets.isNotEmpty ?? false);
+
   Future<void> _start() async {
-    final kind = _kind;
-    final worker = _worker;
-    if (kind == null || worker == null || _starting) return;
+    if (_kind == null || _worker == null || _starting) return;
     setState(() => _starting = true);
+    await _restoring;
     final font = await _TermFont.read();
     if (!mounted) return;
+    // A cached worker makes Save available before the catalogs come back.
+    // Wait when using them to resolve policy, including any role's opening.
+    if (_needsRules || _needsSets || _needsRoles) {
+      final options = await (_options ??= _agents.readChatOptions());
+      if (!mounted) return;
+      if (_needsRules && !options.rules ||
+          _needsSets && !options.allowSets ||
+          _needsRoles && !options.roles) {
+        _options = null;
+        setState(() => _starting = false);
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(S.of(context).chatSendFailed)));
+        return;
+      }
+    }
+    final kind = _kind;
+    final worker = _worker;
+    final parent = _parent;
+    if (kind == null ||
+        worker == null ||
+        widget.parent != null && parent == null) {
+      return setState(() => _starting = false);
+    }
     final (cols, rows) = _TermFont.fit(MediaQuery.sizeOf(context), font);
     if (_forTasks) return _startEach(kind, worker, cols, rows);
     final plugins = _plugins;
     final rules = _told;
-    final parent = _parent;
-    if (widget.parent != null && parent == null) {
-      return setState(() => _starting = false);
-    }
     try {
       final chat = await _agents.start(
         worker: worker,
@@ -2282,8 +2297,10 @@ class _NewChatScreenState extends State<NewChatScreen> {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final plugins = _plugins;
-    final rules = _told;
-    final said = firstMessage(_prompt.text, rules);
+    final picked = _picked;
+    final sets = _pickedSets;
+    final roles = _pickedRoles;
+    final said = firstMessage(_prompt.text, _withRoleRules(picked, roles));
     final provider = context.read<TaskProvider>();
     final mark = agentMark(kind, _model);
     final whenDue = _whenDue && _canWait;
@@ -2311,9 +2328,9 @@ class _NewChatScreenState extends State<NewChatScreen> {
               ? null
               : plugins.toList(),
           skills: _skills.toList(),
-          rules: _picked,
-          allowSets: _pickedSets,
-          roles: _pickedRoles,
+          rules: picked,
+          allowSets: sets,
+          roles: roles,
           prompt: taskMessage(fresh, said, parents: provider.parentsOf(fresh)),
           selectedTask: task,
           taskAgentLabel: mark,
@@ -2365,19 +2382,27 @@ class _NewChatScreenState extends State<NewChatScreen> {
     return _title.text.trim();
   }
 
-  bool _chosen(AgentRule rule) => _rules.contains(rule.id);
+  /// Inherited manual permission sets still kept by the server.
+  List<String> get _pickedSets {
+    if (_kind?.id != 'claude') return const [];
+    final inherited = _parent?.allowSets ?? const [];
+    return [
+      for (final set in _agents.allowSets)
+        if (inherited.contains(set.id)) set.id,
+    ];
+  }
 
-  /// The chosen permission sets still kept, if the agent is Claude.
-  List<String> get _pickedSets => _kind?.id == 'claude'
-      ? [
-          for (final a in _agents.allowSets)
-            if (_sets.contains(a.id)) a.id,
-        ]
-      : const [];
-
-  /// The rules given by hand, if the agent takes rules at all.
-  List<AgentRule> get _picked =>
-      _kind?.rules ?? false ? [..._agents.rules.where(_chosen)] : const [];
+  /// Inherited manual rules are matched against the catalog after it loads.
+  List<AgentRule> get _picked {
+    if (!(_kind?.rules ?? false)) return const [];
+    final names = {
+      for (final rule in _parent?.rules ?? const []) rule.name.trim(),
+    };
+    return [
+      for (final rule in _agents.rules)
+        if (names.contains(rule.name.trim())) rule,
+    ];
+  }
 
   /// The chosen roles still kept, if the agent takes rules at all.
   List<String> get _pickedRoles => _kind?.rules ?? false
@@ -2389,11 +2414,14 @@ class _NewChatScreenState extends State<NewChatScreen> {
 
   /// Every rule it will be told, its roles' too: what it begins with
   /// when nothing is written ([firstMessage]).
-  List<AgentRule> get _told => [
-    ..._picked,
-    for (final rule in _agents.rulesOfRoles(_pickedRoles))
-      if (!_chosen(rule)) rule,
-  ];
+  List<AgentRule> get _told => _withRoleRules(_picked, _pickedRoles);
+
+  List<AgentRule> _withRoleRules(List<AgentRule> picked, List<String> roles) =>
+      [
+        ...picked,
+        for (final rule in _agents.rulesOfRoles(roles))
+          if (!picked.contains(rule)) rule,
+      ];
 
   @override
   Widget build(BuildContext context) {
