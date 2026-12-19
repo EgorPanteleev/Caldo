@@ -137,14 +137,7 @@ class _HomeScreenState extends State<HomeScreen>
     return start == null ? null : start + _slideBy * _tabProgress.value;
   }
 
-  static const _phoneOrder = [
-    AppScreen.schedule,
-    AppScreen.board,
-    AppScreen.done,
-    AppScreen.calendar,
-    AppScreen.vault,
-    AppScreen.agents,
-  ];
+  static const _navigationOrder = [...taskViews, ...standaloneTabs];
 
   void _slideTo(int page) {
     if (MediaQuery.disableAnimationsOf(context)) {
@@ -153,9 +146,9 @@ class _HomeScreenState extends State<HomeScreen>
       return;
     }
 
-    int place(int i) => Desk.isWide(context) || i == AppScreen.values.length
+    int place(int i) => i == AppScreen.values.length
         ? i
-        : _phoneOrder.indexOf(AppScreen.values[i]);
+        : _navigationOrder.indexOf(AppScreen.values[i]);
     final step = place(page) > place(_index) ? 1.0 : -1.0;
     final visible = <int, double>{
       for (var i = 0; i < _pages.length; i++)
@@ -297,10 +290,10 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _search() => openSearch(context);
 
-  /// The screen at [place] in the sidebar's order, if it is in it; Settings
-  /// is the seventh.
   void _selectView(AppScreen view) => _select(view.index);
 
+  /// The shortcut's original screen number, even when the sidebar groups
+  /// the task views together. Settings is the seventh.
   void _show(int place) {
     final hidden = context.read<SettingsProvider>().hiddenScreens;
     if (place < AppScreen.values.length &&
@@ -521,7 +514,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// ([BarFoot]), for the sidebar's New task; with no bar's room to rest in
   /// (`BarRoom.height` nothing) the field itself stays at the foot of the
   /// screen.
-  Widget _wide(AppPalette p, Widget banner) {
+  Widget _wide(AppPalette p, Widget banner, Set<AppScreen> hidden) {
     final panel = TaskPanel.instance;
     return ListenableBuilder(
       listenable: panel,
@@ -540,6 +533,7 @@ class _HomeScreenState extends State<HomeScreen>
               children: [
                 DeskSidebar(
                   index: _index,
+                  tasksTab: _tasksTab(hidden),
                   onSelected: _select,
                   onNew: _newTask,
                   onSearch: _search,
@@ -631,7 +625,7 @@ class _HomeScreenState extends State<HomeScreen>
             )
           : const SizedBox(width: double.infinity),
     );
-    if (Desk.wideOf(context)) return _wide(p, fullScreenBanner);
+    if (Desk.wideOf(context)) return _wide(p, fullScreenBanner, hidden);
     final below = MediaQuery.viewPaddingOf(context).bottom;
     final pages = TaskViews(
       shown: [
@@ -943,11 +937,7 @@ class _TabBar extends StatelessWidget {
     // stands for all three views and is lit on any of them.
     final tabs = <(int, ScreenItem)>[
       if (tasksTab case final views?) (views, tasksItem),
-      for (final screen in [
-        AppScreen.calendar,
-        AppScreen.vault,
-        AppScreen.agents,
-      ])
+      for (final screen in standaloneTabs)
         if (!hidden.contains(screen)) (screen.index, screenItems[screen.index]),
       (_settings, screenItems[_settings]),
     ];
@@ -1214,6 +1204,9 @@ class _Tab extends StatelessWidget {
     );
   }
 }
+
+/// Screens with a tab of their own between Tasks and Settings.
+const standaloneTabs = [AppScreen.calendar, AppScreen.vault, AppScreen.agents];
 
 /// What the tab bar and the desktop's sidebar draw for each screen, in the
 /// order of [AppScreen] and Settings last. Settings draws its list of

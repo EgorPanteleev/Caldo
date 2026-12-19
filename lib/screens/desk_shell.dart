@@ -15,9 +15,10 @@ import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
 import '../widgets/groups.dart';
 import '../widgets/quick_add_bar.dart' show BarRoom;
-import 'home_screen.dart' show screenItems;
+import '../widgets/task_views.dart';
+import 'home_screen.dart'
+    show ScreenItem, screenItems, standaloneTabs, tasksItem;
 import 'task_edit_screen.dart';
-import '../widgets/surface_box.dart';
 
 /// Identifies the wide layout's sidebar, and the panel a form opens in.
 const deskSidebarKey = Key('desk-sidebar');
@@ -26,13 +27,11 @@ const deskFormKey = Key('desk-form');
 /// What stands down the left of the wide layout: the way to a new task and
 /// to search, the screens, and the groups.
 ///
-/// The screens are the phone's tab bar stood on end, in its order and with
-/// its overdue mark — a count here, since there is room to say how many.
-/// Settings takes any of the four out of it, as out of the bar. The groups
-/// are the row of chips the phone has under each header, as a list: here
-/// they are in one place for every screen rather than at the top of three.
+/// The phone's tabs stand on end, with the three task views under Tasks
+/// and room to give overdue tasks a count. Groups share a single list.
 class DeskSidebar extends StatelessWidget {
   final int index;
+  final int? tasksTab;
   final ValueChanged<int> onSelected;
   final VoidCallback onNew;
   final VoidCallback onSearch;
@@ -40,6 +39,7 @@ class DeskSidebar extends StatelessWidget {
   const DeskSidebar({
     super.key,
     required this.index,
+    required this.tasksTab,
     required this.onSelected,
     required this.onNew,
     required this.onSearch,
@@ -58,93 +58,139 @@ class DeskSidebar extends StatelessWidget {
     final hidden = context.select<SettingsProvider, Set<AppScreen>>(
       (s) => s.hiddenScreens,
     );
-    // The backlog is Schedule's — or the calendar's, while Schedule is out.
-    final late = !hidden.contains(AppScreen.schedule)
-        ? AppScreen.schedule.index
-        : AppScreen.calendar.index;
+    final showOverdueOnTasks = !hidden.contains(AppScreen.schedule);
+    final badge = overdue > 0 ? overdue : null;
 
-    return Container(
+    Widget section(int page, ScreenItem item, {bool? selected, int? count}) {
+      final active = selected ?? index == page;
+      return _SideItem(
+        icon: active ? item.activeIcon : item.icon,
+        glyph: item.glyph,
+        label: item.label(s),
+        selected: active,
+        badge: count,
+        onTap: () => onSelected(page),
+      );
+    }
+
+    final selectedView = taskViews.any((view) => view.index == index);
+    final navigation = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Caldo',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                Dates.longDay(DateTime.now()),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: p.muted, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
+          child: _NewTask(onTap: onNew),
+        ),
+        _SideItem(
+          icon: Icons.search_rounded,
+          label: s.search,
+          hint: 'Ctrl F',
+          onTap: onSearch,
+        ),
+        const SizedBox(height: 5),
+        if (tasksTab case final page?) ...[
+          section(
+            page,
+            tasksItem,
+            selected: selectedView,
+            count: showOverdueOnTasks ? badge : null,
+          ),
+          for (final view in taskViews)
+            if (!hidden.contains(view))
+              _SideItem(
+                label: TaskViews.label(s, view),
+                selected: index == view.index,
+                nested: true,
+                selectionSurface: Surface.chips,
+                onTap: () => onSelected(view.index),
+              ),
+        ],
+        for (final screen in standaloneTabs)
+          if (!hidden.contains(screen))
+            section(
+              screen.index,
+              screenItems[screen.index],
+              count: screen == AppScreen.calendar && !showOverdueOnTasks
+                  ? badge
+                  : null,
+            ),
+      ],
+    );
+    return SizedBox(
       key: deskSidebarKey,
       width: Desk.sidebar,
-      decoration: BoxDecoration(
-        border: Border(right: BorderSide(color: p.border)),
-      ),
-      child: SurfaceBox(
-        surface: Surface.sidebar,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 16, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(10, 10, 4, 10),
+        child: SurfaceBox(
+          surface: Surface.sidebar,
+          radius: BorderRadius.circular(20),
+          rim: BorderSide(color: p.border),
+          child: FocusTraversalGroup(
+            child: LayoutBuilder(
+              builder: (context, box) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'Caldo',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
+                  ConstrainedBox(
+                    // Leave room to scroll groups and reach Settings when a
+                    // short window or larger text fills the navigation.
+                    constraints: BoxConstraints(
+                      maxHeight: math.max(0, box.maxHeight - 150),
+                    ),
+                    child: SingleChildScrollView(
+                      primary: false,
+                      child: navigation,
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    Dates.longDay(DateTime.now()),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: p.faint, fontSize: 12.5),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: _Groups(
+                      // A group picked from a screen that does not go by groups
+                      // goes to one that does: the click was to see its tasks.
+                      onPicked: () {
+                        if (index > AppScreen.board.index) {
+                          onSelected(
+                            AppScreen.values
+                                .firstWhere((s) => !hidden.contains(s))
+                                .index,
+                          );
+                        }
+                      },
+                    ),
                   ),
+                  Divider(
+                    height: 1,
+                    indent: 18,
+                    endIndent: 18,
+                    color: p.border,
+                  ),
+                  const SizedBox(height: 6),
+                  section(_settings, screenItems[_settings]),
+                  const SizedBox(height: 8),
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-              child: _NewTask(onTap: onNew),
-            ),
-            SideItem(
-              icon: Icons.search,
-              label: s.search,
-              hint: 'Ctrl F',
-              onTap: onSearch,
-            ),
-            const SizedBox(height: 10),
-            for (final screen in AppScreen.values)
-              if (!hidden.contains(screen))
-                SideItem(
-                  icon: index == screen.index
-                      ? screenItems[screen.index].activeIcon
-                      : screenItems[screen.index].icon,
-                  label: screenItems[screen.index].label(s),
-                  selected: index == screen.index,
-                  badge: screen.index == late && overdue > 0 ? overdue : null,
-                  onTap: () => onSelected(screen.index),
-                ),
-            const SizedBox(height: 14),
-            Expanded(
-              child: _Groups(
-                // A group picked from a screen that does not go by groups
-                // goes to one that does: the click was to see its tasks.
-                onPicked: () {
-                  if (index > AppScreen.board.index) {
-                    onSelected(
-                      AppScreen.values
-                          .firstWhere((s) => !hidden.contains(s))
-                          .index,
-                    );
-                  }
-                },
-              ),
-            ),
-            Divider(height: 1, color: p.border),
-            const SizedBox(height: 6),
-            SideItem(
-              icon: index == _settings
-                  ? screenItems[_settings].activeIcon
-                  : screenItems[_settings].icon,
-              label: s.settings,
-              selected: index == _settings,
-              onTap: () => onSelected(_settings),
-            ),
-            const SizedBox(height: 8),
-          ],
+          ),
         ),
       ),
     );
@@ -154,9 +200,7 @@ class DeskSidebar extends StatelessWidget {
 /// Identifies the sidebar's New task button.
 const deskNewTaskKey = Key('desk-new-task');
 
-/// The way to a new task: the one filled thing in the sidebar, in the add
-/// field's grey and rim — the plus above the phone's tab bar, with room
-/// here to say what it is.
+/// The phone plus's pill and rim, with a label and shortcut where they fit.
 class _NewTask extends StatelessWidget {
   final VoidCallback onTap;
 
@@ -165,21 +209,21 @@ class _NewTask extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    // The add field's look in the sidebar: an action bar's surface, the
-    // tab bar's rim, ink over both.
+    final radius = BorderRadius.circular(24);
     return SurfaceBox(
       key: deskNewTaskKey,
       surface: Surface.actionBars,
-      radius: BorderRadius.circular(11),
+      radius: radius,
       rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
       child: Material(
         type: MaterialType.transparency,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+        borderRadius: radius,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
+          overlayColor: _pointerInk(p),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(11, 9, 12, 9),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             child: Row(
               children: [
                 Icon(Icons.add_rounded, size: 21, color: p.text),
@@ -196,10 +240,7 @@ class _NewTask extends StatelessWidget {
                     ),
                   ),
                 ),
-                Text(
-                  'Ctrl N',
-                  style: TextStyle(color: p.muted, fontSize: 11.5),
-                ),
+                const _KeyHint('Ctrl N'),
               ],
             ),
           ),
@@ -209,29 +250,65 @@ class _NewTask extends StatelessWidget {
   }
 }
 
-/// A row of the sidebar: an icon or a group's dot, a name, and at its far
-/// end a count, the keys that do the same, or whatever [trailing] is. The
-/// one in force is lifted in the field's grey, neutral, as the tab bar's
-/// current screen is.
-class SideItem extends StatelessWidget {
+WidgetStateProperty<Color?> _pointerInk(AppPalette palette) =>
+    WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.pressed) ||
+          states.contains(WidgetState.focused)) {
+        return palette.text.withValues(alpha: 0.16);
+      }
+      if (states.contains(WidgetState.hovered)) {
+        return palette.text.withValues(alpha: 0.08);
+      }
+      return null;
+    });
+
+class _KeyHint extends StatelessWidget {
+  final String label;
+
+  const _KeyHint(this.label);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: p.muted.withValues(alpha: 0.34)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+        child: Text(label, style: TextStyle(color: p.muted, fontSize: 11)),
+      ),
+    );
+  }
+}
+
+/// A tab, task view or group in the sidebar. The picked tab and group use
+/// the same surfaces as the phone bar and group island.
+class _SideItem extends StatelessWidget {
   final IconData? icon;
+  final Widget Function(bool, Color)? glyph;
 
   /// A group's colour, drawn as a dot where the icon would be.
   final Color? dot;
   final String label;
   final bool selected;
+  final bool nested;
+  final Surface selectionSurface;
   final int? badge;
   final String? hint;
   final Widget? trailing;
   final VoidCallback onTap;
   final VoidCallback? onSecondaryTap;
 
-  const SideItem({
-    super.key,
+  const _SideItem({
     this.icon,
+    this.glyph,
     this.dot,
     required this.label,
     this.selected = false,
+    this.nested = false,
+    this.selectionSurface = Surface.selection,
     this.badge,
     this.hint,
     this.trailing,
@@ -243,35 +320,45 @@ class SideItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     final colour = selected ? p.text : p.muted;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+    final radius = BorderRadius.circular(18);
+    final item = Semantics(
+      button: true,
+      selected: selected,
       child: Material(
-        color: selected ? p.field : Colors.transparent,
-        borderRadius: BorderRadius.circular(9),
+        type: MaterialType.transparency,
+        borderRadius: radius,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
           onSecondaryTap: onSecondaryTap,
+          overlayColor: _pointerInk(p),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+            padding: EdgeInsets.symmetric(
+              horizontal: 11,
+              vertical: nested ? 6 : 7,
+            ),
             child: Row(
               children: [
-                SizedBox(
-                  width: 20,
-                  child: dot != null
-                      ? Center(
-                          child: Container(
-                            width: 10,
-                            height: 10,
-                            decoration: BoxDecoration(
-                              color: dot,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                        )
-                      : Icon(icon, size: 20, color: colour),
-                ),
-                const SizedBox(width: 12),
+                if (!nested) ...[
+                  SizedBox(
+                    width: 22,
+                    height: 22,
+                    child:
+                        glyph?.call(selected, colour) ??
+                        (dot == null
+                            ? Icon(icon, size: 20, color: colour)
+                            : Center(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: dot,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const SizedBox.square(dimension: 9),
+                                ),
+                              )),
+                  ),
+                  const SizedBox(width: 9),
+                ],
                 Expanded(
                   child: Text(
                     label,
@@ -279,13 +366,12 @@ class SideItem extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: colour,
-                      fontSize: 14,
+                      fontSize: nested ? 13 : 14,
                       fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     ),
                   ),
                 ),
-                if (hint != null)
-                  Text(hint!, style: TextStyle(color: p.faint, fontSize: 11.5)),
+                if (hint case final shortcut?) _KeyHint(shortcut),
                 if (badge != null)
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -310,6 +396,24 @@ class SideItem extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+    return Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(nested ? 49 : 10, 1, 10, 1),
+      child: Stack(
+        children: [
+          // Keep the focusable row mounted as its pill comes and goes.
+          Positioned.fill(
+            child: selected
+                ? SurfaceBox(
+                    surface: selectionSurface,
+                    radius: radius,
+                    child: const SizedBox.expand(),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          item,
+        ],
       ),
     );
   }
@@ -374,10 +478,11 @@ class _Groups extends StatelessWidget {
             ],
           ),
         ),
-        SideItem(
+        _SideItem(
           icon: Icons.all_inbox_outlined,
           label: s.allGroups,
           selected: shown == null,
+          selectionSurface: Surface.chips,
           onTap: () => show(null),
         ),
         Expanded(
@@ -410,10 +515,11 @@ class _Groups extends StatelessWidget {
                 key: ValueKey(list.id),
                 index: i,
                 child: _Hovered(
-                  builder: (context, over) => SideItem(
+                  builder: (context, over) => _SideItem(
                     dot: list.style.color,
                     label: groupLabel(context, list),
                     selected: shown == list.id,
+                    selectionSurface: Surface.chips,
                     onTap: () => show(list.id),
                     onSecondaryTap: edit,
                     trailing: over
