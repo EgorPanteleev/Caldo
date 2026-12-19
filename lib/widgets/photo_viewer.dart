@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -7,7 +9,7 @@ import 'markdown_text.dart';
 /// stands at the end of its head, as the gallery's selection mark does.
 Future<void> showPhotoViewer(
   BuildContext context, {
-  required ImageProvider image,
+  required FutureOr<ImageProvider> Function() image,
   ImageProvider? preview,
   required String name,
   String caption = '',
@@ -29,7 +31,7 @@ Future<void> showPhotoViewer(
 );
 
 class _PhotoViewer extends StatefulWidget {
-  final ImageProvider image;
+  final FutureOr<ImageProvider> Function() image;
   final ImageProvider? preview;
   final String name;
   final String caption;
@@ -51,11 +53,50 @@ class _PhotoViewer extends StatefulWidget {
 
 class _PhotoViewerState extends State<_PhotoViewer> {
   bool _showControls = true;
+  late final _original = widget.image();
+
+  static const _broken = Icon(
+    Icons.broken_image_outlined,
+    color: Colors.white70,
+  );
+
+  Widget _thumbnail() {
+    final preview = widget.preview;
+    return preview == null
+        ? const SizedBox()
+        : Image(
+            image: preview,
+            fit: BoxFit.contain,
+            excludeFromSemantics: true,
+            errorBuilder: (_, _, _) => const SizedBox(),
+          );
+  }
+
+  Widget _picture() {
+    final original = _original;
+    return FutureBuilder<ImageProvider>(
+      future: original is Future<ImageProvider> ? original : null,
+      initialData: original is ImageProvider ? original : null,
+      builder: (context, snapshot) {
+        final image = snapshot.data;
+        if (image == null) return snapshot.hasError ? _broken : _thumbnail();
+        return Image(
+          image: image,
+          semanticLabel: widget.name,
+          fit: BoxFit.contain,
+          frameBuilder: widget.preview == null
+              ? null
+              : (context, child, frame, synchronous) =>
+                    frame != null || synchronous ? child : _thumbnail(),
+          errorBuilder: (_, _, _) => _broken,
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final time = widget.time;
-    final preview = widget.preview;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: ColoredBox(
@@ -67,28 +108,7 @@ class _PhotoViewerState extends State<_PhotoViewer> {
               onTap: () => setState(() => _showControls = !_showControls),
               child: InteractiveViewer(
                 maxScale: 5,
-                child: Center(
-                  child: Image(
-                    image: widget.image,
-                    semanticLabel: widget.name,
-                    fit: BoxFit.contain,
-                    frameBuilder: preview == null
-                        ? null
-                        : (context, child, frame, synchronous) =>
-                              frame != null || synchronous
-                              ? child
-                              : Image(
-                                  image: preview,
-                                  fit: BoxFit.contain,
-                                  excludeFromSemantics: true,
-                                  errorBuilder: (_, _, _) => const SizedBox(),
-                                ),
-                    errorBuilder: (_, _, _) => const Icon(
-                      Icons.broken_image_outlined,
-                      color: Colors.white70,
-                    ),
-                  ),
-                ),
+                child: Center(child: _picture()),
               ),
             ),
             if (_showControls)

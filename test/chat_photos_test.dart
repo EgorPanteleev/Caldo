@@ -5,8 +5,9 @@ import 'dart:io';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/attachments.dart';
+import 'package:caldo/widgets/talk_view.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -165,4 +166,81 @@ void main() {
       }
     },
   );
+
+  testWidgets('opening a visible thumbnail recovers an evicted original', (
+    tester,
+  ) async {
+    const key = 'eviction/photo';
+    const name = 'photo.png';
+    final replacement = Completer<http.Response>();
+    var downloads = 0;
+    final client = (await tester.runAsync(
+      () => signIn('https://eviction.invalid', 'me', (request) async {
+        expect(request.url.path, '/storage/v1/object/chat-files/me/$key');
+        if (++downloads == 1) return http.Response.bytes(landscape, 200);
+        return replacement.future;
+      }),
+    ))!;
+    final feed = TalkFeed.held('eviction', const [
+      ChatItem(
+        id: 'm1',
+        seq: 1,
+        kind: 'text',
+        body: {
+          'files': [
+            {'key': key, 'name': name, 'mime': 'image/png'},
+          ],
+        },
+      ),
+    ], client: client);
+    addTearDown(feed.dispose);
+
+    Finder decodedIn(Finder parent) => find.descendant(
+      of: parent,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is RawImage && widget.image != null,
+      ),
+    );
+    Future<void> waitFor(bool Function() ready) async {
+      for (var i = 0; i < 100 && !ready(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+      expect(ready(), isTrue);
+    }
+
+    final photo = find.byWidgetPredicate(
+      (widget) => widget is Image && widget.semanticLabel == name,
+    );
+    final viewer = find.byType(Dialog);
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
+          ),
+        ),
+      );
+      await waitFor(() => decodedIn(photo).evaluate().isNotEmpty);
+      expect(downloads, 1);
+
+      // Simulate the cache removing this entry while Flutter still has the
+      // thumbnail's decoded frame on screen.
+      final cached = feed.knownPhoto(key)!.image as FileImage;
+      await cached.file.delete();
+      expect(decodedIn(photo), findsOneWidget);
+
+      await tester.tap(photo);
+      await tester.pumpAndSettle();
+      await waitFor(() => downloads == 2);
+      expect(decodedIn(viewer), findsOneWidget);
+
+      replacement.complete(http.Response.bytes(landscape, 200));
+      final fullSize = find.descendant(of: viewer, matching: photo);
+      await waitFor(() => decodedIn(fullSize).evaluate().isNotEmpty);
+      expect(find.byIcon(Icons.broken_image_outlined), findsNothing);
+      expect(await cached.file.exists(), isTrue);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
 }

@@ -1492,6 +1492,8 @@ class _ChatPhotoState extends State<_ChatPhoto> {
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     final caption = widget.caption;
+    final feed = widget.feed;
+    final object = widget.object;
     final hasCaption = caption.trim().isNotEmpty;
     final at = widget.at;
     final time = widget.stamp && at != null ? _time(context, at) : null;
@@ -1554,7 +1556,7 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                 ? InkWell(
                     onTap: () => showPhotoViewer(
                       context,
-                      image: photo.image,
+                      image: () async => (await feed.photo(object)).image,
                       preview: thumbnail,
                       name: widget.name,
                       caption: caption,

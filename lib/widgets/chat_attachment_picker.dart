@@ -130,7 +130,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     );
     await showPhotoViewer(
       context,
-      image: image,
+      image: () => image,
       name: photo.name,
       action: ValueListenableBuilder(
         valueListenable: _selection,
