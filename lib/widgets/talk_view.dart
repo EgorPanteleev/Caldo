@@ -40,6 +40,9 @@ typedef TalkMark = ({String id, DateTime at, Widget line});
 class TalkView extends StatefulWidget {
   final TalkFeed feed;
 
+  /// The latest locally sent message and its draft's position on screen.
+  final ({String id, Offset origin})? sentFrom;
+
   /// Whether a turn is under way, for the line at the foot that says so.
   final bool working;
 
@@ -89,6 +92,7 @@ class TalkView extends StatefulWidget {
     required this.feed,
     required this.working,
     required this.onAnswer,
+    this.sentFrom,
     this.carryOnAt,
     this.savingCarryOn = false,
     this.onCarry,
@@ -125,6 +129,7 @@ class _TalkViewState extends State<TalkView>
   final _openRuns = <String>{};
   final _shutRuns = <String>{};
   final _runMotion = <String, AnimationController>{};
+  late final _sendMotion = AnimationController(vsync: this, value: 1);
 
   /// The last item read when the chat was left before, as kept on the
   /// device; null for a chat opened at its foot, unmarked.
@@ -280,7 +285,11 @@ class _TalkViewState extends State<TalkView>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (controlMotionOf(context) == Duration.zero) _clearRunMotion();
+    _sendMotion.duration = controlMotionOf(context);
+    if (_sendMotion.duration == Duration.zero) {
+      _clearRunMotion();
+      _sendMotion.value = 1;
+    }
   }
 
   @override
@@ -299,9 +308,18 @@ class _TalkViewState extends State<TalkView>
       _toolAnchor = null;
       _movingBoundary = false;
       _clearRunMotion();
+      _sendMotion.value = 1;
       _readThrough = -1;
       _atFoot = true;
       _place();
+    } else if (old.sentFrom != widget.sentFrom) {
+      if (widget.sentFrom != null &&
+          _atFoot &&
+          _sendMotion.duration != Duration.zero) {
+        _sendMotion.forward(from: 0);
+      } else {
+        _sendMotion.value = 1;
+      }
     }
   }
 
@@ -312,6 +330,7 @@ class _TalkViewState extends State<TalkView>
     WidgetsBinding.instance.removeObserver(this);
     widget.feed.removeListener(_changed);
     _clearRunMotion();
+    _sendMotion.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -766,21 +785,30 @@ class _TalkViewState extends State<TalkView>
         files is List &&
         files.isNotEmpty &&
         isChatPhoto(files.last)) {
+      final attachments = _ChatAttachments(
+        feed: widget.feed,
+        files: files,
+        right: item.kind == 'user',
+        caption: item.text,
+        at: at,
+        stamp: stamp,
+        onActions: _reactionActions(item, i),
+      );
       return _Spaced(
         key: ValueKey(item.id),
         top: above == null ? 0 : 8,
         child: _withReaction(
           item,
           i,
-          _ChatAttachments(
-            feed: widget.feed,
-            files: files,
-            right: item.kind == 'user',
-            caption: item.text,
-            at: at,
-            stamp: stamp,
-            onActions: _reactionActions(item, i),
-          ),
+          item.kind == 'user'
+              ? Align(
+                  alignment: Alignment.centerRight,
+                  child: _MessageLift(
+                    lift: _liftFor(item.id),
+                    child: attachments,
+                  ),
+                )
+              : attachments,
         ),
       );
     }
@@ -806,6 +834,12 @@ class _TalkViewState extends State<TalkView>
             : message,
       ),
     );
+  }
+
+  _SendLift? _liftFor(String id) {
+    final from = widget.sentFrom;
+    if (from == null || from.id != id || _sendMotion.isCompleted) return null;
+    return (origin: from.origin, motion: _sendMotion);
   }
 
   ValueChanged<BuildContext>? _reactionActions(ChatItem item, int i) =>
@@ -869,6 +903,7 @@ class _TalkViewState extends State<TalkView>
       read: _layout.answered(i),
       pending: TalkFeed.pending(item),
       edited: item.body['edited'] == true,
+      lift: _liftFor(item.id),
       onTap: widget.onMessage == null || item.body['sender'] is Map
           ? null
           : (bubble) => widget.onMessage!(item, bubble, _layout.answered(i)),
@@ -1131,12 +1166,89 @@ class _MessageActions extends StatelessWidget {
   );
 }
 
+typedef _SendLift = ({Offset origin, Animation<double> motion});
+
+/// Paint the real bubble along its path while the list lays it out in its
+/// final slot. This keeps scroll extent, selection and delivery state on
+/// the same row throughout the send.
+class _MessageLift extends SingleChildRenderObjectWidget {
+  final _SendLift? lift;
+
+  const _MessageLift({required this.lift, required super.child});
+
+  @override
+  _RenderMessageLift createRenderObject(BuildContext context) =>
+      _RenderMessageLift(lift);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderMessageLift render) =>
+      render.lift = lift;
+}
+
+class _RenderMessageLift extends RenderProxyBox {
+  _RenderMessageLift(this._lift);
+
+  _SendLift? _lift;
+
+  set lift(_SendLift? value) {
+    if (value == _lift) return;
+    if (attached) _lift?.motion.removeListener(_moved);
+    _lift = value;
+    if (attached) _lift?.motion.addListener(_moved);
+    _moved();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _lift?.motion.addListener(_moved);
+  }
+
+  @override
+  void detach() {
+    _lift?.motion.removeListener(_moved);
+    super.detach();
+  }
+
+  void _moved() {
+    markNeedsPaint();
+    markNeedsSemanticsUpdate();
+  }
+
+  Offset get _shift {
+    final lift = _lift;
+    if (lift == null || lift.motion.isCompleted) return Offset.zero;
+    final remaining = 1 - Curves.easeOutCubic.transform(lift.motion.value);
+    return globalToLocal(lift.origin) * remaining;
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      super.paint(context, offset + _shift);
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    final shift = _shift;
+    transform.translateByDouble(shift.dx, shift.dy, 0, 1);
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      result.addWithPaintOffset(
+        offset: _shift,
+        position: position,
+        hitTest: (result, position) =>
+            super.hitTest(result, position: position),
+      );
+}
+
 /// A chat input from the user, a subscription, or another assistant.
 class _Said extends StatelessWidget {
   final String text;
   final Object? files;
   final TalkFeed feed;
   final Object? sender;
+  final _SendLift? lift;
 
   /// When it was said, in the corner of the user's own bubble.
   final DateTime? at;
@@ -1158,6 +1270,7 @@ class _Said extends StatelessWidget {
     required this.feed,
     this.files,
     this.sender,
+    this.lift,
     this.at,
     this.read = false,
     this.pending = false,
@@ -1186,9 +1299,12 @@ class _Said extends StatelessWidget {
       );
       return _bubble(
         right: true,
-        child: onTap == null
-            ? bubble
-            : _MessageActions(onActions: onTap!, child: bubble),
+        child: _MessageLift(
+          lift: lift,
+          child: onTap == null
+              ? bubble
+              : _MessageActions(onActions: onTap!, child: bubble),
+        ),
       );
     }
 

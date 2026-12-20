@@ -3084,6 +3084,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final _inputKey = GlobalKey();
   final _undoInput = UndoHistoryController();
   final _composerKey = GlobalKey();
+  ({String id, Offset origin})? _sentFrom;
   double? _compactComposerHeight;
   late final ValueNotifier<String> _draft;
   ChatFeed? _feed;
@@ -3362,6 +3363,8 @@ class _ChatScreenState extends State<ChatScreen> {
     final chat = _chat;
     final held = _held(chat);
     if (text.trim().isEmpty && ((chat?.inChat ?? false) || held)) return;
+    final over = chat != null && (chat.inChat || held) ? _talk : null;
+    final onLocalMessage = _liftFromInput(over);
     _input.clear();
     _closeComposerAfterSend();
     // As in Claude's own: in its terminal the program reads it itself.
@@ -3377,23 +3380,41 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     // A held chat's, in its terminal or not, wait under its first message.
-    await _sendLine(
-      text,
-      over: chat != null && (chat.inChat || held) ? _talk : null,
-    );
+    await _sendLine(text, over: over, onLocalMessage: onLocalMessage);
+  }
+
+  ValueChanged<String>? _liftFromInput(TalkFeed? over) {
+    if (over == null || controlMotionOf(context) == Duration.zero) return null;
+    final box = _inputKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return null;
+    // Capture the draft's position before clearing it can shrink the field,
+    // close the expanded editor, or dismiss the keyboard. Offset for the
+    // difference between the field and the bubble's text insets.
+    final origin = box.localToGlobal(const Offset(2, 5));
+    if (!origin.isFinite) return null;
+    return (id) => setState(() => _sentFrom = (id: id, origin: origin));
   }
 
   /// [text] sent: while the chat's computer is away it waits on the server
   /// for its worker, and the user is told so; if even that fails, it is
   /// put back in the field rather than lost.
-  Future<void> _sendLine(String text, {TalkFeed? over}) async {
+  Future<void> _sendLine(
+    String text, {
+    TalkFeed? over,
+    ValueChanged<String>? onLocalMessage,
+  }) async {
     final chat = _chat;
     final away = chat == null ? null : _agents.away(chat);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final s = S.of(context);
     final draft = _draft;
     try {
-      await _agents.line(widget.chat, text.trimRight(), over: over);
+      await _agents.line(
+        widget.chat,
+        text.trimRight(),
+        over: over,
+        onLocalMessage: onLocalMessage,
+      );
     } catch (_) {
       // Into the chat's draft, which outlives this screen: back in the
       // field now or when the chat is opened again, ahead of anything
@@ -3649,13 +3670,18 @@ class _ChatScreenState extends State<ChatScreen> {
     final files = _files;
     final draft = _input.text;
     final chat = _chat;
+    final over = chat != null && (chat.inChat || _held(chat)) ? _talk : null;
+    final onLocalMessage = _liftFromInput(over);
+    final expanded = _compactComposerHeight != null;
+    String? localMessage;
     setState(() => _sending = true);
     try {
       await _agents.line(
         widget.chat,
         draft.trimRight(),
-        over: chat != null && (chat.inChat || _held(chat)) ? _talk : null,
+        over: over,
         files: files,
+        onLocalMessage: expanded ? (id) => localMessage = id : onLocalMessage,
       );
     } catch (_) {
       if (mounted) {
@@ -3684,7 +3710,13 @@ class _ChatScreenState extends State<ChatScreen> {
           if (!files.contains(a)) a,
       ];
     });
+    final wasExpanded = _compactComposerHeight != null;
     _closeComposerAfterSend();
+    // The expanded editor hides the transcript while its files upload.
+    // Start the lift when that editor gives way to the chat.
+    if (wasExpanded && _compactComposerHeight == null) {
+      if (localMessage case final id?) onLocalMessage?.call(id);
+    }
   }
 
   /// Messages left for later and not yet said, soonest first.
@@ -4277,6 +4309,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   valueListenable: talk.state,
                                   builder: (context, heard, _) => TalkView(
                                     feed: talk,
+                                    sentFrom: _sentFrom,
                                     wrapScroll: _withBackSwipe,
                                     padding: EdgeInsets.only(top: room),
                                     unread: _agents.unread,

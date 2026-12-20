@@ -7083,6 +7083,51 @@ IFS= read -r unused
       }
     }
 
+    for (final reducedMotion in [false, true]) {
+      testWidgets(
+        'sending moves the draft into its bubble with reduced motion $reducedMotion',
+        (tester) async {
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              FakeAccessibilityFeatures(disableAnimations: reducedMotion);
+          addTearDown(
+            tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+          );
+          await openBegun(tester, id: 'lift-message-$reducedMotion');
+          tester.view.viewInsets = FakeViewPadding(
+            bottom: 180 * tester.view.devicePixelRatio,
+          );
+          const words = 'Lift this draft';
+          await tester.enterText(draftField, words);
+          await tester.pump();
+          final draft = tester.getTopLeft(draftField);
+          await tester.tap(find.byTooltip(S.forCode('en').chatSendNow));
+          await tester.pump();
+
+          final message = saidInTalk(words);
+          expect(message, findsOneWidget);
+          expect(draftOf(tester).text, isEmpty);
+          final start = tester.getTopLeft(message);
+          await tester.pump(const Duration(milliseconds: 60));
+          final midway = tester.getTopLeft(message);
+          await tester.pump(const Duration(milliseconds: 150));
+          final rest = tester.getTopLeft(message);
+          if (reducedMotion) {
+            expect(start, rest);
+            expect(midway, rest);
+          } else {
+            expect(start.dx, closeTo(draft.dx + 16, 1));
+            expect(start.dy, closeTo(draft.dy + 14, 1));
+            expect(midway.dx, greaterThan(start.dx));
+            expect(midway.dx, lessThan(rest.dx));
+            expect(midway.dy, lessThan(start.dy));
+            expect(midway.dy, greaterThan(rest.dy));
+          }
+          expect(rest.dy, lessThan(tester.getTopLeft(draftField).dy));
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
+
     testWidgets(
       'wide Linux chat floats its composer and Enter sends',
       (tester) async {
@@ -7794,8 +7839,20 @@ IFS= read -r unused
 
       await tester.tap(expand);
       await tester.pumpAndSettle();
+      final origin = tester.getTopLeft(field);
       await tester.tap(send);
+      await tester.pump();
+      final bubble = find.descendant(
+        of: find.byType(TalkView),
+        matching: find.byWidgetPredicate(
+          (w) => w is SurfaceBox && w.surface == Surface.bubble,
+        ),
+      );
+      final start = tester.getTopLeft(bubble);
+      expect(start.dx, closeTo(origin.dx + 2, 1));
+      expect(start.dy, closeTo(origin.dy + 5, 1));
       await tester.pumpAndSettle();
+      expect(tester.getTopLeft(bubble).dy, greaterThan(start.dy));
       expect(input().expands, isFalse);
       expect(controller.text, isEmpty);
       expect(sent.single['data'], editedDraft);
