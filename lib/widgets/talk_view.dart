@@ -80,6 +80,10 @@ class TalkView extends StatefulWidget {
   /// Opens the actions for a message.
   final void Function(ChatItem item, BuildContext bubble, bool read)? onMessage;
 
+  /// Route gestures sit inside text selection so they can claim a drag
+  /// before selection, while horizontal scroll views can still claim it first.
+  final Widget Function(Widget child)? wrapScroll;
+
   const TalkView({
     super.key,
     required this.feed,
@@ -95,6 +99,7 @@ class TalkView extends StatefulWidget {
     this.unread,
     this.marks = const [],
     this.onMessage,
+    this.wrapScroll,
   });
 
   @override
@@ -570,76 +575,71 @@ class _TalkViewState extends State<TalkView>
         answered = false;
       }
     }
-    final scroll = SelectionArea(
-      child: CustomScrollView(
-        key: ObjectKey(feed),
-        controller: _scroll,
-        center: _liveStart,
-        anchor: 1,
-        slivers: [
-          // The last sliver laid out above the boundary is told how tall
-          // those between are, so the scroll knows where the top is.
-          SliverLayoutBuilder(
-            builder: (context, constraints) {
-              final top = widget.padding.top + 8;
-              _historyExtent = constraints.precedingScrollExtent + top;
-              return SliverPadding(padding: EdgeInsets.only(top: top));
-            },
-          ),
-          SliverList.builder(
-            key: ObjectKey(_liveStart),
-            itemCount: split,
-            findChildIndexCallback: (key) {
-              final i = indices[key];
-              return i != null && i < split ? split - 1 - i : null;
-            },
-            itemBuilder: (context, i) {
-              final index = split - 1 - i;
-              return _tile(items, index, live, stamped.contains(index));
-            },
-          ),
-          SliverList.builder(
-            key: _liveStart,
-            itemCount: items.length - split,
-            findChildIndexCallback: (key) {
-              final i = indices[key];
-              return i != null && i >= split ? i - split : null;
-            },
-            itemBuilder: (context, i) {
-              final index = split + i;
-              return _tile(items, index, live, stamped.contains(index));
-            },
-          ),
-          SliverToBoxAdapter(
-            child: ValueListenableBuilder(
-              valueListenable: feed.pieces,
-              builder: (context, pieces, _) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final mark in _layout.footMarks)
-                    KeyedSubtree(
-                      key: ValueKey('m${mark.id}'),
-                      child: mark.line,
-                    ),
-                  for (final MapEntry(key: id, value: text) in pieces.entries)
-                    _Spaced(
-                      key: ValueKey('w$id'),
-                      top: 14,
-                      child: _Answer(text: text, writing: true),
-                    ),
-                  if (widget.working && pieces.isEmpty)
-                    const _Spaced(top: 14, child: _Working()),
-                ],
-              ),
+    final scroll = CustomScrollView(
+      key: ObjectKey(feed),
+      controller: _scroll,
+      center: _liveStart,
+      anchor: 1,
+      slivers: [
+        // The last sliver laid out above the boundary is told how tall
+        // those between are, so the scroll knows where the top is.
+        SliverLayoutBuilder(
+          builder: (context, constraints) {
+            final top = widget.padding.top + 8;
+            _historyExtent = constraints.precedingScrollExtent + top;
+            return SliverPadding(padding: EdgeInsets.only(top: top));
+          },
+        ),
+        SliverList.builder(
+          key: ObjectKey(_liveStart),
+          itemCount: split,
+          findChildIndexCallback: (key) {
+            final i = indices[key];
+            return i != null && i < split ? split - 1 - i : null;
+          },
+          itemBuilder: (context, i) {
+            final index = split - 1 - i;
+            return _tile(items, index, live, stamped.contains(index));
+          },
+        ),
+        SliverList.builder(
+          key: _liveStart,
+          itemCount: items.length - split,
+          findChildIndexCallback: (key) {
+            final i = indices[key];
+            return i != null && i >= split ? i - split : null;
+          },
+          itemBuilder: (context, i) {
+            final index = split + i;
+            return _tile(items, index, live, stamped.contains(index));
+          },
+        ),
+        SliverToBoxAdapter(
+          child: ValueListenableBuilder(
+            valueListenable: feed.pieces,
+            builder: (context, pieces, _) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final mark in _layout.footMarks)
+                  KeyedSubtree(key: ValueKey('m${mark.id}'), child: mark.line),
+                for (final MapEntry(key: id, value: text) in pieces.entries)
+                  _Spaced(
+                    key: ValueKey('w$id'),
+                    top: 14,
+                    child: _Answer(text: text, writing: true),
+                  ),
+                if (widget.working && pieces.isEmpty)
+                  const _Spaced(top: 14, child: _Working()),
+              ],
             ),
           ),
-          SliverPadding(
-            padding: EdgeInsets.only(
-              bottom: widget.padding.bottom + widget.bottomOverlap + 12,
-            ),
+        ),
+        SliverPadding(
+          padding: EdgeInsets.only(
+            bottom: widget.padding.bottom + widget.bottomOverlap + 12,
           ),
-        ],
-      ),
+        ),
+      ],
     );
     // What is below what the reader has seen, counted on the button that
     // takes them down to it, as a messenger's has.
@@ -660,7 +660,11 @@ class _TalkViewState extends State<TalkView>
           maxHeight: height,
           child: Stack(
             children: [
-              Positioned.fill(child: scroll),
+              Positioned.fill(
+                child: SelectionArea(
+                  child: widget.wrapScroll?.call(scroll) ?? scroll,
+                ),
+              ),
               ?down,
             ],
           ),

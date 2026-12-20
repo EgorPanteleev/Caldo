@@ -3092,6 +3092,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Animation<double>? _entrance;
   Completer<void>? _entered;
   double _font = _TermFont.standard;
+  Offset? _backSwipeStart;
 
   /// Which side is on show, once chosen: else the side holding the chat.
   bool? _asChat;
@@ -3948,6 +3949,37 @@ class _ChatScreenState extends State<ChatScreen> {
     await _TermFont.write(_font);
   }
 
+  void _backSwipeEnded(DragEndDetails details) {
+    final start = _backSwipeStart;
+    _backSwipeStart = null;
+    if (start == null) return;
+    final travel = details.globalPosition - start;
+    if (travel.dx < 64 || travel.dx <= travel.dy.abs()) return;
+    // The route under this chat is the list or the chat it was opened from.
+    if (ModalRoute.isCurrentOf(context) == true) {
+      unawaited(Navigator.of(context).maybePop());
+    }
+  }
+
+  Widget _withBackSwipe(Widget child) => Listener(
+    // Flutter also ends an accepted drag when its pointer is cancelled.
+    onPointerCancel: (_) => _backSwipeStart = null,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      supportedDevices: const {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.stylus,
+        PointerDeviceKind.invertedStylus,
+      },
+      dragStartBehavior: DragStartBehavior.down,
+      onHorizontalDragStart: (details) =>
+          _backSwipeStart = details.globalPosition,
+      onHorizontalDragEnd: _backSwipeEnded,
+      child: child,
+    ),
+  );
+
   void _editHeld(Chat chat) => Navigator.of(context).push(
     MaterialPageRoute<void>(builder: (_) => _HeldTaskScreen(chat: chat.id)),
   );
@@ -4245,6 +4277,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   valueListenable: talk.state,
                                   builder: (context, heard, _) => TalkView(
                                     feed: talk,
+                                    wrapScroll: _withBackSwipe,
                                     padding: EdgeInsets.only(top: room),
                                     unread: _agents.unread,
                                     marks: [
@@ -4365,7 +4398,7 @@ class _ChatScreenState extends State<ChatScreen> {
     return AppScaffold(
       backgroundColor: p.bg,
       resizeToAvoidBottomInset: false,
-      body: body,
+      body: _withBackSwipe(body),
     );
   }
 
