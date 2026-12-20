@@ -6378,20 +6378,25 @@ IFS= read -r unused
       );
     });
 
-    Future<void> sendWhileAway(
+    Future<TalkFeed> sendWhileAway(
       WidgetTester tester, {
       int status = 201,
       Future<int>? answer,
+      bool workerOnline = false,
+      ChatState initialState = ChatState.running,
     }) async {
       final now = DateTime.now();
+      final feed = TalkFeed.held('away-talk', const []);
       final agents = Agents.instance
         ..signedInForTest = true
-        ..talksForTest = ((chat) => TalkFeed.held(chat, const []))
+        ..talksForTest = ((_) => feed)
         ..workers = [
           AgentWorker(
             id: 'worker',
             name: 'Desk',
-            seenAt: now.subtract(const Duration(minutes: 5)),
+            seenAt: workerOnline
+                ? now
+                : now.subtract(const Duration(minutes: 5)),
             dirs: const [],
             agents: const [AgentKind(id: 'claude', label: 'Claude')],
           ),
@@ -6404,7 +6409,7 @@ IFS= read -r unused
             workerId: 'worker',
             inChat: true,
             // Its worker went mid-turn: the row still says so.
-            state: ChatState.running,
+            state: initialState,
             updatedAt: now,
           ),
         ];
@@ -6455,6 +6460,51 @@ IFS= read -r unused
       });
       await tester.pump();
       if (answer == null) expect(sent.map((r) => r['data']), ['Still there?']);
+      return feed;
+    }
+
+    for (final accepted in [true, false]) {
+      testWidgets(
+        'Send replaces Finished immediately and handles ${accepted ? 'queuing and the worker starting' : 'a failed insert'}',
+        (tester) async {
+          final response = Completer<int>();
+          final feed = await sendWhileAway(
+            tester,
+            answer: response.future,
+            workerOnline: true,
+            initialState: ChatState.finished,
+          );
+          final s = S.forCode('en');
+          Finder status(String label) =>
+              find.textContaining(label, findRichText: true);
+          expect(status(s.chatFinished), findsNothing);
+          expect(status(s.chatSending), findsOneWidget);
+          expect(find.byTooltip(s.chatSending), findsOneWidget);
+
+          await tester.runAsync(() async {
+            response.complete(accepted ? 201 : 400);
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          });
+          await tester.pump();
+          expect(status(s.chatSending), findsNothing);
+          if (accepted) {
+            expect(status(s.chatFinished), findsNothing);
+            expect(status(s.chatMessageQueued), findsOneWidget);
+            expect(find.byTooltip(s.chatMessageQueued), findsOneWidget);
+            // The live worker state arrives before the persistent chat row.
+            feed.state.value = 'running';
+            await tester.pump();
+            expect(status('${s.chatRunning} · '), findsOneWidget);
+            expect(status(s.chatMessageQueued), findsNothing);
+            expect(find.byTooltip(s.chatInterrupt), findsOneWidget);
+          } else {
+            expect(status(s.chatFinished), findsOneWidget);
+            expect(status(s.chatSendFailed), findsOneWidget);
+            expect(find.text('Still there?'), findsOneWidget);
+          }
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
     }
 
     testWidgets('sends to a chat whose worker is away, and says it waits', (

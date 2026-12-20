@@ -73,6 +73,11 @@ class ChatTranscript {
   Map<String, String> get pieces => _pieces;
   bool get hasOpening => _byId.containsKey(_openingId);
 
+  bool confirmed(String id) => switch (_byId[id]) {
+    final item? => !pending(item),
+    null => false,
+  };
+
   Iterable<ChatItem> get _confirmed =>
       items.reversed.where((item) => !pending(item));
 

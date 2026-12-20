@@ -313,7 +313,8 @@ class Worker {
       _takeAsked(chat, from);
 
   @visibleForTesting
-  Future<void> scanForTest() => _guard(_look);
+  Future<void> scanForTest({bool inboxFirst = false}) =>
+      _guard(() => _look(inboxFirst: inboxFirst));
 
   Future<({bool more, DateTime? next})> _readInbox(SupabaseClient db) async {
     // Restore a deferred clear before the next queued message could use
@@ -374,7 +375,9 @@ class Worker {
     _watchSoon(const Duration(seconds: 5));
     _tendSoon(const Duration(seconds: 20));
     while (true) {
-      await _guard(_look);
+      final inboxFirst = _inboxWoken;
+      _inboxWoken = false;
+      await _guard(() => _look(inboxFirst: inboxFirst));
       await _guard(_answerWaiting);
       await _guard(_sendTaskReports);
       await Future.any([
@@ -386,6 +389,7 @@ class Worker {
   }
 
   var _wake = Completer<void>();
+  bool _inboxWoken = false;
   String? _failing;
 
   Future<void> _guard(Future<void> Function() body) async {
@@ -655,13 +659,22 @@ class Worker {
         ..subscribe();
 
   void _wakeInbox() {
+    _inboxWoken = true;
+    _wakeLook();
+  }
+
+  void _wakeLook() {
     if (!_wake.isCompleted) _wake.complete();
   }
 
   /// Starts the chats asked of this worker, and puts in what was typed.
-  Future<void> _look() async {
+  Future<void> _look({required bool inboxFirst}) async {
     if (scoped?.revoked == true) return;
     final db = await _db;
+    // Input for an open chat can reach its agent while other launches
+    // and task refreshes are still waiting for this scan.
+    if (inboxFirst) await _guard(() => _lookInbox(db));
+    if (scoped?.revoked == true) return;
     final asked = await db
         .from('chats')
         .select('id, task_uuid')
@@ -675,8 +688,12 @@ class Worker {
         task: row['task_uuid'] != null,
       );
     }
-    await _startDue();
+    final due = await _startDue();
     if (scoped?.revoked == true) return;
+    if (!inboxFirst || asked.isNotEmpty || due) await _lookInbox(db);
+  }
+
+  Future<void> _lookInbox(SupabaseClient db) async {
     final (:more, :next) = await _readInbox(db);
     _nextLater?.cancel();
     if (next != null) {
@@ -837,13 +854,15 @@ class Worker {
   /// Starts the chats left to wait for their tasks whose day or time has
   /// come — read from the task each time, so one moved to another day
   /// waits for that day — and ends those whose task went meanwhile.
-  Future<void> _startDue() async {
+  Future<bool> _startDue() async {
     final caldo = this.caldo;
-    if (caldo == null || scoped?.revoked == true) return;
+    if (caldo == null || scoped?.revoked == true) return false;
     // Every write to a chat wakes the look, its worker's own among them:
     // the tasks are pulled for this a few times a minute at most.
     final now = DateTime.now();
-    if (now.difference(_dueLookedAt) < const Duration(seconds: 10)) return;
+    if (now.difference(_dueLookedAt) < const Duration(seconds: 10)) {
+      return false;
+    }
     _dueLookedAt = now;
     final db = await _db;
     final rows = await db
@@ -853,10 +872,11 @@ class Worker {
         .eq('state', 'waiting');
     // One with no task waits for the user to start it, whenever.
     final waiting = [...rows.where((r) => r['task_uuid'] != null)];
-    if (waiting.isEmpty) return;
+    if (waiting.isEmpty) return false;
     await caldo.refresh();
+    var started = false;
     for (final row in waiting) {
-      if (scoped?.revoked == true) return;
+      if (scoped?.revoked == true) return started;
       final uuid = row['task_uuid'] as String?;
       final h = uuid == null
           ? null
@@ -879,7 +899,9 @@ class Worker {
         task: true,
         taskRevision: caldo.book.row('tasks', h.uuid)?.seq,
       );
+      started = true;
     }
+    return started;
   }
 
   /// Wakes [_look] when the next message left for later is due.
@@ -2619,7 +2641,7 @@ class Worker {
       // and try saving again before it is sent.
       log('Could not checkpoint task report: $error');
     }
-    _wakeInbox();
+    _wakeLook();
   }
 
   @visibleForTesting

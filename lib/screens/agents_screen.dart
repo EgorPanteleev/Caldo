@@ -614,6 +614,16 @@ Color _stateColour(AppPalette p, ChatState state) => switch (state) {
   ChatState.failed => AppColors.danger,
 };
 
+String _sendLabel(S s, ChatSendStatus status) => switch (status) {
+  ChatSendStatus.sending => s.chatSending,
+  ChatSendStatus.queued => s.chatMessageQueued,
+};
+
+ChatSendStatus? _sendStatus(Chat chat, ChatState? heard) =>
+    heard == ChatState.running || heard == ChatState.asking
+    ? null
+    : Agents.instance.sendStatus(chat);
+
 /// A chat's state at a glance, [size] across: a dot; a ring while it is
 /// ready and has done nothing yet, a dot with a tick cut out once a turn
 /// has finished, and an amber ring closing towards the reset while the
@@ -621,20 +631,21 @@ Color _stateColour(AppPalette p, ChatState state) => switch (state) {
 class _StateMark extends StatelessWidget {
   final Chat chat;
   final double size;
+  final ChatState? heard;
 
-  const _StateMark({required this.chat, required this.size});
+  const _StateMark({required this.chat, required this.size, this.heard});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Agents.instance.sendChanges,
+    builder: _mark,
+  );
+
+  Widget _mark(BuildContext context, Widget? child) {
     final p = AppTheme.of(context);
     final agents = Agents.instance;
-    if (agents.checkingWorker(chat)) {
-      return SizedBox.square(
-        dimension: size,
-        child: CircularProgressIndicator(strokeWidth: 1.5, color: p.muted),
-      );
-    }
-    final state = chat.state;
+    final sending = _sendStatus(chat, heard);
+    final state = heard ?? chat.state;
     final away = agents.away(chat) != null;
     final colour = away ? p.faint : _stateColour(p, state);
     // The marks below are drawn larger than the dot, to be read at all;
@@ -647,6 +658,15 @@ class _StateMark extends StatelessWidget {
         child: child,
       ),
     );
+    if (sending == ChatSendStatus.queued) {
+      return larger(1.7, Icon(Icons.schedule_rounded, size: size * 1.7));
+    }
+    if (sending == ChatSendStatus.sending || agents.checkingWorker(chat)) {
+      return SizedBox.square(
+        dimension: size,
+        child: CircularProgressIndicator(strokeWidth: 1.5, color: p.muted),
+      );
+    }
     if (away) {
       return larger(
         1.8,
@@ -694,9 +714,10 @@ bool _ring(ChatState state) =>
 
 /// [chat]'s state in words; one waiting with no task waits for the user,
 /// and one whose computer is away is offline, whatever it last said.
-String _stateName(S s, Chat chat) => Agents.instance.away(chat) != null
+String _stateName(S s, Chat chat, ChatState state) =>
+    Agents.instance.away(chat) != null
     ? s.chatAway
-    : switch (chat.state) {
+    : switch (state) {
         ChatState.asked => s.chatAsked,
         ChatState.waiting => chat.taskUuid == null ? s.chatHeld : s.chatWaiting,
         ChatState.running => s.chatRunning,
@@ -821,6 +842,7 @@ class _ChatLogo extends StatelessWidget {
   final Chat chat;
   final double size;
   final bool picked;
+  final ChatState? heard;
 
   /// What it stands on, which the picked mark's ring is cut from; the
   /// ground's colour unless given.
@@ -831,6 +853,7 @@ class _ChatLogo extends StatelessWidget {
     required this.size,
     this.picked = false,
     this.ground,
+    this.heard,
   });
 
   @override
@@ -871,7 +894,7 @@ class _ChatLogo extends StatelessWidget {
                       ),
                       child: const CustomPaint(painter: _PickedTick()),
                     )
-                  : _StateMark(chat: chat, size: mark),
+                  : _StateMark(chat: chat, size: mark, heard: heard),
             ),
           ),
         ],
@@ -1043,17 +1066,20 @@ class _ChatRow extends StatelessWidget {
                             Row(
                               children: [
                                 Expanded(
-                                  child: Text.rich(
-                                    _infoLine(
-                                      context,
-                                      chat,
-                                      project: project ?? depth == 0,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: p.muted,
-                                      fontSize: 12.5,
+                                  child: ListenableBuilder(
+                                    listenable: Agents.instance.sendChanges,
+                                    builder: (context, _) => Text.rich(
+                                      _infoLine(
+                                        context,
+                                        chat,
+                                        project: project ?? depth == 0,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: p.muted,
+                                        fontSize: 12.5,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1177,16 +1203,20 @@ TextSpan _infoLine(
   Chat chat, {
   bool project = true,
   String? status,
+  ChatState? heard,
 }) {
   final s = S.of(context);
   final p = AppTheme.of(context);
   final name = project ? _chatProjectName(chat) : null;
   final away = Agents.instance.away(chat) != null;
   final checking = Agents.instance.checkingWorker(chat);
-  final loud = !away && _loud.contains(chat.state);
+  final state = heard ?? chat.state;
+  final sending = _sendStatus(chat, heard);
+  final pending = status ?? (sending == null ? null : _sendLabel(s, sending));
+  final loud = !away && _loud.contains(state);
   return TextSpan(
     children: [
-      if (name != null && status == null)
+      if (name != null && pending == null)
         TextSpan(
           text: '$name · ',
           style: TextStyle(
@@ -1194,11 +1224,13 @@ TextSpan _infoLine(
             fontWeight: FontWeight.w600,
           ),
         ),
-      if (!checking || status != null)
+      if (!checking || pending != null)
         TextSpan(
-          text: '${status ?? _stateName(s, chat)} · ',
+          text: '${pending ?? _stateName(s, chat, state)} · ',
           style: TextStyle(
-            color: away ? p.faint : _stateColour(p, chat.state),
+            color: pending != null
+                ? p.muted
+                : (away ? p.faint : _stateColour(p, state)),
             fontWeight: loud ? FontWeight.w600 : null,
           ),
         ),
@@ -4248,6 +4280,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final talks = chat != null && chat.talks;
     final asChat = talks && (_asChat ?? chat.inChat);
     final talk = _talk;
+    final statusChanges = Listenable.merge([_agents.sendChanges, talk?.state]);
     final waits = chat?.state == ChatState.waiting;
     final startQueued = chat != null && _agents.startQueued(chat.id);
     final away = chat == null ? null : _agents.away(chat);
@@ -4300,46 +4333,55 @@ class _ChatScreenState extends State<ChatScreen> {
         live &&
             (asChat ? chat.inChat && talk != null : !(talks && chat.inChat));
     final expanded = canCompose && _compactComposerHeight != null;
-    Widget composer() {
-      Widget input(String? state) => _InputRow(
-        key: _composerKey,
-        inputKey: _inputKey,
-        controller: _input,
-        focus: _inputFocus,
-        undo: _undoInput,
-        richText: asChat || heldTalk,
-        onExpand: _expandComposer,
-        onCollapse: expanded ? _collapseComposer : null,
-        onSend: _send,
-        // Its files could not be put back to edit it. Nothing is said
-        // later to a chat not begun.
-        onLater: _canLater && _files.isEmpty && _editing == null && !heldTalk
-            ? _sendLater
-            : null,
-        // A saved Start waits for the worker while the composer takes drafts.
-        onStart: heldTalk && waits
-            ? () => _requestChat(_ChatRequest.start)
-            : null,
-        requestLabel: _request != null
-            ? _requestLabel(s)
-            : (startQueued ? s.chatStartRequested : null),
-        requestQueued: _requestQueued || (_request == null && startQueued),
-        // A worker that is away hears no Stop: the button stays Send, for
-        // what waits for it to run again.
-        onStop: away == null && _turnActive(state)
-            ? () => _requestChat(_ChatRequest.interrupt)
-            : null,
-        onAttach: _canAttach && _editing == null ? _attach : null,
-        files: _files,
-        sending: _sending,
-        onUnattach: _unattach,
-      );
-      if (!asChat || talk == null) return input(null);
-      return ValueListenableBuilder(
-        valueListenable: talk.state,
-        builder: (context, heard, _) => input(heard ?? chat.state.name),
-      );
-    }
+    Widget composer() => ListenableBuilder(
+      listenable: statusChanges,
+      builder: (context, _) {
+        final state = asChat && talk != null
+            ? talk.state.value ?? chat.state.name
+            : null;
+        final send = chat != null && !_turnActive(state)
+            ? _agents.sendStatus(chat)
+            : null;
+        return _InputRow(
+          key: _composerKey,
+          inputKey: _inputKey,
+          controller: _input,
+          focus: _inputFocus,
+          undo: _undoInput,
+          richText: asChat || heldTalk,
+          onExpand: _expandComposer,
+          onCollapse: expanded ? _collapseComposer : null,
+          onSend: _send,
+          // Its files could not be put back to edit it. Nothing is said
+          // later to a chat not begun.
+          onLater: _canLater && _files.isEmpty && _editing == null && !heldTalk
+              ? _sendLater
+              : null,
+          // A saved Start waits for the worker while the composer takes drafts.
+          onStart: heldTalk && waits
+              ? () => _requestChat(_ChatRequest.start)
+              : null,
+          requestLabel: _request != null
+              ? _requestLabel(s)
+              : (startQueued
+                    ? s.chatStartRequested
+                    : (send == null ? null : _sendLabel(s, send))),
+          requestQueued:
+              _requestQueued ||
+              (_request == null &&
+                  (startQueued || send == ChatSendStatus.queued)),
+          // A worker that is away hears no Stop: the button stays Send, for
+          // what waits for it to run again.
+          onStop: away == null && _turnActive(state)
+              ? () => _requestChat(_ChatRequest.interrupt)
+              : null,
+          onAttach: _canAttach && _editing == null ? _attach : null,
+          files: _files,
+          sending: _sending,
+          onUnattach: _unattach,
+        );
+      },
+    );
 
     Widget compactComposer() {
       if (expanded) return SizedBox(height: _compactComposerHeight);
@@ -4387,16 +4429,24 @@ class _ChatScreenState extends State<ChatScreen> {
                     below: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _Head(
-                          chat: chat,
-                          status: startQueued
-                              ? s.chatStartRequested
-                              : (_request == _ChatRequest.stop
-                                    ? _requestLabel(s)
-                                    : null),
-                          onSettings: _settings,
-                          onActions: (button) =>
-                              _actions(button, talks, asChat),
+                        ListenableBuilder(
+                          listenable: statusChanges,
+                          builder: (context, _) => _Head(
+                            chat: chat,
+                            heard: ChatState.values
+                                .where(
+                                  (state) => state.name == talk?.state.value,
+                                )
+                                .firstOrNull,
+                            status: startQueued
+                                ? s.chatStartRequested
+                                : (_request == _ChatRequest.stop
+                                      ? _requestLabel(s)
+                                      : null),
+                            onSettings: _settings,
+                            onActions: (button) =>
+                                _actions(button, talks, asChat),
+                          ),
                         ),
                         // On either side, and once it has stopped: what a chat spent
                         // is still worth reading in its terminal, or after it ended.
@@ -4936,6 +4986,7 @@ class _IslandAnchor {
 class _Head extends StatelessWidget {
   final Chat? chat;
   final String? status;
+  final ChatState? heard;
   final ValueChanged<BuildContext> onSettings;
 
   /// What is done to it, in a menu from its ⋮ (the context of the island
@@ -4945,6 +4996,7 @@ class _Head extends StatelessWidget {
   const _Head({
     required this.chat,
     this.status,
+    this.heard,
     required this.onSettings,
     required this.onActions,
   });
@@ -4981,6 +5033,7 @@ class _Head extends StatelessWidget {
                 child: _HeadName(
                   chat: chat,
                   status: status,
+                  heard: heard,
                   onSettings: onSettings,
                 ),
               )
@@ -5039,9 +5092,15 @@ class _Head extends StatelessWidget {
 class _HeadName extends StatelessWidget {
   final Chat chat;
   final String? status;
+  final ChatState? heard;
   final ValueChanged<BuildContext> onSettings;
 
-  const _HeadName({required this.chat, this.status, required this.onSettings});
+  const _HeadName({
+    required this.chat,
+    this.status,
+    this.heard,
+    required this.onSettings,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -5061,6 +5120,7 @@ class _HeadName extends StatelessWidget {
                   _ChatLogo(
                     chat: chat,
                     size: 36,
+                    heard: heard,
                     ground: Island.colourOver(context, p.bg),
                   ),
                   const SizedBox(width: 10),
@@ -5090,7 +5150,12 @@ class _HeadName extends StatelessWidget {
                             children: [
                               Flexible(
                                 child: Text.rich(
-                                  _infoLine(context, chat, status: status),
+                                  _infoLine(
+                                    context,
+                                    chat,
+                                    status: status,
+                                    heard: heard,
+                                  ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
