@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:caldo/l10n/strings.dart';
@@ -43,8 +44,9 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Finder tile(String id) => find.byWidgetPredicate(
+  Finder tile(String id, {bool skipOffstage = true}) => find.byWidgetPredicate(
     (widget) => widget is Semantics && widget.properties.label == '$id.jpg',
+    skipOffstage: skipOffstage,
   );
 
   // The round mark in a photo's corner, or in the open photo's head.
@@ -73,6 +75,7 @@ void main() {
   testWidgets('gallery attaches only the confirmed photos in selection order', (
     tester,
   ) async {
+    final copy = Completer<Object?>();
     List<String>? copied;
     Picked? picked;
     await show(tester, (call) async {
@@ -81,7 +84,7 @@ void main() {
           return galleryOf(['1', '2', '3']);
         case 'galleryPick':
           copied = List<String>.from(call.arguments['ids'] as List);
-          return {'attached': copied!.map(photo).toList()};
+          return copy.future;
         default:
           return null;
       }
@@ -99,8 +102,13 @@ void main() {
 
     expect(copied, isNull);
     await tester.tap(find.text('${s.chatAttachFiles} (2)'));
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(copied, ['3', '1']);
+    await tester.drag(heading, const Offset(0, 390));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(heading, findsOneWidget);
+    copy.complete({'attached': copied!.map(photo).toList()});
+    await tester.pumpAndSettle();
     expect(picked?.attached.map((a) => a.name), ['3.jpg', '1.jpg']);
   });
 
@@ -169,9 +177,7 @@ void main() {
       find.descendant(of: markIn(viewer), matching: find.text('1')),
       findsOne,
     );
-    await tester.tap(
-      find.descendant(of: viewer, matching: find.byType(BackButton)),
-    );
+    await tester.drag(find.byType(InteractiveViewer), const Offset(0, 170));
     await tester.pumpAndSettle();
     expect(viewer, findsNothing);
 
@@ -238,12 +244,112 @@ void main() {
       await tester.pumpAndSettle();
     }
     expect(tile('0'), findsNothing);
-    for (var i = 0; i < 8; i++) {
-      await tester.drag(grid, const Offset(0, 400));
-      await tester.pumpAndSettle();
-    }
+    tester.widget<CustomScrollView>(grid).controller!.jumpTo(0);
+    await tester.pumpAndSettle();
     expect(tile('0'), findsOne);
     expect(asked.values.toSet(), {1});
+  });
+
+  testWidgets('a downward swipe scrolls the grid before closing at the top', (
+    tester,
+  ) async {
+    final ids = [for (var i = 0; i < 60; i++) '$i'];
+    var returned = false;
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(ids) : null,
+      (result) {
+        expect(result, isNull);
+        returned = true;
+      },
+    );
+    final grid = find.byType(CustomScrollView);
+    final controller = tester.widget<CustomScrollView>(grid).controller!;
+    final heading = find.text(s.attachmentGallery);
+    await tester.drag(heading, const Offset(0, -250));
+    await tester.pumpAndSettle();
+    await tester.drag(grid, const Offset(0, -400));
+    await tester.pumpAndSettle();
+    final before = controller.offset;
+    expect(before, greaterThan(200));
+    await tester.drag(grid, const Offset(0, 100));
+    await tester.pumpAndSettle();
+    expect(controller.offset, inExclusiveRange(0, before));
+    expect(heading, findsOneWidget);
+
+    controller.jumpTo(0);
+    await tester.pumpAndSettle();
+    await tester.drag(heading, const Offset(0, 390));
+    await tester.pumpAndSettle();
+    expect(heading, findsNothing);
+    expect(returned, isTrue);
+  });
+
+  testWidgets('only two thumbnail reads run and queued offscreen reads drop', (
+    tester,
+  ) async {
+    final pending = <String, Completer<Object?>>{};
+    final sizes = <String, int>{};
+    final ids = [for (var i = 0; i < 60; i++) '$i'];
+    await show(tester, (call) async {
+      if (call.method == 'galleryPage') return galleryOf(ids);
+      if (call.method == 'galleryThumbnail') {
+        final id = call.arguments['id'] as String;
+        sizes[id] = call.arguments['side'] as int;
+        return (pending[id] = Completer<Object?>()).future;
+      }
+      return null;
+    }, (_) {});
+    expect(pending.keys, ['0', '1']);
+    expect(sizes['0'], tester.getSize(tile('0')).width.ceil());
+
+    final grid = tester.widget<CustomScrollView>(find.byType(CustomScrollView));
+    grid.controller!.jumpTo(1500);
+    await tester.pumpAndSettle();
+    expect(tile('2', skipOffstage: false), findsNothing);
+    expect(pending.keys, ['0', '1']);
+
+    pending['0']!.complete(null);
+    pending['1']!.complete(null);
+    await tester.pumpAndSettle();
+    final current = pending.keys.skip(2).toList();
+    expect(current, hasLength(2));
+    for (final id in current) {
+      expect(tile(id, skipOffstage: false), findsOneWidget);
+      pending[id]!.complete(null);
+    }
+    Navigator.of(tester.element(find.text(s.attachmentGallery))).pop();
+    await tester.pumpAndSettle();
+    for (final read in pending.values) {
+      if (!read.isCompleted) read.complete(null);
+    }
+    await tester.pump();
+  });
+
+  testWidgets('pending and unreadable thumbnails look different', (
+    tester,
+  ) async {
+    final loading = Completer<Object?>();
+    await show(tester, (call) async {
+      if (call.method == 'galleryPage') return galleryOf(['1']);
+      if (call.method == 'galleryThumbnail') return loading.future;
+      return null;
+    }, (_) {});
+    final placeholder = find.descendant(
+      of: tile('1'),
+      matching: find.byIcon(Icons.image_outlined),
+    );
+    final broken = find.descendant(
+      of: tile('1'),
+      matching: find.byIcon(Icons.broken_image_outlined),
+    );
+    expect(placeholder, findsOneWidget);
+    expect(broken, findsNothing);
+    loading.complete(null);
+    await tester.pumpAndSettle();
+    expect(placeholder, findsNothing);
+    expect(broken, findsOneWidget);
+    expect(markIn(tile('1')), findsOneWidget);
   });
 
   testWidgets('letting a photo go numbers those picked after it again', (

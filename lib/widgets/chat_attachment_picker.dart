@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -38,6 +39,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   // Kept in the image cache while the sheet is open, so a photo scrolled
   // back to is drawn at once rather than read from the phone again.
   final _thumbnails = <_GalleryImage>{};
+  final _thumbnailReads = _ThumbnailReads();
   GalleryAccess? _access;
   bool _loading = false;
   bool _busy = false;
@@ -175,6 +177,18 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     );
   }
 
+  bool _atExtent(DraggableScrollableNotification notice) {
+    if (notice.extent == notice.minExtent && !_busy) {
+      // The sheet reports its extent during layout as well as during a drag.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_busy && ModalRoute.of(context)?.isCurrent == true) {
+          Navigator.of(context).pop();
+        }
+      });
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
@@ -182,43 +196,46 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     final short = MediaQuery.sizeOf(context).height < 500;
     return PopScope(
       canPop: !_busy,
-      child: DraggableScrollableSheet(
-        expand: false,
-        minChildSize: short ? 0.70 : 0.42,
-        initialChildSize: short ? 0.89 : 0.64,
-        maxChildSize: 0.94,
-        shouldCloseOnMinExtent: false,
-        snap: true,
-        snapSizes: [short ? 0.89 : 0.64],
-        builder: (context, scroll) => Material(
-          // Clear: the sheet is one of the popups, drawn in its shape
-          // under what it holds, so a glass shows through.
-          color: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            side: BorderSide(color: p.border),
-            borderRadius: _corners,
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: SurfaceBox(
-            surface: Surface.popups,
-            radius: _corners,
-            // Built in the panel's grey, unlike the sheets on the ground:
-            // kept until the popups' own are set.
-            colour: p.panel,
-            effects: const [],
-            child: Material(
-              type: MaterialType.transparency,
-              child: SafeArea(
-                top: false,
-                child: Column(
-                  children: [
-                    Expanded(child: _gallery(scroll, p, s)),
-                    ValueListenableBuilder(
-                      valueListenable: _selection,
-                      builder: (context, selected, _) =>
-                          _footer(p, s, selected),
-                    ),
-                  ],
+      child: NotificationListener<DraggableScrollableNotification>(
+        onNotification: _atExtent,
+        child: DraggableScrollableSheet(
+          expand: false,
+          minChildSize: short ? 0.70 : 0.42,
+          initialChildSize: short ? 0.89 : 0.64,
+          maxChildSize: 0.94,
+          shouldCloseOnMinExtent: false,
+          snap: true,
+          snapSizes: [short ? 0.89 : 0.64],
+          builder: (context, scroll) => Material(
+            // Clear: the sheet is one of the popups, drawn in its shape
+            // under what it holds, so a glass shows through.
+            color: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              side: BorderSide(color: p.border),
+              borderRadius: _corners,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: SurfaceBox(
+              surface: Surface.popups,
+              radius: _corners,
+              // Built in the panel's grey, unlike the sheets on the ground:
+              // kept until the popups' own are set.
+              colour: p.panel,
+              effects: const [],
+              child: Material(
+                type: MaterialType.transparency,
+                child: SafeArea(
+                  top: false,
+                  child: Column(
+                    children: [
+                      Expanded(child: _gallery(scroll, p, s)),
+                      ValueListenableBuilder(
+                        valueListenable: _selection,
+                        builder: (context, selected, _) =>
+                            _footer(p, s, selected),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -296,6 +313,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       },
       child: CustomScrollView(
         controller: scroll,
+        cacheExtent: 145,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           PinnedHeaderSliver(child: _header(p, s)),
@@ -363,19 +381,28 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                     );
                   }
                   final photo = _photos[index - 1];
-                  final thumbnail = _GalleryImage(
-                    photo,
-                    (145 * MediaQuery.devicePixelRatioOf(context)).round(),
-                    thumbnail: true,
-                  );
-                  _thumbnails.add(thumbnail);
-                  return _PhotoTile(
+                  return LayoutBuilder(
                     key: ValueKey((_generation, photo.id)),
-                    photo: photo,
-                    thumbnail: thumbnail,
-                    selection: _selection,
-                    onOpen: _busy ? null : () => _view(photo, thumbnail),
-                    onPick: _busy ? null : () => _toggle(photo.id),
+                    builder: (context, bounds) {
+                      final dpr = MediaQuery.devicePixelRatioOf(context);
+                      final pixels = (bounds.maxWidth * dpr).ceil().clamp(
+                        1,
+                        384,
+                      );
+                      final thumbnail = _GalleryImage(
+                        photo,
+                        pixels,
+                        thumbnails: _thumbnailReads,
+                      );
+                      _thumbnails.add(thumbnail);
+                      return _PhotoTile(
+                        photo: photo,
+                        thumbnail: thumbnail,
+                        selection: _selection,
+                        onOpen: _busy ? null : () => _view(photo, thumbnail),
+                        onPick: _busy ? null : () => _toggle(photo.id),
+                      );
+                    },
                   );
                 },
               ),
@@ -492,13 +519,12 @@ int? _orderIn(List<String> selected, String id) {
 /// whose number it changes.
 class _PhotoTile extends StatefulWidget {
   final GalleryPhoto photo;
-  final ImageProvider thumbnail;
+  final _GalleryImage thumbnail;
   final ValueListenable<List<String>> selection;
   final VoidCallback? onOpen;
   final VoidCallback? onPick;
 
   const _PhotoTile({
-    super.key,
     required this.photo,
     required this.thumbnail,
     required this.selection,
@@ -522,6 +548,7 @@ class _PhotoTileState extends State<_PhotoTile> {
   @override
   void didUpdateWidget(_PhotoTile old) {
     super.didUpdateWidget(old);
+    if (old.thumbnail != widget.thumbnail) old.thumbnail.discardQueuedRead();
     if (old.selection != widget.selection) {
       old.selection.removeListener(_picked);
       widget.selection.addListener(_picked);
@@ -532,6 +559,7 @@ class _PhotoTileState extends State<_PhotoTile> {
   @override
   void dispose() {
     widget.selection.removeListener(_picked);
+    widget.thumbnail.discardQueuedRead();
     super.dispose();
   }
 
@@ -566,9 +594,10 @@ class _PhotoTileState extends State<_PhotoTile> {
                   fit: BoxFit.cover,
                   excludeFromSemantics: true,
                   gaplessPlayback: true,
-                  frameBuilder: (context, child, frame, _) =>
-                      frame == null ? _placeholder(p) : child,
-                  errorBuilder: (context, _, _) => _placeholder(p),
+                  frameBuilder: (context, child, frame, synchronous) =>
+                      frame != null || synchronous ? child : _placeholder(p),
+                  errorBuilder: (context, _, _) =>
+                      _placeholder(p, failed: true),
                 ),
                 if (order != null)
                   IgnorePointer(
@@ -599,8 +628,22 @@ class _PhotoTileState extends State<_PhotoTile> {
     );
   }
 
-  Widget _placeholder(AppPalette p) =>
-      Center(child: Icon(Icons.image_outlined, color: p.faint, size: 20));
+  Widget _placeholder(AppPalette p, {bool failed = false}) => ColoredBox(
+    color: p.tabSelection,
+    child: Center(
+      child: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(color: p.field, shape: BoxShape.circle),
+        child: Icon(
+          failed ? Icons.broken_image_outlined : Icons.image_outlined,
+          color: p.muted,
+          size: 21,
+          semanticLabel: failed ? S.of(context).attachmentReadFailed : null,
+        ),
+      ),
+    ),
+  );
 }
 
 /// The round mark in a photo's corner: empty, or the photo's place among
@@ -658,14 +701,16 @@ class _PickMark extends StatelessWidget {
 }
 
 /// A gallery photo at [side] pixels, read from the phone as it is shown:
-/// whole for the viewer, or Android's own [thumbnail] of it for the grid.
+/// whole for the viewer, or Android's own thumbnail of it for the grid.
 @immutable
 class _GalleryImage extends ImageProvider<_GalleryImage> {
   final GalleryPhoto photo;
   final int side;
-  final bool thumbnail;
+  final _ThumbnailReads? thumbnails;
 
-  const _GalleryImage(this.photo, this.side, {this.thumbnail = false});
+  const _GalleryImage(this.photo, this.side, {this.thumbnails});
+
+  void discardQueuedRead() => thumbnails?.discard(this);
 
   @override
   Future<_GalleryImage> obtainKey(ImageConfiguration configuration) =>
@@ -675,12 +720,17 @@ class _GalleryImage extends ImageProvider<_GalleryImage> {
   ImageStreamCompleter loadImage(
     _GalleryImage key,
     ImageDecoderCallback decode,
-  ) => MultiFrameImageStreamCompleter(codec: _load(decode), scale: 1);
+  ) => _GalleryImageStream(_load(decode))
+    // Let a later visit attempt to read an unavailable thumbnail again.
+    ..addEphemeralErrorListener((_, _) {
+      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
+    });
 
   Future<ui.Codec> _load(ImageDecoderCallback decode) async {
-    final bytes = thumbnail
-        ? await Attachments.instance.thumbnailOf(photo, side)
-        : await Attachments.instance.imageOf(photo, side);
+    final reads = thumbnails;
+    final bytes = reads == null
+        ? await Attachments.instance.imageOf(photo, side)
+        : await reads.read(this);
     // Gone, or access taken back, since the gallery was read.
     if (bytes == null) throw StateError('${photo.name} could not be read');
     return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
@@ -691,8 +741,69 @@ class _GalleryImage extends ImageProvider<_GalleryImage> {
       other is _GalleryImage &&
       other.photo.id == photo.id &&
       other.side == side &&
-      other.thumbnail == thumbnail;
+      other.thumbnails == thumbnails;
 
   @override
-  int get hashCode => Object.hash(photo.id, side, thumbnail);
+  int get hashCode => Object.hash(photo.id, side, thumbnails);
+}
+
+final _discardedThumbnail = Object();
+
+class _GalleryImageStream extends MultiFrameImageStreamCompleter {
+  _GalleryImageStream(Future<ui.Codec> codec) : super(codec: codec, scale: 1);
+
+  @override
+  void reportError({
+    DiagnosticsNode? context,
+    required Object exception,
+    StackTrace? stack,
+    InformationCollector? informationCollector,
+    bool silent = false,
+  }) {
+    if (identical(exception, _discardedThumbnail) || !hasListeners) return;
+    super.reportError(
+      context: context,
+      exception: exception,
+      stack: stack,
+      informationCollector: informationCollector,
+      silent: silent,
+    );
+  }
+}
+
+/// Keep Android's two readers busy without queuing work for rows already
+/// scrolled away. An in-flight thumbnail can still fill Flutter's cache.
+class _ThumbnailReads {
+  final _waiting = <_GalleryImage, Completer<Uint8List?>>{};
+  int _reading = 0;
+
+  Future<Uint8List?> read(_GalleryImage image) {
+    final result = _waiting.putIfAbsent(image, Completer<Uint8List?>.new);
+    _next();
+    return result.future;
+  }
+
+  void discard(_GalleryImage image) {
+    final queued = _waiting.remove(image);
+    if (queued == null) return;
+    // A tile that comes back before the cancellation settles can resolve again.
+    PaintingBinding.instance.imageCache.evict(image);
+    queued.completeError(_discardedThumbnail);
+  }
+
+  void _next() {
+    while (_reading < 2 && _waiting.isNotEmpty) {
+      final image = _waiting.keys.first;
+      final result = _waiting.remove(image)!;
+      _reading++;
+      result.complete(
+        Attachments.instance.thumbnailOf(image.photo, image.side).whenComplete(
+          () {
+            _reading--;
+            _next();
+          },
+        ),
+      );
+    }
+  }
 }
