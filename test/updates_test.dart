@@ -37,6 +37,18 @@ Map<String, Object?> _release(
 };
 
 const _phone = ['Caldo-arm64.apk', 'Caldo-universal.apk'];
+const _updatesChannel = MethodChannel('caldo/updates');
+const _downloadsChannel = MethodChannel('caldo/update-download');
+
+Future<void> _lifecycle(AppLifecycleState state) async {
+  const channel = SystemChannels.lifecycle;
+  await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMessage(state.toString()),
+        (_) {},
+      );
+}
 
 class _ReleaseClient extends Fake implements HttpClient {
   _ReleaseClient(this.replies);
@@ -179,15 +191,33 @@ void main() {
     });
 
     SharedPreferences.setMockInitialValues({});
-    const channel = MethodChannel('caldo/updates');
+    const channel = _updatesChannel;
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    await _lifecycle(AppLifecycleState.resumed);
+    addTearDown(() => _lifecycle(AppLifecycleState.detached));
     final dir = Directory.systemTemp.createTempSync('caldo-update-test-');
     addTearDown(() => dir.deleteSync(recursive: true));
     final info = {'version': '2.51.0+42', 'abi': 'arm64-v8a', 'dir': dir.path};
     var pendingAction = false;
     final notices = <Map>[];
     final installs = <String>[];
+    messenger.setMockMethodCallHandler(_downloadsChannel, (call) async {
+      switch (call.method) {
+        case 'current':
+          return null;
+        case 'begin':
+          final version = call.arguments['version'];
+          final file = File('${dir.path}/Caldo-$version.apk');
+          expect(file.existsSync(), isTrue);
+          return file.path;
+        default:
+          fail('Unexpected download method ${call.method}');
+      }
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(_downloadsChannel, null),
+    );
     messenger.setMockMethodCallHandler(channel, (call) async {
       switch (call.method) {
         case 'info':
@@ -326,6 +356,127 @@ void main() {
       expect(updates.available.value, same(recovered));
     }, createHttpClient: (_) => client);
   });
+
+  testWidgets('a hidden app leaves the transfer with Android', (tester) async {
+    final updates = Updates.forTesting();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const path = '/cache/updates/Caldo-2.9.8.apk';
+    const url = 'https://example.com/Caldo-arm64.apk';
+    final calls = <String>[];
+    String? requestedUrl;
+    String? installedPath;
+    var completed = false;
+    messenger.setMockMethodCallHandler(_downloadsChannel, (call) async {
+      calls.add(call.method);
+      switch (call.method) {
+        case 'begin':
+          requestedUrl = call.arguments['url'] as String;
+          return null;
+        case 'status':
+          return completed ? {'path': path} : {'progress': 0.25};
+        case 'clear':
+          return null;
+        default:
+          fail('Unexpected download method ${call.method}');
+      }
+    });
+    messenger.setMockMethodCallHandler(_updatesChannel, (call) async {
+      calls.add(call.method);
+      installedPath = call.arguments['path'] as String;
+      return 'started';
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(_downloadsChannel, null);
+      messenger.setMockMethodCallHandler(_updatesChannel, null);
+    });
+    await _lifecycle(AppLifecycleState.resumed);
+    final update = Update('2.9.8', Uri.parse(url));
+    final waiting = updates.start(update);
+    await tester.pump();
+    expect(updates.progress.value, 0.25);
+    expect(requestedUrl, url);
+    await _lifecycle(AppLifecycleState.paused);
+
+    completed = true;
+    await tester.pump(const Duration(seconds: 5));
+    await updates.start(update);
+    expect(calls, ['begin', 'status']);
+
+    await _lifecycle(AppLifecycleState.resumed);
+    await tester.pump();
+    await waiting;
+    expect(calls, ['begin', 'status', 'status', 'install', 'clear']);
+    expect(installedPath, path);
+    expect(updates.progress.value, isNull);
+    expect(updates.hitch.value, isNull);
+  });
+
+  testWidgets(
+    'a fresh app picks up the queued APK and keeps install permission flow',
+    (tester) async {
+      final updates = Updates.forTesting();
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const path = '/cache/updates/Caldo-2.9.8.apk';
+      final calls = <String>[];
+      String? installedPath;
+      messenger.setMockMethodCallHandler(_downloadsChannel, (call) async {
+        calls.add(call.method);
+        switch (call.method) {
+          case 'current':
+            return jsonEncode({
+              'version': '2.9.8',
+              'file': 'https://example.com/Caldo-arm64.apk',
+              'urgent': false,
+              'notes': [
+                ['2.9.8', 'A fix'],
+              ],
+            });
+          case 'status':
+            return {'path': path};
+          case 'clear':
+            return null;
+          default:
+            fail('Unexpected download method ${call.method}');
+        }
+      });
+      messenger.setMockMethodCallHandler(_updatesChannel, (call) async {
+        calls.add(call.method);
+        installedPath = call.arguments['path'] as String;
+        return 'needs-permission';
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(_downloadsChannel, null);
+        messenger.setMockMethodCallHandler(_updatesChannel, null);
+        _updatesChannel.setMethodCallHandler(null);
+      });
+      await _lifecycle(AppLifecycleState.paused);
+      late final Timer timer;
+      runZoned(
+        updates.enable,
+        zoneSpecification: ZoneSpecification(
+          createPeriodicTimer: (_, parent, zone, duration, callback) {
+            return timer = parent.createPeriodicTimer(zone, duration, callback);
+          },
+        ),
+      );
+      try {
+        await tester.pump();
+        expect(calls, ['current']);
+        expect(await updates.check(), UpdateCheck.busy);
+        expect(updates.offered.value?.notes.single.text, 'A fix');
+        expect(updates.offered.value?.urgent, isFalse);
+
+        await _lifecycle(AppLifecycleState.resumed);
+        await tester.pump();
+        expect(calls, ['current', 'status', 'install', 'clear']);
+        expect(installedPath, path);
+        expect(updates.progress.value, isNull);
+        expect(updates.hitch.value, InstallHitch.allow);
+      } finally {
+        timer.cancel();
+      }
+    },
+  );
 
   test('the newest release is offered, with every skipped one\'s notes', () {
     final update = Updates.pick(
@@ -607,14 +758,14 @@ void main() {
     testWidgets('Update starts the installer flow and shows a failure', (
       tester,
     ) async {
-      const channel = MethodChannel('caldo/updates');
+      const channel = _downloadsChannel;
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       var attempts = 0;
       messenger.setMockMethodCallHandler(channel, (call) async {
-        expect(call.method, 'info');
+        expect(call.method, 'begin');
         attempts++;
-        return null;
+        throw PlatformException(code: 'update-download');
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       updates.offered.value = Update('2.9.7', file);
