@@ -3348,12 +3348,87 @@ void main() {
     await drainDatabase(tester);
   });
 
+  testWidgets('tab icons fill upward and reverse from their current fill', (
+    tester,
+  ) async {
+    await pumpScreen(tester, const HomeScreen());
+    final bar = find.byKey(tabBarKey);
+    Finder inBar(Finder matching) =>
+        find.descendant(of: bar, matching: matching);
+    final calendar = inBar(find.byType(CalendarGlyph));
+    final tasks = inBar(find.byType(TasksGlyph));
+
+    Rect clipOf(Finder glyph, {required bool filled}) {
+      final clip = inBar(
+        find.ancestor(
+          of: glyph.at(filled ? 1 : 0),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is ClipRect && widget.clipper != null,
+          ),
+        ),
+      );
+      return tester
+          .widget<ClipRect>(clip)
+          .clipper!
+          .getClip(tester.getSize(clip));
+    }
+
+    expect(tester.widget<CalendarGlyph>(calendar).selected, isFalse);
+    expect(tester.widget<TasksGlyph>(tasks).selected, isTrue);
+    await tester.tap(inBar(find.text('Calendar')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 45));
+
+    final calendarFill = clipOf(calendar, filled: true);
+    final calendarOutline = clipOf(calendar, filled: false);
+    final tasksFill = clipOf(tasks, filled: true);
+    expect(calendarFill.top, inExclusiveRange(0, calendarFill.bottom));
+    expect(calendarOutline.top, 0);
+    expect(calendarOutline.bottom, calendarFill.top);
+    expect(tester.widget<CalendarGlyph>(calendar.at(1)).selected, isTrue);
+
+    await tester.pump(const Duration(milliseconds: 45));
+    final moreCalendar = clipOf(calendar, filled: true);
+    final lessTasks = clipOf(tasks, filled: true);
+    expect(moreCalendar.top, lessThan(calendarFill.top));
+    expect(lessTasks.top, greaterThan(tasksFill.top));
+
+    await tester.tap(inBar(find.text('Tasks')));
+    await tester.pump();
+    expect(clipOf(calendar, filled: true), moreCalendar);
+    expect(clipOf(tasks, filled: true), lessTasks);
+    await tester.pump(const Duration(milliseconds: 45));
+    expect(clipOf(calendar, filled: true).top, greaterThan(moreCalendar.top));
+    expect(clipOf(tasks, filled: true).top, lessThan(lessTasks.top));
+    await tester.pumpAndSettle();
+    expect(tester.widget<CalendarGlyph>(calendar).selected, isFalse);
+    expect(tester.widget<TasksGlyph>(tasks).selected, isTrue);
+    await drainDatabase(tester);
+  });
+
   testWidgets('reduced motion switches tabs immediately', (tester) async {
     await pumpScreen(tester, const HomeScreen(), reduceMotion: true);
     await tester.tap(find.text('Calendar'));
     await tester.pump();
     expect(find.byType(TasksScreen), findsNothing);
     expect(tester.getTopLeft(find.byType(CalendarScreen)).dx, 0);
+    final bar = find.byKey(tabBarKey);
+    expect(
+      tester
+          .widget<CalendarGlyph>(
+            find.descendant(of: bar, matching: find.byType(CalendarGlyph)),
+          )
+          .selected,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<TasksGlyph>(
+            find.descendant(of: bar, matching: find.byType(TasksGlyph)),
+          )
+          .selected,
+      isFalse,
+    );
     await drainDatabase(tester);
   });
 
