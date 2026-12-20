@@ -139,28 +139,29 @@ void main() {
     }
     if (const bool.fromEnvironment('PERF_PHOTOS_ONLY')) {
       await Agents.instance.load();
-      final settings = tester
-          .element(find.byType(HomeScreen))
-          .read<SettingsProvider>();
-      unawaited(
-        tester
-            .state<NavigatorState>(find.byType(Navigator).last)
-            .push<void>(
-              MaterialPageRoute(
-                builder: (_) => const ChatScreen(chat: 'chat-0'),
-              ),
-            ),
-      );
+      final home = tester.element(find.byType(HomeScreen));
+      final settings = home.read<SettingsProvider>();
+      final tint = Effect(EffectKind.color, {'colour': 0x404378B4});
+      final glass = [
+        tint,
+        Effect(EffectKind.blur, {'radius': 20.0, 'brightness': 0.9}),
+      ];
+      var look = settings.look;
+      for (final surface in [
+        Surface.popups,
+        Surface.islands,
+        Surface.messageBar,
+      ]) {
+        look = look.withEffects(surface, glass);
+        for (final brightness in Brightness.values) {
+          look = look.withColour(surface, brightness, const Color(0x6616202B));
+        }
+      }
+      await settings.update(look: look);
+      unawaited(openChat(home, 'chat-0'));
       await _settle(tester);
-      await _photos(tester, part);
-      final blur = [Effect(EffectKind.blur)];
-      await settings.update(
-        look: settings.look
-            .withEffects(Surface.popups, blur)
-            .withEffects(Surface.dim, blur),
-      );
-      await _settle(tester);
-      await _photos(tester, (name, action) => part('blur: $name', action));
+      final chat = tester.element(find.byType(ChatScreen));
+      await _photos(tester, part, context: chat, requirePhotos: true);
       binding.reportData = {'parts': parts};
       Agents.instance.clientForTest = null;
       return;
@@ -261,28 +262,28 @@ void main() {
 /// through as thumbnails come in, and photos picked and let go.
 Future<void> _photos(
   WidgetTester tester,
-  Future<void> Function(String, Future<void> Function()) part,
-) async {
-  final context = tester.element(
-    find.byType(ChatScreen).evaluate().isEmpty
-        ? find.byType(HomeScreen)
-        : find.byType(ChatScreen).last,
-  );
+  Future<void> Function(String, Future<void> Function()) part, {
+  BuildContext? context,
+  bool requirePhotos = false,
+}) async {
+  final pickerContext = context ?? tester.element(find.byType(HomeScreen));
   await part('photos open', () async {
-    unawaited(showChatAttachmentPicker(context));
+    unawaited(showChatAttachmentPicker(pickerContext));
     await _frames(tester, 80);
   });
-  final sheet = find.byType(DraggableScrollableSheet);
+  if (requirePhotos) expect(find.byType(SliverGrid), findsOneWidget);
   final scroll = find.descendant(
-    of: sheet,
+    of: find.byType(DraggableScrollableSheet),
     matching: find.byType(CustomScrollView),
   );
+  final controller = tester.widget<CustomScrollView>(scroll).controller!;
   // The sheet first opens all the way, then its photos scroll.
   await part('photos scroll', () async {
     for (var i = 0; i < 3; i++) {
       await _drag(tester, tester.getCenter(scroll), const Offset(0, -260));
     }
-    for (var i = 0; i < 2; i++) {
+    // Keep these drags in the grid so closing is measured in its own phase.
+    for (var i = 0; i < 2 && controller.offset >= 150; i++) {
       await _drag(tester, tester.getCenter(scroll), const Offset(0, 150));
     }
   });
@@ -304,7 +305,7 @@ Future<void> _photos(
       }
     }
   });
-  await _back(tester);
+  await part('photos close', () => _back(tester));
 }
 
 /// A look as heavy as a user's: the ground a colour in a blend and noise

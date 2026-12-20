@@ -1176,12 +1176,44 @@ abstract final class Effects {
     required double ratio,
     double blurShare = 1,
     Placing? at,
+    bool opaqueBackdrop = false,
   }) {
     final (:rest, :tile) = foldNoise(effects, colour);
     final (:run, :over) = laidOver(rest);
+    final own = tile == null ? colour : const Color(0x00000000);
+    if (opaqueBackdrop && run.isNotEmpty && run.last.kind == EffectKind.blur) {
+      final blur = run.last;
+      final brightness = blur.number('brightness');
+      final before = run.take(run.length - 1);
+      if (brightness < 1 && before.every(_laidOver)) {
+        // A Gaussian of an opaque backdrop commutes with a flat tint.
+        // Dimming is then a black coat, so Impeller only filters the blur.
+        var tint = const Color(0x00000000);
+        for (final effect in before) {
+          tint = Color.alphaBlend(Color(effect['colour'] as int), tint);
+        }
+        tint = Color.alphaBlend(
+          Color.from(alpha: 1 - brightness, red: 0, green: 0, blue: 0),
+          tint,
+        );
+        for (final colour in over) {
+          tint = Color.alphaBlend(colour, tint);
+        }
+        tint = Color.alphaBlend(own, tint);
+        return (
+          stages: stages(
+            [blur.withValue('brightness', 1.0)],
+            ratio: ratio,
+            blurShare: blurShare,
+          ),
+          over: [tint],
+          tile: tile,
+        );
+      }
+    }
     return (
       stages: stages(run, ratio: ratio, blurShare: blurShare, at: at),
-      over: [...over, if (tile == null && colour.a > 0) colour],
+      over: [...over, if (own.a > 0) own],
       tile: tile,
     );
   }

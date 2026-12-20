@@ -323,27 +323,43 @@ void main() {
     expect(heading, findsNothing);
   });
 
-  testWidgets('gallery scrolls without backdrop filters with blur configured', (
-    tester,
-  ) async {
-    final look = Look.current;
-    Look.current = Look.defaults
-        .withEffects(Surface.popups, [Effect(EffectKind.blur)])
-        .withEffects(Surface.dim, [Effect(EffectKind.blur)]);
-    addTearDown(() => Look.current = look);
-    final ids = [for (var i = 0; i < 60; i++) '$i'];
-    await show(
+  for (final (label, tint) in [
+    ('translucent', const Color(0x6616202B)),
+    ('opaque', const Color(0xFF16202B)),
+  ]) {
+    testWidgets('gallery stays flat with a $label tint and blur configured', (
       tester,
-      (call) async => call.method == 'galleryPage' ? galleryOf(ids) : null,
-      (_) {},
-    );
-    expect(find.byType(BackdropFilter), findsNothing);
-    await tester.drag(find.text(s.attachmentGallery), const Offset(0, -250));
-    await tester.pumpAndSettle();
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -360));
-    await tester.pump();
-    expect(find.byType(BackdropFilter), findsNothing);
-  });
+    ) async {
+      final look = Look.current;
+      final blur = Effect(EffectKind.blur, {'radius': 20.0, 'brightness': 0.9});
+      Look.current = Look.defaults
+          .withColour(Surface.popups, Brightness.dark, tint)
+          .withEffects(Surface.popups, [
+            Effect(EffectKind.color, {'colour': 0x404378B4}),
+            blur,
+          ])
+          .withEffects(Surface.dim, [blur]);
+      addTearDown(() => Look.current = look);
+      final ids = [for (var i = 0; i < 60; i++) '$i'];
+      await show(
+        tester,
+        (call) async => call.method == 'galleryPage' ? galleryOf(ids) : null,
+        (_) {},
+      );
+      final filters = find.byType(BackdropFilter);
+      expect(filters, findsNothing);
+      final grid = find.byType(CustomScrollView);
+      await tester.drag(find.text(s.attachmentGallery), const Offset(0, -250));
+      await tester.pumpAndSettle();
+      await tester.drag(grid, const Offset(0, -360));
+      await tester.pump();
+      expect(
+        tester.widget<CustomScrollView>(grid).controller!.offset,
+        greaterThan(0),
+      );
+      expect(filters, findsNothing);
+    });
+  }
 
   testWidgets('only two thumbnail reads run and queued offscreen reads drop', (
     tester,
