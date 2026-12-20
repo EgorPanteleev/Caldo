@@ -1124,6 +1124,8 @@ class _WhileKeyboardDown extends StatelessWidget {
 }
 
 class _Tab extends StatelessWidget {
+  static const _iconSize = 24.0;
+
   final ScreenItem item;
   final bool selected;
 
@@ -1160,14 +1162,16 @@ class _Tab extends StatelessWidget {
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  if (item.glyph case final glyph?)
-                    glyph(selected, color)
-                  else
-                    Icon(
-                      selected ? item.activeIcon : item.icon,
-                      color: color,
-                      size: 22,
-                    ),
+                  SizedBox.square(
+                    dimension: _iconSize,
+                    child:
+                        item.glyph?.call(selected, color) ??
+                        Icon(
+                          selected ? item.activeIcon : item.icon,
+                          color: color,
+                          size: _iconSize,
+                        ),
+                  ),
                   if (dot)
                     Positioned(
                       top: -2,
