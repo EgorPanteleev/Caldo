@@ -8031,15 +8031,6 @@ IFS= read -r unused
       addTearDown(() => Look.current = Look.defaults);
       final s = S.forCode('en');
       await pump(tester, 'en', const NewChatScreen());
-      for (final label in [s.chatTitle, s.chatWhatToDo]) {
-        expect(
-          find.ancestor(
-            of: find.widgetWithText(TextField, label),
-            matching: find.byType(FieldSurface),
-          ),
-          findsOneWidget,
-        );
-      }
       await tester.tap(find.text(s.chatModel));
       await tester.pumpAndSettle();
       // The search over the models is one of the fields.
@@ -8076,46 +8067,142 @@ IFS= read -r unused
       ]);
       addTearDown(() => Look.current = Look.defaults);
       final s = S.forCode('en');
-      await pump(tester, 'en', const NewChatScreen());
-      final title = find.widgetWithText(TextField, s.chatTitle);
+      final provider = TaskProvider();
+      addTearDown(provider.dispose);
+      await pump(
+        tester,
+        'en',
+        ChangeNotifierProvider.value(
+          value: provider,
+          child: const NewChatScreen(
+            tasks: [Task(id: 1, listId: 1, title: 'Review', createdAt: 0)],
+          ),
+        ),
+      );
+      final instructions = find.widgetWithText(TextField, s.chatForEach);
+      expect(instructions, findsOneWidget);
       expect(
-        find.ancestor(of: title, matching: find.byType(BackdropFilter)),
+        find.ancestor(of: instructions, matching: find.byType(BackdropFilter)),
         findsNothing,
       );
       expect(
-        find.ancestor(of: title, matching: find.byType(ClipRRect)),
+        find.ancestor(of: instructions, matching: find.byType(ClipRRect)),
         findsNothing,
       );
       expect(
         find.descendant(
-          of: find.ancestor(of: title, matching: find.byType(FieldSurface)),
+          of: find.ancestor(
+            of: instructions,
+            matching: find.byType(FieldSurface),
+          ),
           matching: find.byType(BackdropFilter),
         ),
         findsNothing,
       );
     });
 
-    testWidgets('offers files with the first message where they are taken', (
-      tester,
-    ) async {
-      AgentWorker worker(bool files) => AgentWorker(
-        id: 'worker',
-        name: 'Worker',
-        seenAt: DateTime.now(),
-        dirs: const [],
-        agents: [
-          AgentKind(id: 'claude', label: 'Claude', files: files, held: true),
-        ],
-      );
-      Agents.instance.workers = [worker(true)];
-      await pump(tester, 'en', const NewChatScreen());
-      expect(find.byKey(const ValueKey('firstFilesAttach')), findsOneWidget);
+    for (final hasDraft in [false, true]) {
+      testWidgets(
+        hasDraft
+            ? 'Save carries supplied text and files into the composer'
+            : 'Save opens an untitled chat with an empty composer',
+        (tester) async {
+          final agents = Agents.instance;
+          final now = DateTime.now().toUtc().toIso8601String();
+          final worker = {
+            'id': 'w',
+            'name': 'Desk',
+            'seen_at': now,
+            'agents': [
+              {'id': 'claude', 'label': 'Claude', 'held': true, 'files': true},
+            ],
+          };
+          final rows = <Map<String, dynamic>>[];
+          final messages = <Map<String, dynamic>>[];
+          final client = (await tester.runAsync(
+            () async => SupabaseClient(
+              'https://example.invalid',
+              'anon',
+              authOptions: const AuthClientOptions(autoRefreshToken: false),
+              realtimeClientOptions: RealtimeClientOptions(
+                transport: (_, _) => throw StateError('Realtime unavailable'),
+                disconnectOnEmptyChannelsAfter: Duration.zero,
+              ),
+              httpClient: MockClient((request) async {
+                http.Response reply(Object data, [int status = 200]) =>
+                    http.Response(jsonEncode(data), status, request: request);
+                switch (request.url.pathSegments.last) {
+                  case 'workers':
+                    return reply([worker]);
+                  case 'chats':
+                    if (request.method == 'POST') {
+                      final row =
+                          jsonDecode(request.body) as Map<String, dynamic>;
+                      rows.add({...row, 'updated_at': now});
+                      return reply(rows.last, 201);
+                    }
+                    return reply(rows);
+                  case 'chat_in' when request.method == 'POST':
+                    messages.add(
+                      jsonDecode(request.body) as Map<String, dynamic>,
+                    );
+                    return reply({}, 201);
+                  default:
+                    return reply([]);
+                }
+              }),
+            ),
+          ))!;
+          agents
+            ..clientForTest = client
+            ..workers = [AgentWorker.fromJson(worker)]
+            ..chats = const [];
+          addTearDown(() async {
+            agents
+              ..clientForTest = null
+              ..chats = const [];
+            await client.dispose();
+          });
+          const file = Attachment(
+            file: 'recording/video.mp4',
+            name: 'video.mp4',
+            mime: 'video/mp4',
+          );
+          final draft = hasDraft ? 'Review this recording.' : '';
+          final s = S.forCode('en');
+          await pump(
+            tester,
+            'en',
+            NewChatScreen(draft: draft, files: [if (hasDraft) file]),
+          );
+          expect(find.byType(TextField), findsNothing);
+          expect(find.byKey(const ValueKey('firstFilesAttach')), findsNothing);
+          await tester.tap(find.text(s.save));
+          await tester.pumpAndSettle();
+          expect(rows.single['title'], '');
+          expect(rows.single['prompt'], '');
+          expect(rows.single['state'], 'waiting');
+          expect(rows.single, isNot(contains('files')));
+          expect(messages, isEmpty);
 
-      // A worker from before would say the words and leave the files.
-      Agents.instance.workers = [worker(false)];
-      await pump(tester, 'en', const NewChatScreen());
-      expect(find.byKey(const ValueKey('firstFilesAttach')), findsNothing);
-    });
+          final chat = find.byType(ChatScreen);
+          final composer = find.descendant(
+            of: chat,
+            matching: find.byType(TextField),
+          );
+          expect(tester.widget<TextField>(composer).controller!.text, draft);
+          expect(tester.widget<ChatScreen>(chat).files, [if (hasDraft) file]);
+          if (!hasDraft) {
+            await tester.enterText(composer, 'My first message');
+            await tester.pump();
+            await tester.tap(find.byTooltip(s.chatSendNow));
+            await tester.pumpAndSettle();
+            expect(messages.single['data'], 'My first message');
+          }
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
 
     for (final subchat in [true, false]) {
       testWidgets(
@@ -8262,6 +8349,7 @@ IFS= read -r unused
           }
 
           final sent = inserted.single;
+          expect(sent['title'], '');
           expect(sent['roles'], ['review']);
           expect(sent['prompt'], 'Review the work.');
           if (subchat) {
@@ -8953,9 +9041,7 @@ IFS= read -r unused
         );
         Agents.instance.projects = const [caldo, sync];
         await pump(tester, code, const NewChatScreen());
-        // Written as a task is: its title and what to do, then saved.
-        expect(find.byType(TextField), findsNWidgets(2));
-        expect(find.text(s.chatWhatToDo), findsOneWidget);
+        expect(find.byType(TextField), findsNothing);
         expect(find.text(s.save), findsOneWidget);
         await tester.tap(find.text(s.chatModel));
         await tester.pumpAndSettle();
@@ -9293,8 +9379,8 @@ IFS= read -r unused
         expect(find.byType(NewChatScreen), findsOneWidget);
         final form = tester.widget<NewChatScreen>(find.byType(NewChatScreen));
         expect(form.project, 'p');
-        expect(form.prompt, briefMessage(long));
-        expect(form.prompt, contains('300 lines'));
+        expect(form.draft, briefMessage(long));
+        expect(form.draft, contains('300 lines'));
       });
 
       testWidgets('sends tasks on in ${S.names[code]}', (tester) async {
@@ -9426,7 +9512,7 @@ IFS= read -r unused
         // Never begun from the form: started from its own screen.
         expect(find.text(s.save), findsOneWidget);
         expect(find.text(s.chatStartNow), findsNothing);
-        expect(find.text(s.chatWhatToDoHint), findsOneWidget);
+        expect(find.byType(TextField), findsNothing);
       });
 
       testWidgets('tells a chat left for later in ${S.names[code]}', (
@@ -10801,7 +10887,7 @@ IFS= read -r unused
         expect(find.text(s.newSubchat), findsOneWidget);
         expect(find.text('Build the release'), findsOneWidget);
         expect(find.text(s.subchatHint), findsOneWidget);
-        expect(find.byType(TextField), findsNWidgets(2));
+        expect(find.byType(TextField), findsNothing);
         // On its parent's computer and in its folder: neither is chosen.
         expect(find.text(s.chatWorker), findsNothing);
         expect(find.text(s.chatProject), findsNothing);
