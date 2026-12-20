@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../services/chat_files.dart';
 import 'asks_back.dart';
 import 'project_files.dart';
 import 'reach.dart';
@@ -1006,6 +1007,7 @@ class Given {
   final String name;
   final String mime;
   final int size;
+  final ChatFileShape? shape;
 
   const Given({
     required this.path,
@@ -1013,6 +1015,7 @@ class Given {
     required this.mime,
     this.size = 0,
     this.key,
+    this.shape,
   });
 
   /// As the chat shows it: the user's own name for it, not this computer's.
@@ -1021,6 +1024,8 @@ class Given {
     'mime': mime,
     'size': size,
     'key': ?key,
+    'width': ?shape?.width,
+    'height': ?shape?.height,
   };
 }
 

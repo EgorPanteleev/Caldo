@@ -10,6 +10,7 @@ import '../l10n/strings.dart';
 import '../mcp/allows.dart' show refusedByAuto;
 import '../mcp/usage.dart' show CarryOn, ChatUsage, CutOff;
 import '../services/agents.dart';
+import '../services/chat_files.dart';
 import '../services/chat_photos.dart';
 import '../services/chat_unread.dart';
 import '../theme/app_theme.dart';
@@ -1591,6 +1592,7 @@ class _ChatAttachments extends StatelessWidget {
                   feed: feed,
                   object: file['key'],
                   name: '${file['name']}',
+                  shape: ChatFiles.shapeIn(file),
                   right: right,
                   caption: identical(file, files.last) ? caption : '',
                   at: at,
@@ -1639,6 +1641,7 @@ class _ChatPhoto extends StatefulWidget {
   final TalkFeed feed;
   final String object;
   final String name;
+  final ChatFileShape? shape;
   final bool right;
   final String caption;
   final DateTime? at;
@@ -1650,6 +1653,7 @@ class _ChatPhoto extends StatefulWidget {
     required this.feed,
     required this.object,
     required this.name,
+    required this.shape,
     required this.right,
     required this.caption,
     required this.at,
@@ -1702,14 +1706,22 @@ class _ChatPhotoState extends State<_ChatPhoto> {
           initialData: widget.feed.knownPhoto(widget.object),
           builder: (context, snapshot) {
             final photo = snapshot.hasError ? null : snapshot.data;
-            final size = bounds.constrainSizeAndAttemptToPreserveAspectRatio(
-              photo == null
-                  ? const Size(180, 135)
-                  : Size(
+            final shape = widget.shape;
+            final ratio = shape == null
+                ? photo?.size.aspectRatio
+                : shape.width / shape.height;
+            // Hold the final frame while the download and decode finish.
+            // Match the portrait and landscape limits of an Instagram post.
+            final size = ratio == null
+                ? null
+                : bounds.constrainSizeAndAttemptToPreserveAspectRatio(
+                    Size(
                       bounds.maxWidth,
-                      bounds.maxWidth / photo.size.aspectRatio,
+                      bounds.maxWidth / ratio.clamp(.75, 1.91),
                     ),
-            );
+                  );
+            final width = size?.width ?? bounds.constrainWidth(180);
+            final overlayStamp = size != null && !hasCaption;
             final stamp = time == null
                 ? null
                 : SelectionContainer.disabled(
@@ -1718,7 +1730,7 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: hasCaption ? p.muted : Colors.white,
+                        color: overlayStamp ? Colors.white : p.muted,
                         fontSize: 11.5,
                       ),
                     ),
@@ -1732,15 +1744,21 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                 ),
               ),
             );
-            final thumbnail = photo == null
+            final loading = size == null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: _FileLabel(
+                        name: widget.name,
+                        icon: Icons.image_outlined,
+                      ),
+                    ),
+                  )
+                : Center(child: Icon(Icons.image_outlined, color: p.faint));
+            final thumbnail = photo == null || size == null
                 ? null
-                : ResizeImage(
-                    photo.image,
-                    width: (size.width * dpr).ceil().clamp(1, 4096),
-                    height: (size.height * dpr).ceil().clamp(1, 4096),
-                    policy: ResizeImagePolicy.fit,
-                  );
-            final preview = photo != null && thumbnail != null
+                : _thumbnail(photo, size, dpr);
+            final preview = thumbnail != null
                 ? InkWell(
                     onTap: () => showPhotoViewer(
                       context,
@@ -1753,7 +1771,9 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                     child: Image(
                       image: thumbnail,
                       semanticLabel: widget.name,
-                      fit: BoxFit.contain,
+                      fit: BoxFit.cover,
+                      frameBuilder: (context, child, frame, synchronous) =>
+                          frame == null ? loading : child,
                       errorBuilder: (_, _, _) =>
                           InkWell(onTap: _retry, child: fallback),
                     ),
@@ -1765,7 +1785,7 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                     ).refreshIndicatorSemanticLabel,
                     child: InkWell(onTap: _retry, child: fallback),
                   )
-                : Center(child: Icon(Icons.image_outlined, color: p.faint));
+                : loading;
 
             // The user's own in their bubble's surface, an agent's among
             // its cards.
@@ -1782,15 +1802,13 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: SizedBox(
-                  width: hasCaption && size.width < 130
-                      ? bounds.constrainWidth(130)
-                      : size.width,
+                  width: width,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       SelectionContainer.disabled(
                         child: SizedBox(
-                          height: size.height,
+                          height: size?.height ?? 48,
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
@@ -1801,13 +1819,13 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                                       onLongPress: () => onActions(context),
                                       child: preview,
                                     ),
-                              if (!hasCaption && stamp != null)
+                              if (overlayStamp && stamp != null)
                                 Positioned(
                                   right: 6,
                                   bottom: 6,
                                   child: ConstrainedBox(
                                     constraints: BoxConstraints(
-                                      maxWidth: (size.width - 12).clamp(
+                                      maxWidth: (width - 12).clamp(
                                         0,
                                         double.infinity,
                                       ),
@@ -1831,15 +1849,15 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                           ),
                         ),
                       ),
-                      if (hasCaption)
+                      if (hasCaption || (!overlayStamp && stamp != null))
                         Padding(
                           padding: const EdgeInsets.fromLTRB(10, 7, 10, 6),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              if (widget.right)
+                              if (hasCaption && widget.right)
                                 _MessageWords(text: caption)
-                              else
+                              else if (hasCaption)
                                 _Answer(text: caption),
                               if (stamp != null)
                                 Align(
@@ -1860,6 +1878,19 @@ class _ChatPhotoState extends State<_ChatPhoto> {
           },
         );
       },
+    );
+  }
+
+  ImageProvider _thumbnail(ChatPhoto photo, Size frame, double dpr) {
+    // Decode at the scale of the visible crop while retaining the whole
+    // thumbnail for the full-screen viewer's loading state.
+    final visible = applyBoxFit(BoxFit.cover, photo.size, frame).source;
+    final scale = visible.isEmpty ? 0.0 : frame.width * dpr / visible.width;
+    return ResizeImage(
+      photo.image,
+      width: (photo.size.width * scale).ceil().clamp(1, 4096),
+      height: (photo.size.height * scale).ceil().clamp(1, 4096),
+      policy: ResizeImagePolicy.fit,
     );
   }
 }

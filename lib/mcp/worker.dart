@@ -1298,6 +1298,7 @@ class Worker {
           mime: mime,
           size: size,
           key: keep ? key : null,
+          shape: keep ? ChatFiles.shapeIn(f) : null,
         ),
       );
     }
