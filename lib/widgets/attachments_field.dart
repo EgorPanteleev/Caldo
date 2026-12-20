@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../utils/platform.dart';
 import '../theme/effects.dart';
 import 'control_motion.dart';
+import 'photo_viewer.dart';
 import 'surface_box.dart';
 
 /// A task's attachments in the form: its photos as a row of thumbnails, its
@@ -350,16 +351,9 @@ Future<void> showAttachedPhotos(
   final shown = images.where(Attachments.instance.has).toList();
   final start = shown.indexOf(first);
   if (start < 0) return Future.value();
-  return Navigator.of(context).push(
-    PageRouteBuilder<void>(
-      opaque: true,
-      barrierColor: Colors.black,
-      transitionDuration: const Duration(milliseconds: 200),
-      reverseTransitionDuration: const Duration(milliseconds: 160),
-      pageBuilder: (_, _, _) => _Photos(images: shown, start: start),
-      transitionsBuilder: (_, animation, _, child) =>
-          FadeTransition(opacity: animation, child: child),
-    ),
+  return showPhotoRoute(
+    context,
+    builder: (_) => _Photos(images: shown, start: start),
   );
 }
 
@@ -395,20 +389,22 @@ class _PhotosState extends State<_Photos> {
             controller: _pages,
             itemCount: widget.images.length,
             onPageChanged: (i) => setState(() => _at = i),
-            itemBuilder: (_, i) => InteractiveViewer(
-              maxScale: 5,
-              child: Center(
-                child: Image.file(
-                  Attachments.instance.fileOf(widget.images[i])!,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const Icon(
-                    Icons.broken_image_outlined,
-                    color: Colors.white54,
-                    size: 40,
-                  ),
+            itemBuilder: (context, i) {
+              final attachment = widget.images[i];
+              final source = FileImage(
+                Attachments.instance.fileOf(attachment)!,
+              );
+              final dpr = MediaQuery.devicePixelRatioOf(context);
+              return PhotoViewport(
+                image: () => source,
+                preview: ResizeImage(
+                  source,
+                  width: (_Thumb.side * dpr).round(),
                 ),
-              ),
-            ),
+                previewSide: _Thumb.side,
+                name: attachment.name,
+              );
+            },
           ),
           // A shade behind the bar, so its white reads over a white photo.
           Positioned(

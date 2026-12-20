@@ -122,7 +122,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   }
 
   /// Opens [photo] whole, with its mark in the head to pick it from there.
-  Future<void> _view(GalleryPhoto photo) async {
+  Future<void> _view(GalleryPhoto photo, ImageProvider thumbnail) async {
     final screen = MediaQuery.sizeOf(context).longestSide;
     final image = _GalleryImage(
       photo,
@@ -131,6 +131,8 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     await showPhotoViewer(
       context,
       image: () => image,
+      preview: thumbnail,
+      previewSide: 145,
       name: photo.name,
       action: ValueListenableBuilder(
         valueListenable: _selection,
@@ -372,7 +374,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                     photo: photo,
                     thumbnail: thumbnail,
                     selection: _selection,
-                    onOpen: _busy ? null : () => _view(photo),
+                    onOpen: _busy ? null : () => _view(photo, thumbnail),
                     onPick: _busy ? null : () => _toggle(photo.id),
                   );
                 },

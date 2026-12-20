@@ -1578,7 +1578,8 @@ IFS= read -r unused
     await tester.longPress(photo('reply.png'));
     expect(messageActions, ['reply']);
     await tester.tap(photo('reply.png'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(messageActions, ['reply']);
     expect(find.byType(InteractiveViewer), findsOneWidget);
     expect(find.text('reply.png'), findsOneWidget);
@@ -1594,12 +1595,12 @@ IFS= read -r unused
       FontWeight.w700,
     );
     await tester.tap(find.byType(InteractiveViewer));
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(find.text('reply.png'), findsNothing);
     expect(viewerCaption, findsNothing);
     expect(find.byType(InteractiveViewer), findsOneWidget);
     await tester.tap(find.byType(InteractiveViewer));
-    await tester.pumpAndSettle();
+    await tester.pump();
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(find.byType(InteractiveViewer), findsNothing);
@@ -6794,11 +6795,19 @@ IFS= read -r unused
       expect(find.byTooltip(s.chatSendNow), findsOneWidget);
 
       await tester.tap(find.text(photo.name));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
 
       final viewer = find.byType(InteractiveViewer);
-      final image = find.descendant(of: viewer, matching: find.byType(Image));
-      expect(tester.widget<Image>(image).image, FileImage(copy));
+      final image = find.descendant(
+        of: viewer,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Image && widget.semanticLabel == photo.name,
+        ),
+      );
+      final fitted = tester.widget<Image>(image).image as ResizeImage;
+      expect(fitted.imageProvider, FileImage(copy));
+      expect(fitted.policy, ResizeImagePolicy.fit);
       expect(
         find.descendant(
           of: find.byType(Dialog),
