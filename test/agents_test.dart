@@ -5078,7 +5078,9 @@ IFS= read -r unused
       final row = <String, dynamic>{
         'id': id,
         'title': '',
-        'prompt': 'First message\nMore details',
+        'prompt': '',
+        'first_message_excerpt':
+            'First message from the chat composer\nMore details',
         'agent': 'codex',
         'mode': 'chat',
         'state': 'ended',
@@ -5140,8 +5142,12 @@ IFS= read -r unused
       }
 
       await pump(tester, 'en', const ChatScreen(chat: id));
-      expect(find.text('First message'), findsOneWidget);
+      expect(find.text('First message from the chat composer'), findsOneWidget);
       await openRename();
+      expect(
+        tester.widget<TextField>(field).decoration!.hintText,
+        'First message from the chat composer',
+      );
       await tester.enterText(field, '  A shorter title  ');
       await tester.tap(find.text(s.save));
       await tester.pumpAndSettle();
@@ -5168,7 +5174,7 @@ IFS= read -r unused
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(dialog, findsNothing);
-      expect(find.text('First message'), findsOneWidget);
+      expect(find.text('First message from the chat composer'), findsOneWidget);
       expect(writes.last, {'title': ''});
       expect(writes, hasLength(2));
       await tester.pumpWidget(const SizedBox.shrink());

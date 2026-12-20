@@ -12,6 +12,7 @@
 // file Firebase hands out, whole.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { chatTitle } from "./chat_title.ts";
 import { send, type ServiceAccount } from "./fcm.ts";
 
 const kinds = ["waiting", "asking", "said"];
@@ -24,14 +25,6 @@ const answer = (body: unknown, status = 200) =>
 
 const clip = (text: string, most: number) =>
   text.length <= most ? text : `${text.slice(0, most - 1).trimEnd()}…`;
-
-/** What the app calls a chat: its title, else its first message's line. */
-function nameOf(chat: { title?: string; prompt?: string }): string {
-  const title = (chat.title ?? "").trim();
-  if (title) return clip(title, 80);
-  const line = (chat.prompt ?? "").trim().split("\n")[0];
-  return line ? clip(line, 80) : "Chat";
-}
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return answer({ error: "POST only" }, 405);
@@ -58,11 +51,23 @@ Deno.serve(async (req) => {
       auth: { persistSession: false },
     },
   );
-  const { data: chat, error } = await db
-    .from("chats")
-    .select("id, title, prompt, muted")
-    .eq("id", ask.chat)
-    .maybeSingle();
+  const readChat = (excerpt: string) =>
+    db
+      .from("chats")
+      .select(`id, title, prompt, muted${excerpt}`)
+      .eq("id", ask.chat)
+      .maybeSingle<{
+        id: string;
+        title: string;
+        prompt: string;
+        muted: boolean;
+        first_message_excerpt?: string | null;
+      }>();
+  const current = await readChat(", first_message_excerpt");
+  const { data: chat, error } = current.error?.code === "42703" &&
+      current.error.message.includes("first_message_excerpt")
+    ? await readChat("")
+    : current;
   if (error) return answer({ error: error.message }, 500);
   if (!chat) return answer({ error: "No such chat" }, 404);
   // Muted, a chat's waiting goes untold, but not its agent's own word.
@@ -77,7 +82,7 @@ Deno.serve(async (req) => {
   const data = {
     chat: chat.id,
     kind,
-    title: nameOf(chat),
+    title: clip(chatTitle(chat), 80),
     text: clip(typeof ask.text === "string" ? ask.text.trim() : "", 1000),
   };
   let sent = 0;

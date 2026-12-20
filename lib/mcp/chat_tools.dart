@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:supabase/supabase.dart';
 
 import '../services/chat_files.dart';
+import '../utils/chat_title.dart';
 import 'agents.dart';
 import 'book.dart' show newUuid;
 import 'remote.dart';
@@ -126,14 +127,19 @@ class SupabaseChatDesk implements ChatDesk {
   Future<SupabaseClient> get _db => remote.signedIn();
 
   @override
-  Future<List<Map<String, dynamic>>> chats() async => (await _db)
-      .from('chats')
-      .select(
-        'id, title, prompt, agent, model, state, mode, dir, worker_id, '
-        'project_id, parent_id, updated_at',
-      )
-      .order('updated_at', ascending: false)
-      .limit(200);
+  Future<List<Map<String, dynamic>>> chats() async {
+    final db = await _db;
+    return readWithFirstMessage(
+      (excerpt) async => db
+          .from('chats')
+          .select(
+            'id, title, prompt, agent, model, state, mode, dir, worker_id, '
+            'project_id, parent_id, updated_at$excerpt',
+          )
+          .order('updated_at', ascending: false)
+          .limit(200),
+    );
+  }
 
   @override
   Future<List<Map<String, dynamic>>> workers() async =>
@@ -437,10 +443,8 @@ class ChatTools {
   static String _short(String id) => id.substring(0, min(8, id.length));
 
   static String _titleOf(Map chat) {
-    final title = '${chat['title'] ?? ''}'.trim();
-    if (title.isNotEmpty) return title;
-    final prompt = '${chat['prompt'] ?? ''}'.trim().split('\n').first;
-    return prompt.isEmpty ? 'untitled' : clip(prompt, 60);
+    final title = chatTitleFromRow(chat);
+    return title.isEmpty ? 'untitled' : title;
   }
 
   Future<Map<String, dynamic>> _chat(Object? id) async {
