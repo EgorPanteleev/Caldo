@@ -323,6 +323,112 @@ void main() {
     expect(heading, findsNothing);
   });
 
+  testWidgets('one drag moves between Gallery expansion and grid scrolling', (
+    tester,
+  ) async {
+    final ids = [for (var i = 0; i < 60; i++) '$i'];
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(ids) : null,
+      (_) {},
+    );
+    final grid = find.byKey(chatGalleryGridKey);
+    final scroll = tester.widget<CustomScrollView>(grid).controller!;
+    final heading = find.text(s.attachmentGallery);
+    final initial = tester.getTopLeft(heading).dy;
+    final drag = await tester.startGesture(tester.getCenter(grid));
+    await drag.moveBy(const Offset(0, -22));
+    await drag.moveBy(const Offset(0, -55));
+    await tester.pump();
+    expect(tester.getTopLeft(heading).dy, lessThan(initial));
+    expect(scroll.offset, 0);
+
+    await drag.moveBy(const Offset(0, -260));
+    await tester.pump();
+    final expanded = tester.getTopLeft(heading).dy;
+    expect(scroll.offset, greaterThan(0));
+    await drag.moveBy(Offset(0, scroll.offset + 80));
+    await tester.pump();
+    expect(scroll.offset, closeTo(0, 0.1));
+    expect(tester.getTopLeft(heading).dy, closeTo(expanded + 80, 1));
+
+    await drag.moveBy(const Offset(0, -120));
+    await tester.pump();
+    expect(tester.getTopLeft(heading).dy, closeTo(expanded, 1));
+    expect(scroll.offset, closeTo(40, 1));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(heading, findsOneWidget);
+  });
+
+  testWidgets('Gallery dismissal waits for release and can be reversed', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      (call) async =>
+          call.method == 'galleryPage' ? galleryOf(['1', '2', '3']) : null,
+      (_) {},
+    );
+    final heading = find.text(s.attachmentGallery);
+    await tester.drag(heading, const Offset(0, -250));
+    await tester.pumpAndSettle();
+    final expanded = tester.getTopLeft(heading).dy;
+    final pull = await tester.startGesture(tester.getCenter(tile('1')));
+    await pull.moveBy(const Offset(0, 22));
+    await pull.moveBy(const Offset(0, 140));
+    await tester.pump();
+    final lowest = tester.getTopLeft(heading).dy;
+    expect(lowest, greaterThan(expanded + 64));
+    await pull.moveBy(const Offset(0, -32));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(tester.getTopLeft(heading).dy, closeTo(lowest - 32, 1));
+    await pull.up();
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(heading).dy, closeTo(expanded, 1));
+
+    final close = await tester.startGesture(tester.getCenter(heading));
+    await close.moveBy(const Offset(0, 22));
+    await close.moveBy(const Offset(0, 140));
+    await tester.pump();
+    final releasedAt = tester.getTopLeft(heading).dy;
+    await close.up();
+    await tester.pump();
+    expect(tester.getTopLeft(heading).dy, closeTo(releasedAt, 1));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getTopLeft(heading).dy, greaterThan(releasedAt));
+    await tester.pumpAndSettle();
+    expect(heading, findsNothing);
+  });
+
+  testWidgets('the Gallery handle can reverse and scroll in one gesture', (
+    tester,
+  ) async {
+    final ids = [for (var i = 0; i < 60; i++) '$i'];
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(ids) : null,
+      (_) {},
+    );
+    final heading = find.text(s.attachmentGallery);
+    final initial = tester.getTopLeft(heading).dy;
+    final drag = await tester.startGesture(tester.getCenter(heading));
+    await drag.moveBy(const Offset(0, 22));
+    await drag.moveBy(const Offset(0, 90));
+    await tester.pump();
+    expect(tester.getTopLeft(heading).dy, greaterThan(initial + 64));
+    await drag.moveBy(const Offset(0, -340));
+    await tester.pump();
+    final grid = tester.widget<CustomScrollView>(
+      find.byKey(chatGalleryGridKey),
+    );
+    expect(tester.getTopLeft(heading).dy, lessThan(initial));
+    expect(grid.controller!.offset, greaterThan(0));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(heading, findsOneWidget);
+  });
+
   for (final (label, tint) in [
     ('translucent', const Color(0x6616202B)),
     ('opaque', const Color(0xFF16202B)),

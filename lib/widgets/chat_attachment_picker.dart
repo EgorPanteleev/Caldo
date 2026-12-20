@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
+import 'package:flutter/gestures.dart' show Drag;
 import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
@@ -14,12 +14,20 @@ import 'photo_viewer.dart';
 import 'popups.dart';
 import 'surface_box.dart';
 
+const chatGalleryGridKey = Key('chat-gallery-grid');
+
 Future<Picked?> showChatAttachmentPicker(BuildContext context) {
   return showDimmedSheet<Picked>(
     context: context,
     isScrollControlled: true,
     enableDrag: false,
     dimEffects: false,
+    motion: MediaQuery.disableAnimationsOf(context)
+        ? AnimationStyle.noAnimation
+        : const AnimationStyle(
+            duration: Duration(milliseconds: 240),
+            reverseDuration: Duration(milliseconds: 220),
+          ),
     builder: (_) => const _ChatAttachmentPicker(),
   );
 }
@@ -32,11 +40,12 @@ class _ChatAttachmentPicker extends StatefulWidget {
 }
 
 class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   final _attachments = Attachments.instance;
   final _photos = <GalleryPhoto>[];
   final _listedIds = <String>{};
-  final _sheet = DraggableScrollableController();
+  late final AnimationController _extent;
+  late final _GalleryScrollController _scroll;
   // In the order picked, which is the order they are sent in. Only a
   // notifier, never this state: a pick rebuilds the tiles whose number
   // changed and the footer, not the grid.
@@ -50,10 +59,12 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   bool _busy = false;
   bool _more = true;
   bool _closing = false;
-  int? _dragPointer;
-  double _highestExtent = 0;
-  VelocityTracker? _dragVelocity;
-  PointerDownEvent? _handleStart;
+  double _maximum = 0;
+  double _minimum = 0;
+  double _peak = 0;
+  double _lowest = 0;
+  bool _expanded = false;
+  Drag? _handleDrag;
   // The library may change while a page is in flight, for example when the
   // app resumes after Android changes which photos it can see.
   int _offset = 0;
@@ -62,6 +73,12 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   @override
   void initState() {
     super.initState();
+    _extent = AnimationController.unbounded(vsync: this);
+    _scroll = _GalleryScrollController(
+      beginPull: _beginPull,
+      resize: _resize,
+      endPull: _endPull,
+    );
     WidgetsBinding.instance.addObserver(this);
     _loadPage();
   }
@@ -69,7 +86,8 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _sheet.dispose();
+    _extent.dispose();
+    _scroll.dispose();
     _selection.dispose();
     for (final thumbnail in _thumbnails) {
       thumbnail.evict();
@@ -188,64 +206,70 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     );
   }
 
-  bool _atExtent(DraggableScrollableNotification notice) {
-    if (notice.extent == notice.minExtent) _dismiss();
-    if (_dragPointer != null) {
-      _highestExtent = math.max(_highestExtent, notice.extent);
-      if (_pullDistance >= 64) _dismiss();
+  double get _extra => _extent.value.clamp(_minimum, _maximum);
+
+  void _beginPull() {
+    _extent.stop();
+    _peak = _lowest = _extra;
+  }
+
+  /// Uses as much of the drag as the sheet can take and returns the remainder.
+  double _resize(double delta) {
+    if (_closing) return 0;
+    final before = _extra;
+    final next = (before - delta).clamp(_minimum, _maximum);
+    if (next != before) _extent.value = next;
+    if (next > _peak) _peak = _lowest = next;
+    _lowest = math.min(_lowest, next);
+    return delta - (before - next);
+  }
+
+  /// Returns true if the sheet consumes the release as well as the drag.
+  bool _endPull(double velocity, {bool cancelled = false}) {
+    if (_closing) return true;
+    final extra = _extra;
+    if (extra == _maximum) {
+      _expanded = true;
+      return false;
     }
-    return false;
-  }
-
-  // Count movement of the sheet after the grid hands off the drag at its top.
-  double get _pullDistance => _sheet.sizeToPixels(_highestExtent - _sheet.size);
-
-  void _startPull(PointerDownEvent event) {
-    if (_dragPointer != null || _busy || !_sheet.isAttached) return;
-    _dragPointer = event.pointer;
-    _highestExtent = _sheet.size;
-    _dragVelocity = VelocityTracker.withKind(event.kind)
-      ..addPosition(event.timeStamp, event.position);
-  }
-
-  void _movePull(PointerMoveEvent event) {
-    if (event.pointer == _dragPointer) {
-      _dragVelocity!.addPosition(event.timeStamp, event.position);
+    final pull = _peak - extra;
+    final turnedUp = velocity > 0 || (velocity >= 0 && extra - _lowest >= 12);
+    if (!cancelled &&
+        !turnedUp &&
+        !_busy &&
+        (pull >= 64 || (pull >= 24 && velocity < -650))) {
+      _dismiss();
+      return true;
     }
-  }
 
-  void _endPull(PointerEvent event) {
-    if (event.pointer != _dragPointer) return;
-    if (event is PointerUpEvent && _sheet.isAttached && _pullDistance >= 24) {
-      final tracker = _dragVelocity!
-        ..addPosition(event.timeStamp, event.position);
-      final velocity = tracker.getVelocity().pixelsPerSecond;
-      if (velocity.dy > 650 && velocity.dy > velocity.dx.abs()) _dismiss();
+    _expanded =
+        _expanded ||
+        _peak >= _maximum ||
+        (!cancelled && (extra > _maximum / 2 || velocity > 650));
+    final target = _expanded ? _maximum : 0.0;
+    if (extra != target) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _extent.value = target;
+      } else {
+        _extent.animateTo(
+          target,
+          duration: Duration(
+            milliseconds: (150 + (target - extra).abs() * 0.35).round().clamp(
+              150,
+              240,
+            ),
+          ),
+          curve: Curves.easeOutCubic,
+        );
+      }
     }
-    _dragPointer = null;
-    _dragVelocity = null;
-  }
-
-  void _pullHandle(PointerMoveEvent event) {
-    final start = _handleStart;
-    if (start == null || start.pointer != event.pointer) return;
-    final drag = event.position - start.position;
-    if (drag.dy >= 64 && drag.dy > drag.dx.abs()) _dismiss();
+    return true;
   }
 
   void _dismiss() {
-    if (_busy || _closing) return;
+    if (_busy || _closing || ModalRoute.of(context)?.isCurrent != true) return;
     _closing = true;
-    // Extent notifications can arrive during layout.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (!_busy && ModalRoute.of(context)?.isCurrent == true) {
-        Navigator.of(context).pop();
-      } else {
-        _closing = false;
-      }
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
+    Navigator.of(context).pop();
   }
 
   @override
@@ -275,23 +299,20 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
         base;
     return PopScope(
       canPop: !_busy,
-      child: Listener(
-        onPointerDown: _startPull,
-        onPointerMove: _movePull,
-        onPointerUp: _endPull,
-        onPointerCancel: _endPull,
-        child: NotificationListener<DraggableScrollableNotification>(
-          onNotification: _atExtent,
-          child: DraggableScrollableSheet(
-            controller: _sheet,
-            expand: false,
-            minChildSize: short ? 0.70 : 0.42,
-            initialChildSize: short ? 0.89 : 0.64,
-            maxChildSize: 0.94,
-            shouldCloseOnMinExtent: false,
-            snap: true,
-            snapSizes: [short ? 0.89 : 0.64],
-            builder: (context, scroll) => Material(
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final initial = bounds.maxHeight * (short ? 0.89 : 0.64);
+          final gridWidth = math.max(
+            0.0,
+            bounds.maxWidth - MediaQuery.paddingOf(context).horizontal,
+          );
+          _maximum = bounds.maxHeight * 0.94 - initial;
+          _minimum = -initial * 0.5;
+          return ValueListenableBuilder(
+            valueListenable: _extent,
+            builder: (_, _, child) =>
+                SizedBox(height: initial + _extra, child: child),
+            child: Material(
               color: fill,
               shape: RoundedRectangleBorder(
                 side: BorderSide(color: p.border),
@@ -302,12 +323,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                 top: false,
                 child: Column(
                   children: [
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, bounds) =>
-                            _gallery(scroll, p, s, fill, bounds.maxWidth),
-                      ),
-                    ),
+                    Expanded(child: _gallery(p, s, fill, gridWidth)),
                     ValueListenableBuilder(
                       valueListenable: _selection,
                       builder: (context, selected, _) =>
@@ -317,8 +333,8 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -377,13 +393,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     ),
   );
 
-  Widget _gallery(
-    ScrollController scroll,
-    AppPalette p,
-    S s,
-    Color fill,
-    double width,
-  ) {
+  Widget _gallery(AppPalette p, S s, Color fill, double width) {
     const inset = 8.0;
     const spacing = 4.0;
     final gridWidth = math.max(0.0, width - 2 * inset);
@@ -399,16 +409,22 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
         return false;
       },
       child: CustomScrollView(
-        controller: scroll,
+        key: chatGalleryGridKey,
+        controller: _scroll,
         cacheExtent: 145,
         physics: const _GalleryScrollPhysics(),
         slivers: [
           PinnedHeaderSliver(
-            child: Listener(
-              onPointerDown: (event) => _handleStart = event,
-              onPointerMove: _pullHandle,
-              onPointerUp: (_) => _handleStart = null,
-              onPointerCancel: (_) => _handleStart = null,
+            child: GestureDetector(
+              onVerticalDragStart: (details) {
+                _handleDrag = _scroll.dragHandle(
+                  details,
+                  () => _handleDrag = null,
+                );
+              },
+              onVerticalDragUpdate: (details) => _handleDrag?.update(details),
+              onVerticalDragEnd: (details) => _handleDrag?.end(details),
+              onVerticalDragCancel: () => _handleDrag?.cancel(),
               child: RepaintBoundary(child: _header(p, s, fill)),
             ),
           ),
@@ -560,6 +576,111 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       ),
     ),
   );
+}
+
+typedef _EndGalleryPull = bool Function(double velocity, {bool cancelled});
+
+class _GalleryScrollController extends ScrollController {
+  final VoidCallback beginPull;
+  final double Function(double) resize;
+  final _EndGalleryPull endPull;
+
+  _GalleryScrollController({
+    required this.beginPull,
+    required this.resize,
+    required this.endPull,
+  });
+
+  Drag? dragHandle(DragStartDetails details, VoidCallback didCancel) =>
+      hasClients
+      ? (position as _GalleryScrollPosition).dragHandle(details, didCancel)
+      : null;
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _GalleryScrollPosition(
+    physics: physics,
+    context: context,
+    oldPosition: oldPosition,
+    controller: this,
+  );
+}
+
+class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
+  final _GalleryScrollController controller;
+  bool _fromHandle = false;
+
+  _GalleryScrollPosition({
+    required super.physics,
+    required super.context,
+    super.oldPosition,
+    required this.controller,
+  });
+
+  @override
+  Drag drag(DragStartDetails details, VoidCallback dragCancelCallback) {
+    _fromHandle = false;
+    return _beginDrag(details, dragCancelCallback);
+  }
+
+  Drag dragHandle(DragStartDetails details, VoidCallback dragCancelCallback) {
+    _fromHandle = true;
+    return _beginDrag(details, dragCancelCallback);
+  }
+
+  Drag _beginDrag(DragStartDetails details, VoidCallback dragCancelCallback) {
+    controller.beginPull();
+    return _GalleryDrag(
+      super.drag(details, dragCancelCallback),
+      controller.endPull,
+    );
+  }
+
+  @override
+  void applyUserOffset(double delta) {
+    if (delta > 0 && !_fromHandle && pixels > minScrollExtent) {
+      final toTop = pixels - minScrollExtent;
+      if (delta <= toTop) {
+        super.applyUserOffset(delta);
+        return;
+      }
+      super.applyUserOffset(toTop);
+      delta -= toTop;
+    }
+
+    // Keep the part of this input update that crosses the boundary between
+    // the grid and the sheet. It belongs to the same finger movement.
+    final remainder = controller.resize(delta);
+    if (remainder < 0) super.applyUserOffset(remainder);
+  }
+}
+
+class _GalleryDrag extends Drag {
+  final Drag scroll;
+  final _EndGalleryPull finish;
+
+  _GalleryDrag(this.scroll, this.finish);
+
+  @override
+  void update(DragUpdateDetails details) => scroll.update(details);
+
+  @override
+  void end(DragEndDetails details) {
+    if (finish(-details.primaryVelocity!)) {
+      scroll.cancel();
+    } else {
+      scroll.end(details);
+    }
+  }
+
+  @override
+  void cancel() {
+    finish(0, cancelled: true);
+    scroll.cancel();
+  }
 }
 
 /// Keep the built-in image deferral active through fast flings on high-DPI
