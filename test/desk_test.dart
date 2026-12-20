@@ -109,6 +109,8 @@ void main() {
   Finder cardOf(String title) =>
       find.ancestor(of: find.text(title), matching: find.byType(TaskCard));
 
+  Size navigationGlyphSize(Key key) => Size.square(key == tabBarKey ? 24 : 22);
+
   testWidgets('a wide window has the sidebar, and a narrow one the tab bar', (
     tester,
   ) async {
@@ -151,7 +153,7 @@ void main() {
     Future<void> expectCards(Key key, {required bool selected}) async {
       final glyph = inNavigation(key, find.byType(TasksGlyph));
       const size = Size.square(22);
-      expect(tester.getSize(glyph), size);
+      expect(tester.getSize(glyph), navigationGlyphSize(key));
       final palette = AppTheme.of(tester.element(glyph));
       expect(
         tester.widget<TasksGlyph>(glyph).color,
@@ -217,7 +219,7 @@ void main() {
     Future<void> expectCalendar(Key key, {required bool selected}) async {
       final glyph = inNavigation(key, find.byType(CalendarGlyph));
       const size = Size.square(22);
-      expect(tester.getSize(glyph), size);
+      expect(tester.getSize(glyph), navigationGlyphSize(key));
       final palette = AppTheme.of(tester.element(glyph));
       expect(
         tester.widget<CalendarGlyph>(glyph).color,
@@ -277,7 +279,7 @@ void main() {
 
     Future<void> expectPadlock(Key key, {required bool selected}) async {
       final glyph = inNavigation(key, find.byType(VaultGlyph));
-      expect(tester.getSize(glyph), const Size.square(22));
+      expect(tester.getSize(glyph), navigationGlyphSize(key));
       final palette = AppTheme.of(tester.element(glyph));
       expect(
         tester.widget<VaultGlyph>(glyph).color,
@@ -346,7 +348,7 @@ void main() {
 
     Future<void> expectTerminal(Key key, {required bool selected}) async {
       final glyph = inNavigation(key, find.byType(AgentsGlyph));
-      expect(tester.getSize(glyph), const Size.square(22));
+      expect(tester.getSize(glyph), navigationGlyphSize(key));
       final palette = AppTheme.of(tester.element(glyph));
       expect(
         tester.widget<AgentsGlyph>(glyph).color,
@@ -412,7 +414,7 @@ void main() {
       final gear = inNavigation(key, find.byType(SettingsGlyph));
       expect(gear, findsOneWidget);
       const size = Size.square(22);
-      expect(tester.getSize(gear), size);
+      expect(tester.getSize(gear), navigationGlyphSize(key));
       final palette = AppTheme.of(tester.element(gear));
       expect(
         tester.widget<SettingsGlyph>(gear).color,
