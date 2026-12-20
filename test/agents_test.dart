@@ -5073,6 +5073,107 @@ IFS= read -r unused
       await tester.pump(const Duration(milliseconds: 300));
     }
 
+    testWidgets('renames a chat from its header menu', (tester) async {
+      const id = 'rename-chat';
+      final row = <String, dynamic>{
+        'id': id,
+        'title': '',
+        'prompt': 'First message\nMore details',
+        'agent': 'codex',
+        'mode': 'chat',
+        'state': 'ended',
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      };
+      final writes = <Map<String, dynamic>>[];
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+            disconnectOnEmptyChannelsAfter: Duration.zero,
+          ),
+          httpClient: MockClient((request) async {
+            Object result = const [];
+            if (request.url.pathSegments.last == 'chats') {
+              if (request.method == 'PATCH') {
+                expect(request.url.queryParameters['id'], 'eq.$id');
+                final fields = jsonDecode(request.body) as Map<String, dynamic>;
+                writes.add(fields);
+                row.addAll(fields);
+                result = row;
+              } else {
+                result = [row];
+              }
+            }
+            return http.Response(
+              jsonEncode(result),
+              200,
+              headers: {'content-type': 'application/json'},
+              request: request,
+            );
+          }),
+        ),
+      ))!;
+      final agents = Agents.instance
+        ..clientForTest = client
+        ..chats = [Chat.fromJson(row)];
+      addTearDown(() async {
+        agents
+          ..clientForTest = null
+          ..chats = const [];
+        await client.dispose();
+      });
+
+      final s = S.forCode('en');
+      final dialog = find.byType(Dialog);
+      final field = find.descendant(
+        of: dialog,
+        matching: find.byType(TextField),
+      );
+      Future<void> openRename() async {
+        await tester.tap(find.byTooltip(s.chatMore));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(s.chatRename));
+        await tester.pumpAndSettle();
+      }
+
+      await pump(tester, 'en', const ChatScreen(chat: id));
+      expect(find.text('First message'), findsOneWidget);
+      await openRename();
+      await tester.enterText(field, '  A shorter title  ');
+      await tester.tap(find.text(s.save));
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(find.byType(ChatScreen), findsOneWidget);
+      expect(find.text('A shorter title'), findsOneWidget);
+      expect(writes, [
+        {'title': 'A shorter title'},
+      ]);
+
+      await openRename();
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'A shorter title',
+      );
+      await tester.enterText(field, 'Discard this');
+      await tester.tap(find.text(s.cancel));
+      await tester.pumpAndSettle();
+      expect(find.text('A shorter title'), findsOneWidget);
+      expect(writes, hasLength(1));
+
+      await openRename();
+      await tester.enterText(field, ' ');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(find.text('First message'), findsOneWidget);
+      expect(writes.last, {'title': ''});
+      expect(writes, hasLength(2));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('a right swipe returns to the list or the chat it came from', (
       tester,
     ) async {

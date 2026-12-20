@@ -4088,6 +4088,50 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  Future<void> _rename() async {
+    final chat = _chat;
+    if (chat == null) return;
+    final s = S.of(context);
+    var title = chat.title;
+    final saved = await showAppDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.chatRename),
+        scrollable: true,
+        content: FieldSurface(
+          child: TextFormField(
+            initialValue: chat.title,
+            autofocus: true,
+            decoration: InputDecoration(labelText: s.chatTitle),
+            textInputAction: TextInputAction.done,
+            onChanged: (value) => title = value,
+            onFieldSubmitted: (value) => Navigator.pop(ctx, value.trim()),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, title.trim()),
+            child: Text(s.save),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || saved == null || saved == chat.title.trim()) return;
+    try {
+      await _agents.change(chat.id, {'title': saved});
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+  }
+
   Future<void> _delete() async {
     final s = S.of(context);
     final subchats = _agents.subchatsOf(widget.chat).length;
@@ -4520,6 +4564,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   s.chatAsChat,
                   () => setState(() => _asChat = true),
                 ),
+        if (chat != null) item(Icons.edit_outlined, s.chatRename, _rename),
         if (chat != null && chat.live)
           item(Icons.stop_rounded, s.chatStop, () => _agents.stop(widget.chat))
         else if (chat != null &&

@@ -808,6 +808,7 @@ const Map<String, Object> be = {
   'chatRunsWith': "Працуе з",
   'chatSwitch': "Пераключыць",
   'chatMore': "Яшчэ",
+  'chatRename': "Перайменаваць чат",
   'loadOlderChats': "Загрузіць ранейшыя чаты",
   'chatTextSize': "Памер тэксту",
   'chatAllSettings': "Усе налады",

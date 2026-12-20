@@ -470,6 +470,7 @@ class S {
   String get chatRunsWith => _word('chatRunsWith');
   String get chatSwitch => _word('chatSwitch');
   String get chatMore => _word('chatMore');
+  String get chatRename => _word('chatRename');
   String get loadOlderChats => _word('loadOlderChats');
   String get chatTextSize => _word('chatTextSize');
   String get chatAllSettings => _word('chatAllSettings');
