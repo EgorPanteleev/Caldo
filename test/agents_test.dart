@@ -6988,7 +6988,7 @@ IFS= read -r unused
       await tester.tap(find.text(s.cancel));
       await tester.pumpAndSettle();
 
-      // Claimed by its worker: still editable, no longer to be started.
+      // Queued for its worker: still editable, no longer to be started.
       agents.chats = [chat(ChatState.asked)];
       await agents.load();
       await tester.pump();
@@ -7161,10 +7161,49 @@ IFS= read -r unused
       await settle();
       expect(sent, ['line One more', 'line And go', 'state new']);
       expect(agents.chat(id)?.state, ChatState.asked);
-      // Asked of its worker: nothing left to start, still to be written to.
       expect(find.byKey(const ValueKey('heldStart')), findsNothing);
-      expect(find.byTooltip(s.chatSendNow), findsOneWidget);
       expect(find.text(s.chatStartRequested), findsOneWidget);
+      final queued = find.byTooltip(s.chatStartRequested);
+      expect(queued, findsOneWidget);
+
+      // The worker still hasn't claimed the saved row. After the notice
+      // ends, the chat still shows the queued request and sends it once.
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pumpAndSettle();
+      expect(find.text(s.chatStartRequested), findsNothing);
+      expect(queued, findsOneWidget);
+      expect(find.byKey(const ValueKey('heldStart')), findsNothing);
+      await tester.tap(queued, warnIfMissed: false);
+      expect(sent, ['line One more', 'line And go', 'state new']);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pump(tester, 'en', const ChatScreen(chat: id));
+      expect(queued, findsOneWidget);
+      await tester.enterText(field, 'While queued');
+      await tester.pump();
+      expect(
+        find.textContaining(s.chatStartRequested, findRichText: true),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip(s.chatSendNow));
+      await settle();
+      expect(sent, [
+        'line One more',
+        'line And go',
+        'state new',
+        'line While queued',
+      ]);
+      expect(queued, findsOneWidget);
+
+      row['state'] = 'running';
+      await tester.runAsync(agents.load);
+      await tester.pump();
+      expect(agents.chat(id)?.state, ChatState.running);
+      expect(queued, findsNothing);
+      expect(
+        find.textContaining(s.chatStartRequested, findRichText: true),
+        findsNothing,
+      );
       await tester.pumpWidget(const SizedBox.shrink());
     });
 

@@ -3095,6 +3095,10 @@ class Agents extends ChangeNotifier {
 
   bool canStartAgain(String chat) => _taskRequests[chat]?.failure == null;
 
+  /// The worker picks up a saved `new` row when it next scans for chats.
+  bool startQueued(String chat) =>
+      _chatRows[chat]?['state'] == 'new' && !_unmade.containsKey(chat);
+
   /// Started again; begun here and never sent, sent again ([_make]).
   Future<void> again(String chat) async {
     if (!canStartAgain(chat)) return;
