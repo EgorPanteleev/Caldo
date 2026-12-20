@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/attachments.dart';
+import 'package:caldo/services/chat_files.dart';
 import 'package:caldo/widgets/talk_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -55,6 +56,28 @@ void main() {
     );
     return client;
   }
+
+  test(
+    'attachment dimensions follow the image header and JPEG orientation',
+    () {
+      expect(ChatFiles.shapeOf(landscape), (width: 40, height: 20));
+      expect(ChatFiles.shapeOf(portrait.sublist(0, 20)), isNull);
+      final jpeg = Uint8List.fromList([
+        0xFF, 0xD8,
+        0xFF, 0xE1, 0, 34, // EXIF block
+        ...'Exif'.codeUnits, 0, 0,
+        0x49, 0x49, 42, 0, 8, 0, 0, 0, // little-endian TIFF
+        1, 0, // one entry in the first IFD
+        0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, // orientation 6
+        0, 0, 0, 0,
+        0xFF, 0xC0, 0, 8, 8, 0, 20, 0, 40, 0, // stored 40 × 20
+      ]);
+      expect(ChatFiles.shapeOf(jpeg), (width: 20, height: 40));
+      expect(ChatFiles.shapeOf(jpeg.sublist(0, jpeg.length - 1)), isNull);
+      expect(ChatFiles.shapeIn({'width': 0, 'height': 40}), isNull);
+      expect(ChatFiles.shapeIn({'width': '20', 'height': 40}), isNull);
+    },
+  );
 
   test('a picked photo is sized locally before its upload finishes', () async {
     final uploads = <Completer<http.Response>>[
@@ -116,6 +139,8 @@ void main() {
         'name': 'portrait.png',
         'mime': 'image/png',
         'size': 95,
+        'width': 20,
+        'height': 40,
       },
     ]);
     await picked.delete();
@@ -167,17 +192,18 @@ void main() {
     },
   );
 
-  testWidgets('opening a visible thumbnail recovers an evicted original', (
+  testWidgets('photo reserves space and can reopen an evicted original', (
     tester,
   ) async {
     const key = 'eviction/photo';
     const name = 'photo.png';
+    final initial = Completer<http.Response>();
     final replacement = Completer<http.Response>();
     var downloads = 0;
     final client = (await tester.runAsync(
       () => signIn('https://eviction.invalid', 'me', (request) async {
         expect(request.url.path, '/storage/v1/object/chat-files/me/$key');
-        if (++downloads == 1) return http.Response.bytes(landscape, 200);
+        if (++downloads == 1) return initial.future;
         return replacement.future;
       }),
     ))!;
@@ -188,7 +214,13 @@ void main() {
         kind: 'text',
         body: {
           'files': [
-            {'key': key, 'name': name, 'mime': 'image/png'},
+            {
+              'key': key,
+              'name': name,
+              'mime': 'image/png',
+              'width': 40,
+              'height': 20,
+            },
           ],
         },
       ),
@@ -221,7 +253,21 @@ void main() {
           ),
         ),
       );
+      await waitFor(() => downloads == 1);
+      expect(photo, findsNothing);
+      final loadingFrame = find
+          .ancestor(
+            of: find.byIcon(Icons.image_outlined),
+            matching: find.byType(Stack),
+          )
+          .first;
+      final reserved = tester.getSize(loadingFrame);
+      expect(reserved.aspectRatio, closeTo(1.91, 0.001));
+
+      initial.complete(http.Response.bytes(landscape, 200));
       await waitFor(() => decodedIn(photo).evaluate().isNotEmpty);
+      expect(tester.getSize(photo), reserved);
+      expect(tester.widget<Image>(photo).fit, BoxFit.cover);
       expect(downloads, 1);
 
       // Simulate the cache removing this entry while Flutter still has the

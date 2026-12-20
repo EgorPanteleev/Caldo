@@ -1558,8 +1558,8 @@ IFS= read -r unused
     );
     final incoming = tester.getRect(photo('reply.png'));
     final outgoing = tester.getRect(photo('upload.png'));
-    expect(incoming.width / incoming.height, closeTo(2, 0.01));
-    expect(outgoing.width / outgoing.height, closeTo(0.5, 0.01));
+    expect(incoming.width / incoming.height, closeTo(1.91, 0.01));
+    expect(outgoing.width / outgoing.height, closeTo(0.75, 0.01));
     expect(incoming.left, lessThan(outgoing.left));
     final caption = find.text('Here it is', findRichText: true);
     expect(tester.getTopLeft(caption).dy, closeTo(incoming.bottom + 7, 0.1));
@@ -2734,6 +2734,7 @@ IFS= read -r unused
           mime: 'image/jpeg',
           size: 2202010,
           key: 'x/1',
+          shape: (width: 3024, height: 4032),
         ),
         Given(path: null, name: 'notes.txt', mime: 'text/plain'),
       ];
@@ -2743,7 +2744,6 @@ IFS= read -r unused
       expect(told, contains('- notes.txt: could not be fetched'));
       expect(withFiles('Just words', const []), 'Just words');
       expect(withFiles('  ', files), startsWith('[The user attached files'));
-
       final heard = _Heard();
       ClaudeTalk(
         claude,
@@ -2762,6 +2762,8 @@ IFS= read -r unused
           'mime': 'image/jpeg',
           'size': 2202010,
           'key': 'x/1',
+          'width': 3024,
+          'height': 4032,
         },
         {'name': 'notes.txt', 'mime': 'text/plain', 'size': 0},
       ]);
