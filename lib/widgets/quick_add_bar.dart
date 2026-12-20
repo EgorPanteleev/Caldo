@@ -18,6 +18,7 @@ import '../theme/tweaks.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
 import 'attachments_field.dart';
+import 'glass.dart';
 import 'groups.dart';
 import 'keys_carry.dart';
 import 'popups.dart';
@@ -469,20 +470,12 @@ class _QuickAddBarState extends State<QuickAddBar> {
 
 /// A screen's add field resting in the tab bar's room, laid over the foot
 /// of a screen that runs on under the bar — Schedule's and the calendar's,
-/// one widget so the two cannot come to differ. Out on the keys it stands
-/// on a strip of its own grey across its room, clear at the field's top
-/// edge and four fifths of the grey at the keys. It stood on a solid band
-/// of the ground with a fade above, which was asked off; then on the tab
-/// bar's blur, which was asked to be this instead. The strip reached up
-/// over the screen above the field at first; it was meant to lie only
-/// beside and under the field.
+/// one widget so the two cannot come to differ. When the keyboard comes up,
+/// the tab bar's fade rides with the field, starting beside its top edge.
 class FieldInBarRoom extends StatelessWidget {
   final Widget child;
 
   const FieldInBarRoom({super.key, required this.child});
-
-  /// How much of the field's grey the strip comes to at the keys.
-  static const _most = 0.8;
 
   @override
   Widget build(BuildContext context) {
@@ -498,23 +491,14 @@ class FieldInBarRoom extends StatelessWidget {
           child: Stack(
             children: [
               Positioned.fill(
-                child: IgnorePointer(
-                  child: ListenableBuilder(
-                    listenable: KeyboardGap.instance.changes,
-                    builder: (context, _) => KeyboardGap.up(context)
-                        ? DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  p.field.withValues(alpha: 0),
-                                  p.field.withValues(alpha: _most),
-                                ],
-                              ),
-                            ),
-                          )
-                        : const SizedBox.shrink(),
+                child: ListenableBuilder(
+                  listenable: KeyboardGap.instance.changes,
+                  builder: (context, child) => KeyboardGap.up(context)
+                      ? child!
+                      : const SizedBox.shrink(),
+                  child: EdgeFade(
+                    surface: Surface.bar,
+                    colour: BarRoom.tint(p),
                   ),
                 ),
               ),
