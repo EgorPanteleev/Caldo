@@ -17,7 +17,7 @@ import '../widgets/groups.dart';
 import '../widgets/quick_add_bar.dart' show BarRoom;
 import '../widgets/task_views.dart';
 import 'home_screen.dart'
-    show ScreenItem, screenItems, standaloneTabs, tasksItem;
+    show NavigationIcon, ScreenItem, screenItems, standaloneTabs, tasksItem;
 import 'task_edit_screen.dart';
 
 /// Identifies the wide layout's sidebar, and the panel a form opens in.
@@ -64,8 +64,7 @@ class DeskSidebar extends StatelessWidget {
     Widget section(int page, ScreenItem item, {bool? selected, int? count}) {
       final active = selected ?? index == page;
       return _SideItem(
-        icon: active ? item.activeIcon : item.icon,
-        glyph: item.glyph,
+        navigationIcon: NavigationIcon(item: item, selected: active),
         label: item.label(s),
         selected: active,
         badge: count,
@@ -287,7 +286,7 @@ class _KeyHint extends StatelessWidget {
 /// the same surfaces as the phone bar and group island.
 class _SideItem extends StatelessWidget {
   final IconData? icon;
-  final Widget Function(bool, Color)? glyph;
+  final Widget? navigationIcon;
 
   /// A group's colour, drawn as a dot where the icon would be.
   final Color? dot;
@@ -303,7 +302,7 @@ class _SideItem extends StatelessWidget {
 
   const _SideItem({
     this.icon,
-    this.glyph,
+    this.navigationIcon,
     this.dot,
     required this.label,
     this.selected = false,
@@ -344,7 +343,7 @@ class _SideItem extends StatelessWidget {
                     width: 22,
                     height: 22,
                     child:
-                        glyph?.call(selected, colour) ??
+                        navigationIcon ??
                         (dot == null
                             ? Icon(icon, size: 20, color: colour)
                             : Center(

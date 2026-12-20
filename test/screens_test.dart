@@ -1309,6 +1309,61 @@ void main() {
     expect(find.text('Project colour'), findsNWidgets(2));
   });
 
+  testWidgets('Appearance previews, saves and resets selected tab icons', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    for (final name in ['Appearance', 'Surfaces']) {
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+    }
+    final selectedIcons = find.text('Selected tab icons');
+    await tester.ensureVisible(selectedIcons);
+    await tester.pumpAndSettle();
+    await tester.tap(selectedIcons);
+    await tester.pumpAndSettle();
+
+    TasksGlyph sample() => tester.widget<TasksGlyph>(find.byType(TasksGlyph));
+    expect(sample().selected, isTrue);
+    await tester.tap(find.text('Icon style'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Outline'));
+    await tester.pumpAndSettle();
+    expect(sample().selected, isFalse);
+
+    await tester.tap(find.text('Colour'));
+    await tester.pumpAndSettle();
+    final shade = find.byKey(shadeSquareKey);
+    await tester.tapAt(tester.getBottomLeft(shade) + const Offset(5, -5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(sample().color, const Color(0xFF000000));
+
+    final saved = (await tester.runAsync(SettingsProvider.exported))!;
+    final reloaded = Look.fromStorage(saved['app_look']);
+    expect(reloaded.fillSelectedTabIcons, isFalse);
+    expect(
+      reloaded.colourOf(Surface.selectedTabIcons, Brightness.dark),
+      const Color(0xFF000000),
+    );
+    expect(
+      reloaded.colourOf(Surface.selectedTabIcons, Brightness.light),
+      isNull,
+    );
+
+    await tester.tap(find.byTooltip('Back to default'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Back to default'));
+    await tester.pumpAndSettle();
+    expect(sample().selected, isTrue);
+    expect(
+      sample().color,
+      AppTheme.of(tester.element(find.byType(TasksGlyph))).text,
+    );
+  });
+
   testWidgets('outline opacity can be set to zero from Appearance', (
     tester,
   ) async {

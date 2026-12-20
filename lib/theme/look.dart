@@ -42,6 +42,9 @@ class Look {
   /// The radius a card's corners are cut to.
   final double corners;
 
+  /// Whether selecting a tab fills its icon.
+  final bool fillSelectedTabIcons;
+
   /// The pipelines kept, in the order they were saved.
   final List<Pipeline> pipelines;
 
@@ -60,6 +63,7 @@ class Look {
     this.doneInk = 1,
     this.cardRim = 1,
     this.corners = 14,
+    this.fillSelectedTabIcons = true,
     this.pipelines = const [],
     Map<Surface, int> uses = const {},
     Map<Signal, int> signals = const {},
@@ -408,6 +412,7 @@ class Look {
     'v': _version,
     for (final MapEntry(:key, :value) in _fields.entries)
       if (value != defaults._fields[key]) key: value,
+    if (!fillSelectedTabIcons) 'fillSelectedTabIcons': false,
     if (_effectsJson case final effects when effects.isNotEmpty)
       'effects': effects,
     if (_colours.isNotEmpty) 'colours': _sortedColours,
@@ -516,6 +521,7 @@ class Look {
       doneInk: read('doneInk', d.doneInk, 0, 4),
       cardRim: read('cardRim', d.cardRim, 0, 1.75),
       corners: read('corners', d.corners, 0, 28),
+      fillSelectedTabIcons: json['fillSelectedTabIcons'] != false,
       pipelines: pipelines,
       uses: {
         for (final surface in Surface.withEffects)
@@ -854,6 +860,7 @@ class Look {
     double? doneInk,
     double? cardRim,
     double? corners,
+    bool? fillSelectedTabIcons,
     List<Pipeline>? pipelines,
     Map<Surface, int>? uses,
     Map<Signal, int>? signals,
@@ -864,6 +871,7 @@ class Look {
     doneInk: doneInk ?? this.doneInk,
     cardRim: cardRim ?? this.cardRim,
     corners: corners ?? this.corners,
+    fillSelectedTabIcons: fillSelectedTabIcons ?? this.fillSelectedTabIcons,
     pipelines: pipelines ?? this.pipelines,
     uses: uses ?? _uses,
     signals: signals ?? _signals,
@@ -875,6 +883,7 @@ class Look {
       jsonEncode(other._effectsJson) == jsonEncode(_effectsJson) &&
       mapEquals(other._colours, _colours) &&
       mapEquals(other._fields, _fields) &&
+      other.fillSelectedTabIcons == fillSelectedTabIcons &&
       listEquals(other.pipelines, pipelines) &&
       mapEquals(other._uses, _uses) &&
       mapEquals(other._signals, _signals);
@@ -882,6 +891,7 @@ class Look {
   @override
   int get hashCode => Object.hash(
     Object.hashAll(_fields.values),
+    fillSelectedTabIcons,
     jsonEncode(_effectsJson),
     jsonEncode(_sortedColours),
     jsonEncode(_pipelinesJson),
