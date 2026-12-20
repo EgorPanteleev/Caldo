@@ -50,6 +50,18 @@ Future<void> _lifecycle(AppLifecycleState state) async {
       );
 }
 
+Timer _enableUpdates(Updates updates) {
+  late final Timer timer;
+  runZoned(
+    updates.enable,
+    zoneSpecification: ZoneSpecification(
+      createPeriodicTimer: (_, parent, zone, duration, callback) =>
+          timer = parent.createPeriodicTimer(zone, duration, callback),
+    ),
+  );
+  return timer;
+}
+
 class _ReleaseClient extends Fake implements HttpClient {
   _ReleaseClient(this.replies);
 
@@ -210,7 +222,7 @@ void main() {
           final version = call.arguments['version'];
           final file = File('${dir.path}/Caldo-$version.apk');
           expect(file.existsSync(), isTrue);
-          return file.path;
+          return {'path': file.path};
         default:
           fail('Unexpected download method ${call.method}');
       }
@@ -367,11 +379,15 @@ void main() {
     String? installedPath;
     var completed = false;
     messenger.setMockMethodCallHandler(_downloadsChannel, (call) async {
-      calls.add(call.method);
+      calls.add(
+        call.arguments is Map && call.arguments['id'] != null
+            ? '${call.method}:${call.arguments['id']}'
+            : call.method,
+      );
       switch (call.method) {
         case 'begin':
           requestedUrl = call.arguments['url'] as String;
-          return null;
+          return {'id': 42};
         case 'status':
           return completed ? {'path': path} : {'progress': 0.25};
         case 'clear':
@@ -400,12 +416,12 @@ void main() {
     completed = true;
     await tester.pump(const Duration(seconds: 5));
     await updates.start(update);
-    expect(calls, ['begin', 'status']);
+    expect(calls, ['begin', 'status:42']);
 
     await _lifecycle(AppLifecycleState.resumed);
     await tester.pump();
     await waiting;
-    expect(calls, ['begin', 'status', 'status', 'install', 'clear']);
+    expect(calls, ['begin', 'status:42', 'status:42', 'install', 'clear:42']);
     expect(installedPath, path);
     expect(updates.progress.value, isNull);
     expect(updates.hitch.value, isNull);
@@ -423,17 +439,24 @@ void main() {
         final calls = <String>[];
         String? installedPath;
         messenger.setMockMethodCallHandler(_downloadsChannel, (call) async {
-          calls.add(call.method);
+          calls.add(
+            call.arguments is Map && call.arguments['id'] != null
+                ? '${call.method}:${call.arguments['id']}'
+                : call.method,
+          );
           switch (call.method) {
             case 'current':
-              return jsonEncode({
-                'version': '2.9.8',
-                'file': 'https://example.com/Caldo-arm64.apk',
-                'urgent': false,
-                'notes': [
-                  ['2.9.8', 'A fix'],
-                ],
-              });
+              return {
+                'id': 42,
+                'update': jsonEncode({
+                  'version': '2.9.8',
+                  'file': 'https://example.com/Caldo-arm64.apk',
+                  'urgent': false,
+                  'notes': [
+                    ['2.9.8', 'A fix'],
+                  ],
+                }),
+              };
             case 'status':
               return {'path': path};
             case 'clear':
@@ -456,23 +479,11 @@ void main() {
           _updatesChannel.setMethodCallHandler(null);
         });
         await _lifecycle(AppLifecycleState.paused);
-        late final Timer timer;
-        runZoned(
-          updates.enable,
-          zoneSpecification: ZoneSpecification(
-            createPeriodicTimer: (_, parent, zone, duration, callback) {
-              return timer = parent.createPeriodicTimer(
-                zone,
-                duration,
-                callback,
-              );
-            },
-          ),
-        );
+        final timer = _enableUpdates(updates);
         try {
           await tester.pump();
           if (alreadyInstalled) {
-            expect(calls, ['current', 'info', 'clear']);
+            expect(calls, ['current', 'info', 'clear:42']);
             expect(updates.offered.value, isNull);
             expect(updates.progress.value, isNull);
             return;
@@ -484,7 +495,13 @@ void main() {
 
           await _lifecycle(AppLifecycleState.resumed);
           await tester.pump();
-          expect(calls, ['current', 'info', 'status', 'install', 'clear']);
+          expect(calls, [
+            'current',
+            'info',
+            'status:42',
+            'install',
+            'clear:42',
+          ]);
           expect(installedPath, path);
           expect(updates.progress.value, isNull);
           expect(updates.hitch.value, InstallHitch.allow);
@@ -494,6 +511,86 @@ void main() {
       },
     );
   }
+
+  testWidgets('a retiring engine clears only the job it installed', (
+    tester,
+  ) async {
+    final old = Updates.forTesting();
+    final replacement = Updates.forTesting();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final oldInstall = Completer<String>();
+    final polled = <int>[];
+    final cleared = <int>[];
+    int? active = 1;
+    var ready = false;
+    messenger.setMockMethodCallHandler(_downloadsChannel, (call) async {
+      switch (call.method) {
+        case 'begin':
+          return {'id': active};
+        case 'current':
+          return {
+            'id': active,
+            'update': jsonEncode({
+              'version': '2.9.9',
+              'file': 'https://example.com/new.apk',
+              'urgent': false,
+              'notes': [],
+            }),
+          };
+        case 'status':
+          final id = call.arguments['id'] as int;
+          polled.add(id);
+          if (id == 1) return {'path': '/updates/old.apk'};
+          return ready ? {'path': '/updates/new.apk'} : {'progress': 0.25};
+        case 'clear':
+          final id = call.arguments['id'] as int;
+          cleared.add(id);
+          if (id == active) active = null;
+          return null;
+        default:
+          fail('Unexpected download method ${call.method}');
+      }
+    });
+    messenger.setMockMethodCallHandler(_updatesChannel, (call) async {
+      if (call.method == 'info') return {'version': '2.9.7'};
+      if (call.arguments['path'] == '/updates/old.apk') {
+        return oldInstall.future;
+      }
+      return 'started';
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(_downloadsChannel, null);
+      messenger.setMockMethodCallHandler(_updatesChannel, null);
+      _updatesChannel.setMethodCallHandler(null);
+    });
+    await _lifecycle(AppLifecycleState.resumed);
+    final retiring = old.start(
+      Update('2.9.8', Uri.parse('https://example.com/old.apk')),
+    );
+    await tester.pump();
+    expect(polled, [1]);
+
+    active = 2;
+    final timer = _enableUpdates(replacement);
+    try {
+      await tester.pump();
+      expect(replacement.progress.value, 0.25);
+      expect(polled, [1, 2]);
+
+      oldInstall.complete('started');
+      await retiring;
+      expect(cleared, [1]);
+      expect(active, 2);
+
+      ready = true;
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(polled, [1, 2, 2]);
+      expect(cleared, [1, 2]);
+      expect(replacement.hitch.value, isNull);
+    } finally {
+      timer.cancel();
+    }
+  });
 
   test('the newest release is offered, with every skipped one\'s notes', () {
     final update = Updates.pick(

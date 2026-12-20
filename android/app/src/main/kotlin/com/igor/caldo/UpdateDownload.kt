@@ -8,7 +8,9 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
 
 /** The system owns the transfer. Only a completed APK goes to SelfUpdate. */
 object UpdateDownload {
@@ -17,6 +19,9 @@ object UpdateDownload {
     private const val UPDATE = "update"
     private const val VERSION = "version"
     private val versionPattern = Regex("[0-9]+(\\.[0-9]+)*(\\+[0-9]+)?")
+    // Flutter's task queue serializes one engine. A retiring engine and its
+    // replacement can both reach these preferences and the staging file.
+    private val lock = Any()
 
     fun listen(context: Context, messenger: BinaryMessenger) {
         // Queries and the copy out of DownloadManager's cache can block.
@@ -25,18 +30,20 @@ object UpdateDownload {
             messenger.makeBackgroundTaskQueue(),
         ).setMethodCallHandler { call, result ->
             try {
-                when (call.method) {
-                    "current" -> result.success(prefs(context).getString(UPDATE, null))
-                    "begin" -> result.success(begin(
-                        context, call.argument<String>(VERSION)!!,
-                        call.argument<String>("url")!!, call.argument<String>(UPDATE)!!,
-                    ))
-                    "status" -> result.success(status(context))
-                    "clear" -> {
-                        clear(context)
-                        result.success(null)
+                synchronized(lock) {
+                    when (call.method) {
+                        "current" -> result.success(current(context))
+                        "begin" -> result.success(begin(
+                            context, call.argument<String>(VERSION)!!,
+                            call.argument<String>("url")!!, call.argument<String>(UPDATE)!!,
+                        ))
+                        "status" -> result.success(status(context, call.argument<Number>(ID)!!.toLong()))
+                        "clear" -> {
+                            clear(context, call.argument<Number>(ID)!!.toLong())
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
                     }
-                    else -> result.notImplemented()
                 }
             } catch (error: Exception) {
                 result.error("update-download", error.message, null)
@@ -49,6 +56,13 @@ object UpdateDownload {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    private fun current(context: Context): Map<String, Any>? {
+        val prefs = prefs(context)
+        val update = prefs.getString(UPDATE, null) ?: return null
+        val id = prefs.getLong(ID, -1)
+        return if (id >= 0) mapOf(ID to id, UPDATE to update) else null
+    }
+
     private fun apk(context: Context, version: String): File {
         require(versionPattern.matches(version))
         return File(context.cacheDir, "updates/Caldo-$version.apk")
@@ -56,11 +70,15 @@ object UpdateDownload {
 
     // A cached APK can be reused after Cancel or granting install permission.
     @Suppress("DEPRECATION")
-    private fun begin(context: Context, version: String, url: String, update: String): String? {
+    private fun begin(context: Context, version: String, url: String, update: String): Map<String, Any> {
         val file = apk(context, version)
-        if (prefs(context).getString(UPDATE, null) == update) return null
-        clear(context)
-        if (file.isFile) return file.absolutePath
+        val previous = current(context)
+        if (previous != null) {
+            val id = previous.getValue(ID) as Long
+            if (previous[UPDATE] == update) return mapOf(ID to id)
+            clear(context, id)
+        }
+        if (file.isFile) return mapOf("path" to file.absolutePath)
         file.parentFile?.listFiles()?.forEach { it.delete() }
         val uri = Uri.parse(url)
         require(uri.scheme == "https" && !uri.host.isNullOrEmpty())
@@ -75,12 +93,12 @@ object UpdateDownload {
             if (id >= 0) manager(context).remove(id)
             throw IOException("Could not save update download")
         }
-        return null
+        return mapOf(ID to id)
     }
 
-    private fun status(context: Context): Map<String, Any> {
+    private fun status(context: Context, id: Long): Map<String, Any> {
         val prefs = prefs(context)
-        val id = prefs.getLong(ID, -1)
+        if (id < 0 || prefs.getLong(ID, -1) != id) throw IOException("Update download changed")
         val downloads = manager(context)
         val query = DownloadManager.Query().setFilterById(id)
         downloads.query(query)?.use { row ->
@@ -90,7 +108,11 @@ object UpdateDownload {
                 when (column(DownloadManager.COLUMN_STATUS).toInt()) {
                     DownloadManager.STATUS_SUCCESSFUL -> {
                         val file = apk(context, prefs.getString(VERSION, "")!!)
-                        if (!file.isFile) stage(downloads, id, file, total)
+                        if (!file.isFile) {
+                            stage(file, total, retire = { clear(context, id) }) {
+                                ParcelFileDescriptor.AutoCloseInputStream(downloads.openDownloadedFile(id))
+                            }
+                        }
                         return mapOf("path" to file.absolutePath)
                     }
                     DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING,
@@ -106,17 +128,26 @@ object UpdateDownload {
                 }
             }
         }
-        clear(context)
+        clear(context, id)
         throw IOException("Android could not download the update")
     }
 
-    private fun stage(downloads: DownloadManager, id: Long, file: File, total: Long) {
+    internal fun stage(file: File, total: Long, retire: () -> Unit, open: () -> InputStream) {
         val partial = File("${file.path}.part")
         file.parentFile?.mkdirs()
         try {
-            val copied = ParcelFileDescriptor.AutoCloseInputStream(downloads.openDownloadedFile(id))
-                .use { input -> partial.outputStream().use { input.copyTo(it) } }
-            if (copied == 0L || (total >= 0 && copied != total) || !partial.renameTo(file)) {
+            val input = try {
+                open()
+            } catch (missing: FileNotFoundException) {
+                retire()
+                throw missing
+            }
+            val copied = input.use { partial.outputStream().use { output -> it.copyTo(output) } }
+            if (copied == 0L || (total >= 0 && copied != total)) {
+                retire()
+                throw IOException("Incomplete update download: $copied of $total bytes")
+            }
+            if (!partial.renameTo(file)) {
                 throw IOException("Could not stage completed update")
             }
         } finally {
@@ -124,10 +155,9 @@ object UpdateDownload {
         }
     }
 
-    private fun clear(context: Context) {
+    private fun clear(context: Context, id: Long) {
         val prefs = prefs(context)
-        val id = prefs.getLong(ID, -1)
-        if (id >= 0) {
+        if (id >= 0 && prefs.getLong(ID, -1) == id) {
             manager(context).remove(id)
             prefs.edit().clear().commit()
         }

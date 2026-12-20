@@ -490,22 +490,27 @@ class Updates {
 
   Future<void> _restoreDownload() async {
     try {
-      final update = _unkeep(await _downloads.invokeMethod<String>('current'));
+      final saved = await _downloads.invokeMapMethod<String, Object?>(
+        'current',
+      );
+      if (saved == null) return;
+      final id = saved['id'] as int;
+      final update = _unkeep(saved['update'] as String?);
       if (update == null) return;
       // Android can replace Caldo before it retires the queued download.
       final installed = await this.installed();
       if (installed != null && !isNewer(update.version, than: installed)) {
-        await _downloads.invokeMethod<void>('clear');
+        await _downloads.invokeMethod<void>('clear', {'id': id});
         return;
       }
       available.value = offered.value = update;
-      unawaited(_start(update, restoring: true));
+      unawaited(_start(update, downloadId: id));
     } catch (error) {
       debugPrint('Could not restore a Caldo update download: $error');
     }
   }
 
-  Future<void> _start(Update update, {bool restoring = false}) async {
+  Future<void> _start(Update update, {int? downloadId}) async {
     if (_starting || progress.value != null) return;
     _starting = true;
     hitch.value = null;
@@ -513,7 +518,7 @@ class Updates {
       if (onDesktop) {
         await _installDesktop(update);
       } else {
-        await _installAndroid(update, restoring: restoring);
+        await _installAndroid(update, downloadId: downloadId);
       }
     } catch (error) {
       debugPrint('Could not start a Caldo update: $error');
@@ -524,20 +529,26 @@ class Updates {
     }
   }
 
-  Future<void> _installAndroid(Update update, {required bool restoring}) async {
+  Future<void> _installAndroid(Update update, {int? downloadId}) async {
     progress.value = 0;
-    var path = restoring
-        ? null
-        : await _downloads.invokeMethod<String>('begin', {
-            'version': update.version,
-            'url': '${update.file}',
-            'update': _keep(update),
-          });
-    final queued = path == null;
+    String? path;
+    if (downloadId == null) {
+      final started = (await _downloads.invokeMapMethod<String, Object?>(
+        'begin',
+        {
+          'version': update.version,
+          'url': '${update.file}',
+          'update': _keep(update),
+        },
+      ))!;
+      path = started['path'] as String?;
+      downloadId = started['id'] as int?;
+    }
     while (path == null) {
       await _waitForForeground();
       final status = (await _downloads.invokeMapMethod<String, Object?>(
         'status',
+        {'id': downloadId!},
       ))!;
       path = status['path'] as String?;
       if (path == null) {
@@ -556,7 +567,9 @@ class Updates {
         'channel': S.current.updatesChannel,
       },
     });
-    if (queued) await _downloads.invokeMethod<void>('clear');
+    if (downloadId != null) {
+      await _downloads.invokeMethod<void>('clear', {'id': downloadId});
+    }
     if (outcome != 'started') hitch.value = InstallHitch.allow;
   }
 
