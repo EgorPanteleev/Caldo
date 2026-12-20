@@ -9,7 +9,7 @@ import '../utils/platform.dart';
 import 'desktop.dart';
 
 /// Where an attachment is taken from.
-enum AttachFrom { photos, camera, files }
+enum AttachFrom { photos, camera, files, media }
 
 /// What a pick came back with: the copies made, and the names of any left
 /// out for being too big.
@@ -37,7 +37,7 @@ class Picked {
 
 enum GalleryAccess { unsupported, none, partial, full }
 
-typedef GalleryPhoto = ({String id, String name});
+typedef GalleryPhoto = ({String id, String name, bool video});
 typedef GalleryPage = ({
   GalleryAccess access,
   List<GalleryPhoto> photos,
@@ -113,7 +113,11 @@ class Attachments {
       access: GalleryAccess.values.byName(page['access'] as String),
       photos: [
         for (final photo in page['photos'] as List)
-          (id: photo['id'] as String, name: photo['name'] as String),
+          (
+            id: photo['id'] as String,
+            name: photo['name'] as String,
+            video: photo['video'] == true,
+          ),
       ],
       more: page['more'] as bool,
     );
