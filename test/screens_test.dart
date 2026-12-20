@@ -3348,7 +3348,7 @@ void main() {
     await drainDatabase(tester);
   });
 
-  testWidgets('tab icons fill upward and reverse from their current fill', (
+  testWidgets('tab icons fill inward and reverse from their current fill', (
     tester,
   ) async {
     await pumpScreen(tester, const HomeScreen());
@@ -3358,48 +3358,63 @@ void main() {
     final calendar = inBar(find.byType(CalendarGlyph));
     final tasks = inBar(find.byType(TasksGlyph));
 
-    Rect clipOf(Finder glyph, {required bool filled}) {
+    Path clipOf(Finder glyph, {required bool filled}) {
       final clip = inBar(
         find.ancestor(
           of: glyph.at(filled ? 1 : 0),
           matching: find.byWidgetPredicate(
-            (widget) => widget is ClipRect && widget.clipper != null,
+            (widget) => widget is ClipPath && widget.clipper != null,
           ),
         ),
       );
       return tester
-          .widget<ClipRect>(clip)
+          .widget<ClipPath>(clip)
           .clipper!
           .getClip(tester.getSize(clip));
     }
+
+    Rect openingOf(Finder glyph) => clipOf(glyph, filled: false).getBounds();
 
     expect(tester.widget<CalendarGlyph>(calendar).selected, isFalse);
     expect(tester.widget<TasksGlyph>(tasks).selected, isTrue);
     await tester.tap(inBar(find.text('Calendar')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 45));
+    await tester.pump(const Duration(milliseconds: 60));
 
     final calendarFill = clipOf(calendar, filled: true);
     final calendarOutline = clipOf(calendar, filled: false);
-    final tasksFill = clipOf(tasks, filled: true);
-    expect(calendarFill.top, inExclusiveRange(0, calendarFill.bottom));
-    expect(calendarOutline.top, 0);
-    expect(calendarOutline.bottom, calendarFill.top);
+    final calendarOpening = calendarOutline.getBounds();
+    final tasksOpening = openingOf(tasks);
+    final icon = calendarFill.getBounds();
+    for (final edge in [
+      icon.topCenter.translate(0, 1),
+      icon.bottomCenter.translate(0, -1),
+      icon.centerLeft.translate(1, 0),
+      icon.centerRight.translate(-1, 0),
+    ]) {
+      expect(calendarFill.contains(edge), isTrue);
+      expect(calendarOutline.contains(edge), isFalse);
+    }
+    expect(calendarFill.contains(icon.center), isFalse);
+    expect((calendarOpening.center - icon.center).distance, lessThan(0.001));
     expect(tester.widget<CalendarGlyph>(calendar.at(1)).selected, isTrue);
 
-    await tester.pump(const Duration(milliseconds: 45));
-    final moreCalendar = clipOf(calendar, filled: true);
-    final lessTasks = clipOf(tasks, filled: true);
-    expect(moreCalendar.top, lessThan(calendarFill.top));
-    expect(lessTasks.top, greaterThan(tasksFill.top));
+    await tester.pump(const Duration(milliseconds: 60));
+    final smallerCalendar = openingOf(calendar);
+    final largerTasks = openingOf(tasks);
+    expect(smallerCalendar.width, lessThan(calendarOpening.width));
+    expect(largerTasks.width, greaterThan(tasksOpening.width));
 
     await tester.tap(inBar(find.text('Tasks')));
     await tester.pump();
-    expect(clipOf(calendar, filled: true), moreCalendar);
-    expect(clipOf(tasks, filled: true), lessTasks);
-    await tester.pump(const Duration(milliseconds: 45));
-    expect(clipOf(calendar, filled: true).top, greaterThan(moreCalendar.top));
-    expect(clipOf(tasks, filled: true).top, lessThan(lessTasks.top));
+    expect(openingOf(calendar), smallerCalendar);
+    expect(openingOf(tasks), largerTasks);
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(openingOf(calendar).width, greaterThan(smallerCalendar.width));
+    expect(openingOf(tasks).width, lessThan(largerTasks.width));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(calendar, findsNWidgets(2));
+    expect(tasks, findsNWidgets(2));
     await tester.pumpAndSettle();
     expect(tester.widget<CalendarGlyph>(calendar).selected, isFalse);
     expect(tester.widget<TasksGlyph>(tasks).selected, isTrue);
