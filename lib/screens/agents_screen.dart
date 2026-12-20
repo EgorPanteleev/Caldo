@@ -1901,8 +1901,7 @@ List<Chat> chatsTakingFiles({int most = 6}) {
 }
 
 /// [files], copies made elsewhere in the app (Debug's recording), opened
-/// in [chat]'s field, or a new chat's form while null, with [draft] for
-/// words, to be sent from there: what goes with them is the user's to say.
+/// with [draft] in the existing or newly created chat's composer.
 /// A chat's own draft is kept over [draft].
 Future<void> sendToAgent(
   BuildContext context,
@@ -1917,7 +1916,7 @@ Future<void> sendToAgent(
   return Navigator.of(context).push(
     chat == null
         ? MaterialPageRoute<void>(
-            builder: (_) => NewChatScreen(prompt: draft, files: files),
+            builder: (_) => NewChatScreen(draft: draft, files: files),
           )
         : _ChatRoute(chat, files: files),
   );
@@ -1928,9 +1927,8 @@ Future<void> sendToAgent(
 /// all on the same computer with the same agent, model and effort, each
 /// told its own task as its first message and kept as that task's chat.
 /// Given [parent], it begins a subchat of that chat: on its computer, in
-/// its folder and project, with its choices to start from. Given [project]
-/// and [prompt], it begins in that project with that first message, as
-/// one asked to brief the project's info.
+/// its folder and project, with its choices to start from. A supplied
+/// [draft] is opened in the new chat's composer.
 class NewChatScreen extends StatefulWidget {
   /// Tasks picked out on Schedule or the calendar to be sent on; empty for
   /// a chat of one's own.
@@ -1942,11 +1940,10 @@ class NewChatScreen extends StatefulWidget {
   /// The project to begin in, by id, over the last form's.
   final String? project;
 
-  /// Its first message, written for it; null to write it in the chat.
-  final String? prompt;
+  final String draft;
 
-  /// Copies made elsewhere in the app to go with its first message, the
-  /// form's to let go of from then on ([sendToAgent]).
+  /// Copies made elsewhere in the app, owned by the form until it hands
+  /// them to the new chat ([sendToAgent]).
   final List<Attachment> files;
 
   const NewChatScreen({
@@ -1954,7 +1951,7 @@ class NewChatScreen extends StatefulWidget {
     this.tasks = const [],
     this.parent,
     this.project,
-    this.prompt,
+    this.draft = '',
     this.files = const [],
   });
 
@@ -1966,8 +1963,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
   static const _lastKey = 'agents_last';
 
   final _agents = Agents.instance;
-  final _title = TextEditingController();
-  final _prompt = TextEditingController();
+  final _taskPreface = TextEditingController();
 
   /// The project it is begun in, by id; null for none. Every chat works in
   /// a folder of its own on its worker, with its project's folders in it.
@@ -1994,14 +1990,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
   Future<void>? _restoring;
   bool _starting = false;
 
-  /// Photos and files said with its first message, copies on this device
-  /// until it is made.
+  /// Copies to hand to the new chat's composer on Save.
   List<Attachment> _files = const [];
-
-  /// Whether the chosen agent is told a first message, and its worker
-  /// takes files with it.
-  bool get _canAttach =>
-      !_forTasks && _kind?.prompt != 'none' && (_kind?.files ?? false);
 
   /// The last form's choices, until there is a worker to apply them to:
   /// opened from a task, the workers may not have been read yet.
@@ -2053,13 +2043,6 @@ class _NewChatScreenState extends State<NewChatScreen> {
       return;
     }
     _project = widget.project;
-    if (widget.prompt case final prompt?) _prompt.text = prompt;
-    // The offer to brief the project goes as soon as something is written.
-    var empty = _prompt.text.trim().isEmpty;
-    _prompt.addListener(() {
-      if (_prompt.text.trim().isEmpty == empty || !mounted) return;
-      setState(() => empty = !empty);
-    });
     _pickWorker(null);
     _restoring = _restore();
   }
@@ -2068,16 +2051,9 @@ class _NewChatScreenState extends State<NewChatScreen> {
   void dispose() {
     _agents.removeListener(_changed);
     _agents.unwatch();
-    _title.dispose();
-    _prompt.dispose();
+    _taskPreface.dispose();
     _files.forEach(_letGo);
     super.dispose();
-  }
-
-  Future<void> _attach() async {
-    final fits = await _pickForChat(context);
-    if (!mounted) return fits.forEach(_letGo);
-    setState(() => _files = [..._files, ...fits]);
   }
 
   void _changed() {
@@ -2322,12 +2298,10 @@ class _NewChatScreenState extends State<NewChatScreen> {
     final account = _account;
     if (_forTasks) return _startEach(kind, worker, cols, rows, account);
     final plugins = _plugins;
-    final rules = _told;
     try {
       final chat = await _agents.start(
         worker: worker,
         agent: kind.id,
-        title: _title.text.trim(),
         model: _model,
         effort: _effort,
         // A subchat is listed with its parent's project, and works in its
@@ -2345,22 +2319,31 @@ class _NewChatScreenState extends State<NewChatScreen> {
         rules: _picked,
         allowSets: _pickedSets,
         roles: _pickedRoles,
-        prompt: _opening(kind, rules),
+        prompt: kind.prompt == 'none' || widget.draft.trim().isNotEmpty
+            ? ''
+            : firstMessage('', _told),
         account: account,
         cols: cols,
         rows: rows,
         inChat: kind.talks,
         waiting: _byHand,
-        files: _canAttach ? _files : const [],
       );
-      // The chat's now, which lets them go once they are up.
-      if (!_canAttach) _files.forEach(_letGo);
-      _files = const [];
       // A subchat's choices are its parent's, not the next chat's.
       if (parent == null) unawaited(_remember());
       if (!mounted) return;
-      // Into it, made or begun: not left to be found in the list.
-      await Navigator.of(context).pushReplacement(_ChatRoute(chat.id));
+      final canComposeOpening = kind.prompt != 'none';
+      if (canComposeOpening && widget.draft.isNotEmpty) {
+        _agents.draftOf(chat.id).value = widget.draft;
+      }
+      if (!canComposeOpening || !kind.files) {
+        _files.forEach(_letGo);
+        _files = const [];
+      }
+      final files = _files;
+      _files = const [];
+      await Navigator.of(
+        context,
+      ).pushReplacement(_ChatRoute(chat.id, files: files));
     } catch (e) {
       if (!mounted) return;
       setState(() => _starting = false);
@@ -2393,7 +2376,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     final picked = _picked;
     final sets = _pickedSets;
     final roles = _pickedRoles;
-    final said = firstMessage(_prompt.text, _withRoleRules(picked, roles));
+    final said = firstMessage(_taskPreface.text, _withRoleRules(picked, roles));
     final provider = context.read<TaskProvider>();
     final mark = agentMark(kind, _model);
     final whenDue = _whenDue && _canWait;
@@ -2461,15 +2444,6 @@ class _NewChatScreenState extends State<NewChatScreen> {
     messenger.showSnackBar(
       SnackBar(content: Text(s.chatsStarted(_sent.length))),
     );
-  }
-
-  /// What a chat of its own is told first: what to do, else the rules'
-  /// openings, else its title — never to a shell, which would run it.
-  String _opening(AgentKind kind, List<AgentRule> rules) {
-    if (kind.prompt == 'none') return '';
-    final said = firstMessage(_prompt.text, rules);
-    if (said.isNotEmpty || kind.id == 'shell') return said;
-    return _title.text.trim();
   }
 
   /// Inherited manual permission sets still kept by the server.
@@ -2574,58 +2548,11 @@ class _NewChatScreenState extends State<NewChatScreen> {
                         style: TextStyle(color: p.muted, fontSize: 13),
                       ),
                     ],
-                    // A chat of its own is written as a task is: its
-                    // title, and what to do, said when it is started.
-                    if (!_forTasks) ...[
-                      _PanelField(
-                        controller: _title,
-                        label: s.chatTitle,
-                        autofocus: widget.prompt == null,
-                      ),
-                      if (kind?.prompt != 'none')
-                        _PanelField(
-                          controller: _prompt,
-                          label: s.chatWhatToDo,
-                          hint: firstMessage('', _told).isNotEmpty
-                              ? firstMessage('', _told)
-                              : _byHand
-                              ? s.chatWhatToDoHint
-                              : null,
-                          lines: 8,
-                        ),
-                      if (_canAttach)
-                        _FirstFiles(
-                          files: _files,
-                          onAttach: _starting ? null : _attach,
-                          onRemove: _starting
-                              ? null
-                              : (a) {
-                                  setState(
-                                    () => _files = [..._files]..remove(a),
-                                  );
-                                  _letGo(a);
-                                },
-                        ),
-                      // A project whose info has grown long: this chat
-                      // may as well be the one to brief it.
-                      if (project != null &&
-                          kind?.prompt != 'none' &&
-                          _prompt.text.trim().isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: _InfoSizeLine(
-                            text: project.context,
-                            onBrief: () => setState(
-                              () => _prompt.text = briefMessage(project),
-                            ),
-                          ),
-                        ),
-                    ],
                     if (_forTasks && kind?.prompt != 'none')
                       // What the chosen rules begin with, if nothing is
                       // written here.
                       _PanelField(
-                        controller: _prompt,
+                        controller: _taskPreface,
                         label: s.chatForEach,
                         hint: firstMessage('', _told).isNotEmpty
                             ? firstMessage('', _told)
@@ -5474,9 +5401,8 @@ class _FirstFiles extends StatelessWidget {
   }
 }
 
-/// A held chat's title and what it is to do. A chat of its own given
-/// nothing to do is told its title ([_NewChatScreenState._opening]), so
-/// that is not shown twice.
+/// A held chat's title and what it is to do. The first message can match
+/// the title on a chat previously saved with that title alone.
 (String, String) _heldWords(Chat chat) {
   final title = chat.title.trim();
   final todo = chat.firstMessageText.trim();
@@ -5556,7 +5482,7 @@ class _HeldTaskScreenState extends State<_HeldTaskScreen> {
     final title = _title.text.trim();
     final own = was.preface == null && was.taskUuid == null;
     final todo = _todo.text.trim();
-    // Given nothing to do, it is told its title, as when it was made.
+    // Keep the title as a fallback opening when editing a held chat.
     final said = own && todo.isEmpty && was.agent != 'shell' ? title : todo;
     final filesChanged = _added.isNotEmpty || _kept.length != _had?.length;
     try {

@@ -141,14 +141,12 @@ class _PanelField extends StatelessWidget {
   final String label;
   final String? hint;
   final int lines;
-  final bool autofocus;
 
   const _PanelField({
     required this.controller,
     required this.label,
     this.hint,
     this.lines = 1,
-    this.autofocus = false,
   });
 
   @override
@@ -157,7 +155,6 @@ class _PanelField extends StatelessWidget {
     child: FieldSurface(
       child: TextField(
         controller: controller,
-        autofocus: autofocus,
         minLines: lines > 1 ? 3 : 1,
         maxLines: lines,
         textCapitalization: TextCapitalization.sentences,
