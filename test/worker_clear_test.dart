@@ -36,7 +36,10 @@ Future<void> _until(bool Function() condition) async {
 }
 
 void main() {
-  Future<void> checkTurns({required bool enrolled}) async {
+  Future<void> checkTurns({
+    required bool enrolled,
+    bool longTranscript = false,
+  }) async {
     final dir = Directory.systemTemp.createTempSync('caldo_worker_status');
     addTearDown(() => dir.deleteSync(recursive: true));
     const ask = ChatAsk(
@@ -50,6 +53,12 @@ void main() {
     final replies = <Map<String, dynamic>>[];
     final attempts = <Map<String, dynamic>>[];
     final sequences = <Object?, int>{};
+    final history = <Map<String, Object>>[
+      for (var seq = 0; seq < 1000; seq++)
+        {'id': 'earlier-${seq.toString().padLeft(4, '0')}', 'seq': seq},
+      {'id': 'first', 'seq': 999},
+      {'id': 'latest', 'seq': 1500},
+    ];
     var nextSequence = 20;
     final state = WorkerState(File('${dir.path}/state'));
     final scoped = enrolled
@@ -104,6 +113,16 @@ void main() {
             return http.Response(jsonEncode(rows), 200, request: request);
           }
           items.addAll(rows);
+        }
+        if (longTranscript &&
+            table == 'chat_items' &&
+            request.method == 'GET') {
+          final after = request.url.queryParameters['id']?.substring(3) ?? '';
+          final page = history
+              .where((item) => (item['id'] as String).compareTo(after) > 0)
+              .take(1000)
+              .toList();
+          return http.Response(jsonEncode(page), 200, request: request);
         }
         if (request.method == 'GET') {
           return http.Response('[]', 200, request: request);
@@ -182,6 +201,21 @@ IFS= read -r unused
       expect(items.where((item) => item['kind'] == 'text'), isEmpty);
       expect(items.where((item) => item['kind'] == 'user'), hasLength(3));
     }
+    if (longTranscript) {
+      expect(
+        items.where((item) => item['id'] == 'first').map((item) => item['seq']),
+        [999],
+      );
+      final newItems = items.where((item) => item['id'] != 'first');
+      expect(newItems, hasLength(5));
+      expect(newItems.map((item) => item['seq']), [
+        1501,
+        1502,
+        1503,
+        1504,
+        1505,
+      ]);
+    }
     expect(
       enrolled
           ? replies.map((reply) => reply['p_text']).toList()
@@ -204,6 +238,10 @@ IFS= read -r unused
   test(
     'an enrolled worker retries replies without using the account writer',
     () => checkTurns(enrolled: true),
+  );
+  test(
+    'a resumed long transcript keeps old positions and appends new items',
+    () => checkTurns(enrolled: false, longTranscript: true),
   );
 
   for (final retune in [false, true]) {

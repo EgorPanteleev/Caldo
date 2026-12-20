@@ -3330,13 +3330,20 @@ class _Talker implements TalkSink {
     String? dir,
   }) async {
     final db = await worker._db;
-    // Each item's place, so one said again — a tool's output come after
-    // the worker started again — keeps it rather than going to the end.
-    final items = await db
-        .from('chat_items')
-        .select('id, seq')
-        .eq('chat_id', ask.id);
-    final seqs = {for (final i in items) i['id'] as String: i['seq'] as int};
+    // Supabase caps each response. Walk by item ID because older histories
+    // can share sequence numbers. Replayed items keep their saved positions.
+    final seqs = <String, int>{};
+    String? after;
+    while (true) {
+      var query = db.from('chat_items').select('id, seq').eq('chat_id', ask.id);
+      if (after != null) query = query.gt('id', after);
+      final page = await query.order('id', ascending: true).limit(1000);
+      if (page.isEmpty) break;
+      for (final item in page) {
+        seqs[item['id'] as String] = item['seq'] as int;
+      }
+      after = page.last['id'] as String;
+    }
     return _Talker._(
         worker,
         ask,
