@@ -225,6 +225,7 @@ const Map<String, Object> ru = {
   'attachCamera': "Камера",
   'attachFile': "Файл",
   'attachmentGallery': "Галерея",
+  'attachmentGalleryTop': "К началу",
   'attachmentBrowsePhotos': "Выбрать фото",
   'attachmentPhotoAccess': "Разрешить доступ к фото",
   'attachmentMorePhotos': "Разрешить доступ к другим фото",

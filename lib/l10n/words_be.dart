@@ -223,6 +223,7 @@ const Map<String, Object> be = {
   'attachCamera': "Камера",
   'attachFile': "Файл",
   'attachmentGallery': "Галерэя",
+  'attachmentGalleryTop': "Да пачатку",
   'attachmentBrowsePhotos': "Выбраць фота",
   'attachmentPhotoAccess': "Дазволіць доступ да фота",
   'attachmentMorePhotos': "Дазволіць больш фота",
