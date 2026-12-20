@@ -2872,11 +2872,13 @@ class Agents extends ChangeNotifier {
   /// A message: pasted, then Enter — or, to a chat [over] its feed, said
   /// there at once as well as kept. The worker receives the message only
   /// after its [files] are uploaded.
+  /// [onLocalMessage] receives the ID when the local echo is inserted.
   Future<void> line(
     String chat,
     String text, {
     TalkFeed? over,
     List<Attachment> files = const [],
+    ValueChanged<String>? onLocalMessage,
   }) async {
     final client = _client!;
     final user = client.auth.currentUser?.id;
@@ -2886,6 +2888,7 @@ class Agents extends ChangeNotifier {
       'line',
       data: text,
       over: over,
+      onLocalMessage: onLocalMessage,
       files: _fileReferences(chat, files),
       prepare: files.isEmpty ? null : () => _put(chat, files, copies: copies),
     );
@@ -3447,6 +3450,7 @@ class Agents extends ChangeNotifier {
     int? cols,
     int? rows,
     TalkFeed? over,
+    ValueChanged<String>? onLocalMessage,
     List<Map<String, Object?>> files = const [],
     Future<List<Map<String, Object?>>> Function()? prepare,
   }) {
@@ -3455,7 +3459,10 @@ class Agents extends ChangeNotifier {
     final kept = kind == 'line';
     final client = _client!;
     final user = client.auth.currentUser?.id;
-    if (kept) over?.said(data ?? '', key, files: files);
+    if (kept && over != null) {
+      over.said(data ?? '', key, files: files);
+      onLocalMessage?.call('u$key');
+    }
     final sent = (_inputSends[chat] ?? Future<void>.value()).then((_) async {
       List<Map<String, Object?>> sentFiles;
       try {
