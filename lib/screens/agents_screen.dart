@@ -3112,6 +3112,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     _draft = _agents.draftOf(widget.chat)..addListener(_restoreDraft);
+    _lastChat = _chat;
     _restoreDraft();
     _files = widget.files;
     _input.addListener(_saveDraft);
@@ -3200,8 +3201,7 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
-  ChatState? _lastState;
-  String? _lastNote;
+  Chat? _lastChat;
   Object? _lastChatView;
   List<Chat> _lastChildren = const [];
 
@@ -3239,21 +3239,25 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     _lastChatView = snapshot;
     _lastChildren = children;
-    // The row has caught up with what was broadcast, or gone past it.
     if (chat?.live != true && !_held(chat)) _compactComposerHeight = null;
-    final now = chat?.state;
-    final reachedLimit = now == ChatState.limited && now != _lastState;
-    if (now != _lastState) {
-      _lastState = now;
+    final previous = _lastChat;
+    _lastChat = chat;
+    final stateChanged = chat?.state != previous?.state;
+    final activityAdvanced =
+        chat != null &&
+        previous != null &&
+        chat.updatedAt.isAfter(previous.updatedAt);
+    // A refresh can skip a whole turn and return to the same state name.
+    if (stateChanged || activityAdvanced) {
       _talk?.state.value = null;
     }
     _requestProgress();
     // The worker can move a saved retry when a turn hits the limit again.
     final note = chat?.note;
-    if (reachedLimit || (note != _lastNote && note != null)) {
+    final reachedLimit = chat?.state == ChatState.limited && stateChanged;
+    if (reachedLimit || (note != previous?.note && note != null)) {
       unawaited(_readLater());
     }
-    _lastNote = note;
     _follow();
     // Started again: it takes the size it is shown at.
     final view = _viewSize;

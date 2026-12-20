@@ -6384,6 +6384,7 @@ IFS= read -r unused
       Future<int>? answer,
       bool workerOnline = false,
       ChatState initialState = ChatState.running,
+      Map<String, Object?> Function()? readChat,
     }) async {
       final now = DateTime.now();
       final feed = TalkFeed.held('away-talk', const []);
@@ -6431,6 +6432,15 @@ IFS= read -r unused
           'anon',
           authOptions: const AuthClientOptions(autoRefreshToken: false),
           httpClient: MockClient((request) async {
+            if (request.method == 'GET' && readChat != null) {
+              return http.Response(
+                jsonEncode([
+                  if (request.url.path == '/rest/v1/chats') readChat(),
+                ]),
+                200,
+                request: request,
+              );
+            }
             if (request.url.path == '/rest/v1/chat_in') {
               final row = jsonDecode(request.body) as Map<String, dynamic>;
               if (row['kind'] == 'line') sent.add(row);
@@ -6465,14 +6475,23 @@ IFS= read -r unused
 
     for (final accepted in [true, false]) {
       testWidgets(
-        'Send replaces Finished immediately and handles ${accepted ? 'queuing and the worker starting' : 'a failed insert'}',
+        'Send replaces Finished immediately and handles ${accepted ? 'a missed final broadcast' : 'a failed insert'}',
         (tester) async {
           final response = Completer<int>();
+          final row = <String, Object?>{
+            'id': 'away-talk',
+            'agent': 'claude',
+            'title': 'Left working',
+            'worker_id': 'worker',
+            'mode': 'chat',
+            'state': 'finished',
+          };
           final feed = await sendWhileAway(
             tester,
             answer: response.future,
             workerOnline: true,
             initialState: ChatState.finished,
+            readChat: () => row,
           );
           final s = S.forCode('en');
           Finder status(String label) =>
@@ -6497,6 +6516,27 @@ IFS= read -r unused
             expect(status('${s.chatRunning} · '), findsOneWidget);
             expect(status(s.chatMessageQueued), findsNothing);
             expect(find.byTooltip(s.chatInterrupt), findsOneWidget);
+
+            final agents = Agents.instance;
+            final before = agents.chat('away-talk')!.updatedAt;
+            Future<void> refreshAt(DateTime at) async {
+              row['updated_at'] = at.toUtc().toIso8601String();
+              await tester.runAsync(agents.load);
+              await tester.pump();
+            }
+
+            // A read of the same row must leave the live state in place.
+            await refreshAt(before);
+            expect(status('${s.chatRunning} · '), findsOneWidget);
+            expect(find.byTooltip(s.chatInterrupt), findsOneWidget);
+
+            // Both the persisted Running row and Finished broadcast were
+            // missed. The newer row reports the same state as at the tap.
+            await refreshAt(before.add(const Duration(seconds: 1)));
+            expect(status('${s.chatRunning} · '), findsNothing);
+            expect(status(s.chatFinished), findsOneWidget);
+            expect(find.byTooltip(s.chatInterrupt), findsNothing);
+            expect(find.byTooltip(s.chatSendNow), findsOneWidget);
           } else {
             expect(status(s.chatFinished), findsOneWidget);
             expect(status(s.chatSendFailed), findsOneWidget);
