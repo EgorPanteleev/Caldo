@@ -19,7 +19,6 @@ import '../services/updates.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
 import '../widgets/background_surface.dart';
-import '../widgets/control_motion.dart';
 import '../widgets/desk.dart';
 import '../widgets/glass.dart';
 import '../widgets/quick_add_bar.dart' show BarFoot, BarRoom, KeyboardGap;
@@ -1152,15 +1151,14 @@ class _Tab extends StatelessWidget {
           size: _iconSize,
         );
 
-    final duration = controlMotionOf(context);
     return SizedBox.square(
       dimension: _iconSize,
-      child: duration == Duration.zero
+      child: MediaQuery.disableAnimationsOf(context)
           ? glyph(selected, selected ? palette.text : palette.muted)
           : TweenAnimationBuilder<double>(
               tween: Tween(end: selected ? 1 : 0),
-              duration: duration,
-              curve: _tabMotionCurve,
+              duration: _tabMotionTime,
+              curve: Curves.easeOut,
               builder: (context, fill, _) {
                 if (fill == 0) return glyph(false, palette.muted);
                 if (fill == 1) return glyph(true, palette.text);
@@ -1171,12 +1169,14 @@ class _Tab extends StatelessWidget {
                 return Stack(
                   fit: StackFit.expand,
                   children: [
-                    ClipRect(
+                    ClipPath(
                       clipper: _TabFillClipper(fill, filled: false),
+                      clipBehavior: Clip.hardEdge,
                       child: glyph(false, ink),
                     ),
-                    ClipRect(
+                    ClipPath(
                       clipper: _TabFillClipper(fill, filled: true),
+                      clipBehavior: Clip.hardEdge,
                       child: glyph(true, ink),
                     ),
                   ],
@@ -1246,21 +1246,28 @@ class _Tab extends StatelessWidget {
   }
 }
 
-class _TabFillClipper extends CustomClipper<Rect> {
+class _TabFillClipper extends CustomClipper<Path> {
   const _TabFillClipper(this.fill, {required this.filled});
 
   final double fill;
   final bool filled;
 
   @override
-  Rect getClip(Size size) {
-    final edge = size.height * (1 - fill);
-    return Rect.fromLTRB(
-      0,
-      filled ? edge : 0,
-      size.width,
-      filled ? size.height : edge,
+  Path getClip(Size size) {
+    final bounds = Offset.zero & size;
+    final opening = Rect.fromCenter(
+      center: bounds.center,
+      width: size.width * (1 - fill),
+      height: size.height * (1 - fill),
     );
+    final path = Path()..addRect(opening);
+    if (filled) {
+      // The outside advances inward as the center opening closes.
+      path
+        ..fillType = PathFillType.evenOdd
+        ..addRect(bounds);
+    }
+    return path;
   }
 
   @override
