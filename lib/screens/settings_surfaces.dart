@@ -499,6 +499,7 @@ class _SurfacesPreview extends StatelessWidget {
   /// the bar and the plus at the foot.
   Widget _schedule(BuildContext context, AppPalette p) {
     final s = S.of(context);
+    final look = context.read<SettingsProvider>().shownLook;
     const head = 46.0;
     final rim = BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth);
     final bar = BarRoom.tint(p);
@@ -543,11 +544,11 @@ class _SurfacesPreview extends StatelessWidget {
               padding: const EdgeInsets.all(1 + BarRoom.rimWidth),
               child: Row(
                 children: [
-                  for (final (i, icon) in const [
-                    Icons.check_circle_outline_rounded,
-                    Icons.calendar_month_outlined,
-                    Icons.smart_toy_outlined,
-                    Icons.settings_outlined,
+                  for (final (i, item) in [
+                    tasksItem,
+                    for (final screen in standaloneTabs)
+                      screenItems[screen.index],
+                    screenItems.last,
                   ].indexed)
                     Expanded(
                       child: i == 0
@@ -555,10 +556,20 @@ class _SurfacesPreview extends StatelessWidget {
                               Surface.selection,
                               radius: 26,
                               Center(
-                                child: Icon(icon, color: p.text, size: 22),
+                                child: NavigationIcon(
+                                  item: item,
+                                  selected: true,
+                                  previewLook: look,
+                                ),
                               ),
                             )
-                          : Icon(icon, color: p.muted, size: 22),
+                          : Center(
+                              child: NavigationIcon(
+                                item: item,
+                                selected: false,
+                                previewLook: look,
+                              ),
+                            ),
                     ),
                 ],
               ),
@@ -1864,6 +1875,7 @@ const _surfaceIcons = {
   Surface.head: Icons.web_asset_rounded,
   Surface.bar: Icons.space_bar_rounded,
   Surface.selection: Icons.radio_button_checked_rounded,
+  Surface.selectedTabIcons: Icons.star_outline_rounded,
   Surface.sidebar: Icons.view_sidebar_outlined,
   Surface.popups: Icons.web_stories_outlined,
   Surface.menus: Icons.layers_outlined,
@@ -1931,6 +1943,8 @@ class _SurfacePage extends StatelessWidget {
                 ? null
                 : _SurfacesPreview(surface: surface),
             children: [
+              if (surface == Surface.selectedTabIcons)
+                _tabIconStyle(context, settings),
               if (surface.effects && !colourFirst)
                 ..._pipeline(context, settings),
               if (surface.coloured) ..._colour(context, settings),
@@ -1942,6 +1956,45 @@ class _SurfacePage extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _tabIconStyle(BuildContext context, SettingsProvider settings) {
+    final s = S.of(context);
+    final filled = settings.shownLook.fillSelectedTabIcons;
+    final base = settings.baseLook.fillSelectedTabIcons;
+    final title = s.fx('tabIconStyle');
+    String label(bool fill) => s.fx(fill ? 'tabIconFilled' : 'tabIconOutline');
+    Future<void> keep(bool fill) => settings.update(
+      look: settings.shownLook.copyWith(fillSelectedTabIcons: fill),
+    );
+    return _Group(
+      children: [
+        _Row(
+          icon: filled ? Icons.star_rounded : Icons.star_outline_rounded,
+          title: title,
+          value: label(filled),
+          trailing: filled == base
+              ? null
+              : IconButton(
+                  tooltip: _backTo(settings, s),
+                  icon: const Icon(Icons.restart_alt_rounded, size: 20),
+                  onPressed: () => keep(base),
+                ),
+          onTap: () async {
+            final picked = await choose<bool>(
+              context,
+              title: title,
+              selected: filled,
+              options: [
+                Option(true, label(true), icon: Icons.star_rounded),
+                Option(false, label(false), icon: Icons.star_outline_rounded),
+              ],
+            );
+            if (picked != null) await keep(picked);
+          },
+        ),
+      ],
     );
   }
 

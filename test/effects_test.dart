@@ -167,7 +167,13 @@ void main() {
       name: 'Day',
       themeMode: ThemeMode.light,
       accent: AppAccent.byId('amber'),
-      look: Look.defaults.copyWith(corners: 20),
+      look: Look.defaults
+          .copyWith(corners: 20, fillSelectedTabIcons: false)
+          .withColour(
+            Surface.selectedTabIcons,
+            Brightness.light,
+            const Color(0xFF336699),
+          ),
     );
     final text = LookPreset.toText([indigo, day]);
     // The look spelled out, so it reads where it is pasted.

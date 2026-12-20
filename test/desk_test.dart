@@ -10,6 +10,8 @@ import 'package:caldo/screens/home_screen.dart';
 import 'package:caldo/screens/search_screen.dart';
 import 'package:caldo/screens/task_edit_screen.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart';
+import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/date_time_pickers.dart';
 import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/month_grid.dart';
@@ -134,6 +136,58 @@ void main() {
           .data,
       'Done',
     );
+    await drain(tester);
+  }, variant: linux);
+
+  testWidgets('custom selected icons follow navigation across layouts', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpApp(tester, wide);
+    final settings = tester
+        .element(find.byKey(deskSidebarKey))
+        .read<SettingsProvider>();
+    const colour = Color(0xFF64B5F6);
+    await tester.runAsync(
+      () => settings.update(
+        look: Look.defaults
+            .copyWith(fillSelectedTabIcons: false)
+            .withColour(Surface.selectedTabIcons, Brightness.dark, colour),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    void expectGlyphs(Key nav, {required bool calendarActive}) {
+      final navigation = find.byKey(nav);
+      final tasks = find.descendant(
+        of: navigation,
+        matching: find.byType(TasksGlyph),
+      );
+      final calendar = find.descendant(
+        of: navigation,
+        matching: find.byType(CalendarGlyph),
+      );
+      final muted = AppTheme.of(tester.element(navigation)).muted;
+      final taskIcon = tester.widget<TasksGlyph>(tasks);
+      final calendarIcon = tester.widget<CalendarGlyph>(calendar);
+      expect(taskIcon.selected, isFalse);
+      expect(calendarIcon.selected, isFalse);
+      expect(taskIcon.color, calendarActive ? muted : colour);
+      expect(calendarIcon.color, calendarActive ? colour : muted);
+    }
+
+    expectGlyphs(deskSidebarKey, calendarActive: false);
+    await show(tester, 'Calendar');
+    expectGlyphs(deskSidebarKey, calendarActive: true);
+
+    tester.view.physicalSize = const Size(480, 800);
+    await tester.pumpAndSettle();
+    expectGlyphs(tabBarKey, calendarActive: true);
+    await tester.tap(
+      find.descendant(of: find.byKey(tabBarKey), matching: find.text('Tasks')),
+    );
+    await tester.pumpAndSettle();
+    expectGlyphs(tabBarKey, calendarActive: false);
     await drain(tester);
   }, variant: linux);
 
