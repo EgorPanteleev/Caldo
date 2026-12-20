@@ -4132,7 +4132,10 @@ class _ChatScreenState extends State<ChatScreen> {
           child: TextFormField(
             initialValue: chat.title,
             autofocus: true,
-            decoration: InputDecoration(labelText: s.chatTitle),
+            decoration: InputDecoration(
+              labelText: s.chatTitle,
+              hintText: chat.automaticTitle,
+            ),
             textInputAction: TextInputAction.done,
             onChanged: (value) => title = value,
             onFieldSubmitted: (value) => Navigator.pop(ctx, value.trim()),

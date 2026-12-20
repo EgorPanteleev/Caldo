@@ -17,6 +17,7 @@ import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
 import '../mcp/workspace.dart' show bigContext, contextText, roughTokens;
 import '../models/task.dart';
+import '../utils/chat_title.dart';
 import '../utils/platform.dart';
 import 'account.dart';
 import 'attachments.dart';
@@ -633,6 +634,7 @@ class Chat {
 
   /// The opening instructions of a task chat, kept apart from its task.
   final String? preface;
+  final String firstMessageExcerpt;
   final String? taskUuid;
   final ChatState state;
   final String? note;
@@ -704,6 +706,7 @@ class Chat {
     this.roles = const [],
     this.prompt = '',
     this.preface,
+    this.firstMessageExcerpt = '',
     this.taskUuid,
     this.note,
     this.cols = 80,
@@ -756,11 +759,13 @@ class Chat {
       state == ChatState.yourTurn ||
       state == ChatState.limited;
 
-  /// What to call it: its title, else its first message's first line.
+  String get automaticTitle => chatTitleFromMessage(
+    prompt.trim().isEmpty ? firstMessageExcerpt : prompt,
+  );
+
   String get name {
-    if (title.trim().isNotEmpty) return title.trim();
-    final line = prompt.trim().split('\n').first;
-    return line;
+    final custom = title.trim();
+    return custom.isEmpty ? automaticTitle : custom;
   }
 
   /// [c] as it is once moved: said here at once, so the screen follows the
@@ -782,6 +787,7 @@ class Chat {
         roles: c.roles,
         prompt: c.prompt,
         preface: c.preface,
+        firstMessageExcerpt: c.firstMessageExcerpt,
         taskUuid: c.taskUuid,
         state: c.state,
         note: c.note,
@@ -822,6 +828,7 @@ class Chat {
         roles: c.roles,
         prompt: c.prompt,
         preface: c.preface,
+        firstMessageExcerpt: c.firstMessageExcerpt,
         taskUuid: c.taskUuid,
         state: c.state,
         note: c.note,
@@ -862,6 +869,7 @@ class Chat {
         roles: c.roles,
         prompt: c.prompt,
         preface: c.preface,
+        firstMessageExcerpt: c.firstMessageExcerpt,
         taskUuid: c.taskUuid,
         state: c.state,
         note: c.note,
@@ -916,6 +924,7 @@ class Chat {
     roles: _strings(json['roles']),
     prompt: json['prompt'] as String? ?? '',
     preface: json['preface'] as String?,
+    firstMessageExcerpt: json['first_message_excerpt'] as String? ?? '',
     taskUuid: json['task_uuid'] as String?,
     state: _stateOf(json['state'] as String?),
     note: json['note'] as String?,
@@ -1446,7 +1455,7 @@ class Agents extends ChangeNotifier {
       TodayWidget.publishChats(
         user: user,
         current: current,
-        chats: chats.map((chat) => (id: chat.id, title: chat.title)),
+        chats: chats.map((chat) => (id: chat.id, title: chat.name)),
       ),
     );
   }
@@ -1526,8 +1535,8 @@ class Agents extends ChangeNotifier {
     _ChatKey? until,
     bool open = false,
     String? project,
-  }) async {
-    var query = client.from('chats').select(_chatColumns);
+  }) => readWithFirstMessage((excerpt) async {
+    var query = client.from('chats').select('$_chatColumns$excerpt');
     if (open) query = query.not('state', 'in', '(ended,failed)');
     if (project != null) query = query.eq('project_id', project);
     if (before != null) {
@@ -1548,7 +1557,7 @@ class Agents extends ChangeNotifier {
         .order('id', ascending: true)
         .limit(1, referencedTable: 'chat_pulls')
         .limit(limit);
-  }
+  });
 
   /// Fetches one page from a stable key, keeping already displayed chats
   /// while the normal list refresh continues to read the head of the list.
@@ -1699,11 +1708,13 @@ class Agents extends ChangeNotifier {
     Future<List<Map<String, dynamic>>?> readHistory() async {
       if (checked.isEmpty) return null;
       try {
-        return await client
-            .from('chats')
-            .select(_chatColumns)
-            .inFilter('id', checked.keys.toList())
-            .limit(1, referencedTable: 'chat_pulls');
+        return await readWithFirstMessage(
+          (excerpt) async => client
+              .from('chats')
+              .select('$_chatColumns$excerpt')
+              .inFilter('id', checked.keys.toList())
+              .limit(1, referencedTable: 'chat_pulls'),
+        );
       } catch (_) {
         // A refresh of the visible head can still succeed.
         return null;

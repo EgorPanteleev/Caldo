@@ -8,6 +8,7 @@ import 'package:supabase/supabase.dart';
 
 import '../models/task.dart';
 import '../services/chat_files.dart';
+import '../utils/chat_title.dart';
 import 'accounts.dart';
 import 'agents.dart';
 import 'asks_back.dart';
@@ -978,16 +979,18 @@ class Worker {
   Future<Map<int, String>> _openers(Subscription sub, List<Pull> pulls) async {
     try {
       final db = await _db;
-      final rows = await db
-          .from('chat_pulls')
-          .select('number, chat_id, chats(title, prompt)')
-          .eq('repo', sub.target!)
-          .inFilter('number', [for (final p in pulls) p.number]);
+      final rows = await readWithFirstMessage(
+        (excerpt) async => db
+            .from('chat_pulls')
+            .select('number, chat_id, chats(title, prompt$excerpt)')
+            .eq('repo', sub.target!)
+            .inFilter('number', [for (final p in pulls) p.number]),
+      );
       return {
         for (final row in rows)
           row['number'] as int: openerLabel(
             row['chat_id'] as String,
-            _chatTitle(row['chats'] as Map? ?? const {}),
+            chatTitleFromRow(row['chats'] as Map? ?? const {}),
             told: sub.chat,
           ),
       };
@@ -995,12 +998,6 @@ class Worker {
       log('[${_short(sub.chat)}] cannot tell who opened pull requests: $e');
       return const {};
     }
-  }
-
-  static String _chatTitle(Map chat) {
-    final title = '${chat['title'] ?? ''}'.trim();
-    if (title.isNotEmpty) return title;
-    return clip('${chat['prompt'] ?? ''}'.trim().split('\n').first, 60);
   }
 
   /// Notes the pull requests one of [chat]'s tool calls opened
@@ -1070,7 +1067,9 @@ class Worker {
     switch (row['kind']) {
       case 'line' when talker != null:
         final text = row['data'] as String? ?? '';
-        if (!_isEvent(row)) _name(talker.ask, text);
+        if (!_keepsFirstMessage(talker.ask) && !_isEvent(row)) {
+          _name(talker.ask, text);
+        }
         final sender = row['sender'] is Map ? row['sender'] as Map : null;
         await _inTurn(chat, () async {
           final fetched = <String>[];
@@ -2297,7 +2296,7 @@ class Worker {
       return null;
     }
     if (parent != null) {
-      final title = '${parent['title'] ?? ''}'.trim();
+      final title = chatTitleFromRow(parent);
       final named = title.isEmpty ? 'its parent chat' : 'chat “$title”';
       if (talker.forked) {
         talker.item('p${DateTime.now().millisecondsSinceEpoch}', 'note', {
@@ -2316,7 +2315,7 @@ class Worker {
         : const <Given>[];
     log('[${_short(ask.id)}] ${spec.label} in $dir (chat)');
     if (first.isNotEmpty || files.isNotEmpty) {
-      _name(ask, first);
+      if (!_keepsFirstMessage(ask)) _name(ask, first);
       // By the id the app shows it under while the chat is not begun, so
       // its item takes that one's place.
       await talker.say(
@@ -2414,6 +2413,9 @@ class Worker {
   /// The chats named while this worker runs, or being named: each once.
   final _named = <String>{};
 
+  static bool _keepsFirstMessage(ChatAsk ask) =>
+      ask.row?.containsKey('first_message_excerpt') ?? false;
+
   /// [ask] named from [said], the first thing it was told, as Claude's own
   /// app names its chats — unless it has a title, is a shell (a command
   /// says nothing of what the chat is for), or there is no Claude here to
@@ -2437,11 +2439,15 @@ class Worker {
         );
         if (title == null) return;
         final db = await _db;
-        await db
+        var update = db
             .from('chats')
             .update({'title': title})
             .eq('id', ask.id)
             .eq('title', '');
+        if (_keepsFirstMessage(ask)) {
+          update = update.isFilter('first_message_excerpt', null);
+        }
+        await update;
       }),
     );
   }

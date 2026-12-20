@@ -516,7 +516,6 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       const SizedBox(height: 4),
       Center(child: _ChatLogo(chat: chat, size: 88)),
       const SizedBox(height: 14),
-      // Without one, it is called by its first message's first line.
       Focus(
         onFocusChange: (on) {
           if (!on) unawaited(_apply());
@@ -541,7 +540,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
             enabledBorder: InputBorder.none,
             focusedBorder: InputBorder.none,
             semanticCounterText: s.chatTitle,
-            hintText: chat.prompt.trim().split('\n').first,
+            hintText: chat.automaticTitle,
             hintStyle: TextStyle(
               color: p.faint,
               fontSize: 22,
