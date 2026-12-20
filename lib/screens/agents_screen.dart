@@ -6224,6 +6224,9 @@ class _FileChip extends StatelessWidget {
         : null;
     final image = copy == null ? null : FileImage(copy);
     final dpr = MediaQuery.devicePixelRatioOf(context);
+    final preview = image == null
+        ? null
+        : ResizeImage(image, width: (32 * dpr).round());
     return SurfaceBox(
       surface: Surface.chips,
       radius: BorderRadius.circular(12),
@@ -6242,6 +6245,8 @@ class _FileChip extends StatelessWidget {
                   : () => showPhotoViewer(
                       context,
                       image: () => image,
+                      preview: preview,
+                      previewSide: 96,
                       name: file.name,
                     ),
               child: Padding(
@@ -6253,14 +6258,11 @@ class _FileChip extends StatelessWidget {
                       borderRadius: BorderRadius.circular(8),
                       child: SizedBox.square(
                         dimension: 32,
-                        child: image == null
+                        child: preview == null
                             ? _icon(p)
                             : Image(
                                 // Decode only the thumbnail until it is opened.
-                                image: ResizeImage(
-                                  image,
-                                  width: (32 * dpr).round(),
-                                ),
+                                image: preview,
                                 fit: BoxFit.cover,
                                 errorBuilder: (_, _, _) => _icon(p),
                               ),

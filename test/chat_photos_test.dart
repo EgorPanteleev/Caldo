@@ -231,13 +231,19 @@ void main() {
       expect(decodedIn(photo), findsOneWidget);
 
       await tester.tap(photo);
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
       await waitFor(() => downloads == 2);
       expect(decodedIn(viewer), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
       replacement.complete(http.Response.bytes(landscape, 200));
       final fullSize = find.descendant(of: viewer, matching: photo);
-      await waitFor(() => decodedIn(fullSize).evaluate().isNotEmpty);
+      await waitFor(
+        () =>
+            decodedIn(fullSize).evaluate().isNotEmpty &&
+            find.byType(CircularProgressIndicator).evaluate().isEmpty,
+      );
       expect(find.byIcon(Icons.broken_image_outlined), findsNothing);
       expect(await cached.file.exists(), isTrue);
       await tester.pumpWidget(const SizedBox());
