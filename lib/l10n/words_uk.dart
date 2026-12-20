@@ -814,6 +814,7 @@ const Map<String, Object> uk = {
   'chatRunsWith': "Працює з",
   'chatSwitch': "Перемкнути",
   'chatMore': "Більше",
+  'chatRename': "Перейменувати чат",
   'loadOlderChats': "Завантажити давніші чати",
   'chatTextSize': "Розмір тексту",
   'chatAllSettings': "Усі налаштування",
