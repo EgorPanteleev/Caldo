@@ -366,7 +366,13 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          _gallery(p, s, fill, gridWidth),
+                          NotificationListener<ScrollMetricsNotification>(
+                            onNotification: (_) {
+                              _scrolled();
+                              return false;
+                            },
+                            child: _gallery(p, s, fill, gridWidth),
+                          ),
                           PositionedDirectional(
                             end: 14,
                             bottom: 12,
