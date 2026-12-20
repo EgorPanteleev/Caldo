@@ -19,6 +19,7 @@ import '../services/updates.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
 import '../widgets/background_surface.dart';
+import '../widgets/control_motion.dart';
 import '../widgets/desk.dart';
 import '../widgets/glass.dart';
 import '../widgets/quick_add_bar.dart' show BarFoot, BarRoom, KeyboardGap;
@@ -989,6 +990,7 @@ class _TabBar extends StatelessWidget {
                 children: [
                   for (final (page, item) in tabs)
                     Expanded(
+                      key: ValueKey(item),
                       child: _Tab(
                         item: item,
                         selected: lit(page),
@@ -1141,6 +1143,49 @@ class _Tab extends StatelessWidget {
     required this.onTap,
   });
 
+  Widget _icon(BuildContext context, AppPalette palette) {
+    Widget glyph(bool filled, Color color) =>
+        item.glyph?.call(filled, color) ??
+        Icon(
+          filled ? item.activeIcon : item.icon,
+          color: color,
+          size: _iconSize,
+        );
+
+    final duration = controlMotionOf(context);
+    return SizedBox.square(
+      dimension: _iconSize,
+      child: duration == Duration.zero
+          ? glyph(selected, selected ? palette.text : palette.muted)
+          : TweenAnimationBuilder<double>(
+              tween: Tween(end: selected ? 1 : 0),
+              duration: duration,
+              curve: _tabMotionCurve,
+              builder: (context, fill, _) {
+                if (fill == 0) return glyph(false, palette.muted);
+                if (fill == 1) return glyph(true, palette.text);
+
+                // Paint each silhouette on its own side of the fill edge
+                // so the cutouts continue to show the tab's surface.
+                final ink = Color.lerp(palette.muted, palette.text, fill)!;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ClipRect(
+                      clipper: _TabFillClipper(fill, filled: false),
+                      child: glyph(false, ink),
+                    ),
+                    ClipRect(
+                      clipper: _TabFillClipper(fill, filled: true),
+                      child: glyph(true, ink),
+                    ),
+                  ],
+                );
+              },
+            ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
@@ -1162,16 +1207,7 @@ class _Tab extends StatelessWidget {
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  SizedBox.square(
-                    dimension: _iconSize,
-                    child:
-                        item.glyph?.call(selected, color) ??
-                        Icon(
-                          selected ? item.activeIcon : item.icon,
-                          color: color,
-                          size: _iconSize,
-                        ),
-                  ),
+                  _icon(context, p),
                   if (dot)
                     Positioned(
                       top: -2,
@@ -1208,6 +1244,28 @@ class _Tab extends StatelessWidget {
       ),
     );
   }
+}
+
+class _TabFillClipper extends CustomClipper<Rect> {
+  const _TabFillClipper(this.fill, {required this.filled});
+
+  final double fill;
+  final bool filled;
+
+  @override
+  Rect getClip(Size size) {
+    final edge = size.height * (1 - fill);
+    return Rect.fromLTRB(
+      0,
+      filled ? edge : 0,
+      size.width,
+      filled ? size.height : edge,
+    );
+  }
+
+  @override
+  bool shouldReclip(_TabFillClipper old) =>
+      old.fill != fill || old.filled != filled;
 }
 
 /// Screens with a tab of their own between Tasks and Settings.
