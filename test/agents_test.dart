@@ -35,6 +35,7 @@ import 'package:caldo/widgets/limit_ring.dart';
 import 'package:caldo/widgets/markdown_text.dart' show MarkdownText;
 import 'package:caldo/widgets/quick_add_bar.dart' show BarFoot, BarRoom;
 import 'package:caldo/widgets/selection.dart';
+import 'package:caldo/widgets/settings_glyph.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/task_card.dart' show ClaudeMark;
 import 'package:caldo/utils/dates.dart';
@@ -10890,11 +10891,16 @@ IFS= read -r unused
         // Another begun beside them, not from the menu.
         expect(find.text(s.newSubchat), findsOneWidget);
         // Its head three islands: back, its name, its settings and ⋮.
+        final settings = find.byTooltip(s.chatSettings);
+        final gear = find.descendant(
+          of: settings,
+          matching: find.byType(SettingsGlyph),
+        );
+        expect(gear, findsOneWidget);
+        expect(tester.widget<SettingsGlyph>(gear).selected, isFalse);
+        expect(tester.getSize(gear), const Size.square(24));
         expect(
-          find.ancestor(
-            of: find.byTooltip(s.chatSettings),
-            matching: find.byType(Island),
-          ),
+          find.ancestor(of: settings, matching: find.byType(Island)),
           findsOneWidget,
         );
         expect(
@@ -10953,7 +10959,6 @@ IFS= read -r unused
         final phoneSize = tester.view.physicalSize;
         tester.view.physicalSize = Size(2880, phoneSize.height);
         await tester.pumpAndSettle();
-        final settings = find.byTooltip(s.chatSettings);
         final settingsIsland = find.ancestor(
           of: settings,
           matching: find.byType(Island),

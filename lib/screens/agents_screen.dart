@@ -53,6 +53,7 @@ import '../widgets/quick_add_bar.dart'
     show BarFoot, BarRoom, KeyboardGap, KeyboardRoom;
 import '../widgets/screen_header.dart';
 import '../widgets/selection.dart' show Selection;
+import '../widgets/settings_glyph.dart';
 import '../widgets/surface_places.dart';
 import '../widgets/talk_view.dart';
 import 'task_edit_screen.dart' show openTaskForm;
@@ -4923,7 +4924,13 @@ class _Head extends StatelessWidget {
                         // the menu beside.
                         if (chat != null)
                           IconButton(
-                            icon: Icon(Icons.settings_outlined, color: p.text),
+                            icon: SizedBox.square(
+                              dimension: 24,
+                              child: SettingsGlyph(
+                                selected: false,
+                                color: p.text,
+                              ),
+                            ),
                             tooltip: s.chatSettings,
                             onPressed: () => onSettings(island),
                           ),

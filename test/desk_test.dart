@@ -17,6 +17,7 @@ import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/month_grid.dart';
 import 'package:caldo/widgets/quick_add_bar.dart';
 import 'package:caldo/widgets/selection.dart';
+import 'package:caldo/widgets/settings_glyph.dart';
 import 'package:caldo/widgets/task_card.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
