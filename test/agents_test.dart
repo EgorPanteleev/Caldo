@@ -5068,6 +5068,112 @@ IFS= read -r unused
       await tester.pump(const Duration(milliseconds: 300));
     }
 
+    testWidgets('a right swipe returns to the list or the chat it came from', (
+      tester,
+    ) async {
+      final now = DateTime.now();
+      Chat chat(String id, String title, {String? parent}) => Chat(
+        id: id,
+        title: title,
+        parentId: parent,
+        agent: 'claude',
+        workerId: 'desk',
+        state: ChatState.ended,
+        inChat: true,
+        updatedAt: now,
+      );
+      final agents = Agents.instance
+        ..signedInForTest = true
+        ..workers = [
+          AgentWorker(
+            id: 'desk',
+            name: 'Desk',
+            seenAt: now,
+            dirs: const [],
+            agents: const [AgentKind(id: 'claude', label: 'Claude')],
+          ),
+        ]
+        ..chats = [chat('p', 'Parent'), chat('c', 'Child', parent: 'p')]
+        ..talksForTest = ((id) => TalkFeed.held(id, [
+          for (var i = 1; i <= 20; i++)
+            ChatItem(
+              id: '$i',
+              seq: i,
+              kind: 'text',
+              body: {
+                'text': i == 20 ? '```\n${'long line ' * 20}\n```' : 'Reply $i',
+              },
+              at: now,
+            ),
+        ]));
+      addTearDown(() {
+        agents
+          ..signedInForTest = null
+          ..talksForTest = null
+          ..chats = const [];
+      });
+      await pump(tester, 'en', const AgentsScreen());
+
+      Future<void> open(String title) async {
+        await tester.tap(find.text(title));
+        await tester.pumpAndSettle();
+      }
+
+      String shownChat() =>
+          tester.widget<ChatScreen>(find.byType(ChatScreen)).chat;
+
+      Future<void> swipeRight() async {
+        await tester.dragFrom(const Offset(65, 320), const Offset(140, 0));
+        await tester.pumpAndSettle();
+      }
+
+      await open('Child');
+      expect(shownChat(), 'c');
+      final code = find.byWidgetPredicate(
+        (widget) =>
+            widget is SingleChildScrollView &&
+            widget.scrollDirection == Axis.horizontal,
+      );
+      final codeScroll = tester.state<ScrollableState>(
+        find.descendant(of: code, matching: find.byType(Scrollable)),
+      );
+      final codeEnd = codeScroll.position.maxScrollExtent;
+      codeScroll.position.jumpTo(codeEnd);
+      await tester.pumpAndSettle();
+      await tester.dragFrom(tester.getCenter(code), const Offset(100, 0));
+      await tester.pumpAndSettle();
+      expect(codeScroll.position.pixels, lessThan(codeEnd));
+      expect(shownChat(), 'c');
+
+      final transcript = find.descendant(
+        of: find.byType(TalkView),
+        matching: find.byType(CustomScrollView),
+      );
+      final scroll = tester.widget<CustomScrollView>(transcript).controller!;
+      final initialOffset = scroll.offset;
+      await tester.dragFrom(const Offset(65, 320), const Offset(0, 170));
+      await tester.pumpAndSettle();
+      expect(scroll.offset, lessThan(initialOffset));
+
+      await tester.dragFrom(const Offset(65, 320), const Offset(35, 0));
+      await tester.dragFrom(const Offset(220, 320), const Offset(-140, 0));
+      final cancelled = await tester.startGesture(const Offset(65, 320));
+      await cancelled.moveBy(const Offset(140, 0));
+      await cancelled.cancel();
+      await tester.pumpAndSettle();
+      expect(shownChat(), 'c');
+      await swipeRight();
+      expect(find.byType(AgentsScreen), findsOneWidget);
+
+      await open('Parent');
+      await open('Child');
+      expect(shownChat(), 'c');
+      await swipeRight();
+      expect(shownChat(), 'p');
+      await swipeRight();
+      expect(find.byType(AgentsScreen), findsOneWidget);
+    });
+
     testWidgets('reactions can be set, replaced and removed from messages', (
       tester,
     ) async {
