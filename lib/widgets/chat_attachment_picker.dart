@@ -282,37 +282,38 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
         onPointerCancel: _endPull,
         child: NotificationListener<DraggableScrollableNotification>(
           onNotification: _atExtent,
-          child: LayoutBuilder(
-            builder: (context, bounds) => DraggableScrollableSheet(
-              controller: _sheet,
-              expand: false,
-              minChildSize: short ? 0.70 : 0.42,
-              initialChildSize: short ? 0.89 : 0.64,
-              maxChildSize: 0.94,
-              shouldCloseOnMinExtent: false,
-              snap: true,
-              snapSizes: [short ? 0.89 : 0.64],
-              builder: (context, scroll) => Material(
-                color: fill,
-                shape: RoundedRectangleBorder(
-                  side: BorderSide(color: p.border),
-                  borderRadius: _corners,
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: SafeArea(
-                  top: false,
-                  child: Column(
-                    children: [
-                      Expanded(
-                        child: _gallery(scroll, p, s, fill, bounds.maxWidth),
+          child: DraggableScrollableSheet(
+            controller: _sheet,
+            expand: false,
+            minChildSize: short ? 0.70 : 0.42,
+            initialChildSize: short ? 0.89 : 0.64,
+            maxChildSize: 0.94,
+            shouldCloseOnMinExtent: false,
+            snap: true,
+            snapSizes: [short ? 0.89 : 0.64],
+            builder: (context, scroll) => Material(
+              color: fill,
+              shape: RoundedRectangleBorder(
+                side: BorderSide(color: p.border),
+                borderRadius: _corners,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, bounds) =>
+                            _gallery(scroll, p, s, fill, bounds.maxWidth),
                       ),
-                      ValueListenableBuilder(
-                        valueListenable: _selection,
-                        builder: (context, selected, _) =>
-                            _footer(p, s, selected),
-                      ),
-                    ],
-                  ),
+                    ),
+                    ValueListenableBuilder(
+                      valueListenable: _selection,
+                      builder: (context, selected, _) =>
+                          _footer(p, s, selected),
+                    ),
+                  ],
                 ),
               ),
             ),
