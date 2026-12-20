@@ -492,6 +492,12 @@ class Updates {
     try {
       final update = _unkeep(await _downloads.invokeMethod<String>('current'));
       if (update == null) return;
+      // Android can replace Caldo before it retires the queued download.
+      final installed = await this.installed();
+      if (installed != null && !isNewer(update.version, than: installed)) {
+        await _downloads.invokeMethod<void>('clear');
+        return;
+      }
       available.value = offered.value = update;
       unawaited(_start(update, restoring: true));
     } catch (error) {
