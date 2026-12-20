@@ -301,6 +301,28 @@ void main() {
     expect(returned, isTrue);
   });
 
+  testWidgets('the back island hides when the gallery no longer scrolls', (
+    tester,
+  ) async {
+    final ids = [for (var i = 0; i < 12; i++) '$i'];
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(ids) : null,
+      (_) {},
+    );
+    final grid = find.byKey(chatGalleryGridKey);
+    final back = find.byTooltip(s.attachmentGalleryTop);
+    await tester.drag(grid, const Offset(0, -180));
+    await tester.pumpAndSettle();
+    expect(back, findsOneWidget);
+
+    tester.view.physicalSize = const Size(360, 2000);
+    await tester.pumpAndSettle();
+    final controller = tester.widget<CustomScrollView>(grid).controller!;
+    expect(controller.offset, 0);
+    expect(back, findsNothing);
+  });
+
   testWidgets('a single pull closes the expanded gallery from the top row', (
     tester,
   ) async {
