@@ -660,6 +660,8 @@ const Map<String, Object> fr = {
   'chatHeld': "Pas lancée",
   'chatWaiting': "Attend sa tâche",
   'chatStartNow': "Démarrer maintenant",
+  'chatSending': "Envoi en cours…",
+  'chatMessageQueued': "Message en attente",
   'chatStartRequested': "Démarrage mis en file d’attente",
   'chatStartRequestFailed':
       "Impossible de mettre le démarrage en file d’attente",

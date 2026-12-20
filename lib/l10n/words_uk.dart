@@ -690,6 +690,8 @@ const Map<String, Object> uk = {
   'chatHeld': "Не запущено",
   'chatWaiting': "Чекає на своє завдання",
   'chatStartNow': "Почати зараз",
+  'chatSending': "Надсилання…",
+  'chatMessageQueued': "Повідомлення в черзі",
   'chatStartRequested': "Запуск поставлено в чергу",
   'chatStartRequestFailed': "Не вдалося поставити запуск у чергу",
   'chatStopping': "Запит на зупинку…",

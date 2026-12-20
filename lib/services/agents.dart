@@ -576,6 +576,8 @@ enum ChatState {
   failed,
 }
 
+enum ChatSendStatus { sending, queued }
+
 /// A rule as a chat keeps it: its words when it was chosen for the chat.
 typedef ChatRule = ({String name, String body});
 
@@ -3455,6 +3457,33 @@ class Agents extends ChangeNotifier {
   static const _typed = {'keys', 'line', 'answer', 'interrupt', 'edit'};
 
   final _inputSends = <String, Future<void>>{};
+  final _savingLines = <(SupabaseClient, String?, String), int>{};
+  final _sendChanges = ValueNotifier(0);
+
+  Listenable get sendChanges => _sendChanges;
+
+  ChatSendStatus? sendStatus(Chat chat) {
+    if (!chat.inChat ||
+        !const {
+          ChatState.idle,
+          ChatState.finished,
+          ChatState.yourTurn,
+        }.contains(chat.state)) {
+      return null;
+    }
+    final client = _client;
+    if (client == null) return null;
+    final owner = (client, client.auth.currentUser?.id, chat.id);
+    if (_savingLines.containsKey(owner)) return ChatSendStatus.sending;
+    final previous = (chat.state, chat.updatedAt);
+    if (_unheard[chat.id]?.values.any(
+          (line) => line.owner == owner && line.previous == previous,
+        ) ??
+        false) {
+      return ChatSendStatus.queued;
+    }
+    return null;
+  }
 
   /// Keep input in invocation order for each chat. The broadcast can wake
   /// its worker sooner, but can carry a command only after the row commits.
@@ -3474,11 +3503,21 @@ class Agents extends ChangeNotifier {
     final kept = kind == 'line';
     final client = _client!;
     final user = client.auth.currentUser?.id;
+    final owner = (client, user, chat);
+    final before = kept ? this.chat(chat) : null;
+    final showStatus =
+        kept &&
+        before?.inChat == true &&
+        (data?.trim().isNotEmpty == true || files.isNotEmpty);
+    if (showStatus) {
+      _savingLines.update(owner, (count) => count + 1, ifAbsent: () => 1);
+      _sendChanges.value++;
+    }
     if (kept && over != null) {
       over.said(data ?? '', key, files: files);
       onLocalMessage?.call('u$key');
     }
-    final sent = (_inputSends[chat] ?? Future<void>.value()).then((_) async {
+    final saved = (_inputSends[chat] ?? Future<void>.value()).then((_) async {
       List<Map<String, Object?>> sentFiles;
       try {
         await _madeFirst(chat);
@@ -3505,16 +3544,21 @@ class Agents extends ChangeNotifier {
         rethrow;
       }
       if (kept) {
-        _unheard[chat] ??= {};
-        _unheard[chat]![key] = (
-          text: data ?? '',
-          files: sentFiles,
-          at: DateTime.now(),
-        );
-        for (final feed in {?over, ...?_talking[chat]}) {
-          feed
-            ..said(data ?? '', key, files: sentFiles)
-            ..queued(key);
+        final feeds = {?over, ...?_talking[chat]};
+        // The worker can echo the message before its insert response returns.
+        if (!feeds.any((feed) => feed._transcript.confirmed('u$key'))) {
+          (_unheard[chat] ??= {})[key] = (
+            text: data ?? '',
+            files: sentFiles,
+            at: DateTime.now(),
+            owner: owner,
+            previous: showStatus ? (before!.state, before.updatedAt) : null,
+          );
+          for (final feed in feeds) {
+            feed
+              ..said(data ?? '', key, files: sentFiles)
+              ..queued(key);
+          }
         }
       }
       if (_typed.contains(kind)) {
@@ -3526,6 +3570,17 @@ class Agents extends ChangeNotifier {
         });
       }
     });
+    final sent = showStatus
+        ? saved.whenComplete(() {
+            final remaining = _savingLines[owner]! - 1;
+            if (remaining == 0) {
+              _savingLines.remove(owner);
+            } else {
+              _savingLines[owner] = remaining;
+            }
+            _sendChanges.value++;
+          })
+        : saved;
     final settled = _inputSends[chat] = sent.then(
       (_) {},
       onError: (Object _) {},
@@ -3568,8 +3623,9 @@ class Agents extends ChangeNotifier {
       showHistoryAfter: showHistoryAfter,
       writtenBack: (key) {
         final lines = _unheard[chat];
-        if (lines?.remove(key) != null && lines!.isEmpty) {
-          _unheard.remove(chat);
+        if (lines?.remove(key) case final line?) {
+          if (lines!.isEmpty) _unheard.remove(chat);
+          if (line.previous != null) _sendChanges.value++;
         }
       },
     );
@@ -3593,7 +3649,13 @@ class Agents extends ChangeNotifier {
         String,
         Map<
           String,
-          ({String text, List<Map<String, Object?>> files, DateTime at})
+          ({
+            String text,
+            List<Map<String, Object?>> files,
+            DateTime at,
+            (SupabaseClient, String?, String) owner,
+            (ChatState, DateTime)? previous,
+          })
         >
       >{};
 

@@ -105,6 +105,11 @@ class _InboxServer {
           pending = false;
           return answer(true);
         case 'chats':
+          if (request.method == 'GET' &&
+              request.url.queryParameters['state'] == 'eq.new') {
+            events.add('scan openings');
+            return answer([]);
+          }
           if (request.method == 'GET' && chatRow != null) {
             return answer([chatRow]);
           }
@@ -909,7 +914,7 @@ void main() {
   }
 
   test(
-    'the worker acknowledges after Codex and the transcript have accepted the line',
+    'incoming messages reach Codex before the worker scans for openings',
     () async {
       final dir = Directory.systemTemp.createTempSync('caldo_inbox_agent');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -939,9 +944,14 @@ void main() {
       addTearDown(() async {
         if (!closed) await attached.close();
       });
-      expect(await worker.readInboxForTest(), isTrue);
+      await worker.scanForTest(inboxFirst: true);
       expect(server.events.where((event) => event == 'begin'), hasLength(1));
-      expect(server.events.last, 'finish');
+      expect(server.pending, isFalse);
+      expect(
+        server.events,
+        containsAllInOrder(['claim', 'finish', 'scan openings']),
+      );
+      expect(server.events.where((event) => event == 'claim'), hasLength(1));
 
       server.row.addAll({
         'id': 43,
