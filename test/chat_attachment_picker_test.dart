@@ -315,7 +315,7 @@ void main() {
     expect(asked.values.toSet(), {1});
   });
 
-  testWidgets('the back island returns to the top and dismissal starts there', (
+  testWidgets('Back scrolls to the first row and folds the expanded Gallery', (
     tester,
   ) async {
     final ids = [for (var i = 0; i < 60; i++) '$i'];
@@ -331,8 +331,12 @@ void main() {
     final grid = find.byType(CustomScrollView);
     final controller = tester.widget<CustomScrollView>(grid).controller!;
     final heading = find.text(s.attachmentGallery);
+    final compact = tester.getTopLeft(heading).dy;
+    final back = find.byTooltip('Back');
+    expect(back, findsNothing);
     await tester.drag(heading, const Offset(0, -250));
     await tester.pumpAndSettle();
+    final expanded = tester.getTopLeft(heading).dy;
     await tester.drag(grid, const Offset(0, -400));
     await tester.pumpAndSettle();
     final before = controller.offset;
@@ -342,19 +346,33 @@ void main() {
     expect(controller.offset, inExclusiveRange(0, before));
     expect(heading, findsOneWidget);
 
-    final back = find.byTooltip(s.attachmentGalleryTop);
     expect(back, findsOneWidget);
     await tester.tap(back);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(controller.offset, greaterThan(0));
+    expect(tester.getTopLeft(heading).dy, closeTo(expanded, 1));
     await tester.pumpAndSettle();
     expect(controller.offset, 0);
+    expect(tester.getTopLeft(heading).dy, closeTo(compact, 1));
     expect(back, findsNothing);
 
     await tester.drag(grid, const Offset(0, -160));
     await tester.pumpAndSettle();
     expect(back, findsOneWidget);
-    await tester.drag(grid, const Offset(0, 400));
+    final down = await tester.startGesture(tester.getCenter(grid));
+    await down.moveBy(const Offset(0, 22));
+    await down.moveBy(const Offset(0, 260));
+    await tester.pump();
+    expect(controller.offset, 0);
+    expect(
+      tester.getTopLeft(heading).dy,
+      inExclusiveRange(expanded, compact + 1),
+    );
+    await down.up();
     await tester.pumpAndSettle();
     expect(controller.offset, 0);
+    expect(tester.getTopLeft(heading).dy, closeTo(compact, 1));
     expect(heading, findsOneWidget);
     expect(returned, isFalse);
 
@@ -364,7 +382,7 @@ void main() {
     expect(returned, isTrue);
   });
 
-  testWidgets('the back island hides when the gallery no longer scrolls', (
+  testWidgets('Back still folds an expanded Gallery at the first row', (
     tester,
   ) async {
     final ids = [for (var i = 0; i < 12; i++) '$i'];
@@ -374,7 +392,8 @@ void main() {
       (_) {},
     );
     final grid = find.byKey(chatGalleryGridKey);
-    final back = find.byTooltip(s.attachmentGalleryTop);
+    final heading = find.text(s.attachmentGallery);
+    final back = find.byTooltip('Back');
     await tester.drag(grid, const Offset(0, -180));
     await tester.pumpAndSettle();
     expect(back, findsOneWidget);
@@ -383,7 +402,37 @@ void main() {
     await tester.pumpAndSettle();
     final controller = tester.widget<CustomScrollView>(grid).controller!;
     expect(controller.offset, 0);
+    expect(back, findsOneWidget);
+    final expanded = tester.getTopLeft(heading).dy;
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(heading).dy, greaterThan(expanded));
     expect(back, findsNothing);
+  });
+
+  testWidgets('a fling from farther down folds when momentum reaches the top', (
+    tester,
+  ) async {
+    final ids = [for (var i = 0; i < 60; i++) '$i'];
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(ids) : null,
+      (_) {},
+    );
+    final grid = find.byKey(chatGalleryGridKey);
+    final heading = find.text(s.attachmentGallery);
+    final compact = tester.getTopLeft(heading).dy;
+    await tester.drag(grid, const Offset(0, -250));
+    await tester.pumpAndSettle();
+    final scroll = tester.widget<CustomScrollView>(grid).controller!;
+    expect(scroll.offset, greaterThan(120));
+
+    await tester.fling(grid, const Offset(0, 65), 2200);
+    await tester.pump();
+    expect(scroll.offset, greaterThan(0));
+    await tester.pumpAndSettle();
+    expect(scroll.offset, 0);
+    expect(tester.getTopLeft(heading).dy, closeTo(compact, 1));
   });
 
   testWidgets('a single pull closes the expanded gallery from the top row', (
@@ -403,6 +452,24 @@ void main() {
     await tester.drag(tile('1'), const Offset(0, 115));
     await tester.pumpAndSettle();
     expect(heading, findsNothing);
+  });
+
+  testWidgets('expanded Gallery reaches the status area with safe controls', (
+    tester,
+  ) async {
+    tester.view.viewPadding = const FakeViewPadding(top: 24);
+    await show(
+      tester,
+      (call) async =>
+          call.method == 'galleryPage' ? galleryOf(['1', '2', '3']) : null,
+      (_) {},
+    );
+    final grid = find.byKey(chatGalleryGridKey);
+    expect(tester.getTopLeft(grid).dy, greaterThan(24));
+    await tester.drag(grid, const Offset(0, -180));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(grid).dy, closeTo(24, 1));
+    expect(tester.getTopLeft(find.byTooltip('Back')).dy, greaterThan(24));
   });
 
   testWidgets('a single short fling closes the expanded gallery from a tile', (
