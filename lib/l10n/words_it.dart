@@ -765,6 +765,8 @@ const Map<String, Object> it = {
   'chatReaction': "Reazione",
   'chatReactionFailed': "Impossibile salvare la reazione. Riprova.",
   'chatAttachFiles': "Allega",
+  'chatFileDestination':
+      "Scegli un computer e un agente che possano ricevere file.",
   'chatFileTooBig': "Oltre 50 MB, non può andare in una chat: {name}",
   'chatFilesFailed':
       "Non è stato possibile inviare i file. Non è stato inviato nulla; riprova.",

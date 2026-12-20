@@ -8104,7 +8104,7 @@ IFS= read -r unused
     for (final hasDraft in [false, true]) {
       testWidgets(
         hasDraft
-            ? 'Save carries supplied text and files into the composer'
+            ? 'Save preserves a recording and its draft alongside a role opening'
             : 'Save opens an untitled chat with an empty composer',
         (tester) async {
           final agents = Agents.instance;
@@ -8114,9 +8114,40 @@ IFS= read -r unused
             'name': 'Desk',
             'seen_at': now,
             'agents': [
-              {'id': 'claude', 'label': 'Claude', 'held': true, 'files': true},
+              {
+                'id': 'claude',
+                'label': 'Claude',
+                'held': true,
+                'talks': true,
+                'rules': true,
+                'files': true,
+              },
+              {
+                'id': 'shell',
+                'label': 'Shell',
+                'prompt': 'type',
+                'held': true,
+                'files': true,
+              },
+              {'id': 'legacy', 'label': 'Legacy'},
+              {
+                'id': 'viewer',
+                'label': 'Viewer',
+                'prompt': 'none',
+                'files': true,
+              },
             ],
           };
+          const opening = 'Follow the review checklist.';
+          if (hasDraft) {
+            SharedPreferences.setMockInitialValues({
+              'agents_last': jsonEncode({
+                'worker': 'w',
+                'agent': 'shell',
+                'roles': ['review'],
+              }),
+            });
+          }
           final rows = <Map<String, dynamic>>[];
           final messages = <Map<String, dynamic>>[];
           final client = (await tester.runAsync(
@@ -8147,6 +8178,18 @@ IFS= read -r unused
                       jsonDecode(request.body) as Map<String, dynamic>,
                     );
                     return reply({}, 201);
+                  case 'agent_rules':
+                    return reply([
+                      {'id': 'check', 'name': 'Checklist', 'opening': opening},
+                    ]);
+                  case 'agent_roles':
+                    return reply([
+                      {
+                        'id': 'review',
+                        'name': 'Review',
+                        'rules': ['check'],
+                      },
+                    ]);
                   default:
                     return reply([]);
                 }
@@ -8168,6 +8211,25 @@ IFS= read -r unused
             name: 'video.mp4',
             mime: 'video/mp4',
           );
+          File? copy;
+          if (hasDraft) {
+            final directory = Directory.systemTemp.createTempSync(
+              'caldo-recording-setup',
+            );
+            final attachments = Attachments.instance;
+            final previousDir = attachments.dir;
+            attachments.dir = directory.path;
+            final savedFile = attachments.fileOf(file)!
+              ..createSync(recursive: true)
+              ..writeAsStringSync('Recording contents');
+            copy = savedFile;
+            addTearDown(() {
+              attachments.dir = previousDir;
+              if (savedFile.existsSync()) savedFile.deleteSync();
+              if (savedFile.parent.existsSync()) savedFile.parent.deleteSync();
+              directory.deleteSync();
+            });
+          }
           final draft = hasDraft ? 'Review this recording.' : '';
           final s = S.forCode('en');
           await pump(
@@ -8177,10 +8239,33 @@ IFS= read -r unused
           );
           expect(find.byType(TextField), findsNothing);
           expect(find.byKey(const ValueKey('firstFilesAttach')), findsNothing);
-          await tester.tap(find.text(s.save));
+          final save = find.text(s.save);
+          if (copy != null) {
+            final agent = find.text(s.chatAgent);
+            Future<void> chooseAgent(String label) async {
+              await tester.tap(agent);
+              await tester.pumpAndSettle();
+              await tester.tap(find.text(label).last);
+              await tester.pumpAndSettle();
+            }
+
+            expect(find.text('Shell'), findsOneWidget);
+            for (final label in ['Shell', 'Legacy', 'Viewer']) {
+              if (label != 'Shell') await chooseAgent(label);
+              expect(find.text(s.chatFileDestination), findsOneWidget);
+              await tester.tap(save);
+              await tester.pumpAndSettle();
+              expect(find.byType(NewChatScreen), findsOneWidget);
+              expect(rows, isEmpty);
+              expect(copy.readAsStringSync(), 'Recording contents');
+            }
+            await chooseAgent('Claude');
+            expect(find.text(s.chatFileDestination), findsNothing);
+          }
+          await tester.tap(save);
           await tester.pumpAndSettle();
           expect(rows.single['title'], '');
-          expect(rows.single['prompt'], '');
+          expect(rows.single['prompt'], hasDraft ? opening : '');
           expect(rows.single['state'], 'waiting');
           expect(rows.single, isNot(contains('files')));
           expect(messages, isEmpty);
@@ -8192,7 +8277,17 @@ IFS= read -r unused
           );
           expect(tester.widget<TextField>(composer).controller!.text, draft);
           expect(tester.widget<ChatScreen>(chat).files, [if (hasDraft) file]);
-          if (!hasDraft) {
+          if (hasDraft) {
+            expect(
+              find.descendant(
+                of: find.byType(TalkView),
+                matching: find.text(opening),
+              ),
+              findsOneWidget,
+            );
+            expect(find.text(file.name), findsOneWidget);
+            expect(copy!.readAsStringSync(), 'Recording contents');
+          } else {
             await tester.enterText(composer, 'My first message');
             await tester.pump();
             await tester.tap(find.byTooltip(s.chatSendNow));

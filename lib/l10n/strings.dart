@@ -559,6 +559,7 @@ class S {
   String get chatLater => _word('chatLater');
   String get chatLater30 => _word('chatLater30');
   String get chatAttachFiles => _word('chatAttachFiles');
+  String get chatFileDestination => _word('chatFileDestination');
   String chatFileTooBig(String name) => _fill('chatFileTooBig', {'name': name});
   String get chatFilesFailed => _word('chatFilesFailed');
   String get chatLater60 => _word('chatLater60');

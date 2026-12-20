@@ -798,6 +798,8 @@ const Map<String, Object> uk = {
   'chatReaction': "Реакція",
   'chatReactionFailed': "Не вдалося зберегти реакцію. Спробуйте ще раз.",
   'chatAttachFiles': "Прикріпити",
+  'chatFileDestination':
+      "Виберіть комп’ютер і агента, які можуть приймати файли.",
   'chatFileTooBig': "Понад 50 МБ, у чат не надіслати: {name}",
   'chatFilesFailed':
       "Файли не надіслано. Нічого не надіслано; спробуйте ще раз.",
