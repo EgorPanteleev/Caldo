@@ -29,6 +29,7 @@ import 'package:caldo/widgets/colour_selector.dart';
 import 'package:caldo/widgets/day_sheet.dart';
 import 'package:caldo/widgets/day_hours.dart';
 import 'package:caldo/widgets/control_motion.dart';
+import 'package:caldo/widgets/glass.dart';
 import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/put_off.dart';
 import 'package:caldo/widgets/quick_add_bar.dart';
@@ -3760,6 +3761,52 @@ void main() {
     Navigator.of(tester.element(find.byType(TaskEditScreen))).pop();
     await tester.pumpAndSettle();
 
+    await drainDatabase(tester);
+  });
+
+  testWidgets('Calendar quick add fades like the tab bar with blue Fields', (
+    tester,
+  ) async {
+    final indigo = LookPreset.builtIn.last;
+    final look = indigo.look.withColour(
+      Surface.field,
+      Brightness.dark,
+      const Color(0x403B76EF),
+    );
+    final previousLook = Look.current;
+    Look.current = look;
+    addTearDown(() => Look.current = previousLook);
+    await pumpScreen(
+      tester,
+      const HomeScreen(start: AppScreen.calendar),
+      theme: AppTheme.dark(indigo.accent, look: look),
+    );
+
+    final fieldFade = find.descendant(
+      of: find.byType(FieldInBarRoom),
+      matching: find.byType(EdgeFade),
+    );
+    Gradient? gradient(Finder fade) {
+      final paint = tester.widget<DecoratedBox>(
+        find.descendant(of: fade, matching: find.byType(DecoratedBox)),
+      );
+      return (paint.decoration as BoxDecoration).gradient;
+    }
+
+    expect(fieldFade, findsNothing);
+    final tabFade = gradient(find.byKey(tabBarFadeKey));
+    await tester.tap(find.byKey(barAddKey));
+    const keyboard = 300.0;
+    tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
+    await tester.pump();
+
+    expect(gradient(fieldFade), tabFade);
+    expect(
+      tester.getBottomLeft(fieldFade).dy,
+      tester.getBottomLeft(find.byType(HomeScreen)).dy -
+          keyboard / tester.view.devicePixelRatio,
+    );
+    expect(fieldFade.hitTestable(), findsNothing);
     await drainDatabase(tester);
   });
 
