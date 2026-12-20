@@ -1785,10 +1785,14 @@ class _ChatRoute extends MaterialPageRoute<void> {
         popDisposition == RoutePopDisposition.pop) {
       nav.pop();
     }
-    if (isActive) {
-      slide.animateTo(1, curve: Curves.easeOutCubic);
+    final restoring = isActive;
+    final remaining = restoring ? 1 - slide.value : slide.value;
+    // Give even a short return time to ease out of the finger's position.
+    final duration = Duration(milliseconds: 180 + (120 * remaining).round());
+    if (restoring) {
+      slide.animateTo(1, duration: duration, curve: Curves.easeInOut);
     } else if (slide.isAnimating) {
-      slide.animateBack(0, curve: Curves.easeOutCubic);
+      slide.animateBack(0, duration: duration, curve: Curves.easeInOut);
     }
     if (slide.isAnimating) {
       slide.addStatusListener(_swipeSettled);
@@ -4046,13 +4050,21 @@ class _ChatScreenState extends State<ChatScreen> {
     final start = _backSwipeStart;
     if (start == null) return;
     final travel = details.globalPosition - start;
+    // The drag recognizer reports the movement it waited to claim as well.
+    // Leave that slop out of the slide so the chat moves smoothly from rest.
+    final slop = computeHitSlop(
+      details.kind ?? PointerDeviceKind.touch,
+      MediaQuery.maybeGestureSettingsOf(context),
+    );
+    final distance = travel.dx - slop;
     if (_backSwipeRoute == null &&
+        distance > 0 &&
         travel.dx > travel.dy.abs() &&
         !MediaQuery.disableAnimationsOf(context)) {
       final route = ModalRoute.of(context);
       if (route is _ChatRoute && route.startSwipe()) _backSwipeRoute = route;
     }
-    _backSwipeRoute?.updateSwipe(travel.dx / context.size!.width);
+    _backSwipeRoute?.updateSwipe(distance / context.size!.width);
   }
 
   void _finishBackSwipe({bool commit = false}) {

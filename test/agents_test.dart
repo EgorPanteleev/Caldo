@@ -5130,15 +5130,26 @@ IFS= read -r unused
         final finger = await tester.startGesture(const Offset(65, 320));
         await finger.moveBy(const Offset(40, 0));
         await tester.pump();
-        expect(chatLeft(), closeTo(40, 0.1));
-        expect(tester.getTopLeft(previousPage).dx, closeTo(-70, 0.1));
+        expect(chatLeft(), closeTo(40 - kTouchSlop, 0.1));
+        expect(
+          tester.getTopLeft(previousPage).dx,
+          closeTo((40 - kTouchSlop - 320) / 4, 0.1),
+        );
         await finger.moveBy(const Offset(100, 0));
         await tester.pump();
-        expect(chatLeft(), closeTo(140, 0.1));
-        expect(tester.getTopLeft(previousPage).dx, closeTo(-45, 0.1));
+        const releasedAt = 140 - kTouchSlop;
+        expect(chatLeft(), closeTo(releasedAt, 0.1));
+        expect(
+          tester.getTopLeft(previousPage).dx,
+          closeTo((releasedAt - 320) / 4, 0.1),
+        );
         await finger.up();
         await tester.pump();
-        expect(chatLeft(), closeTo(140, 0.1));
+        expect(chatLeft(), closeTo(releasedAt, 0.1));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(chatLeft(), inExclusiveRange(releasedAt, releasedAt + 8));
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(chatLeft(), inExclusiveRange(releasedAt + 8, 320));
         await tester.pumpAndSettle();
       }
 
@@ -5171,22 +5182,31 @@ IFS= read -r unused
       expect(scroll.offset, lessThan(initialOffset));
 
       final short = await tester.startGesture(const Offset(65, 320));
-      await short.moveBy(const Offset(35, 0));
+      await short.moveBy(const Offset(kTouchSlop - 1, 0));
       await tester.pump();
-      expect(chatLeft(), closeTo(35, 0.1));
+      expect(chatLeft(), 0);
+      await short.moveBy(const Offset(3, 0));
+      await tester.pump();
+      expect(chatLeft(), closeTo(2, 0.1));
+      await short.moveBy(const Offset(35 - kTouchSlop - 2, 0));
+      await tester.pump();
+      const shortRelease = 35 - kTouchSlop;
+      expect(chatLeft(), closeTo(shortRelease, 0.1));
       await short.up();
       await tester.pump();
-      expect(chatLeft(), closeTo(35, 0.1));
+      expect(chatLeft(), closeTo(shortRelease, 0.1));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(chatLeft(), inExclusiveRange(0, shortRelease));
       await tester.pumpAndSettle();
       expect(chatLeft(), 0);
       await tester.dragFrom(const Offset(220, 320), const Offset(-140, 0));
       final returned = await tester.startGesture(const Offset(65, 320));
       await returned.moveBy(const Offset(140, 0));
       await tester.pump();
-      expect(chatLeft(), closeTo(140, 0.1));
+      expect(chatLeft(), closeTo(140 - kTouchSlop, 0.1));
       await returned.moveBy(const Offset(-130, 0));
       await tester.pump();
-      expect(chatLeft(), closeTo(10, 0.1));
+      expect(chatLeft(), 0);
       await returned.up();
       await tester.pumpAndSettle();
       expect(chatLeft(), 0);
@@ -5194,7 +5214,7 @@ IFS= read -r unused
       final cancelled = await tester.startGesture(const Offset(65, 320));
       await cancelled.moveBy(const Offset(140, 0));
       await tester.pump();
-      expect(chatLeft(), closeTo(140, 0.1));
+      expect(chatLeft(), closeTo(140 - kTouchSlop, 0.1));
       await cancelled.cancel();
       await tester.pumpAndSettle();
       expect(shownChat(), 'c');
