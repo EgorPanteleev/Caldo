@@ -272,16 +272,19 @@ Future<void> _photos(
     await _frames(tester, 80);
   });
   if (requirePhotos) expect(find.byType(SliverGrid), findsOneWidget);
-  final sheet = find.byType(DraggableScrollableSheet);
-  final top = tester.getTopLeft(sheet);
-  final width = tester.getSize(sheet).width;
+  final scroll = find.descendant(
+    of: find.byType(DraggableScrollableSheet),
+    matching: find.byType(CustomScrollView),
+  );
+  final controller = tester.widget<CustomScrollView>(scroll).controller!;
   // The sheet first opens all the way, then its photos scroll.
   await part('photos scroll', () async {
     for (var i = 0; i < 3; i++) {
-      await _drag(tester, top.translate(width / 2, 300), const Offset(0, -260));
+      await _drag(tester, tester.getCenter(scroll), const Offset(0, -260));
     }
-    for (var i = 0; i < 3; i++) {
-      await _drag(tester, top.translate(width / 2, 120), const Offset(0, 260));
+    // Keep these drags in the grid so closing is measured in its own phase.
+    for (var i = 0; i < 2 && controller.offset >= 150; i++) {
+      await _drag(tester, tester.getCenter(scroll), const Offset(0, 150));
     }
   });
   await _settle(tester);

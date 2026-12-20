@@ -74,49 +74,6 @@ void main() {
     'size': 120,
   };
 
-  testWidgets('gallery only filters the backdrop through a translucent tint', (
-    tester,
-  ) async {
-    final oldLook = Look.current;
-    addTearDown(() => Look.current = oldLook);
-    final blur = Effect(EffectKind.blur, {'radius': 20.0});
-    final look = Look.defaults.withEffects(Surface.popups, [
-      Effect(EffectKind.color, {'colour': 0x404378B4}),
-      blur.withValue('brightness', 0.9),
-    ]);
-    Look.current = look.withColour(
-      Surface.popups,
-      Brightness.dark,
-      const Color(0x6616202B),
-    );
-    await show(
-      tester,
-      (call) async => call.method == 'galleryPage' ? galleryOf(['1']) : null,
-      (_) {},
-    );
-    final filters = find.byType(BackdropFilter);
-    expect(filters, findsNWidgets(2));
-    final gaussians = {
-      for (var i = 0; i < 8; i++)
-        Effects.stages([blur], ratio: 1, blurShare: Effects.apart(i)).single,
-    };
-    for (final widget in tester.widgetList<BackdropFilter>(filters)) {
-      expect(gaussians, contains(widget.filter));
-    }
-
-    Look.current = look.withColour(
-      Surface.popups,
-      Brightness.dark,
-      const Color(0xFF16202B),
-    );
-    Navigator.of(tester.element(tile('1'))).pop();
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
-    expect(tile('1'), findsOneWidget);
-    expect(filters, findsNothing);
-  });
-
   testWidgets('gallery attaches only the confirmed photos in selection order', (
     tester,
   ) async {
@@ -149,7 +106,7 @@ void main() {
     await tester.tap(find.text('${s.chatAttachFiles} (2)'));
     await tester.pump();
     expect(copied, ['3', '1']);
-    await tester.drag(heading, const Offset(0, 390));
+    await tester.drag(heading, const Offset(0, 115));
     await tester.pump(const Duration(milliseconds: 300));
     expect(heading, findsOneWidget);
     copy.complete({'attached': copied!.map(photo).toList()});
@@ -295,7 +252,7 @@ void main() {
     expect(asked.values.toSet(), {1});
   });
 
-  testWidgets('a downward swipe scrolls the grid before closing at the top', (
+  testWidgets('a downward grid swipe scrolls and a handle swipe closes', (
     tester,
   ) async {
     final ids = [for (var i = 0; i < 60; i++) '$i'];
@@ -322,13 +279,87 @@ void main() {
     expect(controller.offset, inExclusiveRange(0, before));
     expect(heading, findsOneWidget);
 
-    controller.jumpTo(0);
-    await tester.pumpAndSettle();
-    await tester.drag(heading, const Offset(0, 390));
+    await tester.drag(heading, const Offset(0, 115));
     await tester.pumpAndSettle();
     expect(heading, findsNothing);
     expect(returned, isTrue);
   });
+
+  testWidgets('a single pull closes the expanded gallery from the top row', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      (call) async =>
+          call.method == 'galleryPage' ? galleryOf(['1', '2', '3']) : null,
+      (_) {},
+    );
+    final heading = find.text(s.attachmentGallery);
+    final initial = tester.getTopLeft(heading).dy;
+    await tester.drag(heading, const Offset(0, -250));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(heading).dy, lessThan(initial));
+    await tester.drag(tile('1'), const Offset(0, 115));
+    await tester.pumpAndSettle();
+    expect(heading, findsNothing);
+  });
+
+  testWidgets('a single short fling closes the expanded gallery from a tile', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      (call) async =>
+          call.method == 'galleryPage' ? galleryOf(['1', '2', '3']) : null,
+      (_) {},
+    );
+    final heading = find.text(s.attachmentGallery);
+    final initial = tester.getTopLeft(heading).dy;
+    await tester.drag(heading, const Offset(0, -250));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(heading).dy, lessThan(initial));
+    await tester.fling(tile('1'), const Offset(0, 60), 1200);
+    await tester.pumpAndSettle();
+    expect(heading, findsNothing);
+  });
+
+  for (final (label, tint) in [
+    ('translucent', const Color(0x6616202B)),
+    ('opaque', const Color(0xFF16202B)),
+  ]) {
+    testWidgets('gallery stays flat with a $label tint and blur configured', (
+      tester,
+    ) async {
+      final look = Look.current;
+      final blur = Effect(EffectKind.blur, {'radius': 20.0, 'brightness': 0.9});
+      Look.current = Look.defaults
+          .withColour(Surface.popups, Brightness.dark, tint)
+          .withEffects(Surface.popups, [
+            Effect(EffectKind.color, {'colour': 0x404378B4}),
+            blur,
+          ])
+          .withEffects(Surface.dim, [blur]);
+      addTearDown(() => Look.current = look);
+      final ids = [for (var i = 0; i < 60; i++) '$i'];
+      await show(
+        tester,
+        (call) async => call.method == 'galleryPage' ? galleryOf(ids) : null,
+        (_) {},
+      );
+      final filters = find.byType(BackdropFilter);
+      expect(filters, findsNothing);
+      final grid = find.byType(CustomScrollView);
+      await tester.drag(find.text(s.attachmentGallery), const Offset(0, -250));
+      await tester.pumpAndSettle();
+      await tester.drag(grid, const Offset(0, -360));
+      await tester.pump();
+      expect(
+        tester.widget<CustomScrollView>(grid).controller!.offset,
+        greaterThan(0),
+      );
+      expect(filters, findsNothing);
+    });
+  }
 
   testWidgets('only two thumbnail reads run and queued offscreen reads drop', (
     tester,
