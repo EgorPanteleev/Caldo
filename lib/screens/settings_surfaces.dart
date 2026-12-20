@@ -39,11 +39,17 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
     title: surface.label(s),
     value: [
       ?look.pipelineOf(surface)?.name,
-      if (surface.coloured)
+      if (surface == Surface.subchatLines &&
+          look.colourOf(surface, brightness) == null)
+        s.fx('subchatProjectColour')
+      else if (surface.coloured)
         ListStyle.idOf(look.colourIn(surface, p, brightness)),
       if (surface.effects) _effectsLine(s, look.effectsOf(surface)),
     ].join(' · '),
-    trailing: surface.coloured
+    trailing:
+        surface.coloured &&
+            (surface != Surface.subchatLines ||
+                look.colourOf(surface, brightness) != null)
         ? _SurfaceSwatch(look.colourIn(surface, p, brightness))
         : null,
     onTap: () => Navigator.of(context).push(
@@ -206,7 +212,7 @@ class _SurfaceSwatch extends StatelessWidget {
 /// Keeps the sample in view while the controls beneath it scroll.
 class _AppearanceControls extends StatelessWidget {
   final String title;
-  final _SurfacesPreview preview;
+  final _SurfacesPreview? preview;
   final List<Widget> children;
 
   const _AppearanceControls({
@@ -227,16 +233,17 @@ class _AppearanceControls extends StatelessWidget {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (room >= _SurfacesPreview.totalHeight)
-                  preview
-                else
-                  SizedBox(
-                    height: room,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: SizedBox(width: box.maxWidth, child: preview),
+                if (preview case final sample?)
+                  if (room >= _SurfacesPreview.totalHeight)
+                    sample
+                  else
+                    SizedBox(
+                      height: room,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: SizedBox(width: box.maxWidth, child: sample),
+                      ),
                     ),
-                  ),
                 Expanded(
                   child: ListView(
                     padding: const EdgeInsets.only(bottom: 24),
@@ -1874,6 +1881,7 @@ const _surfaceIcons = {
   Surface.calendar: Icons.calendar_month_outlined,
   Surface.bubble: Icons.chat_bubble_outline_rounded,
   Surface.chatCards: Icons.build_circle_outlined,
+  Surface.subchatLines: Icons.subdirectory_arrow_right_rounded,
   Surface.text: Icons.text_fields_rounded,
   Surface.muted: Icons.short_text_rounded,
   Surface.faint: Icons.notes_rounded,
@@ -1919,7 +1927,9 @@ class _SurfacePage extends StatelessWidget {
         body: SafeArea(
           child: _AppearanceControls(
             title: surface.label(S.of(context)),
-            preview: _SurfacesPreview(surface: surface),
+            preview: surface == Surface.subchatLines
+                ? null
+                : _SurfacesPreview(surface: surface),
             children: [
               if (surface.effects && !colourFirst)
                 ..._pipeline(context, settings),
@@ -2037,15 +2047,22 @@ class _SurfacePage extends StatelessWidget {
     final colour = look.colourIn(surface, p, brightness);
     final stock = look.stockIn(surface, p, brightness);
     final base = settings.baseLook;
+    final projectDefault = surface == Surface.subchatLines;
+    String label(Look from, Color drawn) =>
+        projectDefault && from.colourOf(surface, brightness) == null
+        ? s.fx('subchatProjectColour')
+        : ListStyle.idOf(drawn);
     // Where the way back goes: the preset's colour, else as built.
     final back = base.colourOf(surface, brightness) ?? stock;
     final set = !look.colourAs(base, surface, brightness);
     Look lookWith(Color c) => settings.shownLook.withColour(
       surface,
       brightness,
-      // A pipeline's base is kept as picked: none would leave each
-      // surface on it its own.
-      pipeline == null && c.toARGB32() == stock.toARGB32() ? null : c,
+      // Pipelines keep the chosen base. Connectors keep even a colour
+      // matching the picker default, as null follows the project.
+      !projectDefault && pipeline == null && c.toARGB32() == stock.toARGB32()
+          ? null
+          : c,
     );
     return [
       _Group(
@@ -2065,7 +2082,7 @@ class _SurfacePage extends StatelessWidget {
               ),
             ),
             title: s.fx('colour'),
-            value: ListStyle.idOf(colour),
+            value: label(look, colour),
             onTap: () async {
               final id = await showCustomColourSheet(
                 context,
@@ -2100,7 +2117,7 @@ class _SurfacePage extends StatelessWidget {
             _Row(
               icon: Icons.restart_alt_rounded,
               title: _backTo(settings, s),
-              value: ListStyle.idOf(back),
+              value: label(base, back),
               onTap: set
                   ? () => settings.update(
                       look: settings.shownLook.withColourOf(

@@ -126,6 +126,10 @@ enum Surface {
   /// questions, code and tables, messages from other chats.
   chatCards(SurfaceGroup.chat, palette: 'panel'),
 
+  /// The lines in the Agents list. Until set, they follow the root chat's
+  /// project colour, with secondary text as the fallback.
+  subchatLines(SurfaceGroup.chat, palette: 'muted', effects: false),
+
   /// The words, and the quieter words beside them.
   text(SurfaceGroup.colours, palette: 'text', owns: true, effects: false),
   muted(SurfaceGroup.colours, palette: 'muted', owns: true, effects: false),

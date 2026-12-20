@@ -23,6 +23,7 @@ import '../mcp/wire.dart' show Wire;
 import '../mcp/workspace.dart' show bigContext, roughTokens;
 import '../models/task.dart';
 import '../models/task_list.dart';
+import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../services/account.dart';
 import '../services/agents.dart';
@@ -1400,9 +1401,9 @@ class _FamilyBranch {
   const _FamilyBranch(this.depth, this.next);
 }
 
-/// The lines tying a subchat to the chat above it, in the family's
-/// colour: down from its parent's logo, an elbow into its own, carried on
-/// down while a later sibling, or an ancestor's later sibling, is still to
+/// The lines tying a subchat to the chat above it: down from its parent's
+/// logo, an elbow into its own, carried on down while a later sibling,
+/// or an ancestor's later sibling, is still to
 /// come; and down from its own logo to its first subchat, while they are
 /// unfolded.
 class _FamilyLines extends StatelessWidget {
@@ -1432,6 +1433,10 @@ class _FamilyLines extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
+    final brightness = Theme.of(context).brightness;
+    final custom = context.select<SettingsProvider?, Color?>(
+      (settings) => settings?.look.colourOf(Surface.subchatLines, brightness),
+    );
     return Semantics(
       label: depth > 0 ? S.of(context).subchats : null,
       child: CustomPaint(
@@ -1440,7 +1445,7 @@ class _FamilyLines extends StatelessWidget {
           through: through,
           opens: opens,
           folds: folds,
-          colour: (colour ?? p.muted).withValues(alpha: 0.7),
+          colour: custom ?? (colour ?? p.muted).withValues(alpha: 0.7),
           rtl: Directionality.of(context) == TextDirection.rtl,
         ),
       ),

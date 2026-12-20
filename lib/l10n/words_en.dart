@@ -984,6 +984,8 @@ const Map<String, Object> en = {
   'fx_surface_sendButton': "Send button",
   'fx_surface_bubble': "Your messages",
   'fx_surface_chatCards': "Chat cards",
+  'fx_surface_subchatLines': "Subchat connectors",
+  'fx_subchatProjectColour': "Project colour",
   'fx_surface_signals': "Signals",
   'fx_signalsHint': "The same in both themes.",
   'fx_signal_danger': "Danger",

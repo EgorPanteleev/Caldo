@@ -17,6 +17,7 @@ import 'package:caldo/mcp/wire.dart';
 import 'package:caldo/mcp/worker.dart' show answerOf, editOf, withoutNul;
 import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
+import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/services/agents.dart';
@@ -5334,6 +5335,85 @@ IFS= read -r unused
 
       await tester.pumpWidget(const SizedBox());
       foot.dispose();
+    });
+
+    testWidgets('subchat lines repaint when their colour changes', (
+      tester,
+    ) async {
+      final now = DateTime.now();
+      final agents = Agents.instance;
+      agents
+        ..signedInForTest = true
+        ..workers = [
+          AgentWorker(
+            id: 'w',
+            name: 'desk',
+            seenAt: now,
+            dirs: const [],
+            agents: const [AgentKind(id: 'claude', label: 'Claude')],
+          ),
+        ]
+        ..chats = [
+          Chat(
+            id: 'parent',
+            workerId: 'w',
+            agent: 'claude',
+            title: 'Parent chat',
+            state: ChatState.finished,
+            updatedAt: now,
+            projectColour: 'orange',
+          ),
+          Chat(
+            id: 'child',
+            workerId: 'w',
+            agent: 'claude',
+            title: 'Child chat',
+            state: ChatState.finished,
+            updatedAt: now,
+            parentId: 'parent',
+          ),
+        ];
+      final settings = SettingsProvider();
+      addTearDown(() {
+        settings.dispose();
+        Look.current = Look.defaults;
+        agents
+          ..signedInForTest = null
+          ..workers = const []
+          ..chats = const [];
+      });
+      await pump(
+        tester,
+        'en',
+        ChangeNotifierProvider.value(
+          value: settings,
+          child: const AgentsScreen(),
+        ),
+      );
+      final line = find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics &&
+            widget.properties.label == S.forCode('en').subchats &&
+            widget.child is CustomPaint,
+      );
+      expect(line, findsOneWidget);
+      final project = ListStyle.byId('orange').color.withValues(alpha: 0.7);
+      expect(line, paints..path(color: project));
+
+      const custom = Color(0xFF3366CC);
+      final look = Look.defaults.withColour(
+        Surface.subchatLines,
+        Brightness.dark,
+        custom,
+      );
+      await tester.runAsync(() => settings.update(look: look));
+      await tester.pump();
+      expect(line, paints..path(color: custom));
+
+      await tester.runAsync(() => settings.update(look: Look.defaults));
+      await tester.pump();
+      expect(line, paints..path(color: project));
+      await tester.pumpWidget(const SizedBox.shrink());
     });
 
     testWidgets('chat rows keep their height when usage appears', (

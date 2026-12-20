@@ -1044,6 +1044,8 @@ const Map<String, Object> be = {
   'fx_surface_sendButton': "Кнопка адпраўкі",
   'fx_surface_bubble': "Вашы паведамленні",
   'fx_surface_chatCards': "Карткі ў чаце",
+  'fx_surface_subchatLines': "Лініі падчатаў",
+  'fx_subchatProjectColour': "Колер праекта",
   'fx_surface_signals': "Сігнальныя колеры",
   'fx_signalsHint': "Аднолькавыя ў абедзвюх тэмах.",
   'fx_signal_danger': "Небяспека",
