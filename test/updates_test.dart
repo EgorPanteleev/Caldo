@@ -411,72 +411,89 @@ void main() {
     expect(updates.hitch.value, isNull);
   });
 
-  testWidgets(
-    'a fresh app picks up the queued APK and keeps install permission flow',
-    (tester) async {
-      final updates = Updates.forTesting();
-      final messenger = tester.binding.defaultBinaryMessenger;
-      const path = '/cache/updates/Caldo-2.9.8.apk';
-      final calls = <String>[];
-      String? installedPath;
-      messenger.setMockMethodCallHandler(_downloadsChannel, (call) async {
-        calls.add(call.method);
-        switch (call.method) {
-          case 'current':
-            return jsonEncode({
-              'version': '2.9.8',
-              'file': 'https://example.com/Caldo-arm64.apk',
-              'urgent': false,
-              'notes': [
-                ['2.9.8', 'A fix'],
-              ],
-            });
-          case 'status':
-            return {'path': path};
-          case 'clear':
-            return null;
-          default:
-            fail('Unexpected download method ${call.method}');
-        }
-      });
-      messenger.setMockMethodCallHandler(_updatesChannel, (call) async {
-        calls.add(call.method);
-        installedPath = call.arguments['path'] as String;
-        return 'needs-permission';
-      });
-      addTearDown(() {
-        messenger.setMockMethodCallHandler(_downloadsChannel, null);
-        messenger.setMockMethodCallHandler(_updatesChannel, null);
-        _updatesChannel.setMethodCallHandler(null);
-      });
-      await _lifecycle(AppLifecycleState.paused);
-      late final Timer timer;
-      runZoned(
-        updates.enable,
-        zoneSpecification: ZoneSpecification(
-          createPeriodicTimer: (_, parent, zone, duration, callback) {
-            return timer = parent.createPeriodicTimer(zone, duration, callback);
-          },
-        ),
-      );
-      try {
-        await tester.pump();
-        expect(calls, ['current']);
-        expect(await updates.check(), UpdateCheck.busy);
-        expect(updates.offered.value?.notes.single.text, 'A fix');
-        expect(updates.offered.value?.urgent, isFalse);
+  for (final alreadyInstalled in [false, true]) {
+    testWidgets(
+      alreadyInstalled
+          ? 'a fresh app clears a download for its installed version'
+          : 'a fresh app picks up the queued APK and keeps install permission flow',
+      (tester) async {
+        final updates = Updates.forTesting();
+        final messenger = tester.binding.defaultBinaryMessenger;
+        const path = '/cache/updates/Caldo-2.9.8.apk';
+        final calls = <String>[];
+        String? installedPath;
+        messenger.setMockMethodCallHandler(_downloadsChannel, (call) async {
+          calls.add(call.method);
+          switch (call.method) {
+            case 'current':
+              return jsonEncode({
+                'version': '2.9.8',
+                'file': 'https://example.com/Caldo-arm64.apk',
+                'urgent': false,
+                'notes': [
+                  ['2.9.8', 'A fix'],
+                ],
+              });
+            case 'status':
+              return {'path': path};
+            case 'clear':
+              return null;
+            default:
+              fail('Unexpected download method ${call.method}');
+          }
+        });
+        messenger.setMockMethodCallHandler(_updatesChannel, (call) async {
+          calls.add(call.method);
+          if (call.method == 'info') {
+            return {'version': alreadyInstalled ? '2.9.8+123' : '2.9.7'};
+          }
+          installedPath = call.arguments['path'] as String;
+          return 'needs-permission';
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(_downloadsChannel, null);
+          messenger.setMockMethodCallHandler(_updatesChannel, null);
+          _updatesChannel.setMethodCallHandler(null);
+        });
+        await _lifecycle(AppLifecycleState.paused);
+        late final Timer timer;
+        runZoned(
+          updates.enable,
+          zoneSpecification: ZoneSpecification(
+            createPeriodicTimer: (_, parent, zone, duration, callback) {
+              return timer = parent.createPeriodicTimer(
+                zone,
+                duration,
+                callback,
+              );
+            },
+          ),
+        );
+        try {
+          await tester.pump();
+          if (alreadyInstalled) {
+            expect(calls, ['current', 'info', 'clear']);
+            expect(updates.offered.value, isNull);
+            expect(updates.progress.value, isNull);
+            return;
+          }
+          expect(calls, ['current', 'info']);
+          expect(await updates.check(), UpdateCheck.busy);
+          expect(updates.offered.value?.notes.single.text, 'A fix');
+          expect(updates.offered.value?.urgent, isFalse);
 
-        await _lifecycle(AppLifecycleState.resumed);
-        await tester.pump();
-        expect(calls, ['current', 'status', 'install', 'clear']);
-        expect(installedPath, path);
-        expect(updates.progress.value, isNull);
-        expect(updates.hitch.value, InstallHitch.allow);
-      } finally {
-        timer.cancel();
-      }
-    },
-  );
+          await _lifecycle(AppLifecycleState.resumed);
+          await tester.pump();
+          expect(calls, ['current', 'info', 'status', 'install', 'clear']);
+          expect(installedPath, path);
+          expect(updates.progress.value, isNull);
+          expect(updates.hitch.value, InstallHitch.allow);
+        } finally {
+          timer.cancel();
+        }
+      },
+    );
+  }
 
   test('the newest release is offered, with every skipped one\'s notes', () {
     final update = Updates.pick(

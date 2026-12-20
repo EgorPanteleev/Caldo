@@ -124,7 +124,7 @@ object UpdateDownload {
         }
     }
 
-    fun clear(context: Context) {
+    private fun clear(context: Context) {
         val prefs = prefs(context)
         val id = prefs.getLong(ID, -1)
         if (id >= 0) {
