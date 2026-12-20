@@ -5123,8 +5123,21 @@ IFS= read -r unused
       String shownChat() =>
           tester.widget<ChatScreen>(find.byType(ChatScreen)).chat;
 
-      Future<void> swipeRight() async {
-        await tester.dragFrom(const Offset(65, 320), const Offset(140, 0));
+      double chatLeft() => tester.getTopLeft(find.byType(ChatScreen).last).dx;
+
+      Future<void> swipeRight(Finder previousPage) async {
+        final finger = await tester.startGesture(const Offset(65, 320));
+        await finger.moveBy(const Offset(40, 0));
+        await tester.pump();
+        expect(chatLeft(), closeTo(40, 0.1));
+        expect(tester.getTopLeft(previousPage).dx, closeTo(-70, 0.1));
+        await finger.moveBy(const Offset(100, 0));
+        await tester.pump();
+        expect(chatLeft(), closeTo(140, 0.1));
+        expect(tester.getTopLeft(previousPage).dx, closeTo(-45, 0.1));
+        await finger.up();
+        await tester.pump();
+        expect(chatLeft(), closeTo(140, 0.1));
         await tester.pumpAndSettle();
       }
 
@@ -5156,23 +5169,61 @@ IFS= read -r unused
       await tester.pumpAndSettle();
       expect(scroll.offset, lessThan(initialOffset));
 
-      await tester.dragFrom(const Offset(65, 320), const Offset(35, 0));
+      final short = await tester.startGesture(const Offset(65, 320));
+      await short.moveBy(const Offset(35, 0));
+      await tester.pump();
+      expect(chatLeft(), closeTo(35, 0.1));
+      await short.up();
+      await tester.pump();
+      expect(chatLeft(), closeTo(35, 0.1));
+      await tester.pumpAndSettle();
+      expect(chatLeft(), 0);
       await tester.dragFrom(const Offset(220, 320), const Offset(-140, 0));
+      final returned = await tester.startGesture(const Offset(65, 320));
+      await returned.moveBy(const Offset(140, 0));
+      await tester.pump();
+      expect(chatLeft(), closeTo(140, 0.1));
+      await returned.moveBy(const Offset(-130, 0));
+      await tester.pump();
+      expect(chatLeft(), closeTo(10, 0.1));
+      await returned.up();
+      await tester.pumpAndSettle();
+      expect(chatLeft(), 0);
+
       final cancelled = await tester.startGesture(const Offset(65, 320));
       await cancelled.moveBy(const Offset(140, 0));
+      await tester.pump();
+      expect(chatLeft(), closeTo(140, 0.1));
       await cancelled.cancel();
       await tester.pumpAndSettle();
       expect(shownChat(), 'c');
-      await swipeRight();
+      expect(chatLeft(), 0);
+      final list = find.byType(AgentsScreen);
+      await swipeRight(list);
       expect(find.byType(AgentsScreen), findsOneWidget);
 
       await open('Parent');
       await open('Child');
       expect(shownChat(), 'c');
-      await swipeRight();
+      await swipeRight(
+        find.byWidgetPredicate((w) => w is ChatScreen && w.chat == 'p'),
+      );
       expect(shownChat(), 'p');
-      await swipeRight();
+      await swipeRight(list);
       expect(find.byType(AgentsScreen), findsOneWidget);
+
+      final dispatcher = tester.platformDispatcher;
+      dispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+      await open('Child');
+      final reduced = await tester.startGesture(const Offset(65, 320));
+      await reduced.moveBy(const Offset(140, 0));
+      await tester.pump();
+      expect(chatLeft(), 0);
+      await reduced.up();
+      await tester.pumpAndSettle();
+      expect(list, findsOneWidget);
     });
 
     testWidgets('reactions can be set, replaced and removed from messages', (

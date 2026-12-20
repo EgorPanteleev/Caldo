@@ -1748,9 +1748,73 @@ class _BegunLine extends StatelessWidget {
   }
 }
 
-Future<void> openChat(BuildContext context, String chat) => Navigator.of(
-  context,
-).push(MaterialPageRoute<void>(builder: (_) => ChatScreen(chat: chat)));
+Future<void> openChat(BuildContext context, String chat) =>
+    Navigator.of(context).push(_ChatRoute(chat));
+
+/// Drives the regular page slide so the route underneath is revealed as
+/// the chat moves. Keep both slides linear until the release animation ends.
+class _ChatRoute extends MaterialPageRoute<void> {
+  _ChatRoute(String chat, {List<Attachment> files = const []})
+    : super(
+        builder: (_) => ChatScreen(chat: chat, files: files),
+      );
+
+  NavigatorState? _swipeNavigator;
+
+  bool startSwipe() {
+    final nav = navigator!;
+    if (!isCurrent || nav.userGestureInProgress || !popGestureEnabled) {
+      return false;
+    }
+    _swipeNavigator = nav;
+    nav.didStartUserGesture();
+    return true;
+  }
+
+  void updateSwipe(double fraction) {
+    if (isCurrent) controller!.value = 1 - fraction.clamp(0.0, 1.0);
+  }
+
+  void endSwipe({required bool commit}) {
+    final nav = _swipeNavigator!;
+    final slide = controller!;
+    if (isCurrent &&
+        commit &&
+        !willHandlePopInternally &&
+        popDisposition == RoutePopDisposition.pop) {
+      nav.pop();
+    }
+    if (isActive) {
+      slide.animateTo(1, curve: Curves.easeOutCubic);
+    } else if (slide.isAnimating) {
+      slide.animateBack(0, curve: Curves.easeOutCubic);
+    }
+    if (slide.isAnimating) {
+      slide.addStatusListener(_swipeSettled);
+    } else {
+      _swipeSettled(slide.status);
+    }
+  }
+
+  void _swipeSettled(AnimationStatus status) {
+    if (status.isAnimating) return;
+    controller!.removeStatusListener(_swipeSettled);
+    final nav = _swipeNavigator;
+    _swipeNavigator = null;
+    nav?.didStopUserGesture();
+  }
+
+  @override
+  void dispose() {
+    final nav = _swipeNavigator;
+    if (nav != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (nav.mounted) nav.didStopUserGesture();
+      });
+    }
+    super.dispose();
+  }
+}
 
 /// How big the terminal's text is, kept per device: the phone and the desk
 /// want different sizes.
@@ -1846,11 +1910,11 @@ Future<void> sendToAgent(
     if (words.value.trim().isEmpty) words.value = draft;
   }
   return Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => chat == null
-          ? NewChatScreen(prompt: draft, files: files)
-          : ChatScreen(chat: chat, files: files),
-    ),
+    chat == null
+        ? MaterialPageRoute<void>(
+            builder: (_) => NewChatScreen(prompt: draft, files: files),
+          )
+        : _ChatRoute(chat, files: files),
   );
 }
 
@@ -2291,9 +2355,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
       if (parent == null) unawaited(_remember());
       if (!mounted) return;
       // Into it, made or begun: not left to be found in the list.
-      await Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(builder: (_) => ChatScreen(chat: chat.id)),
-      );
+      await Navigator.of(context).pushReplacement(_ChatRoute(chat.id));
     } catch (e) {
       if (!mounted) return;
       setState(() => _starting = false);
@@ -2387,10 +2449,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     // says it waits.
     if (widget.tasks.length == 1 && last != null && later.isEmpty) {
       final id = last.id;
-      await navigator.pushReplacement(
-        MaterialPageRoute<void>(builder: (_) => ChatScreen(chat: id)),
-        result: true,
-      );
+      await navigator.pushReplacement(_ChatRoute(id), result: true);
       return;
     }
     navigator.pop(true);
@@ -3094,6 +3153,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Completer<void>? _entered;
   double _font = _TermFont.standard;
   Offset? _backSwipeStart;
+  _ChatRoute? _backSwipeRoute;
 
   /// Which side is on show, once chosen: else the side holding the chat.
   bool? _asChat;
@@ -3981,21 +4041,41 @@ class _ChatScreenState extends State<ChatScreen> {
     await _TermFont.write(_font);
   }
 
-  void _backSwipeEnded(DragEndDetails details) {
+  void _backSwipeMoved(DragUpdateDetails details) {
     final start = _backSwipeStart;
-    _backSwipeStart = null;
     if (start == null) return;
     final travel = details.globalPosition - start;
-    if (travel.dx < 64 || travel.dx <= travel.dy.abs()) return;
-    // The route under this chat is the list or the chat it was opened from.
-    if (ModalRoute.isCurrentOf(context) == true) {
-      unawaited(Navigator.of(context).maybePop());
+    if (_backSwipeRoute == null &&
+        travel.dx > travel.dy.abs() &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      final route = ModalRoute.of(context);
+      if (route is _ChatRoute && route.startSwipe()) _backSwipeRoute = route;
     }
+    _backSwipeRoute?.updateSwipe(travel.dx / context.size!.width);
+  }
+
+  void _finishBackSwipe({bool commit = false}) {
+    final route = _backSwipeRoute;
+    _backSwipeRoute = null;
+    _backSwipeStart = null;
+    if (route != null) {
+      route.endSwipe(commit: commit);
+    } else if (commit && ModalRoute.isCurrentOf(context) == true) {
+      final nav = Navigator.of(context);
+      if (!nav.userGestureInProgress) unawaited(nav.maybePop());
+    }
+  }
+
+  void _backSwipeEnded(DragEndDetails details) {
+    final start = _backSwipeStart;
+    if (start == null) return;
+    final travel = details.globalPosition - start;
+    _finishBackSwipe(commit: travel.dx >= 64 && travel.dx > travel.dy.abs());
   }
 
   Widget _withBackSwipe(Widget child) => Listener(
     // Flutter also ends an accepted drag when its pointer is cancelled.
-    onPointerCancel: (_) => _backSwipeStart = null,
+    onPointerCancel: (_) => _finishBackSwipe(),
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       excludeFromSemantics: true,
@@ -4007,6 +4087,7 @@ class _ChatScreenState extends State<ChatScreen> {
       dragStartBehavior: DragStartBehavior.down,
       onHorizontalDragStart: (details) =>
           _backSwipeStart = details.globalPosition,
+      onHorizontalDragUpdate: _backSwipeMoved,
       onHorizontalDragEnd: _backSwipeEnded,
       child: child,
     ),
