@@ -299,6 +299,7 @@ class MainActivity : FlutterActivity() {
         watchIme()
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CARRY_CHANNEL)
             .setMethodCallHandler(carry::call)
+        UpdateDownload.listen(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATES_CHANNEL)
             .also { updates = it }
             .setMethodCallHandler { call, result ->

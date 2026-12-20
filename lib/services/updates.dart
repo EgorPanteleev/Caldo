@@ -5,7 +5,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
+import 'package:flutter/widgets.dart'
+    show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/strings.dart';
@@ -75,9 +76,14 @@ enum UpdateCheck { available, current, failed, busy }
 class Updates {
   Updates._();
 
+  @visibleForTesting
+  Updates.forTesting() : this._();
+
   static final instance = Updates._();
 
   static const _channel = MethodChannel('caldo/updates');
+  static const _downloads = MethodChannel('caldo/update-download');
+  static const _downloadPoll = Duration(milliseconds: 500);
   // Every recent release rather than only the latest, so that notes and an
   // urgent mark on one in between are not lost on a phone that skipped it.
   static final _releases = Uri.parse(
@@ -126,6 +132,7 @@ class Updates {
   DateTime? _looked;
   Future<Update?>? _looking;
   bool _starting = false;
+  Future<void>? _restoringDownload;
 
   /// Where the current download has got to.
   final ValueNotifier<DownloadProgress> progress = ValueNotifier(null);
@@ -141,7 +148,13 @@ class Updates {
   final ValueNotifier<InstallHitch?> hitch = ValueNotifier(null);
 
   void enable() {
+    if (_enabled) return;
     _enabled = true;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      _restoringDownload = _restoreDownload().whenComplete(() {
+        _restoringDownload = null;
+      });
+    }
     if (onDesktop && Platform.environment['CALDO_UPDATE_ROLLED_BACK'] == '1') {
       hitch.value = InstallHitch.failed;
     }
@@ -204,7 +217,9 @@ class Updates {
   /// Returns the release from this check. On failure, a previously offered
   /// release can stay on screen without being used by the notification action.
   Future<Update?> look({bool force = false}) async {
-    if (!_enabled || _starting || progress.value != null) return null;
+    if (!_enabled) return null;
+    if (_restoringDownload case final restoring?) await restoring;
+    if (_starting || progress.value != null) return null;
     final now = DateTime.now();
     if (_looked case final last?
         when _looking == null && !force && now.difference(last) < _lookGap) {
@@ -222,6 +237,7 @@ class Updates {
   /// lookup with the app or notification action.
   Future<UpdateCheck> check() async {
     if (!_enabled) return UpdateCheck.failed;
+    if (_restoringDownload case final restoring?) await restoring;
     if (_starting || progress.value != null) return UpdateCheck.busy;
     try {
       return await _refresh() == null
@@ -257,6 +273,7 @@ class Updates {
     }
 
     final update = await _fetch(info, installed: installed, desktop: onDesktop);
+    if (_starting) return update;
     if (update == null) {
       // Nothing newer after all — installed, or the release taken down,
       // which must not leave the app barred behind a file that is gone.
@@ -311,6 +328,7 @@ class Updates {
   static String _keep(Update update) => jsonEncode({
     'version': update.version,
     'file': '${update.file}',
+    'urgent': update.urgent,
     'linux_sha256': ?update.linuxSha256,
     'notes': [
       for (final n in update.notes) [n.version, n.text],
@@ -329,7 +347,7 @@ class Updates {
           for (final n in map['notes'] as List<dynamic>)
             ReleaseNotes(n[0] as String, n[1] as String),
         ],
-        urgent: true,
+        urgent: map['urgent'] as bool? ?? true,
       );
     } catch (_) {
       return null;
@@ -466,39 +484,101 @@ class Updates {
   /// Installs [update], noting in [hitch] what stopped it. A tap while a
   /// download is under way does nothing.
   Future<void> start(Update update) async {
+    if (_restoringDownload case final restoring?) await restoring;
+    await _start(update);
+  }
+
+  Future<void> _restoreDownload() async {
+    try {
+      final update = _unkeep(await _downloads.invokeMethod<String>('current'));
+      if (update == null) return;
+      available.value = offered.value = update;
+      unawaited(_start(update, restoring: true));
+    } catch (error) {
+      debugPrint('Could not restore a Caldo update download: $error');
+    }
+  }
+
+  Future<void> _start(Update update, {bool restoring = false}) async {
     if (_starting || progress.value != null) return;
     _starting = true;
     hitch.value = null;
     try {
-      if (!await install(update)) hitch.value = InstallHitch.allow;
-    } catch (_) {
+      if (onDesktop) {
+        await _installDesktop(update);
+      } else {
+        await _installAndroid(update, restoring: restoring);
+      }
+    } catch (error) {
+      debugPrint('Could not start a Caldo update: $error');
       hitch.value = InstallHitch.failed;
     } finally {
+      progress.value = null;
       _starting = false;
     }
   }
 
-  /// Fetches [update] into the app's own cache and installs it over this
-  /// one. Returns false when Android first wants the user to allow Caldo to
-  /// install apps — the settings page for that has been opened instead, and
-  /// tapping again once it is allowed carries on.
-  ///
-  /// On a desktop the program is unpacked over the one installed and
-  /// started in its place — where the user it runs as may write there. One
-  /// a package manager installed is not Caldo's to replace, and the page
-  /// the release is on is opened instead.
-  Future<bool> install(Update update) async {
+  Future<void> _installAndroid(Update update, {required bool restoring}) async {
+    progress.value = 0;
+    var path = restoring
+        ? null
+        : await _downloads.invokeMethod<String>('begin', {
+            'version': update.version,
+            'url': '${update.file}',
+            'update': _keep(update),
+          });
+    final queued = path == null;
+    while (path == null) {
+      await _waitForForeground();
+      final status = (await _downloads.invokeMapMethod<String, Object?>(
+        'status',
+      ))!;
+      path = status['path'] as String?;
+      if (path == null) {
+        progress.value = (status['progress'] as num).toDouble();
+        await Future<void>.delayed(_downloadPoll);
+      }
+    }
+    // The download can finish while Caldo is hidden. Android's installer
+    // needs the visible activity to show its confirmation.
+    await _waitForForeground();
+    final outcome = await _channel.invokeMethod<String>('install', {
+      'path': path,
+      'words': {
+        'title': S.current.updateInstalled(update.version),
+        'text': S.current.tapToOpen,
+        'channel': S.current.updatesChannel,
+      },
+    });
+    if (queued) await _downloads.invokeMethod<void>('clear');
+    if (outcome != 'started') hitch.value = InstallHitch.allow;
+  }
+
+  Future<void> _waitForForeground() async {
+    final binding = WidgetsBinding.instance;
+    while (binding.lifecycleState != AppLifecycleState.resumed) {
+      final resumed = Completer<void>();
+      final listener = AppLifecycleListener(onResume: resumed.complete);
+      try {
+        await resumed.future;
+      } finally {
+        listener.dispose();
+      }
+    }
+  }
+
+  /// Unpacks the program over the installed one if its directory can be
+  /// updated. A package-managed copy opens the release page instead.
+  Future<void> _installDesktop(Update update) async {
     final linuxSha256 = update.linuxSha256;
-    if (onDesktop && (linuxSha256 == null || !await Desktop.canUpdate())) {
+    if (linuxSha256 == null || !await Desktop.canUpdate()) {
       await Desktop.open('$_page/v${update.version}');
-      return true;
+      return;
     }
     final info = await _info();
     final dir = info?['dir'] as String?;
     if (dir == null) throw StateError('no download directory');
-    final file = File(
-      '$dir/Caldo-${update.version}.${onDesktop ? 'tar.gz' : 'apk'}',
-    );
+    final file = File('$dir/Caldo-${update.version}.tar.gz');
 
     if (!file.existsSync()) {
       // Whatever an earlier update left behind goes first: each is twenty
@@ -536,7 +616,7 @@ class Updates {
             await sink.close();
           }
           // A connection dropped early ends the stream as if it were done.
-          // Renamed into place, that half of an APK was taken for a finished
+          // Renamed into place, that half of a bundle was taken for a finished
           // download on every tap after, and every install of it failed.
           if (total > 0 && received != total) {
             throw HttpException('download cut short: $received of $total');
@@ -552,28 +632,16 @@ class Updates {
       }
     }
 
-    if (onDesktop) {
-      try {
-        // Ends this program; the new one opens in its place.
-        if (!await Desktop.replaceWith(file.path, linuxSha256!)) {
-          await Desktop.open('$_page/v${update.version}');
-        }
-      } on FileSystemException {
-        // Not a download worth keeping: the next tap fetches it again.
-        if (file.existsSync()) file.deleteSync();
-        rethrow;
+    try {
+      // Ends this program; the new one opens in its place.
+      if (!await Desktop.replaceWith(file.path, linuxSha256)) {
+        await Desktop.open('$_page/v${update.version}');
       }
-      return true;
+    } on FileSystemException {
+      // Not a download worth keeping: the next tap fetches it again.
+      if (file.existsSync()) file.deleteSync();
+      rethrow;
     }
-    final outcome = await _channel.invokeMethod<String>('install', {
-      'path': file.path,
-      'words': {
-        'title': S.current.updateInstalled(update.version),
-        'text': S.current.tapToOpen,
-        'channel': S.current.updatesChannel,
-      },
-    });
-    return outcome == 'started';
   }
 
   static Future<List<dynamic>> _getReleases() async {
