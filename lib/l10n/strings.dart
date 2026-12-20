@@ -953,7 +953,6 @@ class S {
   String get attachCamera => _word('attachCamera');
   String get attachFile => _word('attachFile');
   String get attachmentGallery => _word('attachmentGallery');
-  String get attachmentGalleryTop => _word('attachmentGalleryTop');
   String get attachmentBrowsePhotos => _word('attachmentBrowsePhotos');
   String get attachmentPhotoAccess => _word('attachmentPhotoAccess');
   String get attachmentMorePhotos => _word('attachmentMorePhotos');

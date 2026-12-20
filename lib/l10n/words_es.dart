@@ -226,7 +226,6 @@ const Map<String, Object> es = {
   'attachCamera': "Cámara",
   'attachFile': "Archivo",
   'attachmentGallery': "Galería",
-  'attachmentGalleryTop': "Volver arriba",
   'attachmentBrowsePhotos': "Explorar fotos y vídeos",
   'attachmentPhotoAccess': "Permitir acceso a contenido multimedia",
   'attachmentMorePhotos': "Permitir más fotos y vídeos",
