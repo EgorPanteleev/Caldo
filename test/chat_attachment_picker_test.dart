@@ -74,6 +74,57 @@ void main() {
     'size': 120,
   };
 
+  testWidgets('a video can be attached alongside a photo from the Gallery', (
+    tester,
+  ) async {
+    Picked? picked;
+    final video = {
+      'file': '2/clip.mp4',
+      'name': 'clip.mp4',
+      'mime': 'video/mp4',
+      'size': 2048,
+    };
+    await show(tester, (call) async {
+      switch (call.method) {
+        case 'galleryPage':
+          return {
+            'access': 'full',
+            'photos': [
+              {'id': '1', 'name': '1.jpg'},
+              {'id': 'video:2', 'name': 'clip.mp4', 'video': true},
+            ],
+            'more': false,
+          };
+        case 'galleryImage':
+          fail('A video must not open in the photo viewer.');
+        case 'galleryPick':
+          expect(call.arguments['ids'], ['video:2', '1']);
+          return {
+            'attached': [video, photo('1')],
+          };
+        default:
+          return null;
+      }
+    }, (result) => picked = result);
+
+    await tester.drag(find.text(s.attachmentGallery), const Offset(0, -250));
+    await tester.pumpAndSettle();
+    final clip = find.byWidgetPredicate(
+      (widget) => widget is Semantics && widget.properties.label == 'clip.mp4',
+    );
+    expect(find.byIcon(Icons.videocam), findsOneWidget);
+    await tester.tap(clip);
+    await tester.pumpAndSettle();
+    await tester.tap(markIn(tile('1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('${s.chatAttachFiles} (2)'));
+    await tester.pumpAndSettle();
+    expect(picked?.attached.map((file) => file.mime), [
+      'video/mp4',
+      'image/jpeg',
+    ]);
+  });
+
   testWidgets('gallery attaches only the confirmed photos in selection order', (
     tester,
   ) async {
@@ -192,14 +243,15 @@ void main() {
   });
 
   testWidgets(
-    'Android\'s own photo picker only where the gallery can\'t read',
+    'the system media picker is offered when the Gallery is unavailable',
     (tester) async {
+      Picked? picked;
       await show(
         tester,
         (call) async => call.method == 'galleryPage'
             ? galleryOf(['1'], access: 'full')
             : null,
-        (_) {},
+        (result) => picked = result,
       );
       expect(find.text(s.attachmentBrowsePhotos), findsNothing);
       Navigator.of(tester.element(tile('1'))).pop();
@@ -209,12 +261,23 @@ void main() {
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(
         const MethodChannel('caldo/attachments'),
-        (call) async => call.method == 'galleryPage'
-            ? galleryOf([], access: 'unsupported')
-            : null,
+        (call) async {
+          if (call.method == 'galleryPage') {
+            return galleryOf([], access: 'unsupported');
+          }
+          if (call.method == 'pick') {
+            expect(call.arguments['from'], 'media');
+            return {
+              'attached': [photo('1')],
+            };
+          }
+          return null;
+        },
       );
       await tester.pumpAndSettle();
-      expect(find.text(s.attachmentBrowsePhotos), findsOne);
+      await tester.tap(find.text(s.attachmentBrowsePhotos));
+      await tester.pumpAndSettle();
+      expect(picked?.attached.single.name, '1.jpg');
     },
   );
 

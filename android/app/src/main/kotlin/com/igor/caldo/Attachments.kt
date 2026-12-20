@@ -80,6 +80,8 @@ class Attachments(private val activity: Activity) {
             } else {
                 documents("image/*")
             }
+            "media" -> documents("*/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
             else -> documents("*/*")
         }
         val code = if (from == "camera") TAKE else PICK

@@ -580,7 +580,9 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                     photo: photo,
                     thumbnail: thumbnail,
                     selection: _selection,
-                    onOpen: _busy ? null : () => _view(photo, thumbnail),
+                    onOpen: _busy || photo.video
+                        ? null
+                        : () => _view(photo, thumbnail),
                     onPick: _busy ? null : () => _toggle(photo.id),
                   );
                 },
@@ -602,13 +604,12 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       child: selected.isEmpty
           ? Row(
               children: [
-                // The gallery above is the one way to photos; Android's
-                // own picker only where it can't read them (before 10).
+                // Use Android's picker on devices without the inline Gallery.
                 if (_access == GalleryAccess.unsupported)
                   _source(
                     s.attachmentBrowsePhotos,
                     Icons.collections_outlined,
-                    AttachFrom.photos,
+                    AttachFrom.media,
                   ),
                 if (_photos.isEmpty)
                   _source(
@@ -800,7 +801,7 @@ int? _orderIn(List<String> selected, String id) {
   return at < 0 ? null : at + 1;
 }
 
-/// A photo in the gallery: a tap opens it, its mark or a long press picks it.
+/// A tap opens a photo or picks a video. The mark and long press pick either.
 ///
 /// Kept cheap, as a screenful of them is drawn every frame of a scroll: no
 /// Material or ink of its own (the photo covers any ink), one clip, and it
@@ -870,7 +871,7 @@ class _PhotoTileState extends State<_PhotoTile> {
       selected: order != null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: widget.onOpen,
+        onTap: widget.photo.video ? widget.onPick : widget.onOpen,
         onLongPress: widget.onPick,
         child: ClipRRect(
           borderRadius: _corners,
@@ -890,6 +891,25 @@ class _PhotoTileState extends State<_PhotoTile> {
                   errorBuilder: (context, _, _) =>
                       _placeholder(p, failed: true),
                 ),
+                if (widget.photo.video)
+                  const PositionedDirectional(
+                    bottom: 7,
+                    start: 7,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.all(Radius.circular(4)),
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.all(3),
+                        child: Icon(
+                          Icons.videocam,
+                          size: 16,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
                 if (order != null)
                   IgnorePointer(
                     child: DecoratedBox(

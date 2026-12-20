@@ -227,12 +227,12 @@ const Map<String, Object> fr = {
   'attachFile': "Fichier",
   'attachmentGallery': "Galerie",
   'attachmentGalleryTop': "Revenir en haut",
-  'attachmentBrowsePhotos': "Parcourir les photos",
-  'attachmentPhotoAccess': "Autoriser l’accès aux photos",
-  'attachmentMorePhotos': "Autoriser plus de photos",
-  'attachmentNoPhotos': "Aucune photo à afficher",
+  'attachmentBrowsePhotos': "Parcourir les photos et vidéos",
+  'attachmentPhotoAccess': "Autoriser l’accès aux médias",
+  'attachmentMorePhotos': "Autoriser plus de photos et vidéos",
+  'attachmentNoPhotos': "Aucune photo ni vidéo",
   'attachmentPhotoAccessHint':
-      "Autorisez l’accès pour voir ici les photos récentes.",
+      "Autorisez l’accès pour afficher ici les photos et vidéos récentes.",
   'attachmentReadFailed':
       "Certaines pièces jointes n’ont pas pu être ouvertes.",
   'attachmentMissing': "Absent de ce téléphone",
