@@ -1172,7 +1172,12 @@ class _UnreadBadge extends StatelessWidget {
 /// "Caldo · Waiting for you · Claude · opus": [chat]'s project in the
 /// project's colour (with [project]), its state in the state's, then what
 /// runs it — in the list, and under its name in its head.
-TextSpan _infoLine(BuildContext context, Chat chat, {bool project = true}) {
+TextSpan _infoLine(
+  BuildContext context,
+  Chat chat, {
+  bool project = true,
+  String? status,
+}) {
   final s = S.of(context);
   final p = AppTheme.of(context);
   final name = project ? _chatProjectName(chat) : null;
@@ -1181,7 +1186,7 @@ TextSpan _infoLine(BuildContext context, Chat chat, {bool project = true}) {
   final loud = !away && _loud.contains(chat.state);
   return TextSpan(
     children: [
-      if (name != null)
+      if (name != null && status == null)
         TextSpan(
           text: '$name · ',
           style: TextStyle(
@@ -1189,9 +1194,9 @@ TextSpan _infoLine(BuildContext context, Chat chat, {bool project = true}) {
             fontWeight: FontWeight.w600,
           ),
         ),
-      if (!checking)
+      if (!checking || status != null)
         TextSpan(
-          text: '${_stateName(s, chat)} · ',
+          text: '${status ?? _stateName(s, chat)} · ',
           style: TextStyle(
             color: away ? p.faint : _stateColour(p, chat.state),
             fontWeight: loud ? FontWeight.w600 : null,
@@ -1261,58 +1266,6 @@ class _Fold extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Starts a held chat now: a pill under it in the chat, for one with no
-/// field. Busy from the tap until the row comes back.
-class _StartButton extends StatefulWidget {
-  final String chat;
-
-  const _StartButton({required this.chat});
-
-  @override
-  State<_StartButton> createState() => _StartButtonState();
-}
-
-class _StartButtonState extends State<_StartButton> {
-  bool _busy = false;
-
-  Future<void> _start() async {
-    HapticFeedback.selectionClick();
-    final messenger = ScaffoldMessenger.of(context);
-    setState(() => _busy = true);
-    try {
-      await Agents.instance.startNow(widget.chat);
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('$e')));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = S.of(context);
-    final p = AppTheme.of(context);
-    return FilledButton.icon(
-      onPressed: _busy ? null : _start,
-      style: FilledButton.styleFrom(
-        shape: const StadiumBorder(),
-        minimumSize: const Size(0, 44),
-        padding: const EdgeInsets.fromLTRB(18, 0, 24, 0),
-      ),
-      icon: _busy
-          ? SizedBox.square(
-              dimension: 16,
-              child: CircularProgressIndicator(
-                strokeWidth: 1.8,
-                color: p.muted,
-              ),
-            )
-          : const Icon(Icons.play_arrow_rounded, size: 22),
-      label: Text(s.chatStartNow),
     );
   }
 }
@@ -3081,6 +3034,17 @@ class _ReactionChoicesState extends State<_ReactionChoices> {
   );
 }
 
+enum _ChatRequest {
+  start,
+  restart,
+  interrupt,
+  stop;
+
+  bool get startsChat => this == start || this == restart;
+}
+
+bool _turnActive(String? state) => state == 'running' || state == 'asking';
+
 class _ChatScreenState extends State<ChatScreen> {
   final _agents = Agents.instance;
   final _terminal = Terminal(maxLines: 10000);
@@ -3195,6 +3159,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _sizing?.cancel();
     _flushing?.cancel();
     _laterCheck?.cancel();
+    _requestFeedback?.cancel();
     _draft.removeListener(_restoreDraft);
     _input.dispose();
     _inputFocus.dispose();
@@ -3249,6 +3214,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _lastState = now;
       _talk?.state.value = null;
     }
+    _requestProgress();
     // The worker can move a saved retry when a turn hits the limit again.
     final note = chat?.note;
     if (reachedLimit || (note != _lastNote && note != null)) {
@@ -3280,7 +3246,8 @@ class _ChatScreenState extends State<ChatScreen> {
     if (chat == null) return;
     if (chat.talks && _talk == null) {
       try {
-        _talk = _agents.talk(widget.chat, showHistoryAfter: _entered?.future);
+        _talk = _agents.talk(widget.chat, showHistoryAfter: _entered?.future)
+          ..state.addListener(_requestProgress);
       } catch (_) {
         // Signed out meanwhile.
       }
@@ -3642,22 +3609,82 @@ class _ChatScreenState extends State<ChatScreen> {
     }, onError: (Object _) {});
   }
 
-  /// A held chat begun from its empty field's play button.
-  Future<void> _startHeld() async {
-    HapticFeedback.selectionClick();
-    final messenger = ScaffoldMessenger.of(context);
-    setState(() => _starting = true);
-    try {
-      await _agents.startNow(widget.chat);
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('$e')));
-    } finally {
-      if (mounted) setState(() => _starting = false);
-    }
+  _ChatRequest? _request;
+  bool _requestQueued = false;
+  Timer? _requestFeedback;
+
+  String _requestLabel(S s) => _request!.startsChat
+      ? (_requestQueued ? s.chatStartRequested : s.chatAsked)
+      : (_requestQueued ? s.chatStopRequested : s.chatStopping);
+
+  bool _awaitingWorker(_ChatRequest request) {
+    final chat = _chat;
+    if (chat == null) return false;
+    return switch (request) {
+      _ChatRequest.start => chat.state == ChatState.waiting,
+      _ChatRequest.restart => !chat.live && chat.state != ChatState.asked,
+      _ChatRequest.interrupt => _turnActive(
+        _talk?.state.value ?? chat.state.name,
+      ),
+      _ChatRequest.stop => chat.live,
+    };
   }
 
-  /// From the field's Start until the chat's row says it began.
-  bool _starting = false;
+  void _clearRequest() {
+    _requestFeedback?.cancel();
+    setState(() {
+      _request = null;
+      _requestQueued = false;
+    });
+  }
+
+  void _requestProgress() {
+    if (_requestQueued && !_awaitingWorker(_request!)) _clearRequest();
+  }
+
+  Future<void> _requestChat(_ChatRequest request) async {
+    if (_request != null || !_awaitingWorker(request)) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final s = S.of(context);
+    final accepted = request.startsChat
+        ? s.chatStartRequested
+        : s.chatStopRequested;
+    final failed = request.startsChat
+        ? s.chatStartRequestFailed
+        : s.chatStopRequestFailed;
+    setState(() => _request = request);
+    HapticFeedback.selectionClick();
+    var queued = true;
+    try {
+      switch (request) {
+        case _ChatRequest.start:
+          queued = await _agents.startNow(widget.chat);
+        case _ChatRequest.restart:
+          await _agents.again(widget.chat);
+        case _ChatRequest.interrupt:
+          await _agents.interrupt(widget.chat);
+        case _ChatRequest.stop:
+          await _agents.stop(widget.chat);
+      }
+    } catch (_) {
+      queued = false;
+    }
+    if (!mounted) return;
+    final waiting = _awaitingWorker(request);
+    if (queued || waiting || request != _ChatRequest.start) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(queued ? accepted : failed)),
+      );
+    }
+    if (queued && waiting) {
+      setState(() => _requestQueued = true);
+      // A worker can take a request without reporting a new state. Let
+      // the user retry if the state still hasn't changed after the notice.
+      _requestFeedback = Timer(const Duration(seconds: 10), _clearRequest);
+    } else {
+      _clearRequest();
+    }
+  }
 
   Future<void> _attach() async {
     final fits = await _pickForChat(context);
@@ -4247,10 +4274,16 @@ class _ChatScreenState extends State<ChatScreen> {
               width: double.infinity,
               height: 44,
               child: FilledButton.tonal(
-                onPressed: () => waits
-                    ? _agents.startNow(widget.chat)
-                    : _agents.again(widget.chat),
-                child: Text(waits ? s.chatStartNow : s.chatAgain),
+                onPressed: _request == null
+                    ? () => _requestChat(
+                        waits ? _ChatRequest.start : _ChatRequest.restart,
+                      )
+                    : null,
+                child: Text(
+                  _request != null
+                      ? _requestLabel(s)
+                      : (waits ? s.chatStartNow : s.chatAgain),
+                ),
               ),
             ),
           )
@@ -4277,12 +4310,15 @@ class _ChatScreenState extends State<ChatScreen> {
             ? _sendLater
             : null,
         // One the user is to start; once asked, its worker is taking it.
-        onStart: heldTalk && waits ? _startHeld : null,
-        starting: _starting,
+        onStart: heldTalk && waits
+            ? () => _requestChat(_ChatRequest.start)
+            : null,
+        requestLabel: _request == null ? null : _requestLabel(s),
+        requestQueued: _requestQueued,
         // A worker that is away hears no Stop: the button stays Send, for
         // what waits for it to run again.
-        onStop: away == null && (state == 'running' || state == 'asking')
-            ? () => _agents.interrupt(widget.chat)
+        onStop: away == null && _turnActive(state)
+            ? () => _requestChat(_ChatRequest.interrupt)
             : null,
         onAttach: _canAttach && _editing == null ? _attach : null,
         files: _files,
@@ -4344,6 +4380,9 @@ class _ChatScreenState extends State<ChatScreen> {
                       children: [
                         _Head(
                           chat: chat,
+                          status: _request == _ChatRequest.stop
+                              ? _requestLabel(s)
+                              : null,
                           onSettings: _settings,
                           onActions: (button) =>
                               _actions(button, talks, asChat),
@@ -4481,7 +4520,24 @@ class _ChatScreenState extends State<ChatScreen> {
               if (waits)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: Center(child: _StartButton(chat: widget.chat)),
+                  child: Center(
+                    child: FilledButton.icon(
+                      onPressed: _request == null
+                          ? () => _requestChat(_ChatRequest.start)
+                          : null,
+                      style: FilledButton.styleFrom(
+                        shape: const StadiumBorder(),
+                        minimumSize: const Size(0, 44),
+                        padding: const EdgeInsets.fromLTRB(18, 0, 24, 0),
+                      ),
+                      icon: _request == null
+                          ? const Icon(Icons.play_arrow_rounded, size: 22)
+                          : _RequestMark(queued: _requestQueued),
+                      label: Text(
+                        _request == null ? s.chatStartNow : _requestLabel(s),
+                      ),
+                    ),
+                  ),
                 ),
             ] else if (asChat) ...[
               if (!chat.inChat)
@@ -4525,10 +4581,11 @@ class _ChatScreenState extends State<ChatScreen> {
     PopupMenuItem<VoidCallback> item(
       IconData icon,
       String label,
-      VoidCallback act, {
+      VoidCallback? act, {
       Color? ink,
     }) => PopupMenuItem(
       value: act,
+      enabled: act != null,
       height: 44,
       child: Row(
         children: [
@@ -4565,8 +4622,14 @@ class _ChatScreenState extends State<ChatScreen> {
                   () => setState(() => _asChat = true),
                 ),
         if (chat != null) item(Icons.edit_outlined, s.chatRename, _rename),
-        if (chat != null && chat.live)
-          item(Icons.stop_rounded, s.chatStop, () => _agents.stop(widget.chat))
+        if (_request != null)
+          item(Icons.schedule_rounded, _requestLabel(s), null)
+        else if (chat != null && chat.live)
+          item(
+            Icons.stop_rounded,
+            s.chatStop,
+            () => _requestChat(_ChatRequest.stop),
+          )
         else if (chat != null &&
             chat.state != ChatState.asked &&
             chat.state != ChatState.waiting &&
@@ -4574,7 +4637,7 @@ class _ChatScreenState extends State<ChatScreen> {
           item(
             Icons.replay_rounded,
             s.chatAgain,
-            () => _agents.again(widget.chat),
+            () => _requestChat(_ChatRequest.restart),
           ),
         if (chat != null && chat.inChat && chat.live && _canClear)
           item(
@@ -4862,6 +4925,7 @@ class _IslandAnchor {
 /// right.
 class _Head extends StatelessWidget {
   final Chat? chat;
+  final String? status;
   final ValueChanged<BuildContext> onSettings;
 
   /// What is done to it, in a menu from its ⋮ (the context of the island
@@ -4870,6 +4934,7 @@ class _Head extends StatelessWidget {
 
   const _Head({
     required this.chat,
+    this.status,
     required this.onSettings,
     required this.onActions,
   });
@@ -4903,7 +4968,11 @@ class _Head extends StatelessWidget {
             const SizedBox(width: 6),
             if (chat != null)
               Expanded(
-                child: _HeadName(chat: chat, onSettings: onSettings),
+                child: _HeadName(
+                  chat: chat,
+                  status: status,
+                  onSettings: onSettings,
+                ),
               )
             else
               const Spacer(),
@@ -4959,9 +5028,10 @@ class _Head extends StatelessWidget {
 /// with under them, the three changed most, in a sheet (asked 2026-12-01).
 class _HeadName extends StatelessWidget {
   final Chat chat;
+  final String? status;
   final ValueChanged<BuildContext> onSettings;
 
-  const _HeadName({required this.chat, required this.onSettings});
+  const _HeadName({required this.chat, this.status, required this.onSettings});
 
   @override
   Widget build(BuildContext context) {
@@ -5010,7 +5080,7 @@ class _HeadName extends StatelessWidget {
                             children: [
                               Flexible(
                                 child: Text.rich(
-                                  _infoLine(context, chat),
+                                  _infoLine(context, chat, status: status),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -5815,9 +5885,10 @@ class _InputRow extends StatelessWidget {
   final VoidCallback? onAttach;
 
   /// A chat not begun yet: Send is a play button that starts it while
-  /// nothing is written; [starting] until it has.
+  /// nothing is written.
   final VoidCallback? onStart;
-  final bool starting;
+  final String? requestLabel;
+  final bool requestQueued;
 
   /// What goes with the next message, over the field; [sending] while it
   /// goes up.
@@ -5839,7 +5910,8 @@ class _InputRow extends StatelessWidget {
     this.onLater,
     this.onAttach,
     this.onStart,
-    this.starting = false,
+    this.requestLabel,
+    this.requestQueued = false,
     this.files = const [],
     this.sending = false,
     this.onUnattach,
@@ -5964,6 +6036,22 @@ class _InputRow extends StatelessWidget {
       builder: (context, _) {
         final written = controller.text.trim().isNotEmpty;
         final ready = written || files.isNotEmpty;
+        if (requestLabel case final label? when !ready) {
+          return ChatSendSurface(
+            child: Tooltip(
+              message: label,
+              excludeFromSemantics: true,
+              child: Semantics(
+                label: label,
+                liveRegion: true,
+                child: SizedBox.square(
+                  dimension: _buttonSize,
+                  child: Center(child: _RequestMark(queued: requestQueued)),
+                ),
+              ),
+            ),
+          );
+        }
         // A chat not begun has one button: Start while the field is
         // empty, Send once something is in it.
         if (onStart case final onStart? when !ready) {
@@ -5971,22 +6059,12 @@ class _InputRow extends StatelessWidget {
             child: InkWell(
               key: const ValueKey('heldStart'),
               customBorder: const CircleBorder(),
-              onTap: sending || starting ? null : onStart,
+              onTap: sending ? null : onStart,
               child: Tooltip(
                 message: s.chatStartNow,
-                child: SizedBox.square(
+                child: const SizedBox.square(
                   dimension: _buttonSize,
-                  child: starting
-                      ? Center(
-                          child: SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: p.muted,
-                            ),
-                          ),
-                        )
-                      : const Icon(Icons.play_arrow_rounded),
+                  child: Icon(Icons.play_arrow_rounded),
                 ),
               ),
             ),
@@ -6007,9 +6085,11 @@ class _InputRow extends StatelessWidget {
             customBorder: const CircleBorder(),
             onTap: sending
                 ? null
+                : stop
+                ? onStop
                 : () {
                     HapticFeedback.selectionClick();
-                    stop ? onStop!() : onSend();
+                    onSend();
                   },
             onLongPress: later,
             onSecondaryTap: later,
@@ -6022,15 +6102,7 @@ class _InputRow extends StatelessWidget {
               child: SizedBox.square(
                 dimension: _buttonSize,
                 child: sending
-                    ? Center(
-                        child: SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: p.muted,
-                          ),
-                        ),
-                      )
+                    ? const Center(child: _RequestMark(queued: false))
                     : Icon(
                         stop ? Icons.stop_rounded : Icons.arrow_upward_rounded,
                       ),
@@ -6179,6 +6251,23 @@ class _InputRow extends StatelessWidget {
       ),
     );
   }
+}
+
+class _RequestMark extends StatelessWidget {
+  final bool queued;
+
+  const _RequestMark({required this.queued});
+
+  @override
+  Widget build(BuildContext context) => queued
+      ? const Icon(Icons.schedule_rounded, size: 20)
+      : SizedBox.square(
+          dimension: 18,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: AppTheme.of(context).muted,
+          ),
+        );
 }
 
 /// A photo or file waiting to go with the message: a photo's own picture,
