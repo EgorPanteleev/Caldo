@@ -138,7 +138,29 @@ void main() {
       return;
     }
     if (const bool.fromEnvironment('PERF_PHOTOS_ONLY')) {
+      await Agents.instance.load();
+      final settings = tester
+          .element(find.byType(HomeScreen))
+          .read<SettingsProvider>();
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator).last)
+            .push<void>(
+              MaterialPageRoute(
+                builder: (_) => const ChatScreen(chat: 'chat-0'),
+              ),
+            ),
+      );
+      await _settle(tester);
       await _photos(tester, part);
+      final blur = [Effect(EffectKind.blur)];
+      await settings.update(
+        look: settings.look
+            .withEffects(Surface.popups, blur)
+            .withEffects(Surface.dim, blur),
+      );
+      await _settle(tester);
+      await _photos(tester, (name, action) => part('blur: $name', action));
       binding.reportData = {'parts': parts};
       Agents.instance.clientForTest = null;
       return;
@@ -241,21 +263,27 @@ Future<void> _photos(
   WidgetTester tester,
   Future<void> Function(String, Future<void> Function()) part,
 ) async {
-  final context = tester.element(find.byType(HomeScreen));
+  final context = tester.element(
+    find.byType(ChatScreen).evaluate().isEmpty
+        ? find.byType(HomeScreen)
+        : find.byType(ChatScreen).last,
+  );
   await part('photos open', () async {
     unawaited(showChatAttachmentPicker(context));
     await _frames(tester, 80);
   });
   final sheet = find.byType(DraggableScrollableSheet);
-  final top = tester.getTopLeft(sheet);
-  final width = tester.getSize(sheet).width;
+  final scroll = find.descendant(
+    of: sheet,
+    matching: find.byType(CustomScrollView),
+  );
   // The sheet first opens all the way, then its photos scroll.
   await part('photos scroll', () async {
     for (var i = 0; i < 3; i++) {
-      await _drag(tester, top.translate(width / 2, 300), const Offset(0, -260));
+      await _drag(tester, tester.getCenter(scroll), const Offset(0, -260));
     }
-    for (var i = 0; i < 3; i++) {
-      await _drag(tester, top.translate(width / 2, 120), const Offset(0, 260));
+    for (var i = 0; i < 2; i++) {
+      await _drag(tester, tester.getCenter(scroll), const Offset(0, 150));
     }
   });
   await _settle(tester);

@@ -53,6 +53,7 @@ Future<T?> showDimmedSheet<T>({
   Color barrierColor = Colors.black54,
   bool isScrollControlled = false,
   bool enableDrag = true,
+  bool dimEffects = true,
   BoxConstraints? constraints,
 }) {
   final navigator = Navigator.of(context);
@@ -71,6 +72,7 @@ Future<T?> showDimmedSheet<T>({
       constraints: constraints,
       modalBarrierColor: barrierColor,
       enableDrag: enableDrag,
+      drawsDimEffects: dimEffects,
       sheetAnimationStyle: sheetMotion,
     ),
   );
@@ -173,6 +175,7 @@ mixin _Dims<T> on ModalRoute<T> {
 
   /// The effects it was built to dim with.
   List<Effect> get builtDimEffects => const [];
+  bool get drawsDimEffects => true;
 
   SurfaceDrawn? get _dim {
     final context = navigator?.context;
@@ -191,6 +194,7 @@ mixin _Dims<T> on ModalRoute<T> {
 
   @override
   Widget buildModalBarrier() {
+    if (!drawsDimEffects) return super.buildModalBarrier();
     final dim = _dim;
     if (dim == null || dim.effects.isEmpty) {
       // A plain colour, as Flutter draws it.
@@ -239,6 +243,9 @@ class _DialogRoute<T> extends DialogRoute<T> with _Dims<T> {
 }
 
 class _SheetRoute<T> extends ModalBottomSheetRoute<T> with _Dims<T> {
+  @override
+  final bool drawsDimEffects;
+
   _SheetRoute({
     required super.builder,
     super.capturedThemes,
@@ -250,6 +257,7 @@ class _SheetRoute<T> extends ModalBottomSheetRoute<T> with _Dims<T> {
     super.modalBarrierColor,
     super.enableDrag,
     super.sheetAnimationStyle,
+    required this.drawsDimEffects,
   });
 
   @override

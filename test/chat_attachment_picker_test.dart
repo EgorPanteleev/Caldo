@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart';
+import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/chat_attachment_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -104,7 +106,7 @@ void main() {
     await tester.tap(find.text('${s.chatAttachFiles} (2)'));
     await tester.pump();
     expect(copied, ['3', '1']);
-    await tester.drag(heading, const Offset(0, 390));
+    await tester.drag(heading, const Offset(0, 115));
     await tester.pump(const Duration(milliseconds: 300));
     expect(heading, findsOneWidget);
     copy.complete({'attached': copied!.map(photo).toList()});
@@ -250,7 +252,7 @@ void main() {
     expect(asked.values.toSet(), {1});
   });
 
-  testWidgets('a downward swipe scrolls the grid before closing at the top', (
+  testWidgets('a downward grid swipe scrolls and a handle swipe closes', (
     tester,
   ) async {
     final ids = [for (var i = 0; i < 60; i++) '$i'];
@@ -277,12 +279,70 @@ void main() {
     expect(controller.offset, inExclusiveRange(0, before));
     expect(heading, findsOneWidget);
 
-    controller.jumpTo(0);
-    await tester.pumpAndSettle();
-    await tester.drag(heading, const Offset(0, 390));
+    await tester.drag(heading, const Offset(0, 115));
     await tester.pumpAndSettle();
     expect(heading, findsNothing);
     expect(returned, isTrue);
+  });
+
+  testWidgets('a single pull closes the expanded gallery from the top row', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      (call) async =>
+          call.method == 'galleryPage' ? galleryOf(['1', '2', '3']) : null,
+      (_) {},
+    );
+    final heading = find.text(s.attachmentGallery);
+    final initial = tester.getTopLeft(heading).dy;
+    await tester.drag(heading, const Offset(0, -250));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(heading).dy, lessThan(initial));
+    await tester.drag(tile('1'), const Offset(0, 115));
+    await tester.pumpAndSettle();
+    expect(heading, findsNothing);
+  });
+
+  testWidgets('a single short fling closes the expanded gallery from a tile', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      (call) async =>
+          call.method == 'galleryPage' ? galleryOf(['1', '2', '3']) : null,
+      (_) {},
+    );
+    final heading = find.text(s.attachmentGallery);
+    final initial = tester.getTopLeft(heading).dy;
+    await tester.drag(heading, const Offset(0, -250));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(heading).dy, lessThan(initial));
+    await tester.fling(tile('1'), const Offset(0, 60), 1200);
+    await tester.pumpAndSettle();
+    expect(heading, findsNothing);
+  });
+
+  testWidgets('gallery scrolls without backdrop filters with blur configured', (
+    tester,
+  ) async {
+    final look = Look.current;
+    Look.current = Look.defaults
+        .withEffects(Surface.popups, [Effect(EffectKind.blur)])
+        .withEffects(Surface.dim, [Effect(EffectKind.blur)]);
+    addTearDown(() => Look.current = look);
+    final ids = [for (var i = 0; i < 60; i++) '$i'];
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(ids) : null,
+      (_) {},
+    );
+    expect(find.byType(BackdropFilter), findsNothing);
+    await tester.drag(find.text(s.attachmentGallery), const Offset(0, -250));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -360));
+    await tester.pump();
+    expect(find.byType(BackdropFilter), findsNothing);
   });
 
   testWidgets('only two thumbnail reads run and queued offscreen reads drop', (

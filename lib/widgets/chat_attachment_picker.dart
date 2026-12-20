@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
@@ -17,6 +19,7 @@ Future<Picked?> showChatAttachmentPicker(BuildContext context) {
     context: context,
     isScrollControlled: true,
     enableDrag: false,
+    dimEffects: false,
     builder: (_) => const _ChatAttachmentPicker(),
   );
 }
@@ -32,6 +35,8 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     with WidgetsBindingObserver {
   final _attachments = Attachments.instance;
   final _photos = <GalleryPhoto>[];
+  final _listedIds = <String>{};
+  final _sheet = DraggableScrollableController();
   // In the order picked, which is the order they are sent in. Only a
   // notifier, never this state: a pick rebuilds the tiles whose number
   // changed and the footer, not the grid.
@@ -44,6 +49,11 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   bool _loading = false;
   bool _busy = false;
   bool _more = true;
+  bool _closing = false;
+  int? _dragPointer;
+  double _highestExtent = 0;
+  VelocityTracker? _dragVelocity;
+  PointerDownEvent? _handleStart;
   // The library may change while a page is in flight, for example when the
   // app resumes after Android changes which photos it can see.
   int _offset = 0;
@@ -59,6 +69,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _sheet.dispose();
     _selection.dispose();
     for (final thumbnail in _thumbnails) {
       thumbnail.evict();
@@ -78,6 +89,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       _more = true;
       _loading = false;
       _photos.clear();
+      _listedIds.clear();
       if (_access != GalleryAccess.full) _selection.value = const [];
       _access = null;
     });
@@ -101,8 +113,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       if (_offset == 0 && page.access != GalleryAccess.full) {
         _selection.value = const [];
       }
-      final present = _photos.map((photo) => photo.id).toSet();
-      _photos.addAll(page.photos.where((photo) => present.add(photo.id)));
+      _photos.addAll(page.photos.where((photo) => _listedIds.add(photo.id)));
       _offset += page.photos.length;
     });
   }
@@ -178,15 +189,63 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   }
 
   bool _atExtent(DraggableScrollableNotification notice) {
-    if (notice.extent == notice.minExtent && !_busy) {
-      // The sheet reports its extent during layout as well as during a drag.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_busy && ModalRoute.of(context)?.isCurrent == true) {
-          Navigator.of(context).pop();
-        }
-      });
+    if (notice.extent == notice.minExtent) _dismiss();
+    if (_dragPointer != null) {
+      _highestExtent = math.max(_highestExtent, notice.extent);
+      if (_pullDistance >= 64) _dismiss();
     }
     return false;
+  }
+
+  // Count movement of the sheet after the grid hands off the drag at its top.
+  double get _pullDistance => _sheet.sizeToPixels(_highestExtent - _sheet.size);
+
+  void _startPull(PointerDownEvent event) {
+    if (_dragPointer != null || _busy || !_sheet.isAttached) return;
+    _dragPointer = event.pointer;
+    _highestExtent = _sheet.size;
+    _dragVelocity = VelocityTracker.withKind(event.kind)
+      ..addPosition(event.timeStamp, event.position);
+  }
+
+  void _movePull(PointerMoveEvent event) {
+    if (event.pointer == _dragPointer) {
+      _dragVelocity!.addPosition(event.timeStamp, event.position);
+    }
+  }
+
+  void _endPull(PointerEvent event) {
+    if (event.pointer != _dragPointer) return;
+    if (event is PointerUpEvent && _sheet.isAttached && _pullDistance >= 24) {
+      final tracker = _dragVelocity!
+        ..addPosition(event.timeStamp, event.position);
+      final velocity = tracker.getVelocity().pixelsPerSecond;
+      if (velocity.dy > 650 && velocity.dy > velocity.dx.abs()) _dismiss();
+    }
+    _dragPointer = null;
+    _dragVelocity = null;
+  }
+
+  void _pullHandle(PointerMoveEvent event) {
+    final start = _handleStart;
+    if (start == null || start.pointer != event.pointer) return;
+    final drag = event.position - start.position;
+    if (drag.dy >= 64 && drag.dy > drag.dx.abs()) _dismiss();
+  }
+
+  void _dismiss() {
+    if (_busy || _closing) return;
+    _closing = true;
+    // Extent notifications can arrive during layout.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!_busy && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.of(context).pop();
+      } else {
+        _closing = false;
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
@@ -194,41 +253,59 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     final p = AppTheme.of(context);
     final s = S.of(context);
     final short = MediaQuery.sizeOf(context).height < 500;
+    final popup = SurfaceBox.drawnOf(
+      context,
+      Surface.popups,
+      colour: p.panel,
+      effects: const [],
+    );
+    // A flat fill preserves the popup's colours without copying the
+    // backdrop on every frame of the grid.
+    final base = Color.alphaBlend(
+      popup.colour,
+      SurfaceBox.groundColourOf(context),
+    );
+    final fill =
+        Effects.fillOf([
+          for (final effect in popup.effects)
+            if (effect.kind == EffectKind.color ||
+                effect.kind == EffectKind.luminosity)
+              effect,
+        ], base) ??
+        base;
     return PopScope(
       canPop: !_busy,
-      child: NotificationListener<DraggableScrollableNotification>(
-        onNotification: _atExtent,
-        child: DraggableScrollableSheet(
-          expand: false,
-          minChildSize: short ? 0.70 : 0.42,
-          initialChildSize: short ? 0.89 : 0.64,
-          maxChildSize: 0.94,
-          shouldCloseOnMinExtent: false,
-          snap: true,
-          snapSizes: [short ? 0.89 : 0.64],
-          builder: (context, scroll) => Material(
-            // Clear: the sheet is one of the popups, drawn in its shape
-            // under what it holds, so a glass shows through.
-            color: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              side: BorderSide(color: p.border),
-              borderRadius: _corners,
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: SurfaceBox(
-              surface: Surface.popups,
-              radius: _corners,
-              // Built in the panel's grey, unlike the sheets on the ground:
-              // kept until the popups' own are set.
-              colour: p.panel,
-              effects: const [],
-              child: Material(
-                type: MaterialType.transparency,
+      child: Listener(
+        onPointerDown: _startPull,
+        onPointerMove: _movePull,
+        onPointerUp: _endPull,
+        onPointerCancel: _endPull,
+        child: NotificationListener<DraggableScrollableNotification>(
+          onNotification: _atExtent,
+          child: LayoutBuilder(
+            builder: (context, bounds) => DraggableScrollableSheet(
+              controller: _sheet,
+              expand: false,
+              minChildSize: short ? 0.70 : 0.42,
+              initialChildSize: short ? 0.89 : 0.64,
+              maxChildSize: 0.94,
+              shouldCloseOnMinExtent: false,
+              snap: true,
+              snapSizes: [short ? 0.89 : 0.64],
+              builder: (context, scroll) => Material(
+                color: fill,
+                shape: RoundedRectangleBorder(
+                  side: BorderSide(color: p.border),
+                  borderRadius: _corners,
+                ),
+                clipBehavior: Clip.antiAlias,
                 child: SafeArea(
                   top: false,
                   child: Column(
                     children: [
-                      Expanded(child: _gallery(scroll, p, s)),
+                      Expanded(
+                        child: _gallery(scroll, p, s, fill, bounds.maxWidth),
+                      ),
                       ValueListenableBuilder(
                         valueListenable: _selection,
                         builder: (context, selected, _) =>
@@ -247,12 +324,8 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
 
   static const _corners = BorderRadius.vertical(top: Radius.circular(24));
 
-  // Pinned over the photos as they scroll: the sheet's own surface again,
-  // so they pass under it as under a head.
-  Widget _header(AppPalette p, S s) => SurfaceBox(
-    surface: Surface.popups,
-    colour: p.panel,
-    effects: const [],
+  Widget _header(AppPalette p, S s, Color fill) => ColoredBox(
+    color: fill,
     child: Column(
       children: [
         Padding(
@@ -303,7 +376,20 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     ),
   );
 
-  Widget _gallery(ScrollController scroll, AppPalette p, S s) {
+  Widget _gallery(
+    ScrollController scroll,
+    AppPalette p,
+    S s,
+    Color fill,
+    double width,
+  ) {
+    const inset = 8.0;
+    const spacing = 4.0;
+    final gridWidth = math.max(0.0, width - 2 * inset);
+    final columns = math.max(1, (gridWidth / (145 + spacing)).ceil());
+    final tileWidth = (gridWidth - (columns - 1) * spacing) / columns;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final pixels = (tileWidth * dpr).ceil().clamp(1, 384);
     return NotificationListener<ScrollNotification>(
       onNotification: (notice) {
         if (!_busy && notice.metrics.extentAfter < 360 && _photos.isNotEmpty) {
@@ -314,9 +400,17 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       child: CustomScrollView(
         controller: scroll,
         cacheExtent: 145,
-        physics: const AlwaysScrollableScrollPhysics(),
+        physics: const _GalleryScrollPhysics(),
         slivers: [
-          PinnedHeaderSliver(child: _header(p, s)),
+          PinnedHeaderSliver(
+            child: Listener(
+              onPointerDown: (event) => _handleStart = event,
+              onPointerMove: _pullHandle,
+              onPointerUp: (_) => _handleStart = null,
+              onPointerCancel: (_) => _handleStart = null,
+              child: RepaintBoundary(child: _header(p, s, fill)),
+            ),
+          ),
           if (_access == GalleryAccess.partial && _photos.isNotEmpty)
             SliverToBoxAdapter(
               child: Align(
@@ -366,12 +460,13 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.symmetric(horizontal: inset),
               sliver: SliverGrid.builder(
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 145,
-                  mainAxisSpacing: 4,
-                  crossAxisSpacing: 4,
+                addAutomaticKeepAlives: false,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  mainAxisSpacing: spacing,
+                  crossAxisSpacing: spacing,
                 ),
                 itemCount: _photos.length + 1,
                 itemBuilder: (context, index) {
@@ -381,28 +476,19 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                     );
                   }
                   final photo = _photos[index - 1];
-                  return LayoutBuilder(
+                  final thumbnail = _GalleryImage(
+                    photo,
+                    pixels,
+                    thumbnails: _thumbnailReads,
+                  );
+                  _thumbnails.add(thumbnail);
+                  return _PhotoTile(
                     key: ValueKey((_generation, photo.id)),
-                    builder: (context, bounds) {
-                      final dpr = MediaQuery.devicePixelRatioOf(context);
-                      final pixels = (bounds.maxWidth * dpr).ceil().clamp(
-                        1,
-                        384,
-                      );
-                      final thumbnail = _GalleryImage(
-                        photo,
-                        pixels,
-                        thumbnails: _thumbnailReads,
-                      );
-                      _thumbnails.add(thumbnail);
-                      return _PhotoTile(
-                        photo: photo,
-                        thumbnail: thumbnail,
-                        selection: _selection,
-                        onOpen: _busy ? null : () => _view(photo, thumbnail),
-                        onPick: _busy ? null : () => _toggle(photo.id),
-                      );
-                    },
+                    photo: photo,
+                    thumbnail: thumbnail,
+                    selection: _selection,
+                    onOpen: _busy ? null : () => _view(photo, thumbnail),
+                    onPick: _busy ? null : () => _toggle(photo.id),
                   );
                 },
               ),
@@ -475,6 +561,23 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   );
 }
 
+/// Keep the built-in image deferral active through fast flings on high-DPI
+/// phones, where the default physical-pixel threshold lets more decodes in.
+class _GalleryScrollPhysics extends AlwaysScrollableScrollPhysics {
+  const _GalleryScrollPhysics({super.parent});
+
+  @override
+  _GalleryScrollPhysics applyTo(ScrollPhysics? ancestor) =>
+      _GalleryScrollPhysics(parent: buildParent(ancestor));
+
+  @override
+  bool recommendDeferredLoading(
+    double velocity,
+    ScrollMetrics metrics,
+    BuildContext context,
+  ) => velocity.abs() > 900;
+}
+
 class _CameraTile extends StatelessWidget {
   final VoidCallback? onTap;
 
@@ -525,6 +628,7 @@ class _PhotoTile extends StatefulWidget {
   final VoidCallback? onPick;
 
   const _PhotoTile({
+    super.key,
     required this.photo,
     required this.thumbnail,
     required this.selection,
@@ -592,6 +696,7 @@ class _PhotoTileState extends State<_PhotoTile> {
                 Image(
                   image: widget.thumbnail,
                   fit: BoxFit.cover,
+                  filterQuality: FilterQuality.low,
                   excludeFromSemantics: true,
                   gaplessPlayback: true,
                   frameBuilder: (context, child, frame, synchronous) =>
