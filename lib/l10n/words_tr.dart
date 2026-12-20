@@ -989,6 +989,8 @@ const Map<String, Object> tr = {
   'fx_surface_sendButton': "Gönder düğmesi",
   'fx_surface_bubble': "Mesajlarınız",
   'fx_surface_chatCards': "Sohbet kartları",
+  'fx_surface_subchatLines': "Alt sohbet bağlantı çizgileri",
+  'fx_subchatProjectColour': "Proje rengi",
   'fx_surface_signals': "Sinyal renkleri",
   'fx_signalsHint': "İki temada da aynı.",
   'fx_signal_danger': "Tehlike",

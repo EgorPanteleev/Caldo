@@ -993,6 +993,8 @@ const Map<String, Object> kk = {
   'fx_surface_sendButton': "Жіберу түймесі",
   'fx_surface_bubble': "Сіздің хабарламаларыңыз",
   'fx_surface_chatCards': "Чаттағы карточкалар",
+  'fx_surface_subchatLines': "Ішкі чаттардың байланыс сызықтары",
+  'fx_subchatProjectColour': "Жоба түсі",
   'fx_surface_signals': "Белгі түстері",
   'fx_signalsHint': "Екі тақырыпта бірдей.",
   'fx_signal_danger': "Қауіп",

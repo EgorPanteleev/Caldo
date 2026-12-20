@@ -1010,6 +1010,8 @@ const Map<String, Object> es = {
   'fx_surface_sendButton': "Botón de enviar",
   'fx_surface_bubble': "Tus mensajes",
   'fx_surface_chatCards': "Tarjetas del chat",
+  'fx_surface_subchatLines': "Líneas de conexión de subchats",
+  'fx_subchatProjectColour': "Color del proyecto",
   'fx_surface_signals': "Colores de señal",
   'fx_signalsHint': "Iguales en ambos temas.",
   'fx_signal_danger': "Peligro",

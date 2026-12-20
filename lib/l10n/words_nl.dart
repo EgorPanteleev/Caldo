@@ -1009,6 +1009,8 @@ const Map<String, Object> nl = {
   'fx_surface_sendButton': "Verzendknop",
   'fx_surface_bubble': "Jouw berichten",
   'fx_surface_chatCards': "Kaarten in de chat",
+  'fx_surface_subchatLines': "Verbindingslijnen voor subchats",
+  'fx_subchatProjectColour': "Projectkleur",
   'fx_surface_signals': "Signaalkleuren",
   'fx_signalsHint': "Hetzelfde in beide thema's.",
   'fx_signal_danger': "Gevaar",

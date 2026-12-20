@@ -25,6 +25,7 @@ import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/theme/pipeline.dart';
 import 'package:caldo/theme/tweaks.dart';
 import 'package:caldo/utils/dates.dart';
+import 'package:caldo/widgets/colour_selector.dart';
 import 'package:caldo/widgets/day_sheet.dart';
 import 'package:caldo/widgets/day_hours.dart';
 import 'package:caldo/widgets/control_motion.dart';
@@ -1255,6 +1256,57 @@ void main() {
     await tester.runAsync(() => settings.deletePreset(settings.presets.single));
     expect(settings.basePreset, isNull);
     expect(settings.baseLook, Look.defaults);
+  });
+
+  testWidgets('Appearance saves and resets a custom subchat connector colour', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    final settings = tester
+        .element(find.byType(SettingsScreen))
+        .read<SettingsProvider>();
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Surfaces'));
+    await tester.pumpAndSettle();
+    final connectors = find.text('Subchat connectors');
+    await tester.scrollUntilVisible(
+      connectors,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(connectors);
+    await tester.pumpAndSettle();
+    await tester.tap(connectors);
+    await tester.pumpAndSettle();
+    expect(find.text('Project colour'), findsNWidgets(2));
+
+    await tester.tap(find.text('Colour'));
+    await tester.pumpAndSettle();
+    final shade = find.byKey(shadeSquareKey);
+    await tester.tapAt(tester.getBottomLeft(shade) + const Offset(5, -5));
+    await tester.pumpAndSettle();
+    expect(find.text('#000000'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('#000000'), findsOneWidget);
+
+    final saved = (await tester.runAsync(SettingsProvider.exported))!;
+    final reloaded = Look.fromStorage(saved['app_look']);
+    expect(
+      reloaded.colourOf(Surface.subchatLines, Brightness.dark),
+      const Color(0xFF000000),
+    );
+    expect(reloaded.colourOf(Surface.subchatLines, Brightness.light), isNull);
+
+    await tester.tap(find.text('Back to default'));
+    await tester.pumpAndSettle();
+    expect(
+      settings.look.colourOf(Surface.subchatLines, Brightness.dark),
+      isNull,
+    );
+    expect(find.text('Project colour'), findsNWidgets(2));
   });
 
   testWidgets('outline opacity can be set to zero from Appearance', (

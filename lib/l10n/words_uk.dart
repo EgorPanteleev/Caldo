@@ -1050,6 +1050,8 @@ const Map<String, Object> uk = {
   'fx_surface_sendButton': "Кнопка надсилання",
   'fx_surface_bubble': "Ваші повідомлення",
   'fx_surface_chatCards': "Картки в чаті",
+  'fx_surface_subchatLines': "Лінії зв’язку підчатів",
+  'fx_subchatProjectColour': "Колір проєкту",
   'fx_surface_signals': "Сигнальні кольори",
   'fx_signalsHint': "Однакові в обох темах.",
   'fx_signal_danger': "Небезпека",
