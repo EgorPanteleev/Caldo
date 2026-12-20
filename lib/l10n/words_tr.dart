@@ -746,6 +746,7 @@ const Map<String, Object> tr = {
   'chatReaction': "Tepki",
   'chatReactionFailed': "Tepki kaydedilemedi. Tekrar dene.",
   'chatAttachFiles': "Ekle",
+  'chatFileDestination': "Dosya alabilen bir bilgisayar ve ajan seçin.",
   'chatFileTooBig': "50 MB'tan büyük, sohbete gönderilemez: {name}",
   'chatFilesFailed':
       "Dosyalar gönderilemedi. Hiçbir şey gönderilmedi; yeniden deneyin.",

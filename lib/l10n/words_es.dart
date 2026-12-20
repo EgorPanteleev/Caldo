@@ -763,6 +763,8 @@ const Map<String, Object> es = {
   'chatReaction': "Reacción",
   'chatReactionFailed': "No se pudo guardar la reacción. Inténtalo de nuevo.",
   'chatAttachFiles': "Adjuntar",
+  'chatFileDestination':
+      "Elige un equipo y un agente que puedan recibir archivos.",
   'chatFileTooBig': "Más de 50 MB, no se puede enviar a un chat: {name}",
   'chatFilesFailed':
       "No se pudieron enviar los archivos. No se envió nada; inténtalo de nuevo.",

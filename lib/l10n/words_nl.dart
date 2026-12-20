@@ -762,6 +762,8 @@ const Map<String, Object> nl = {
   'chatReactionFailed':
       "De reactie kon niet worden opgeslagen. Probeer het opnieuw.",
   'chatAttachFiles': "Bijvoegen",
+  'chatFileDestination':
+      "Kies een computer en agent die bestanden kunnen ontvangen.",
   'chatFileTooBig': "Groter dan 50 MB, kan niet naar een chat: {name}",
   'chatFilesFailed':
       "De bestanden konden niet worden verstuurd. Er is niets verstuurd; probeer het opnieuw.",

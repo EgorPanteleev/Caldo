@@ -2258,6 +2258,14 @@ class _NewChatScreenState extends State<NewChatScreen> {
   bool get _needsSets =>
       _kind?.id == 'claude' && (_parent?.allowSets.isNotEmpty ?? false);
 
+  // A shell would run the accompanying draft as a command.
+  bool _needsFileDestination(AgentKind? kind) =>
+      _files.isNotEmpty &&
+      (kind == null ||
+          !kind.files ||
+          kind.prompt == 'none' ||
+          kind.id == 'shell');
+
   Future<void> _start() async {
     if (_kind == null || _worker == null || _starting) return;
     setState(() => _starting = true);
@@ -2291,6 +2299,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     final parent = _parent;
     if (kind == null ||
         worker == null ||
+        _needsFileDestination(kind) ||
         widget.parent != null && parent == null) {
       return setState(() => _starting = false);
     }
@@ -2319,9 +2328,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
         rules: _picked,
         allowSets: _pickedSets,
         roles: _pickedRoles,
-        prompt: kind.prompt == 'none' || widget.draft.trim().isNotEmpty
-            ? ''
-            : firstMessage('', _told),
+        prompt: kind.prompt == 'none' ? '' : firstMessage('', _told),
         account: account,
         cols: cols,
         rows: rows,
@@ -2331,13 +2338,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
       // A subchat's choices are its parent's, not the next chat's.
       if (parent == null) unawaited(_remember());
       if (!mounted) return;
-      final canComposeOpening = kind.prompt != 'none';
-      if (canComposeOpening && widget.draft.isNotEmpty) {
+      if (kind.prompt != 'none' && widget.draft.isNotEmpty) {
         _agents.draftOf(chat.id).value = widget.draft;
-      }
-      if (!canComposeOpening || !kind.files) {
-        _files.forEach(_letGo);
-        _files = const [];
       }
       final files = _files;
       _files = const [];
@@ -2494,6 +2496,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     final w = _w;
     final kind = _kind;
     final project = _agents.project(_project);
+    final needsFileDestination = _needsFileDestination(kind);
     return AppScaffold(
       backgroundColor: p.bg,
       resizeToAvoidBottomInset: false,
@@ -2662,11 +2665,23 @@ class _NewChatScreenState extends State<NewChatScreen> {
                 ),
               ),
             ),
-            if (!_forTasks)
+            if (!_forTasks) ...[
+              if (needsFileDestination)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Text(
+                    s.chatFileDestination,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: p.muted, fontSize: 13),
+                  ),
+                ),
               FormActions(
                 onCancel: _starting ? null : () => Navigator.of(context).pop(),
-                onSave: _starting || kind == null ? null : _start,
+                onSave: _starting || kind == null || needsFileDestination
+                    ? null
+                    : _start,
               ),
+            ],
           ],
         ),
       ),

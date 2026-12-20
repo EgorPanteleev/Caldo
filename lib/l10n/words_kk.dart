@@ -751,6 +751,8 @@ const Map<String, Object> kk = {
   'chatReaction': "Реакция",
   'chatReactionFailed': "Реакцияны сақтау мүмкін болмады. Қайталап көріңіз.",
   'chatAttachFiles': "Тіркеу",
+  'chatFileDestination':
+      "Файлдарды қабылдай алатын компьютер мен агентті таңдаңыз.",
   'chatFileTooBig': "50 МБ-тан асады, чатқа жіберілмейді: {name}",
   'chatFilesFailed':
       "Файлдар жіберілмеді. Ештеңе жіберілген жоқ; қайталап көріңіз.",
