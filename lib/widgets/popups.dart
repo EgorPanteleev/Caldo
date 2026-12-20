@@ -54,6 +54,7 @@ Future<T?> showDimmedSheet<T>({
   bool isScrollControlled = false,
   bool enableDrag = true,
   bool dimEffects = true,
+  AnimationStyle motion = sheetMotion,
   BoxConstraints? constraints,
 }) {
   final navigator = Navigator.of(context);
@@ -73,7 +74,7 @@ Future<T?> showDimmedSheet<T>({
       modalBarrierColor: barrierColor,
       enableDrag: enableDrag,
       drawsDimEffects: dimEffects,
-      sheetAnimationStyle: sheetMotion,
+      sheetAnimationStyle: motion,
     ),
   );
 }

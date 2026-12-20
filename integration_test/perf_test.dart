@@ -272,10 +272,7 @@ Future<void> _photos(
     await _frames(tester, 80);
   });
   if (requirePhotos) expect(find.byType(SliverGrid), findsOneWidget);
-  final scroll = find.descendant(
-    of: find.byType(DraggableScrollableSheet),
-    matching: find.byType(CustomScrollView),
-  );
+  final scroll = find.byKey(chatGalleryGridKey);
   final controller = tester.widget<CustomScrollView>(scroll).controller!;
   // The sheet first opens all the way, then its photos scroll.
   await part('photos scroll', () async {
