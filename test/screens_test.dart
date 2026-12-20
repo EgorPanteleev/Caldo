@@ -3412,7 +3412,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 60));
     expect(openingOf(calendar).width, greaterThan(smallerCalendar.width));
     expect(openingOf(tasks).width, lessThan(largerTasks.width));
-    await tester.pump(const Duration(milliseconds: 90));
+    await tester.pump(const Duration(milliseconds: 60));
     expect(calendar, findsNWidgets(2));
     expect(tasks, findsNWidgets(2));
     await tester.pump(const Duration(milliseconds: 30));

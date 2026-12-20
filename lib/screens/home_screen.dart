@@ -19,7 +19,6 @@ import '../services/updates.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
 import '../widgets/background_surface.dart';
-import '../widgets/control_motion.dart';
 import '../widgets/desk.dart';
 import '../widgets/glass.dart';
 import '../widgets/quick_add_bar.dart' show BarFoot, BarRoom, KeyboardGap;
@@ -1127,6 +1126,7 @@ class _WhileKeyboardDown extends StatelessWidget {
 
 class _Tab extends StatelessWidget {
   static const _iconSize = 24.0;
+  static const _fillDuration = Duration(milliseconds: 150);
 
   final ScreenItem item;
   final bool selected;
@@ -1152,14 +1152,13 @@ class _Tab extends StatelessWidget {
           size: _iconSize,
         );
 
-    final duration = controlMotionOf(context);
     return SizedBox.square(
       dimension: _iconSize,
-      child: duration == Duration.zero
+      child: MediaQuery.disableAnimationsOf(context)
           ? glyph(selected, selected ? palette.text : palette.muted)
           : TweenAnimationBuilder<double>(
               tween: Tween(end: selected ? 1 : 0),
-              duration: duration,
+              duration: _fillDuration,
               curve: _tabMotionCurve,
               builder: (context, fill, _) {
                 if (fill == 0) return glyph(false, palette.muted);
