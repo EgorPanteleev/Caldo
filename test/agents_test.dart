@@ -7018,6 +7018,7 @@ IFS= read -r unused
       // What reached the server, in order: input left for the worker and
       // changes to the chat's row.
       final sent = <String>[];
+      final startSaved = Completer<void>();
       final client = (await tester.runAsync(
         () async => SupabaseClient(
           'https://example.invalid',
@@ -7042,6 +7043,7 @@ IFS= read -r unused
               if (fields.containsKey('state')) {
                 expect(request.url.queryParameters['state'], 'eq.waiting');
                 sent.add('state ${fields['state']}');
+                await startSaved.future;
               } else {
                 expect(
                   request.url.queryParameters['state'],
@@ -7151,14 +7153,108 @@ IFS= read -r unused
       expect(said('And go'), findsOneWidget);
       expect(find.byTooltip(s.chatSendNow), findsNothing);
       await tester.tap(find.byKey(const ValueKey('heldStart')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('heldStart')), findsNothing);
+      expect(find.byTooltip(s.chatAsked), findsOneWidget);
+      expect(agents.chat(id)?.state, ChatState.waiting);
+      startSaved.complete();
       await settle();
       expect(sent, ['line One more', 'line And go', 'state new']);
       expect(agents.chat(id)?.state, ChatState.asked);
       // Asked of its worker: nothing left to start, still to be written to.
       expect(find.byKey(const ValueKey('heldStart')), findsNothing);
       expect(find.byTooltip(s.chatSendNow), findsOneWidget);
+      expect(find.text(s.chatStartRequested), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    for (final outcome in ['finished', 'waiting', 'rejected']) {
+      testWidgets(
+        'Stop acknowledges the tap when the request outcome is $outcome',
+        (tester) async {
+          const id = 'stop-feedback';
+          final accepted = outcome != 'rejected';
+          final s = S.forCode('en');
+          final feed = TalkFeed.held(id, const []);
+          final agents = Agents.instance
+            ..talksForTest = ((_) => feed)
+            ..chats = [
+              Chat(
+                id: id,
+                agent: 'codex',
+                inChat: true,
+                state: ChatState.running,
+                updatedAt: DateTime.now(),
+              ),
+            ];
+          await pump(tester, 'en', const ChatScreen(chat: id));
+          final saved = Completer<void>();
+          final commands = <String>[];
+          final client = (await tester.runAsync(
+            () async => SupabaseClient(
+              'https://example.invalid',
+              'anon',
+              authOptions: const AuthClientOptions(autoRefreshToken: false),
+              httpClient: MockClient((request) async {
+                expect(request.url.path, '/rest/v1/chat_in');
+                commands.add(jsonDecode(request.body)['kind'] as String);
+                await saved.future;
+                return http.Response(
+                  '',
+                  accepted ? 201 : 400,
+                  request: request,
+                );
+              }),
+            ),
+          ))!;
+          agents.clientForTest = client;
+          addTearDown(() async {
+            agents
+              ..talksForTest = null
+              ..clientForTest = null
+              ..chats = const [];
+            await client.dispose();
+          });
+
+          final stop = find.byTooltip(s.chatInterrupt);
+          await tester.tap(stop);
+          await tester.pump();
+          final pending = find.byTooltip(s.chatStopping);
+          expect(stop, findsNothing);
+          expect(pending, findsOneWidget);
+          await tester.tap(pending, warnIfMissed: false);
+          expect(commands, ['interrupt']);
+
+          saved.complete();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          if (accepted) {
+            expect(find.byTooltip(s.chatStopRequested), findsOneWidget);
+            expect(find.text(s.chatStopRequested), findsOneWidget);
+            expect(stop, findsNothing);
+            await tester.enterText(find.byType(TextField), 'Next message');
+            await tester.pump();
+            expect(find.byTooltip(s.chatSendNow), findsOneWidget);
+            await tester.enterText(find.byType(TextField), '');
+            if (outcome == 'finished') {
+              feed.state.value = 'your_turn';
+              await tester.pump();
+              expect(find.byTooltip(s.chatStopRequested), findsNothing);
+              expect(find.byTooltip(s.chatSendNow), findsOneWidget);
+            } else {
+              await tester.pump(const Duration(seconds: 10));
+              expect(find.byTooltip(s.chatStopRequested), findsNothing);
+              expect(stop, findsOneWidget);
+            }
+          } else {
+            expect(find.text(s.chatStopRequestFailed), findsOneWidget);
+            expect(stop, findsOneWidget);
+          }
+          expect(commands, ['interrupt']);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
 
     Future<void> openBegun(
       WidgetTester tester, {

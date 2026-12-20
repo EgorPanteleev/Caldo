@@ -3116,10 +3116,9 @@ class Agents extends ChangeNotifier {
   }
 
   /// A chat left waiting — for its task's day, or for the user — started
-  /// now: asked of its worker as a new one is. Taken in at once, so the
-  /// list's Start goes as it is tapped rather than when the change comes
-  /// back round.
-  Future<void> startNow(String chat) async {
+  /// now: asked of its worker as a new one is. Returns whether the server
+  /// accepted the transition from waiting.
+  Future<bool> startNow(String chat) async {
     await _madeFirst(chat);
     final rows = await _client!
         .from('chats')
@@ -3128,16 +3127,17 @@ class Agents extends ChangeNotifier {
         .eq('state', 'waiting')
         .select();
     final row = rows.firstOrNull;
-    if (row == null) return;
+    if (row == null) return false;
     final started = Chat.fromJson(row);
     // Realtime may have already shown the worker claiming the chat.
-    if (this.chat(chat)?.state != ChatState.waiting) return;
+    if (this.chat(chat)?.state != ChatState.waiting) return true;
     _chatRows[chat] = row;
     chats = Chat.listOrder([
       for (final c in chats)
         if (c.id == chat) started else c,
     ]);
     notifyListeners();
+    return true;
   }
 
   /// Saves the first message only while the worker can still claim the
