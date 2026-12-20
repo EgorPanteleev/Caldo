@@ -3185,6 +3185,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _agents.signedIn,
       _agents.loaded,
       _agents.canStartAgain(widget.chat),
+      _agents.startQueued(widget.chat),
       _agents.workers.length > 1 ? worker?.name : null,
       (
         chat != null && _agents.away(chat) != null,
@@ -3617,7 +3618,7 @@ class _ChatScreenState extends State<ChatScreen> {
       ? (_requestQueued ? s.chatStartRequested : s.chatAsked)
       : (_requestQueued ? s.chatStopRequested : s.chatStopping);
 
-  bool _awaitingWorker(_ChatRequest request) {
+  bool _canRequest(_ChatRequest request) {
     final chat = _chat;
     if (chat == null) return false;
     return switch (request) {
@@ -3639,11 +3640,11 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _requestProgress() {
-    if (_requestQueued && !_awaitingWorker(_request!)) _clearRequest();
+    if (_requestQueued && !_canRequest(_request!)) _clearRequest();
   }
 
   Future<void> _requestChat(_ChatRequest request) async {
-    if (_request != null || !_awaitingWorker(request)) return;
+    if (_request != null || !_canRequest(request)) return;
     final messenger = ScaffoldMessenger.of(context);
     final s = S.of(context);
     final accepted = request.startsChat
@@ -3670,13 +3671,15 @@ class _ChatScreenState extends State<ChatScreen> {
       queued = false;
     }
     if (!mounted) return;
-    final waiting = _awaitingWorker(request);
-    if (queued || waiting || request != _ChatRequest.start) {
+    final canRetry = _canRequest(request);
+    if (queued || canRetry || request != _ChatRequest.start) {
       messenger.showSnackBar(
         SnackBar(content: Text(queued ? accepted : failed)),
       );
     }
-    if (queued && waiting) {
+    // A held Start is kept on the chat row until claimed. Its queued
+    // status comes from that row, including when the chat is reopened.
+    if (queued && canRetry && request != _ChatRequest.start) {
       setState(() => _requestQueued = true);
       // A worker can take a request without reporting a new state. Let
       // the user retry if the state still hasn't changed after the notice.
@@ -4243,6 +4246,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final asChat = talks && (_asChat ?? chat.inChat);
     final talk = _talk;
     final waits = chat?.state == ChatState.waiting;
+    final startQueued = chat != null && _agents.startQueued(chat.id);
     final away = chat == null ? null : _agents.away(chat);
     final checkingWorker = chat != null && _agents.checkingWorker(chat);
     final later = _later.where((line) => !line.carriesOn).toList();
@@ -4309,12 +4313,14 @@ class _ChatScreenState extends State<ChatScreen> {
         onLater: _canLater && _files.isEmpty && _editing == null && !heldTalk
             ? _sendLater
             : null,
-        // One the user is to start; once asked, its worker is taking it.
+        // A saved Start waits for the worker while the composer takes drafts.
         onStart: heldTalk && waits
             ? () => _requestChat(_ChatRequest.start)
             : null,
-        requestLabel: _request == null ? null : _requestLabel(s),
-        requestQueued: _requestQueued,
+        requestLabel: _request != null
+            ? _requestLabel(s)
+            : (startQueued ? s.chatStartRequested : null),
+        requestQueued: _requestQueued || (_request == null && startQueued),
         // A worker that is away hears no Stop: the button stays Send, for
         // what waits for it to run again.
         onStop: away == null && _turnActive(state)
@@ -4380,9 +4386,11 @@ class _ChatScreenState extends State<ChatScreen> {
                       children: [
                         _Head(
                           chat: chat,
-                          status: _request == _ChatRequest.stop
-                              ? _requestLabel(s)
-                              : null,
+                          status: startQueued
+                              ? s.chatStartRequested
+                              : (_request == _ChatRequest.stop
+                                    ? _requestLabel(s)
+                                    : null),
                           onSettings: _settings,
                           onActions: (button) =>
                               _actions(button, talks, asChat),
@@ -4514,8 +4522,7 @@ class _ChatScreenState extends State<ChatScreen> {
             // Started from the field's own button.
             if (heldTalk)
               compactComposer()
-            // The card above is edited by a tap on it; one its worker has
-            // claimed already is under way, with nothing left to start.
+            // A tap on the card above edits it until the worker claims it.
             else if (canEditFirst) ...[
               if (waits)
                 Padding(
