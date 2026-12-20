@@ -958,6 +958,55 @@ void main() {
     expect(multiplied.over, [own]);
   });
 
+  test(
+    'an opaque backdrop needs only one filter for a tinted, darkened blur',
+    () {
+      final before = Effect(EffectKind.color, {'colour': 0x404378B4});
+      final dimmed = blur.withValue('brightness', 0.9);
+      final after = Effect(EffectKind.color, {'colour': 0x27EF9943});
+      const own = Color(0x671B2337);
+      final glass = Effects.glassOf(
+        [before, dimmed, after],
+        own,
+        ratio: 2,
+        opaqueBackdrop: true,
+      );
+      expect(glass.stages, Effects.stages([blur], ratio: 2));
+      for (final backdrop in [
+        Colors.black,
+        Colors.white,
+        const Color(0xFF32EF76),
+      ]) {
+        final expected = Color.alphaBlend(
+          own,
+          Effects.fillOf([before, dimmed, after], backdrop)!,
+        );
+        final drawn = Color.alphaBlend(glass.over.single, backdrop);
+        expect(drawn.r, closeTo(expected.r, 1 / 255));
+        expect(drawn.g, closeTo(expected.g, 1 / 255));
+        expect(drawn.b, closeTo(expected.b, 1 / 255));
+      }
+
+      for (final (run, opaque) in [
+        ([before, dimmed], false),
+        ([before, blur.withValue('brightness', 1.2)], true),
+        (
+          [before.withValue('blend', blendModes.indexOf('overlay')), dimmed],
+          true,
+        ),
+      ]) {
+        final drawn = Effects.glassOf(
+          run,
+          own,
+          ratio: 2,
+          opaqueBackdrop: opaque,
+        );
+        expect(drawn.stages, Effects.stages(run, ratio: 2));
+        expect(drawn.over, [own]);
+      }
+    },
+  );
+
   test('a colour before a blur is laid after it where that is the same', () {
     final over = Effect(EffectKind.color, const {'colour': 0x40FFFFFF});
     final overlay = Effect(EffectKind.color, const {'blend': 3});

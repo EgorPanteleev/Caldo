@@ -138,7 +138,30 @@ void main() {
       return;
     }
     if (const bool.fromEnvironment('PERF_PHOTOS_ONLY')) {
-      await _photos(tester, part);
+      await Agents.instance.load();
+      final home = tester.element(find.byType(HomeScreen));
+      final settings = home.read<SettingsProvider>();
+      final tint = Effect(EffectKind.color, {'colour': 0x404378B4});
+      final glass = [
+        tint,
+        Effect(EffectKind.blur, {'radius': 20.0, 'brightness': 0.9}),
+      ];
+      var look = settings.look;
+      for (final surface in [
+        Surface.popups,
+        Surface.islands,
+        Surface.messageBar,
+      ]) {
+        look = look.withEffects(surface, glass);
+        for (final brightness in Brightness.values) {
+          look = look.withColour(surface, brightness, const Color(0x6616202B));
+        }
+      }
+      await settings.update(look: look);
+      unawaited(openChat(home, 'chat-0'));
+      await _settle(tester);
+      final chat = tester.element(find.byType(ChatScreen));
+      await _photos(tester, part, context: chat, requirePhotos: true);
       binding.reportData = {'parts': parts};
       Agents.instance.clientForTest = null;
       return;
@@ -239,13 +262,16 @@ void main() {
 /// through as thumbnails come in, and photos picked and let go.
 Future<void> _photos(
   WidgetTester tester,
-  Future<void> Function(String, Future<void> Function()) part,
-) async {
-  final context = tester.element(find.byType(HomeScreen));
+  Future<void> Function(String, Future<void> Function()) part, {
+  BuildContext? context,
+  bool requirePhotos = false,
+}) async {
+  final pickerContext = context ?? tester.element(find.byType(HomeScreen));
   await part('photos open', () async {
-    unawaited(showChatAttachmentPicker(context));
+    unawaited(showChatAttachmentPicker(pickerContext));
     await _frames(tester, 80);
   });
+  if (requirePhotos) expect(find.byType(SliverGrid), findsOneWidget);
   final sheet = find.byType(DraggableScrollableSheet);
   final top = tester.getTopLeft(sheet);
   final width = tester.getSize(sheet).width;
@@ -276,7 +302,7 @@ Future<void> _photos(
       }
     }
   });
-  await _back(tester);
+  await part('photos close', () => _back(tester));
 }
 
 /// A look as heavy as a user's: the ground a colour in a blend and noise
