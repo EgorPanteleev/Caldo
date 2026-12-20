@@ -221,6 +221,7 @@ const Map<String, Object> tr = {
   'attachCamera': "Kamera",
   'attachFile': "Dosya",
   'attachmentGallery': "Galeri",
+  'attachmentGalleryTop': "Başa dön",
   'attachmentBrowsePhotos': "Fotoğraflara göz at",
   'attachmentPhotoAccess': "Fotoğraf erişimine izin ver",
   'attachmentMorePhotos': "Daha fazla fotoğrafa izin ver",

@@ -252,7 +252,7 @@ void main() {
     expect(asked.values.toSet(), {1});
   });
 
-  testWidgets('a downward grid swipe scrolls and a handle swipe closes', (
+  testWidgets('the back island returns to the top and dismissal starts there', (
     tester,
   ) async {
     final ids = [for (var i = 0; i < 60; i++) '$i'];
@@ -279,7 +279,23 @@ void main() {
     expect(controller.offset, inExclusiveRange(0, before));
     expect(heading, findsOneWidget);
 
-    await tester.drag(heading, const Offset(0, 115));
+    final back = find.byTooltip(s.attachmentGalleryTop);
+    expect(back, findsOneWidget);
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    expect(controller.offset, 0);
+    expect(back, findsNothing);
+
+    await tester.drag(grid, const Offset(0, -160));
+    await tester.pumpAndSettle();
+    expect(back, findsOneWidget);
+    await tester.drag(grid, const Offset(0, 400));
+    await tester.pumpAndSettle();
+    expect(controller.offset, 0);
+    expect(heading, findsOneWidget);
+    expect(returned, isFalse);
+
+    await tester.drag(grid, const Offset(0, 115));
     await tester.pumpAndSettle();
     expect(heading, findsNothing);
     expect(returned, isTrue);
@@ -323,7 +339,7 @@ void main() {
     expect(heading, findsNothing);
   });
 
-  testWidgets('one drag moves between Gallery expansion and grid scrolling', (
+  testWidgets('the first upward drag scrolls as the Gallery grows', (
     tester,
   ) async {
     final ids = [for (var i = 0; i < 60; i++) '$i'];
@@ -340,11 +356,12 @@ void main() {
     await drag.moveBy(const Offset(0, -22));
     await drag.moveBy(const Offset(0, -55));
     await tester.pump();
+    expect(scroll.offset, greaterThan(0));
+    await tester.pump(const Duration(milliseconds: 80));
     expect(tester.getTopLeft(heading).dy, lessThan(initial));
-    expect(scroll.offset, 0);
 
     await drag.moveBy(const Offset(0, -260));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
     final expanded = tester.getTopLeft(heading).dy;
     expect(scroll.offset, greaterThan(0));
     await drag.moveBy(Offset(0, scroll.offset + 80));
@@ -422,8 +439,9 @@ void main() {
     final grid = tester.widget<CustomScrollView>(
       find.byKey(chatGalleryGridKey),
     );
-    expect(tester.getTopLeft(heading).dy, lessThan(initial));
     expect(grid.controller!.offset, greaterThan(0));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(tester.getTopLeft(heading).dy, lessThan(initial));
     await drag.up();
     await tester.pumpAndSettle();
     expect(heading, findsOneWidget);

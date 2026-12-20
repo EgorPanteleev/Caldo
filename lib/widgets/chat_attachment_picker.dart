@@ -10,11 +10,13 @@ import '../l10n/strings.dart';
 import '../services/attachments.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import 'islands.dart';
 import 'photo_viewer.dart';
 import 'popups.dart';
 import 'surface_box.dart';
 
 const chatGalleryGridKey = Key('chat-gallery-grid');
+const _galleryTopSlop = 8.0;
 
 Future<Picked?> showChatAttachmentPicker(BuildContext context) {
   return showDimmedSheet<Picked>(
@@ -46,6 +48,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   final _listedIds = <String>{};
   late final AnimationController _extent;
   late final _GalleryScrollController _scroll;
+  final _awayFromTop = ValueNotifier(false);
   // In the order picked, which is the order they are sent in. Only a
   // notifier, never this state: a pick rebuilds the tiles whose number
   // changed and the footer, not the grid.
@@ -64,6 +67,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   double _peak = 0;
   double _lowest = 0;
   bool _expanded = false;
+  bool _pulled = false;
   Drag? _handleDrag;
   // The library may change while a page is in flight, for example when the
   // app resumes after Android changes which photos it can see.
@@ -76,9 +80,10 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     _extent = AnimationController.unbounded(vsync: this);
     _scroll = _GalleryScrollController(
       beginPull: _beginPull,
-      resize: _resize,
+      pullDown: _pullDown,
+      scrollUp: _scrollUp,
       endPull: _endPull,
-    );
+    )..addListener(_scrolled);
     WidgetsBinding.instance.addObserver(this);
     _loadPage();
   }
@@ -88,6 +93,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     WidgetsBinding.instance.removeObserver(this);
     _extent.dispose();
     _scroll.dispose();
+    _awayFromTop.dispose();
     _selection.dispose();
     for (final thumbnail in _thumbnails) {
       thumbnail.evict();
@@ -208,32 +214,46 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
 
   double get _extra => _extent.value.clamp(_minimum, _maximum);
 
-  void _beginPull() {
+  void _beginPull() => _pulled = false;
+
+  void _pullDown(double delta) {
+    if (_closing) return;
     _extent.stop();
-    _peak = _lowest = _extra;
-  }
-
-  /// Uses as much of the drag as the sheet can take and returns the remainder.
-  double _resize(double delta) {
-    if (_closing) return 0;
     final before = _extra;
-    final next = (before - delta).clamp(_minimum, _maximum);
+    if (!_pulled) {
+      _peak = _lowest = before;
+      _pulled = true;
+    }
+    final next = math.max(_minimum, before - delta);
     if (next != before) _extent.value = next;
-    if (next > _peak) _peak = _lowest = next;
     _lowest = math.min(_lowest, next);
-    return delta - (before - next);
   }
 
-  /// Returns true if the sheet consumes the release as well as the drag.
+  double _scrollUp(double delta) {
+    if (_closing) return 0;
+    // A reversal may have a downward pull to take back. On an ordinary
+    // upward swipe the full delta goes to the grid from the first update.
+    final resumeAt = _pulled ? _peak : 0.0;
+    if (_extra < resumeAt) {
+      final recovery = math.min(-delta, resumeAt - _extra);
+      _extent.value = _extra + recovery;
+      delta += recovery;
+      if (delta >= 0) return 0;
+    }
+    _pulled = false;
+    if (!_expanded || (_extra < _maximum && !_extent.isAnimating)) {
+      _expanded = true;
+      _settle(_maximum);
+    }
+    return delta;
+  }
+
   bool _endPull(double velocity, {bool cancelled = false}) {
     if (_closing) return true;
-    final extra = _extra;
-    if (extra == _maximum) {
-      _expanded = true;
-      return false;
-    }
-    final pull = _peak - extra;
-    final turnedUp = velocity > 0 || (velocity >= 0 && extra - _lowest >= 12);
+    if (!_pulled) return false;
+    _pulled = false;
+    final pull = _peak - _extra;
+    final turnedUp = velocity > 0 || (velocity >= 0 && _extra - _lowest >= 12);
     if (!cancelled &&
         !turnedUp &&
         !_busy &&
@@ -241,29 +261,48 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       _dismiss();
       return true;
     }
-
-    _expanded =
-        _expanded ||
-        _peak >= _maximum ||
-        (!cancelled && (extra > _maximum / 2 || velocity > 650));
-    final target = _expanded ? _maximum : 0.0;
-    if (extra != target) {
-      if (MediaQuery.disableAnimationsOf(context)) {
-        _extent.value = target;
-      } else {
-        _extent.animateTo(
-          target,
-          duration: Duration(
-            milliseconds: (150 + (target - extra).abs() * 0.35).round().clamp(
-              150,
-              240,
-            ),
-          ),
-          curve: Curves.easeOutCubic,
-        );
-      }
-    }
+    _settle(_expanded ? _maximum : 0);
     return true;
+  }
+
+  void _settle(double target) {
+    final distance = (target - _extra).abs();
+    if (distance == 0) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _extent.value = target;
+      return;
+    }
+    _extent.animateTo(
+      target,
+      duration: Duration(
+        milliseconds: (160 + distance * 0.35).round().clamp(160, 240),
+      ),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _scrolled() {
+    final position = _scroll.position;
+    if (!position.hasContentDimensions) return;
+    _awayFromTop.value =
+        position.pixels > position.minScrollExtent + _galleryTopSlop;
+  }
+
+  void _backToTop() {
+    final position = _scroll.position;
+    final top = position.minScrollExtent;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scroll.jumpTo(top);
+      return;
+    }
+    if (position.pixels - top > position.viewportDimension * 2) {
+      _scroll.jumpTo(top + position.viewportDimension);
+    }
+    _scroll.animateTo(
+      top,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   void _dismiss() {
@@ -323,7 +362,38 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                 top: false,
                 child: Column(
                   children: [
-                    Expanded(child: _gallery(p, s, fill, gridWidth)),
+                    Expanded(
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          _gallery(p, s, fill, gridWidth),
+                          PositionedDirectional(
+                            end: 14,
+                            bottom: 12,
+                            child: ValueListenableBuilder(
+                              valueListenable: _awayFromTop,
+                              builder: (context, visible, child) =>
+                                  visible ? child! : const SizedBox.shrink(),
+                              child: Material(
+                                color: Island.colourOver(context, fill),
+                                shape: CircleBorder(
+                                  side: BorderSide(color: p.border),
+                                ),
+                                elevation: 2,
+                                child: IconButton(
+                                  onPressed: _backToTop,
+                                  tooltip: s.attachmentGalleryTop,
+                                  icon: Icon(
+                                    Icons.keyboard_arrow_up_rounded,
+                                    color: p.text,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                     ValueListenableBuilder(
                       valueListenable: _selection,
                       builder: (context, selected, _) =>
@@ -582,19 +652,19 @@ typedef _EndGalleryPull = bool Function(double velocity, {bool cancelled});
 
 class _GalleryScrollController extends ScrollController {
   final VoidCallback beginPull;
-  final double Function(double) resize;
+  final ValueChanged<double> pullDown;
+  final double Function(double) scrollUp;
   final _EndGalleryPull endPull;
 
   _GalleryScrollController({
     required this.beginPull,
-    required this.resize,
+    required this.pullDown,
+    required this.scrollUp,
     required this.endPull,
   });
 
   Drag? dragHandle(DragStartDetails details, VoidCallback didCancel) =>
-      hasClients
-      ? (position as _GalleryScrollPosition).dragHandle(details, didCancel)
-      : null;
+      hasClients ? position.drag(details, didCancel) : null;
 
   @override
   ScrollPosition createScrollPosition(
@@ -611,7 +681,7 @@ class _GalleryScrollController extends ScrollController {
 
 class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
   final _GalleryScrollController controller;
-  bool _fromHandle = false;
+  bool _startedAtTop = false;
 
   _GalleryScrollPosition({
     required super.physics,
@@ -622,16 +692,7 @@ class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
 
   @override
   Drag drag(DragStartDetails details, VoidCallback dragCancelCallback) {
-    _fromHandle = false;
-    return _beginDrag(details, dragCancelCallback);
-  }
-
-  Drag dragHandle(DragStartDetails details, VoidCallback dragCancelCallback) {
-    _fromHandle = true;
-    return _beginDrag(details, dragCancelCallback);
-  }
-
-  Drag _beginDrag(DragStartDetails details, VoidCallback dragCancelCallback) {
+    _startedAtTop = pixels - minScrollExtent <= _galleryTopSlop;
     controller.beginPull();
     return _GalleryDrag(
       super.drag(details, dragCancelCallback),
@@ -641,20 +702,17 @@ class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
 
   @override
   void applyUserOffset(double delta) {
-    if (delta > 0 && !_fromHandle && pixels > minScrollExtent) {
-      final toTop = pixels - minScrollExtent;
-      if (delta <= toTop) {
-        super.applyUserOffset(delta);
-        return;
-      }
-      super.applyUserOffset(toTop);
-      delta -= toTop;
+    if (delta < 0) {
+      final remainder = controller.scrollUp(delta);
+      if (remainder < 0) super.applyUserOffset(remainder);
+      return;
     }
 
-    // Keep the part of this input update that crosses the boundary between
-    // the grid and the sheet. It belongs to the same finger movement.
-    final remainder = controller.resize(delta);
-    if (remainder < 0) super.applyUserOffset(remainder);
+    final toTop = math.max(0.0, pixels - minScrollExtent);
+    if (toTop > 0) super.applyUserOffset(math.min(toTop, delta));
+    // A drag that starts in the photos ends at the top. A fresh pull
+    // from there controls dismissal, even if a long scroll just got here.
+    if (_startedAtTop && delta > toTop) controller.pullDown(delta - toTop);
   }
 }
 
