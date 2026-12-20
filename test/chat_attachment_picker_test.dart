@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart';
+import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/chat_attachment_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -71,6 +73,49 @@ void main() {
     'mime': 'image/jpeg',
     'size': 120,
   };
+
+  testWidgets('gallery only filters the backdrop through a translucent tint', (
+    tester,
+  ) async {
+    final oldLook = Look.current;
+    addTearDown(() => Look.current = oldLook);
+    final blur = Effect(EffectKind.blur, {'radius': 20.0});
+    final look = Look.defaults.withEffects(Surface.popups, [
+      Effect(EffectKind.color, {'colour': 0x404378B4}),
+      blur.withValue('brightness', 0.9),
+    ]);
+    Look.current = look.withColour(
+      Surface.popups,
+      Brightness.dark,
+      const Color(0x6616202B),
+    );
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(['1']) : null,
+      (_) {},
+    );
+    final filters = find.byType(BackdropFilter);
+    expect(filters, findsNWidgets(2));
+    final gaussians = {
+      for (var i = 0; i < 8; i++)
+        Effects.stages([blur], ratio: 1, blurShare: Effects.apart(i)).single,
+    };
+    for (final widget in tester.widgetList<BackdropFilter>(filters)) {
+      expect(gaussians, contains(widget.filter));
+    }
+
+    Look.current = look.withColour(
+      Surface.popups,
+      Brightness.dark,
+      const Color(0xFF16202B),
+    );
+    Navigator.of(tester.element(tile('1'))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(tile('1'), findsOneWidget);
+    expect(filters, findsNothing);
+  });
 
   testWidgets('gallery attaches only the confirmed photos in selection order', (
     tester,

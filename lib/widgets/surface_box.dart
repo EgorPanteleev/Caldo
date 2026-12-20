@@ -45,6 +45,9 @@ class SurfaceBox extends StatefulWidget {
   /// A reserved blur variation for surfaces sharing a particular copy.
   final double? blurShare;
 
+  /// Whether this surface always blurs an already opaque scene.
+  final bool opaqueBackdrop;
+
   /// Where to draw grain sprites, in the surface's coordinates. Read at
   /// paint time because a sliver can scroll without rebuilding the surface.
   final Rect Function()? grainBounds;
@@ -61,6 +64,7 @@ class SurfaceBox extends StatefulWidget {
     this.previewLook,
     this.rim,
     this.blurShare,
+    this.opaqueBackdrop = false,
     this.grainBounds,
     required this.child,
   });
@@ -210,17 +214,22 @@ class _SurfaceBoxState extends State<SurfaceBox> {
     return built;
   }
 
-  Widget _glass(BuildContext context, Color colour, List<Effect> effects) =>
-      EffectPlace(
-        effects: effects,
-        radius: radius.topLeft.x,
-        // Built again with its noise folded in once that is in, and
-        // holding it ([Effects.foldedSlot]).
-        builder: (context, at) => ListenableBuilder(
-          listenable: Effects.foldedSlot(effects, colour) ?? Effects.ready,
-          builder: (context, _) => _glassAt(context, colour, effects, at),
-        ),
-      );
+  Widget _glass(BuildContext context, Color colour, List<Effect> effects) {
+    // Nothing from the backdrop can show through an opaque surface tint.
+    if (widget.opaqueBackdrop && colour.a == 1) {
+      return _solid(context, colour, const []);
+    }
+    return EffectPlace(
+      effects: effects,
+      radius: radius.topLeft.x,
+      // Built again with its noise folded in once that is in, and
+      // holding it ([Effects.foldedSlot]).
+      builder: (context, at) => ListenableBuilder(
+        listenable: Effects.foldedSlot(effects, colour) ?? Effects.ready,
+        builder: (context, _) => _glassAt(context, colour, effects, at),
+      ),
+    );
+  }
 
   Widget _glassAt(
     BuildContext context,
@@ -235,6 +244,7 @@ class _SurfaceBoxState extends State<SurfaceBox> {
       // Told apart from the others reading its copy ([Effects.apart]).
       blurShare: widget.blurShare ?? _apart,
       at: at,
+      opaqueBackdrop: widget.opaqueBackdrop,
     );
     final glass = Staged(
       stages: drawn.stages,
