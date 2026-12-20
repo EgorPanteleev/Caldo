@@ -871,7 +871,11 @@ class _TabBar extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
+      verticalDirection: VerticalDirection.up,
       children: [
+        // Take the shell's backdrop copy outside the plus's opacity layer.
+        // If the fading plus paints first, the bar can sample that layer.
+        _bar(context),
         Padding(
           padding: const EdgeInsets.only(right: BarRoom.tabsSide, bottom: 10),
           child: IgnorePointer(
@@ -894,7 +898,6 @@ class _TabBar extends StatelessWidget {
             ),
           ),
         ),
-        _bar(context),
       ],
     );
   }
