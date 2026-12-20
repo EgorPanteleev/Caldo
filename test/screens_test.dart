@@ -3412,12 +3412,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 60));
     expect(openingOf(calendar).width, greaterThan(smallerCalendar.width));
     expect(openingOf(tasks).width, lessThan(largerTasks.width));
-    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump(const Duration(milliseconds: 90));
     expect(calendar, findsNWidgets(2));
     expect(tasks, findsNWidgets(2));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 30));
     expect(tester.widget<CalendarGlyph>(calendar).selected, isFalse);
     expect(tester.widget<TasksGlyph>(tasks).selected, isTrue);
+    await tester.pumpAndSettle();
     await drainDatabase(tester);
   });
 
