@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/mcp/accounts.dart';
 import 'package:caldo/mcp/agents.dart';
+import 'package:caldo/mcp/codex_rpc.dart';
 import 'package:caldo/mcp/context_files.dart';
 import 'package:caldo/mcp/kept.dart';
 import 'package:caldo/mcp/project_files.dart';
@@ -543,6 +544,46 @@ IFS= read -r unused
         },
       );
     }
+
+    test(
+      'Codex exit settles pending input without changing the turn state',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('codex_exit');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final heard = _Heard();
+        final talk =
+            CodexTalk(
+                const ChatAsk(id: 'chat', agent: 'codex', permission: 'full'),
+                heard,
+                dir: dir.path,
+              )
+              ..env = [
+                'sh',
+                '-c',
+                r'''
+IFS= read -r initialize
+printf '%s\n' '{"id":0,"result":{}}'
+IFS= read -r initialized
+IFS= read -r thread
+printf '%s\n' '{"id":1,"result":{"thread":{"id":"session"}}}'
+IFS= read -r start
+case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
+''',
+              ];
+        addTearDown(talk.close);
+        await talk.start(files: '${dir.path}/talk');
+        await expectLater(
+          talk
+              .say('Run this turn', id: 'user', confirm: true)
+              .timeout(const Duration(seconds: 5)),
+          throwsA(isA<CodexRpcClosed>()),
+        );
+        expect(heard.code, 7);
+        expect(heard.states, ['running']);
+        expect(heard.turnEvents, ['input']);
+        expect(talk.hasPendingInput, isFalse);
+      },
+    );
 
     test('answers Codex with the decisions its question offers', () {
       // As codex-cli 0.172 asks: no decision for the session, no decline.
