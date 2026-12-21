@@ -7423,6 +7423,8 @@ IFS= read -r unused
       String id = 'begun-chat',
       List<String>? sent,
       FutureOr<bool> Function()? refuseSend,
+      List<Attachment> files = const [],
+      FutureOr<http.Response?> Function(http.Request)? respond,
       bool wide = false,
     }) async {
       final agents = Agents.instance;
@@ -7437,8 +7439,8 @@ IFS= read -r unused
         'created_at': DateTime.now().toIso8601String(),
         'updated_at': DateTime.now().toIso8601String(),
       };
-      final client = (await tester.runAsync(
-        () async => SupabaseClient(
+      final client = (await tester.runAsync(() async {
+        final client = SupabaseClient(
           'https://example.invalid',
           'anon',
           authOptions: const AuthClientOptions(autoRefreshToken: false),
@@ -7447,6 +7449,10 @@ IFS= read -r unused
             disconnectOnEmptyChannelsAfter: Duration.zero,
           ),
           httpClient: MockClient((request) async {
+            if (respond != null) {
+              final response = await respond(request);
+              if (response != null) return response;
+            }
             final table = request.url.pathSegments.last;
             if (table == 'chat_in' && request.method == 'POST') {
               sent?.add(jsonDecode(request.body)['data'] as String);
@@ -7468,8 +7474,18 @@ IFS= read -r unused
               request: request,
             );
           }),
-        ),
-      ))!;
+        );
+        if (files.isNotEmpty) {
+          await client.auth.recoverSession(
+            jsonEncode({
+              'access_token': 'token',
+              'token_type': 'bearer',
+              'user': {'id': 'me'},
+            }),
+          );
+        }
+        return client;
+      }))!;
       agents
         ..clientForTest = client
         ..chats = [Chat.fromJson(row)];
@@ -7479,7 +7495,12 @@ IFS= read -r unused
           ..chats = const [];
         await client.dispose();
       });
-      await pump(tester, 'en', ChatScreen(chat: id), wide: wide);
+      await pump(
+        tester,
+        'en',
+        ChatScreen(chat: id, files: files),
+        wide: wide,
+      );
       // Running, it shows a spinner that never settles.
       for (var i = 0; i < 3; i++) {
         await tester.runAsync(
@@ -7708,6 +7729,142 @@ IFS= read -r unused
 
       await sendDraft(tester);
       expect(sent, [first, first, second]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a delayed attachment upload keeps the quote through retry', (
+      tester,
+    ) async {
+      final s = S.forCode('en');
+      const id = 'delayed-attachment-reply';
+      const a = 'Attach the first file';
+      const b = 'Attach the second file';
+      const caption = 'Here is the first file.';
+      const next = 'A follow-up for the first file.';
+      const attachment = Attachment(
+        file: 'picked/example.txt',
+        name: 'example.txt',
+        mime: 'text/plain',
+        size: 7,
+      );
+      final files = Attachments.instance;
+      final originalDir = files.dir;
+      final temp = Directory.systemTemp.createTempSync('caldo_reply_upload');
+      files.dir = temp.path;
+      final copy = files.fileOf(attachment)!
+        ..createSync(recursive: true)
+        ..writeAsStringSync('example');
+      addTearDown(() {
+        files.dir = originalDir;
+        if (copy.existsSync()) copy.deleteSync();
+        if (copy.parent.existsSync()) copy.parent.deleteSync();
+        temp.deleteSync();
+      });
+
+      final uploads = [Completer<http.Response>(), Completer<http.Response>()];
+      final started = [Completer<void>(), Completer<void>()];
+      final deliveries = <Map<String, dynamic>>[];
+      var attempts = 0;
+      const storagePath = '/storage/v1/object/chat-files/me/$id/picked';
+      await openBegun(
+        tester,
+        id: id,
+        files: const [attachment],
+        items: [
+          for (final (i, question) in [a, b].indexed)
+            {
+              'id': 'message-$i',
+              'seq': i + 1,
+              'kind': 'text',
+              'body': {'text': question},
+            },
+        ],
+        respond: (request) {
+          if (request.method == 'POST' && request.url.path == storagePath) {
+            final i = attempts++;
+            started[i].complete();
+            return uploads[i].future;
+          }
+          if (request.method == 'POST' &&
+              request.url.path == '/rest/v1/chat_in') {
+            deliveries.add(jsonDecode(request.body) as Map<String, dynamic>);
+          }
+          return null;
+        },
+      );
+
+      Future<void> openMenu(String message) async {
+        await tester.tap(saidInTalk(message));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+
+      await openMenu(a);
+      await tester.tap(find.text(s.chatReply));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.enterText(draftField, caption);
+      await tester.pump();
+      final cancel = find.byTooltip(
+        MaterialLocalizations.of(tester.element(draftField)).cancelButtonLabel,
+      );
+      final cancelButton = find.ancestor(
+        of: cancel,
+        matching: find.byType(IconButton),
+      );
+
+      await sendDraft(tester);
+      await tester.runAsync(
+        () => started[0].future.timeout(const Duration(seconds: 5)),
+      );
+      expect(deliveries, isEmpty);
+      expect(tester.widget<IconButton>(cancelButton).onPressed, isNull);
+      await openMenu(b);
+      expect(find.text(s.chatCopy), findsOneWidget);
+      // The reply preview still says Reply. The menu offers no Reply action.
+      expect(find.widgetWithText(ListTile, s.chatReply), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      await tester.runAsync(() async {
+        uploads[0].complete(http.Response('{"message":"Unavailable"}', 500));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump();
+      expect(find.text(s.chatFilesFailed), findsOneWidget);
+      expect(deliveries, isEmpty);
+      expect(copy.existsSync(), isTrue);
+      expect(find.text(attachment.name), findsOneWidget);
+      expect(draftOf(tester).text, caption);
+      expect(Agents.instance.replyDraftOf(id).value, a);
+      expect(tester.widget<IconButton>(cancelButton).onPressed, isNotNull);
+      ScaffoldMessenger.of(tester.element(draftField)).hideCurrentSnackBar();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      await sendDraft(tester);
+      await tester.runAsync(
+        () => started[1].future.timeout(const Duration(seconds: 5)),
+      );
+      await tester.enterText(draftField, next);
+      await tester.runAsync(() async {
+        uploads[1].complete(http.Response('{"Key":"me/$id/picked"}', 200));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump();
+      expect(deliveries.single['data'], '> $a\n\n$caption');
+      expect(deliveries.single['files'], [
+        {
+          'key': '$id/picked',
+          'name': attachment.name,
+          'mime': attachment.mime,
+          'size': attachment.size,
+        },
+      ]);
+      expect(find.byTooltip(s.delete), findsNothing);
+      expect(draftOf(tester).text, next);
+      expect(Agents.instance.replyDraftOf(id).value, a);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 

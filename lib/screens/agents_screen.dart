@@ -3467,6 +3467,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void _restoreFailedLine(String text, String? quote, {DateTime? at}) {
     final since = _draft.value;
     if (_editing != null ||
+        _sending ||
         _replyDraft.value != null ||
         (quote != null && (since.isNotEmpty || _files.isNotEmpty))) {
       // A quote applies to everything in its composer. Keep the failed
@@ -3633,6 +3634,7 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     if (what == 'reply') {
+      if (_sending) return;
       _stopEditing();
       _replyDraft.value = excerpt;
       _inputFocus.requestFocus();
@@ -3646,6 +3648,7 @@ class _ChatScreenState extends State<ChatScreen> {
       )?.showSnackBar(SnackBar(content: Text(s.chatCopied)));
       return;
     }
+    if (_sending) return;
     setState(() {
       if (_editing == null) _draftBeforeEdit = _input.text;
       _editing = item;
@@ -3856,7 +3859,8 @@ class _ChatScreenState extends State<ChatScreen> {
     final draft = _input.text;
     final chat = _chat;
     final over = chat != null && (chat.inChat || _held(chat)) ? _talk : null;
-    final quote = over == null ? null : _replyDraft.value;
+    final draftQuote = _replyDraft.value;
+    final quote = over == null ? null : draftQuote;
     final onLocalMessage = _liftFromInput(over);
     final expanded = _compactComposerHeight != null;
     String? localMessage;
@@ -3886,9 +3890,12 @@ class _ChatScreenState extends State<ChatScreen> {
         );
       }
     }
-    // Only what was sent is cleared: words typed meanwhile stay.
-    if (_draft.value == draft) _draft.value = '';
-    if (quote != null && _replyDraft.value == quote) _replyDraft.value = null;
+    // The caption and its quote describe the same draft. If either has
+    // changed, leave both in the composer.
+    if (_draft.value == draft && _replyDraft.value == draftQuote) {
+      _draft.value = '';
+      if (quote != null) _replyDraft.value = null;
+    }
     if (!mounted) return;
     setState(() {
       _sending = false;
@@ -4465,6 +4472,7 @@ class _ChatScreenState extends State<ChatScreen> {
         live &&
             (asChat ? chat.inChat && talk != null : !(talks && chat.inChat));
     final expanded = canCompose && _compactComposerHeight != null;
+    final canReply = canCompose && !_sending;
     Widget composer() => ListenableBuilder(
       listenable: statusChanges,
       builder: (context, _) {
@@ -4501,7 +4509,11 @@ class _ChatScreenState extends State<ChatScreen> {
                                 text: quote,
                                 label: s.chatReply,
                                 icon: Icons.reply_rounded,
-                                onCancel: () => _replyDraft.value = null,
+                                onCancel: _sending
+                                    ? null
+                                    : () {
+                                        if (!_sending) _replyDraft.value = null;
+                                      },
                               ),
                       ),
                   ],
@@ -4694,7 +4706,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                     // A held chat's first message is edited as the task
                                     // it was made as. Later messages wait for
                                     // its worker before they can be edited.
-                                    canReply: canCompose,
+                                    canReply: canReply,
                                     onMessage: (item, bubble, read) =>
                                         heldTalk &&
                                             item.id == 'u${Wire.openingKey}'
@@ -4704,9 +4716,10 @@ class _ChatScreenState extends State<ChatScreen> {
                                             bubble,
                                             talk: talk,
                                             read: read,
-                                            canReply: canCompose,
+                                            canReply: canReply,
                                             canEdit:
                                                 canCompose &&
+                                                !_sending &&
                                                 !heldTalk &&
                                                 item.text.trim().isNotEmpty,
                                           ),
@@ -6650,7 +6663,7 @@ class _MessageContextBar extends StatelessWidget {
   final IconData icon;
   final String? details;
   final Widget? action;
-  final VoidCallback onCancel;
+  final VoidCallback? onCancel;
 
   const _MessageContextBar({
     required this.text,
