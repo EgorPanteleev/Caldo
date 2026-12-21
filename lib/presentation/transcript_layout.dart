@@ -1,0 +1,183 @@
+import 'package:caldo_chat/caldo_chat.dart' show ChatItem;
+
+/// A run of two or more tools used one after another.
+class TranscriptRun {
+  final int start;
+  final int end;
+  final bool trailing;
+  final bool mustOpen;
+  final String id;
+
+  const TranscriptRun({
+    required this.start,
+    required this.end,
+    required this.trailing,
+    required this.mustOpen,
+    required this.id,
+  });
+}
+
+/// What a chat's items are laid out with, besides themselves: their runs
+/// of tools, folded into a line each; the day each day begins with; and
+/// where what came while the chat was left begins.
+class TranscriptLayout<Mark> {
+  final List<ChatItem> items;
+  final bool working;
+  final Set<String> openRuns;
+  final Set<String> shutRuns;
+
+  /// Each item in a run, by its index.
+  final List<TranscriptRun?> runOf;
+
+  /// The day an item begins, for its pill.
+  final Map<int, DateTime> dayAt;
+
+  /// The first item come since the chat was left, and how many came.
+  final int? newAt;
+  final int newCount;
+
+  /// The marks above each item, and those after them all.
+  final Map<int, List<Mark>> marksAt;
+  final List<Mark> footMarks;
+
+  TranscriptLayout._(
+    this.items, {
+    required this.working,
+    required this.openRuns,
+    required this.shutRuns,
+    required this.runOf,
+    required this.dayAt,
+    required this.newAt,
+    required this.newCount,
+    required this.marksAt,
+    required this.footMarks,
+  });
+
+  factory TranscriptLayout.of(
+    List<ChatItem> items, {
+    required bool working,
+    required int? seen,
+    required int end,
+    required Set<String> openRuns,
+    required Set<String> shutRuns,
+    required List<Mark> marks,
+    required DateTime Function(Mark) markTime,
+    required bool Function(ChatItem) mustOpen,
+  }) {
+    final runOf = List<TranscriptRun?>.filled(items.length, null);
+    for (var i = 0; i < items.length; i++) {
+      if (!isRunItem(items[i])) continue;
+      var j = i;
+      while (j + 1 < items.length && isRunItem(items[j + 1])) {
+        j++;
+      }
+      final run = items.sublist(i, j + 1);
+      // Folded only where there are tools enough to be worth a line.
+      if (run.where((item) => item.kind == 'tool').length >= 2) {
+        final r = TranscriptRun(
+          start: i,
+          end: j,
+          trailing: j == items.length - 1,
+          mustOpen: run.any(mustOpen),
+          id: items[i].id,
+        );
+        for (var k = i; k <= j; k++) {
+          runOf[k] = r;
+        }
+      }
+      i = j;
+    }
+    final layout = TranscriptLayout<Mark>._(
+      items,
+      working: working,
+      openRuns: openRuns,
+      shutRuns: shutRuns,
+      runOf: runOf,
+      dayAt: {},
+      newAt: null,
+      newCount: 0,
+      marksAt: {},
+      footMarks: const [],
+    );
+    // A pill where a day begins, among what is shown.
+    final days = <int, DateTime>{};
+    DateTime? last;
+    for (var i = 0; i < items.length; i++) {
+      final at = items[i].at;
+      if (at == null || layout.hidden(i)) continue;
+      if (last == null ||
+          last.year != at.year ||
+          last.month != at.month ||
+          last.day != at.day) {
+        days[i] = at;
+      }
+      last = at;
+    }
+    // What came between the last read and the chat's opening, the agent's
+    // words and questions counted; nothing for a chat not read here before.
+    int? newAt;
+    var newCount = 0;
+    if (seen != null) {
+      for (var i = 0; i < items.length; i++) {
+        final item = items[i];
+        if (item.seq <= seen || item.seq > end) continue;
+        if (item.kind != 'user') newAt ??= runOf[i]?.start ?? i;
+        if (counts(item)) newCount++;
+      }
+      if (newAt == null) newCount = 0;
+    }
+    // Each mark above the first item said after it: one walk of both in
+    // time, as the items are in order. Above a folded run, its head.
+    final marksAt = <int, List<Mark>>{};
+    final byTime = [...marks]
+      ..sort((a, b) => markTime(a).compareTo(markTime(b)));
+    var m = 0;
+    for (var i = 0; i < items.length && m < byTime.length; i++) {
+      final at = items[i].at;
+      if (at == null) continue;
+      final shownAt = layout.hidden(i) ? runOf[i]!.start : i;
+      while (m < byTime.length && markTime(byTime[m]).isBefore(at)) {
+        (marksAt[shownAt] ??= []).add(byTime[m++]);
+      }
+    }
+    return TranscriptLayout<Mark>._(
+      items,
+      working: working,
+      openRuns: openRuns,
+      shutRuns: shutRuns,
+      runOf: runOf,
+      dayAt: days,
+      newAt: newAt,
+      newCount: newCount,
+      marksAt: marksAt,
+      footMarks: byTime.sublist(m),
+    );
+  }
+
+  /// Thinking and tool items can share a collapsed run.
+  static bool isRunItem(ChatItem item) =>
+      item.kind == 'tool' || item.kind == 'thinking';
+
+  /// What is counted as new: the agent's words and its questions.
+  static bool counts(ChatItem item) =>
+      item.kind == 'text' || item.kind == 'ask';
+
+  /// A run is open when tapped open, when one of its tools wants the user,
+  /// and while it is the one under way, unless tapped shut.
+  bool open(TranscriptRun run) =>
+      run.mustOpen ||
+      openRuns.contains(run.id) ||
+      (run.trailing && working && !shutRuns.contains(run.id));
+
+  bool hidden(int i) {
+    final run = runOf[i];
+    return run != null && run.start != i && !open(run);
+  }
+
+  /// Whether the agent said or did anything after the user's [i]th item.
+  bool answered(int i) => i < _lastAgent;
+
+  late final int _lastAgent = items.lastIndexWhere(
+    (item) => item.kind != 'user',
+  );
+}
