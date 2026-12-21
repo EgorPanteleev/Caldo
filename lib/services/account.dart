@@ -8,16 +8,15 @@ import 'package:supabase/supabase.dart';
 
 import '../db/database.dart';
 import '../db/sync_store.dart';
-import '../models/task_edit.dart';
 import '../theme/tweaks.dart';
 import '../utils/platform.dart';
+import 'account_attachment_deletion.dart';
 import 'account_token.dart';
-import 'attachment_storage.dart';
 import 'attachments.dart';
 import 'backup.dart';
 import 'caldo_server.dart';
-import 'file_sync.dart';
 import 'push.dart';
+import 'supabase_sync_server.dart';
 import 'sync.dart';
 
 typedef BackupDestination = ({String login, String server, String owner});
@@ -233,7 +232,7 @@ class Account {
     _client = client;
     server.value = address;
     Sync.instance.bind(
-      _Server(client, address, () async {
+      SupabaseSyncServer(client, address, () async {
         await _restore(client);
         // Keep retrying the admin check if the last attempt was offline.
         if (!_quiet && !admin.value && client.auth.currentUser != null) {
@@ -473,7 +472,7 @@ class Account {
     final address = server.value!;
     final was = Sync.instance.server!;
     await Sync.instance.drain();
-    final files = _Files(client, id);
+    final files = AccountAttachmentDeletion(client, id);
     try {
       // Pause uploads and authorize only the Storage requests for this deletion.
       final deletionToken = await files.setAccountDeletion(true);
@@ -532,130 +531,5 @@ class _AccountClient extends SupabaseClient {
   Future<void> dispose() async {
     await super.dispose();
     auth.dispose();
-  }
-}
-
-/// The account's rows on the server, through the two functions the
-/// migration makes (`supabase/migrations/…_sync.sql`).
-class _Server extends SyncServer {
-  final SupabaseClient _client;
-  @override
-  final String address;
-  final Future<void> Function() _ready;
-
-  _Server(this._client, this.address, this._ready);
-
-  @override
-  String? get account => _client.auth.currentUser?.id;
-
-  @override
-  Future<void> ready() => _ready();
-
-  @override
-  Future<void> push(List<SyncRow> rows) => _client.rpc(
-    'sync_push',
-    params: {
-      'rows': [for (final r in rows) r.toJson()],
-    },
-  );
-
-  @override
-  Future<List<TaskReceipt>?> pushTaskEdits(
-    List<SyncRow> rows,
-    Map<String, TaskMutation> edits,
-  ) async {
-    try {
-      final guarded = edits.values.any((edit) => edit.requiresCompletionRpc);
-      final result = await _client.rpc(
-        guarded ? 'sync_push_task_changes' : taskEditsRpc,
-        params: {
-          'rows': [
-            for (final r in rows)
-              if ((r.table == 'tasks' ? edits[r.uuid] : null)
-                  case final TaskMutation edit)
-                TaskEdit.entry(r.uuid, edit.toWire())
-              else
-                r.toJson(),
-          ],
-        },
-      );
-      return [
-        for (final r in result as List)
-          TaskReceipt.fromJson(r as Map<String, dynamic>),
-      ];
-    } on PostgrestException catch (error) {
-      if (error.code == 'PGRST202') return null;
-      rethrow;
-    }
-  }
-
-  @override
-  FileStore? get files => account == null ? null : _Files(_client, account!);
-
-  @override
-  Future<List<SyncRow>> pull(int since, int page) async {
-    final rows = await _client.rpc(
-      'sync_pull',
-      params: {'since': since, 'page': page},
-    );
-    return [
-      for (final r in rows as List) SyncRow.fromJson(r as Map<String, Object?>),
-    ];
-  }
-}
-
-/// The account's attachment files, in its own folder of the `attachments`
-/// bucket (`supabase/migrations/…_attachments.sql`).
-class _Files extends AttachmentStorage {
-  final SupabaseClient _client;
-  final String _owner;
-
-  _Files(this._client, this._owner)
-    : super(_client.storage.from('attachments'), _owner);
-
-  StorageFileApi get _bucket => _client.storage.from('attachments');
-
-  static const _page = 1000;
-
-  Future<Set<String>> _deletionKeys() async {
-    final kept = <String>{};
-    for (var offset = 0; ; offset += _page) {
-      final page = await _bucket.list(
-        path: _owner,
-        searchOptions: SearchOptions(limit: _page, offset: offset),
-      );
-      for (final f in page) {
-        // A folder has no id; there are none in a home of files alone.
-        if (f.id == null) continue;
-        kept.add(f.name);
-      }
-      if (page.length < _page) return kept;
-    }
-  }
-
-  Future<String?> setAccountDeletion(bool active) async {
-    try {
-      final token = await _client.rpc(
-        'set_attachment_account_deletion',
-        params: {'p_active': active},
-      );
-      return token as String?;
-    } on PostgrestException catch (error) {
-      // Older servers still authorize the explicit Storage call directly.
-      if (error.code == 'PGRST202') return null;
-      rethrow;
-    }
-  }
-
-  Future<void> removeAll({String? deletionToken}) async {
-    final keys = (await _deletionKeys()).toList();
-    final bucket = _bucket;
-    if (deletionToken != null) {
-      bucket.setHeader('x-caldo-account-deletion', deletionToken);
-    }
-    for (var i = 0; i < keys.length; i += _page) {
-      final some = keys.sublist(i, (i + _page).clamp(0, keys.length));
-      await bucket.remove([for (final k in some) '$_owner/$k']);
-    }
   }
 }
