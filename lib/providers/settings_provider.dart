@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/holidays.dart';
 import '../db/database.dart';
 import '../l10n/strings.dart';
+import '../models/app_screen.dart';
 import '../models/task_list.dart';
 import '../services/desktop.dart';
 import '../services/reminders.dart';
@@ -17,9 +18,7 @@ import '../theme/look.dart';
 import '../theme/look_preset.dart';
 import '../utils/dates.dart';
 
-/// The screens the menu leads to, Settings aside: it is always there, being
-/// the way back to the others.
-enum AppScreen { schedule, calendar, board, done, vault, agents }
+export '../models/app_screen.dart';
 
 /// Holds user-configurable settings: the screen the app opens on and which
 /// screens are in the menu, its theme mode and accent, which day the

@@ -14,10 +14,10 @@ import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
 import '../widgets/groups.dart';
+import '../widgets/navigation_icon.dart';
+import '../widgets/navigation_items.dart';
 import '../widgets/quick_add_bar.dart' show BarRoom;
 import '../widgets/task_views.dart';
-import 'home_screen.dart'
-    show NavigationIcon, ScreenItem, screenItems, standaloneTabs, tasksItem;
 import 'task_edit_screen.dart';
 
 /// Identifies the wide layout's sidebar, and the panel a form opens in.
