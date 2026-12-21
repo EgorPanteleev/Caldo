@@ -31,97 +31,10 @@ import 'usage.dart';
 import 'watch.dart';
 import 'worker_usage.dart';
 import 'project_files.dart';
+import 'worker_state.dart';
 import 'workspace.dart';
 
-/// Who this worker is, kept beside the session so it is the same worker
-/// each time it starts, and where each chat it runs had got to.
-class WorkerState {
-  final File file;
-  late String id;
-  String? name;
-
-  /// Per chat: how far into its output file has been sent, the seq the next
-  /// piece is sent as, the last two snapshots' seqs, and how far into its
-  /// events file has been read.
-  final Map<String, Map<String, int>> chats = {};
-
-  /// Per chat moved from its chat to its terminal: when, so what was said
-  /// there is read back into the chat from its transcript on the way back.
-  final Map<String, int> marks = {};
-
-  /// Per chat spoken to in messages: how far into its program's output has
-  /// been handed on, for a worker started again to read on from.
-  final Map<String, int> talks = {};
-
-  /// A clear or compact accepted while a turn is still running.
-  final deferred = <String, String>{};
-
-  /// Task reports live in the same restart checkpoint as the agent sessions.
-  final taskReports = <TaskReport>[];
-
-  /// The folders a project's info was written into one way, before
-  /// [ProjectSync] keeps its own list: read once, for their copies to go.
-  final Set<String> projectDirs = {};
-
-  WorkerState(this.file) {
-    try {
-      final json = jsonDecode(file.readAsStringSync()) as Map;
-      id = json['id'] as String;
-      name = json['name'] as String?;
-      for (final MapEntry(:key, :value)
-          in (json['chats'] as Map? ?? const {}).entries) {
-        chats[key as String] = (value as Map).cast<String, int>();
-      }
-      marks.addAll((json['marks'] as Map? ?? const {}).cast<String, int>());
-      talks.addAll((json['talks'] as Map? ?? const {}).cast<String, int>());
-      deferred.addAll(
-        (json['deferred'] as Map? ?? const {}).cast<String, String>(),
-      );
-      taskReports.addAll([
-        for (final row in json['task_reports'] as List? ?? const [])
-          TaskReport.fromJson(row as Map),
-      ]);
-      projectDirs.addAll([
-        for (final d in json['project_dirs'] as List? ?? const []) '$d',
-      ]);
-    } catch (_) {
-      id = _uuid();
-    }
-  }
-
-  /// What was last written, so a save with nothing changed writes
-  /// nothing: the worker saves every second while a terminal is open.
-  String? _saved;
-
-  void save({bool flush = false}) {
-    final text = jsonEncode({
-      'id': id,
-      'name': name,
-      'chats': chats,
-      'marks': marks,
-      'talks': talks,
-      'deferred': deferred,
-      'task_reports': [for (final report in taskReports) report.toJson()],
-      'project_dirs': projectDirs.toList(),
-    });
-    if (text == _saved) return;
-    file.parent.createSync(recursive: true);
-    final next = File('${file.path}.next')
-      ..writeAsStringSync(text, flush: flush);
-    next.renameSync(file.path);
-    _saved = text;
-  }
-
-  static String _uuid() {
-    final r = Random.secure();
-    final b = List<int>.generate(16, (_) => r.nextInt(256));
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
-    return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}'
-        '-${h.substring(16, 20)}-${h.substring(20)}';
-  }
-}
+export 'worker_state.dart' show WorkerState;
 
 /// How a turn of Claude's ended, for a task waiting on its answer.
 typedef _Turn = ({bool answered, String text});
@@ -2624,7 +2537,7 @@ class Worker {
     _toldTask[chat] = stand;
     state.taskReports.add(
       TaskReport(
-        id: WorkerState._uuid(),
+        id: newUuid(),
         owner: owner,
         chat: chat,
         task: task,
