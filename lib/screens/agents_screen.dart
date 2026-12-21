@@ -3089,6 +3089,7 @@ class _ChatScreenState extends State<ChatScreen> {
   ({String id, Offset origin})? _sentFrom;
   double? _compactComposerHeight;
   late final ValueNotifier<String> _draft;
+  late final ValueNotifier<String?> _replyDraft;
   ChatFeed? _feed;
   TalkFeed? _talk;
   bool _checkedEntrance = false;
@@ -3112,6 +3113,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     _draft = _agents.draftOf(widget.chat)..addListener(_restoreDraft);
+    _replyDraft = _agents.replyDraftOf(widget.chat);
     _lastChat = _chat;
     _restoreDraft();
     _files = widget.files;
@@ -3376,14 +3378,21 @@ class _ChatScreenState extends State<ChatScreen> {
     if (text.trim().isEmpty && ((chat?.inChat ?? false) || held)) return;
     final over = chat != null && (chat.inChat || held) ? _talk : null;
     final onLocalMessage = _liftFromInput(over);
+    final quote = over == null ? null : _replyDraft.value;
+    if (quote != null) _replyDraft.value = null;
     _input.clear();
     _closeComposerAfterSend();
     // As in Claude's own: in its terminal the program reads it itself.
-    if (text.trim() == '/clear' && chat != null && chat.inChat && _canClear) {
+    if (quote == null &&
+        text.trim() == '/clear' &&
+        chat != null &&
+        chat.inChat &&
+        _canClear) {
       unawaited(_agents.clear(widget.chat));
       return;
     }
-    if (text.trim() == '/compact' &&
+    if (quote == null &&
+        text.trim() == '/compact' &&
         chat != null &&
         chat.inChat &&
         _canCompact) {
@@ -3391,7 +3400,20 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     // A held chat's, in its terminal or not, wait under its first message.
-    await _sendLine(text, over: over, onLocalMessage: onLocalMessage);
+    await _sendLine(
+      text,
+      quote: quote,
+      over: over,
+      onLocalMessage: onLocalMessage,
+    );
+  }
+
+  /// Send the excerpt as ordinary Markdown so it follows the message through
+  /// history and gives the agent the same context that the user can see.
+  static String _withQuote(String text, String? quote) {
+    if (quote == null) return text;
+    final block = quote.split('\n').map((line) => '> $line').join('\n');
+    return text.isEmpty ? block : '$block\n\n$text';
   }
 
   ValueChanged<String>? _liftFromInput(TalkFeed? over) {
@@ -3411,6 +3433,7 @@ class _ChatScreenState extends State<ChatScreen> {
   /// put back in the field rather than lost.
   Future<void> _sendLine(
     String text, {
+    String? quote,
     TalkFeed? over,
     ValueChanged<String>? onLocalMessage,
   }) async {
@@ -3418,11 +3441,10 @@ class _ChatScreenState extends State<ChatScreen> {
     final away = chat == null ? null : _agents.away(chat);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final s = S.of(context);
-    final draft = _draft;
     try {
       await _agents.line(
         widget.chat,
-        text.trimRight(),
+        _withQuote(text.trimRight(), quote),
         over: over,
         onLocalMessage: onLocalMessage,
       );
@@ -3430,10 +3452,7 @@ class _ChatScreenState extends State<ChatScreen> {
       // Into the chat's draft, which outlives this screen: back in the
       // field now or when the chat is opened again, ahead of anything
       // written since.
-      final since = draft.value;
-      if (since != text && !since.startsWith('$text\n')) {
-        draft.value = since.isEmpty ? text : '$text\n$since';
-      }
+      _restoreFailedLine(text, quote);
       if (messenger?.mounted ?? false) {
         messenger!.showSnackBar(SnackBar(content: Text(s.chatSendFailed)));
       }
@@ -3446,23 +3465,60 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  void _restoreFailedLine(String text, String? quote) {
+    final since = _draft.value;
+    if (quote != null && since.isEmpty && _replyDraft.value == null) {
+      _replyDraft.value = quote;
+    } else {
+      text = _withQuote(text, quote);
+    }
+    if (since != text && !since.startsWith('$text\n')) {
+      _draft.value = since.isEmpty ? text : '$text\n$since';
+    }
+  }
+
+  String _replyExcerpt(ChatItem item) {
+    var text = item.text.trim();
+    final files = item.body['files'];
+    if (text.isEmpty && files is List) {
+      text = files
+          .whereType<Map>()
+          .map((file) => file['name'])
+          .whereType<String>()
+          .where((name) => name.isNotEmpty)
+          .join(', ');
+    }
+    final excerpt = text.characters.take(600).toString();
+    return excerpt == text ? excerpt : '${excerpt.trimRight()}…';
+  }
+
   Future<void> _messageTapped(
     ChatItem item,
     BuildContext bubble, {
     required TalkFeed talk,
     required bool read,
     required bool canEdit,
+    required bool canReply,
   }) async {
     final s = S.of(context);
     final at = item.at;
     final outgoing = item.kind == 'user' && item.body['sender'] is! Map;
     final reactions = talk.canReact(item);
+    final excerpt = canReply ? _replyExcerpt(item) : '';
+    final canCopy = item.text.trim().isNotEmpty;
+    if (!reactions &&
+        !canCopy &&
+        excerpt.isEmpty &&
+        !(outgoing && at != null)) {
+      return;
+    }
     final what = await showMessageMenu<String>(
       bubble: bubble,
       alignRight: outgoing,
       items: [
         if (reactions) _ReactionChoices(selected: item.reaction?.emoji),
-        if (reactions && outgoing) const PopupMenuDivider(),
+        if (reactions && (outgoing || canCopy || excerpt.isNotEmpty))
+          const PopupMenuDivider(),
         if (outgoing && at != null) ...[
           PopupMenuItem<String>(
             enabled: false,
@@ -3488,9 +3544,18 @@ class _ChatScreenState extends State<ChatScreen> {
               ],
             ),
           ),
-          const PopupMenuDivider(),
+          if (canCopy || excerpt.isNotEmpty) const PopupMenuDivider(),
         ],
-        if (outgoing)
+        if (excerpt.isNotEmpty)
+          PopupMenuItem(
+            value: 'reply',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.reply_rounded),
+              title: Text(s.chatReply),
+            ),
+          ),
+        if (canCopy)
           PopupMenuItem(
             value: 'copy',
             child: ListTile(
@@ -3524,6 +3589,12 @@ class _ChatScreenState extends State<ChatScreen> {
           )?.showSnackBar(SnackBar(content: Text(s.chatReactionFailed)));
         }
       }
+      return;
+    }
+    if (what == 'reply') {
+      _stopEditing();
+      _replyDraft.value = excerpt;
+      _inputFocus.requestFocus();
       return;
     }
     if (what == 'copy') {
@@ -3744,6 +3815,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final draft = _input.text;
     final chat = _chat;
     final over = chat != null && (chat.inChat || _held(chat)) ? _talk : null;
+    final quote = over == null ? null : _replyDraft.value;
     final onLocalMessage = _liftFromInput(over);
     final expanded = _compactComposerHeight != null;
     String? localMessage;
@@ -3751,7 +3823,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       await _agents.line(
         widget.chat,
-        draft.trimRight(),
+        _withQuote(draft.trimRight(), quote),
         over: over,
         files: files,
         onLocalMessage: expanded ? (id) => localMessage = id : onLocalMessage,
@@ -3775,6 +3847,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     // Only what was sent is cleared: words typed meanwhile stay.
     if (_draft.value == draft) _draft.value = '';
+    if (quote != null && _replyDraft.value == quote) _replyDraft.value = null;
     if (!mounted) return;
     setState(() {
       _sending = false;
@@ -3832,11 +3905,17 @@ class _ChatScreenState extends State<ChatScreen> {
     final draft = _input.text;
     final text = draft.trim();
     if (text.isEmpty) return;
+    final quote = _chat?.inChat == true ? _replyDraft.value : null;
     final at = await _whenLater();
     if (at == null || !mounted) return;
-    _input.clear();
+    if (quote != null && _replyDraft.value == quote) _replyDraft.value = null;
+    if (_input.text == draft) _input.clear();
     try {
-      final line = await _agents.later(widget.chat, text, at);
+      final line = await _agents.later(
+        widget.chat,
+        _withQuote(text, quote),
+        at,
+      );
       if (!mounted) return;
       setState(
         () => _later = [..._later, line]..sort((a, b) => a.at.compareTo(b.at)),
@@ -3844,8 +3923,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _closeComposerAfterSend();
       unawaited(_readLater());
     } catch (_) {
-      // Not kept: the words go back where they were written.
-      if (_draft.value.isEmpty) _draft.value = draft;
+      _restoreFailedLine(draft, quote);
     }
   }
 
@@ -4352,6 +4430,26 @@ class _ChatScreenState extends State<ChatScreen> {
           controller: _input,
           focus: _inputFocus,
           undo: _undoInput,
+          contextBar: switch (_editing) {
+            final item? => _MessageContextBar(
+              text: item.text,
+              label: s.chatEditing,
+              icon: Icons.edit_outlined,
+              onCancel: _stopEditing,
+            ),
+            null when asChat || heldTalk => ValueListenableBuilder(
+              valueListenable: _replyDraft,
+              builder: (context, quote, _) => quote == null
+                  ? const SizedBox.shrink()
+                  : _MessageContextBar(
+                      text: quote,
+                      label: s.chatReply,
+                      icon: Icons.reply_rounded,
+                      onCancel: () => _replyDraft.value = null,
+                    ),
+            ),
+            _ => null,
+          },
           richText: asChat || heldTalk,
           onExpand: _expandComposer,
           onCollapse: expanded ? _collapseComposer : null,
@@ -4537,8 +4635,9 @@ class _ChatScreenState extends State<ChatScreen> {
                                     // no longer show the limit spent once it resets.
                                     usage: talk.usage.value ?? chat.usage,
                                     // A held chat's first message is edited as the task
-                                    // it was made as; what was said after it waits in
-                                    // the server for its worker, and is only copied.
+                                    // it was made as. Later messages wait for
+                                    // its worker before they can be edited.
+                                    canReply: canCompose,
                                     onMessage: (item, bubble, read) =>
                                         heldTalk &&
                                             item.id == 'u${Wire.openingKey}'
@@ -4548,6 +4647,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                             bubble,
                                             talk: talk,
                                             read: read,
+                                            canReply: canCompose,
                                             canEdit:
                                                 canCompose &&
                                                 !heldTalk &&
@@ -4610,11 +4710,9 @@ class _ChatScreenState extends State<ChatScreen> {
                   action: s.chatToChat,
                   onTap: _toChat,
                 )
-              else if (canCompose) ...[
-                if (_editing case final item?)
-                  _EditingBar(text: item.text, onCancel: _stopEditing),
-                compactComposer(),
-              ] else
+              else if (canCompose)
+                compactComposer()
+              else
                 ?again,
             ] else if (!(talks && chat.inChat)) ...[
               if (canCompose) ...[
@@ -5949,6 +6047,7 @@ class _InputRow extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focus;
   final UndoHistoryController undo;
+  final Widget? contextBar;
   final bool richText;
   final VoidCallback onExpand;
   final VoidCallback? onCollapse;
@@ -5981,6 +6080,7 @@ class _InputRow extends StatelessWidget {
     required this.controller,
     required this.focus,
     required this.undo,
+    this.contextBar,
     required this.richText,
     required this.onExpand,
     required this.onCollapse,
@@ -6248,6 +6348,7 @@ class _InputRow extends StatelessWidget {
                 ],
               ),
             ),
+            ?contextBar,
             Expanded(child: field),
             previews,
             Padding(
@@ -6304,6 +6405,7 @@ class _InputRow extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          ?contextBar,
           previews,
           Padding(
             padding: const EdgeInsets.fromLTRB(10, _top, 10, 8),
@@ -6484,15 +6586,19 @@ class _FileChip extends StatelessWidget {
   );
 }
 
-/// The messages left for later, over the field: when each goes and its
-/// first line. A tap offers it now, to write again, or to put away.
-/// Over the field while a message of the user's is edited in it: which,
-/// and a cross that lets it be.
-class _EditingBar extends StatelessWidget {
+/// The source message above the composer while replying or editing.
+class _MessageContextBar extends StatelessWidget {
   final String text;
+  final String label;
+  final IconData icon;
   final VoidCallback onCancel;
 
-  const _EditingBar({required this.text, required this.onCancel});
+  const _MessageContextBar({
+    required this.text,
+    required this.label,
+    required this.icon,
+    required this.onCancel,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -6510,10 +6616,10 @@ class _EditingBar extends StatelessWidget {
           child: Row(
             children: [
               const SizedBox(width: 12),
-              Icon(Icons.edit_outlined, size: 16, color: p.muted),
+              Icon(icon, size: 16, color: p.muted),
               const SizedBox(width: 8),
               Text(
-                S.of(context).chatEditing,
+                label,
                 style: TextStyle(
                   color: p.muted,
                   fontSize: 12.5,

@@ -2207,10 +2207,14 @@ IFS= read -r unused
       final position = tester
           .state<ScrollableState>(find.byType(Scrollable).first)
           .position;
-      // Near the foot, the last message still unread: the button stays,
-      // with its count.
-      position.jumpTo(position.maxScrollExtent - 250);
+      // Lay out the messages near the foot before using the sliver's
+      // measured extent. Its initial estimate includes the unread header.
+      position.jumpTo(position.maxScrollExtent - 800);
       await tester.pumpAndSettle();
+      // Near the foot, the last message is still unread.
+      position.jumpTo(position.maxScrollExtent - 290);
+      await tester.pumpAndSettle();
+      expect(find.text('Message 39').hitTestable(), findsNothing);
       expect(down, findsOneWidget);
       // At the foot, everything read: no button.
       position.jumpTo(position.maxScrollExtent);
@@ -5503,6 +5507,9 @@ IFS= read -r unused
       await open();
       await tap(find.text('Legacy reply'));
       expect(find.text('👍'), findsNothing);
+      expect(find.text(s.chatCopy), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
 
       await tap(find.text('Agent reply'));
       await pick('👍');
@@ -7396,6 +7403,7 @@ IFS= read -r unused
       List<Map<String, dynamic>> items = const [],
       String id = 'begun-chat',
       List<String>? sent,
+      bool Function()? refuseSend,
       bool wide = false,
     }) async {
       final agents = Agents.instance;
@@ -7423,6 +7431,13 @@ IFS= read -r unused
             final table = request.url.pathSegments.last;
             if (table == 'chat_in' && request.method == 'POST') {
               sent?.add(jsonDecode(request.body)['data'] as String);
+              if (refuseSend?.call() == true) {
+                return http.Response(
+                  '{"message":"Unavailable"}',
+                  503,
+                  request: request,
+                );
+              }
             }
             return http.Response(
               jsonEncode(switch (table) {
@@ -7497,6 +7512,108 @@ IFS= read -r unused
         await tester.pump(const Duration(milliseconds: 100));
       }
     }
+
+    testWidgets(
+      'a legacy agent bubble can be quoted, canceled and sent again',
+      (tester) async {
+        final s = S.forCode('en');
+        final sent = <String>[];
+        var refuseSend = true;
+        final at = DateTime.now().toIso8601String();
+        const question = 'Which option should I use?';
+        const response = 'Use the second option.';
+        await openBegun(
+          tester,
+          id: 'reply-to-agent',
+          sent: sent,
+          refuseSend: () => refuseSend,
+          items: [
+            {
+              'id': 'u1',
+              'seq': 1,
+              'kind': 'user',
+              'at': at,
+              'body': {'text': 'Show me the options'},
+            },
+            {
+              'id': 'a1',
+              'seq': 2,
+              'kind': 'text',
+              'at': at,
+              'body': {'text': '$question\nI found three.'},
+            },
+          ],
+        );
+        final agent = saidInTalk('$question\nI found three.');
+        final outgoing = saidInTalk('Show me the options');
+        final incomingBubble = find.ancestor(
+          of: agent,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is SurfaceBox && widget.surface == Surface.chatCards,
+          ),
+        );
+        final outgoingBubble = find.ancestor(
+          of: outgoing,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is SurfaceBox && widget.surface == Surface.bubble,
+          ),
+        );
+        expect(incomingBubble, findsOneWidget);
+        expect(outgoingBubble, findsOneWidget);
+        expect(
+          tester.getRect(incomingBubble).left,
+          lessThan(tester.getRect(outgoingBubble).left),
+        );
+
+        Future<void> reply() async {
+          await tester.tap(agent);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(find.text(s.chatCopy), findsOneWidget);
+          await tester.tap(find.text(s.chatReply));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(find.text(question), findsOneWidget);
+          expect(
+            tester.widget<TextField>(draftField).focusNode!.hasFocus,
+            isTrue,
+          );
+        }
+
+        await tester.enterText(draftField, response);
+        await reply();
+        expect(draftOf(tester).text, response);
+        final cancel = MaterialLocalizations.of(
+          tester.element(draftField),
+        ).cancelButtonLabel;
+        await tester.tap(find.byTooltip(cancel));
+        await tester.pump();
+        expect(find.text(question), findsNothing);
+        expect(draftOf(tester).text, response);
+
+        await reply();
+        const delivery = '> $question\n> I found three.\n\n$response';
+        await sendDraft(tester);
+        expect(sent, [delivery]);
+        expect(find.text(s.chatSendFailed), findsOneWidget);
+        expect(find.text(question), findsOneWidget);
+        expect(draftOf(tester).text, response);
+        ScaffoldMessenger.of(tester.element(draftField)).hideCurrentSnackBar();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        refuseSend = false;
+        await sendDraft(tester);
+        expect(sent, [delivery, delivery]);
+        expect(draftOf(tester).text, isEmpty);
+        expect(find.text(s.chatReply), findsNothing);
+        expect(saidInTalk(response), findsOneWidget);
+        expect(saidInTalk('$question\nI found three.'), findsNWidgets(2));
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
 
     for (final reducedMotion in [false, true]) {
       testWidgets(

@@ -1130,10 +1130,14 @@ class Agents extends ChangeNotifier {
   final unread = ChatUnread();
 
   final _drafts = <String, ValueNotifier<String>>{};
+  final _replyDrafts = <String, ValueNotifier<String?>>{};
 
   /// Unsent text kept on this device while the app is open.
   ValueNotifier<String> draftOf(String chat) =>
       _drafts.putIfAbsent(chat, () => ValueNotifier(''));
+
+  ValueNotifier<String?> replyDraftOf(String chat) =>
+      _replyDrafts.putIfAbsent(chat, () => ValueNotifier(null));
 
   SupabaseClient? get _client => clientForTest ?? Account.instance.client;
 
@@ -3358,6 +3362,7 @@ class Agents extends ChangeNotifier {
     for (final chat in gone) {
       _letGo(_unmade.remove(chat)?.files ?? const []);
       _drafts.remove(chat);
+      _replyDrafts.remove(chat);
       _unheard.remove(chat);
       _forgetChat(chat);
       _chatRows.remove(chat);

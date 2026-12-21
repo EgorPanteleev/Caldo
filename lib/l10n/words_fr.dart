@@ -769,6 +769,7 @@ const Map<String, Object> fr = {
   'chatEdited': "modifié",
   'chatEditedNote': "Modifié : « {text} »",
   'chatEditing': "Modification",
+  'chatReply': "Répondre",
   'chatCopy': "Copier",
   'chatCopied': "Copié",
   'chatReaction': "Réaction",
