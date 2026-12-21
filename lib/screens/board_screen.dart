@@ -17,7 +17,7 @@ import '../utils/dates.dart';
 import '../widgets/attachments_field.dart' show AttachmentMark;
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
-import '../widgets/quick_add_bar.dart' show BarRoom;
+import '../widgets/bar_room.dart' show BarRoom;
 import '../widgets/groups.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/task_card.dart' show ClaudeMark, TaskCard;

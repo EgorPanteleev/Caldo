@@ -16,7 +16,7 @@ import '../widgets/desk.dart';
 import '../widgets/groups.dart';
 import '../widgets/navigation_icon.dart';
 import '../widgets/navigation_items.dart';
-import '../widgets/quick_add_bar.dart' show BarRoom;
+import '../widgets/bar_room.dart' show BarRoom;
 import '../widgets/task_views.dart';
 import 'task_edit_screen.dart';
 
