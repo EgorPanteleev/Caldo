@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:caldo_chat/caldo_chat.dart' show Wire;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase/supabase.dart';
@@ -47,12 +48,6 @@ class ChatUnread extends ChangeNotifier {
   /// only what was said after, or every old chat would be all unread.
   static const _sinceKey = 'chatSeenSince';
   static const _keptKey = 'chatUnread';
-
-  /// What is counted: the agent's words and its questions, as the line
-  /// over what is new in the conversation counts.
-  static const kinds = ['text', 'ask'];
-
-  static bool counts(String kind) => kinds.contains(kind);
 
   final _counts = <String, int>{};
 
@@ -296,7 +291,7 @@ class ChatUnread extends ChangeNotifier {
               .from('chat_items')
               .count()
               .eq('chat_id', request.chat.id)
-              .inFilter('kind', kinds);
+              .inFilter('kind', Wire.unreadItemKinds);
           final seq = request.seq;
           query = seq != null
               ? query.gt('seq', seq)

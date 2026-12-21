@@ -2,6 +2,20 @@ import 'package:caldo_chat/caldo_chat.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('only agent messages and questions count as unread', () {
+    final kinds = [
+      for (final kind in [...Wire.itemKinds, 'future'])
+        if (ChatItem(
+          id: kind,
+          seq: 1,
+          kind: kind,
+          body: const {},
+        ).countsAsUnread)
+          kind,
+    ];
+    expect(kinds, unorderedEquals(['text', 'ask']));
+  });
+
   test('a worker broadcast decodes with the original transcript row shape', () {
     const body = {
       'text': 'Look here',

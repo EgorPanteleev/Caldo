@@ -244,7 +244,7 @@ class _TalkViewState extends State<TalkView>
     final latest = feed.latestConfirmedSeq;
     return feed.items
         .where((item) => item.seq > seq && item.seq <= latest)
-        .where(TranscriptLayout.counts)
+        .where((item) => item.countsAsUnread)
         .length;
   }
 
