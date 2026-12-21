@@ -289,12 +289,8 @@ class _AgentsScreenState extends State<AgentsScreen> {
     }
   }
 
-  /// Signed in or out while on show: watched again with the new client.
   void _signedInOrOut() {
-    if (!_watching) return setState(() {});
-    _agents
-      ..unwatch()
-      ..watch();
+    if (!_watching) setState(() {});
   }
 
   void _new() {
