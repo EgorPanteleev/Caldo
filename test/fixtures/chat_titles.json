@@ -1,0 +1,103 @@
+[
+  {
+    "name": "manual title takes precedence",
+    "row": {
+      "title": "  Manual　",
+      "prompt": "Opening prompt",
+      "first_message_excerpt": "First message"
+    },
+    "expected": "Manual"
+  },
+  {
+    "name": "legacy row uses the prompt without an excerpt field",
+    "row": {
+      "prompt": "Opening prompt"
+    },
+    "expected": "Opening prompt"
+  },
+  {
+    "name": "prompt takes precedence over the excerpt",
+    "row": {
+      "prompt": "  Opening prompt\n",
+      "first_message_excerpt": "First message"
+    },
+    "expected": "Opening prompt"
+  },
+  {
+    "name": "blank prompt uses six words from the excerpt",
+    "row": {
+      "title": " \t ",
+      "prompt": " \t\n",
+      "first_message_excerpt": "  One  two\nthree four five\tsix seven  "
+    },
+    "expected": "One two three four five six"
+  },
+  {
+    "name": "Unicode words survive title selection",
+    "row": {
+      "first_message_excerpt": "Первая строка\nещё слова 🗓"
+    },
+    "expected": "Первая строка ещё слова 🗓"
+  },
+  {
+    "name": "Unicode line break around saved title is trimmed",
+    "row": {
+      "title": "\u0085 Manual \u0085",
+      "prompt": "Opening prompt"
+    },
+    "expected": "Manual"
+  },
+  {
+    "name": "Unicode line break alone leaves the prompt blank",
+    "row": {
+      "title": "\u0085",
+      "prompt": " \u0085 ",
+      "first_message_excerpt": "First message"
+    },
+    "expected": "First message"
+  },
+  {
+    "name": "Unicode line break around the prompt is trimmed",
+    "row": {
+      "prompt": "\u0085\tOpening prompt \u0085"
+    },
+    "expected": "Opening prompt"
+  },
+  {
+    "name": "long first word is capped at sixty code points",
+    "row": {
+      "first_message_excerpt": "🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓"
+    },
+    "expected": "🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓🗓"
+  },
+  {
+    "name": "whole words can reach the sixty code point cap",
+    "row": {
+      "first_message_excerpt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb next"
+    },
+    "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  {
+    "name": "a later word that would exceed the cap is omitted",
+    "row": {
+      "first_message_excerpt": "Short aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": "Short"
+  },
+  {
+    "name": "legacy row with missing title fields uses the caller fallback",
+    "row": {},
+    "expected": "",
+    "pushExpected": "Chat"
+  },
+  {
+    "name": "null and blank title fields use the caller fallback",
+    "row": {
+      "title": null,
+      "prompt": null,
+      "first_message_excerpt": " \t\n"
+    },
+    "expected": "",
+    "pushExpected": "Chat"
+  }
+]
