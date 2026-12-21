@@ -65,10 +65,15 @@ class PutOff extends StatefulWidget {
     Task task,
     DateTime day,
     IconData icon,
-  ) async {
+  ) {
     final provider = context.read<TaskProvider>();
-    offerUndo(context, task, icon: icon, onUndo: () => provider.putBack(task));
-    await provider.moveToDay(task, day);
+    return offerUndoAfter(
+      context,
+      task,
+      icon: icon,
+      change: () => provider.putOff(task, day),
+      onUndo: provider.putBack,
+    );
   }
 
   @override

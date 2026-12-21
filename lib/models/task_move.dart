@@ -32,6 +32,44 @@ Task taskOnDay(Task current, CivilDate? day) {
   );
 }
 
+/// The two states of a single committed day move. Undo can only restore
+/// the fields this move changed, while they and the occurrence still match.
+class TaskDayMove {
+  final String uuid;
+  final Task before;
+  final Task after;
+
+  const TaskDayMove(this.uuid, this.before, this.after);
+
+  static const _fields = [
+    'due_at',
+    'due_day',
+    'has_time',
+    'sort_order',
+    'snoozed_until',
+  ];
+
+  Map<String, Object?> get changes {
+    final old = before.toMap();
+    final moved = after.toMap();
+    return {
+      for (final key in _fields)
+        if (old[key] != moved[key]) key: moved[key],
+    };
+  }
+
+  Map<String, Object?> undoFields(Task current) {
+    if (current.occurrence != after.occurrence) return const {};
+    final stored = current.toMap();
+    final changed = changes;
+    if (changed.entries.any((entry) => stored[entry.key] != entry.value)) {
+      return const {};
+    }
+    final old = before.toMap();
+    return {for (final key in changed.keys) key: old[key]};
+  }
+}
+
 /// A board drag may outlive the lane or occurrence seen at lift. When it
 /// still applies, use the current row so other edits travel with the card.
 Task? boardTaskMove(Task shown, Task current, Stage to, int now) {
