@@ -5203,7 +5203,7 @@ IFS= read -r unused
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('a right swipe returns to the list or the chat it came from', (
+    testWidgets('a right swipe reveals the stationary list or previous chat', (
       tester,
     ) async {
       final now = DateTime.now();
@@ -5258,31 +5258,28 @@ IFS= read -r unused
           tester.widget<ChatScreen>(find.byType(ChatScreen)).chat;
 
       double chatLeft() => tester.getTopLeft(find.byType(ChatScreen).last).dx;
+      final list = find.byType(AgentsScreen);
 
       Future<void> swipeRight(Finder previousPage) async {
         final finger = await tester.startGesture(const Offset(65, 320));
         await finger.moveBy(const Offset(40, 0));
         await tester.pump();
         expect(chatLeft(), closeTo(40 - kTouchSlop, 0.1));
-        expect(
-          tester.getTopLeft(previousPage).dx,
-          closeTo((40 - kTouchSlop - 320) / 4, 0.1),
-        );
+        expect(tester.getTopLeft(previousPage).dx, 0);
         await finger.moveBy(const Offset(100, 0));
         await tester.pump();
         const releasedAt = 140 - kTouchSlop;
         expect(chatLeft(), closeTo(releasedAt, 0.1));
-        expect(
-          tester.getTopLeft(previousPage).dx,
-          closeTo((releasedAt - 320) / 4, 0.1),
-        );
+        expect(tester.getTopLeft(previousPage).dx, 0);
         await finger.up();
         await tester.pump();
         expect(chatLeft(), closeTo(releasedAt, 0.1));
         await tester.pump(const Duration(milliseconds: 16));
         expect(chatLeft(), inExclusiveRange(releasedAt, releasedAt + 8));
+        expect(tester.getTopLeft(previousPage).dx, 0);
         await tester.pump(const Duration(milliseconds: 120));
         expect(chatLeft(), inExclusiveRange(releasedAt + 8, 320));
+        expect(tester.getTopLeft(previousPage).dx, 0);
         await tester.pumpAndSettle();
       }
 
@@ -5330,6 +5327,7 @@ IFS= read -r unused
       expect(chatLeft(), closeTo(shortRelease, 0.1));
       await tester.pump(const Duration(milliseconds: 60));
       expect(chatLeft(), inExclusiveRange(0, shortRelease));
+      expect(tester.getTopLeft(list).dx, 0);
       await tester.pumpAndSettle();
       expect(chatLeft(), 0);
       await tester.dragFrom(const Offset(220, 320), const Offset(-140, 0));
@@ -5352,7 +5350,6 @@ IFS= read -r unused
       await tester.pumpAndSettle();
       expect(shownChat(), 'c');
       expect(chatLeft(), 0);
-      final list = find.byType(AgentsScreen);
       await swipeRight(list);
       expect(find.byType(AgentsScreen), findsOneWidget);
 
