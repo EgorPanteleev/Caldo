@@ -1,0 +1,135 @@
+import 'dart:async';
+
+import 'package:supabase/supabase.dart';
+
+import '../models/task.dart';
+import 'chat_uploads.dart';
+
+typedef PendingOpening = ({
+  Map<String, Object?> made,
+  List<Attachment> files,
+  Map<String, dynamic> row,
+  SupabaseClient? client,
+  String? user,
+});
+
+/// Openings are visible before persistence. Commands wait on the same
+/// in-flight operation and a refused opening can be retried under its ID.
+class ChatOpenings {
+  final Map<String, PendingOpening> pending = {};
+  final _writing = <String, Future<void>>{};
+  final _cleaning = <String, Future<void>>{};
+  final SupabaseClient? Function() currentClient;
+  final ChatUploads uploads;
+
+  ChatOpenings({required this.currentClient, required this.uploads});
+
+  Map<String, dynamic> stage(
+    Map<String, Object?> made,
+    List<Attachment> files,
+  ) {
+    final at = DateTime.now().toUtc().toIso8601String();
+    final row = <String, dynamic>{
+      ...made,
+      'state': made['state'] ?? 'new',
+      'created_at': at,
+      'updated_at': at,
+    };
+    final client = currentClient();
+    pending[made['id'] as String] = (
+      made: made,
+      files: files,
+      row: row,
+      client: client,
+      user: client?.auth.currentUser?.id,
+    );
+    return row;
+  }
+
+  void replaceRow(String chat, Map<String, dynamic> row) {
+    final (:made, :files, :client, :user, row: _) = pending[chat]!;
+    pending[chat] = (
+      made: made,
+      files: files,
+      row: row,
+      client: client,
+      user: user,
+    );
+  }
+
+  bool writing(String chat) => _writing.containsKey(chat);
+
+  void launch(
+    String chat,
+    Future<void> Function() send, {
+    required bool retryable,
+  }) {
+    final writing = _writing[chat] = send();
+    void retire() {
+      if (identical(_writing[chat], writing)) _writing.remove(chat);
+    }
+
+    unawaited(
+      writing.then(
+        (_) => retire(),
+        onError: (Object _) {
+          if (retryable) retire();
+        },
+      ),
+    );
+  }
+
+  Future<void> ready(String chat) async {
+    if (_writing[chat] case final writing?) await writing;
+  }
+
+  Future<void> settled(Iterable<String> chats) => Future.wait([
+    for (final chat in chats)
+      if (_writing[chat] case final writing?)
+        writing.then((_) {}, onError: (Object _) {}),
+  ]);
+
+  bool owns(PendingOpening opening) =>
+      opening.client != null &&
+      identical(opening.client, currentClient()) &&
+      opening.client?.auth.currentUser?.id == opening.user;
+
+  Future<Map<String, dynamic>> publish(
+    String chat,
+    PendingOpening opening,
+  ) async {
+    final (:client, :user, :made, :files, row: _) = opening;
+    if (client == null || !owns(opening)) {
+      throw StateError('The account changed.');
+    }
+    Future<Map<String, dynamic>> insert(Map<String, Object?> fields) {
+      if (!owns(opening)) throw StateError('The account changed.');
+      return client.from('chats').insert(fields).select().single();
+    }
+
+    // A retry uses the same keys. Let an earlier cleanup retire before it
+    // can race the new upload and delete files from the retry.
+    if (_cleaning[chat] case final cleanup?) await cleanup;
+    if (!owns(opening)) throw StateError('The account changed.');
+    try {
+      final put = await uploads.upload(client, chat, files);
+      final fields = {...made, if (put.isNotEmpty) 'files': put};
+      try {
+        return await insert(fields);
+      } on PostgrestException catch (error) {
+        if (error.code != 'PGRST204' || !error.message.contains('language')) {
+          rethrow;
+        }
+        return await insert({...fields}..remove('language'));
+      }
+    } catch (_) {
+      final cleanup = _cleaning[chat] = uploads.remove(client, user, chat);
+      unawaited(
+        cleanup.whenComplete(() {
+          if (identical(_cleaning[chat], cleanup)) _cleaning.remove(chat);
+        }),
+      );
+      rethrow;
+    }
+  }
+}

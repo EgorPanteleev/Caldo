@@ -12,6 +12,7 @@ import '../mcp/agents.dart' show sizeWord;
 import '../mcp/allows.dart';
 import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
+import '../models/failed_chat_reply.dart' show restoreFailedChatReply;
 import '../models/chat_context.dart' show bigContext, roughTokens;
 import '../models/task.dart';
 import '../services/agents.dart';
@@ -520,23 +521,20 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _restoreFailedLine(String text, String? quote, {DateTime? at}) {
-    final since = _draft.value;
-    if (_editing != null ||
-        _sending ||
-        _replyDraft.value != null ||
-        (quote != null && (since.isNotEmpty || _files.isNotEmpty))) {
-      // A quote applies to everything in its composer. Keep the failed
-      // message and its own quote together when there is another draft.
-      _failedReplies.value = [
-        ..._failedReplies.value,
-        (text: text, quote: quote, at: at),
-      ];
+    final failed = (text: text, quote: quote, at: at);
+    final restored = restoreFailedChatReply(
+      failed,
+      draft: _draft.value,
+      quote: _replyDraft.value,
+      busy: _editing != null || _sending,
+      hasFiles: _files.isNotEmpty,
+    );
+    if (restored == null) {
+      _failedReplies.value = [..._failedReplies.value, failed];
       return;
     }
-    if (quote != null) _replyDraft.value = quote;
-    if (since != text && !since.startsWith('$text\n')) {
-      _draft.value = since.isEmpty ? text : '$text\n$since';
-    }
+    if (restored.quote != null) _replyDraft.value = restored.quote;
+    _draft.value = restored.text;
   }
 
   Future<void> _retryFailedReply(List<FailedChatReply> displayed) async {
