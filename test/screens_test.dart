@@ -28,6 +28,8 @@ import 'package:caldo/utils/dates.dart';
 import 'package:caldo/widgets/navigation_glyphs.dart';
 import 'package:caldo/widgets/colour_selector.dart';
 import 'package:caldo/widgets/day_sheet.dart';
+import 'package:caldo/widgets/date_time_pickers.dart';
+import 'package:caldo/widgets/form_actions.dart';
 import 'package:caldo/widgets/day_hours.dart';
 import 'package:caldo/widgets/control_motion.dart';
 import 'package:caldo/widgets/gallery_placeholder.dart';
@@ -2783,6 +2785,80 @@ void main() {
     expect(saved.dueAt, ship!.dueAt);
   });
 
+  testWidgets('a failed timed edit can retry against the latest task', (
+    tester,
+  ) async {
+    late _CapturingProvider provider;
+    Task? ship;
+    await tester.runAsync(() async {
+      await seedProvider();
+      provider = _CapturingProvider();
+      await provider.loadLists();
+      ship = await taskNamed('Ship');
+    });
+    final day = ship!.dueDay!;
+    final shown = ship!.copyWith(hasTime: false, dueDate: CivilDate.of(day));
+    provider.stored = shown;
+    provider.failUpdate = true;
+    tester.view.physicalSize = narrow;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<TaskProvider>.value(value: provider),
+          ChangeNotifierProvider(create: (_) => SettingsProvider()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark(AppAccent.presets.first),
+          home: TaskEditScreen(task: shown),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.enterText(find.byType(TextField).first, 'Ship it');
+    await tester.pump();
+    final form = find
+        .descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(find.text('Time'), 100, scrollable: form);
+    await tester.ensureVisible(find.text('Time'));
+    await tester.tap(find.text('Time'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(QuickChip).at(2));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(SheetAction, 'Save'));
+    await tester.pumpAndSettle();
+
+    final save =
+        tester.widget<FormActions>(find.byType(FormActions)).onSave!
+            as Future<void> Function();
+    await expectLater(save(), throwsStateError);
+    expect(find.byType(TaskEditScreen), findsOneWidget);
+    provider.failUpdate = false;
+    provider.stored = shown.copyWith(
+      notes: 'The answer',
+      agentState: AgentState.review,
+    );
+    await tester.scrollUntilVisible(find.text('Save'), 100, scrollable: form);
+    await tester.ensureVisible(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+
+    final saved = provider.updated!;
+    expect(saved.title, 'Ship it');
+    expect(saved.notes, 'The answer');
+    expect(saved.agentState, AgentState.review);
+    expect(saved.hasTime, isTrue);
+    expect(saved.dueDate, isNull);
+    expect(saved.due, DateTime(day.year, day.month, day.day, 15));
+  });
+
   testWidgets('a repeat is built in its sheet and saved with the task', (
     tester,
   ) async {
@@ -3324,12 +3400,14 @@ void main() {
     await tester.pump();
     expect(provider.group, uni.id);
 
-    await tester.enterText(find.byType(TextField), 'Essay');
+    await tester.enterText(find.byType(TextField), '  Essay  ');
     await tester.tap(find.byKey(quickAddButtonKey));
     await tester.pump();
 
     // In the group, and in the group's colour rather than one of its own,
     // or it would vanish from the screen it was added on.
+    expect(provider.added?.title, 'Essay');
+    expect(provider.added?.hasTime, isFalse);
     expect(provider.added?.listId, uni.id);
     expect(provider.added?.styleId, isNull);
   });
@@ -4064,7 +4142,12 @@ class _CapturingProvider extends TaskProvider {
   Future<void> add(Task task) async => added = task;
 
   @override
-  Future<void> update(Task task) async => updated = task;
+  Future<void> update(Task task) async {
+    if (failUpdate) throw StateError('Test write failure');
+    updated = task;
+  }
+
+  bool failUpdate = false;
 
   @override
   Future<void> toggleDone(Task task) async => toggled = task;
