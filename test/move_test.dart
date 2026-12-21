@@ -1,3 +1,4 @@
+import 'package:caldo/db/database.dart';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/widgets/month_grid.dart';
@@ -86,6 +87,59 @@ void main() {
     await p.moveToDay(placed, next);
     final moved = p.tasksForDay(next).singleWhere((t) => t.id == placed.id);
     expect(moved.sortOrder, isNull);
+  });
+
+  test(
+    'a cross-day drop preserves fresh edits and skips a departed peer',
+    () async {
+      final p = await provider();
+      addTearDown(p.dispose);
+      final db = AppDatabase.instance;
+      final moving = p
+          .tasksForDay(day)
+          .firstWhere((task) => task.title == 'one');
+      final parent = p
+          .tasksForDay(day)
+          .firstWhere((task) => task.title == 'two');
+      final departed = p.tasksForDay(next).single;
+      final stays = await db.insert(
+        Task(
+          listId: moving.listId,
+          title: 'stays',
+          dueAt: next.millisecondsSinceEpoch,
+          createdAt: 1,
+        ),
+      );
+      await db.update(
+        moving.copyWith(notes: 'Fresh notes', parentId: parent.id),
+      );
+      await db.update(
+        departed.copyWith(dueAt: day.millisecondsSinceEpoch, sortOrder: 42),
+      );
+
+      await p.moveToDay(moving, next, among: [stays, moving, departed]);
+
+      expect(titles(p, next), ['stays', 'one']);
+      final stored = (await db.getTask(moving.id!))!;
+      expect(stored.notes, 'Fresh notes');
+      expect(stored.parentId, parent.id);
+      expect((await db.getTask(departed.id!))!.sortOrder, 42);
+    },
+  );
+
+  test('an ordered drop cannot move a rescheduled occurrence', () async {
+    final p = await provider();
+    addTearDown(p.dispose);
+    final db = AppDatabase.instance;
+    final moving = p.tasksForDay(day).firstWhere((task) => task.title == 'one');
+    final there = p.tasksForDay(next).single;
+    final rescheduled = addDays(next, 1);
+    await db.update(moving.copyWith(dueAt: rescheduled.millisecondsSinceEpoch));
+
+    await p.moveToDay(moving, next, among: [moving, there]);
+
+    expect((await db.getTask(moving.id!))!.dueDay, rescheduled);
+    expect((await db.getTask(there.id!))!.sortOrder, isNull);
   });
 
   test('a task moved to No date loses its date and its time', () async {
