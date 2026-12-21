@@ -849,6 +849,33 @@ void main() {
     expect(tester.getTopLeft(grid).dy, closeTo(24, 0.1));
   });
 
+  testWidgets('a fast opening flick stays within one screen of photos', (
+    tester,
+  ) async {
+    tester.view.viewPadding = const FakeViewPadding(top: 24);
+    final ids = [for (var i = 0; i < 80; i++) '$i'];
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(ids) : null,
+      (_) {},
+    );
+    final grid = find.byKey(chatGalleryGridKey);
+    final position = tester.widget<CustomScrollView>(grid).controller!.position;
+
+    await tester.fling(grid, const Offset(0, -172), 4400);
+    await tester.pump();
+    final released = tester.getTopLeft(grid).dy;
+    expect(released, greaterThan(24));
+    expect(position.pixels, 0);
+    await tester.pump(const Duration(milliseconds: 8));
+    expect(tester.getTopLeft(grid).dy, lessThan(released - 20));
+
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(grid).dy, closeTo(24, 0.1));
+    expect(position.pixels, greaterThan(100));
+    expect(position.pixels, lessThanOrEqualTo(position.viewportDimension + 1));
+  });
+
   testWidgets('a second upward drag resumes from the first release', (
     tester,
   ) async {
@@ -1073,6 +1100,8 @@ void main() {
 
     pending['0']!.complete(null);
     pending['1']!.complete(null);
+    await tester.idle();
+    expect(pending.keys, ['0', '1']);
     await tester.pumpAndSettle();
     final current = pending.keys.skip(2).toList();
     expect(current, hasLength(2));
