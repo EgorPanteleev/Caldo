@@ -11,13 +11,15 @@ import '../services/attachments.dart';
 import '../theme/app_theme.dart';
 import 'gallery_camera.dart';
 import 'gallery_placeholder.dart';
+import 'gallery_scroll.dart';
+import 'gallery_sheet_motion.dart';
+import 'gallery_thumbnail_queue.dart';
 import 'gallery_video.dart';
 import 'islands.dart';
 import 'photo_viewer.dart';
 import 'popups.dart';
 
 const chatGalleryGridKey = Key('chat-gallery-grid');
-const _galleryTopSlop = 8.0;
 
 Future<Picked?> showChatAttachmentPicker(BuildContext context) {
   return showDimmedSheet<Picked>(
@@ -48,7 +50,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   final _photos = <GalleryPhoto>[];
   final _listedIds = <String>{};
   late final AnimationController _extent;
-  late final _GalleryScrollController _scroll;
+  late final GalleryScrollController _scroll;
   final _canGoBack = ValueNotifier(false);
   // In the order picked, which is the order they are sent in. Only a
   // notifier, never this state: a pick rebuilds the tiles whose number
@@ -57,7 +59,16 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   // Kept in the image cache while the sheet is open, so a photo scrolled
   // back to is drawn at once rather than read from the phone again.
   final _thumbnails = <_GalleryImage>{};
-  final _thumbnailReads = _ThumbnailReads();
+  final _thumbnailReads = GalleryThumbnailQueue<_GalleryImage, Uint8List?>(
+    indexOf: (image) => image.gridIndex,
+    load: (image) => Attachments.instance.thumbnailOf(image.photo, image.side),
+    afterLayout: (retry) {
+      final binding = WidgetsBinding.instance;
+      binding.scheduleFrameCallback((_) {
+        binding.addPostFrameCallback((_) => retry());
+      });
+    },
+  );
   final _camera = GalleryCamera();
   bool _cameraInView = false;
   bool _viewing = false;
@@ -66,12 +77,9 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   bool _busy = false;
   bool _more = true;
   bool _closing = false;
-  double _maximum = 0;
+  var _sheet = const GallerySheetMotion(maximum: 0, safeTop: 0);
   double _minimum = 0;
-  double _safeTop = 0;
-  double _peak = 0;
-  double _lowest = 0;
-  bool _pulled = false;
+  final _pull = GallerySheetPull();
   Drag? _handleDrag;
   // The library may change while a page is in flight, for example when the
   // app resumes after Android changes which photos it can see.
@@ -83,7 +91,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     super.initState();
     _extent = AnimationController.unbounded(vsync: this)
       ..addListener(_updateBack);
-    _scroll = _GalleryScrollController(
+    _scroll = GalleryScrollController(
       beginPull: _beginPull,
       stopHeight: _extent.stop,
       pullDown: _pullDown,
@@ -293,48 +301,30 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
 
   double get _extra => _extent.value.clamp(_minimum, _maximum);
 
-  double _topInset(double extra) {
-    final expanded = _maximum > 0 ? (extra / _maximum).clamp(0, 1) : 0.0;
-    return math.max(_safeTop - (_maximum - extra), _safeTop * expanded);
-  }
+  double get _maximum => _sheet.maximum;
 
-  double _contentRise(double extra) => extra - _topInset(extra);
-
-  double _openingTravel() => _contentRise(_maximum) - _contentRise(_extra);
+  double _openingTravel() => _sheet.openingTravel(_extra);
 
   void _beginPull() {
     _extent.stop();
-    _pulled = false;
+    _pull.begin();
   }
 
   void _pullDown(double delta, {required bool dismissible}) {
     if (_closing) return;
     _extent.stop();
     final before = _extra;
-    if (!_pulled) {
-      _peak = _lowest = before;
-      _pulled = true;
-    }
-    final next = math.max(dismissible ? _minimum : 0.0, before - delta);
+    final next = _pull.lower(before, delta, floor: dismissible ? _minimum : 0);
     if (next != before) _extent.value = next;
-    _lowest = math.min(_lowest, next);
   }
 
   double _scrollUp(double delta) {
     if (_closing) return 0;
     if (_extra >= _maximum) return delta;
-    // Keep the first row with the sheet. Account for the growing top inset
-    // so the photos move by the finger's travel all the way to full height.
-    final rise = _contentRise(_extra) - delta;
-    final fullRise = _maximum - _safeTop;
-    final next = rise >= fullRise
-        ? _maximum
-        : rise <= 0
-        ? rise
-        : rise * _maximum / fullRise;
+    final (extent: next, :remainder) = _sheet.rise(_extra, delta);
     _extent.value = next;
-    if (next >= _peak) _pulled = false;
-    return next == _maximum ? fullRise - rise : 0;
+    _pull.rose(next);
+    return remainder;
   }
 
   bool _endPull(
@@ -343,19 +333,24 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     bool dismissible = false,
   }) {
     if (_closing) return true;
-    if (!_pulled) return false;
-    _pulled = false;
-    final pull = _peak - _extra;
-    final turnedUp = velocity > 0 || (velocity >= 0 && _extra - _lowest >= 12);
-    if (!cancelled && !turnedUp && !_busy) {
-      if (!dismissible) return false;
-      if (pull >= 64 || (pull >= 24 && velocity < -650)) {
-        _dismiss();
-        return true;
-      }
+    final result = _pull.release(
+      _extra,
+      velocity,
+      minimum: _minimum,
+      maximum: _maximum,
+      cancelled: cancelled,
+      dismissible: dismissible,
+      busy: _busy,
+    );
+    if (result.dismiss) {
+      _dismiss();
+      return true;
     }
-    _settle(_peak.clamp(_minimum, _maximum));
-    return true;
+    if (result.restore case final target?) {
+      _settle(target);
+      return true;
+    }
+    return false;
   }
 
   void _settle(double target) {
@@ -367,9 +362,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     }
     _extent.animateTo(
       target,
-      duration: Duration(
-        milliseconds: (220 + distance * 0.45).round().clamp(220, 320),
-      ),
+      duration: GallerySheetMotion.settleDuration(distance),
       curve: Curves.easeOutCubic,
     );
   }
@@ -379,8 +372,8 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     final scrolled =
         position != null &&
         position.hasContentDimensions &&
-        position.pixels > position.minScrollExtent + _galleryTopSlop;
-    _canGoBack.value = _extra > _galleryTopSlop || scrolled;
+        position.pixels > position.minScrollExtent + galleryTopSlop;
+    _canGoBack.value = _extra > galleryTopSlop || scrolled;
   }
 
   double _beginReturn() {
@@ -425,9 +418,11 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
             0.0,
             bounds.maxWidth - MediaQuery.paddingOf(context).horizontal,
           );
-          _maximum = bounds.maxHeight - initial;
           _minimum = -initial * 0.5;
-          _safeTop = safeTop;
+          _sheet = GallerySheetMotion(
+            maximum: bounds.maxHeight - initial,
+            safeTop: safeTop,
+          );
           return Material(
             color: fill,
             shape: RoundedRectangleBorder(
@@ -441,7 +436,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                 final height = initial + _extra;
                 // Release the status-bar space throughout the fold so the
                 // first row starts moving as soon as the sheet does.
-                final inset = _topInset(_extra);
+                final inset = _sheet.topInset(_extra);
                 return SizedBox(
                   height: height,
                   child: Padding(
@@ -617,7 +612,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
         controller: _scroll,
         dragStartBehavior: DragStartBehavior.down,
         cacheExtent: 2 * stride,
-        physics: const _GalleryScrollPhysics(),
+        physics: const GalleryScrollPhysics(),
         slivers: [
           PinnedHeaderSliver(
             child: GestureDetector(
@@ -774,308 +769,6 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       ),
     ),
   );
-}
-
-typedef _FinishGalleryDrag = bool Function(double velocity, {bool cancelled});
-
-class _GalleryScrollController extends ScrollController {
-  final VoidCallback beginPull;
-  final VoidCallback stopHeight;
-  final void Function(double, {required bool dismissible}) pullDown;
-  final double Function(double) scrollUp;
-  final double Function() openingTravel;
-  final bool Function(double, {bool cancelled, bool dismissible}) endPull;
-  final double Function() beginReturn;
-  final ValueChanged<double> setReturnHeight;
-  final bool Function() reduceMotion;
-
-  _GalleryScrollController({
-    required this.beginPull,
-    required this.stopHeight,
-    required this.pullDown,
-    required this.scrollUp,
-    required this.openingTravel,
-    required this.endPull,
-    required this.beginReturn,
-    required this.setReturnHeight,
-    required this.reduceMotion,
-  });
-
-  Drag? dragHandle(DragStartDetails details, VoidCallback didCancel) =>
-      hasClients ? position.drag(details, didCancel) : null;
-
-  void returnToCompact() {
-    if (hasClients) (position as _GalleryScrollPosition).returnToCompact();
-  }
-
-  @override
-  ScrollPosition createScrollPosition(
-    ScrollPhysics physics,
-    ScrollContext context,
-    ScrollPosition? oldPosition,
-  ) => _GalleryScrollPosition(
-    physics: physics,
-    context: context,
-    oldPosition: oldPosition,
-    controller: this,
-  );
-}
-
-class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
-  static const _returnLimit = Duration(milliseconds: 520);
-
-  final _GalleryScrollController controller;
-  bool _startedAtTop = false;
-  bool _returnOnRelease = false;
-  double? _returnHeight;
-  double? _openingSample;
-
-  _GalleryScrollPosition({
-    required super.physics,
-    required super.context,
-    super.oldPosition,
-    required this.controller,
-  });
-
-  @override
-  ScrollHoldController hold(VoidCallback holdCancelCallback) {
-    controller.stopHeight();
-    return super.hold(holdCancelCallback);
-  }
-
-  @override
-  Drag drag(DragStartDetails details, VoidCallback dragCancelCallback) {
-    _startedAtTop = pixels - minScrollExtent <= _galleryTopSlop;
-    _returnOnRelease = false;
-    controller.beginPull();
-    return _GalleryDrag(super.drag(details, dragCancelCallback), (
-      velocity, {
-      cancelled = false,
-    }) {
-      final consumed = controller.endPull(
-        velocity,
-        cancelled: cancelled,
-        dismissible: _startedAtTop,
-      );
-      _returnOnRelease =
-          !consumed && !cancelled && !_startedAtTop && velocity <= 0;
-      return consumed;
-    });
-  }
-
-  void returnToCompact() {
-    final top = minScrollExtent;
-    final height = controller.beginReturn();
-    if (pixels - top > viewportDimension * 2 && !controller.reduceMotion()) {
-      jumpTo(top + viewportDimension);
-    }
-    _glideToCompact(height);
-  }
-
-  void _glideToCompact(double height, {double velocity = 0}) {
-    final top = minScrollExtent;
-    final distance = pixels - top + height;
-    if (controller.reduceMotion() || distance <= 0.5) {
-      jumpTo(top);
-      controller.setReturnHeight(0);
-      return;
-    }
-    final Duration duration;
-    final Curve curve;
-    if (velocity < 0) {
-      // Match the release speed and reach compact at rest. Shorten faster
-      // returns so the cubic never overshoots, and cap slow flings too.
-      final speed = -velocity;
-      duration = Duration(
-        microseconds: math.min(
-          _returnLimit.inMicroseconds,
-          (3 * distance / speed * Duration.microsecondsPerSecond).floor(),
-        ),
-      );
-      final seconds = duration.inMicroseconds / Duration.microsecondsPerSecond;
-      curve = _GalleryFlingCurve(speed * seconds / distance);
-    } else {
-      duration = Duration(
-        milliseconds: math.min(
-          _returnLimit.inMilliseconds,
-          (220 + distance * 0.4).round(),
-        ),
-      );
-      curve = Curves.easeOutCubic;
-    }
-    beginActivity(
-      DrivenScrollActivity(
-        this,
-        from: pixels,
-        to: top - height,
-        duration: duration,
-        curve: curve,
-        vsync: context.vsync,
-      ),
-    );
-    _returnHeight = height;
-  }
-
-  @override
-  void beginActivity(ScrollActivity? newActivity) {
-    _returnHeight = null;
-    _openingSample = null;
-    super.beginActivity(newActivity);
-  }
-
-  bool _flingOpen(double velocity) {
-    final travel = controller.openingTravel();
-    if (travel <= 0) return false;
-    if (controller.reduceMotion()) {
-      super.goBallistic(0);
-      return true;
-    }
-
-    // The available scroll includes room to expand even when the gallery
-    // has too few photos to scroll on their own.
-    final metrics = copyWith(
-      maxScrollExtent: math.max(maxScrollExtent, pixels + travel),
-    );
-    final simulation = physics.createBallisticSimulation(metrics, velocity);
-    if (simulation == null) return false;
-    // Keep the release trajectory through the change in viewport height.
-    beginActivity(
-      DrivenScrollActivity.simulation(this, simulation, vsync: context.vsync),
-    );
-    _openingSample = pixels;
-    return true;
-  }
-
-  @override
-  void goBallistic(double velocity) {
-    if (_returnHeight != null || _openingSample != null) {
-      goIdle();
-      return;
-    }
-    if (!_returnOnRelease) {
-      if (velocity > 0 &&
-          activity is DragScrollActivity &&
-          _flingOpen(velocity)) {
-        return;
-      }
-      super.goBallistic(velocity);
-      return;
-    }
-    _returnOnRelease = false;
-
-    final top = minScrollExtent;
-    final natural = physics.createBallisticSimulation(this, velocity);
-    final destination = natural?.x(10) ?? pixels;
-    if (pixels > top && destination > top) {
-      super.goBallistic(velocity);
-      return;
-    }
-
-    final height = controller.beginReturn();
-    if (controller.reduceMotion() || velocity >= 0) {
-      _glideToCompact(height);
-      return;
-    }
-    if (height == 0) {
-      super.goBallistic(velocity);
-      return;
-    }
-
-    _glideToCompact(height, velocity: velocity);
-  }
-
-  @override
-  double setPixels(double newPixels) {
-    final opening = _openingSample;
-    if (opening != null) {
-      _openingSample = newPixels;
-      final delta = opening - newPixels;
-      final remainder = delta < 0 ? controller.scrollUp(delta) : delta;
-      return remainder == 0 ? 0 : super.setPixels(pixels - remainder);
-    }
-    final height = _returnHeight;
-    if (height == null) return super.setPixels(newPixels);
-    final top = minScrollExtent;
-    if (newPixels >= top) return super.setPixels(newPixels);
-    // The part of the scroll past the first row moves the sheet itself.
-    // The grid's real offset stays at its bound, without overscroll.
-    final overscroll = super.setPixels(top);
-    final remaining = height + newPixels - top;
-    controller.setReturnHeight(math.max(0, remaining));
-    return overscroll + math.min(0, remaining);
-  }
-
-  @override
-  void applyUserOffset(double delta) {
-    if (delta < 0) {
-      final remainder = controller.scrollUp(delta);
-      if (remainder < 0) super.applyUserOffset(remainder);
-      return;
-    }
-
-    final toTop = math.max(0.0, pixels - minScrollExtent);
-    if (toTop > 0) super.applyUserOffset(math.min(toTop, delta));
-    // A return through the photos can fold the sheet down to compact.
-    // Only a gesture that began at the top can pull below that height.
-    if (delta > toTop) {
-      controller.pullDown(delta - toTop, dismissible: _startedAtTop);
-    }
-  }
-}
-
-class _GalleryFlingCurve extends Curve {
-  final double initialSlope;
-
-  const _GalleryFlingCurve(this.initialSlope);
-
-  @override
-  double transformInternal(double t) {
-    final rest = 1 - t;
-    // Smoothstep with the starting slope set by the release velocity.
-    return t * t * (3 - 2 * t) + initialSlope * t * rest * rest;
-  }
-}
-
-class _GalleryDrag extends Drag {
-  final Drag scroll;
-  final _FinishGalleryDrag finish;
-
-  _GalleryDrag(this.scroll, this.finish);
-
-  @override
-  void update(DragUpdateDetails details) => scroll.update(details);
-
-  @override
-  void end(DragEndDetails details) {
-    if (finish(-details.primaryVelocity!)) {
-      scroll.cancel();
-    } else {
-      scroll.end(details);
-    }
-  }
-
-  @override
-  void cancel() {
-    finish(0, cancelled: true);
-    scroll.cancel();
-  }
-}
-
-/// Defer new thumbnails during fast flings on high-DPI phones. The grid
-/// warms nearby rows below this speed, with visible tiles read first.
-class _GalleryScrollPhysics extends AlwaysScrollableScrollPhysics {
-  const _GalleryScrollPhysics({super.parent});
-
-  @override
-  _GalleryScrollPhysics applyTo(ScrollPhysics? ancestor) =>
-      _GalleryScrollPhysics(parent: buildParent(ancestor));
-
-  @override
-  bool recommendDeferredLoading(
-    double velocity,
-    ScrollMetrics metrics,
-    BuildContext context,
-  ) => velocity.abs() > 900;
 }
 
 class _CameraTile extends StatelessWidget {
@@ -1376,7 +1069,7 @@ class _PickMark extends StatelessWidget {
 class _GalleryImage extends ImageProvider<_GalleryImage> {
   final GalleryPhoto photo;
   final int side;
-  final _ThumbnailReads? thumbnails;
+  final GalleryThumbnailQueue<_GalleryImage, Uint8List?>? thumbnails;
   final int gridIndex;
 
   const _GalleryImage(
@@ -1386,7 +1079,12 @@ class _GalleryImage extends ImageProvider<_GalleryImage> {
     this.gridIndex = 0,
   });
 
-  void discardQueuedRead() => thumbnails?.discard(this);
+  void discardQueuedRead() {
+    if (thumbnails?.discard(this) == true) {
+      // A returning tile can immediately queue a new read.
+      PaintingBinding.instance.imageCache.evict(this);
+    }
+  }
 
   @override
   Future<_GalleryImage> obtainKey(ImageConfiguration configuration) =>
@@ -1423,8 +1121,6 @@ class _GalleryImage extends ImageProvider<_GalleryImage> {
   int get hashCode => Object.hash(photo.id, side, thumbnails);
 }
 
-final _discardedThumbnail = Object();
-
 class _GalleryImageStream extends MultiFrameImageStreamCompleter {
   _GalleryImageStream(Future<ui.Codec> codec) : super(codec: codec, scale: 1);
 
@@ -1436,7 +1132,7 @@ class _GalleryImageStream extends MultiFrameImageStreamCompleter {
     InformationCollector? informationCollector,
     bool silent = false,
   }) {
-    if (identical(exception, _discardedThumbnail) || !hasListeners) return;
+    if (exception is GalleryThumbnailDiscarded || !hasListeners) return;
     super.reportError(
       context: context,
       exception: exception,
@@ -1444,72 +1140,5 @@ class _GalleryImageStream extends MultiFrameImageStreamCompleter {
       informationCollector: informationCollector,
       silent: silent,
     );
-  }
-}
-
-/// Keep Android's two readers busy without queuing work for rows already
-/// scrolled away. An in-flight thumbnail can still fill Flutter's cache.
-class _ThumbnailReads {
-  final _waiting = <_GalleryImage, Completer<Uint8List?>>{};
-  int _reading = 0;
-  int _firstVisible = 0;
-  int _pastVisible = 0;
-  bool _scheduled = false;
-
-  void visible(int first, int past) {
-    _firstVisible = first;
-    _pastVisible = past;
-  }
-
-  Future<Uint8List?> read(_GalleryImage image) {
-    final result = _waiting.putIfAbsent(image, Completer<Uint8List?>.new);
-    if (!_scheduled) {
-      _scheduled = true;
-      // Start after layout has reported the visible range and queued its tiles.
-      scheduleMicrotask(() {
-        _scheduled = false;
-        _next();
-      });
-    }
-    return result.future;
-  }
-
-  void discard(_GalleryImage image) {
-    final queued = _waiting.remove(image);
-    if (queued == null) return;
-    // A tile that comes back before the cancellation settles can resolve again.
-    PaintingBinding.instance.imageCache.evict(image);
-    queued.completeError(_discardedThumbnail);
-  }
-
-  void _next() {
-    while (_reading < 2 && _waiting.isNotEmpty) {
-      final image = _waiting.keys.reduce(
-        (a, b) => _distance(a.gridIndex) <= _distance(b.gridIndex) ? a : b,
-      );
-      final result = _waiting.remove(image)!;
-      _reading++;
-      result.complete(
-        Attachments.instance.thumbnailOf(image.photo, image.side).whenComplete(
-          () {
-            // Spread bursts of ready thumbnails across frames so a change
-            // of direction cannot hand a whole viewport to the decoder.
-            final binding = WidgetsBinding.instance;
-            binding.scheduleFrameCallback((_) {
-              binding.addPostFrameCallback((_) {
-                _reading--;
-                _next();
-              });
-            });
-          },
-        ),
-      );
-    }
-  }
-
-  int _distance(int index) {
-    if (index < _firstVisible) return _firstVisible - index;
-    if (index >= _pastVisible) return index - _pastVisible + 1;
-    return 0;
   }
 }
