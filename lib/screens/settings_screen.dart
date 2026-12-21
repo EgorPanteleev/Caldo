@@ -38,6 +38,7 @@ import '../widgets/colour_selector.dart';
 import '../widgets/control_motion.dart';
 import '../widgets/date_time_pickers.dart';
 import '../widgets/desk.dart';
+import '../widgets/gallery_placeholder.dart';
 import '../widgets/islands.dart';
 import '../widgets/glass.dart';
 import '../widgets/perf_hud.dart';

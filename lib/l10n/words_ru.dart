@@ -1059,6 +1059,7 @@ const Map<String, Object> ru = {
   'fx_surface_bubble': "Ваши сообщения",
   'fx_surface_chatCards': "Карточки в чате",
   'fx_surface_subchatLines': "Линии связи подчатов",
+  'fx_surface_galleryPlaceholders': "Заглушки галереи",
   'fx_subchatProjectColour': "Цвет проекта",
   'fx_surface_signals': "Сигнальные цвета",
   'fx_signalsHint': "Одинаковы в обеих темах.",

@@ -8,6 +8,7 @@ import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/chat_attachment_picker.dart';
 import 'package:caldo/widgets/gallery_camera.dart';
+import 'package:caldo/widgets/gallery_placeholder.dart';
 import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -970,9 +971,17 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('pending and unreadable thumbnails look different', (
+  testWidgets('pending and unreadable tiles share the configured colour', (
     tester,
   ) async {
+    const colour = Color(0xFF685472);
+    final previous = Look.current;
+    addTearDown(() => Look.current = previous);
+    Look.current = Look.defaults.withColour(
+      Surface.galleryPlaceholders,
+      Brightness.dark,
+      colour,
+    );
     final loading = Completer<Object?>();
     await show(tester, (call) async {
       if (call.method == 'galleryPage') return galleryOf(['1']);
@@ -989,10 +998,18 @@ void main() {
     );
     expect(placeholder, findsOneWidget);
     expect(broken, findsNothing);
+    expect(
+      tester.widget<GalleryPlaceholder>(find.byType(GalleryPlaceholder)).colour,
+      colour,
+    );
     loading.complete(null);
     await tester.pumpAndSettle();
     expect(placeholder, findsNothing);
     expect(broken, findsOneWidget);
+    expect(
+      tester.widget<GalleryPlaceholder>(find.byType(GalleryPlaceholder)).colour,
+      colour,
+    );
     expect(markIn(tile('1')), findsOneWidget);
   });
 

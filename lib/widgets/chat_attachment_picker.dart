@@ -9,13 +9,12 @@ import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../services/attachments.dart';
 import '../theme/app_theme.dart';
-import '../theme/effects.dart';
 import 'gallery_camera.dart';
+import 'gallery_placeholder.dart';
 import 'gallery_video.dart';
 import 'islands.dart';
 import 'photo_viewer.dart';
 import 'popups.dart';
-import 'surface_box.dart';
 
 const chatGalleryGridKey = Key('chat-gallery-grid');
 const _galleryTopSlop = 8.0;
@@ -394,26 +393,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     final short = MediaQuery.sizeOf(context).height < 500;
     final view = View.of(context);
     final safeTop = view.viewPadding.top / view.devicePixelRatio;
-    final popup = SurfaceBox.drawnOf(
-      context,
-      Surface.popups,
-      colour: p.panel,
-      effects: const [],
-    );
-    // A flat fill preserves the popup's colours without copying the
-    // backdrop on every frame of the grid.
-    final base = Color.alphaBlend(
-      popup.colour,
-      SurfaceBox.groundColourOf(context),
-    );
-    final fill =
-        Effects.fillOf([
-          for (final effect in popup.effects)
-            if (effect.kind == EffectKind.color ||
-                effect.kind == EffectKind.luminosity)
-              effect,
-        ], base) ??
-        base;
+    final fill = gallerySheetColourOf(context);
     return PopScope(
       canPop: !_busy,
       onPopInvokedWithResult: (popped, _) {
@@ -578,6 +558,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final pixels = (tileWidth * dpr).ceil().clamp(1, 384);
     final generation = _generation;
+    final placeholderColour = GalleryPlaceholder.colourOver(context, fill);
     final grid = SliverGrid.builder(
       addAutomaticKeepAlives: false,
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -605,6 +586,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
           key: ValueKey((_generation, photo.id)),
           photo: photo,
           thumbnail: thumbnail,
+          placeholderColour: placeholderColour,
           selection: _selection,
           onOpen: _busy ? null : () => _view(photo, thumbnail),
           onPick: _busy ? null : () => _toggle(photo.id),
@@ -1115,6 +1097,7 @@ int? _orderIn(List<String> selected, String id) {
 class _PhotoTile extends StatefulWidget {
   final GalleryPhoto photo;
   final _GalleryImage thumbnail;
+  final Color placeholderColour;
   final ValueListenable<List<String>> selection;
   final VoidCallback? onOpen;
   final VoidCallback? onPick;
@@ -1123,6 +1106,7 @@ class _PhotoTile extends StatefulWidget {
     super.key,
     required this.photo,
     required this.thumbnail,
+    required this.placeholderColour,
     required this.selection,
     required this.onOpen,
     required this.onPick,
@@ -1192,9 +1176,13 @@ class _PhotoTileState extends State<_PhotoTile> {
                   excludeFromSemantics: true,
                   gaplessPlayback: true,
                   frameBuilder: (context, child, frame, synchronous) =>
-                      frame != null || synchronous ? child : _placeholder(p),
-                  errorBuilder: (context, _, _) =>
-                      _placeholder(p, failed: true),
+                      frame != null || synchronous
+                      ? child
+                      : GalleryPlaceholder(widget.placeholderColour),
+                  errorBuilder: (context, _, _) => GalleryPlaceholder(
+                    widget.placeholderColour,
+                    failed: true,
+                  ),
                 ),
                 if (widget.photo.video)
                   const PositionedDirectional(
@@ -1243,23 +1231,6 @@ class _PhotoTileState extends State<_PhotoTile> {
       ),
     );
   }
-
-  Widget _placeholder(AppPalette p, {bool failed = false}) => ColoredBox(
-    color: p.tabSelection,
-    child: Center(
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(color: p.field, shape: BoxShape.circle),
-        child: Icon(
-          failed ? Icons.broken_image_outlined : Icons.image_outlined,
-          color: p.muted,
-          size: 21,
-          semanticLabel: failed ? S.of(context).attachmentReadFailed : null,
-        ),
-      ),
-    ),
-  );
 }
 
 /// The round mark in a photo's corner: empty, or the photo's place among

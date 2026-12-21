@@ -1067,6 +1067,7 @@ const Map<String, Object> uk = {
   'fx_surface_bubble': "Ваші повідомлення",
   'fx_surface_chatCards': "Картки в чаті",
   'fx_surface_subchatLines': "Лінії зв’язку підчатів",
+  'fx_surface_galleryPlaceholders': "Заповнювачі галереї",
   'fx_subchatProjectColour': "Колір проєкту",
   'fx_surface_signals': "Сигнальні кольори",
   'fx_signalsHint': "Однакові в обох темах.",
