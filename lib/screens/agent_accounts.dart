@@ -1,4 +1,4 @@
-part of 'agents_screen.dart';
+part of 'agent_catalog_screens.dart';
 
 /// A new account asked for: [worker] and [agent] chosen first, if given.
 Future<String?> openNewAccount(
@@ -406,7 +406,7 @@ class _SignInState extends State<_SignIn> {
           Row(
             children: [
               Expanded(
-                child: _Field(controller: _code, hint: s.accountCode),
+                child: AgentFormField(controller: _code, hint: s.accountCode),
               ),
               const SizedBox(width: 8),
               FilledButton(onPressed: _send, child: Text(s.accountSend)),
@@ -518,11 +518,11 @@ class _NewAccountScreenState extends State<NewAccountScreen> {
                         ),
                       ),
                     if (workers.length > 1) ...[
-                      _Section(s.chatWorker),
-                      _Picks(
+                      AgentFormSection(s.chatWorker),
+                      AgentFormChoices(
                         children: [
                           for (final worker in workers)
-                            _Pick(
+                            AgentFormChoice(
                               label: worker.online
                                   ? worker.name
                                   : '${worker.name} · ${s.chatOffline}',
@@ -534,19 +534,19 @@ class _NewAccountScreenState extends State<NewAccountScreen> {
                       ),
                     ],
                     if (kinds.isNotEmpty) ...[
-                      _Section(s.chatAgent),
-                      _Picks(
+                      AgentFormSection(s.chatAgent),
+                      AgentFormChoices(
                         children: [
                           for (final k in kinds)
-                            _Pick(
+                            AgentFormChoice(
                               label: k.label,
                               selected: k.id == _agent,
                               onTap: () => setState(() => _agent = k.id),
                             ),
                         ],
                       ),
-                      _Section(s.accountName),
-                      _Field(controller: _name, hint: s.accountNameHint),
+                      AgentFormSection(s.accountName),
+                      AgentFormField(controller: _name, hint: s.accountNameHint),
                       const SizedBox(height: 16),
                       Text(
                         s.accountAddHint(w?.name ?? ''),
@@ -593,19 +593,19 @@ List<Widget> accountPicks(
   }
 
   return [
-    _Section(s.chatAccount),
-    _Picks(
+    AgentFormSection(s.chatAccount),
+    AgentFormChoices(
       children: [
         for (final a in all)
           if (a.ready)
-            _Pick(
+            AgentFormChoice(
               label: label(a),
               icon: Icons.account_circle_outlined,
               // None chosen is the worker's own.
               selected: chosen == a.id || (chosen == null && a == main),
               onTap: () => onPick(a.main ? null : a.id),
             ),
-        _Pick(
+        AgentFormChoice(
           label: s.addAccount,
           icon: Icons.add,
           selected: false,

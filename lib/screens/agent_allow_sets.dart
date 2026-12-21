@@ -1,4 +1,4 @@
-part of 'agents_screen.dart';
+part of 'agent_catalog_screens.dart';
 
 /// Permission sets ([AllowSet]): Claude Code allow rules kept under a
 /// name and chosen for a chat, on its form or in its settings (asked
@@ -111,16 +111,16 @@ List<Widget> allowSetPicks(
   final s = S.of(context);
   final sets = Agents.instance.allowSets;
   return [
-    _Section(s.permissionSets),
-    _Picks(
+    AgentFormSection(s.permissionSets),
+    AgentFormChoices(
       children: [
         for (final set in sets)
-          _Pick(
+          AgentFormChoice(
             label: set.name,
             selected: chosen.contains(set.id),
             onTap: () => onToggle(set.id),
           ),
-        _Pick(
+        AgentFormChoice(
           label: sets.isEmpty ? s.newPermissionSet : s.editPermissionSets,
           icon: sets.isEmpty ? Icons.add : Icons.edit_outlined,
           selected: false,
@@ -299,9 +299,9 @@ class _AllowSetScreenState extends State<AllowSetScreen> {
                     24 + KeyboardGap.of(context),
                   ),
                   children: [
-                    _Section(s.permissionSetName),
-                    _Field(controller: _name),
-                    _Section(s.permissionSetRules),
+                    AgentFormSection(s.permissionSetName),
+                    AgentFormField(controller: _name),
+                    AgentFormSection(s.permissionSetRules),
                     SurfaceBox(
                       surface: Surface.field,
                       radius: BorderRadius.circular(12),

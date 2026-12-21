@@ -1,4 +1,4 @@
-part of 'agents_screen.dart';
+part of 'agent_catalog_screens.dart';
 
 /// Roles ([AgentRole]): what a chat is given (asked 2026-12-01:
 /// "precisely role i will attach on the chats, other 3 entities will be
@@ -121,7 +121,7 @@ String _roleLine(S s, AgentRole role) {
   final agents = Agents.instance;
   return [
     for (final id in role.rules)
-      if (agents.rule(id) case final rule?) _ruleName(s, rule),
+      if (agents.rule(id) case final rule?) agentRuleName(s, rule),
     for (final id in role.allowSets)
       if (agents.allowSet(id) case final set?) set.name,
     for (final id in role.subscriptions)
@@ -139,16 +139,16 @@ List<Widget> rolePicks(
   final s = S.of(context);
   final roles = Agents.instance.roles;
   return [
-    _Section(s.agentRoles),
-    _Picks(
+    AgentFormSection(s.agentRoles),
+    AgentFormChoices(
       children: [
         for (final role in roles)
-          _Pick(
+          AgentFormChoice(
             label: role.name,
             selected: chosen.contains(role.id),
             onTap: () => onToggle(role.id),
           ),
-        _Pick(
+        AgentFormChoice(
           label: roles.isEmpty ? s.newRole : s.editRoles,
           icon: roles.isEmpty ? Icons.add : Icons.edit_outlined,
           selected: false,
@@ -350,18 +350,18 @@ class _RoleScreenState extends State<RoleScreen> {
                       s.roleHint,
                       style: TextStyle(color: p.muted, fontSize: 13.5),
                     ),
-                    _Section(s.permissionSetName),
-                    _Field(controller: _name),
-                    _Section(s.agentRules),
-                    _Picks(
+                    AgentFormSection(s.permissionSetName),
+                    AgentFormField(controller: _name),
+                    AgentFormSection(s.agentRules),
+                    AgentFormChoices(
                       children: [
                         for (final rule in _agents.rules)
-                          _Pick(
-                            label: _ruleName(s, rule),
+                          AgentFormChoice(
+                            label: agentRuleName(s, rule),
                             selected: _rules.contains(rule.id),
                             onTap: () => toggle(_rules, rule.id),
                           ),
-                        _Pick(
+                        AgentFormChoice(
                           label: _agents.rules.isEmpty
                               ? s.newRule
                               : s.editRules,
@@ -380,16 +380,16 @@ class _RoleScreenState extends State<RoleScreen> {
                       chosen: _sets,
                       onToggle: (id) => toggle(_sets, id),
                     ),
-                    _Section(s.keptSubscriptions),
-                    _Picks(
+                    AgentFormSection(s.keptSubscriptions),
+                    AgentFormChoices(
                       children: [
                         for (final kept in _agents.subscriptions)
-                          _Pick(
+                          AgentFormChoice(
                             label: kept.name,
                             selected: _subs.contains(kept.id),
                             onTap: () => toggle(_subs, kept.id),
                           ),
-                        _Pick(
+                        AgentFormChoice(
                           label: _agents.subscriptions.isEmpty
                               ? s.newKeptSubscription
                               : s.editKeptSubscriptions,
@@ -509,7 +509,7 @@ class _KeptSubscriptionsScreenState extends State<KeptSubscriptionsScreen> {
                           name: kept[i].name,
                           what: [
                             kept[i].target ?? s.chatSubThisRepo,
-                            _eventsLine(s, kept[i].events),
+                            subscriptionEventsLine(s, kept[i].events),
                           ].join(' · '),
                           onTap: () => openKeptSubscription(context, kept[i]),
                         ),
