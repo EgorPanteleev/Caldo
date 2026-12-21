@@ -737,15 +737,13 @@ void main() {
     await drag.moveBy(const Offset(0, -55));
     await tester.pump();
     expect(scroll.offset, greaterThan(0));
-    await tester.pump(const Duration(milliseconds: 80));
-    expect(tester.getTopLeft(heading).dy, lessThan(initial));
+    final growing = tester.getTopLeft(heading).dy;
+    expect(growing, lessThan(initial));
 
-    await drag.moveBy(const Offset(0, -260));
-    await tester.pump(const Duration(milliseconds: 175));
-    final expanding = tester.getTopLeft(heading).dy;
-    await tester.pump(const Duration(milliseconds: 80));
+    await drag.moveBy(const Offset(0, -500));
+    await tester.pump();
     final expanded = tester.getTopLeft(heading).dy;
-    expect(expanded, lessThan(expanding));
+    expect(expanded, lessThan(growing));
     expect(scroll.offset, greaterThan(0));
     await drag.moveBy(Offset(0, scroll.offset + 80));
     await tester.pump();
@@ -759,6 +757,59 @@ void main() {
     await drag.up();
     await tester.pumpAndSettle();
     expect(heading, findsOneWidget);
+  });
+
+  testWidgets('a small upward drag moves photos only as far as the finger', (
+    tester,
+  ) async {
+    tester.view.viewPadding = const FakeViewPadding(top: 24);
+    final ids = [for (var i = 0; i < 60; i++) '$i'];
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(ids) : null,
+      (_) {},
+    );
+    final photo = tile('1');
+    final drag = await tester.startGesture(tester.getCenter(photo));
+    await drag.moveBy(const Offset(0, -22));
+    await tester.pump();
+    final before = tester.getTopLeft(photo).dy;
+    await drag.moveBy(const Offset(0, -4));
+    await tester.pump();
+    expect(tester.getTopLeft(photo).dy, closeTo(before - 4, 0.1));
+
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(tester.getTopLeft(photo).dy, closeTo(before - 4, 0.1));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(photo).dy, closeTo(before - 4, 0.1));
+  });
+
+  testWidgets('touch stops expansion before the next drag claims the grid', (
+    tester,
+  ) async {
+    final ids = [for (var i = 0; i < 60; i++) '$i'];
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(ids) : null,
+      (_) {},
+    );
+    final grid = find.byKey(chatGalleryGridKey);
+    final first = await tester.startGesture(tester.getCenter(grid));
+    await first.moveBy(const Offset(0, -22));
+    await first.moveBy(const Offset(0, -160));
+    await first.up();
+    await tester.pump();
+
+    final heading = find.text(s.attachmentGallery);
+    final released = tester.getTopLeft(heading).dy;
+    await tester.pump(const Duration(milliseconds: 80));
+    final interrupted = tester.getTopLeft(heading).dy;
+    expect(interrupted, lessThan(released));
+    final next = await tester.startGesture(tester.getCenter(grid));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(tester.getTopLeft(heading).dy, closeTo(interrupted, 0.1));
+    await next.cancel();
   });
 
   testWidgets('Gallery dismissal waits for release and can be reversed', (

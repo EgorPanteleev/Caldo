@@ -68,10 +68,12 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   bool _closing = false;
   double _maximum = 0;
   double _minimum = 0;
+  double _safeTop = 0;
   double _peak = 0;
   double _lowest = 0;
   bool _expanded = false;
   bool _pulled = false;
+  double _growth = 0;
   Drag? _handleDrag;
   // The library may change while a page is in flight, for example when the
   // app resumes after Android changes which photos it can see.
@@ -85,6 +87,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       ..addListener(_updateBack);
     _scroll = _GalleryScrollController(
       beginPull: _beginPull,
+      stopHeight: _extent.stop,
       pullDown: _pullDown,
       scrollUp: _scrollUp,
       endPull: _endPull,
@@ -285,7 +288,18 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
 
   double get _extra => _extent.value.clamp(_minimum, _maximum);
 
-  void _beginPull() => _pulled = false;
+  double _topInset(double extra) {
+    final expanded = _maximum > 0 ? (extra / _maximum).clamp(0, 1) : 0.0;
+    return math.max(_safeTop - (_maximum - extra), _safeTop * expanded);
+  }
+
+  double _contentRise(double extra) => extra - _topInset(extra);
+
+  void _beginPull() {
+    _extent.stop();
+    _pulled = false;
+    _growth = 0;
+  }
 
   void _pullDown(double delta, {required bool dismissible}) {
     if (_closing) return;
@@ -302,21 +316,25 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
 
   double _scrollUp(double delta) {
     if (_closing) return 0;
-    // A reversal may have a downward pull to take back. On an ordinary
-    // upward swipe the full delta goes to the grid from the first update.
+    // Take back a downward pull before scrolling into the photos.
     final resumeAt = _pulled ? _peak : 0.0;
     if (_extra < resumeAt) {
-      final recovery = math.min(-delta, resumeAt - _extra);
-      _extent.value = _extra + recovery;
-      delta += recovery;
-      if (delta >= 0) return 0;
+      final before = _extra;
+      final next = math.min(before - delta, resumeAt);
+      _extent.value = next;
+      delta += _contentRise(next) - _contentRise(before);
+      if (next < resumeAt) return delta;
     }
     _pulled = false;
-    if (!_expanded || (_extra < _maximum && !_extent.isAnimating)) {
-      _expanded = true;
-      _settle(_maximum);
-    }
-    return delta;
+    final before = _extra;
+    final growth = math.min(-delta / 2, _maximum - before);
+    if (growth <= 0) return delta;
+    final next = before + growth;
+    _extent.value = next;
+    _growth += growth;
+    // The sheet already carries the photos part of the finger's distance.
+    // Give the grid the rest, accounting for the changing status inset.
+    return delta + _contentRise(next) - _contentRise(before);
   }
 
   bool _endPull(
@@ -325,7 +343,15 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     bool dismissible = false,
   }) {
     if (_closing) return true;
-    if (!_pulled) return false;
+    if (!_pulled) {
+      if (!cancelled &&
+          velocity >= 0 &&
+          _growth >= math.min(64.0, _maximum / 4)) {
+        _expanded = true;
+        _settle(_maximum);
+      }
+      return false;
+    }
     _pulled = false;
     final pull = _peak - _extra;
     final turnedUp = velocity > 0 || (velocity >= 0 && _extra - _lowest >= 12);
@@ -410,6 +436,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
           );
           _maximum = bounds.maxHeight - initial;
           _minimum = -initial * 0.5;
+          _safeTop = safeTop;
           return Material(
             color: fill,
             shape: RoundedRectangleBorder(
@@ -421,15 +448,9 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
               valueListenable: _extent,
               builder: (_, _, child) {
                 final height = initial + _extra;
-                final expanded = _maximum > 0
-                    ? (_extra / _maximum).clamp(0, 1)
-                    : 0.0;
                 // Release the status-bar space throughout the fold so the
                 // first row starts moving as soon as the sheet does.
-                final inset = math.max(
-                  safeTop - (bounds.maxHeight - height),
-                  safeTop * expanded,
-                );
+                final inset = _topInset(_extra);
                 return SizedBox(
                   height: height,
                   child: Padding(
@@ -766,6 +787,7 @@ typedef _FinishGalleryDrag = bool Function(double velocity, {bool cancelled});
 
 class _GalleryScrollController extends ScrollController {
   final VoidCallback beginPull;
+  final VoidCallback stopHeight;
   final void Function(double, {required bool dismissible}) pullDown;
   final double Function(double) scrollUp;
   final bool Function(double, {bool cancelled, bool dismissible}) endPull;
@@ -775,6 +797,7 @@ class _GalleryScrollController extends ScrollController {
 
   _GalleryScrollController({
     required this.beginPull,
+    required this.stopHeight,
     required this.pullDown,
     required this.scrollUp,
     required this.endPull,
@@ -817,6 +840,12 @@ class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
     super.oldPosition,
     required this.controller,
   });
+
+  @override
+  ScrollHoldController hold(VoidCallback holdCancelCallback) {
+    controller.stopHeight();
+    return super.hold(holdCancelCallback);
+  }
 
   @override
   Drag drag(DragStartDetails details, VoidCallback dragCancelCallback) {
