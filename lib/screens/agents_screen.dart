@@ -2,6 +2,7 @@ import '../widgets/popups.dart';
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:caldo_chat/caldo_chat.dart' show Wire;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -19,7 +20,6 @@ import '../mcp/project_files.dart';
 import '../mcp/reach.dart' show Reach;
 import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
-import '../mcp/wire.dart' show Wire;
 import '../mcp/workspace.dart' show bigContext, roughTokens;
 import '../models/task.dart';
 import '../models/task_list.dart';

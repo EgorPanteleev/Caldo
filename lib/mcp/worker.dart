@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:caldo_chat/caldo_chat.dart' show ChatItem, Wire;
 import 'package:meta/meta.dart';
 import 'package:supabase/supabase.dart';
 
@@ -29,7 +30,6 @@ import 'transcript_writer.dart';
 import 'usage.dart';
 import 'watch.dart';
 import 'worker_usage.dart';
-import 'wire.dart';
 import 'project_files.dart';
 import 'workspace.dart';
 
@@ -3952,13 +3952,13 @@ class _Talker implements TalkSink {
     String id,
     String kind,
     Map<String, Object?> body,
-  ) => {
-    'chat_id': ask.id,
-    'id': id,
-    'seq': _seqs[id] ??= _seq++,
-    'kind': kind,
-    'body': withoutNul(body),
-  };
+  ) => ChatItem.workerRow(
+    chatId: ask.id,
+    id: id,
+    seq: _seqs[id] ??= _seq++,
+    kind: kind,
+    body: withoutNul(body) as Map,
+  );
 
   Future<void> picture(String object, String caption, Map file) async {
     if (forgotten) return;

@@ -1,6 +1,5 @@
-import 'package:caldo/mcp/wire.dart';
-import 'package:caldo/services/chat_transcript.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:caldo_chat/caldo_chat.dart';
+import 'package:test/test.dart';
 
 ChatItem item(
   String id,

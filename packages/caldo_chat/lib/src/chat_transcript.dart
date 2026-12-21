@@ -1,56 +1,8 @@
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show immutable, mapEquals;
-
-import '../mcp/wire.dart';
-
-typedef ChatReaction = ({String? emoji, int version});
-
-/// One thing said in a chat: the user's words, the agent's, its thinking, a
-/// tool it used (and what came of it), a question for the user, a note.
-@immutable
-class ChatItem {
-  final String id;
-  final int seq;
-  final String kind;
-  final Map<String, dynamic> body;
-  static const reactionChoices = ['👍', '👎', '❤️', '😂', '🎉'];
-
-  /// Absent on worker broadcasts and on servers without reaction support.
-  final ChatReaction? reaction;
-
-  /// When it was first said, in local time: the server's stamp, or until
-  /// the row brings one, when this device first heard it. Null for items
-  /// from before chats kept times.
-  final DateTime? at;
-
-  const ChatItem({
-    required this.id,
-    required this.seq,
-    required this.kind,
-    required this.body,
-    this.at,
-    this.reaction,
-  });
-
-  String get text => body['text'] as String? ?? '';
-
-  static ChatReaction? reactionFromJson(Map row) {
-    final version = row['reaction_version'];
-    if (version is! int) return null;
-    return (emoji: row['reaction'] as String?, version: version);
-  }
-
-  factory ChatItem.fromJson(Map json) => ChatItem(
-    id: json['id'] as String,
-    seq: json['seq'] as int,
-    kind: json['kind'] as String,
-    body: Map<String, dynamic>.from(json['body'] as Map? ?? const {}),
-    at: DateTime.tryParse('${json['at']}')?.toLocal(),
-    reaction: reactionFromJson(json),
-  );
-}
+import 'chat_item.dart';
+import 'wire.dart';
 
 /// Reconciles history, live items and local sends for one chat. Transport
 /// controls which pages arrive and when their rows should be applied.
@@ -113,7 +65,7 @@ class ChatTranscript {
       if (was != null &&
           was.seq == item.seq &&
           was.kind == item.kind &&
-          mapEquals(was.body, item.body) &&
+          _sameBody(was.body, item.body) &&
           was.at == at &&
           was.reaction == reaction) {
         continue;
@@ -262,3 +214,11 @@ class ChatTranscript {
     ]);
   }
 }
+
+// Compare fields shallowly so repeated broadcasts can reuse the existing item.
+bool _sameBody(Map<String, Object?> a, Map<String, Object?> b) =>
+    identical(a, b) ||
+    a.length == b.length &&
+        a.entries.every(
+          (entry) => b.containsKey(entry.key) && b[entry.key] == entry.value,
+        );
