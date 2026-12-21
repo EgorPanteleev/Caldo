@@ -608,6 +608,7 @@ const Map<String, Object> en = {
       "{name} has been offline since {when}. What you send here waits until its worker runs again.",
   'chatAwaySent':
       "{name} is offline. Your message will go to the agent when its worker runs again.",
+  'chatRetrySend': "Retry send",
   'chatSendFailed':
       "The message couldn't be sent. Check the connection and try again.",
   'chatOther': "Other…",
