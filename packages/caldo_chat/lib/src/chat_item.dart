@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 
+import 'wire.dart';
+
 typedef ChatReaction = ({String? emoji, int version});
 
 /// One thing said in a chat: the user's words, the agent's, its thinking, a
@@ -30,6 +32,8 @@ class ChatItem {
   });
 
   String get text => body['text'] as String? ?? '';
+
+  bool get countsAsUnread => Wire.unreadItemKinds.contains(kind);
 
   static ChatReaction? reactionFromJson(Map row) {
     final version = row['reaction_version'];

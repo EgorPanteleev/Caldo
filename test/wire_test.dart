@@ -41,6 +41,30 @@ void main() {
     );
   });
 
+  test('unread item kinds match the server count and activity queries', () {
+    const migrations = [
+      '20261228000000_chat_unread_activity.sql',
+      '20270102004000_chat_list_reads.sql',
+    ];
+    final condition = RegExp(
+      r"\bkind\s+in\s*\(([^)]*)\)",
+      caseSensitive: false,
+    );
+    for (final migration in migrations) {
+      final sql = File('supabase/migrations/$migration').readAsStringSync();
+      final matches = condition.allMatches(sql);
+      expect(matches, isNotEmpty, reason: migration);
+      for (final match in matches) {
+        final allowed = RegExp(r"'([a-z_]+)'").allMatches(match[1]!);
+        expect(
+          allowed.map((kind) => kind[1]),
+          unorderedEquals(Wire.unreadItemKinds),
+          reason: migration,
+        );
+      }
+    }
+  });
+
   test('the app maps each wire state to the matching chat state', () {
     const states = {
       'new': ChatState.asked,

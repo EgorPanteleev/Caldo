@@ -122,7 +122,7 @@ class TranscriptLayout<Mark> {
         final item = items[i];
         if (item.seq <= seen || item.seq > end) continue;
         if (item.kind != 'user') newAt ??= runOf[i]?.start ?? i;
-        if (counts(item)) newCount++;
+        if (item.countsAsUnread) newCount++;
       }
       if (newAt == null) newCount = 0;
     }
@@ -157,10 +157,6 @@ class TranscriptLayout<Mark> {
   /// Thinking and tool items can share a collapsed run.
   static bool isRunItem(ChatItem item) =>
       item.kind == 'tool' || item.kind == 'thinking';
-
-  /// What is counted as new: the agent's words and its questions.
-  static bool counts(ChatItem item) =>
-      item.kind == 'text' || item.kind == 'ask';
 
   /// A run is open when tapped open, when one of its tools wants the user,
   /// and while it is the one under way, unless tapped shut.
