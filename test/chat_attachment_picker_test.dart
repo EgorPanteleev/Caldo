@@ -349,7 +349,7 @@ void main() {
     expect(back, findsOneWidget);
     await tester.tap(back);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 290));
     expect(controller.offset, greaterThan(0));
     expect(tester.getTopLeft(heading).dy, closeTo(expanded, 1));
     await tester.pumpAndSettle();
@@ -513,8 +513,11 @@ void main() {
     expect(tester.getTopLeft(heading).dy, lessThan(initial));
 
     await drag.moveBy(const Offset(0, -260));
-    await tester.pump(const Duration(milliseconds: 240));
+    await tester.pump(const Duration(milliseconds: 175));
+    final expanding = tester.getTopLeft(heading).dy;
+    await tester.pump(const Duration(milliseconds: 80));
     final expanded = tester.getTopLeft(heading).dy;
+    expect(expanded, lessThan(expanding));
     expect(scroll.offset, greaterThan(0));
     await drag.moveBy(Offset(0, scroll.offset + 80));
     await tester.pump();
@@ -564,7 +567,7 @@ void main() {
     await close.up();
     await tester.pump();
     expect(tester.getTopLeft(heading).dy, closeTo(releasedAt, 1));
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 240));
     expect(tester.getTopLeft(heading).dy, greaterThan(releasedAt));
     await tester.pumpAndSettle();
     expect(heading, findsNothing);

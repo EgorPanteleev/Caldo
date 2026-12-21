@@ -10,7 +10,6 @@ import '../l10n/strings.dart';
 import '../services/attachments.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
-import 'control_motion.dart';
 import 'islands.dart';
 import 'photo_viewer.dart';
 import 'popups.dart';
@@ -28,8 +27,8 @@ Future<Picked?> showChatAttachmentPicker(BuildContext context) {
     motion: MediaQuery.disableAnimationsOf(context)
         ? AnimationStyle.noAnimation
         : const AnimationStyle(
-            duration: Duration(milliseconds: 240),
-            reverseDuration: Duration(milliseconds: 220),
+            duration: Duration(milliseconds: 320),
+            reverseDuration: Duration(milliseconds: 300),
           ),
     builder: (_) => const _ChatAttachmentPicker(),
   );
@@ -289,7 +288,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     _extent.animateTo(
       target,
       duration: Duration(
-        milliseconds: (160 + distance * 0.35).round().clamp(160, 240),
+        milliseconds: (220 + distance * 0.45).round().clamp(220, 320),
       ),
       curve: Curves.easeOutCubic,
     );
@@ -323,7 +322,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       }
       await _scroll.animateTo(
         top,
-        duration: const Duration(milliseconds: 280),
+        duration: const Duration(milliseconds: 360),
         curve: Curves.easeOutCubic,
       );
     }
@@ -453,7 +452,9 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
               ValueListenableBuilder(
                 valueListenable: _canGoBack,
                 builder: (context, visible, child) => AnimatedSize(
-                  duration: controlMotionOf(context),
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 230),
                   alignment: AlignmentDirectional.centerStart,
                   child: visible && !_busy ? child! : const SizedBox.shrink(),
                 ),
