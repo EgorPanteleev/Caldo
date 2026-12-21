@@ -310,8 +310,9 @@ void main() {
 
     await tester.tap(find.text('Newer'));
     await tester.pumpAndSettle();
-    // The copying is real work on the disk, a step at a time.
-    for (var i = 0; i < 20 && find.byType(ChatScreen).evaluate().isEmpty; i++) {
+    // A copy checks the input, reads bounded chunks and closes each file.
+    // Yield to real I/O between pumps until the completed copies can open.
+    for (var i = 0; i < 100 && find.byType(ChatScreen).evaluate().isEmpty; i++) {
       await tester.runAsync(() => Future<void>.delayed(Durations.short1));
       await tester.pump();
     }
