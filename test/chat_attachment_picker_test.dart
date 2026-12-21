@@ -792,9 +792,31 @@ void main() {
     expect(tester.getTopLeft(photo).dy, closeTo(before - 4, 0.1));
   });
 
-  testWidgets('a quick short swipe keeps its offset until fully expanded', (
+  testWidgets('a gentle upward fling can settle partly open', (tester) async {
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(['1']) : null,
+      (_) {},
+    );
+    final grid = find.byKey(chatGalleryGridKey);
+    final scroll = tester.widget<CustomScrollView>(grid).controller!;
+    expect(scroll.position.maxScrollExtent, 0);
+
+    await tester.fling(grid, const Offset(0, -70), 650);
+    await tester.pump();
+    final release = tester.getTopLeft(grid).dy;
+    await tester.pump(const Duration(milliseconds: 48));
+    expect(tester.getTopLeft(grid).dy, inExclusiveRange(0, release));
+
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(grid).dy, inExclusiveRange(0, release));
+    expect(scroll.offset, 0);
+  });
+
+  testWidgets('upward fling momentum carries from the sheet into the grid', (
     tester,
   ) async {
+    tester.view.viewPadding = const FakeViewPadding(top: 24);
     final ids = [for (var i = 0; i < 60; i++) '$i'];
     await show(
       tester,
@@ -803,29 +825,28 @@ void main() {
     );
     final grid = find.byKey(chatGalleryGridKey);
     final scroll = tester.widget<CustomScrollView>(grid).controller!;
-    final heading = find.text(s.attachmentGallery);
-    final compact = tester.getTopLeft(heading).dy;
-
-    await tester.fling(grid, const Offset(0, -70), 1300);
-    final released = scroll.offset;
+    await tester.fling(grid, const Offset(0, -150), 1850);
     await tester.pump();
-    final partial = tester.getTopLeft(heading).dy;
-    expect(partial, lessThan(compact));
-    expect(released, 0);
-    await tester.pumpAndSettle();
-    expect(scroll.offset, closeTo(released, 0.1));
-    expect(tester.getTopLeft(heading).dy, closeTo(partial, 0.1));
+    expect(scroll.offset, 0);
+    expect(tester.getTopLeft(grid).dy, greaterThan(24));
 
-    await tester.drag(grid, const Offset(0, -320));
+    var before = tester.getTopLeft(grid).dy;
+    for (var i = 0; i < 40 && scroll.offset == 0; i++) {
+      before = tester.getTopLeft(grid).dy;
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(before, greaterThan(24));
+    expect(tester.getTopLeft(grid).dy, closeTo(24, 0.1));
+    final firstScroll = scroll.offset;
+    expect(firstScroll, greaterThan(0));
     await tester.pumpAndSettle();
-    final expanded = tester.getTopLeft(heading).dy;
-    expect(expanded, lessThan(partial));
-    expect(tester.getTopLeft(grid).dy, closeTo(0, 0.1));
+    expect(scroll.offset, greaterThan(firstScroll));
+
     await tester.fling(grid, const Offset(0, -70), 1300);
     final expandedRelease = scroll.offset;
     await tester.pumpAndSettle();
     expect(scroll.offset, greaterThan(expandedRelease));
-    expect(tester.getTopLeft(heading).dy, closeTo(expanded, 0.1));
+    expect(tester.getTopLeft(grid).dy, closeTo(24, 0.1));
   });
 
   testWidgets('a second upward drag resumes from the first release', (
