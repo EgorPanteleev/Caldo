@@ -9,6 +9,7 @@ import '../models/task.dart';
 import '../models/task_agenda.dart';
 import '../models/task_agenda_projection.dart';
 import '../models/task_list.dart';
+import '../models/task_move.dart';
 import '../services/background.dart';
 import '../services/task_effects.dart';
 import '../utils/days.dart';
@@ -720,11 +721,18 @@ class TaskProvider extends ChangeNotifier {
     await _reloadAll();
   }
 
-  /// Writes [original] back as it was before a move, for the Undo a card
-  /// put off offers. Not [restore], which takes a tick out of the Done log:
-  /// a move made no tick.
-  Future<void> putBack(Task original) async {
-    await _db.update(original);
+  Future<TaskDayMove?> putOff(Task shown, DateTime day) async {
+    final move = await _db.putTaskOff(shown, CivilDate.of(day));
+    if (move == null) return null;
+    rearranging.value++;
+    await _reloadAll();
+    return move;
+  }
+
+  /// Takes back the committed scheduling change while the moved occurrence
+  /// still holds.
+  Future<void> putBack(TaskDayMove move) async {
+    if (!await _db.undoDayMove(move)) return;
     rearranging.value++;
     await _reloadAll();
   }

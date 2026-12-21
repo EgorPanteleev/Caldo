@@ -991,23 +991,7 @@ class AppDatabase {
     await db.transaction((txn) async {
       var moved = false;
       for (final shown in tasks) {
-        final id = shown.id;
-        if (id == null) continue;
-        final row = await _tickRow(txn, id);
-        if (row == null) continue;
-        final current = Task.fromMap(row);
-        if (current.createdAt != shown.createdAt) continue;
-        // A drop into an ordered run was made against a particular
-        // occurrence. An intervening repeat or reschedule can retire it.
-        if (among != null && current.occurrence != shown.occurrence) continue;
-        final task = taskOnDay(current, day);
-        await txn.update(
-          _tasks,
-          task.toMap(),
-          where: 'id = ?',
-          whereArgs: [id],
-        );
-        moved = true;
+        if (await _writeDayMove(txn, shown, day) != null) moved = true;
       }
       if (!moved || among == null) return;
       final ordered = among.where((task) => task.id != null).toList();
@@ -1034,6 +1018,53 @@ class AppDatabase {
         );
       }
       await batch.commit(noResult: true);
+    });
+  }
+
+  /// Put Off keeps the actual move so its Undo can be checked later.
+  Future<TaskDayMove?> putTaskOff(Task shown, CivilDate day) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final move = await _writeDayMove(txn, shown, day);
+      return move == null || move.changes.isEmpty ? null : move;
+    });
+  }
+
+  Future<TaskDayMove?> _writeDayMove(
+    Transaction txn,
+    Task shown,
+    CivilDate? day,
+  ) async {
+    final id = shown.id;
+    if (id == null) return null;
+    final row = await _tickRow(txn, id);
+    if (row == null) return null;
+    final current = Task.fromMap(row);
+    // A repeat may have advanced while this card or its picker was open.
+    if (current.occurrence != shown.occurrence) return null;
+    final move = TaskDayMove(
+      row['uuid'] as String,
+      current,
+      taskOnDay(current, day),
+    );
+    final fields = move.changes;
+    if (fields.isNotEmpty) {
+      await txn.update(_tasks, fields, where: 'id = ?', whereArgs: [id]);
+    }
+    return move;
+  }
+
+  Future<bool> undoDayMove(TaskDayMove move) async {
+    final id = move.after.id;
+    if (id == null) return false;
+    final db = await database;
+    return db.transaction((txn) async {
+      final row = await _tickRow(txn, id);
+      if (row == null || row['uuid'] != move.uuid) return false;
+      final fields = move.undoFields(Task.fromMap(row));
+      if (fields.isEmpty) return false;
+      await txn.update(_tasks, fields, where: 'id = ?', whereArgs: [id]);
+      return true;
     });
   }
 

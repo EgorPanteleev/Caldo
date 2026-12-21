@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:caldo/db/database.dart';
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
+import 'package:caldo/models/task_move.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/providers/vault_provider.dart';
@@ -2988,11 +2991,16 @@ void main() {
 
     // Pulled most of the way across, it goes to tomorrow, and is offered
     // back in the add row.
+    final committing = provider.putOffCommit = Completer<void>();
     await tester.drag(ship, const Offset(-700, 0));
     // Not settled: that would run out the four seconds of the offer.
     await tester.pump(const Duration(milliseconds: 500));
     expect(provider.moved?.title, 'Ship');
     expect(provider.movedTo, today.add(const Duration(days: 1)));
+    expect(find.text('Undo'), findsNothing);
+    committing.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Undo'));
     await tester.pump();
     expect(provider.putBackTask?.title, 'Ship');
@@ -4156,9 +4164,17 @@ class _CapturingProvider extends TaskProvider {
   Future<void> restore(Task original) async => restored = original;
 
   Task? putBackTask;
+  Completer<void>? putOffCommit;
 
   @override
-  Future<void> putBack(Task original) async => putBackTask = original;
+  Future<void> putBack(TaskDayMove move) async => putBackTask = move.before;
+
+  @override
+  Future<TaskDayMove?> putOff(Task shown, DateTime day) async {
+    await moveAllToDay([shown], day);
+    await putOffCommit?.future;
+    return TaskDayMove('test', shown, taskOnDay(shown, CivilDate.of(day)));
+  }
 
   Task? moved;
   List<Task>? movedAll;

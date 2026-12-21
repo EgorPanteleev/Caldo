@@ -142,6 +142,83 @@ void main() {
     expect((await db.getTask(there.id!))!.sortOrder, isNull);
   });
 
+  test('an unordered drop and Put Off cannot move the next repeat', () async {
+    final p = await provider();
+    addTearDown(p.dispose);
+    final db = AppDatabase.instance;
+    final task = p.tasksForDay(day).firstWhere((task) => task.title == 'one');
+    final shown = task.copyWith(repeat: Repeat.daily);
+    await db.update(shown);
+    final advanced = (await db.complete(shown, day.millisecondsSinceEpoch))!;
+    final target = addDays(next, 7);
+
+    await p.moveAllToDay([shown], target);
+    expect(await p.putOff(shown, target), isNull);
+
+    final current = (await db.getTask(shown.id!))!;
+    expect(current.dueDay, next);
+    expect(current.occurrence, advanced.occurrence);
+    expect(await db.getCompletions(0), hasLength(1));
+  });
+
+  test('Put Off Undo restores placement and keeps unrelated edits', () async {
+    final p = await provider();
+    addTearDown(p.dispose);
+    final db = AppDatabase.instance;
+    final shown = p
+        .tasksForDay(day)
+        .firstWhere((task) => task.title == 'at three');
+    final parent = p.tasksForDay(day).firstWhere((task) => task.title == 'two');
+    final snooze = day.add(const Duration(hours: 18)).millisecondsSinceEpoch;
+    await db.update(
+      shown.copyWith(
+        notes: 'Edited before the move',
+        parentId: parent.id,
+        sortOrder: 8,
+        snoozedUntil: snooze,
+      ),
+    );
+
+    final move = (await p.putOff(shown, next))!;
+    final stored = (await db.getTask(shown.id!))!;
+    expect(stored.due, next.add(const Duration(hours: 15)));
+    expect(stored.sortOrder, isNull);
+    expect(stored.snoozedUntil, isNull);
+    await db.update(
+      stored.copyWith(title: 'New name', priority: Priority.high),
+    );
+    await p.putBack(move);
+
+    final restored = (await db.getTask(shown.id!))!;
+    expect(restored.due, shown.due);
+    expect(restored.sortOrder, 8);
+    expect(restored.snoozedUntil, snooze);
+    expect(restored.parentId, parent.id);
+    expect(restored.notes, 'Edited before the move');
+    expect(restored.title, 'New name');
+    expect(restored.priority, Priority.high);
+  });
+
+  test('a later completion retires Put Off Undo', () async {
+    final p = await provider();
+    addTearDown(p.dispose);
+    final db = AppDatabase.instance;
+    final shown = p.tasksForDay(day).firstWhere((task) => task.title == 'one');
+    final move = (await p.putOff(shown, next))!;
+    final ticked = (await db.complete(
+      move.after,
+      next.millisecondsSinceEpoch,
+    ))!;
+
+    await p.putBack(move);
+
+    final current = (await db.getTask(shown.id!))!;
+    expect(current.occurrence, ticked.occurrence);
+    expect(current.dueDay, next);
+    expect(current.done, isTrue);
+    expect((await db.getCompletions(0)).single.taskId, shown.id);
+  });
+
   test('a task moved to No date loses its date and its time', () async {
     final p = await provider();
     await p.loadTasks();
