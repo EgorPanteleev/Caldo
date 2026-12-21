@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:caldo/mcp/chat_tools.dart';
 import 'package:caldo/mcp/protocol.dart';
 import 'package:caldo/mcp/tools.dart';
+import 'package:caldo_chat/caldo_chat.dart' show ChatInput;
 import 'package:flutter_test/flutter_test.dart';
 
 /// The server's chats, as a worker would keep them: [onSend] plays the
@@ -73,7 +74,8 @@ class _Desk implements ChatDesk {
       (items_[chat] ?? const []).where((i) => i['id'] == id).firstOrNull;
 
   @override
-  Future<void> send(Map<String, Object?> row) async {
+  Future<void> send(ChatInput input) async {
+    final row = input.toJson();
     sent.add(row);
     onSend?.call(row);
   }

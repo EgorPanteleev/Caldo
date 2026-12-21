@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:caldo_chat/caldo_chat.dart' show ChatInput, ChatOverview;
 import 'package:mime/mime.dart';
 import 'package:path/path.dart' as p;
 import 'package:supabase/supabase.dart';
 
 import '../services/chat_files.dart';
+import '../services/supabase_chats.dart';
 import '../utils/chat_title.dart';
 import 'agents.dart';
 import 'book.dart' show newUuid;
@@ -42,7 +44,7 @@ abstract class ChatDesk {
   Future<Map<String, dynamic>?> item(String chat, String id);
 
   /// Input for a chat, as the app sends it (`chat_in`).
-  Future<void> send(Map<String, Object?> row);
+  Future<void> send(ChatInput input);
 
   /// Uploads a picture and queues it for the worker to publish in the chat.
   Future<void> sendImage(
@@ -128,16 +130,10 @@ class SupabaseChatDesk implements ChatDesk {
 
   @override
   Future<List<Map<String, dynamic>>> chats() async {
-    final db = await _db;
-    return readWithFirstMessage(
-      (excerpt) async => db
-          .from('chats')
-          .select(
-            'id, title, prompt, agent, model, state, mode, dir, worker_id, '
-            'project_id, parent_id, updated_at$excerpt',
-          )
-          .order('updated_at', ascending: false)
-          .limit(200),
+    return SupabaseChats(await _db).readList(
+      'id, title, prompt, agent, model, state, mode, dir, worker_id, '
+      'project_id, parent_id, updated_at',
+      (query) async => query.order('updated_at', ascending: false).limit(200),
     );
   }
 
@@ -181,8 +177,8 @@ class SupabaseChatDesk implements ChatDesk {
           .maybeSingle();
 
   @override
-  Future<void> send(Map<String, Object?> row) async =>
-      (await _db).from('chat_in').insert({'key': newUuid(), ...row});
+  Future<void> send(ChatInput input) async =>
+      SupabaseChats(await _db).enqueue(input);
 
   @override
   Future<void> sendImage(
@@ -203,13 +199,15 @@ class SupabaseChatDesk implements ChatDesk {
       size: size,
     );
     try {
-      await db.from('chat_in').insert({
-        'chat_id': chat,
-        'kind': 'picture',
-        'key': newUuid(),
-        'data': caption,
-        'files': [image],
-      });
+      await SupabaseChats(db).enqueue(
+        ChatInput(
+          chat: chat,
+          kind: 'picture',
+          key: newUuid(),
+          data: caption,
+          files: [image],
+        ),
+      );
     } on PostgrestException {
       final user = db.auth.currentUser?.id;
       if (user != null) {
@@ -492,23 +490,23 @@ class ChatTools {
     final all = args['include_ended'] == true;
     final workers = await _workers();
     final lines = <String>[];
-    for (final c in await desk.chats()) {
-      final state = '${c['state']}';
-      if (!all && _gone.contains(state) && c['id'] != self) continue;
-      final worker = workers['${c['worker_id']}'];
+    for (final row in await desk.chats()) {
+      final c = ChatOverview(row);
+      final parent = c.parentId;
+      final state = '${c.state}';
+      if (!all && _gone.contains(state) && c.id != self) continue;
+      final worker = workers['${c.workerId}'];
       final where = worker == null
           ? 'no computer'
           : '${worker['name']}${_online(worker) ? '' : ' (offline)'}';
-      final agent = [
-        '${c['agent']}',
-        if ('${c['model'] ?? ''}'.isNotEmpty) '${c['model']}',
-      ].join(' ');
+      final model = c.model ?? '';
+      final agent = model.isEmpty ? c.agent : '${c.agent} $model';
       lines.add(
-        '[${_short(c['id'])}] ${_titleOf(c)} — $agent, $state'
-        '${c['mode'] == 'terminal' ? ', in its terminal' : ''}, on $where'
-        '${'${c['dir'] ?? ''}'.isEmpty ? '' : ', in ${c['dir']}'}'
-        '${c['parent_id'] == null ? '' : ', subchat of [${_short('${c['parent_id']}')}]'}'
-        '${c['id'] == self ? '  ← this chat (you)' : ''}',
+        '[${_short(c.id)}] ${_titleOf(row)} — $agent, $state'
+        '${c.mode == 'terminal' ? ', in its terminal' : ''}, on $where'
+        '${(c.dir ?? '').isEmpty ? '' : ', in ${c.dir}'}'
+        '${parent == null ? '' : ', subchat of [${_short(parent)}]'}'
+        '${c.id == self ? '  ← this chat (you)' : ''}',
       );
       if (lines.length == 40) break;
     }
@@ -647,13 +645,15 @@ class ChatTools {
       }
     }
     final key = 'm${_now().microsecondsSinceEpoch}${Random().nextInt(1 << 20)}';
-    await desk.send({
-      'chat_id': id,
-      'kind': 'line',
-      'data': message,
-      'key': key,
-      'sender': {'chat': self, 'title': myTitle, 'waits': wait},
-    });
+    await desk.send(
+      ChatInput(
+        chat: id,
+        kind: 'line',
+        data: message,
+        key: key,
+        sender: {'chat': self, 'title': myTitle, 'waits': wait},
+      ),
+    );
     if (!wait) {
       return 'Sent to $name. Its answer stays in its chat (read_chat)'
           '${self == null ? '' : ', or it may message you back'}.';
@@ -869,11 +869,13 @@ class ChatTools {
     if (!_online(worker)) {
       throw Refusal("$name's computer, ${worker!['name']}, is not online.");
     }
-    await desk.send({
-      'chat_id': id,
-      'kind': 'clear',
-      'key': 'c${_now().microsecondsSinceEpoch}${Random().nextInt(1 << 20)}',
-    });
+    await desk.send(
+      ChatInput(
+        chat: id,
+        kind: 'clear',
+        key: 'c${_now().microsecondsSinceEpoch}${Random().nextInt(1 << 20)}',
+      ),
+    );
     return mine
         ? 'Cleared once this turn ends: what you say now is still shown, '
               'but you will remember none of it. The next message starts '
@@ -1194,11 +1196,13 @@ class ChatTools {
     if (_gone.contains(chat['state'])) {
       return '$name now has $has, from when it is started again.';
     }
-    await desk.send({
-      'chat_id': id,
-      'kind': 'settings',
-      'key': 's${_now().microsecondsSinceEpoch}${Random().nextInt(1 << 20)}',
-    });
+    await desk.send(
+      ChatInput(
+        chat: id,
+        kind: 'settings',
+        key: 's${_now().microsecondsSinceEpoch}${Random().nextInt(1 << 20)}',
+      ),
+    );
     return '$name now has $has: its program starts again with them once '
         'its turn ends; its roles\' subscriptions hold already.';
   }
@@ -1338,11 +1342,13 @@ class ChatTools {
     }
     // Told as the app's settings are: its program started again with
     // them once the turn under way ends.
-    await desk.send({
-      'chat_id': id,
-      'kind': 'settings',
-      'key': 's${_now().microsecondsSinceEpoch}${Random().nextInt(1 << 20)}',
-    });
+    await desk.send(
+      ChatInput(
+        chat: id,
+        kind: 'settings',
+        key: 's${_now().microsecondsSinceEpoch}${Random().nextInt(1 << 20)}',
+      ),
+    );
     return '$name now has $has: its program starts again with them once '
         'the turn it may be on ends.';
   }
