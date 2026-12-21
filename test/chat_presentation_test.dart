@@ -1,0 +1,121 @@
+import 'package:caldo/presentation/chat_family_rows.dart';
+import 'package:caldo/presentation/transcript_layout.dart';
+import 'package:caldo_chat/caldo_chat.dart' show ChatItem;
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  ChatItem item(int seq, String kind, {DateTime? at}) =>
+      ChatItem(id: 'item-$seq', seq: seq, kind: kind, body: const {}, at: at);
+
+  TranscriptLayout<DateTime> layout(
+    List<ChatItem> items, {
+    bool working = false,
+    int? seen,
+    int? end,
+    Set<String> closed = const {},
+    List<DateTime> marks = const [],
+    bool Function(ChatItem)? mustOpen,
+  }) => TranscriptLayout.of(
+    items,
+    working: working,
+    seen: seen,
+    end: end ?? items.last.seq,
+    openRuns: const {},
+    shutRuns: closed,
+    marks: marks,
+    markTime: (mark) => mark,
+    mustOpen: mustOpen ?? (_) => false,
+  );
+
+  test('a folded run keeps its unread position and intervening marks', () {
+    final night = DateTime(2026, 12, 21, 23);
+    final midnight = DateTime(2026, 12, 22);
+    final later = DateTime(2026, 12, 22, 1);
+    final table = layout(
+      [
+        item(0, 'user', at: night),
+        item(1, 'thinking', at: night),
+        item(2, 'tool', at: night),
+        item(3, 'tool', at: midnight),
+        item(4, 'text', at: midnight),
+        item(5, 'ask', at: later),
+      ],
+      seen: 1,
+      end: 4,
+      marks: [later, night],
+    );
+
+    expect(table.runOf[3], same(table.runOf[1]));
+    expect(table.hidden(1), isFalse);
+    expect(table.hidden(3), isTrue);
+    expect(table.dayAt, {0: night, 4: midnight});
+    expect(table.marksAt, {
+      1: [night],
+    });
+    expect(table.footMarks, [later]);
+    expect((table.newAt, table.newCount), (1, 1));
+    expect(table.answered(0), isTrue);
+  });
+
+  test('a pending decision keeps a manually shut tool run visible', () {
+    final items = [item(0, 'tool'), item(1, 'tool')];
+    expect(layout(items, working: true).hidden(1), isFalse);
+    expect(layout(items, working: true, closed: {'item-0'}).hidden(1), isTrue);
+    expect(
+      layout(
+        items,
+        closed: {'item-0'},
+        mustOpen: (item) => item.seq == 1,
+      ).hidden(1),
+      isFalse,
+    );
+    expect(layout([item(0, 'thinking'), item(1, 'tool')]).runOf, [null, null]);
+  });
+
+  test('a long transcript retains its run and unread indices', () {
+    final table = layout([
+      for (var i = 0; i < 900; i++) ...[
+        item(i * 3, 'tool'),
+        item(i * 3 + 1, 'tool'),
+        item(i * 3 + 2, 'text'),
+      ],
+    ], seen: 2695);
+    expect(table.runOf[2698]?.start, 2697);
+    expect(table.runOf[2699], isNull);
+    expect((table.newAt, table.newCount), (2696, 2));
+  });
+
+  ChatFamilyMember<String> member(
+    String id,
+    int depth, [
+    ChatFamilyAttention attention = ChatFamilyAttention.none,
+  ]) => (item: id, id: id, depth: depth, attention: attention);
+
+  test('folds omit their descendants and retain the strongest attention', () {
+    final members = [
+      member('root', 0),
+      member('first', 1, ChatFamilyAttention.failed),
+      member('nested', 2, ChatFamilyAttention.needsInput),
+      member('next', 1, ChatFamilyAttention.limited),
+      member('other', 0),
+    ];
+    final whole = ChatFamilyRows(members, {});
+    expect(whole.rows[1].through?.depth, 1);
+    expect(whole.rows[2].through?.depth, 1);
+    expect(whole.rows[3].through?.depth, 0);
+
+    final childFolded = ChatFamilyRows(members, {'first'});
+    expect(childFolded.indices, {'root': 0, 'first': 1, 'next': 2, 'other': 3});
+    final child = childFolded.rows[1];
+    expect((child.descendants, child.opens), (1, false));
+    expect(child.foldedAttention, ChatFamilyAttention.needsInput);
+
+    final rootFolded = ChatFamilyRows(members, {'root', 'first'});
+    expect(rootFolded.rows.map((row) => row.item), ['root', 'other']);
+    expect(rootFolded.rows.first.descendants, 3);
+    expect(
+      rootFolded.rows.first.foldedAttention,
+      ChatFamilyAttention.needsInput,
+    );
+  });
+}

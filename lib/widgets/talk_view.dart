@@ -10,6 +10,7 @@ import 'package:flutter/rendering.dart';
 import '../l10n/strings.dart';
 import '../mcp/allows.dart' show refusedByAuto;
 import '../mcp/usage.dart' show CarryOn, ChatUsage, CutOff;
+import '../presentation/transcript_layout.dart';
 import '../services/agents.dart';
 import '../services/chat_files.dart';
 import '../services/chat_photos.dart';
@@ -243,7 +244,7 @@ class _TalkViewState extends State<TalkView>
     final latest = feed.latestConfirmedSeq;
     return feed.items
         .where((item) => item.seq > seq && item.seq <= latest)
-        .where(_Layout.counts)
+        .where(TranscriptLayout.counts)
         .length;
   }
 
@@ -518,7 +519,7 @@ class _TalkViewState extends State<TalkView>
   }
 
   /// What is laid out around the items, worked out once a build.
-  late _Layout _layout;
+  late TranscriptLayout<TalkMark> _layout;
 
   @override
   Widget build(BuildContext context) {
@@ -542,7 +543,7 @@ class _TalkViewState extends State<TalkView>
         ),
       );
     }
-    _layout = _Layout.of(
+    _layout = TranscriptLayout<TalkMark>.of(
       items,
       working: widget.working,
       seen: _seen,
@@ -550,6 +551,7 @@ class _TalkViewState extends State<TalkView>
       openRuns: _openRuns,
       shutRuns: _shutRuns,
       marks: widget.marks,
+      markTime: (mark) => mark.at,
       mustOpen: (item) => widget.onAllow != null && refusedByAuto(item.body),
     );
     // Opened at what came while it was left, its line at the top; else at
@@ -741,7 +743,10 @@ class _TalkViewState extends State<TalkView>
   Widget _itemTile(List<ChatItem> list, int i, int live, bool stamp) {
     final item = list[i];
     final above = i > 0 ? list[i - 1] : null;
-    final close = above != null && _small(above) && _small(item);
+    final close =
+        above != null &&
+        TranscriptLayout.isRunItem(above) &&
+        TranscriptLayout.isRunItem(item);
     final at = item.at;
     final layout = _layout;
     final run = layout.runOf[i];
@@ -968,9 +973,6 @@ class _TalkViewState extends State<TalkView>
     ),
     _ => _Note(text: item.text, error: item.body['error'] == true),
   };
-
-  static bool _small(ChatItem item) =>
-      item.kind == 'tool' || item.kind == 'thinking';
 
   /// The words a chat is told to carry on with once the limit is lifted,
   /// or after its program was cut off: the app's doing, not the user's,
@@ -3082,179 +3084,6 @@ class _Sent extends StatelessWidget {
       ),
     );
   }
-}
-
-/// A run of two or more tools used one after another.
-class _Run {
-  final int start;
-  final int end;
-  final bool trailing;
-  final bool mustOpen;
-  final String id;
-
-  const _Run({
-    required this.start,
-    required this.end,
-    required this.trailing,
-    required this.mustOpen,
-    required this.id,
-  });
-}
-
-/// What a chat's items are laid out with, besides themselves: their runs
-/// of tools, folded into a line each; the day each day begins with; and
-/// where what came while the chat was left begins.
-class _Layout {
-  final List<ChatItem> items;
-  final bool working;
-  final Set<String> openRuns;
-  final Set<String> shutRuns;
-
-  /// Each item in a run, by its index.
-  final List<_Run?> runOf;
-
-  /// The day an item begins, for its pill.
-  final Map<int, DateTime> dayAt;
-
-  /// The first item come since the chat was left, and how many came.
-  final int? newAt;
-  final int newCount;
-
-  /// The marks above each item, and those after them all.
-  final Map<int, List<TalkMark>> marksAt;
-  final List<TalkMark> footMarks;
-
-  _Layout._(
-    this.items, {
-    required this.working,
-    required this.openRuns,
-    required this.shutRuns,
-    required this.runOf,
-    required this.dayAt,
-    required this.newAt,
-    required this.newCount,
-    required this.marksAt,
-    required this.footMarks,
-  });
-
-  factory _Layout.of(
-    List<ChatItem> items, {
-    required bool working,
-    required int? seen,
-    required int end,
-    required Set<String> openRuns,
-    required Set<String> shutRuns,
-    required List<TalkMark> marks,
-    required bool Function(ChatItem) mustOpen,
-  }) {
-    final runOf = List<_Run?>.filled(items.length, null);
-    for (var i = 0; i < items.length; i++) {
-      if (!_TalkViewState._small(items[i])) continue;
-      var j = i;
-      while (j + 1 < items.length && _TalkViewState._small(items[j + 1])) {
-        j++;
-      }
-      final run = items.sublist(i, j + 1);
-      // Folded only where there are tools enough to be worth a line.
-      if (run.where((item) => item.kind == 'tool').length >= 2) {
-        final r = _Run(
-          start: i,
-          end: j,
-          trailing: j == items.length - 1,
-          mustOpen: run.any(mustOpen),
-          id: items[i].id,
-        );
-        for (var k = i; k <= j; k++) {
-          runOf[k] = r;
-        }
-      }
-      i = j;
-    }
-    final layout = _Layout._(
-      items,
-      working: working,
-      openRuns: openRuns,
-      shutRuns: shutRuns,
-      runOf: runOf,
-      dayAt: {},
-      newAt: null,
-      newCount: 0,
-      marksAt: {},
-      footMarks: const [],
-    );
-    // A pill where a day begins, among what is shown.
-    final days = <int, DateTime>{};
-    DateTime? last;
-    for (var i = 0; i < items.length; i++) {
-      final at = items[i].at;
-      if (at == null || layout.hidden(i)) continue;
-      if (last == null || !DateUtils.isSameDay(last, at)) {
-        days[i] = at;
-      }
-      last = at;
-    }
-    // What came between the last read and the chat's opening, the agent's
-    // words and questions counted; nothing for a chat not read here before.
-    int? newAt;
-    var newCount = 0;
-    if (seen != null) {
-      for (var i = 0; i < items.length; i++) {
-        final item = items[i];
-        if (item.seq <= seen || item.seq > end) continue;
-        if (item.kind != 'user') newAt ??= runOf[i]?.start ?? i;
-        if (counts(item)) newCount++;
-      }
-      if (newAt == null) newCount = 0;
-    }
-    // Each mark above the first item said after it: one walk of both in
-    // time, as the items are in order. Above a folded run, its head.
-    final marksAt = <int, List<TalkMark>>{};
-    final byTime = [...marks]..sort((a, b) => a.at.compareTo(b.at));
-    var m = 0;
-    for (var i = 0; i < items.length && m < byTime.length; i++) {
-      final at = items[i].at;
-      if (at == null) continue;
-      final shownAt = layout.hidden(i) ? runOf[i]!.start : i;
-      while (m < byTime.length && byTime[m].at.isBefore(at)) {
-        (marksAt[shownAt] ??= []).add(byTime[m++]);
-      }
-    }
-    return _Layout._(
-      items,
-      working: working,
-      openRuns: openRuns,
-      shutRuns: shutRuns,
-      runOf: runOf,
-      dayAt: days,
-      newAt: newAt,
-      newCount: newCount,
-      marksAt: marksAt,
-      footMarks: byTime.sublist(m),
-    );
-  }
-
-  /// What is counted as new: the agent's words and its questions.
-  static bool counts(ChatItem item) =>
-      item.kind == 'text' || item.kind == 'ask';
-
-  /// A run is open when tapped open, when one of its tools wants the user,
-  /// and while it is the one under way, unless tapped shut.
-  bool open(_Run run) =>
-      run.mustOpen ||
-      openRuns.contains(run.id) ||
-      (run.trailing && working && !shutRuns.contains(run.id));
-
-  bool hidden(int i) {
-    final run = runOf[i];
-    return run != null && run.start != i && !open(run);
-  }
-
-  /// Whether the agent said or did anything after the user's [i]th item.
-  bool answered(int i) => i < _lastAgent;
-
-  late final int _lastAgent = items.lastIndexWhere(
-    (item) => item.kind != 'user',
-  );
 }
 
 /// One shared animation clips the run's rows in their lazy list slots.

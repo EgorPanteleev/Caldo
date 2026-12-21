@@ -23,6 +23,7 @@ import '../mcp/usage.dart';
 import '../mcp/workspace.dart' show bigContext, roughTokens;
 import '../models/task.dart';
 import '../models/task_list.dart';
+import '../presentation/chat_family_rows.dart';
 import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../services/account.dart';
@@ -1302,89 +1303,54 @@ class _Fold extends StatelessWidget {
   }
 }
 
-/// Family metadata is computed when chats, the project or folds change.
+/// Adapts the visible family to themed rows for the lazy list.
 class _ChatListRows {
   final items =
       <({Chat chat, _FamilyLines lines, int descendants, Color? foldColour})>[];
-  final indices = <String, int>{};
+  final Map<String, int> indices;
 
-  _ChatListRows(List<(Chat, int)> family, Set<String> folded) {
-    final ends = List.filled(family.length, family.length);
-    final priority = List.filled(family.length, 0);
-    final descendantsPriority = List.filled(family.length, 0);
-    int attention(ChatState state) => switch (state) {
-      ChatState.asking || ChatState.yourTurn => 3,
-      ChatState.failed => 2,
-      ChatState.limited => 1,
-      _ => 0,
-    };
-    for (var i = family.length - 1; i >= 0; i--) {
-      final depth = family[i].$2;
-      var end = i + 1;
-      while (end < family.length && family[end].$2 > depth) {
-        final score = priority[end];
-        if (score > priority[i]) priority[i] = score;
-        end = ends[end];
-      }
-      ends[i] = end;
-      descendantsPriority[i] = priority[i];
-      final own = attention(family[i].$1.state);
-      if (own > priority[i]) priority[i] = own;
-    }
-    final shown = <(int, int, Color?)>[];
+  _ChatListRows._(ChatFamilyRows<Chat> visible) : indices = visible.indices {
     Color? colour;
-    for (var i = 0; i < family.length;) {
-      final (chat, depth) = family[i];
-      if (depth == 0) colour = _chatColour(chat);
-      final end = ends[i];
-      shown.add((i, end - i - 1, colour));
-      i = folded.contains(chat.id) ? end : i + 1;
-    }
-    // A row's lines continue to each successively shallower sibling.
-    // Share that chain with nearby rows instead of looking ahead while scrolling.
-    final branches = List<_FamilyBranch?>.filled(shown.length, null);
-    _FamilyBranch? branch;
-    for (var i = shown.length - 1; i >= 0; i--) {
-      final depth = family[shown[i].$1].$2;
-      while (branch != null && branch.depth > depth) {
-        branch = branch.next;
-      }
-      branches[i] = branch;
-      if (branch?.depth == depth) branch = branch!.next;
-      branch = _FamilyBranch(depth, branch);
-    }
-    for (final (i, (at, descendants, colour)) in shown.indexed) {
-      final (chat, depth) = family[at];
-      final opens = descendants > 0 && !folded.contains(chat.id);
-      indices[chat.id] = i;
+    for (final row in visible.rows) {
+      if (row.depth == 0) colour = _chatColour(row.item);
       items.add((
-        chat: chat,
-        descendants: descendants,
-        foldColour: opens || descendants == 0
-            ? null
-            : switch (descendantsPriority[at]) {
-                3 => AppColors.overdue,
-                2 => AppColors.danger,
-                1 => AppColors.limit,
-                _ => null,
-              },
+        chat: row.item,
+        descendants: row.descendants,
+        foldColour: switch (row.foldedAttention) {
+          ChatFamilyAttention.needsInput => AppColors.overdue,
+          ChatFamilyAttention.failed => AppColors.danger,
+          ChatFamilyAttention.limited => AppColors.limit,
+          ChatFamilyAttention.none => null,
+        },
         lines: _FamilyLines(
-          depth: depth,
-          through: branches[i],
-          opens: opens,
-          folds: descendants > 0,
+          depth: row.depth,
+          through: row.through,
+          opens: row.opens,
+          folds: row.descendants > 0,
           colour: colour,
         ),
       ));
     }
   }
-}
 
-class _FamilyBranch {
-  final int depth;
-  final _FamilyBranch? next;
-
-  const _FamilyBranch(this.depth, this.next);
+  factory _ChatListRows(List<(Chat, int)> family, Set<String> folded) =>
+      _ChatListRows._(
+        ChatFamilyRows([
+          for (final (chat, depth) in family)
+            (
+              item: chat,
+              id: chat.id,
+              depth: depth,
+              attention: switch (chat.state) {
+                ChatState.asking ||
+                ChatState.yourTurn => ChatFamilyAttention.needsInput,
+                ChatState.failed => ChatFamilyAttention.failed,
+                ChatState.limited => ChatFamilyAttention.limited,
+                _ => ChatFamilyAttention.none,
+              },
+            ),
+        ], folded),
+      );
 }
 
 /// The lines tying a subchat to the chat above it: down from its parent's
@@ -1396,7 +1362,7 @@ class _FamilyLines extends StatelessWidget {
   final int depth;
 
   /// Generations whose line runs on through this row to one below.
-  final _FamilyBranch? through;
+  final ChatFamilyBranch? through;
 
   /// Whether its own subchats are listed under it.
   final bool opens;
@@ -1441,7 +1407,7 @@ class _FamilyLines extends StatelessWidget {
 
 class _FamilyPainter extends CustomPainter {
   final int depth;
-  final _FamilyBranch? through;
+  final ChatFamilyBranch? through;
   final bool opens;
   final bool folds;
   final Color colour;
