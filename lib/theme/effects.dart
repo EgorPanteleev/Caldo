@@ -133,6 +133,14 @@ enum Surface {
   /// project colour, with secondary text as the fallback.
   subchatLines(SurfaceGroup.chat, palette: 'muted', effects: false),
 
+  /// The flat tint over the Gallery sheet where a thumbnail is still absent.
+  galleryPlaceholders(
+    SurfaceGroup.chat,
+    palette: 'text',
+    fill: 0.08,
+    effects: false,
+  ),
+
   /// The words, and the quieter words beside them.
   text(SurfaceGroup.colours, palette: 'text', owns: true, effects: false),
   muted(SurfaceGroup.colours, palette: 'muted', owns: true, effects: false),

@@ -335,6 +335,7 @@ class _SurfacesPreview extends StatelessWidget {
     Surface.actionBars => _actionBars(context, p),
     Surface.messageBar || Surface.sendButton => _messageBar(context, p),
     Surface.usageLimit => _usageLimit(context, p),
+    Surface.galleryPlaceholders => _galleryPlaceholder(context),
     Surface.panel => _panel(context, p),
     Surface.calendar => _calendar(context, p),
     Surface.bubble || Surface.chatCards => _chat(context, p),
@@ -345,6 +346,27 @@ class _SurfacesPreview extends StatelessWidget {
     Surface.signals => _signals(context, p),
     _ => _schedule(context, p),
   };
+
+  Widget _galleryPlaceholder(BuildContext context) {
+    final fill = gallerySheetColourOf(context);
+    final colour = GalleryPlaceholder.colourOver(
+      context,
+      fill,
+      look: context.watch<SettingsProvider>().shownLook,
+    );
+    return ColoredBox(
+      color: fill,
+      child: Center(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox.square(
+            dimension: 110,
+            child: GalleryPlaceholder(colour),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _ground(Widget child) {
     final target = unusedPipeline != null ? Surface.bar : surface;
@@ -1894,6 +1916,7 @@ const _surfaceIcons = {
   Surface.bubble: Icons.chat_bubble_outline_rounded,
   Surface.chatCards: Icons.build_circle_outlined,
   Surface.subchatLines: Icons.subdirectory_arrow_right_rounded,
+  Surface.galleryPlaceholders: Icons.image_outlined,
   Surface.text: Icons.text_fields_rounded,
   Surface.muted: Icons.short_text_rounded,
   Surface.faint: Icons.notes_rounded,
@@ -2152,7 +2175,9 @@ class _SurfacePage extends StatelessWidget {
             },
           ),
           // Let through at it, blurred or not: the dim is black at half.
-          if (surface.effects || surface == Surface.outlines)
+          if (surface.effects ||
+              surface == Surface.outlines ||
+              surface == Surface.galleryPlaceholders)
             _LookSlider(
               icon: Icons.opacity_rounded,
               title: s.fx('p_opacity'),

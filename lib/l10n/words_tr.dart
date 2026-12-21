@@ -1005,6 +1005,7 @@ const Map<String, Object> tr = {
   'fx_surface_bubble': "Mesajlarınız",
   'fx_surface_chatCards': "Sohbet kartları",
   'fx_surface_subchatLines': "Alt sohbet bağlantı çizgileri",
+  'fx_surface_galleryPlaceholders': "Galeri yer tutucuları",
   'fx_subchatProjectColour': "Proje rengi",
   'fx_surface_signals': "Sinyal renkleri",
   'fx_signalsHint': "İki temada da aynı.",

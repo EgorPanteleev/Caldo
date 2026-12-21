@@ -29,6 +29,7 @@ import 'package:caldo/widgets/colour_selector.dart';
 import 'package:caldo/widgets/day_sheet.dart';
 import 'package:caldo/widgets/day_hours.dart';
 import 'package:caldo/widgets/control_motion.dart';
+import 'package:caldo/widgets/gallery_placeholder.dart';
 import 'package:caldo/widgets/glass.dart';
 import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/put_off.dart';
@@ -949,6 +950,8 @@ void main() {
     await tester.tap(find.text('Surfaces'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Frost'), 200);
+    await tester.ensureVisible(find.text('Frost'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Frost'));
     await tester.pumpAndSettle();
 
@@ -1308,6 +1311,57 @@ void main() {
       isNull,
     );
     expect(find.text('Project colour'), findsNWidgets(2));
+  });
+
+  testWidgets('Appearance previews, saves and resets Gallery placeholders', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    final settings = tester
+        .element(find.byType(SettingsScreen))
+        .read<SettingsProvider>();
+    for (final name in ['Appearance', 'Surfaces']) {
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+    }
+    final row = find.text('Gallery placeholders');
+    await tester.scrollUntilVisible(
+      row,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final sample = find.byType(GalleryPlaceholder);
+    final built = tester.widget<GalleryPlaceholder>(sample).colour;
+
+    await tester.tap(find.text('Colour'));
+    await tester.pumpAndSettle();
+    final shade = find.byKey(shadeSquareKey);
+    await tester.tapAt(tester.getBottomLeft(shade) + const Offset(5, -5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<GalleryPlaceholder>(sample).colour, isNot(built));
+
+    final opacity = find.byType(Slider);
+    await tester.tapAt(tester.getCenter(opacity));
+    await tester.pumpAndSettle();
+    final saved = (await tester.runAsync(SettingsProvider.exported))!;
+    final reloaded = Look.fromStorage(saved['app_look']);
+    const surface = Surface.galleryPlaceholders;
+    final colour = reloaded.colourOf(surface, Brightness.dark)!;
+    expect(ListStyle.idOf(colour), '#000000');
+    expect(colour.a, closeTo(0.5, 0.05));
+    expect(reloaded.colourOf(surface, Brightness.light), isNull);
+
+    await tester.tap(find.text('Back to default'));
+    await tester.pumpAndSettle();
+    expect(settings.look.colourOf(surface, Brightness.dark), isNull);
+    expect(tester.widget<GalleryPlaceholder>(sample).colour, built);
   });
 
   testWidgets('Appearance previews, saves and resets selected tab icons', (

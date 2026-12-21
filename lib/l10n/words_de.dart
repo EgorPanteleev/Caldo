@@ -1031,6 +1031,7 @@ const Map<String, Object> de = {
   'fx_surface_bubble': "Deine Nachrichten",
   'fx_surface_chatCards': "Karten im Chat",
   'fx_surface_subchatLines': "Verbindungslinien für Unterchats",
+  'fx_surface_galleryPlaceholders': "Galerie-Platzhalter",
   'fx_subchatProjectColour': "Projektfarbe",
   'fx_surface_signals': "Signalfarben",
   'fx_signalsHint': "In beiden Designs gleich.",
