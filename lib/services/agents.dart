@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:caldo_chat/caldo_chat.dart' show ChatItem;
+import 'package:caldo_chat/caldo_chat.dart'
+    show ChatInput, ChatItem, ChatOverview;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -31,6 +32,7 @@ import 'chat_photos.dart';
 import 'chat_unread.dart';
 import 'desktop.dart';
 import 'sealing.dart' show Sealing;
+import 'supabase_chats.dart';
 import 'sync.dart';
 import 'talk_feed.dart';
 import 'task_dispatch.dart';
@@ -421,63 +423,67 @@ class Chat {
     _ => ChatState.asked,
   };
 
-  factory Chat.fromJson(Map json) => Chat(
-    id: json['id'] as String,
-    workerId: json['worker_id'] as String?,
-    agent: json['agent'] as String,
-    title: json['title'] as String? ?? '',
-    model: json['model'] as String?,
-    effort: json['effort'] as String?,
-    dir: json['dir'] as String?,
-    permission: json['permission'] as String?,
-    plugins: json['plugins'] == null ? null : _strings(json['plugins']),
-    skills: _strings(json['skills']),
-    rules: [
-      for (final r in json['rules'] as List? ?? const [])
-        if (r is Map) (name: '${r['name'] ?? ''}', body: '${r['body'] ?? ''}'),
-    ],
-    allowSets: _strings(json['allow_sets']),
-    roles: _strings(json['roles']),
-    prompt: json['prompt'] as String? ?? '',
-    preface: json['preface'] as String?,
-    firstMessageExcerpt: json['first_message_excerpt'] as String? ?? '',
-    taskUuid: json['task_uuid'] as String?,
-    state: _stateOf(json['state'] as String?),
-    note: json['note'] as String?,
-    cols: json['cols'] as int? ?? 80,
-    rows: json['rows'] as int? ?? 24,
-    session: json['session'] as String?,
-    updatedAt: DateTime.parse(json['updated_at'] as String).toLocal(),
-    createdAt: switch (json['created_at']) {
-      final String at => DateTime.parse(at).toLocal(),
-      _ => null,
-    },
-    inChat: json['mode'] == 'chat',
-    usage: ChatUsage.of(json['usage']),
-    account: json['account'] as String?,
-    pinnedAt: switch (json['pinned_at']) {
-      final String at => DateTime.parse(at).toLocal(),
-      _ => null,
-    },
-    muted: json['muted'] == true,
-    carryOn: json['carry_on'] == true,
-    projectId: json['project_id'] as String?,
-    // The list reads only these two of the project (`ChatListSource`).
-    projectName: switch (json['project']) {
-      {'name': final String name} when name.isNotEmpty => name,
-      _ => switch (json['project_name']) {
-        final String name when name.isNotEmpty => name,
+  factory Chat.fromJson(Map json) {
+    final chat = ChatOverview(json);
+    return Chat(
+      id: chat.id,
+      workerId: chat.workerId,
+      agent: chat.agent,
+      title: chat.title,
+      model: chat.model,
+      effort: json['effort'] as String?,
+      dir: chat.dir,
+      permission: json['permission'] as String?,
+      plugins: json['plugins'] == null ? null : _strings(json['plugins']),
+      skills: _strings(json['skills']),
+      rules: [
+        for (final r in json['rules'] as List? ?? const [])
+          if (r is Map)
+            (name: '${r['name'] ?? ''}', body: '${r['body'] ?? ''}'),
+      ],
+      allowSets: _strings(json['allow_sets']),
+      roles: _strings(json['roles']),
+      prompt: chat.prompt,
+      preface: json['preface'] as String?,
+      firstMessageExcerpt: chat.firstMessageExcerpt,
+      taskUuid: json['task_uuid'] as String?,
+      state: _stateOf(chat.state),
+      note: json['note'] as String?,
+      cols: json['cols'] as int? ?? 80,
+      rows: json['rows'] as int? ?? 24,
+      session: json['session'] as String?,
+      updatedAt: DateTime.parse(json['updated_at'] as String).toLocal(),
+      createdAt: switch (json['created_at']) {
+        final String at => DateTime.parse(at).toLocal(),
         _ => null,
       },
-    },
-    projectColour: switch (json['project']) {
-      {'colour': final String colour} => colour,
-      _ => json['project_colour'] as String?,
-    },
-    parentId: json['parent_id'] as String?,
-    context: json['context'] as String? ?? '',
-    notes: json['notes'] as String? ?? '',
-  );
+      inChat: chat.mode == 'chat',
+      usage: ChatUsage.of(json['usage']),
+      account: json['account'] as String?,
+      pinnedAt: switch (json['pinned_at']) {
+        final String at => DateTime.parse(at).toLocal(),
+        _ => null,
+      },
+      muted: json['muted'] == true,
+      carryOn: json['carry_on'] == true,
+      projectId: chat.projectId,
+      // The list reads only these two of the project (`ChatListSource`).
+      projectName: switch (json['project']) {
+        {'name': final String name} when name.isNotEmpty => name,
+        _ => switch (json['project_name']) {
+          final String name when name.isNotEmpty => name,
+          _ => null,
+        },
+      },
+      projectColour: switch (json['project']) {
+        {'colour': final String colour} => colour,
+        _ => json['project_colour'] as String?,
+      },
+      parentId: chat.parentId,
+      context: json['context'] as String? ?? '',
+      notes: json['notes'] as String? ?? '',
+    );
+  }
 
   int get _listPriority => pinned
       ? 0
@@ -2784,15 +2790,17 @@ class Agents extends ChangeNotifier {
             client.auth.currentUser?.id != user) {
           throw StateError('The account changed.');
         }
-        await client.from('chat_in').insert({
-          'chat_id': chat,
-          'kind': kind,
-          'data': ?data,
-          'cols': ?cols,
-          'rows': ?rows,
-          'key': key,
-          if (sentFiles.isNotEmpty) 'files': sentFiles,
-        });
+        await SupabaseChats(client).enqueue(
+          ChatInput(
+            chat: chat,
+            kind: kind,
+            key: key,
+            data: data,
+            cols: cols,
+            rows: rows,
+            files: sentFiles,
+          ),
+        );
       } catch (_) {
         if (kept) over?.unsaid(key);
         rethrow;

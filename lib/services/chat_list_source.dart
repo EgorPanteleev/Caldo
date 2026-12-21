@@ -1,12 +1,12 @@
 import 'package:supabase/supabase.dart';
 
-import '../utils/chat_title.dart';
 import 'chat_list_history.dart';
+import 'supabase_chats.dart';
 
 class ChatListSource {
-  final SupabaseClient _client;
+  final SupabaseChats _chats;
 
-  ChatListSource(this._client);
+  ChatListSource(SupabaseClient client) : _chats = SupabaseChats(client);
 
   /// The chats' columns the app reads. The project a chat began in is
   /// kept whole in its row, its info and instructions too — tens of
@@ -43,14 +43,11 @@ class ChatListSource {
     project: page.project,
   );
 
-  Future<List<ChatListRow>> readHistory(List<String> ids) =>
-      readWithFirstMessage(
-        (excerpt) async => _client
-            .from('chats')
-            .select('$_chatColumns$excerpt')
-            .inFilter('id', ids)
-            .limit(1, referencedTable: 'chat_pulls'),
-      );
+  Future<List<ChatListRow>> readHistory(List<String> ids) => _chats.readList(
+    _chatColumns,
+    (query) async =>
+        query.inFilter('id', ids).limit(1, referencedTable: 'chat_pulls'),
+  );
 
   Future<List<ChatListRow>> _readPage({
     required int limit,
@@ -58,8 +55,8 @@ class ChatListSource {
     ChatListKey? until,
     bool open = false,
     String? project,
-  }) => readWithFirstMessage((excerpt) async {
-    var query = _client.from('chats').select('$_chatColumns$excerpt');
+  }) => _chats.readList(_chatColumns, (rows) async {
+    var query = rows;
     if (open) query = query.not('state', 'in', '(ended,failed)');
     if (project != null) query = query.eq('project_id', project);
     if (before != null) {

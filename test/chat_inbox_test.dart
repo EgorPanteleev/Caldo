@@ -4,12 +4,16 @@ import 'dart:io';
 import 'package:caldo/mcp/agents.dart';
 import 'package:caldo/mcp/book.dart';
 import 'package:caldo/mcp/chat_inbox.dart';
+import 'package:caldo/mcp/chat_tools.dart';
 import 'package:caldo/mcp/remote.dart';
 import 'package:caldo/mcp/scoped_worker.dart';
 import 'package:caldo/mcp/talk.dart';
 import 'package:caldo/mcp/terminal.dart';
 import 'package:caldo/mcp/task_lookup.dart';
 import 'package:caldo/mcp/worker.dart';
+import 'package:caldo/services/agents.dart';
+import 'package:caldo/services/chat_list_source.dart';
+import 'package:caldo_chat/caldo_chat.dart' show ChatInput;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -38,7 +42,7 @@ IFS= read -r unused
 ''';
 
 class _InboxServer {
-  _InboxServer({bool started = false}) {
+  _InboxServer({bool started = false, this.legacy = false}) {
     row['delivery_started'] = started;
   }
 
@@ -49,7 +53,11 @@ class _InboxServer {
     'kind': 'line',
     'data': 'Tell me the time.',
   };
+  final bool legacy;
   final events = <String>[];
+  final sent = <Map<String, dynamic>>[];
+  final chatSelects = <String>[];
+  bool lacksExcerpt = false;
   String? issue;
   bool pending = true;
   bool loseAcknowledgement = false;
@@ -73,6 +81,13 @@ class _InboxServer {
           http.Response(jsonEncode(value), 200, request: request);
       switch (method) {
         case 'chat_inbox_open':
+          if (legacy) {
+            return http.Response(
+              '{"code":"PGRST202","message":"Missing function"}',
+              404,
+              request: request,
+            );
+          }
           events.add('open');
           return answer(true);
         case 'chat_inbox_schedule':
@@ -104,6 +119,25 @@ class _InboxServer {
           }
           pending = false;
           return answer(true);
+        case 'chat_later' when legacy:
+          return answer([]);
+        case 'chat_in' when request.method == 'POST':
+          final input = jsonDecode(request.body) as Map<String, dynamic>;
+          sent.add(input);
+          row
+            ..clear()
+            ..addAll({
+              'id': 42 + sent.length,
+              if (!legacy) 'delivery_started': false,
+              ...input,
+            });
+          pending = true;
+          return http.Response('', 201, request: request);
+        case 'chat_in' when legacy && request.method == 'GET':
+          return answer([if (pending) row]);
+        case 'chat_in' when legacy && request.method == 'DELETE':
+          pending = false;
+          return http.Response('', 204, request: request);
         case 'chats':
           if (request.method == 'GET' &&
               request.url.queryParameters['state'] == 'eq.new') {
@@ -111,6 +145,15 @@ class _InboxServer {
             return answer([]);
           }
           if (request.method == 'GET' && chatRow != null) {
+            final select = request.url.queryParameters['select'] ?? '';
+            chatSelects.add(select);
+            if (lacksExcerpt && select.contains('first_message_excerpt')) {
+              return http.Response(
+                '{"code":"42703","message":"column first_message_excerpt does not exist"}',
+                400,
+                request: request,
+              );
+            }
             return answer([chatRow]);
           }
           if (request.method == 'PATCH') {
@@ -183,6 +226,101 @@ class _OpeningTalk extends Talk {
 }
 
 void main() {
+  for (final legacy in [false, true]) {
+    test(
+      'app and CLI enqueue rows the ${legacy ? 'legacy' : 'durable'} inbox reads',
+      () async {
+        final server = _InboxServer(legacy: legacy)..pending = false;
+        final agents = Agents.instance..clientForTest = server.client;
+        addTearDown(() async {
+          agents.clientForTest = null;
+          await server.client.dispose();
+        });
+        final desk = SupabaseChatDesk(_Remote(server.client));
+        final delivered = <ChatCommand>[];
+        final inbox = ChatInbox(
+          _worker,
+          apply: (command, begin) async {
+            await begin();
+            delivered.add(command);
+          },
+          report: (_, _) => fail('The worker can deliver both commands.'),
+          log: (_) {},
+        );
+
+        await agents.line(_chat, 'From Flutter');
+        expect((await inbox.read(server.client, {_chat})).more, isTrue);
+        final appKey = server.sent.single['key'];
+        expect(
+          appKey,
+          isA<String>().having((v) => v.isNotEmpty, 'present', isTrue),
+        );
+        expect(server.sent.single, {
+          'chat_id': _chat,
+          'kind': 'line',
+          'key': appKey,
+          'data': 'From Flutter',
+        });
+
+        const sender = {'chat': null, 'title': null, 'waits': false};
+        const files = [
+          {'name': 'note.txt', 'key': 'example'},
+        ];
+        await desk.send(
+          const ChatInput(
+            chat: _chat,
+            kind: 'line',
+            key: 'cli-dedup-key',
+            data: 'From MCP',
+            sender: sender,
+            files: files,
+          ),
+        );
+        expect((await inbox.read(server.client, {_chat})).more, isTrue);
+        expect(server.sent.last, {
+          'chat_id': _chat,
+          'kind': 'line',
+          'key': 'cli-dedup-key',
+          'data': 'From MCP',
+          'sender': sender,
+          'files': files,
+        });
+        expect(delivered, [
+          for (final (index, row) in server.sent.indexed)
+            {'id': 43 + index, if (!legacy) 'delivery_started': false, ...row},
+        ]);
+        expect(server.pending, isFalse);
+      },
+    );
+  }
+
+  test('app and CLI lists retry old rows with their own projections', () async {
+    final server = _InboxServer()
+      ..lacksExcerpt = true
+      ..chatRow = {
+        'id': _chat,
+        'agent': 'codex',
+        'state': 'finished',
+        'mode': 'chat',
+        'prompt': 'Legacy opening',
+        'updated_at': '2026-11-25T10:00:00Z',
+      };
+    addTearDown(server.client.dispose);
+    final app = ChatListSource(server.client);
+    final cli = SupabaseChatDesk(_Remote(server.client));
+
+    final appRow = (await app.readHead()).recent.single;
+    final cliRow = (await cli.chats()).single;
+    expect(Chat.fromJson(appRow).prompt, cliRow['prompt']);
+    expect(server.chatSelects, hasLength(4));
+    expect(server.chatSelects[0], contains('first_message_excerpt'));
+    expect(server.chatSelects[2], contains('first_message_excerpt'));
+    expect(server.chatSelects[1], contains('chat_pulls'));
+    expect(server.chatSelects[3], isNot(contains('chat_pulls')));
+    expect(server.chatSelects[1], isNot(contains('first_message_excerpt')));
+    expect(server.chatSelects[3], isNot(contains('first_message_excerpt')));
+  });
+
   for (final revokedDuring in ['new', 'waiting']) {
     test(
       'revocation during $revokedDuring scan preserves openings for re-enrollment',
