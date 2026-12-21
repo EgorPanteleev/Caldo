@@ -1,18 +1,17 @@
-import 'dart:convert';
-
-import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show Locale, ThemeMode, TimeOfDay;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/holidays.dart';
-import '../db/database.dart';
 import '../l10n/strings.dart';
 import '../models/app_screen.dart';
 import '../models/task_list.dart';
 import '../services/desktop.dart';
 import '../services/reminders.dart';
 import '../services/today_widget.dart';
+import '../settings/settings_migrations.dart';
+import '../settings/settings_preferences.dart';
+import '../settings/settings_restore_journal.dart';
 import '../theme/app_theme.dart';
 import '../theme/look.dart';
 import '../theme/look_preset.dart';
@@ -25,69 +24,6 @@ export '../models/app_screen.dart';
 /// calendar week starts on, whether completed tasks stay visible, and when a
 /// task is allowed to interrupt.
 class SettingsProvider extends ChangeNotifier {
-  static const _kStartScreen = 'start_screen';
-  static const _kHiddenScreens = 'hidden_screens';
-  static const _kThemeMode = 'theme_mode';
-  static const _kAccent = 'accent_id';
-
-  /// The ground's tint, before each surface had a colour of its own.
-  /// Only removed.
-  static const _kBackground = 'app_background';
-  static const _kLook = 'app_look';
-  static const _kLookPresets = 'look_presets';
-  static const _kLookBase = 'look_preset_base';
-  static const _kWeekStart = 'week_starts_monday';
-  static const _kShowCompleted = 'show_completed';
-  static const _kHolidayCountry = 'holiday_country';
-  static const _kShowHolidays = 'show_holidays';
-
-  /// The colour new tasks used to start in, which a setting chose before
-  /// tasks had groups. Read once, to colour the default group.
-  static const _kDefaultStyle = 'default_task_style';
-  static const _kReminders = 'reminders_enabled';
-  static const _kReminderAt = 'reminder_minutes';
-  static const _kReminderLead = 'reminder_lead';
-  static const _kFullScreen = 'full_screen_reminders';
-  static const _kClock = 'use_24_hour';
-  static const _kDeviceEvents = 'show_device_events';
-  static const _kHiddenCalendars = 'hidden_calendars';
-  static const _kLanguage = 'language';
-  static const _kLastBackup = 'last_backup';
-  static const _kAutoBackup = 'auto_backup_days';
-  static const _kBackupFolder = 'auto_backup_folder';
-  static const _kBackupFolderName = 'auto_backup_folder_name';
-  static const _kLastAutoBackup = 'last_auto_backup';
-  static const _kAutoBackupFailed = 'auto_backup_failed';
-  static const _kDayAsHours = 'day_as_hours';
-  static const _kCustomColours = 'custom_colours';
-
-  /// The settings a backup carries. The phone's own calendars are left
-  /// behind: their ids belong to the phone, and showing them needs a
-  /// permission that a new phone has not been given. So is the automatic
-  /// backup, for the same reason: its folder is one this phone was let
-  /// write into.
-  static const _portable = {
-    _kStartScreen: String,
-    _kHiddenScreens: List,
-    _kThemeMode: String,
-    _kAccent: String,
-    _kLook: String,
-    _kLookPresets: String,
-    _kLookBase: String,
-    _kWeekStart: bool,
-    _kShowCompleted: bool,
-    _kHolidayCountry: String,
-    _kShowHolidays: bool,
-    _kReminders: bool,
-    _kReminderAt: int,
-    _kReminderLead: int,
-    _kFullScreen: bool,
-    _kClock: bool,
-    _kLanguage: String,
-    _kDayAsHours: bool,
-    _kCustomColours: List,
-  };
-
   /// The screen the app opens on. Schedule out of the box: it is the one
   /// that answers "what now", which is what opening a to-do list is usually
   /// for.
@@ -353,7 +289,7 @@ class SettingsProvider extends ChangeNotifier {
 
   /// Takes the preset the app is drawn as for the one to go back to,
   /// before anything changes it: one put in force before this was kept
-  /// ([_kLookBase]) is known only while it still matches.
+  /// is known only while it still matches.
   Future<void> _holdBase() async {
     if (presetInForce case final preset? when preset.name != _baseName) {
       await _keepBase(preset.name);
@@ -363,17 +299,13 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> _keepBase(String? name) async {
     _baseName = name;
     final prefs = await SharedPreferences.getInstance();
-    name == null
-        ? await prefs.remove(_kLookBase)
-        : await prefs.setString(_kLookBase, name);
+    await SettingsPreferences.lookBase.write(prefs, name);
   }
 
   Future<void> _keepPresets(List<LookPreset> presets) async {
     _presets = presets;
     final prefs = await SharedPreferences.getInstance();
-    presets.isEmpty
-        ? await prefs.remove(_kLookPresets)
-        : await prefs.setString(_kLookPresets, LookPreset.toStorage(presets));
+    await SettingsPreferences.savePresets(prefs, presets);
     notifyListeners();
   }
 
@@ -419,10 +351,8 @@ class SettingsProvider extends ChangeNotifier {
   /// which is worse than the setting not existing.
   static Future<AppScreen> storedStartScreen() async {
     final prefs = await SharedPreferences.getInstance();
-    return _opensOn(
-      _startScreenFromString(prefs.getString(_kStartScreen)),
-      _screensFrom(prefs.getStringList(_kHiddenScreens)),
-    );
+    final (:chosen, :hidden) = SettingsPreferences.navigation(prefs);
+    return _opensOn(chosen, hidden);
   }
 
   /// Puts the stored settings where a background isolate needs them — the
@@ -447,8 +377,8 @@ class SettingsProvider extends ChangeNotifier {
       await recoverBackupSettings();
       _read(prefs);
     }
-    await _taskColourToGroup(prefs);
-    await _lookAsEffects(prefs);
+    await SettingsMigrations.taskColourToGroup(prefs);
+    await SettingsMigrations.retireBackground(prefs);
     await _holdBase();
     S.use(languageInForce);
     Dates.use24Hour = use24Hour;
@@ -462,63 +392,50 @@ class SettingsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// A new task takes its group's colour now; a colour of its own on every
-  /// task added would hide the group's. The setting it used to take one from
-  /// is gone, and what it said is kept as the colour of the default group,
-  /// where new tasks land when no group is chosen — so they come out in the
-  /// colour they always have.
-  static Future<void> _taskColourToGroup(SharedPreferences prefs) async {
-    final colour = prefs.getString(_kDefaultStyle);
-    if (colour == null) return;
-    final db = AppDatabase.instance;
-    final lists = await db.getLists();
-    if (lists.isNotEmpty) {
-      await db.updateList(TaskList.oldest(lists).copyWith(styleId: colour));
-    }
-    await prefs.remove(_kDefaultStyle);
-  }
-
-  /// Lets go of the background kept before each surface had a colour of
-  /// its own: its grain, read into the look once, is gone too.
-  Future<void> _lookAsEffects(SharedPreferences prefs) async {
-    if (prefs.containsKey(_kBackground)) await prefs.remove(_kBackground);
-  }
-
   void _read(SharedPreferences prefs) {
-    _startScreen = _startScreenFromString(prefs.getString(_kStartScreen));
-    _hiddenScreens = _screensFrom(prefs.getStringList(_kHiddenScreens));
-    _themeMode = _themeModeFromString(prefs.getString(_kThemeMode));
-    _accent = AppAccent.byId(prefs.getString(_kAccent));
-    _look = Look.current = Look.fromStorage(prefs.get(_kLook));
-    _presets = LookPreset.fromStorage(prefs.get(_kLookPresets));
-    _baseName = prefs.getString(_kLookBase);
-    _weekStartsMonday = prefs.getBool(_kWeekStart) ?? _weekStartsMonday;
-    _showCompleted = prefs.getBool(_kShowCompleted) ?? _showCompleted;
-    _showHolidays = prefs.getBool(_kShowHolidays) ?? _showHolidays;
-    _holidayCountry = prefs.getString(_kHolidayCountry);
-    _reminders = prefs.getBool(_kReminders) ?? _reminders;
-    _reminderMinutes = prefs.getInt(_kReminderAt) ?? _reminderMinutes;
-    _reminderLead = prefs.getInt(_kReminderLead) ?? _reminderLead;
-    _fullScreen = prefs.getBool(_kFullScreen) ?? _fullScreen;
-    _use24Hour = prefs.getBool(_kClock);
-    _language = prefs.getString(_kLanguage);
-    _showDeviceEvents = prefs.getBool(_kDeviceEvents) ?? _showDeviceEvents;
-    _hiddenCalendars = {...?prefs.getStringList(_kHiddenCalendars)};
-    _dayAsHours = prefs.getBool(_kDayAsHours) ?? false;
+    final (:chosen, :hidden) = SettingsPreferences.navigation(prefs);
+    _startScreen = chosen;
+    _hiddenScreens = hidden;
+    final appearance = SettingsPreferences.appearance(prefs);
+    _themeMode = appearance.theme;
+    _accent = appearance.accent;
+    _look = Look.current = appearance.look;
+    _presets = appearance.presets;
+    _baseName = appearance.baseName;
+    _weekStartsMonday =
+        SettingsPreferences.weekStart.read(prefs) ?? _weekStartsMonday;
+    _showCompleted =
+        SettingsPreferences.showCompleted.read(prefs) ?? _showCompleted;
+    _showHolidays =
+        SettingsPreferences.showHolidays.read(prefs) ?? _showHolidays;
+    _holidayCountry = SettingsPreferences.holidayCountry.read(prefs);
+    _reminders = SettingsPreferences.reminders.read(prefs) ?? _reminders;
+    _reminderMinutes =
+        SettingsPreferences.reminderAt.read(prefs) ?? _reminderMinutes;
+    _reminderLead =
+        SettingsPreferences.reminderLead.read(prefs) ?? _reminderLead;
+    _fullScreen = SettingsPreferences.fullScreen.read(prefs) ?? _fullScreen;
+    _use24Hour = SettingsPreferences.clock.read(prefs);
+    _language = SettingsPreferences.language.read(prefs);
+    _showDeviceEvents =
+        SettingsPreferences.deviceEvents.read(prefs) ?? _showDeviceEvents;
+    _hiddenCalendars = {...?SettingsPreferences.hiddenCalendars.read(prefs)};
+    _dayAsHours = SettingsPreferences.dayAsHours.read(prefs) ?? false;
     _customColours = [
-      ...?prefs
-          .getStringList(_kCustomColours)
+      ...?SettingsPreferences.customColours
+          .read(prefs)
           ?.where(ListStyle.isCustom)
           .take(_mostCustomColours),
     ];
-    final backup = prefs.getInt(_kLastBackup);
+    final backup = SettingsPreferences.lastBackup.read(prefs);
     _lastBackup = backup == null
         ? null
         : DateTime.fromMillisecondsSinceEpoch(backup);
-    _autoBackup = prefs.getInt(_kAutoBackup) ?? 0;
-    _backupFolder = prefs.getString(_kBackupFolder);
-    _backupFolderName = prefs.getString(_kBackupFolderName);
-    _autoBackupFailed = prefs.getBool(_kAutoBackupFailed) ?? false;
+    _autoBackup = SettingsPreferences.autoBackup.read(prefs) ?? 0;
+    _backupFolder = SettingsPreferences.backupFolder.read(prefs);
+    _backupFolderName = SettingsPreferences.backupFolderName.read(prefs);
+    _autoBackupFailed =
+        SettingsPreferences.autoBackupFailed.read(prefs) ?? false;
   }
 
   /// The automatic backup as stored, for deciding whether one is due
@@ -526,10 +443,10 @@ class SettingsProvider extends ChangeNotifier {
   static Future<({int every, String? folder, DateTime? last})>
   storedAutoBackup() async {
     final prefs = await SharedPreferences.getInstance();
-    final last = prefs.getInt(_kLastAutoBackup);
+    final last = SettingsPreferences.lastAutoBackup.read(prefs);
     return (
-      every: prefs.getInt(_kAutoBackup) ?? 0,
-      folder: prefs.getString(_kBackupFolder),
+      every: SettingsPreferences.autoBackup.read(prefs) ?? 0,
+      folder: SettingsPreferences.backupFolder.read(prefs),
       last: last == null ? null : DateTime.fromMillisecondsSinceEpoch(last),
     );
   }
@@ -538,7 +455,7 @@ class SettingsProvider extends ChangeNotifier {
   /// left out, and restoring puts it back to its default.
   static Future<Map<String, Object?>> exported() async {
     final prefs = await SharedPreferences.getInstance();
-    return {for (final key in _portable.keys) key: ?prefs.get(key)};
+    return SettingsPreferences.exportPortable(prefs);
   }
 
   /// Puts back the settings [values] holds and every other one to its
@@ -546,9 +463,9 @@ class SettingsProvider extends ChangeNotifier {
   /// permission, which was settled on this phone already.
   Future<void> restore(Map<String, Object?> values) async {
     final prefs = await SharedPreferences.getInstance();
-    await _storePortable(prefs, values);
+    await SettingsPreferences.restorePortable(prefs, values);
     _read(prefs);
-    await _lookAsEffects(prefs);
+    await SettingsMigrations.retireBackground(prefs);
     await _holdBase();
     S.use(languageInForce);
     Dates.use24Hour = use24Hour;
@@ -557,76 +474,18 @@ class SettingsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  static Map<String, Object?> checkBackupSettings(Map<String, Object?> values) {
-    final portable = <String, Object?>{};
-    for (final entry in _portable.entries) {
-      final value = values[entry.key];
-      if (value == null) continue;
-      final valid = switch (value) {
-        String() => entry.value == String,
-        int() => entry.value == int,
-        bool() => entry.value == bool,
-        List<Object?>() =>
-          entry.value == List && value.every((v) => v is String),
-        _ => false,
-      };
-      if (!valid) throw const FormatException('backup setting type');
-      portable[entry.key] = value;
-    }
-    return portable;
-  }
-
-  static Future<void> _storePortable(
-    SharedPreferences prefs,
+  static Map<String, Object?> checkBackupSettings(
     Map<String, Object?> values,
-  ) async {
-    for (final key in _portable.keys) {
-      final saved = await switch (values[key]) {
-        final bool v => prefs.setBool(key, v),
-        final int v => prefs.setInt(key, v),
-        final String v => prefs.setString(key, v),
-        final List<Object?> v => prefs.setStringList(key, [
-          ...v.whereType<String>(),
-        ]),
-        _ => prefs.remove(key),
-      };
-      if (!saved) throw PlatformException(code: 'restore_settings');
-    }
-  }
-
-  static Future<void> _backupRestores = Future<void>.value();
+  ) => SettingsPreferences.checkPortable(values);
 
   /// Keeps SQLite replacement, preference replay and journal cleanup in
-  /// order across confirmed restores and startup recovery. An operation's
-  /// error goes to its own caller and does not hold back the next one.
-  static Future<void> serializeBackupRestore(Future<void> Function() restore) {
-    final result = _backupRestores.then((_) => restore());
-    _backupRestores = result.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
-    return result;
-  }
+  /// order across confirmed restores and startup recovery.
+  static Future<void> serializeBackupRestore(Future<void> Function() restore) =>
+      SettingsRestoreJournal.serialize(restore);
 
-  /// Finishes a committed restore if the app stopped while writing its
-  /// preferences. A transient storage failure leaves it queued for next time.
+  /// Finishes a committed restore if the app stopped while writing preferences.
   static Future<void> recoverBackupSettings() =>
-      serializeBackupRestore(_recoverBackupSettings);
-
-  static Future<void> _recoverBackupSettings() async {
-    final db = AppDatabase.instance;
-    final pending = await db.pendingBackupSettings();
-    if (pending == null) return;
-    try {
-      await _storePortable(
-        await SharedPreferences.getInstance(),
-        Map<String, Object?>.from(jsonDecode(pending) as Map),
-      );
-      await db.finishBackupSettings(pending);
-    } on PlatformException {
-      // The SQLite journal survives a preferences write failure.
-    }
-  }
+      SettingsRestoreJournal.recover();
 
   /// Whether the phone's events are shown, and which calendars are left
   /// out, as stored — for the widget's copy, which is also written from
@@ -634,15 +493,18 @@ class SettingsProvider extends ChangeNotifier {
   static ({bool on, List<String> hidden}) storedEvents(
     SharedPreferences prefs,
   ) => (
-    on: prefs.getBool(_kDeviceEvents) ?? false,
-    hidden: prefs.getStringList(_kHiddenCalendars) ?? const [],
+    on: SettingsPreferences.deviceEvents.read(prefs) ?? false,
+    hidden: SettingsPreferences.hiddenCalendars.read(prefs) ?? const [],
   );
 
   /// Notes that a backup was saved at [when], for Settings to say so.
   Future<void> backedUp(DateTime when) async {
     _lastBackup = when;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_kLastBackup, when.millisecondsSinceEpoch);
+    await SettingsPreferences.lastBackup.write(
+      prefs,
+      when.millisecondsSinceEpoch,
+    );
     notifyListeners();
   }
 
@@ -652,15 +514,18 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> autoBackedUp(DateTime when) async {
     _autoBackupFailed = false;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_kLastAutoBackup, when.millisecondsSinceEpoch);
-    await prefs.remove(_kAutoBackupFailed);
+    await SettingsPreferences.lastAutoBackup.write(
+      prefs,
+      when.millisecondsSinceEpoch,
+    );
+    await SettingsPreferences.autoBackupFailed.write(prefs, null);
     await backedUp(when);
   }
 
   Future<void> autoBackupNotSaved() async {
     _autoBackupFailed = true;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kAutoBackupFailed, true);
+    await SettingsPreferences.autoBackupFailed.write(prefs, true);
     notifyListeners();
   }
 
@@ -668,7 +533,7 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> setAutoBackup(int days) async {
     _autoBackup = days;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_kAutoBackup, days);
+    await SettingsPreferences.autoBackup.write(prefs, days);
     notifyListeners();
   }
 
@@ -677,8 +542,8 @@ class SettingsProvider extends ChangeNotifier {
     _backupFolder = uri;
     _backupFolderName = name;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kBackupFolder, uri);
-    await prefs.setString(_kBackupFolderName, name);
+    await SettingsPreferences.backupFolder.write(prefs, uri);
+    await SettingsPreferences.backupFolderName.write(prefs, name);
     notifyListeners();
   }
 
@@ -690,7 +555,7 @@ class SettingsProvider extends ChangeNotifier {
       ..._customColours.where((c) => c != id),
     ].take(_mostCustomColours).toList();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_kCustomColours, _customColours);
+    await SettingsPreferences.customColours.write(prefs, _customColours);
     notifyListeners();
   }
 
@@ -726,52 +591,50 @@ class SettingsProvider extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     if (startScreen != null) {
       _startScreen = startScreen;
-      await prefs.setString(_kStartScreen, startScreen.name);
+      await SettingsPreferences.startScreen.write(prefs, startScreen.name);
     }
     if (hiddenScreens != null &&
         hiddenScreens.length < AppScreen.values.length) {
       _hiddenScreens = hiddenScreens;
-      await prefs.setStringList(_kHiddenScreens, [
+      await SettingsPreferences.hiddenScreens.write(prefs, [
         for (final screen in hiddenScreens) screen.name,
       ]);
     }
     if (themeMode != null) {
       _themeMode = themeMode;
-      await prefs.setString(_kThemeMode, themeMode.name);
+      await SettingsPreferences.themeMode.write(prefs, themeMode.name);
     }
     if (accent != null) {
       _accent = accent;
-      await prefs.setString(_kAccent, accent.id);
+      await SettingsPreferences.accent.write(prefs, accent.id);
     }
     if (look != null) {
       _look = Look.current = look;
       tried.value = null;
-      look.isDefault
-          ? await prefs.remove(_kLook)
-          : await prefs.setString(_kLook, look.toStorage());
+      await SettingsPreferences.saveLook(prefs, look);
     }
     if (weekStartsMonday != null) {
       _weekStartsMonday = weekStartsMonday;
-      await prefs.setBool(_kWeekStart, weekStartsMonday);
+      await SettingsPreferences.weekStart.write(prefs, weekStartsMonday);
     }
     if (showCompleted != null) {
       _showCompleted = showCompleted;
-      await prefs.setBool(_kShowCompleted, showCompleted);
+      await SettingsPreferences.showCompleted.write(prefs, showCompleted);
     }
     if (showHolidays != null) {
       _showHolidays = showHolidays;
-      await prefs.setBool(_kShowHolidays, showHolidays);
+      await SettingsPreferences.showHolidays.write(prefs, showHolidays);
     }
     if (clearHolidayCountry) {
       _holidayCountry = null;
-      await prefs.remove(_kHolidayCountry);
+      await SettingsPreferences.holidayCountry.write(prefs, null);
     } else if (holidayCountry != null) {
       _holidayCountry = holidayCountry;
-      await prefs.setString(_kHolidayCountry, holidayCountry);
+      await SettingsPreferences.holidayCountry.write(prefs, holidayCountry);
     }
     if (use24Hour != null && use24Hour != this.use24Hour) {
       _use24Hour = use24Hour;
-      await prefs.setBool(_kClock, use24Hour);
+      await SettingsPreferences.clock.write(prefs, use24Hour);
       Dates.use24Hour = use24Hour;
       // A notification already set says its time in the words it was set
       // with; set again, it says it the new way.
@@ -779,19 +642,15 @@ class SettingsProvider extends ChangeNotifier {
     }
     if (reminders != null) {
       _reminders = reminders;
-      await prefs.setBool(_kReminders, reminders);
+      await SettingsPreferences.reminders.write(prefs, reminders);
     }
     if (reminderMinutes != null) {
       _reminderMinutes = reminderMinutes;
-      await prefs.setInt(_kReminderAt, reminderMinutes);
+      await SettingsPreferences.reminderAt.write(prefs, reminderMinutes);
     }
     if (clearLanguage || (language != null && language != _language)) {
       _language = clearLanguage ? null : language;
-      if (_language == null) {
-        await prefs.remove(_kLanguage);
-      } else {
-        await prefs.setString(_kLanguage, _language!);
-      }
+      await SettingsPreferences.language.write(prefs, _language);
       // In force at once rather than when the app next draws its words: the
       // alarms are set again just below, and say what they say in it.
       S.use(languageInForce);
@@ -800,11 +659,13 @@ class SettingsProvider extends ChangeNotifier {
     }
     if (showDeviceEvents != null) {
       _showDeviceEvents = showDeviceEvents;
-      await prefs.setBool(_kDeviceEvents, showDeviceEvents);
+      await SettingsPreferences.deviceEvents.write(prefs, showDeviceEvents);
     }
     if (hiddenCalendars != null) {
       _hiddenCalendars = hiddenCalendars;
-      await prefs.setStringList(_kHiddenCalendars, [...hiddenCalendars]);
+      await SettingsPreferences.hiddenCalendars.write(prefs, [
+        ...hiddenCalendars,
+      ]);
     }
     // The widget reads the phone's events itself, as it is drawn, but which
     // of them are wanted comes on its copy.
@@ -813,15 +674,15 @@ class SettingsProvider extends ChangeNotifier {
     }
     if (dayAsHours != null) {
       _dayAsHours = dayAsHours;
-      await prefs.setBool(_kDayAsHours, dayAsHours);
+      await SettingsPreferences.dayAsHours.write(prefs, dayAsHours);
     }
     if (reminderLead != null) {
       _reminderLead = reminderLead;
-      await prefs.setInt(_kReminderLead, reminderLead);
+      await SettingsPreferences.reminderLead.write(prefs, reminderLead);
     }
     if (fullScreenReminders != null) {
       _fullScreen = fullScreenReminders;
-      await prefs.setBool(_kFullScreen, fullScreenReminders);
+      await SettingsPreferences.fullScreen.write(prefs, fullScreenReminders);
     }
     if (hiddenScreens != null ||
         themeMode != null ||
@@ -849,24 +710,4 @@ class SettingsProvider extends ChangeNotifier {
     lead: _reminderLead,
     fullScreen: _fullScreen,
   );
-
-  static AppScreen _startScreenFromString(String? value) =>
-      AppScreen.values.asNameMap()[value] ?? AppScreen.schedule;
-
-  static Set<AppScreen> _screensFrom(List<String>? names) {
-    final byName = AppScreen.values.asNameMap();
-    final screens = {
-      for (final name in names ?? const <String>[])
-        if (byName[name] != null) byName[name]!,
-    };
-    return screens.length < AppScreen.values.length ? screens : const {};
-  }
-
-  ThemeMode _themeModeFromString(String? value) {
-    return switch (value) {
-      'light' => ThemeMode.light,
-      'system' => ThemeMode.system,
-      _ => ThemeMode.dark,
-    };
-  }
 }
