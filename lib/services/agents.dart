@@ -5,7 +5,6 @@ import 'dart:math';
 import 'package:caldo_chat/caldo_chat.dart' show ChatItem;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:path/path.dart' as p;
 import 'package:supabase/supabase.dart';
 
@@ -22,6 +21,7 @@ import '../utils/chat_title.dart';
 import '../utils/platform.dart';
 import 'account.dart';
 import 'agent_catalog_source.dart';
+import 'agents_watch.dart';
 import 'attachments.dart';
 import 'chat_files.dart';
 import 'chat_line.dart';
@@ -680,12 +680,19 @@ class Agents extends ChangeNotifier {
   Future<void> Function(String chat, Map<String, Object?> fields)?
   changeForTest;
 
-  RealtimeChannel? _channel;
-  RealtimeChannel? _accountsChannel;
-  RealtimeChannel? _pullsChannel;
-  AppLifecycleListener? _lifecycle;
-  Timer? _every;
-  int _watching = 0;
+  late final _watch = AgentsWatch(
+    accountChanges: Listenable.merge([
+      Account.instance.email,
+      Account.instance.server,
+    ]),
+    client: () => _client,
+    refresh: ({required recheckWorkers}) =>
+        unawaited(load(recheckWorkers: recheckWorkers)),
+    readProjects: () => unawaited(loadProjects()),
+    changed: _heardRow,
+    reloadAccounts: _reloadAccounts,
+    redraw: notifyListeners,
+  );
 
   final _taskDelivery = TaskDispatchDelivery(AppDatabase.instance);
   final _taskRequests = <String, TaskDispatch>{};
@@ -767,93 +774,14 @@ class Agents extends ChangeNotifier {
   /// The list read once ahead of being looked at, as the app opens: the
   /// tab, first opened, then shows it at once rather than a spinner.
   void readAhead() {
-    if (loaded || _watching > 0 || _client == null) return;
+    if (loaded || _watch.watching || _client == null) return;
     unawaited(load());
   }
 
   /// Kept up to date while anything is looking: the tab, an open chat.
-  void watch() {
-    if (_watching++ > 0) return;
-    unawaited(load(recheckWorkers: true));
-    unawaited(loadProjects());
-    final client = _client;
-    if (client == null) return;
-    final user = client.auth.currentUser?.id;
-    _lifecycle = AppLifecycleListener(
-      onResume: () => unawaited(load(recheckWorkers: true)),
-    );
-    _channel = client
-        .channel('caldo-agents')
-        .onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: 'chats',
-          callback: (change) {
-            if (identical(client, _client) &&
-                client.auth.currentUser?.id == user) {
-              _changed(_chatRows, change);
-            }
-          },
-        )
-        .onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: 'workers',
-          callback: (change) => _changed(_workerRows, change),
-        )
-        .subscribe();
-    // A channel of its own, so a server without the table yet costs only
-    // this.
-    _accountsChannel = client
-        .channel('caldo-agent-accounts')
-        .onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: 'agent_accounts',
-          callback: (_) {
-            _accountsLater?.cancel();
-            _accountsLater = Timer(
-              const Duration(milliseconds: 250),
-              () => unawaited(_reloadAccounts()),
-            );
-          },
-        )
-        .subscribe();
-    _pullsChannel = client
-        .channel('caldo-agent-pulls')
-        .onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: 'chat_pulls',
-          callback: (_) => _soon(),
-        )
-        .subscribe();
-    // Whether a worker is there is told by time passing, not by a change:
-    // the list is drawn again as it passes, and read again now and then in
-    // case realtime dropped a change.
-    var ticks = 0;
-    _every = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (++ticks % 4 == 0) {
-        unawaited(load());
-      } else {
-        notifyListeners();
-      }
-    });
-  }
+  void watch() => _watch.watch();
 
-  void unwatch() {
-    if (--_watching > 0) return;
-    _every?.cancel();
-    _every = null;
-    _lifecycle?.dispose();
-    _lifecycle = null;
-    for (final channel in [_channel, _accountsChannel, _pullsChannel]) {
-      if (channel != null) unawaited(_client?.removeChannel(channel));
-    }
-    _channel = null;
-    _accountsChannel = null;
-    _pullsChannel = null;
-  }
+  void unwatch() => _watch.unwatch();
 
   /// The rows [chats] and [workers] were made from, by id, so a change
   /// heard by realtime is laid over the row it changes. A row's large
@@ -873,7 +801,7 @@ class Agents extends ChangeNotifier {
     final deleted = change.eventType == PostgresChangeEvent.delete;
     final row = deleted ? change.oldRecord : change.newRecord;
     final id = row['id'];
-    if (id is! String) return _soon();
+    if (id is! String) return _watch.refreshSoon();
     try {
       final was = rows[id];
       if (deleted) {
@@ -883,7 +811,7 @@ class Agents extends ChangeNotifier {
         if (isChat) _history.changed(id, row);
         // An update of a row not read yet may omit fields that did not change.
         if (was == null && change.eventType == PostgresChangeEvent.update) {
-          return _soon();
+          return _watch.refreshSoon();
         }
         final merged = {...?was, ...row};
         if (mapEquals(was, merged)) return;
@@ -903,7 +831,7 @@ class Agents extends ChangeNotifier {
       _announceRows();
     } catch (_) {
       // A row this app cannot read: the whole list, read afresh, says.
-      _soon();
+      _watch.refreshSoon();
     }
   }
 
@@ -964,6 +892,9 @@ class Agents extends ChangeNotifier {
   /// A change to the `chats` or `workers` table, as realtime would hand it.
   @visibleForTesting
   void heard(String table, PostgresChangePayload change) =>
+      _heardRow(table, change);
+
+  void _heardRow(String table, PostgresChangePayload change) =>
       _changed(table == 'chats' ? _chatRows : _workerRows, change);
 
   void _workersFromRows() =>
@@ -986,15 +917,6 @@ class Agents extends ChangeNotifier {
         chats: chats.map((chat) => (id: chat.id, title: chat.name)),
       ),
     );
-  }
-
-  Timer? _later;
-
-  /// A few changes at once — a worker setting a chat's state as it starts
-  /// — make one read.
-  void _soon() {
-    _later?.cancel();
-    _later = Timer(const Duration(milliseconds: 250), load);
   }
 
   SupabaseClient? _listClient;
@@ -1174,7 +1096,7 @@ class Agents extends ChangeNotifier {
 
   /// Read again after an account changed, even if a previous snapshot was
   /// already on its way when the worker published the change.
-  Future<void> _reloadAccounts() async {
+  Future<void> _reloadAccounts(bool Function() current) async {
     final client = _client;
     final owner = client?.auth.currentUser?.id;
     final reading = _readingAccounts;
@@ -1183,12 +1105,11 @@ class Agents extends ChangeNotifier {
         reading.owner == owner) {
       await reading.future;
     }
-    if (identical(client, _client) && client?.auth.currentUser?.id == owner) {
+    if (current()) {
       await readAccounts();
     }
   }
 
-  Timer? _accountsLater;
   ({SupabaseClient client, String? owner, Future<bool> future})?
   _readingAccounts;
 
@@ -1367,7 +1288,12 @@ class Agents extends ChangeNotifier {
     final client = _client;
     if (client == null) return;
     try {
-      projects = _byName(await AgentCatalogSource(client).readProjects());
+      final owner = client.auth.currentUser?.id;
+      final rows = await AgentCatalogSource(client).readProjects();
+      if (!identical(client, _client) || client.auth.currentUser?.id != owner) {
+        return;
+      }
+      projects = _byName(rows);
       notifyListeners();
     } catch (_) {
       // A server without the table yet: no projects to choose.
