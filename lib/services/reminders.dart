@@ -15,7 +15,6 @@ import 'package:timezone/timezone.dart' as tz;
 import '../l10n/strings.dart';
 import '../models/special_day.dart';
 import '../models/task.dart';
-import '../models/task_agenda.dart';
 import '../models/task_list.dart';
 import '../theme/app_theme.dart' show AppColors;
 import '../utils/dates.dart';
@@ -23,6 +22,7 @@ import '../utils/days.dart';
 import '../utils/platform.dart';
 import 'background.dart';
 import 'desktop.dart';
+import 'reminder_planner.dart';
 
 /// Puts a notification on each dated task, at the minute it is due.
 ///
@@ -79,15 +79,6 @@ class Reminders {
   /// was set to say and when — so a sync only touches the ones that changed.
   /// Null until the first sync, which clears whatever an earlier run left.
   Map<int, String>? _standing;
-
-  /// How far ahead reminders are set — the same window the agenda loads, since
-  /// that is what they are set from. Android caps how many alarms one app may
-  /// hold, and a task two months out does not need its alarm booked today:
-  /// every save re-syncs, so the window keeps moving forward on its own.
-  static const _horizon = Duration(days: taskAgendaDays + 1);
-
-  /// The most alarms held at once, soonest first.
-  static const _limit = 60;
 
   static const _channelId = 'caldo_reminders';
 
@@ -390,21 +381,15 @@ class Reminders {
       final wanted = <int, (DateTime, Task, String)>{};
       final special = <int, (DateTime, SpecialDay, String)>{};
       if (_enabled) {
-        final now = DateTime.now();
-        final until = now.add(_horizon);
-        final due = <(DateTime, Task)>[];
-        for (final task in tasks) {
-          final at = whenToAnnounce(
-            task,
-            _allDayMinutes,
-            lead: _lead,
-            zone: tz.local,
-          );
-          if (at == null || at.isBefore(now) || at.isAfter(until)) continue;
-          due.add((at, task));
-        }
-        due.sort((a, b) => a.$1.compareTo(b.$1));
-        for (final (at, task) in due.take(_limit)) {
+        final plan = ReminderPlanner.plan(
+          tasks,
+          days,
+          now: DateTime.now(),
+          zone: tz.local,
+          allDayMinutes: _allDayMinutes,
+          lead: _lead,
+        );
+        for (final (:at, :task) in plan.tasks) {
           final body = describe(task, at);
           wanted[task.id!] = (
             at,
@@ -412,43 +397,31 @@ class Reminders {
             '${at.millisecondsSinceEpoch}|${task.title}|$body|$_exact|$_fullScreen|${_colourOf(task)}|${S.current.code}|${task.occurrence}',
           );
         }
-        final today = dayOf(now);
-        for (final day in days) {
-          if (!day.remind || day.id == null) continue;
-          final on = day.nextFrom(today);
-          final at = tz.TZDateTime(
-            tz.local,
-            on.year,
-            on.month,
-            on.day,
-            0,
-            _allDayMinutes,
-          );
-          // Today's hour has gone by: it was announced, or the day was
-          // made after it. Next year's is out of reach either way.
-          if (at.isBefore(now)) continue;
-          if (at.isAfter(until)) continue;
-          special[specialBase + day.id!] = (
+        for (final (:at, :day, :event) in plan.specialDays) {
+          special[specialBase + event.id!] = (
             at,
-            day,
-            '${at.millisecondsSinceEpoch}|${day.name}|${_specialBody(day, on)}|$_exact|${S.current.code}',
+            event,
+            '${at.millisecondsSinceEpoch}|${event.name}|${_specialBody(event, day)}|$_exact|${S.current.code}',
           );
         }
       }
 
-      var standing = _standing;
-      if (standing == null || rebookPending) {
+      final changes = ReminderPlanner.changes(_standing, {
+        for (final item in special.entries) item.key: item.value.$3,
+        for (final item in wanted.entries) item.key: item.value.$3,
+      }, rebookPending: rebookPending);
+      if (changes.reset != ReminderReset.none) {
         _alarms.clear();
         if (onDesktop) {
           _arm();
-          if (!rebookPending) await _plugin.cancelAll();
+          if (changes.reset == ReminderReset.initial) await _plugin.cancelAll();
         } else {
           await _plugin.cancelAllPendingNotifications();
         }
-        standing = _standing = {};
+        _standing = {};
       }
-      for (final id in [...standing.keys]) {
-        if ((wanted[id]?.$3 ?? special[id]?.$3) == standing[id]) continue;
+      final standing = _standing!;
+      for (final id in changes.cancel) {
         await _cancel(id);
         standing.remove(id);
       }
@@ -488,7 +461,9 @@ class Reminders {
         zone: tz.local,
       );
       final now = DateTime.now();
-      if (at == null || at.isBefore(now) || at.isAfter(now.add(_horizon))) {
+      if (at == null ||
+          at.isBefore(now) ||
+          at.isAfter(now.add(ReminderPlanner.horizon))) {
         return;
       }
       await _schedule(task.id!, at, task);
@@ -679,50 +654,18 @@ class Reminders {
   static String snoozeLabel(int minutes) =>
       minutes < 60 ? S.current.snoozeMinutes(minutes) : S.current.snoozeHour;
 
-  /// When [task] should be announced, or null if it never should — it has no
-  /// date, it is already done, it is [Task.silent], or it has no id to hang
-  /// an alarm on.
-  ///
-  /// [lead] is how far ahead a timed task is announced when it does not say
-  /// for itself. An all-day task takes only whole days of its own lead and
-  /// none of the default: it is announced at [allDayMinutes] on its day, or
-  /// on a day before, and "fifteen minutes before nine" on a day it has no
-  /// time on would be a reminder set off by nothing.
-  ///
-  /// Public because it is the one piece of this with a decision in it, and a
-  /// test can check it without a device.
+  /// The alarm time for a task, with platform settings supplied by the caller.
   static DateTime? whenToAnnounce(
     Task task,
     int allDayMinutes, {
     int lead = 0,
     tz.Location? zone,
-  }) {
-    if (task.id == null || task.done) return null;
-    final snoozed = task.snoozedUntil;
-    if (snoozed != null) return DateTime.fromMillisecondsSinceEpoch(snoozed);
-    final before = task.remindBefore;
-    if (before != null && before < 0) return null;
-    if (task.dueDate case final day?) {
-      final days = (before ?? 0) ~/ Duration.minutesPerDay;
-      final alarmDay = CivilDate.of(
-        DateTime.utc(day.year, day.month, day.day - days),
-      );
-      // Resolve the wall time in the alarm zone. If the entire date was
-      // skipped, there is no alarm instant for that day.
-      final at = zone == null
-          ? alarmDay.atLocal(minutes: allDayMinutes)
-          : tz.TZDateTime(
-              zone,
-              alarmDay.year,
-              alarmDay.month,
-              alarmDay.day,
-              0,
-              allDayMinutes,
-            );
-      return CivilDate.of(at) == alarmDay ? at : null;
-    }
-    return task.due?.subtract(Duration(minutes: before ?? lead));
-  }
+  }) => ReminderPlanner.whenToAnnounce(
+    task,
+    allDayMinutes,
+    lead: lead,
+    zone: zone,
+  );
 
   /// What the notification says under the title, from where [at] stands:
   /// a task announced a day early is due tomorrow, and one snoozed past its
