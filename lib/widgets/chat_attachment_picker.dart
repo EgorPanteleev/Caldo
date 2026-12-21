@@ -71,9 +71,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   double _safeTop = 0;
   double _peak = 0;
   double _lowest = 0;
-  bool _expanded = false;
   bool _pulled = false;
-  double _growth = 0;
   Drag? _handleDrag;
   // The library may change while a page is in flight, for example when the
   // app resumes after Android changes which photos it can see.
@@ -298,7 +296,6 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   void _beginPull() {
     _extent.stop();
     _pulled = false;
-    _growth = 0;
   }
 
   void _pullDown(double delta, {required bool dismissible}) {
@@ -316,25 +313,19 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
 
   double _scrollUp(double delta) {
     if (_closing) return 0;
-    // Take back a downward pull before scrolling into the photos.
-    final resumeAt = _pulled ? _peak : 0.0;
-    if (_extra < resumeAt) {
-      final before = _extra;
-      final next = math.min(before - delta, resumeAt);
-      _extent.value = next;
-      delta += _contentRise(next) - _contentRise(before);
-      if (next < resumeAt) return delta;
-    }
-    _pulled = false;
-    final before = _extra;
-    final growth = math.min(-delta / 2, _maximum - before);
-    if (growth <= 0) return delta;
-    final next = before + growth;
+    if (_extra >= _maximum) return delta;
+    // Keep the first row with the sheet. Account for the growing top inset
+    // so the photos move by the finger's travel all the way to full height.
+    final rise = _contentRise(_extra) - delta;
+    final fullRise = _maximum - _safeTop;
+    final next = rise >= fullRise
+        ? _maximum
+        : rise <= 0
+        ? rise
+        : rise * _maximum / fullRise;
     _extent.value = next;
-    _growth += growth;
-    // The sheet already carries the photos part of the finger's distance.
-    // Give the grid the rest, accounting for the changing status inset.
-    return delta + _contentRise(next) - _contentRise(before);
+    if (next >= _peak) _pulled = false;
+    return next == _maximum ? fullRise - rise : 0;
   }
 
   bool _endPull(
@@ -344,14 +335,9 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   }) {
     if (_closing) return true;
     if (!_pulled) {
-      if (cancelled || velocity < 0) return false;
-      if (_extra >= _maximum || _growth >= math.min(64.0, _maximum / 4)) {
-        _expanded = true;
-        _settle(_maximum);
-        return false;
-      }
-      // A short upward drag leaves the sheet and photos where it released.
-      return velocity > 0;
+      // Partial expansion ends where the finger lifts. The open grid
+      // still flings normally.
+      return !cancelled && velocity > 0 && _extra < _maximum;
     }
     _pulled = false;
     final pull = _peak - _extra;
@@ -363,7 +349,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
         return true;
       }
     }
-    _settle(_expanded ? _maximum : 0);
+    _settle(_peak.clamp(_minimum, _maximum));
     return true;
   }
 
@@ -400,7 +386,6 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
 
   void _setReturnHeight(double height) {
     if (height != _extra) _extent.value = height;
-    if (height == 0) _expanded = false;
   }
 
   void _backToCompact() {

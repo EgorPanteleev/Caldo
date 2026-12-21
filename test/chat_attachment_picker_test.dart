@@ -194,7 +194,7 @@ void main() {
     expect(camera.opened, 1);
     expect(camera.disposed, 0);
 
-    await tester.drag(find.byKey(chatGalleryGridKey), const Offset(0, -360));
+    await tester.drag(find.byKey(chatGalleryGridKey), const Offset(0, -480));
     await tester.pumpAndSettle();
     expect(camera.disposed, 1);
 
@@ -518,7 +518,7 @@ void main() {
     expect(tester.getTopLeft(heading).dy, closeTo(compact, 1));
     expect(back, findsNothing);
 
-    await tester.drag(grid, const Offset(0, -160));
+    await tester.drag(grid, const Offset(0, -350));
     await tester.pumpAndSettle();
     expect(back, findsOneWidget);
     final down = await tester.startGesture(tester.getCenter(grid));
@@ -614,7 +614,7 @@ void main() {
     final grid = find.byKey(chatGalleryGridKey);
     final heading = find.text(s.attachmentGallery);
     final compact = tester.getTopLeft(heading).dy;
-    await tester.drag(grid, const Offset(0, -250));
+    await tester.drag(grid, const Offset(0, -400));
     await tester.pumpAndSettle();
     final scroll = tester.widget<CustomScrollView>(grid).controller!;
     expect(scroll.offset, greaterThan(120));
@@ -694,7 +694,7 @@ void main() {
     );
     final grid = find.byKey(chatGalleryGridKey);
     expect(tester.getTopLeft(grid).dy, greaterThan(24));
-    await tester.drag(grid, const Offset(0, -180));
+    await tester.drag(grid, const Offset(0, -320));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(grid).dy, closeTo(24, 1));
     expect(tester.getTopLeft(find.byTooltip('Back')).dy, greaterThan(24));
@@ -719,7 +719,7 @@ void main() {
     expect(heading, findsNothing);
   });
 
-  testWidgets('the first upward drag scrolls as the Gallery grows', (
+  testWidgets('the first row rises with the sheet before the grid scrolls', (
     tester,
   ) async {
     final ids = [for (var i = 0; i < 60; i++) '$i'];
@@ -732,19 +732,26 @@ void main() {
     final scroll = tester.widget<CustomScrollView>(grid).controller!;
     final heading = find.text(s.attachmentGallery);
     final initial = tester.getTopLeft(heading).dy;
+    final firstRow = tile('0');
+    final rowStart = tester.getTopLeft(firstRow).dy;
     final drag = await tester.startGesture(tester.getCenter(grid));
     await drag.moveBy(const Offset(0, -22));
     await drag.moveBy(const Offset(0, -55));
     await tester.pump();
-    expect(scroll.offset, greaterThan(0));
+    expect(scroll.offset, 0);
     final growing = tester.getTopLeft(heading).dy;
     expect(growing, lessThan(initial));
+    expect(
+      tester.getTopLeft(firstRow).dy,
+      closeTo(rowStart + growing - initial, 0.1),
+    );
 
-    await drag.moveBy(const Offset(0, -500));
+    final toFull = tester.getTopLeft(grid).dy;
+    await drag.moveBy(Offset(0, -(toFull + 40)));
     await tester.pump();
     final expanded = tester.getTopLeft(heading).dy;
     expect(expanded, lessThan(growing));
-    expect(scroll.offset, greaterThan(0));
+    expect(scroll.offset, closeTo(40, 0.1));
     await drag.moveBy(Offset(0, scroll.offset + 80));
     await tester.pump();
     expect(scroll.offset, closeTo(0, 0.1));
@@ -804,12 +811,12 @@ void main() {
     await tester.pump();
     final partial = tester.getTopLeft(heading).dy;
     expect(partial, lessThan(compact));
-    expect(released, greaterThan(0));
+    expect(released, 0);
     await tester.pumpAndSettle();
     expect(scroll.offset, closeTo(released, 0.1));
     expect(tester.getTopLeft(heading).dy, closeTo(partial, 0.1));
 
-    await tester.drag(grid, const Offset(0, -250));
+    await tester.drag(grid, const Offset(0, -320));
     await tester.pumpAndSettle();
     final expanded = tester.getTopLeft(heading).dy;
     expect(expanded, lessThan(partial));
@@ -821,7 +828,7 @@ void main() {
     expect(tester.getTopLeft(heading).dy, closeTo(expanded, 0.1));
   });
 
-  testWidgets('touch stops expansion before the next drag claims the grid', (
+  testWidgets('a second upward drag resumes from the first release', (
     tester,
   ) async {
     final ids = [for (var i = 0; i < 60; i++) '$i'];
@@ -839,13 +846,15 @@ void main() {
 
     final heading = find.text(s.attachmentGallery);
     final released = tester.getTopLeft(heading).dy;
-    await tester.pump(const Duration(milliseconds: 80));
-    final interrupted = tester.getTopLeft(heading).dy;
-    expect(interrupted, lessThan(released));
-    final next = await tester.startGesture(tester.getCenter(grid));
     await tester.pump(const Duration(milliseconds: 350));
-    expect(tester.getTopLeft(heading).dy, closeTo(interrupted, 0.1));
-    await next.cancel();
+    expect(tester.getTopLeft(heading).dy, closeTo(released, 0.1));
+    final next = await tester.startGesture(tester.getCenter(grid));
+    await next.moveBy(const Offset(0, -22));
+    await next.moveBy(const Offset(0, -25));
+    await tester.pump();
+    expect(tester.getTopLeft(heading).dy, lessThan(released - 20));
+    expect(tester.widget<CustomScrollView>(grid).controller!.offset, 0);
+    await next.up();
   });
 
   testWidgets('Gallery dismissal waits for release and can be reversed', (
@@ -904,7 +913,7 @@ void main() {
     await drag.moveBy(const Offset(0, 90));
     await tester.pump();
     expect(tester.getTopLeft(heading).dy, greaterThan(initial + 64));
-    await drag.moveBy(const Offset(0, -340));
+    await drag.moveBy(const Offset(0, -400));
     await tester.pump();
     final grid = tester.widget<CustomScrollView>(
       find.byKey(chatGalleryGridKey),
