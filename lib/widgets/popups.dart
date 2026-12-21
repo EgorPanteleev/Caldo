@@ -1,10 +1,9 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
 import '../theme/effects.dart';
 import '../theme/look.dart';
+import 'popup_placement.dart';
 import 'surface_box.dart';
 
 /// What rises over a screen drawn as Settings › Appearance › Surfaces has
@@ -403,38 +402,20 @@ class _MessageMenuLayout extends SingleChildLayoutDelegate {
 
   _MessageMenuLayout(this.anchor, this.insets, this.progress, this.alignRight);
 
-  EdgeInsets get _margins => insets + const EdgeInsets.all(8);
-
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
-    final room = constraints.deflate(_margins);
-    return BoxConstraints.tightFor(
-      width: math.min(216, room.maxWidth),
-    ).copyWith(maxHeight: room.maxHeight, minHeight: 0);
+    return PopupPlacement.messageMenuConstraints(constraints, insets);
   }
 
   @override
   Offset getPositionForChild(Size size, Size child) {
-    final margins = _margins;
-    final right = math.max(
-      margins.left,
-      size.width - margins.right - child.width,
-    );
-    final bottom = math.max(
-      margins.top,
-      size.height - margins.bottom - child.height,
-    );
-    final below = anchor.bottom + 6;
-    final above = anchor.top - 6 - child.height;
-    final opensBelow = below <= bottom || above < margins.top;
-    final y =
-        (opensBelow ? below : above) + (opensBelow ? -8 : 8) * (1 - progress);
-    return Offset(
-      (alignRight ? anchor.right - child.width : anchor.left).clamp(
-        margins.left,
-        right,
-      ),
-      y.clamp(margins.top, bottom),
+    return PopupPlacement.messageMenu(
+      size: size,
+      child: child,
+      anchor: anchor,
+      insets: insets,
+      progress: progress,
+      alignRight: alignRight,
     );
   }
 
@@ -505,38 +486,24 @@ class _IslandPopupRoute<T> extends DimmedPopupRoute<T> {
     const radius = Radius.circular(20);
     return LayoutBuilder(
       builder: (context, box) {
-        final bottom = safe.bottom + 8;
-        final available = math.max(0.0, box.maxHeight - safe.top - bottom);
-        // Keep enough room to scroll if the window was shortened.
-        final top = anchor.top
-            .clamp(safe.top, safe.top + math.max(0.0, available - 96))
-            .toDouble();
-        final availableWidth = math.max(
-          0.0,
-          box.maxWidth - safe.horizontal - 16,
+        final bounds = PopupPlacement.islandPopup(
+          size: box.biggest,
+          anchor: anchor,
+          safe: safe,
         );
-        final width = math.min(anchor.width, availableWidth);
-        final minLeft = safe.left + 8;
-        // Fit the popup before positioning it in case the anchor has moved
-        // off-screen while the window was resized.
-        final left = anchor.left
-            .clamp(minLeft, minLeft + (availableWidth - width))
-            .toDouble();
         return Stack(
           children: [
             Positioned(
-              top: top,
-              left: left,
-              width: width,
+              top: bounds.top,
+              left: bounds.left,
+              width: bounds.width,
               child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: math.max(0.0, box.maxHeight - top - bottom),
-                ),
+                constraints: BoxConstraints(maxHeight: bounds.height),
                 child: AnimatedBuilder(
                   animation: animation,
                   builder: (context, child) => ClipRRect(
                     clipper: IslandReveal(
-                      anchor.shift(Offset(-left, -top)),
+                      anchor.shift(-bounds.topLeft),
                       Curves.easeOutCubic.transform(animation.value),
                       radius: radius,
                     ),
@@ -767,35 +734,19 @@ class _CornerLayout extends SingleChildLayoutDelegate {
 
   _CornerLayout(this.anchor, this.padding, this.progress);
 
-  static const _edge = 8.0;
-
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      BoxConstraints.loose(
-        (padding + const EdgeInsets.all(_edge)).deflateSize(
-          constraints.biggest,
-        ),
-      );
+      PopupPlacement.cornerMenuConstraints(constraints, padding);
 
   @override
   Offset getPositionForChild(Size size, Size child) {
-    final left = padding.left + _edge;
-    // Only clear of the status bar: a head's islands stand closer to it
-    // than the sides' margin.
-    final top = padding.top;
-    final x = (anchor.right - child.width).clamp(
-      left,
-      math.max(left, size.width - padding.right - _edge - child.width),
+    return PopupPlacement.cornerMenu(
+      size: size,
+      child: child,
+      anchor: anchor,
+      padding: padding,
+      progress: progress,
     );
-    final y = anchor.top.clamp(
-      top,
-      math.max(top, size.height - padding.bottom - _edge - child.height),
-    );
-    return Offset.lerp(
-      Offset(anchor.right - child.width, anchor.top),
-      Offset(x.toDouble(), y.toDouble()),
-      progress,
-    )!;
   }
 
   @override
