@@ -229,6 +229,8 @@ const Map<String, Object> be = {
   'attachmentNoPhotos': "Няма фота і відэа",
   'attachmentPhotoAccessHint':
       "Дазвольце доступ, каб убачыць нядаўнія фота і відэа.",
+  'attachmentPlayVideo': "Прайграць відэа",
+  'attachmentPauseVideo': "Прыпыніць відэа",
   'attachmentReadFailed': "Не ўдалося адкрыць некаторыя ўкладанні.",
   'attachmentMissing': "Няма на гэтым тэлефоне",
   'attachmentMissingDesktop': "Няма на гэтым камп’ютары",

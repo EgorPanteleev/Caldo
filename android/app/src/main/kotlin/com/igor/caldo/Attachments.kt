@@ -1,8 +1,10 @@
 package com.igor.caldo
 
+import android.Manifest.permission.CAMERA
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -29,8 +31,8 @@ import java.util.UUID
  * come from the system's photo picker, which needs no permission; files
  * from the document picker, which reaches Drive as readily as Downloads; a
  * photo taken there and then from the camera app, which is handed a file
- * of ours to write into. Caldo asks for no camera permission, and an app
- * that does not declare it may start the camera app without it.
+ * of ours to write into. Android requires the same camera permission for
+ * the Gallery preview and for handing off to the camera app.
  *
  * Opening one hands it to whatever app reads its type, through a
  * [FileProvider] that serves [dir] and nothing else.
@@ -39,6 +41,7 @@ class Attachments(private val activity: Activity) {
     /** The pick waiting on a picker, and where the camera is writing. */
     private var answer: MethodChannel.Result? = null
     private var shot: File? = null
+    private var cameraAnswer: ((Boolean) -> Unit)? = null
     val gallery = AttachmentGallery(activity, ::copyPicked)
 
     val dir: File
@@ -47,12 +50,44 @@ class Attachments(private val activity: Activity) {
     fun call(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "dir" -> result.success(dir.absolutePath)
-            "pick" -> pick(call.argument<String>("from")!!, result)
+            "pick" -> {
+                val from = call.argument<String>("from")!!
+                if (from == "camera") {
+                    cameraAccess(request = true) { allowed ->
+                        if (allowed) pick(from, result) else result.success(null)
+                    }
+                } else {
+                    pick(from, result)
+                }
+            }
+            "cameraAccess" -> cameraAccess(call.argument<Boolean>("request") == true) {
+                result.success(it)
+            }
             "open" -> result.success(
                 open(call.argument<String>("file")!!, call.argument<String>("mime")!!),
             )
             else -> gallery.call(call, result)
         }
+    }
+
+    private fun cameraAccess(request: Boolean, done: (Boolean) -> Unit) {
+        val allowed = activity.checkSelfPermission(CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (allowed || !request || cameraAnswer != null ||
+            !activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+        ) {
+            done(allowed)
+        } else {
+            cameraAnswer = done
+            activity.requestPermissions(arrayOf(CAMERA), ASK_CAMERA)
+        }
+    }
+
+    fun permissionAnswered(requestCode: Int, granted: Boolean): Boolean {
+        if (requestCode != ASK_CAMERA) return gallery.permissionAnswered(requestCode)
+        val done = cameraAnswer
+        cameraAnswer = null
+        done?.invoke(granted)
+        return true
     }
 
     private fun pick(from: String, result: MethodChannel.Result) {
@@ -87,7 +122,9 @@ class Attachments(private val activity: Activity) {
         val code = if (from == "camera") TAKE else PICK
         try {
             activity.startActivityForResult(intent, code)
-        } catch (_: ActivityNotFoundException) {
+        } catch (failure: RuntimeException) {
+            if (failure !is ActivityNotFoundException && failure !is SecurityException) throw failure
+            shot?.parentFile?.delete()
             shot = null
             answer = null
             result.success(null)
@@ -264,6 +301,7 @@ class Attachments(private val activity: Activity) {
         const val DIR = "attachments"
         private const val PICK = 10
         private const val TAKE = 11
+        private const val ASK_CAMERA = 13
         private const val LIMIT = 100L * 1024 * 1024
     }
 }

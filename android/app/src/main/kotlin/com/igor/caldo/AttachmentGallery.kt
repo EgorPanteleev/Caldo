@@ -44,6 +44,13 @@ class AttachmentGallery(
                 val side = (call.argument<Int>("side") ?: 2048).coerceIn(1, 2048)
                 read(result) { id?.let { image(it, side) } }
             }
+            "galleryVideo" -> {
+                val id = call.argument<String>("id")
+                result.success(
+                    id?.takeIf { it.startsWith("video:") && access() in listOf("full", "partial") }
+                        ?.let(::uriOf)?.toString(),
+                )
+            }
             "galleryPick" -> {
                 val ids = call.argument<List<String>>("ids").orEmpty()
                 copy(ids.mapNotNull(::uriOf), result)

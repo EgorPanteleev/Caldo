@@ -225,6 +225,8 @@ const Map<String, Object> kk = {
   'attachmentNoPhotos': "Фотолар мен бейнелер жоқ",
   'attachmentPhotoAccessHint':
       "Соңғы фотолар мен бейнелерді көру үшін рұқсат беріңіз.",
+  'attachmentPlayVideo': "Бейнені ойнату",
+  'attachmentPauseVideo': "Бейнені кідірту",
   'attachmentReadFailed': "Кейбір тіркемелерді ашу мүмкін болмады.",
   'attachmentMissing': "Бұл телефонда жоқ",
   'attachmentMissingDesktop': "Бұл компьютерде жоқ",

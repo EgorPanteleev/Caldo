@@ -959,6 +959,8 @@ class S {
   String get attachmentNoPhotos => _word('attachmentNoPhotos');
   String get attachmentPhotoAccessHint => _word('attachmentPhotoAccessHint');
   String get attachmentReadFailed => _word('attachmentReadFailed');
+  String get attachmentPlayVideo => _word('attachmentPlayVideo');
+  String get attachmentPauseVideo => _word('attachmentPauseVideo');
   String get attachmentMissing =>
       _word(onDesktop ? 'attachmentMissingDesktop' : 'attachmentMissing');
   String get noAppOpens =>

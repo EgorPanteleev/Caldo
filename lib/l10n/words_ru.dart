@@ -231,6 +231,8 @@ const Map<String, Object> ru = {
   'attachmentNoPhotos': "Нет фото и видео",
   'attachmentPhotoAccessHint':
       "Разрешите доступ, чтобы увидеть недавние фото и видео.",
+  'attachmentPlayVideo': "Воспроизвести видео",
+  'attachmentPauseVideo': "Приостановить видео",
   'attachmentReadFailed': "Не удалось открыть некоторые вложения.",
   'attachmentMissing': "Нет на этом телефоне",
   'attachmentMissingDesktop': "Нет на этом компьютере",
