@@ -19,9 +19,11 @@ Future<void> showPhotoViewer(
   String caption = '',
   String? time,
   Widget? action,
+  MediaOpening? opening,
 }) => showPhotoRoute(
   context,
   rootNavigator: true,
+  opening: opening,
   builder: (context) => MediaQuery.removeViewInsets(
     context: context,
     removeBottom: true,
@@ -45,25 +47,164 @@ Future<void> showPhotoRoute(
   BuildContext context, {
   required WidgetBuilder builder,
   bool rootNavigator = false,
+  MediaOpening? opening,
 }) {
   final navigator = Navigator.of(context, rootNavigator: rootNavigator);
   final themes = InheritedTheme.capture(from: context, to: navigator.context);
-  final duration = controlMotionOf(context);
+  final motion = controlMotionOf(context);
+  final duration = opening == null || motion == Duration.zero
+      ? motion
+      : const Duration(milliseconds: 260);
   return navigator.push(
     PageRouteBuilder<void>(
       transitionDuration: duration,
       reverseTransitionDuration: duration,
       pageBuilder: (context, _, _) => themes.wrap(builder(context)),
-      transitionsBuilder: (_, animation, _, child) => SlideTransition(
-        position: animation.drive(
-          Tween(
-            begin: const Offset(0, 1),
-            end: Offset.zero,
-          ).chain(CurveTween(curve: Curves.easeOutCubic)),
-        ),
-        child: child,
-      ),
+      transitionsBuilder: (_, animation, _, child) {
+        if (opening != null && duration != Duration.zero) {
+          return _MediaOpeningTransition(
+            opening: opening,
+            animation: animation,
+            child: child,
+          );
+        }
+        return SlideTransition(
+          position: animation.drive(
+            Tween(
+              begin: const Offset(0, 1),
+              end: Offset.zero,
+            ).chain(CurveTween(curve: Curves.easeOutCubic)),
+          ),
+          child: child,
+        );
+      },
     ),
+  );
+}
+
+/// A thumbnail's current bounds in the same navigator as the viewer.
+class MediaOpening {
+  final Rect bounds;
+  final ImageProvider preview;
+  final Size imageSize;
+
+  const MediaOpening._(this.bounds, this.preview, this.imageSize);
+
+  static MediaOpening? fromThumbnail(
+    BuildContext context,
+    ImageProvider preview,
+  ) {
+    if (MediaQuery.disableAnimationsOf(context)) return null;
+    final tile = context.findRenderObject();
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final overlay = navigator.overlay?.context.findRenderObject();
+    if (tile is! RenderBox || overlay is! RenderBox || !tile.hasSize) {
+      return null;
+    }
+    final bounds = MatrixUtils.transformRect(
+      tile.getTransformTo(overlay),
+      Offset.zero & tile.size,
+    );
+    if (bounds.isEmpty) return null;
+    var imageSize = bounds.size;
+    final stream = preview.resolve(createLocalImageConfiguration(context));
+    final listener = ImageStreamListener((info, _) {
+      imageSize = Size(
+        info.image.width.toDouble(),
+        info.image.height.toDouble(),
+      );
+      info.dispose();
+    }, onError: (_, _) {});
+    stream.addListener(listener);
+    stream.removeListener(listener);
+    return MediaOpening._(bounds, preview, imageSize);
+  }
+}
+
+class _MediaOpeningTransition extends StatelessWidget {
+  final MediaOpening opening;
+  final Animation<double> animation;
+  final Widget child;
+
+  const _MediaOpeningTransition({
+    required this.opening,
+    required this.animation,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final viewport = Offset.zero & constraints.biggest;
+      final imageSize = opening.imageSize;
+      final target = Alignment.center.inscribe(
+        applyBoxFit(BoxFit.contain, imageSize, viewport.size).destination,
+        viewport,
+      );
+      final source = opening.bounds;
+      final crop = applyBoxFit(BoxFit.cover, imageSize, source.size).source;
+      final covered = Alignment.center.inscribe(
+        imageSize * (source.width / crop.width),
+        source,
+      );
+      return AnimatedBuilder(
+        animation: animation,
+        child: child,
+        builder: (_, viewer) {
+          final t = Curves.easeOutCubic.transform(animation.value);
+          final closing = animation.status == AnimationStatus.reverse;
+          final flying = !closing && t < 1;
+          final frame = Rect.lerp(source, target, t)!;
+          final image = Rect.lerp(covered, target, t)!.shift(-frame.topLeft);
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Offstage(
+                offstage: flying,
+                child: FractionalTranslation(
+                  translation: Offset(0, closing ? 1 - t : 0),
+                  child: viewer,
+                ),
+              ),
+              if (flying) ...[
+                ColoredBox(color: Colors.black.withValues(alpha: t)),
+                Positioned.fromRect(
+                  rect: frame,
+                  child: ClipRRect(
+                    key: const ValueKey('gallery-media-flight'),
+                    borderRadius: BorderRadius.circular(8 * (1 - t)),
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned.fromRect(
+                          rect: image,
+                          child: Image(
+                            image: opening.preview,
+                            fit: BoxFit.fill,
+                            frameBuilder:
+                                (context, child, frame, synchronous) =>
+                                    frame != null || synchronous
+                                    ? child
+                                    : ColoredBox(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.surface,
+                                      ),
+                            errorBuilder: (context, _, _) => ColoredBox(
+                              color: Theme.of(context).colorScheme.surface,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
+      );
+    },
   );
 }
 

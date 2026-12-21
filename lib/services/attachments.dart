@@ -37,7 +37,12 @@ class Picked {
 
 enum GalleryAccess { unsupported, none, partial, full }
 
-typedef GalleryPhoto = ({String id, String name, bool video});
+typedef GalleryPhoto = ({
+  String id,
+  String name,
+  bool video,
+  Duration? duration,
+});
 typedef GalleryPage = ({
   GalleryAccess access,
   List<GalleryPhoto> photos,
@@ -117,6 +122,10 @@ class Attachments {
             id: photo['id'] as String,
             name: photo['name'] as String,
             video: photo['video'] == true,
+            duration: switch (photo['durationMs']) {
+              final int ms when ms > 0 => Duration(milliseconds: ms),
+              _ => null,
+            },
           ),
       ],
       more: page['more'] as bool,

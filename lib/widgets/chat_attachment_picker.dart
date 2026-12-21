@@ -206,7 +206,11 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   }
 
   /// Opens the media with its selection mark in the viewer's header.
-  Future<void> _view(GalleryPhoto photo, ImageProvider thumbnail) async {
+  Future<void> _view(
+    GalleryPhoto photo,
+    ImageProvider thumbnail,
+    MediaOpening? opening,
+  ) async {
     if (_busy || _viewing) return;
     _viewing = true;
     await _updateCamera();
@@ -227,6 +231,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
           preview: thumbnail,
           name: photo.name,
           action: action,
+          opening: opening,
         );
         return;
       }
@@ -239,9 +244,10 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
         context,
         image: () => image,
         preview: thumbnail,
-        previewSide: 145,
+        previewSide: opening == null ? 145 : null,
         name: photo.name,
         action: action,
+        opening: opening,
       );
       // A whole photo is many thumbnails' worth of the image cache.
       image.evict();
@@ -594,7 +600,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
           thumbnail: thumbnail,
           placeholderColour: placeholderColour,
           selection: _selection,
-          onOpen: _busy ? null : () => _view(photo, thumbnail),
+          onOpen: _busy ? null : (opening) => _view(photo, thumbnail, opening),
           onPick: _busy ? null : () => _toggle(photo.id),
         );
       },
@@ -1182,7 +1188,7 @@ class _PhotoTile extends StatefulWidget {
   final _GalleryImage thumbnail;
   final Color placeholderColour;
   final ValueListenable<List<String>> selection;
-  final VoidCallback? onOpen;
+  final ValueChanged<MediaOpening?>? onOpen;
   final VoidCallback? onPick;
 
   const _PhotoTile({
@@ -1243,7 +1249,11 @@ class _PhotoTileState extends State<_PhotoTile> {
       selected: order != null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: widget.onOpen,
+        onTap: widget.onOpen == null
+            ? null
+            : () => widget.onOpen!(
+                MediaOpening.fromThumbnail(context, widget.thumbnail),
+              ),
         onLongPress: widget.onPick,
         child: ClipRRect(
           borderRadius: _corners,
@@ -1268,20 +1278,38 @@ class _PhotoTileState extends State<_PhotoTile> {
                   ),
                 ),
                 if (widget.photo.video)
-                  const PositionedDirectional(
+                  PositionedDirectional(
                     bottom: 7,
                     start: 7,
                     child: DecoratedBox(
-                      decoration: BoxDecoration(
+                      decoration: const BoxDecoration(
                         color: Colors.black54,
                         borderRadius: BorderRadius.all(Radius.circular(4)),
                       ),
                       child: Padding(
-                        padding: EdgeInsets.all(3),
-                        child: Icon(
-                          Icons.play_arrow_rounded,
-                          size: 16,
-                          color: Colors.white,
+                        padding: const EdgeInsets.all(3),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.play_arrow_rounded,
+                              size: 16,
+                              color: Colors.white,
+                            ),
+                            if (widget.photo.duration case final duration?)
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                  end: 3,
+                                ),
+                                child: Text(
+                                  galleryVideoTime(duration),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ),
