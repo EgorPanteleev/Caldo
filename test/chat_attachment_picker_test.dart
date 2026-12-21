@@ -910,7 +910,7 @@ void main() {
     expect(tester.getTopLeft(grid).dy, closeTo(24, 0.1));
   });
 
-  testWidgets('a fast opening flick stays within one screen of photos', (
+  testWidgets('a fast opening flick keeps coasting past the first screen', (
     tester,
   ) async {
     tester.view.viewPadding = const FakeViewPadding(top: 24);
@@ -931,10 +931,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 8));
     expect(tester.getTopLeft(grid).dy, lessThan(released - 20));
 
-    await tester.pumpAndSettle();
+    for (
+      var i = 0;
+      i < 80 && position.pixels <= position.viewportDimension;
+      i++
+    ) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
     expect(tester.getTopLeft(grid).dy, closeTo(24, 0.1));
-    expect(position.pixels, greaterThan(100));
-    expect(position.pixels, lessThanOrEqualTo(position.viewportDimension + 1));
+    final pastFirstScreen = position.pixels;
+    expect(pastFirstScreen, greaterThan(position.viewportDimension + 1));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(position.pixels, greaterThan(pastFirstScreen));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('a second upward drag resumes from the first release', (
