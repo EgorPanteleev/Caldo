@@ -785,6 +785,42 @@ void main() {
     expect(tester.getTopLeft(photo).dy, closeTo(before - 4, 0.1));
   });
 
+  testWidgets('a quick short swipe keeps its offset until fully expanded', (
+    tester,
+  ) async {
+    final ids = [for (var i = 0; i < 60; i++) '$i'];
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(ids) : null,
+      (_) {},
+    );
+    final grid = find.byKey(chatGalleryGridKey);
+    final scroll = tester.widget<CustomScrollView>(grid).controller!;
+    final heading = find.text(s.attachmentGallery);
+    final compact = tester.getTopLeft(heading).dy;
+
+    await tester.fling(grid, const Offset(0, -70), 1300);
+    final released = scroll.offset;
+    await tester.pump();
+    final partial = tester.getTopLeft(heading).dy;
+    expect(partial, lessThan(compact));
+    expect(released, greaterThan(0));
+    await tester.pumpAndSettle();
+    expect(scroll.offset, closeTo(released, 0.1));
+    expect(tester.getTopLeft(heading).dy, closeTo(partial, 0.1));
+
+    await tester.drag(grid, const Offset(0, -250));
+    await tester.pumpAndSettle();
+    final expanded = tester.getTopLeft(heading).dy;
+    expect(expanded, lessThan(partial));
+    expect(tester.getTopLeft(grid).dy, closeTo(0, 0.1));
+    await tester.fling(grid, const Offset(0, -70), 1300);
+    final expandedRelease = scroll.offset;
+    await tester.pumpAndSettle();
+    expect(scroll.offset, greaterThan(expandedRelease));
+    expect(tester.getTopLeft(heading).dy, closeTo(expanded, 0.1));
+  });
+
   testWidgets('touch stops expansion before the next drag claims the grid', (
     tester,
   ) async {

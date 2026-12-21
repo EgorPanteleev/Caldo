@@ -344,13 +344,14 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   }) {
     if (_closing) return true;
     if (!_pulled) {
-      if (!cancelled &&
-          velocity >= 0 &&
-          _growth >= math.min(64.0, _maximum / 4)) {
+      if (cancelled || velocity < 0) return false;
+      if (_extra >= _maximum || _growth >= math.min(64.0, _maximum / 4)) {
         _expanded = true;
         _settle(_maximum);
+        return false;
       }
-      return false;
+      // A short upward drag leaves the sheet and photos where it released.
+      return velocity > 0;
     }
     _pulled = false;
     final pull = _peak - _extra;
