@@ -891,7 +891,7 @@ void main() {
     expect(asked.length, lessThan(ids.length));
   });
 
-  testWidgets('the Gallery loads visible thumbnails during a fling', (
+  testWidgets('fast flings defer new reads and then fill the visible rows', (
     tester,
   ) async {
     final asked = <String>{};
@@ -908,28 +908,25 @@ void main() {
     await tester.pumpAndSettle();
     final warmed = asked.toSet();
 
-    await tester.fling(grid, const Offset(0, -300), 4000);
+    final controller = tester.widget<CustomScrollView>(grid).controller!;
+    final position = controller.position as ScrollPositionWithSingleContext;
+    final start = position.pixels;
+    position.goBallistic(4000);
     for (var i = 0; i < 7; i++) {
       await tester.pump(const Duration(milliseconds: 16));
     }
 
-    final controller = tester.widget<CustomScrollView>(grid).controller!;
-    expect(controller.position.isScrollingNotifier.value, isTrue);
-    final header = tester
-        .widget<PinnedHeaderSliver>(find.byType(PinnedHeaderSliver))
-        .child!;
-    final top = tester.getBottomLeft(find.byWidget(header)).dy;
-    final bottom = tester.getBottomLeft(grid).dy;
+    expect(position.isScrollingNotifier.value, isTrue);
+    expect(position.pixels - start, greaterThan(250));
+    expect(asked, warmed);
+
+    await tester.pumpAndSettle();
     expect(
-      asked.difference(warmed).where((id) {
-        final thumbnail = tile(id);
-        if (!thumbnail.tryEvaluate()) return false;
-        final centre = tester.getCenter(thumbnail).dy;
-        return centre >= top && centre < bottom;
-      }),
+      asked
+          .difference(warmed)
+          .where((id) => tile(id).hitTestable().tryEvaluate()),
       isNotEmpty,
     );
-    await tester.pumpAndSettle();
   });
 
   testWidgets('two thumbnail reads prioritize visible tiles over the cache', (

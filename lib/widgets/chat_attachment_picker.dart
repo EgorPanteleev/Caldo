@@ -1018,8 +1018,8 @@ class _GalleryDrag extends Drag {
   }
 }
 
-/// The thumbnail queue retires offscreen work and caps concurrent reads.
-/// Let it load the visible rows even while a fling is in progress.
+/// Defer new thumbnails during fast flings on high-DPI phones. The grid
+/// warms nearby rows below this speed, with visible tiles read first.
 class _GalleryScrollPhysics extends AlwaysScrollableScrollPhysics {
   const _GalleryScrollPhysics({super.parent});
 
@@ -1032,7 +1032,7 @@ class _GalleryScrollPhysics extends AlwaysScrollableScrollPhysics {
     double velocity,
     ScrollMetrics metrics,
     BuildContext context,
-  ) => false;
+  ) => velocity.abs() > 900;
 }
 
 class _CameraTile extends StatelessWidget {
