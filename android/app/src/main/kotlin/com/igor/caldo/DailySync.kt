@@ -16,6 +16,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -96,6 +97,26 @@ class DailySync(context: Context, params: WorkerParameters) :
         private const val PATIENCE = 8 * 60_000L
 
         internal val engines = SyncEngines<MethodChannel>()
+
+        internal fun listen(context: Context, messenger: BinaryMessenger): MethodChannel {
+            // Both ways: Dart books the daily round while signed in, and the
+            // round, when it comes, is run here while this engine lives.
+            val sync = MethodChannel(messenger, "caldo/sync")
+            engines.attach(sync)
+            sync.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "foregroundReady" -> {
+                        engines.whenReady(sync) { result.success(it) }
+                        return@setMethodCallHandler
+                    }
+                    "keep" -> keep(context)
+                    "stop" -> stop(context)
+                    else -> return@setMethodCallHandler result.notImplemented()
+                }
+                result.success(null)
+            }
+            return sync
+        }
 
         /** Dart answers only after auth stops and the last token reaches disk. */
         internal fun retire(engine: MethodChannel, dispose: () -> Unit) {
