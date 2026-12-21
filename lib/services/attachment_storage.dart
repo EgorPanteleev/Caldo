@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:supabase/supabase.dart';
 
-import 'file_sync.dart';
+import 'attachment_transfer.dart';
 
 /// Use exact metadata if supported. Older Storage servers can resume the
 /// bounded name search without assuming a full page proves absence.
