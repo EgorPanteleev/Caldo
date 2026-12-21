@@ -928,13 +928,27 @@ class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
     final metrics = copyWith(
       maxScrollExtent: math.max(maxScrollExtent, pixels + travel),
     );
-    final simulation = physics.createBallisticSimulation(metrics, velocity);
-    if (simulation == null) return false;
+    final natural = physics.createBallisticSimulation(metrics, velocity);
+    if (natural == null) return false;
+    final simulation = switch (natural) {
+      ClampingScrollSimulation() => _limitOpeningFling(natural, travel),
+      _ => natural,
+    };
     beginActivity(
       DrivenScrollActivity.simulation(this, simulation, vsync: context.vsync),
     );
     _openingSample = pixels;
     return true;
+  }
+
+  Simulation _limitOpeningFling(ClampingScrollSimulation fling, double travel) {
+    // Let a fast opening flick carry into one full screen of photos.
+    // Scale distance and time together to keep its speed at release.
+    final limit = travel + (viewportDimension + travel);
+    final distance = fling.x(double.infinity) - fling.position;
+    return distance > limit
+        ? _ShorterGalleryFling(fling, limit / distance)
+        : fling;
   }
 
   @override
@@ -1025,6 +1039,23 @@ class _GalleryFlingCurve extends Curve {
     // Smoothstep with the starting slope set by the release velocity.
     return t * t * (3 - 2 * t) + initialSlope * t * rest * rest;
   }
+}
+
+class _ShorterGalleryFling extends Simulation {
+  final ClampingScrollSimulation fling;
+  final double scale;
+
+  _ShorterGalleryFling(this.fling, this.scale);
+
+  @override
+  double x(double time) =>
+      fling.position + (fling.x(time / scale) - fling.position) * scale;
+
+  @override
+  double dx(double time) => fling.dx(time / scale);
+
+  @override
+  bool isDone(double time) => fling.isDone(time / scale);
 }
 
 class _GalleryDrag extends Drag {
@@ -1461,8 +1492,15 @@ class _ThumbnailReads {
       result.complete(
         Attachments.instance.thumbnailOf(image.photo, image.side).whenComplete(
           () {
-            _reading--;
-            _next();
+            // Spread bursts of ready thumbnails across frames so a change
+            // of direction cannot hand a whole viewport to the decoder.
+            final binding = WidgetsBinding.instance;
+            binding.scheduleFrameCallback((_) {
+              binding.addPostFrameCallback((_) {
+                _reading--;
+                _next();
+              });
+            });
           },
         ),
       );
