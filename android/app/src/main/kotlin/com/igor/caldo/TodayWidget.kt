@@ -15,7 +15,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.widget.RemoteViews
-import org.json.JSONArray
 import org.json.JSONObject
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -142,15 +141,21 @@ open class TodayWidget : AppWidgetProvider() {
      * finished, or the process could be let go mid-write.
      */
     private fun tick(context: Context, id: Long, done: Boolean?, occurrence: String?) {
-        val task = task(context, id) ?: return
-        if (occurrence != null && task.optString("occurrence") != occurrence) {
-            refresh(context)
-            return
+        val prefs = prefs(context)
+        val copy = prefs.getString(KEY, null) ?: return
+        val action = when (val toggle = WidgetSnapshot(copy).toggle(
+            id, done, occurrence, today(), prefs.getBoolean(KEY_SHOW_DONE, true),
+        )) {
+            WidgetTaskAction.Missing -> return
+            WidgetTaskAction.Stale -> {
+                refresh(context)
+                return
+            }
+            is WidgetTaskAction.Toggle -> toggle
         }
-        val ticking = done ?: !task.getBoolean("done")
         val pending = goAsync()
         val main = Handler(Looper.getMainLooper())
-        val args = mutableMapOf<String, Any>("id" to id, "done" to ticking)
+        val args = mutableMapOf<String, Any>("id" to id, "done" to action.done)
         if (occurrence != null) args["occurrence"] = occurrence
         // A last drawing once Dart is done, should its copy say nothing new:
         // a card that was leaving is shown again if it has only rolled on.
@@ -160,81 +165,38 @@ open class TodayWidget : AppWidgetProvider() {
                 pending.finish()
             }
         }
-        if (!ticking) {
-            mark(context, id, false)
+        if (!action.done) {
+            editSnapshot(context) { it.mark(action) }
             main.postDelayed(write, UNSETTLE)
             return
         }
-        val prefs = prefs(context)
-        val leaves = (!task.isNull("day") && task.getString("day") < today()) ||
-            task.optBoolean("repeats") ||
-            !prefs.getBoolean(KEY_SHOW_DONE, true)
         main.postDelayed({
-            if (leaves) TodayWidgetRuns.leaving.add(id)
-            mark(context, id, true)
+            editSnapshot(context) { snapshot ->
+                val marked = snapshot.mark(action)
+                if (marked && action.leaves) WidgetTaskActions.leaving.add(action.key)
+                marked
+            }
         }, SETTLE)
-        if (leaves) {
+        if (action.leaves) {
             main.postDelayed({
-                TodayWidgetRuns.leaving.remove(id)
+                WidgetTaskActions.leaving.remove(action.key)
                 write.run()
             }, SETTLE + LEAVE)
         } else {
             main.postDelayed({
-                last(context, id)
+                editSnapshot(context) { it.moveToEnd(action) }
                 write.run()
             }, SETTLE + HOLD)
         }
     }
 
-    /** Task [id] as the copy has it. */
-    private fun task(context: Context, id: Long): JSONObject? {
-        val copy = prefs(context).getString(KEY, null) ?: return null
-        val tasks = JSONObject(copy).getJSONArray("tasks")
-        for (i in 0 until tasks.length()) {
-            if (tasks.getJSONObject(i).getLong("id") == id) return tasks.getJSONObject(i)
-        }
-        return null
-    }
-
     private fun today() = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().time)
 
-    /** Shows [id] ticked or not in the copy, ahead of Dart's own. */
-    private fun mark(context: Context, id: Long, done: Boolean) {
-        edit(context) { tasks ->
-            for (i in 0 until tasks.length()) {
-                val task = tasks.getJSONObject(i)
-                if (task.getLong("id") == id) task.put("done", done)
-            }
-        }
-    }
-
-    /**
-     * Moves [id] to the end of its day in the copy, where the app puts a
-     * task just ticked: after its day's open tasks and after every task
-     * ticked before it.
-     */
-    private fun last(context: Context, id: Long) {
-        edit(context) { tasks ->
-            val at = (0 until tasks.length()).firstOrNull { tasks.getJSONObject(it).getLong("id") == id }
-                ?: return@edit
-            val task = tasks.getJSONObject(at)
-            val day = task.get("day")
-            tasks.remove(at)
-            val end = (0 until tasks.length()).lastOrNull { tasks.getJSONObject(it).get("day") == day }
-            // A JSONArray only appends; the rest is moved along by hand.
-            val to = if (end == null) at else end + 1
-            tasks.put(task)
-            for (i in tasks.length() - 1 downTo to + 1) tasks.put(i, tasks.getJSONObject(i - 1))
-            tasks.put(to, task)
-        }
-    }
-
-    private fun edit(context: Context, change: (JSONArray) -> Unit) {
+    private fun editSnapshot(context: Context, change: (WidgetSnapshot) -> Boolean) {
         val prefs = prefs(context)
         val copy = prefs.getString(KEY, null) ?: return
-        val json = JSONObject(copy)
-        change(json.getJSONArray("tasks"))
-        prefs.edit().putString(KEY, json.toString()).apply()
+        val snapshot = WidgetSnapshot(copy)
+        if (change(snapshot)) prefs.edit().putString(KEY, snapshot.encode()).apply()
     }
 
     companion object {
