@@ -232,6 +232,8 @@ const Map<String, Object> nl = {
   'attachmentNoPhotos': "Geen foto’s of video’s",
   'attachmentPhotoAccessHint':
       "Geef toegang om hier recente foto’s en video’s te zien.",
+  'attachmentPlayVideo': "Video afspelen",
+  'attachmentPauseVideo': "Video pauzeren",
   'attachmentReadFailed': "Sommige bijlagen konden niet worden geopend.",
   'attachmentMissing': "Niet op deze telefoon",
   'attachmentMissingDesktop': "Niet op deze computer",

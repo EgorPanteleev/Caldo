@@ -232,6 +232,8 @@ const Map<String, Object> fr = {
   'attachmentNoPhotos': "Aucune photo ni vidéo",
   'attachmentPhotoAccessHint':
       "Autorisez l’accès pour afficher ici les photos et vidéos récentes.",
+  'attachmentPlayVideo': "Lire la vidéo",
+  'attachmentPauseVideo': "Mettre la vidéo en pause",
   'attachmentReadFailed':
       "Certaines pièces jointes n’ont pas pu être ouvertes.",
   'attachmentMissing': "Absent de ce téléphone",

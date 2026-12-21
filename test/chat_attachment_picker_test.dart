@@ -7,9 +7,12 @@ import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/chat_attachment_picker.dart';
+import 'package:caldo/widgets/gallery_camera.dart';
+import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 void main() {
   const channel = MethodChannel('caldo/attachments');
@@ -89,9 +92,14 @@ void main() {
     'size': 120,
   };
 
-  testWidgets('a video can be attached alongside a photo from the Gallery', (
+  testWidgets('a Gallery video plays and can still be selected to attach', (
     tester,
   ) async {
+    final oldPlatform = VideoPlayerPlatform.instance;
+    final player = _GalleryPlayer();
+    VideoPlayerPlatform.instance = player;
+    addTearDown(() => VideoPlayerPlatform.instance = oldPlatform);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     Picked? picked;
     final video = {
       'file': '2/clip.mp4',
@@ -112,6 +120,9 @@ void main() {
           };
         case 'galleryImage':
           fail('A video must not open in the photo viewer.');
+        case 'galleryVideo':
+          expect(call.arguments['id'], 'video:2');
+          return 'content://media/external/video/media/2';
         case 'galleryPick':
           expect(call.arguments['ids'], ['video:2', '1']);
           return {
@@ -127,9 +138,24 @@ void main() {
     final clip = find.byWidgetPredicate(
       (widget) => widget is Semantics && widget.properties.label == 'clip.mp4',
     );
-    expect(find.byIcon(Icons.videocam), findsOneWidget);
+    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
     await tester.tap(clip);
     await tester.pumpAndSettle();
+    expect(player.source?.sourceType, DataSourceType.contentUri);
+    expect(player.source?.uri, 'content://media/external/video/media/2');
+    expect(player.played, isTrue);
+    await tester.tap(find.byTooltip(s.attachmentPauseVideo));
+    await tester.pumpAndSettle();
+    expect(player.played, isFalse);
+    await tester.tap(find.bySemanticsLabel(s.select).last);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('clip.mp4', skipOffstage: false), findsNothing);
+    await tester.runAsync(() async {
+      await Future<void>.delayed(Duration.zero);
+    });
+    await tester.pump();
+    expect(player.disposed, isTrue);
     await tester.tap(markIn(tile('1')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('${s.chatAttachFiles} (2)'));
@@ -138,6 +164,53 @@ void main() {
       'video/mp4',
       'image/jpeg',
     ]);
+  });
+
+  testWidgets('the Camera tile streams only while the Gallery shows it', (
+    tester,
+  ) async {
+    final oldPlatform = CameraPlatform.instance;
+    final camera = _GalleryCamera();
+    CameraPlatform.instance = camera;
+    addTearDown(() => CameraPlatform.instance = oldPlatform);
+    final permissionRequests = <bool>[];
+    await show(tester, (call) async {
+      switch (call.method) {
+        case 'galleryPage':
+          return galleryOf(List.generate(30, (index) => '$index'));
+        case 'cameraAccess':
+          permissionRequests.add(call.arguments['request'] as bool);
+          return true;
+        case 'pick':
+          expect(call.arguments['from'], 'camera');
+          expect(camera.disposed, camera.opened);
+          return null;
+        default:
+          return null;
+      }
+    }, (_) {});
+    expect(find.byType(GalleryCameraPreview), findsOneWidget);
+    expect(camera.opened, 1);
+    expect(camera.disposed, 0);
+
+    await tester.drag(find.byKey(chatGalleryGridKey), const Offset(0, -360));
+    await tester.pumpAndSettle();
+    expect(camera.disposed, 1);
+
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
+    expect(find.byType(GalleryCameraPreview), findsOneWidget);
+    expect(camera.opened, 2);
+    expect(permissionRequests, [true, false]);
+
+    await tester.tap(find.byType(GalleryCameraPreview));
+    await tester.pumpAndSettle();
+    expect(camera.disposed, 2);
+    expect(camera.opened, 3);
+
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    expect(camera.disposed, 3);
   });
 
   testWidgets('gallery attaches only the confirmed photos in selection order', (
@@ -200,12 +273,18 @@ void main() {
       }
     }, (result) => picked = result);
 
-    expect(methods, ['galleryPage']);
+    expect(methods, ['galleryPage', 'cameraAccess']);
     expect(find.text(s.attachmentPhotoAccess), findsOneWidget);
     expect(find.text(s.attachmentBrowsePhotos), findsNothing);
     await tester.tap(find.text(s.attachmentPhotoAccess));
     await tester.pumpAndSettle();
-    expect(methods, ['galleryPage', 'galleryAccess', 'galleryPage']);
+    expect(methods, [
+      'galleryPage',
+      'cameraAccess',
+      'galleryAccess',
+      'galleryPage',
+      'cameraAccess',
+    ]);
 
     await tester.tap(find.text(s.attachFile));
     await tester.pumpAndSettle();
@@ -812,4 +891,117 @@ void main() {
     expect(numberIn('1', '2'), findsOne);
     expect(find.text('${s.chatAttachFiles} (2)'), findsOne);
   });
+}
+
+class _GalleryCamera extends CameraPlatform {
+  int opened = 0;
+  int disposed = 0;
+
+  @override
+  Future<List<CameraDescription>> availableCameras() async => const [
+    CameraDescription(
+      name: 'rear',
+      lensDirection: CameraLensDirection.back,
+      sensorOrientation: 90,
+    ),
+  ];
+
+  @override
+  Future<int> createCameraWithSettings(
+    CameraDescription cameraDescription,
+    MediaSettings? mediaSettings,
+  ) async {
+    expect(mediaSettings?.enableAudio, isFalse);
+    return ++opened;
+  }
+
+  @override
+  Future<void> initializeCamera(
+    int cameraId, {
+    ImageFormatGroup? imageFormatGroup,
+  }) async {}
+
+  @override
+  Stream<CameraInitializedEvent> onCameraInitialized(int cameraId) =>
+      Stream.value(
+        CameraInitializedEvent(
+          cameraId,
+          320,
+          240,
+          ExposureMode.auto,
+          true,
+          FocusMode.auto,
+          true,
+        ),
+      );
+
+  @override
+  Stream<CameraErrorEvent> onCameraError(int cameraId) => Stream.multi((_) {});
+
+  @override
+  Stream<DeviceOrientationChangedEvent> onDeviceOrientationChanged() =>
+      const Stream.empty();
+
+  @override
+  Widget buildPreview(int cameraId) => Texture(textureId: cameraId);
+
+  @override
+  Future<void> dispose(int cameraId) async => disposed++;
+}
+
+class _GalleryPlayer extends VideoPlayerPlatform {
+  final _events = StreamController<VideoEvent>(onCancel: () async {});
+  DataSource? source;
+  bool played = false;
+  bool disposed = false;
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<int> createWithOptions(VideoCreationOptions options) async {
+    source = options.dataSource;
+    _events.add(
+      VideoEvent(
+        eventType: VideoEventType.initialized,
+        size: const Size(240, 320),
+        duration: const Duration(seconds: 10),
+      ),
+    );
+    return 17;
+  }
+
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) => _events.stream;
+
+  @override
+  Widget buildView(int playerId) => Texture(textureId: playerId);
+
+  @override
+  Future<void> play(int playerId) async => played = true;
+
+  @override
+  Future<void> pause(int playerId) async => played = false;
+
+  @override
+  Future<Duration> getPosition(int playerId) async =>
+      const Duration(seconds: 1);
+
+  @override
+  Future<void> seekTo(int playerId, Duration position) async {}
+
+  @override
+  Future<void> setVolume(int playerId, double volume) async {}
+
+  @override
+  Future<void> setLooping(int playerId, bool looping) async {}
+
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+
+  @override
+  Future<void> dispose(int playerId) async {
+    disposed = true;
+    unawaited(_events.close());
+  }
 }

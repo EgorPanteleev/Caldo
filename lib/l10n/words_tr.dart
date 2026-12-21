@@ -227,6 +227,8 @@ const Map<String, Object> tr = {
   'attachmentNoPhotos': "Gösterilecek fotoğraf veya video yok",
   'attachmentPhotoAccessHint':
       "Son fotoğraf ve videoları burada görmek için erişime izin ver.",
+  'attachmentPlayVideo': "Videoyu oynat",
+  'attachmentPauseVideo': "Videoyu duraklat",
   'attachmentReadFailed': "Bazı ekler açılamadı.",
   'attachmentMissing': "Bu telefonda yok",
   'attachmentMissingDesktop': "Bu bilgisayarda yok",

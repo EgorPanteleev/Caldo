@@ -233,6 +233,8 @@ const Map<String, Object> it = {
   'attachmentNoPhotos': "Nessuna foto o video",
   'attachmentPhotoAccessHint':
       "Consenti l’accesso per vedere qui foto e video recenti.",
+  'attachmentPlayVideo': "Riproduci video",
+  'attachmentPauseVideo': "Metti in pausa il video",
   'attachmentReadFailed': "Impossibile aprire alcuni allegati.",
   'attachmentMissing': "Non su questo telefono",
   'attachmentMissingDesktop': "Non su questo computer",

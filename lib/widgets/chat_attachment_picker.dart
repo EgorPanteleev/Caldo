@@ -10,6 +10,8 @@ import '../l10n/strings.dart';
 import '../services/attachments.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import 'gallery_camera.dart';
+import 'gallery_video.dart';
 import 'islands.dart';
 import 'photo_viewer.dart';
 import 'popups.dart';
@@ -57,6 +59,9 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   // back to is drawn at once rather than read from the phone again.
   final _thumbnails = <_GalleryImage>{};
   final _thumbnailReads = _ThumbnailReads();
+  final _camera = GalleryCamera();
+  bool _cameraInView = false;
+  bool _viewing = false;
   GalleryAccess? _access;
   bool _loading = false;
   bool _busy = false;
@@ -99,6 +104,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     _scroll.dispose();
     _canGoBack.dispose();
     _selection.dispose();
+    _camera.dispose();
     for (final thumbnail in _thumbnails) {
       thumbnail.evict();
     }
@@ -107,7 +113,32 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    unawaited(_updateCamera());
     if (state == AppLifecycleState.resumed && !_busy) _refresh();
+  }
+
+  Future<void> _updateCamera() {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    return _camera.show(
+      _cameraInView &&
+          _showCameraTile &&
+          !_busy &&
+          !_viewing &&
+          !_closing &&
+          (lifecycle == null || lifecycle == AppLifecycleState.resumed),
+    );
+  }
+
+  bool get _showCameraTile =>
+      _access != null && _access != GalleryAccess.unsupported;
+
+  void _cameraVisibility(bool visible) {
+    if (visible == _cameraInView) return;
+    _cameraInView = visible;
+    // Permission and texture changes must happen after the grid's layout.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_updateCamera());
+    });
   }
 
   Future<void> _refresh() {
@@ -147,11 +178,17 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   }
 
   Future<void> _askForAccess() async {
+    if (_busy || _viewing) return;
     setState(() => _busy = true);
+    await _updateCamera();
+    if (!mounted) return;
     await _attachments.requestGalleryAccess();
     if (!mounted) return;
     await _refresh();
-    if (mounted) setState(() => _busy = false);
+    if (mounted) {
+      setState(() => _busy = false);
+      unawaited(_updateCamera());
+    }
   }
 
   List<String> get _selected => _selection.value;
@@ -162,34 +199,57 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
         : [..._selected, id];
   }
 
-  /// Opens [photo] whole, with its mark in the head to pick it from there.
+  /// Opens the media with its selection mark in the viewer's header.
   Future<void> _view(GalleryPhoto photo, ImageProvider thumbnail) async {
-    final screen = MediaQuery.sizeOf(context).longestSide;
-    final image = _GalleryImage(
-      photo,
-      (screen * MediaQuery.devicePixelRatioOf(context)).round(),
-    );
-    await showPhotoViewer(
-      context,
-      image: () => image,
-      preview: thumbnail,
-      previewSide: 145,
-      name: photo.name,
-      action: ValueListenableBuilder(
-        valueListenable: _selection,
-        builder: (context, selected, _) => _PickMark(
-          order: _orderIn(selected, photo.id),
-          padding: const EdgeInsets.all(12),
-          onTap: () => _toggle(photo.id),
-        ),
+    if (_busy || _viewing) return;
+    _viewing = true;
+    await _updateCamera();
+    if (!mounted || _closing) return;
+    final action = ValueListenableBuilder(
+      valueListenable: _selection,
+      builder: (context, selected, _) => _PickMark(
+        order: _orderIn(selected, photo.id),
+        padding: const EdgeInsets.all(12),
+        onTap: () => _toggle(photo.id),
       ),
     );
-    // A whole photo is many thumbnails' worth of the image cache.
-    image.evict();
+    try {
+      if (photo.video) {
+        await showGalleryVideo(
+          context,
+          video: () => _attachments.videoOf(photo),
+          preview: thumbnail,
+          name: photo.name,
+          action: action,
+        );
+        return;
+      }
+      final screen = MediaQuery.sizeOf(context).longestSide;
+      final image = _GalleryImage(
+        photo,
+        (screen * MediaQuery.devicePixelRatioOf(context)).round(),
+      );
+      await showPhotoViewer(
+        context,
+        image: () => image,
+        preview: thumbnail,
+        previewSide: 145,
+        name: photo.name,
+        action: action,
+      );
+      // A whole photo is many thumbnails' worth of the image cache.
+      image.evict();
+    } finally {
+      _viewing = false;
+      if (mounted) unawaited(_updateCamera());
+    }
   }
 
   Future<void> _pick([AttachFrom? source]) async {
+    if (_busy || _viewing) return;
     setState(() => _busy = true);
+    await _updateCamera();
+    if (!mounted) return;
     final external = source == null
         ? Picked.none
         : await _attachments.pick(source);
@@ -199,7 +259,10 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
         external.tooBig.isEmpty &&
         external.unreadable == 0) {
       await _refresh();
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+        unawaited(_updateCamera());
+      }
       return;
     }
     final selected = _selected;
@@ -348,6 +411,11 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
         base;
     return PopScope(
       canPop: !_busy,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) return;
+        _closing = true;
+        unawaited(_updateCamera());
+      },
       child: LayoutBuilder(
         builder: (context, bounds) {
           final initial = bounds.maxHeight * (short ? 0.89 : 0.64);
@@ -503,6 +571,38 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     final tileWidth = (gridWidth - (columns - 1) * spacing) / columns;
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final pixels = (tileWidth * dpr).ceil().clamp(1, 384);
+    final grid = SliverGrid.builder(
+      addAutomaticKeepAlives: false,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: columns,
+        mainAxisSpacing: spacing,
+        crossAxisSpacing: spacing,
+      ),
+      itemCount: _photos.length + 1,
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return _CameraTile(
+            camera: _camera,
+            onTap: _busy ? null : () => _pick(AttachFrom.camera),
+          );
+        }
+        final photo = _photos[index - 1];
+        final thumbnail = _GalleryImage(
+          photo,
+          pixels,
+          thumbnails: _thumbnailReads,
+        );
+        _thumbnails.add(thumbnail);
+        return _PhotoTile(
+          key: ValueKey((_generation, photo.id)),
+          photo: photo,
+          thumbnail: thumbnail,
+          selection: _selection,
+          onOpen: _busy ? null : () => _view(photo, thumbnail),
+          onPick: _busy ? null : () => _toggle(photo.id),
+        );
+      },
+    );
     return NotificationListener<ScrollNotification>(
       onNotification: (notice) {
         if (!_busy && notice.metrics.extentAfter < 360 && _photos.isNotEmpty) {
@@ -544,6 +644,21 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                 ),
               ),
             ),
+          if (_showCameraTile)
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: inset),
+              sliver: SliverLayoutBuilder(
+                builder: (context, constraints) {
+                  _cameraVisibility(
+                    constraints.scrollOffset +
+                                math.max(0, constraints.overlap) <
+                            tileWidth &&
+                        constraints.remainingPaintExtent > 0,
+                  );
+                  return grid;
+                },
+              ),
+            ),
           if (_photos.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
@@ -576,43 +691,6 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                         ),
                       ),
               ),
-            )
-          else
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: inset),
-              sliver: SliverGrid.builder(
-                addAutomaticKeepAlives: false,
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
-                  mainAxisSpacing: spacing,
-                  crossAxisSpacing: spacing,
-                ),
-                itemCount: _photos.length + 1,
-                itemBuilder: (context, index) {
-                  if (index == 0) {
-                    return _CameraTile(
-                      onTap: _busy ? null : () => _pick(AttachFrom.camera),
-                    );
-                  }
-                  final photo = _photos[index - 1];
-                  final thumbnail = _GalleryImage(
-                    photo,
-                    pixels,
-                    thumbnails: _thumbnailReads,
-                  );
-                  _thumbnails.add(thumbnail);
-                  return _PhotoTile(
-                    key: ValueKey((_generation, photo.id)),
-                    photo: photo,
-                    thumbnail: thumbnail,
-                    selection: _selection,
-                    onOpen: _busy || photo.video
-                        ? null
-                        : () => _view(photo, thumbnail),
-                    onPick: _busy ? null : () => _toggle(photo.id),
-                  );
-                },
-              ),
             ),
           if (_loading && _photos.isNotEmpty)
             const SliverToBoxAdapter(child: LinearProgressIndicator()),
@@ -637,7 +715,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                     Icons.collections_outlined,
                     AttachFrom.media,
                   ),
-                if (_photos.isEmpty)
+                if (!_showCameraTile)
                   _source(
                     s.attachCamera,
                     Icons.photo_camera_outlined,
@@ -937,9 +1015,10 @@ class _GalleryScrollPhysics extends AlwaysScrollableScrollPhysics {
 }
 
 class _CameraTile extends StatelessWidget {
+  final GalleryCamera camera;
   final VoidCallback? onTap;
 
-  const _CameraTile({required this.onTap});
+  const _CameraTile({required this.camera, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -951,14 +1030,48 @@ class _CameraTile extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.photo_camera_outlined, color: p.text, size: 27),
-              const SizedBox(height: 4),
-              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ],
+        child: ValueListenableBuilder(
+          valueListenable: camera,
+          builder: (context, preview, fallback) => preview == null
+              ? fallback!
+              : Semantics(
+                  label: label,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      GalleryCameraPreview(preview),
+                      const Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Padding(
+                          padding: EdgeInsets.all(7),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Colors.black54,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.all(6),
+                              child: Icon(
+                                Icons.photo_camera_outlined,
+                                color: Colors.white,
+                                size: 18,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.photo_camera_outlined, color: p.text, size: 27),
+                const SizedBox(height: 4),
+                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ],
+            ),
           ),
         ),
       ),
@@ -972,7 +1085,7 @@ int? _orderIn(List<String> selected, String id) {
   return at < 0 ? null : at + 1;
 }
 
-/// A tap opens a photo or picks a video. The mark and long press pick either.
+/// A tap opens the media. The mark and long press select it for attachment.
 ///
 /// Kept cheap, as a screenful of them is drawn every frame of a scroll: no
 /// Material or ink of its own (the photo covers any ink), one clip, and it
@@ -1042,7 +1155,7 @@ class _PhotoTileState extends State<_PhotoTile> {
       selected: order != null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: widget.photo.video ? widget.onPick : widget.onOpen,
+        onTap: widget.onOpen,
         onLongPress: widget.onPick,
         child: ClipRRect(
           borderRadius: _corners,
@@ -1074,7 +1187,7 @@ class _PhotoTileState extends State<_PhotoTile> {
                       child: Padding(
                         padding: EdgeInsets.all(3),
                         child: Icon(
-                          Icons.videocam,
+                          Icons.play_arrow_rounded,
                           size: 16,
                           color: Colors.white,
                         ),

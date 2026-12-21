@@ -216,6 +216,8 @@ const Map<String, Object> en = {
   'attachmentNoPhotos': "No photos or videos to show",
   'attachmentPhotoAccessHint':
       "Allow access to see recent photos and videos here.",
+  'attachmentPlayVideo': "Play video",
+  'attachmentPauseVideo': "Pause video",
   'attachmentReadFailed': "Some attachments could not be opened.",
   'attachmentMissing': "Not on this phone",
   'attachmentMissingDesktop': "Not on this computer",

@@ -231,6 +231,8 @@ const Map<String, Object> uk = {
   'attachmentNoPhotos': "Немає фото й відео",
   'attachmentPhotoAccessHint':
       "Дозвольте доступ, щоб побачити нещодавні фото й відео.",
+  'attachmentPlayVideo': "Відтворити відео",
+  'attachmentPauseVideo': "Призупинити відео",
   'attachmentReadFailed': "Не вдалося відкрити деякі вкладення.",
   'attachmentMissing': "Немає на цьому телефоні",
   'attachmentMissingDesktop': "Немає на цьому комп’ютері",

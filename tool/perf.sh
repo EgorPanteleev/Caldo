@@ -35,8 +35,9 @@ if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 33 ]; then
   adb shell pm revoke "$app" android.permission.POST_NOTIFICATIONS
   adb shell pm set-permission-flags "$app" android.permission.POST_NOTIFICATIONS user-set user-fixed
 fi
-# The photo picker's part reads the phone's photos (tool/perf_photos.sh).
+# Keep permission prompts outside the measured Gallery frames.
 adb shell pm grant "$app" android.permission.READ_MEDIA_IMAGES 2>/dev/null || true
+adb shell pm grant "$app" android.permission.CAMERA 2>/dev/null || true
 adb logcat -c
 adb shell am start -n "$app/com.igor.caldo.MainActivity" >/dev/null
 url=

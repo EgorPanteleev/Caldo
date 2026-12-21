@@ -716,7 +716,11 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (attachments.gallery.permissionAnswered(requestCode)) return
+        if (attachments.permissionAnswered(
+                requestCode,
+                grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED,
+            )
+        ) return
         if (requestCode != ASK_CALENDARS) return
         askingCalendars?.success(
             grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED,

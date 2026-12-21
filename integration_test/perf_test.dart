@@ -271,7 +271,15 @@ Future<void> _photos(
     unawaited(showChatAttachmentPicker(pickerContext));
     await _frames(tester, 80);
   });
-  if (requirePhotos) expect(find.byType(SliverGrid), findsOneWidget);
+  final marks = find
+      .byWidgetPredicate(
+        (widget) =>
+            widget is Semantics &&
+            widget.properties.button == true &&
+            widget.properties.label == 'Select',
+      )
+      .hitTestable();
+  if (requirePhotos) expect(marks, findsWidgets);
   final scroll = find.byKey(chatGalleryGridKey);
   final controller = tester.widget<CustomScrollView>(scroll).controller!;
   // The sheet first opens all the way, then its photos scroll.
@@ -285,14 +293,6 @@ Future<void> _photos(
     }
   });
   await _settle(tester);
-  final marks = find
-      .byWidgetPredicate(
-        (widget) =>
-            widget is Semantics &&
-            widget.properties.button == true &&
-            widget.properties.label == 'Select',
-      )
-      .hitTestable();
   final count = marks.evaluate().length.clamp(0, 9);
   await part('photos select', () async {
     for (final _ in [1, 2]) {
