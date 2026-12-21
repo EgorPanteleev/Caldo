@@ -720,13 +720,6 @@ class TaskProvider extends ChangeNotifier {
     await _reloadAll();
   }
 
-  /// Moves [task] to [day] — or off the calendar, when null — keeping the
-  /// time of day it had.
-  ///
-  /// With [among], the run it was dropped into in its new order, that order
-  /// is written for the whole run, the moved task included. Without, the
-  /// task lets go of the place it had in its old day and goes after whatever
-  /// the new one already has arranged, the way a task added to it would.
   /// Writes [original] back as it was before a move, for the Undo a card
   /// put off offers. Not [restore], which takes a tick out of the Done log:
   /// a move made no tick.
@@ -736,6 +729,13 @@ class TaskProvider extends ChangeNotifier {
     await _reloadAll();
   }
 
+  /// Moves [task] to [day] — or off the calendar, when null — keeping the
+  /// time of day it had.
+  ///
+  /// With [among], the run it was dropped into in its new order, that order
+  /// is written for the whole run, the moved task included. Without, the
+  /// task lets go of the place it had in its old day and goes after whatever
+  /// the new one already has arranged, the way a task added to it would.
   Future<void> moveToDay(Task task, DateTime? day, {List<Task>? among}) =>
       moveAllToDay([task], day, among: among);
 
@@ -747,46 +747,19 @@ class TaskProvider extends ChangeNotifier {
     DateTime? day, {
     List<Task>? among,
   }) async {
-    await _db.updateAll([for (final task in tasks) _movedTo(task, day)]);
-    final ids = [
-      for (final t in among ?? const <Task>[])
-        if (t.id != null) t.id!,
-    ];
-    if (ids.length > 1) await _db.setOrder(ids);
+    await _db.moveTasksToDay(
+      tasks,
+      day == null ? null : CivilDate.of(day),
+      among: among,
+    );
     rearranging.value++;
     await _reloadAll();
-  }
-
-  static Task _movedTo(Task task, DateTime? day) {
-    if (day == null) {
-      return task.copyWith(
-        clearDueAt: true,
-        hasTime: false,
-        clearSortOrder: true,
-        clearSnoozedUntil: true,
-      );
-    }
-    final due = task.due;
-    final at = task.hasTime && due != null
-        ? DateTime(day.year, day.month, day.day, due.hour, due.minute)
-        : dayOf(day);
-    // A snooze was a reminder put off on the old date; the new one has its
-    // own.
-    return task.copyWith(
-      dueAt: task.hasTime ? at.millisecondsSinceEpoch : null,
-      dueDate: task.hasTime ? null : CivilDate.of(day),
-      clearSortOrder: true,
-      clearSnoozedUntil: true,
-    );
   }
 
   /// Puts every one of [tasks] in group [id], back on the group's colour —
   /// as the form does when a task changes group.
   Future<void> moveAllToGroup(List<Task> tasks, int id) async {
-    await _db.updateAll([
-      for (final task in tasks)
-        if (task.listId != id) task.copyWith(listId: id, clearStyleId: true),
-    ]);
+    await _db.moveTasksToGroup(tasks, id);
     rearranging.value++;
     await _reloadAll();
   }
@@ -861,19 +834,7 @@ class TaskProvider extends ChangeNotifier {
   Future<void> moveToStage(Task task, Stage stage) async {
     if (stage == task.stage) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (stage == Stage.done) {
-      await _db.complete(task, now);
-    } else if (task.done) {
-      await _db.setDone(
-        task.id!,
-        task.occurrence,
-        done: false,
-        now: now,
-        reopenTo: stage,
-      );
-    } else {
-      await _db.update(task.toStage(stage, now));
-    }
+    await _db.moveTaskToStage(task, stage, now);
     rearranging.value++;
     await _reloadAll();
   }

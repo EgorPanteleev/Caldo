@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../db/database.dart';
 import '../l10n/strings.dart';
 import '../models/task.dart';
+import '../models/task_list_projection.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
@@ -288,36 +289,20 @@ class _Results extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = context.read<TaskProvider>();
     final s = S.of(context);
-    final today = dayOf(DateTime.now());
+    final runs = searchTaskRuns(tasks, CivilDate.of(DateTime.now()));
 
-    final overdue = <Task>[];
-    final ahead = <DateTime, List<Task>>{};
-    final undated = <Task>[];
-    final past = <DateTime, List<Task>>{};
-    for (final task in tasks) {
-      final day = task.dueDay;
-      if (day == null) {
-        undated.add(task);
-      } else if (!day.isBefore(today)) {
-        (ahead[day] ??= []).add(task);
-      } else if (!task.done) {
-        overdue.add(task);
-      } else {
-        (past[day] ??= []).add(task);
-      }
-    }
-
-    DayHeader dated(DateTime day) =>
-        DayHeader(word: Dates.dayWord(day), label: Dates.dayDate(day));
-    final runs = <(Widget, List<Task>)>[
-      if (overdue.isNotEmpty)
-        (DayHeader(word: s.overdue, color: AppColors.overdue), overdue),
-      for (final day in ahead.keys.toList()..sort()) (dated(day), ahead[day]!),
-      if (undated.isNotEmpty) (DayHeader(word: s.noDate), undated),
-      for (final day in past.keys.toList()..sort((a, b) => b.compareTo(a)))
-        (dated(day), past[day]!),
-    ];
-    Widget card(Task task) => AsShown(
+    Widget heading(TaskRun run) => switch (run.kind) {
+      TaskRunKind.overdue => DayHeader(
+        word: s.overdue,
+        color: AppColors.overdue,
+      ),
+      TaskRunKind.undated => DayHeader(word: s.noDate),
+      TaskRunKind.dated => DayHeader(
+        word: Dates.dayWord(run.day!),
+        label: Dates.dayDate(run.day!),
+      ),
+    };
+    Widget card(Task task, {required bool overdue}) => AsShown(
       task: task,
       builder: (context, shown) => TaskCard(
         task: shown,
@@ -325,25 +310,25 @@ class _Results extends StatelessWidget {
         onTap: () => onOpen(task),
         onToggle: () => tickOff(context, shown),
         ticking: provider.isTicking(task),
-        leaving: provider.isLeaving(task, fromOverdue: overdue.contains(task)),
+        leaving: provider.isLeaving(task, fromOverdue: overdue),
       ),
     );
     // Open before done in each run, the done ones under a line, as on
     // Schedule — where there are open ones to tell them from.
-    final rows = <Widget Function()>[
-      for (final (heading, tasks) in runs) ...[
-        () => heading,
-        for (final task in tasks)
-          if (!task.done) () => card(task),
-        if (tasks.any((t) => !t.done) && tasks.any((t) => t.done))
-          () => DoneDivider(
-            count: tasks.where((t) => t.done).length,
-            fadesIn: false,
-          ),
-        for (final task in tasks)
-          if (task.done) () => card(task),
-      ],
-    ];
+    final rows = <Widget Function()>[];
+    for (final run in runs) {
+      final open = run.openCount;
+      rows.add(() => heading(run));
+      for (var i = 0; i < run.tasks.length; i++) {
+        if (i == open && open > 0) {
+          rows.add(
+            () => DoneDivider(count: run.tasks.length - open, fadesIn: false),
+          );
+        }
+        final task = run.tasks[i];
+        rows.add(() => card(task, overdue: run.kind == TaskRunKind.overdue));
+      }
+    }
     return ListView.builder(
       // The first heading's own top padding is room enough under the field.
       padding: const EdgeInsets.only(bottom: 16),

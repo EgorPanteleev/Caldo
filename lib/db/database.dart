@@ -9,6 +9,7 @@ import '../models/special_day.dart';
 import '../models/task.dart';
 import '../models/task_completion.dart';
 import '../models/task_list.dart';
+import '../models/task_move.dart';
 import '../utils/days.dart';
 import 'sync_columns.dart';
 import 'task_dispatch.dart';
@@ -977,6 +978,82 @@ class AppDatabase {
     await batch.commit(noResult: true);
   }
 
+  /// Apply a day move and its destination ordering together. A card may
+  /// have changed while it was lifted, so only the current row supplies
+  /// its time and fields outside the move.
+  Future<void> moveTasksToDay(
+    List<Task> tasks,
+    CivilDate? day, {
+    List<Task>? among,
+  }) async {
+    if (tasks.isEmpty) return;
+    final db = await database;
+    await db.transaction((txn) async {
+      var moved = false;
+      for (final shown in tasks) {
+        final id = shown.id;
+        if (id == null) continue;
+        final row = await _tickRow(txn, id);
+        if (row == null) continue;
+        final current = Task.fromMap(row);
+        if (current.createdAt != shown.createdAt) continue;
+        // A drop into an ordered run was made against a particular
+        // occurrence. An intervening repeat or reschedule can retire it.
+        if (among != null && current.occurrence != shown.occurrence) continue;
+        final task = taskOnDay(current, day);
+        await txn.update(
+          _tasks,
+          task.toMap(),
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        moved = true;
+      }
+      if (!moved || among == null) return;
+      final ordered = among.where((task) => task.id != null).toList();
+      if (ordered.length < 2) return;
+      // Old target rows can have left the day before this transaction.
+      final match = day == null
+          ? 'due_at IS NULL AND due_day IS NULL'
+          : '(due_day = ? OR (due_at >= ? AND due_at < ?))';
+      final dayArgs = day == null
+          ? const <Object>[]
+          : [
+              day.toString(),
+              _localBoundary(day.calendar),
+              _localBoundary(addDays(day.calendar, 1)),
+            ];
+      final batch = txn.batch();
+      for (var i = 0; i < ordered.length; i++) {
+        final task = ordered[i];
+        batch.update(
+          _tasks,
+          {'sort_order': i},
+          where: 'id = ? AND created_at = ? AND list_id = ? AND $match',
+          whereArgs: [task.id, task.createdAt, task.listId, ...dayArgs],
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  /// Moving groups changes the group and inherited colour together.
+  Future<void> moveTasksToGroup(List<Task> tasks, int group) async {
+    final db = await database;
+    final batch = db.batch();
+    for (final task in tasks) {
+      final id = task.id;
+      if (id == null) continue;
+      batch.update(
+        _tasks,
+        {'list_id': group, 'style_id': null},
+        where: 'id = ? AND created_at = ? AND list_id != ?',
+        whereArgs: [id, task.createdAt, group],
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
   /// Deletes every one of [ids], with their subtasks, as [delete] does.
   Future<void> deleteAll(List<int> ids) async {
     if (ids.isEmpty) return;
@@ -1055,6 +1132,33 @@ class AppDatabase {
       return done
           ? _complete(txn, current, uuid, now)
           : _reopen(txn, current, uuid, now, reopenTo);
+    });
+  }
+
+  /// Commit a board move against the lane and occurrence the drag saw.
+  Future<void> moveTaskToStage(Task shown, Stage stage, int now) async {
+    final id = shown.id;
+    if (id == null) return;
+    final db = await database;
+    await db.transaction((txn) async {
+      final row = await _tickRow(txn, id);
+      if (row == null) return;
+      final current = Task.fromMap(row);
+      final moved = boardTaskMove(shown, current, stage, now);
+      if (moved == null) return;
+      final uuid = row['uuid'] as String;
+      if (stage == Stage.done) {
+        await _complete(txn, current, uuid, now);
+      } else if (current.done) {
+        await _reopen(txn, current, uuid, now, stage);
+      } else {
+        await txn.update(
+          _tasks,
+          moved.toMap(),
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
     });
   }
 
