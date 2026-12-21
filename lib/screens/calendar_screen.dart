@@ -6,6 +6,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../calendar/calendar_motion.dart';
+import '../calendar/calendar_pages.dart';
+import '../calendar/month_geometry.dart';
 import '../l10n/strings.dart';
 import '../data/holidays.dart';
 import '../models/task.dart';
@@ -36,8 +39,6 @@ import '../widgets/reorderable_task_list.dart';
 import 'search_screen.dart';
 import 'task_edit_screen.dart';
 
-enum _DesktopCalendarView { week, compact, expanded }
-
 /// A month grid of the user's dated tasks, with the selected day's tasks
 /// listed underneath. Swipe or use the arrows to move between months, and
 /// drag the grid down to open it up until every day spells out its tasks.
@@ -50,8 +51,7 @@ class CalendarScreen extends StatefulWidget {
 
 class _CalendarScreenState extends State<CalendarScreen>
     with TickerProviderStateMixin {
-  /// Middle of the page range; page [_basePage] shows [_baseMonth].
-  static const _basePage = 6000;
+  late final CalendarPages _pages;
 
   /// Height of the strip carrying the drag handle. Wide enough to be hit
   /// reliably with a thumb — at 16 the week view left almost nothing to aim
@@ -61,12 +61,8 @@ class _CalendarScreenState extends State<CalendarScreen>
   late final DateTime _baseMonth;
   late final PageController _controller;
 
-  /// The day page range works the same way: page [_baseDayPage] is
-  /// [_dayAnchor], which starts as [_baseDay] and moves whenever a far day
-  /// is brought in as the next page (see [_goToDayPage]).
-  static const _baseDayPage = 6000;
-
-  late final DateTime _baseDay;
+  /// The day at the middle page moves when a far day is brought in as the
+  /// next page (see [_goToDayPage]).
   late DateTime _dayAnchor;
   late final PageController _dayController;
 
@@ -76,9 +72,7 @@ class _CalendarScreenState extends State<CalendarScreen>
   DateTime? _heldDay;
 
   /// The week pager, which takes the grid's sideways swipes while it is down
-  /// to a week, so a swipe there turns a week rather than a month. Page
-  /// [_baseWeekPage] is the week [_baseDay] falls in.
-  static const _baseWeekPage = 6000;
+  /// to a week, so a swipe there turns a week rather than a month.
   late final PageController _weekController;
 
   /// Whether the week pager is the one on show: only while the grid rests
@@ -93,10 +87,8 @@ class _CalendarScreenState extends State<CalendarScreen>
   /// month opened to the full screen with each day's tasks written out.
   late final AnimationController _expansion;
 
-  /// Pixels the grid grows or shrinks by between the states; set during
-  /// layout and used to turn a drag into movement.
-  double _rangeUp = 1;
-  double _rangeDown = 1;
+  /// The geometry from the last layout translates drags into expansion.
+  CalendarHeights? _heights;
 
   DateTime _selected = dayOf(DateTime.now());
 
@@ -118,12 +110,12 @@ class _CalendarScreenState extends State<CalendarScreen>
   void initState() {
     super.initState();
     final now = DateTime.now();
-    _baseMonth = DateTime(now.year, now.month);
-    _controller = PageController(initialPage: _basePage);
-    _baseDay = dayOf(now);
-    _dayAnchor = _baseDay;
-    _dayController = PageController(initialPage: _baseDayPage);
-    _weekController = PageController(initialPage: _baseWeekPage);
+    _dayAnchor = dayOf(now);
+    _pages = CalendarPages(_dayAnchor);
+    _baseMonth = _pages.monthAt(CalendarPages.basePage);
+    _controller = PageController(initialPage: CalendarPages.basePage);
+    _dayController = PageController(initialPage: CalendarPages.basePage);
+    _weekController = PageController(initialPage: CalendarPages.basePage);
     _expansion = AnimationController(
       vsync: this,
       lowerBound: -1,
@@ -148,9 +140,9 @@ class _CalendarScreenState extends State<CalendarScreen>
   /// The desktop keeps its day pane beside the grid in every view. Its
   /// explicit view selection is independent of the phone's drag.
   bool _wide = false;
-  var _desktopView = _DesktopCalendarView.expanded;
+  var _desktopView = CalendarViewMode.expanded;
 
-  bool get _wideWeek => _wide && _desktopView == _DesktopCalendarView.week;
+  bool get _wideWeek => _wide && _desktopView == CalendarViewMode.week;
 
   PageController get _visiblePager =>
       (_wide ? _wideWeek : _weekShown.value) ? _weekController : _controller;
@@ -172,9 +164,9 @@ class _CalendarScreenState extends State<CalendarScreen>
 
   void _reread() => setState(() {});
 
-  void _selectDesktopView(_DesktopCalendarView view) {
+  void _selectDesktopView(CalendarViewMode view) {
     if (view == _desktopView) return;
-    if (view == _DesktopCalendarView.week && _weekController.hasClients) {
+    if (view == CalendarViewMode.week && _weekController.hasClients) {
       // The first weekday can change while the month is on show.
       final page = _weekPageOf(_selected, _mondayFirst);
       if (_weekController.page?.round() != page) {
@@ -255,24 +247,9 @@ class _CalendarScreenState extends State<CalendarScreen>
   /// in what shows by this much more room under them.
   final _panelHidden = ValueNotifier<double>(0);
 
-  /// The grid's heights as last laid out: a week, the compact month, and
-  /// what the grid and the day share.
-  double _weekHeight = 0, _monthHeight = 0, _available = 0;
-
-  /// The day panel's height in the week, the most it ever shows.
-  double get _weekPanel =>
-      math.max(0.0, _available - _weekHeight - _handleHeight);
-
   void _hidePanel() {
-    final t = _expansion.value;
-    _panelHidden.value = t < 0
-        ? math.min(_weekPanel, _gridAt(t) - _weekHeight)
-        : 0;
+    _panelHidden.value = _heights?.panelHiddenAt(_expansion.value) ?? 0;
   }
-
-  /// The grid's height at [t] of [_expansion].
-  double _gridAt(double t) =>
-      t >= 0 ? _monthHeight + _rangeUp * t : _weekHeight + _rangeDown * (1 + t);
 
   /// How far the field has climbed past the day panel and over the grid, as
   /// a fraction of the fade above it: nothing while it is over the panel or
@@ -312,16 +289,6 @@ class _CalendarScreenState extends State<CalendarScreen>
   /// Which way a tap steps through the states. It turns around at either end,
   /// so tapping repeatedly walks the grid open and back down again.
   int _tapDirection = 1;
-
-  /// How long a snap from one state to the next takes from a standstill. It
-  /// was a spring, made softer twice on request ("a little bit slower"),
-  /// and softer was worse: a soft spring crept the last few points for most
-  /// of a second, and a flick carried it past the state and back, which at
-  /// either end was cut off at the bound — reported as "not smooth". See
-  /// [_Glide]. 420ms, with a flick allowed to shorten it to match the
-  /// finger, still came out as "too fast": most snaps follow a flick, and
-  /// those were over in a quarter of a second.
-  static const _snap = Duration(milliseconds: 460);
 
   void _onDragStart(DragStartDetails details) {
     _dragFrom = _expansion.value.roundToDouble();
@@ -367,7 +334,8 @@ class _CalendarScreenState extends State<CalendarScreen>
   /// gesture do one thing or the other depending on where the list stood,
   /// and could leave the grid stopped halfway with the list scrolled beside
   /// it. From the week, a pull down from the top of the list opens it again.
-  bool get _listHeld => _listDragged && _expansion.value > -1 + 1e-6;
+  bool get _listHeld =>
+      _listDragged && !CalendarMotion.atWeek(_expansion.value);
 
   late final _dayListPhysics = _HeldScrollPhysics(() => _listHeld);
 
@@ -380,7 +348,7 @@ class _CalendarScreenState extends State<CalendarScreen>
   /// has left it, so it is brought back to its top as the grid opens —
   /// otherwise its first tasks would be out of reach until the week again.
   void _leaveWeek() {
-    final atWeek = _expansion.value <= -1 + 1e-6;
+    final atWeek = CalendarMotion.atWeek(_expansion.value);
     if (atWeek == _atWeek) return;
     _atWeek = atWeek;
     _showWeek();
@@ -399,76 +367,40 @@ class _CalendarScreenState extends State<CalendarScreen>
 
   void _onDrag(DragUpdateDetails details) => _dragBy(details.primaryDelta!);
 
-  /// Moves the grid by [delta] pixels of drag.
   void _dragBy(double delta) {
-    // Pulling down opens the month out, pushing up squeezes it to a week;
-    // the two directions cover different distances. Exactly at the compact
-    // month it is the direction of travel that says which range applies —
-    // reading the value alone made an upward drag from 0 move by the opened
-    // month's range and jump.
-    final value = _expansion.value;
-    final range = value > 0 || (value == 0 && delta > 0)
-        ? _rangeUp
-        : _rangeDown;
-    // One drag reaches the next state and no further: from the week a
-    // single long pull used to run on through the month and open it out.
-    _expansion.value = (value + delta / range).clamp(
-      _dragFrom - 1,
-      _dragFrom + 1,
+    _expansion.value = CalendarMotion.drag(
+      value: _expansion.value,
+      from: _dragFrom,
+      delta: delta,
+      rangeUp: _heights?.rangeUp ?? 1,
+      rangeDown: _heights?.rangeDown ?? 1,
     );
   }
 
-  /// How far into the next state a drag has to reach before it counts as
-  /// meaning it — a fifth of the way. Dragging the grid the whole distance
-  /// was never the point; a nudge in the right direction is.
-  static const _commit = 0.2;
-
-  /// Settles on a state when the finger leaves: the one the flick points at,
-  /// the one the drag has reached, or the next one along when the drag was
-  /// short but deliberate.
   void _onDragEnd(DragEndDetails details) {
-    // The two directions cover different distances, so pixels a second only
-    // become states a second once divided by the one in play.
-    final range = _expansion.value >= 0 ? _rangeUp : _rangeDown;
-    final velocity = (details.primaryVelocity ?? 0) / range;
-    final moved = _expansion.value - _dragFrom;
-
-    var target = _expansion.value.roundToDouble();
-    if (velocity > 0.7) {
-      target = math.max(target, _dragFrom + 1);
-    } else if (velocity < -0.7) {
-      target = math.min(target, _dragFrom - 1);
-    } else if (target == _dragFrom && moved.abs() > _commit) {
-      target = _dragFrom + (moved > 0 ? 1 : -1);
-    }
-    _settleTo(target, velocity: velocity);
+    final release = CalendarMotion.release(
+      value: _expansion.value,
+      from: _dragFrom,
+      pixelsPerSecond: details.primaryVelocity ?? 0,
+      rangeUp: _heights?.rangeUp ?? 1,
+      rangeDown: _heights?.rangeDown ?? 1,
+    );
+    _settleTo(release.target, velocity: release.velocity);
   }
 
-  /// Runs the grid to [target], keeping whatever speed the gesture ended
-  /// with so the hand-off is invisible.
   void _settleTo(double target, {double velocity = 0}) {
-    final to = target.clamp(-1.0, 1.0);
-    if (_expansion.value == to) return;
+    if (_expansion.value == target) return;
     _expansion.animateWith(
-      _Glide(from: _expansion.value, to: to, velocity: velocity, full: _snap),
+      _Glide(
+        CalendarGlide(from: _expansion.value, to: target, velocity: velocity),
+      ),
     );
   }
 
-  /// A tap steps one state along instead of asking for the whole pull: from
-  /// the month to the opened month, back to the month, on down to the week.
   void _toggleExpansion() {
-    final state = _expansion.value.round();
-    if (state >= 1) _tapDirection = -1;
-    if (state <= -1) _tapDirection = 1;
-    _settleTo((state + _tapDirection).toDouble());
-  }
-
-  /// How many week rows the grid of [month] needs.
-  int _rowsOf(DateTime month, bool mondayFirst) {
-    final first = calendarDay(month.year, month.month);
-    final lead = mondayFirst ? first.weekday - 1 : first.weekday % 7;
-    final days = DateTime.utc(month.year, month.month + 1, 0).day;
-    return ((lead + days) / 7).ceil();
+    final tap = CalendarMotion.tap(_expansion.value, _tapDirection);
+    _tapDirection = tap.direction;
+    _settleTo(tap.target);
   }
 
   /// Moves to [day], sliding the day below the grid across to it and taking
@@ -501,15 +433,10 @@ class _CalendarScreenState extends State<CalendarScreen>
     }
   }
 
-  DateTime _monthOfPage(int page) =>
-      DateTime(_baseMonth.year, _baseMonth.month + (page - _basePage));
+  DateTime _monthOfPage(int page) => _pages.monthAt(page);
 
   DateTime _dayOfPage(int page) =>
-      page == _heldPage ? _heldDay! : addDays(_dayAnchor, page - _baseDayPage);
-
-  /// The furthest the day pager slides past every day between: the six
-  /// weeks a month's grid can show.
-  static const _passThrough = 42;
+      page == _heldPage ? _heldDay! : _pages.dayAt(page, anchor: _dayAnchor);
 
   Future<void> _goToPage(int page, {PageController? pager}) async {
     final controller = pager ?? _controller;
@@ -525,7 +452,7 @@ class _CalendarScreenState extends State<CalendarScreen>
   }
 
   /// Slides the day panel to [day], past the days between, for anything
-  /// within a grid's span ([_passThrough]): any day picked on the month on
+  /// within a grid's span: any day picked on the month on
   /// show, and the first or today a turned month lands on. Further than
   /// that — Today from months away — is not worth watching scroll past, so
   /// it is brought in as the very next page, on the side it lies on, and
@@ -534,24 +461,27 @@ class _CalendarScreenState extends State<CalendarScreen>
   /// passed through the week.
   Future<void> _goToDayPage(DateTime day, {bool jump = false}) async {
     if (!_dayController.hasClients) return;
-    final page = _baseDayPage + daysBetween(_dayAnchor, day);
+    final page = _pages.dayPageOf(day, anchor: _dayAnchor);
     final current = _dayController.page?.round() ?? page;
     if (current == page) return;
     if (jump) {
       _dayController.jumpToPage(page);
       return;
     }
-    var target = page;
-    if ((current - page).abs() > _passThrough) {
+    final (page: target, :anchor) = _pages.daySlide(
+      day,
+      current: current,
+      target: page,
+    );
+    if (anchor != null) {
       // Move the anchor rather than the controller, so nothing jumps: the
       // page on show keeps its day until it has slid off, and the next one
       // along is [day].
-      target = current + (page > current ? 1 : -1);
       final leaving = _dayOfPage(current);
       setState(() {
         _heldPage = current;
         _heldDay = leaving;
-        _dayAnchor = addDays(day, -(target - _baseDayPage));
+        _dayAnchor = anchor;
       });
     }
     await _dayController.animateToPage(
@@ -568,10 +498,7 @@ class _CalendarScreenState extends State<CalendarScreen>
   /// Brings the grid round to the month [day] falls in, if it is not there.
   /// A couple of months slide past; a year is cut to, for the same reason.
   Future<void> _goToMonthOf(DateTime day, {bool jump = false}) async {
-    final page =
-        _basePage +
-        (day.year - _baseMonth.year) * 12 +
-        (day.month - _baseMonth.month);
+    final page = _pages.monthPageOf(day);
     if (!_controller.hasClients) return;
     final current = _controller.page?.round() ?? page;
     if (current == page) return;
@@ -582,30 +509,13 @@ class _CalendarScreenState extends State<CalendarScreen>
     }
   }
 
-  /// The first day of the week [day] is in, as Settings starts weeks.
-  static DateTime _weekStartOf(DateTime day, bool mondayFirst) =>
-      addDays(day, -(mondayFirst ? day.weekday - 1 : day.weekday % 7));
-
   bool get _mondayFirst => context.read<SettingsProvider>().weekStartsMonday;
 
   int _weekPageOf(DateTime day, bool mondayFirst) =>
-      _baseWeekPage +
-      daysBetween(
-            _weekStartOf(_baseDay, mondayFirst),
-            _weekStartOf(day, mondayFirst),
-          ) ~/
-          7;
+      _pages.weekPageOf(day, mondayFirst: mondayFirst);
 
-  /// The day a week page stands for: the selected one's weekday in that
-  /// week, so turning weeks keeps to Tuesdays if a Tuesday was picked.
-  DateTime _dayOfWeekPage(int page, bool mondayFirst) {
-    final start = _weekStartOf(_baseDay, mondayFirst);
-    final weekday = daysBetween(
-      _weekStartOf(_selected, mondayFirst),
-      _selected,
-    );
-    return addDays(start, (page - _baseWeekPage) * 7 + weekday);
-  }
+  DateTime _dayOfWeekPage(int page, bool mondayFirst) =>
+      _pages.weekDayAt(page, selected: _selected, mondayFirst: mondayFirst);
 
   /// Brings the week pager round to [day]'s week: a slide to the next or
   /// last one while it is on show, a cut otherwise.
@@ -679,11 +589,11 @@ class _CalendarScreenState extends State<CalendarScreen>
   /// Picks the day to show for a month the grid has been turned to: today
   /// if it is in it, its first otherwise.
   void _followMonth(DateTime month) {
-    if (_selected.year == month.year && _selected.month == month.month) return;
-    final today = dayOf(DateTime.now());
-    final day = (today.year == month.year && today.month == month.month)
-        ? today
-        : month;
+    final day = CalendarPages.selectionForMonth(
+      month,
+      selected: _selected,
+      today: dayOf(DateTime.now()),
+    );
     _selectDay(day, openSheet: false);
   }
 
@@ -745,8 +655,8 @@ class _CalendarScreenState extends State<CalendarScreen>
       // Turned to another month and let go without a drop: show a day of
       // the month on show, as turning it would have without a card.
       final page = _controller.hasClients
-          ? (_controller.page?.round() ?? _basePage)
-          : _basePage;
+          ? (_controller.page?.round() ?? CalendarPages.basePage)
+          : CalendarPages.basePage;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !_carry.active && !_wideWeek) {
           _followMonth(_monthOfPage(page));
@@ -793,7 +703,7 @@ class _CalendarScreenState extends State<CalendarScreen>
         !_controller.hasClients) {
       return;
     }
-    final page = _controller.page?.round() ?? _basePage;
+    final page = _controller.page?.round() ?? CalendarPages.basePage;
     _controller
         .animateToPage(
           page + _edge,
@@ -813,8 +723,8 @@ class _CalendarScreenState extends State<CalendarScreen>
     final box = _grid.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.attached || !box.hasSize) return null;
     final page = _controller.hasClients
-        ? (_controller.page?.round() ?? _basePage)
-        : _basePage;
+        ? (_controller.page?.round() ?? CalendarPages.basePage)
+        : CalendarPages.basePage;
     final t = _wide ? (_wideWeek ? -1.0 : 0.0) : _expansion.value;
     final layout = MonthLayout(
       month: _wideWeek ? _selected : _monthOfPage(page),
@@ -1000,8 +910,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                                 WeekdayRow(
                                   mondayFirst: mondayFirst,
                                   expansion:
-                                      _desktopView ==
-                                          _DesktopCalendarView.expanded
+                                      _desktopView == CalendarViewMode.expanded
                                       ? 1
                                       : 0,
                                   sizes: sizes,
@@ -1085,9 +994,8 @@ class _CalendarScreenState extends State<CalendarScreen>
     required String? country,
   }) => LayoutBuilder(
     builder: (context, box) {
-      final rows = _rowsOf(shownMonth, mondayFirst);
-      final compactHeight = math.min(box.maxHeight, rows * 56.0);
-      final expanded = _desktopView == _DesktopCalendarView.expanded;
+      final rows = MonthDays(shownMonth, mondayFirst: mondayFirst).rows;
+      final expanded = _desktopView == CalendarViewMode.expanded;
 
       Widget grid(DateTime month, DateTime selected, {bool week = false}) =>
           MonthGrid(
@@ -1117,12 +1025,7 @@ class _CalendarScreenState extends State<CalendarScreen>
         alignment: Alignment.topCenter,
         child: SizedBox(
           key: _grid,
-          height: switch (_desktopView) {
-            _DesktopCalendarView.week =>
-              compactHeight / rows * MonthLayout.weekScale,
-            _DesktopCalendarView.compact => compactHeight,
-            _DesktopCalendarView.expanded => box.maxHeight,
-          },
+          height: _desktopView.height(box.maxHeight, rows: rows),
           child: Listener(
             onPointerSignal: _onWheel,
             child: Stack(
@@ -1212,8 +1115,8 @@ class _CalendarScreenState extends State<CalendarScreen>
     // Nullable so a screen pumped without the phone's calendars still draws.
     final events = eventsOnShow(context);
     final page = _controller.hasClients
-        ? (_controller.page?.round() ?? _basePage)
-        : _basePage;
+        ? (_controller.page?.round() ?? CalendarPages.basePage)
+        : CalendarPages.basePage;
     final shownMonth = _monthOfPage(page);
     if (_wide) return _buildWide(p, provider, settings, events, shownMonth);
     final monthOnGround = Look.current.calendarUsesGround(
@@ -1311,40 +1214,21 @@ class _CalendarScreenState extends State<CalendarScreen>
                               child: DragWithin(
                                 child: LayoutBuilder(
                                   builder: (context, box) {
-                                    // Three heights: one week, the compact month, and the month
-                                    // opened to the whole area. Whatever the grid leaves goes to the
-                                    // selected day's tasks.
-                                    // The day runs on under the tab bar; the grid
-                                    // is sized to what the bar leaves.
-                                    final available = box.maxHeight - foot;
-                                    // Enough height that a day can show a couple of lines under its
-                                    // number, without taking the list's half of the screen.
-                                    final month = (available * 0.52).clamp(
-                                      240.0,
-                                      340.0,
-                                    );
-                                    final rows = _rowsOf(
+                                    // The day runs under the tab bar. The
+                                    // grid is sized to what the bar leaves.
+                                    final days = MonthDays(
                                       shownMonth,
-                                      mondayFirst,
+                                      mondayFirst: mondayFirst,
                                     );
-                                    final week =
-                                        month / rows * MonthLayout.weekScale;
-                                    final opened = available - _handleHeight;
-                                    _rangeUp = (opened - month).clamp(
-                                      1.0,
-                                      double.infinity,
+                                    final heights = CalendarHeights(
+                                      available: box.maxHeight - foot,
+                                      handle: _handleHeight,
+                                      rows: days.rows,
                                     );
-                                    _rangeDown = (month - week).clamp(
-                                      1.0,
-                                      double.infinity,
-                                    );
-                                    final listHeight = math.max(
-                                      0.0,
-                                      available - month - _handleHeight,
-                                    );
-                                    _available = available;
-                                    _monthHeight = month;
-                                    _weekHeight = week;
+                                    _heights = heights;
+                                    final week = heights.week;
+                                    final month = heights.compact;
+                                    final opened = heights.opened;
 
                                     // Built here rather than in the builder below, so
                                     // the same widget is handed back on every frame and
@@ -1491,20 +1375,11 @@ class _CalendarScreenState extends State<CalendarScreen>
                                       ),
                                       builder: (context, pager) {
                                         final t = _expansion.value;
-                                        final gridHeight = _gridAt(t);
-                                        final panelVisible =
-                                            (available -
-                                                    gridHeight -
-                                                    _handleHeight)
-                                                .clamp(0.0, available);
-                                        // The week's height all the way between
-                                        // it and the month, which it is never
-                                        // taller than: laid out at the height
-                                        // it showed, the day's list was laid out
-                                        // again on every frame of the drag.
-                                        final panelLayout = t < 0
-                                            ? math.max(listHeight, _weekPanel)
-                                            : listHeight;
+                                        final gridHeight = heights.gridAt(t);
+                                        final panelLayout = heights
+                                            .panelLayoutAt(t);
+                                        final panelVisible = heights
+                                            .panelVisibleAt(t);
                                         _panelVisible = panelVisible;
                                         return Column(
                                           children: [
@@ -1717,57 +1592,20 @@ class _AroundPanel extends CustomClipper<Path> {
 }
 
 /// Identifies the calendar's expand/collapse grip.
-/// A snap from where the grid is to [to] that starts at the speed the finger
-/// left it with and comes to rest exactly at [to], at a set time.
-///
-/// A cubic with the starting speed and a stop at the end. The starting speed
-/// is held between the average and three times it: three is the slope at
-/// which the curve only just stays short of the target, so nothing ever
-/// overshoots, and a faster flick is eased down from rather than let
-/// shorten the glide. At least the average so a tap, which has no speed of
-/// its own, sets off at once — an ease in from a standstill reads as a
-/// pause before anything happens. A short distance takes a little less time
-/// than a whole step, never under half of it.
+/// Connects the numerical snap to Flutter's animation controller.
 class _Glide extends Simulation {
-  final double from;
-  final double to;
-  late final double _seconds;
-  late final double _slope;
+  final CalendarGlide glide;
 
-  _Glide({
-    required this.from,
-    required this.to,
-    required double velocity,
-    required Duration full,
-  }) {
-    final distance = (to - from).abs();
-    final towards = velocity * (to - from).sign;
-    _seconds =
-        full.inMicroseconds /
-        Duration.microsecondsPerSecond *
-        (0.5 + 0.5 * math.min(1.0, distance));
-    _slope = (towards * _seconds / distance).clamp(1.0, 3.0);
-  }
-
-  double _s(double time) => (time / _seconds).clamp(0.0, 1.0);
+  _Glide(this.glide);
 
   @override
-  double x(double time) {
-    final s = _s(time);
-    final eased =
-        _slope * (s * s * s - 2 * s * s + s) + (3 * s * s - 2 * s * s * s);
-    return from + (to - from) * eased;
-  }
+  double x(double time) => glide.positionAt(time);
 
   @override
-  double dx(double time) {
-    final s = _s(time);
-    final slope = _slope * (3 * s * s - 4 * s + 1) + (6 * s - 6 * s * s);
-    return (to - from) * slope / _seconds;
-  }
+  double dx(double time) => glide.velocityAt(time);
 
   @override
-  bool isDone(double time) => time >= _seconds;
+  bool isDone(double time) => time >= glide.seconds;
 }
 
 /// Scroll physics that can hold a list still, handing the whole of each drag
@@ -1906,8 +1744,8 @@ class _MonthBar extends StatelessWidget {
 /// Desktop navigation and direct access to the three calendar views.
 class _WideCalendarHeader extends StatelessWidget {
   final String title;
-  final _DesktopCalendarView view;
-  final ValueChanged<_DesktopCalendarView> onView;
+  final CalendarViewMode view;
+  final ValueChanged<CalendarViewMode> onView;
   final VoidCallback onPrevious;
   final VoidCallback onNext;
   final VoidCallback onToday;
@@ -1925,7 +1763,7 @@ class _WideCalendarHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     final s = S.of(context);
-    final week = view == _DesktopCalendarView.week;
+    final week = view == CalendarViewMode.week;
     return Column(
       children: [
         Padding(
@@ -1963,9 +1801,9 @@ class _WideCalendarHeader extends StatelessWidget {
             child: IslandRow(
               children: [
                 for (final (option, label) in [
-                  (_DesktopCalendarView.week, s.calendarWeek),
-                  (_DesktopCalendarView.compact, s.calendarCompactMonth),
-                  (_DesktopCalendarView.expanded, s.calendarExpandedMonth),
+                  (CalendarViewMode.week, s.calendarWeek),
+                  (CalendarViewMode.compact, s.calendarCompactMonth),
+                  (CalendarViewMode.expanded, s.calendarExpandedMonth),
                 ])
                   IslandTab(
                     label: label,
