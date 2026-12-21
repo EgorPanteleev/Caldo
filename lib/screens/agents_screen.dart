@@ -1737,8 +1737,7 @@ class _BegunLine extends StatelessWidget {
 Future<void> openChat(BuildContext context, String chat) =>
     Navigator.of(context).push(_ChatRoute(chat));
 
-/// Drives the regular page slide so the route underneath is revealed as
-/// the chat moves. Keep both slides linear until the release animation ends.
+/// Drives the chat's page slide with the finger until release.
 class _ChatRoute extends MaterialPageRoute<void> {
   _ChatRoute(String chat, {List<Attachment> files = const []})
     : super(
@@ -1746,6 +1745,10 @@ class _ChatRoute extends MaterialPageRoute<void> {
       );
 
   NavigatorState? _swipeNavigator;
+
+  // Keep the covered page in place so the swipe reveals it without a jump.
+  @override
+  bool canTransitionFrom(TransitionRoute<dynamic> previousRoute) => false;
 
   bool startSwipe() {
     final nav = navigator!;
