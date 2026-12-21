@@ -59,6 +59,21 @@ void main() {
     ),
   );
 
+  Future<void> expectContinuousReturn(
+    WidgetTester tester,
+    ScrollController controller,
+    Finder heading,
+  ) async {
+    final expanded = tester.getTopLeft(heading).dy;
+    expect(controller.offset, greaterThan(0));
+    for (var i = 0; i < 80 && controller.offset > 0; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(controller.offset, 0);
+    // The frame that reaches the first row also moves the sheet.
+    expect(tester.getTopLeft(heading).dy, greaterThan(expanded));
+  }
+
   Map<String, Object> galleryOf(List<String> ids, {String access = 'full'}) => {
     'access': access,
     'photos': [
@@ -318,6 +333,7 @@ void main() {
   testWidgets('Back scrolls to the first row and folds the expanded Gallery', (
     tester,
   ) async {
+    tester.view.viewPadding = const FakeViewPadding(top: 24);
     final ids = [for (var i = 0; i < 60; i++) '$i'];
     var returned = false;
     await show(
@@ -349,9 +365,7 @@ void main() {
     expect(back, findsOneWidget);
     await tester.tap(back);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 290));
-    expect(controller.offset, greaterThan(0));
-    expect(tester.getTopLeft(heading).dy, closeTo(expanded, 1));
+    await expectContinuousReturn(tester, controller, heading);
     await tester.pumpAndSettle();
     expect(controller.offset, 0);
     expect(tester.getTopLeft(heading).dy, closeTo(compact, 1));
@@ -410,7 +424,7 @@ void main() {
     expect(back, findsNothing);
   });
 
-  testWidgets('the Gallery fold eases into motion and settles at 460 ms', (
+  testWidgets('touching the Gallery interrupts the return like a scroll', (
     tester,
   ) async {
     await show(
@@ -425,23 +439,25 @@ void main() {
     await tester.drag(heading, const Offset(0, -180));
     await tester.pumpAndSettle();
     final expanded = top();
-    final travel = compact - expanded;
 
     await tester.tap(find.byTooltip('Back'));
     await tester.pump();
-    expect(top(), closeTo(expanded, 1));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(top(), inExclusiveRange(expanded, expanded + travel / 4));
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(top(), inExclusiveRange(compact - travel / 4, compact - 1));
-    await tester.pump(const Duration(milliseconds: 110));
-    expect(top(), closeTo(compact, 1));
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(top(), inExclusiveRange(expanded, compact));
+
+    final grid = find.byKey(chatGalleryGridKey);
+    final touch = await tester.startGesture(tester.getCenter(grid));
+    final stopped = top();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(top(), closeTo(stopped, 1));
+    await touch.cancel();
     await tester.pumpAndSettle();
   });
 
   testWidgets('a fling from farther down folds when momentum reaches the top', (
     tester,
   ) async {
+    tester.view.viewPadding = const FakeViewPadding(top: 24);
     final ids = [for (var i = 0; i < 60; i++) '$i'];
     await show(
       tester,
@@ -458,7 +474,7 @@ void main() {
 
     await tester.fling(grid, const Offset(0, 65), 2200);
     await tester.pump();
-    expect(scroll.offset, greaterThan(0));
+    await expectContinuousReturn(tester, scroll, heading);
     await tester.pumpAndSettle();
     expect(scroll.offset, 0);
     expect(tester.getTopLeft(heading).dy, closeTo(compact, 1));
