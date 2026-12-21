@@ -7,6 +7,11 @@ typedef ChatFileShape = ({int width, int height});
 
 /// Private Storage objects shared by the app and the worker.
 abstract final class ChatFiles {
+  static bool isPhotoReference(Object? file) =>
+      file is Map &&
+      file['key'] is String &&
+      '${file['mime']}'.startsWith('image/');
+
   static const bucket = 'chat-files';
   static const largestFile = 50 * 1024 * 1024;
 

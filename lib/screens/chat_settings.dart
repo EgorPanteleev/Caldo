@@ -750,7 +750,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final photos = [
       if (feed != null)
         for (final f in files)
-          if (isChatPhoto(f.file)) f,
+          if (ChatFiles.isPhotoReference(f.file)) f,
     ];
     return [
       if (photos.isNotEmpty)
