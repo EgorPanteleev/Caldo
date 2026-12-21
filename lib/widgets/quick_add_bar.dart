@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../models/task.dart';
+import '../models/task_draft.dart';
 import '../models/task_list.dart';
 import '../providers/task_provider.dart';
 import '../services/attachments.dart';
@@ -208,7 +209,7 @@ class _QuickAddBarState extends State<QuickAddBar> {
   /// the focus is all that "open" is, so Enter on an empty field lets go of
   /// it, and so does Escape.
   void _submit() {
-    final filing = widget.controller.text.trim().isNotEmpty;
+    final filing = TaskDraft.titleOf(widget.controller.text) != null;
     // A group deleted while the field was open is no place to file into.
     final lists = context.read<TaskProvider>().lists;
     widget.onSubmit(
@@ -938,19 +939,17 @@ Future<void> quickAddTask(
   List<Attachment> attachments = const [],
   String? claude,
 }) async {
-  final trimmed = title.trim();
-  if (trimmed.isEmpty) return;
+  final normalized = TaskDraft.titleOf(title);
+  if (normalized == null) return;
   final provider = context.read<TaskProvider>();
-  await provider.add(
-    Task(
-      listId: group ?? provider.groupForNew,
-      title: trimmed,
-      dueDate: CivilDate.of(day),
-      createdAt: DateTime.now().millisecondsSinceEpoch,
-      attachments: attachments,
-      claude: claude,
-    ),
+  final draft = TaskDraft(
+    listId: group ?? provider.groupForNew,
+    title: normalized,
+    day: CivilDate.of(day),
+    attachments: attachments,
+    claude: claude,
   );
+  await provider.add(draft.create(now: DateTime.now().millisecondsSinceEpoch));
 }
 
 /// The fade that carries whatever is above the quick-add field down into the
