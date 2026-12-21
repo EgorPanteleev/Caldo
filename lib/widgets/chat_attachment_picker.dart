@@ -278,7 +278,11 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     return true;
   }
 
-  void _settle(double target) {
+  void _settle(
+    double target, {
+    Duration? duration,
+    Curve curve = Curves.easeOutCubic,
+  }) {
     final distance = (target - _extra).abs();
     if (distance == 0) return;
     if (MediaQuery.disableAnimationsOf(context)) {
@@ -287,10 +291,12 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     }
     _extent.animateTo(
       target,
-      duration: Duration(
-        milliseconds: (220 + distance * 0.45).round().clamp(220, 320),
-      ),
-      curve: Curves.easeOutCubic,
+      duration:
+          duration ??
+          Duration(
+            milliseconds: (220 + distance * 0.45).round().clamp(220, 320),
+          ),
+      curve: curve,
     );
   }
 
@@ -306,7 +312,12 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   void _fold() {
     if (_busy || _closing) return;
     _expanded = false;
-    _settle(0);
+    final remaining = _maximum > 0 ? (_extra / _maximum).clamp(0, 1) : 0;
+    _settle(
+      0,
+      duration: Duration(milliseconds: (260 + 200 * remaining).round()),
+      curve: Curves.easeInOut,
+    );
   }
 
   Future<void> _backToCompact() async {

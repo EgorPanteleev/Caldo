@@ -410,6 +410,35 @@ void main() {
     expect(back, findsNothing);
   });
 
+  testWidgets('the Gallery fold eases into motion and settles at 460 ms', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      (call) async =>
+          call.method == 'galleryPage' ? galleryOf(['1', '2', '3']) : null,
+      (_) {},
+    );
+    final heading = find.text(s.attachmentGallery);
+    double top() => tester.getTopLeft(heading).dy;
+    final compact = top();
+    await tester.drag(heading, const Offset(0, -180));
+    await tester.pumpAndSettle();
+    final expanded = top();
+    final travel = compact - expanded;
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pump();
+    expect(top(), closeTo(expanded, 1));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(top(), inExclusiveRange(expanded, expanded + travel / 4));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(top(), inExclusiveRange(compact - travel / 4, compact - 1));
+    await tester.pump(const Duration(milliseconds: 110));
+    expect(top(), closeTo(compact, 1));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('a fling from farther down folds when momentum reaches the top', (
     tester,
   ) async {
