@@ -131,11 +131,15 @@ class AttachmentGallery(
                     } else {
                         val video = row.getInt(3) == FileColumns.MEDIA_TYPE_VIDEO
                         val id = row.getLong(0).toString()
-                        photos.add(mapOf(
-                            "id" to (if (video) "video:$id" else id),
-                            "name" to row.getString(1).orEmpty(),
-                            "video" to video,
-                        ))
+                        photos.add(buildMap {
+                            put("id", if (video) "video:$id" else id)
+                            put("name", row.getString(1).orEmpty())
+                            put("video", video)
+                            if (video) {
+                                val duration = row.getLong(4)
+                                if (duration > 0) put("durationMs", duration)
+                            }
+                        })
                     }
                     if (useTaken) hasTaken = byTaken.moveToNext() else hasModified = byModified.moveToNext()
                 }
@@ -146,7 +150,13 @@ class AttachmentGallery(
 
     private fun dated(date: String, selection: String, limit: Int): Cursor? {
         val media = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
-        val fields = arrayOf(MediaColumns._ID, MediaColumns.DISPLAY_NAME, date, FileColumns.MEDIA_TYPE)
+        val fields = arrayOf(
+            MediaColumns._ID,
+            MediaColumns.DISPLAY_NAME,
+            date,
+            FileColumns.MEDIA_TYPE,
+            MediaColumns.DURATION,
+        )
         val types = "${FileColumns.MEDIA_TYPE} IN (${FileColumns.MEDIA_TYPE_IMAGE}, ${FileColumns.MEDIA_TYPE_VIDEO})"
         val args = Bundle().apply {
             putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "($selection) AND $types")

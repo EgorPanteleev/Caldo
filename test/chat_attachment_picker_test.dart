@@ -93,6 +93,19 @@ void main() {
     'size': 120,
   };
 
+  Future<void> openFromTile(WidgetTester tester, Finder tile) async {
+    final source = tester.getRect(tile);
+    final flight = find.byKey(const ValueKey('gallery-media-flight'));
+    await tester.tap(tile);
+    await tester.pump();
+    expect(tester.getRect(flight), source);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getRect(flight).width, greaterThan(source.width));
+    expect(tester.getRect(flight).center, isNot(source.center));
+    await tester.pumpAndSettle();
+    expect(flight, findsNothing);
+  }
+
   testWidgets('a Gallery video plays and can still be selected to attach', (
     tester,
   ) async {
@@ -115,7 +128,12 @@ void main() {
             'access': 'full',
             'photos': [
               {'id': '1', 'name': '1.jpg'},
-              {'id': 'video:2', 'name': 'clip.mp4', 'video': true},
+              {
+                'id': 'video:2',
+                'name': 'clip.mp4',
+                'video': true,
+                'durationMs': 10000,
+              },
             ],
             'more': false,
           };
@@ -140,11 +158,13 @@ void main() {
       (widget) => widget is Semantics && widget.properties.label == 'clip.mp4',
     );
     expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
-    await tester.tap(clip);
-    await tester.pumpAndSettle();
+    expect(find.descendant(of: clip, matching: find.text('0:10')), findsOne);
+    await openFromTile(tester, clip);
     expect(player.source?.sourceType, DataSourceType.contentUri);
     expect(player.source?.uri, 'content://media/external/video/media/2');
     expect(player.played, isTrue);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('0:01 / 0:10'), findsOne);
     await tester.tap(find.byTooltip(s.attachmentPauseVideo));
     await tester.pumpAndSettle();
     expect(player.played, isFalse);
@@ -379,8 +399,7 @@ void main() {
       }
     }, (_) {});
 
-    await tester.tap(tile('2'));
-    await tester.pumpAndSettle();
+    await openFromTile(tester, tile('2'));
     final viewer = find.byType(Dialog);
     expect(asked, ['2']);
     expect(find.descendant(of: viewer, matching: find.text('2.jpg')), findsOne);
@@ -402,6 +421,24 @@ void main() {
     await tester.tap(find.text('${s.chatAttachFiles} (2)'));
     await tester.pumpAndSettle();
     expect(copied, ['2', '3']);
+  });
+
+  testWidgets('a Gallery photo opens immediately with reduced motion', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(['1']) : null,
+      (_) {},
+    );
+
+    await tester.tap(tile('1'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOne);
+    expect(find.byKey(const ValueKey('gallery-media-flight')), findsNothing);
   });
 
   testWidgets(

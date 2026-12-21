@@ -13,11 +13,22 @@ Future<void> showGalleryVideo(
   required ImageProvider preview,
   required String name,
   required Widget action,
+  MediaOpening? opening,
 }) => showPhotoRoute(
   context,
   rootNavigator: true,
+  opening: opening,
   builder: (_) => _GalleryVideo(video, preview, name, action),
 );
+
+String galleryVideoTime(Duration duration) {
+  final seconds = duration.inSeconds;
+  final hours = seconds ~/ 3600;
+  final minutes = (seconds ~/ 60) % 60;
+  final remainder = (seconds % 60).toString().padLeft(2, '0');
+  if (hours == 0) return '$minutes:$remainder';
+  return '$hours:${minutes.toString().padLeft(2, '0')}:$remainder';
+}
 
 class _GalleryVideo extends StatefulWidget {
   final Future<Uri?> Function() video;
@@ -127,6 +138,22 @@ class _GalleryVideoState extends State<_GalleryVideo> {
                                     colors: const VideoProgressColors(
                                       playedColor: Colors.white,
                                     ),
+                                  ),
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                  end: 12,
+                                ),
+                                child: Text(
+                                  '${galleryVideoTime(value.position)} / '
+                                  '${galleryVideoTime(value.duration)}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
                                   ),
                                 ),
                               ),
