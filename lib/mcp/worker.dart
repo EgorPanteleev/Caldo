@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:caldo_chat/caldo_chat.dart' show ChatItem, Wire;
+import 'package:caldo_chat/caldo_chat.dart' show Wire;
 import 'package:meta/meta.dart';
 import 'package:supabase/supabase.dart';
 
@@ -28,14 +28,15 @@ import 'talk.dart';
 import 'task_lookup.dart';
 import 'task_report.dart';
 import 'terminal.dart';
-import 'transcript_writer.dart';
 import 'usage.dart';
 import 'worker_usage.dart';
 import 'project_files.dart';
 import 'worker_state.dart';
+import 'worker_transcript.dart';
 import 'workspace.dart';
 
 export 'worker_state.dart' show WorkerState;
+export 'worker_transcript.dart' show withoutNul;
 
 /// How a turn of Claude's ended, for a task waiting on its answer.
 typedef _Turn = ({bool answered, String text});
@@ -974,12 +975,10 @@ class Worker {
     if (_talks[chat] case final talker?) {
       final key = row['key'] ?? row['id'];
       final id = 'inbox:${row['kind']}:$key';
-      await db
-          .from('chat_items')
-          .upsert(
-            talker._itemRow(id, 'note', {'text': issue, 'error': true}),
-            ignoreDuplicates: true,
-          );
+      await talker._transcript.saveRequired(id, 'note', {
+        'text': issue,
+        'error': true,
+      }, client: db);
     } else {
       await db.from('chats').update({'note': issue}).eq('id', chat);
     }
@@ -3195,14 +3194,7 @@ class _Talker implements TalkSink {
   bool _closing = false;
   bool _recoveringExit = false;
 
-  /// The seq the next new item goes up as, and each item's own.
-  int _seq;
-  final _seqs = <String, int>{};
-  late final _writes = TranscriptWriter(
-    writeBatch: _writeBatch,
-    writeItem: _writeItem,
-    log: (message) => worker.log('[${_short(ask.id)}] $message'),
-  );
+  late final WorkerTranscript _transcript;
 
   final _pieces = <String, StringBuffer>{};
   final _sent = <String, int>{};
@@ -3240,11 +3232,20 @@ class _Talker implements TalkSink {
     this.worker,
     this.ask,
     this.spec,
-    this._seq, {
+    Map<String, int> positions, {
     required this.dir,
     this.session,
   }) : _channel = worker._lineOf(ask.id),
-       _usage = ask.usage == null ? null : ChatUsage.merged(ask.usage);
+       _usage = ask.usage == null ? null : ChatUsage.merged(ask.usage) {
+    _transcript = WorkerTranscript(
+      chat: ask.id,
+      positions: positions,
+      connect: () => worker._db,
+      scoped: worker.scoped,
+      publish: (row) => _broadcast('item', row),
+      log: (message) => worker.log('[${_short(ask.id)}] $message'),
+    );
+  }
 
   void _broadcast(String event, Map<String, dynamic> payload) => unawaited(
     _channel
@@ -3259,30 +3260,18 @@ class _Talker implements TalkSink {
     String? session,
     String? dir,
   }) async {
-    final db = await worker._db;
-    // Supabase caps each response. Walk by item ID because older histories
-    // can share sequence numbers. Replayed items keep their saved positions.
-    final seqs = <String, int>{};
-    String? after;
-    while (true) {
-      var query = db.from('chat_items').select('id, seq').eq('chat_id', ask.id);
-      if (after != null) query = query.gt('id', after);
-      final page = await query.order('id', ascending: true).limit(1000);
-      if (page.isEmpty) break;
-      for (final item in page) {
-        seqs[item['id'] as String] = item['seq'] as int;
-      }
-      after = page.last['id'] as String;
-    }
+    final positions = await WorkerTranscript.readPositions(
+      await worker._db,
+      ask.id,
+    );
     return _Talker._(
         worker,
         ask,
         spec,
-        seqs.values.fold(-1, max) + 1,
+        positions,
         dir: dir ?? worker._expand(ask.dir ?? worker.home),
         session: session ?? ask.session,
       )
-      .._seqs.addAll(seqs)
       .._clearing = worker.state.deferred[ask.id] == 'clear'
       .._compactAfter = worker.state.deferred[ask.id] == 'compact'
       .._maintenanceUncertain = worker.state.deferred[ask.id] == 'dispatching'
@@ -3441,17 +3430,11 @@ class _Talker implements TalkSink {
     if (confirm) {
       await submitted;
       if (id != null && !forgotten) {
-        final db = await worker._db;
-        await db
-            .from('chat_items')
-            .upsert(
-              _itemRow(
-                id,
-                'user',
-                shownAs ?? saidBody(text, files, sender: sender),
-              ),
-              ignoreDuplicates: true,
-            );
+        await _transcript.saveRequired(
+          id,
+          'user',
+          shownAs ?? saidBody(text, files, sender: sender),
+        );
       }
     }
   }
@@ -3665,19 +3648,17 @@ class _Talker implements TalkSink {
       worker._guard(() async {
         try {
           final db = await worker._db;
-          await db
-              .from('chat_items')
-              .upsert(
-                _itemRow(
-                  'deferred:${DateTime.now().microsecondsSinceEpoch}',
-                  'note',
-                  {
-                    'text':
-                        'A context command was interrupted. Check the context before trying again.',
-                    'error': true,
-                  },
-                ),
-              );
+          await _transcript.saveRequired(
+            'deferred:${DateTime.now().microsecondsSinceEpoch}',
+            'note',
+            {
+              'text':
+                  'A context command was interrupted. Check the context before trying again.',
+              'error': true,
+            },
+            client: db,
+            insertOnly: false,
+          );
           _maintenanceUncertain = false;
           if (worker.state.deferred[ask.id] == 'dispatching') _defer(null);
         } finally {
@@ -3839,7 +3820,7 @@ class _Talker implements TalkSink {
       _whole.add(id);
       _pieces.remove(id);
     }
-    final row = _itemRow(id, kind, body);
+    final row = _transcript.row(id, kind, body);
     if (kind == 'tool' && body['done'] == true) {
       worker._notePulls(
         ask.id,
@@ -3853,93 +3834,20 @@ class _Talker implements TalkSink {
     if (worker.scoped == null && jsonEncode(body).length < 100000) {
       _broadcast('item', row);
     }
-    unawaited(_writes.add(row));
+    unawaited(_transcript.enqueue(row));
   }
-
-  Map<String, Object?> _itemRow(
-    String id,
-    String kind,
-    Map<String, Object?> body,
-  ) => ChatItem.workerRow(
-    chatId: ask.id,
-    id: id,
-    seq: _seqs[id] ??= _seq++,
-    kind: kind,
-    body: withoutNul(body) as Map,
-  );
 
   Future<void> picture(String object, String caption, Map file) async {
     if (forgotten) return;
-    final row = _itemRow('picture-$object', 'text', {
+    await _transcript.savePicture('picture-$object', {
       'text': caption,
       'files': [file],
     });
-    // The input is acknowledged only once it can be read from history.
-    if (worker.scoped != null) {
-      await _writeItems([row], insertOnly: true);
-      return;
-    }
-    final db = await worker._db;
-    await db.from('chat_items').upsert(row, ignoreDuplicates: true);
-    _broadcast('item', row);
-  }
-
-  bool _scopedReply(TranscriptRow row) =>
-      worker.scoped != null && ScopedWorker.supports(row);
-
-  Future<void> _writeBatch(List<TranscriptRow> rows) async {
-    if (!rows.any(_scopedReply)) return _writeItems(rows);
-    final ordinary = <TranscriptRow>[];
-    for (final row in rows) {
-      if (!_scopedReply(row)) {
-        ordinary.add(row);
-        continue;
-      }
-      if (ordinary.isNotEmpty) {
-        await _writeItems(ordinary);
-        ordinary.clear();
-      }
-      await _writeItem(row);
-    }
-    if (ordinary.isNotEmpty) await _writeItems(ordinary);
-  }
-
-  Future<void> _writeItem(TranscriptRow row) async {
-    if (!_scopedReply(row)) return _writeItems([row]);
-    final seq = await worker.scoped!.saveReply(row);
-    _confirmItem(row, seq);
-  }
-
-  void _confirmItem(TranscriptRow row, int seq) {
-    _seqs[row['id'] as String] = seq;
-    _seq = max(_seq, seq + 1);
-    if (!forgotten && jsonEncode(row['body']).length < 100000) {
-      _broadcast('item', {...row, 'seq': seq});
-    }
-  }
-
-  Future<void> _writeItems(
-    List<TranscriptRow> rows, {
-    bool insertOnly = false,
-  }) async {
-    final db = await worker._db;
-    final write = db
-        .from('chat_items')
-        .upsert(rows, ignoreDuplicates: insertOnly);
-    if (worker.scoped == null) {
-      await write;
-      return;
-    }
-    final confirmed = await write.select('id, seq');
-    final seqs = {for (final item in confirmed) item['id']: item['seq'] as int};
-    for (final row in rows) {
-      if (seqs[row['id']] case final seq?) _confirmItem(row, seq);
-    }
   }
 
   void discard() {
     forgotten = true;
-    _writes.discard();
+    _transcript.discard();
   }
 
   @override
@@ -4312,26 +4220,6 @@ class _Talker implements TalkSink {
 }
 
 String _short(String id) => id.substring(0, 8);
-
-/// [value] with every NUL taken out of its strings, at any depth: Postgres
-/// refuses one in text or JSON (22P05), and a refused row was tried again
-/// every 2s for ever, holding back each item of its chat after it. What has
-/// none is handed back as it is.
-Object? withoutNul(Object? value) => switch (value) {
-  String s when s.contains('\u0000') => s.replaceAll('\u0000', ''),
-  Map m when _holdsNul(m) => {
-    for (final MapEntry(:key, :value) in m.entries) key: withoutNul(value),
-  },
-  List l when _holdsNul(l) => [for (final v in l) withoutNul(v)],
-  _ => value,
-};
-
-bool _holdsNul(Object? value) => switch (value) {
-  String s => s.contains('\u0000'),
-  Map m => m.values.any(_holdsNul),
-  List l => l.any(_holdsNul),
-  _ => false,
-};
 
 /// An edit's `chat_in` data, "item words": the message's item and
 /// the words it now says.
