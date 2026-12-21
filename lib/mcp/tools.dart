@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import '../models/task.dart';
+import '../models/task_agenda_projection.dart';
 import '../models/task_completion.dart';
 import '../models/task_edit.dart';
 import '../utils/days.dart';
@@ -158,11 +159,12 @@ class Caldo {
     ]);
     final out = StringBuffer('Today is ${_dayName(today)}.\n');
     if (only != null) out.writeln('Group: ${_groupName(only)} only.');
-    if (!from.isAfter(today)) {
+    if (compareAgendaDays(from, today) <= 0) {
+      final todayDate = CivilDate.of(today);
       // Days gone by, as the app's backlog has it; earlier today is today's.
       final late = [
         for (final h in tasks)
-          if (!h.task.done && h.task.dueDay?.isBefore(today) == true) h,
+          if (isAgendaBacklog(h.task, todayDate)) h,
       ];
       if (late.isNotEmpty) {
         out.writeln('\nOverdue');
@@ -171,13 +173,12 @@ class Caldo {
         }
       }
     }
+    final visible = tasks.where((h) => withDone || !h.task.done);
+    final byDay = groupAgendaDays(visible, (held) => held.task);
     var shown = false;
     for (var i = 0; i < days; i++) {
       final day = addDays(from, i);
-      final mine = [
-        for (final h in tasks)
-          if (h.task.dueDay == day && (withDone || !h.task.done)) h,
-      ];
+      final mine = byDay[day] ?? const [];
       final special = [
         for (final y in book.yearly)
           if (y.inYear(day.year) == day) y,
@@ -198,8 +199,8 @@ class Caldo {
     }
     if (undated) {
       final loose = [
-        for (final h in tasks)
-          if (h.task.dueAt == null && (withDone || !h.task.done)) h,
+        for (final h in visible)
+          if (h.task.civilDueDay == null) h,
       ];
       if (loose.isNotEmpty) {
         out.writeln('\nNo date');
@@ -865,9 +866,7 @@ class Caldo {
       for (final c in [
         (a.done ? 1 : 0).compareTo(b.done ? 1 : 0),
         a.done ? by(a.completedAt, b.completedAt) : 0,
-        last(a.sortOrder, b.sortOrder),
-        by(a.sortOrder, b.sortOrder),
-        b.priority.index.compareTo(a.priority.index),
+        compareAgendaPlacement(a, b),
         last(a.dueAt, b.dueAt),
         by(a.dueAt, b.dueAt),
         b.createdAt.compareTo(a.createdAt),
