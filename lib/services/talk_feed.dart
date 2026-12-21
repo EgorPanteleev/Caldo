@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:caldo_chat/caldo_chat.dart' show ChatItem, ChatTranscript;
+import 'package:caldo_chat/caldo_chat.dart'
+    show ChatItem, ChatTranscript, ChatUsage;
 import 'package:flutter/foundation.dart';
 import 'package:supabase/supabase.dart';
 
-import '../mcp/usage.dart' show ChatUsage;
 import 'chat_files.dart';
 import 'chat_line.dart' show chatBroadcastPayload;
 import 'chat_photos.dart';

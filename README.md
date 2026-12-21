@@ -22,7 +22,7 @@ On the shared Caldo development machine, run builds through `caldo-room 4`, test
 - The Flutter app uses Provider for view state. `lib/db` owns the device's SQLite schema and queries. Tasks, groups, completions, vault records, and special days are available offline.
 - `lib/services/sync.dart` and `lib/db/sync_store.dart` carry changed rows between SQLite and Supabase. Task attachments follow the rows that refer to them. Android has a headless Flutter engine for background sync and widget actions.
 - `lib/mcp` and `bin/caldo_mcp.dart` provide the Dart MCP server and agent worker. The worker runs Claude, Codex, or terminal sessions on the user's computer. The Agents tab reads durable chat rows from Supabase and uses Realtime for live updates.
-- `packages/caldo_chat` owns the shared transcript row codec and wire vocabulary. The worker encodes rows, and the app decodes and reconciles history, live updates and local sends.
+- `packages/caldo_chat` owns the shared transcript row codec, wire vocabulary and usage records. The worker encodes rows, and the app decodes and reconciles history, live updates and local sends.
 - `supabase/migrations` defines the server schema and access policies. `supabase/tests` exercises them with pgTAP. The Android bridge lives under `android/app/src/main/kotlin`. The Linux runner and platform services live in `linux` and `lib/services/desktop.dart`.
 
 ## Verification
