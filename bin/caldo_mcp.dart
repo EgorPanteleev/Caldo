@@ -326,7 +326,8 @@ Future<int> _watch(SessionFile file, List<String> args) async {
       book: AgentBook(home: home, config: file.dir),
       state: state,
       home: home,
-      caldo: caldo,
+      tasks: caldo.taskLookup,
+      reportLegacy: caldo.agentSays,
       log: log,
     );
   }

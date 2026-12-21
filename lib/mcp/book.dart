@@ -146,15 +146,24 @@ class Book {
 
   Group? group(String uuid) => groups.where((g) => g.uuid == uuid).firstOrNull;
 
-  List<Held> get tasks => [
-    for (final r in _live('tasks'))
-      Held(
-        r.uuid,
-        _groupOf(r.data!),
-        taskOf(r.data!),
-        parent: r.data!['parent_uuid'] as String?,
-      ),
-  ];
+  List<Held> get tasks => _live('tasks').map(_held).toList();
+
+  Held? taskByUuid(String uuid) {
+    final task = row('tasks', uuid);
+    return task == null || task.deleted || task.data == null
+        ? null
+        : _held(task);
+  }
+
+  Held _held(ServerRow row) {
+    final data = row.data!;
+    return Held(
+      row.uuid,
+      _groupOf(data),
+      taskOf(data),
+      parent: data['parent_uuid'] as String?,
+    );
+  }
 
   /// The tasks [held] sits under, the outermost first; a parent deleted
   /// ends the line there.
