@@ -16,13 +16,17 @@ import '../mcp/context_files.dart';
 import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
 import '../mcp/workspace.dart' show bigContext, contextText, roughTokens;
+import '../models/agent_catalog.dart';
 import '../models/task.dart';
 import '../utils/chat_title.dart';
 import '../utils/platform.dart';
 import 'account.dart';
+import 'agent_catalog_source.dart';
 import 'attachments.dart';
 import 'chat_files.dart';
 import 'chat_line.dart';
+import 'chat_list_history.dart';
+import 'chat_list_source.dart';
 import 'chat_photos.dart';
 import 'chat_unread.dart';
 import 'desktop.dart';
@@ -34,315 +38,10 @@ import 'terminal_feed.dart';
 import 'today_widget.dart';
 
 export 'package:caldo_chat/caldo_chat.dart' show ChatItem;
+export '../models/agent_catalog.dart';
 export 'talk_feed.dart' show TalkFeed;
 export 'terminal_feed.dart' show ChatFeed;
 export 'terminal_order.dart' show TermOrder;
-
-/// One kind of agent a worker can run, as it says (`lib/mcp/agents.dart`).
-@immutable
-class AgentKind {
-  final String id;
-  final String label;
-  final List<String> models;
-  final Map<String, String> modelLabels;
-  final String? defaultModel;
-  final List<String> efforts;
-  final List<String> permissions;
-  final List<String> plugins;
-  final List<String> pluginsOn;
-  final List<String> skills;
-
-  /// How a first message reaches it: 'arg', 'type' or 'none'.
-  final String prompt;
-
-  /// Whether it can be a chat drawn here, not only a terminal.
-  final bool talks;
-
-  /// Whether the rules chosen for a chat reach it.
-  final bool rules;
-
-  /// Whether its worker says messages left for later.
-  final bool later;
-
-  /// Whether its worker takes files sent with a message.
-  final bool files;
-
-  /// Whether its worker starts a chat again with settings changed here.
-  final bool settings;
-
-  /// Whether its worker signs in to accounts asked for here, and runs a
-  /// chat under the one chosen.
-  final bool accounts;
-
-  /// Whether its worker watches what a chat is subscribed to and tells it
-  /// (`chat_subscriptions`).
-  final bool events;
-
-  /// Whether its worker clears a chat's context when asked (`clear`).
-  final bool clears;
-
-  /// Whether its worker compacts a chat's context when asked (`compact`).
-  final bool compacts;
-
-  /// Whether its worker starts a task's chat left to wait for the task,
-  /// and says on the task where its chat stands.
-  final bool tasks;
-
-  /// Whether its worker leaves a chat made waiting with no task until it
-  /// is started by hand.
-  final bool held;
-
-  /// Whether its worker begins a subchat with it, in its parent's folder,
-  /// knowing what was said there.
-  final bool subchats;
-
-  /// Whether its worker moves a chat to it from another agent, or from it
-  /// to another, telling the new one what was said.
-  final bool switches;
-
-  const AgentKind({
-    required this.id,
-    required this.label,
-    this.models = const [],
-    this.modelLabels = const {},
-    this.defaultModel,
-    this.efforts = const [],
-    this.permissions = const [],
-    this.plugins = const [],
-    this.pluginsOn = const [],
-    this.skills = const [],
-    this.prompt = 'arg',
-    this.talks = false,
-    this.rules = false,
-    this.later = false,
-    this.files = false,
-    this.settings = false,
-    this.accounts = false,
-    this.events = false,
-    this.clears = false,
-    this.compacts = false,
-    this.tasks = false,
-    this.held = false,
-    this.subchats = false,
-    this.switches = false,
-  });
-
-  factory AgentKind.fromJson(Map json) => AgentKind(
-    id: json['id'] as String,
-    label: json['label'] as String? ?? json['id'] as String,
-    models: _strings(json['models']),
-    modelLabels: {
-      if (json['model_labels'] case final Map labels)
-        for (final entry in labels.entries)
-          if (entry case MapEntry(
-            key: final String id,
-            value: final String label,
-          ))
-            id: label,
-    },
-    defaultModel: json['default_model'] as String?,
-    efforts: _strings(json['efforts']),
-    permissions: _strings(json['permissions']),
-    plugins: _strings(json['plugins']),
-    pluginsOn: _strings(json['plugins_on']),
-    skills: _strings(json['skills']),
-    prompt: json['prompt'] as String? ?? 'arg',
-    talks: json['talks'] == true,
-    rules: json['rules'] == true,
-    later: json['later'] == true,
-    files: json['files'] == true,
-    settings: json['settings'] == true,
-    accounts: json['accounts'] == true,
-    events: json['events'] == true,
-    clears: json['clears'] == true,
-    compacts: json['compacts'] == true,
-    tasks: json['tasks'] == true,
-    held: json['held'] == true,
-    subchats: json['subchats'] == true,
-    switches: json['switches'] == true,
-  );
-}
-
-enum AccountState { asked, signingIn, ready, signedOut, failed }
-
-/// A Claude or Codex login a worker runs chats under: its own (`main`),
-/// or one signed into from here, each kept on the worker in a folder of
-/// its own. Its limits are the worker's last look at them, every few
-/// minutes and whenever a chat on it hears them.
-@immutable
-class AgentAccount {
-  final String id;
-  final String workerId;
-  final String agent;
-  final bool main;
-  final String name;
-  final String? email;
-  final String? plan;
-  final AccountState state;
-  final String? note;
-
-  /// While signing in: the page to sign in on, and Codex's code to type
-  /// there.
-  final String? loginUrl;
-  final String? loginHint;
-
-  /// Its limits (`ChatUsage` with only those set); null before they are
-  /// first read.
-  final ChatUsage? usage;
-  final DateTime created;
-
-  const AgentAccount({
-    required this.id,
-    required this.workerId,
-    required this.agent,
-    required this.state,
-    required this.created,
-    this.main = false,
-    this.name = '',
-    this.email,
-    this.plan,
-    this.note,
-    this.loginUrl,
-    this.loginHint,
-    this.usage,
-  });
-
-  bool get ready => state == AccountState.ready;
-
-  static AccountState _stateOf(String? s) => switch (s) {
-    'signing_in' => AccountState.signingIn,
-    'ready' => AccountState.ready,
-    'signed_out' => AccountState.signedOut,
-    'failed' => AccountState.failed,
-    _ => AccountState.asked,
-  };
-
-  factory AgentAccount.fromJson(Map json) => AgentAccount(
-    id: json['id'] as String,
-    workerId: json['worker_id'] as String,
-    agent: json['agent'] as String,
-    main: json['main'] == true,
-    name: json['name'] as String? ?? '',
-    email: json['email'] as String?,
-    plan: json['plan'] as String?,
-    state: _stateOf(json['state'] as String?),
-    note: json['note'] as String?,
-    loginUrl: json['login_url'] as String?,
-    loginHint: json['login_hint'] as String?,
-    usage: ChatUsage.of(json['usage']),
-    created:
-        DateTime.tryParse(json['created_at'] as String? ?? '')?.toLocal() ??
-        DateTime.now(),
-  );
-}
-
-/// Standing instructions for agents, written here once and chosen for each
-/// chat as it starts; the chat keeps its own copy of their words.
-@immutable
-class AgentRule {
-  final String id;
-  final String name;
-  final String body;
-
-  /// Said as a chat's first message when none is written on the form, so
-  /// a rule that holds the whole errand starts the chat by itself; empty
-  /// for most.
-  final String opening;
-
-  const AgentRule({
-    required this.id,
-    required this.name,
-    required this.body,
-    this.opening = '',
-  });
-
-  factory AgentRule.fromJson(Map json) => AgentRule(
-    id: json['id'] as String,
-    name: json['name'] as String? ?? '',
-    body: json['body'] as String? ?? '',
-    opening: json['opening'] as String? ?? '',
-  );
-}
-
-/// Claude Code allow rules kept under a name (`agent_allow_sets`) and
-/// chosen for a chat, so a chat that will build and test is not asked
-/// about each command. Read afresh by the worker at each start.
-@immutable
-class AllowSet {
-  final String id;
-  final String name;
-  final List<String> rules;
-
-  const AllowSet({required this.id, required this.name, this.rules = const []});
-
-  factory AllowSet.fromJson(Map json) => AllowSet(
-    id: json['id'] as String,
-    name: json['name'] as String? ?? '',
-    rules: _strings(json['rules']),
-  );
-}
-
-/// A subscription kept for roles (`agent_subscriptions`): a repository's
-/// pull requests, which events of them, and what to do with each. Each
-/// chat given a role that has it is subscribed so, its own row written by
-/// the server (`chat_subscriptions.from_role`).
-@immutable
-class KeptSubscription {
-  final String id;
-  final String name;
-
-  /// "owner/name"; null for the repository of each chat's folder.
-  final String? target;
-
-  /// Of `Subscription.kinds`.
-  final List<String> events;
-  final String note;
-
-  const KeptSubscription({
-    required this.id,
-    required this.name,
-    this.target,
-    this.events = const ['opened'],
-    this.note = '',
-  });
-
-  factory KeptSubscription.fromJson(Map json) => KeptSubscription(
-    id: json['id'] as String,
-    name: json['name'] as String? ?? '',
-    target: json['target'] as String?,
-    events: _strings(json['events']),
-    note: json['note'] as String? ?? '',
-  );
-}
-
-/// What a chat is given (asked 2026-12-01: "precisely role i will attach
-/// on the chats, other 3 entities will be under the hood"): rules, by id,
-/// permission sets and kept subscriptions. Read afresh by the worker at
-/// each start, so a role changed reaches every chat that has it.
-@immutable
-class AgentRole {
-  final String id;
-  final String name;
-  final List<String> rules;
-  final List<String> allowSets;
-  final List<String> subscriptions;
-
-  const AgentRole({
-    required this.id,
-    required this.name,
-    this.rules = const [],
-    this.allowSets = const [],
-    this.subscriptions = const [],
-  });
-
-  factory AgentRole.fromJson(Map json) => AgentRole(
-    id: json['id'] as String,
-    name: json['name'] as String? ?? '',
-    rules: _strings(json['rules']),
-    allowSets: _strings(json['allow_sets']),
-    subscriptions: _strings(json['subscriptions']),
-  );
-}
 
 /// A new chat's first message: what was [written], else the openings of
 /// the chosen [rules], one after another.
@@ -352,56 +51,6 @@ String firstMessage(String written, Iterable<AgentRule> rules) {
     for (final r in rules)
       if (r.opening.trim().isNotEmpty) r.opening.trim(),
   ].join('\n\n');
-}
-
-/// What chats are about, written here once: a name, a colour the list
-/// wears its chats in, the words its agents are told — the user's
-/// [instructions], and the info its agents keep ([context]) — and the
-/// folders on a worker they work on ([sources], from `~`). Projects sit side
-/// by side, none under another: what a piece of the work needs to be told of
-/// the whole is the task's to say (a subtask is told its parents'). A chat
-/// keeps a copy of all that as it began ([Agents.snapshotOf]).
-@immutable
-class AgentProject {
-  final String id;
-  final String name;
-
-  /// A palette id or `#RRGGBB`, as a task's (`ListStyle.byId`); null for
-  /// none.
-  final String? colour;
-
-  /// Its info, kept by its chats' agents as much as by the user: synced
-  /// with its file on each computer, with a history.
-  final String context;
-
-  /// The user's own words for every chat in it, which agents are told and
-  /// never change.
-  final String instructions;
-  final List<String> sources;
-
-  /// Which change of [context] this is, counted by the server: a worker
-  /// saves an edit of the project's file only on the version it saw.
-  final int version;
-
-  const AgentProject({
-    required this.id,
-    required this.name,
-    this.colour,
-    this.context = '',
-    this.instructions = '',
-    this.sources = const [],
-    this.version = 1,
-  });
-
-  factory AgentProject.fromJson(Map json) => AgentProject(
-    id: json['id'] as String,
-    name: json['name'] as String? ?? '',
-    colour: json['colour'] as String?,
-    context: json['context'] as String? ?? '',
-    instructions: json['instructions'] as String? ?? '',
-    sources: _strings(json['sources']),
-    version: (json['version'] as num?)?.toInt() ?? 1,
-  );
 }
 
 /// How big a project's info is (asked 2026-11-29: "how many lines in
@@ -441,125 +90,6 @@ String briefMessage(AgentProject project) {
       'names and the reason it stays, a line each; drop stories, history '
       'and what git or the code already say; merge repeats. Save it with '
       'update_project_info, then tell me in a few lines what you cut.';
-}
-
-/// One of the last versions of a project's info (`agent_project_versions`),
-/// to look back on and restore.
-@immutable
-class ProjectVersion {
-  final int id;
-  final int version;
-  final String context;
-
-  /// Who made it: `app`, `restore`, `assistant`, `computer:<name>` (its
-  /// file edited there) or `chat:<id>`.
-  final String by;
-
-  /// An edit of the file that could not be merged with a change made in
-  /// Caldo meanwhile: kept here, never the info.
-  final bool unmerged;
-  final DateTime at;
-
-  const ProjectVersion({
-    required this.id,
-    required this.version,
-    required this.context,
-    required this.by,
-    required this.at,
-    this.unmerged = false,
-  });
-
-  factory ProjectVersion.fromJson(Map json) => ProjectVersion(
-    id: (json['id'] as num).toInt(),
-    version: (json['version'] as num).toInt(),
-    context: json['context'] as String? ?? '',
-    by: json['changed_by'] as String? ?? 'app',
-    unmerged: json['unmerged'] == true,
-    at: DateTime.parse(json['created_at'] as String).toLocal(),
-  );
-}
-
-/// A computer that runs agents: one running `caldo-mcp watch`.
-@immutable
-class AgentWorker {
-  final String id;
-  final String name;
-  final String? home;
-  final List<AgentKind> agents;
-  final List<String> dirs;
-  final DateTime seenAt;
-  final WorkerResources? _resources;
-
-  const AgentWorker({
-    required this.id,
-    required this.name,
-    required this.agents,
-    required this.dirs,
-    required this.seenAt,
-    this.home,
-    WorkerResources? resources,
-  }) : _resources = resources;
-
-  /// It says it is there every half minute.
-  bool get online =>
-      DateTime.now().difference(seenAt) < const Duration(seconds: 90);
-
-  WorkerResources? get resources => online ? _resources : null;
-
-  factory AgentWorker.fromJson(Map json) {
-    final seenAt = DateTime.parse(json['seen_at'] as String);
-    return AgentWorker(
-      id: json['id'] as String,
-      name: json['name'] as String,
-      home: json['home'] as String?,
-      agents: [
-        for (final a in json['agents'] as List? ?? const [])
-          AgentKind.fromJson(a as Map),
-      ],
-      dirs: _strings(json['dirs']),
-      seenAt: seenAt.toLocal(),
-      resources: WorkerResources._fromHeartbeat(json['resources'], seenAt),
-    );
-  }
-}
-
-/// The host readings reported with the latest worker heartbeat.
-@immutable
-class WorkerResources {
-  final int? cpuPercent;
-  final int? ramUsedBytes;
-  final int? ramTotalBytes;
-  final int? gpuPercent;
-
-  const WorkerResources._({
-    this.cpuPercent,
-    this.ramUsedBytes,
-    this.ramTotalBytes,
-    this.gpuPercent,
-  });
-
-  static WorkerResources? _fromHeartbeat(Object? data, DateTime seenAt) {
-    if (data is! Map) return null;
-    final sampledAt = data['sampled_at'];
-    // A heartbeat from an older worker can leave an earlier sample in place.
-    if (sampledAt is! String ||
-        DateTime.tryParse(sampledAt)?.isAtSameMomentAs(seenAt) != true) {
-      return null;
-    }
-
-    int? percent(Object? value) =>
-        value is int && value >= 0 && value <= 100 ? value : null;
-    final used = data['ram_used_bytes'];
-    final total = data['ram_total_bytes'];
-    final hasRam =
-        used is int && total is int && total > 0 && used >= 0 && used <= total;
-    return WorkerResources._(
-      cpuPercent: percent(data['cpu_percent']),
-      ramUsedBytes: hasRam ? used : null,
-      ramTotalBytes: hasRam ? total : null,
-      gpuPercent: percent(data['gpu_percent']),
-    );
-  }
 }
 
 /// `idle` is ready, nothing done yet; `finished`, a turn has ended;
@@ -955,7 +485,7 @@ class Chat {
     muted: json['muted'] == true,
     carryOn: json['carry_on'] == true,
     projectId: json['project_id'] as String?,
-    // The list reads only these two of the project (`_chatColumns`).
+    // The list reads only these two of the project (`ChatListSource`).
     projectName: switch (json['project']) {
       {'name': final String name} when name.isNotEmpty => name,
       _ => switch (json['project_name']) {
@@ -1079,22 +609,6 @@ Future<bool> openPage(String url) async {
 List<String> _strings(Object? list) => [
   for (final s in list as List? ?? const []) '$s',
 ];
-
-// Keep the full database timestamp, including its fractional precision.
-typedef _ChatKey = ({String updatedAt, String id});
-
-/// A span skipped when the refreshed head has moved entirely past the old
-/// one. Keep its walk separate from the already loaded history below it.
-class _ChatHistoryGap {
-  final _ChatKey start;
-  final _ChatKey end;
-  final _after = <String?, _ChatKey?>{};
-
-  _ChatHistoryGap(this.start, this.end);
-
-  _ChatKey? next(String? project) =>
-      _after.containsKey(project) ? _after[project] : _after[null] ?? start;
-}
 
 class _TaskDispatchRefused implements Exception {
   final String reason;
@@ -1366,10 +880,7 @@ class Agents extends ChangeNotifier {
         if (isChat) _forgetChat(id);
         rows.remove(id);
       } else {
-        if (isChat && _historyChanges != null) {
-          final changes = _historyChanges!;
-          changes[id] = {...?changes[id], ...row};
-        }
+        if (isChat) _history.changed(id, row);
         // An update of a row not read yet may omit fields that did not change.
         if (was == null && change.eventType == PostgresChangeEvent.update) {
           return _soon();
@@ -1486,154 +997,59 @@ class Agents extends ChangeNotifier {
     _later = Timer(const Duration(milliseconds: 250), load);
   }
 
-  /// The chats' columns the app reads. The project a chat began in is
-  /// kept whole in its row, its info and instructions too — tens of
-  /// kilobytes a chat, nineteen in twenty of what reading every column
-  /// brought, each time the tab was opened — of which the list shows only
-  /// the name and colour.
-  static const _chatColumns =
-      'id, worker_id, agent, title, model, effort, dir, permission, plugins, '
-      'skills, rules, prompt, preface, task_uuid, state, note, cols, rows, '
-      'session, created_at, updated_at, mode, usage, account, pinned_at, muted, '
-      'carry_on, project_id, project_name:project->>name, '
-      'project_colour:project->>colour, parent_id, context, notes, '
-      'allow_sets, roles, chat_pulls(chat_id)';
-
-  static const _listed = 200;
-  static const _historyPage = 100;
-
   SupabaseClient? _listClient;
   String? _listAccount;
-  _ChatKey? _historyStart;
-  _ChatKey? _recentNewest;
-  final _historyGaps = <_ChatHistoryGap>[];
-  // A null cursor here means that this filter's history was exhausted.
-  final _olderAfter = <String?, _ChatKey?>{};
-  final _historyChats = <String>{};
-  var _recentChats = <String>{};
-  Map<String, Map<String, dynamic>?>? _historyChanges;
+  var _history = ChatListHistory();
 
   bool openedPull(String chat) => switch (_chatRows[chat]?['chat_pulls']) {
     final List rows => rows.isNotEmpty,
     _ => false,
   };
 
-  bool get loadingOlderChats => _historyChanges != null;
+  bool get loadingOlderChats => _history.loading;
 
   bool _isListClient(SupabaseClient? client) =>
       identical(_listClient, client) &&
       _listAccount == client?.auth.currentUser?.id;
 
-  _ChatHistoryGap? _nextHistoryGap(String? project) =>
-      _historyGaps.where((gap) => gap.next(project) != null).firstOrNull;
-
   bool hasOlderChats({String? project}) =>
-      _isListClient(_client) &&
-      (_nextHistoryGap(project) != null ||
-          (_historyStart != null &&
-              (!_olderAfter.containsKey(null) || _olderAfter[null] != null) &&
-              (!_olderAfter.containsKey(project) ||
-                  _olderAfter[project] != null)));
-
-  static bool _newerThan(_ChatKey a, _ChatKey b) {
-    final time = DateTime.parse(
-      a.updatedAt,
-    ).compareTo(DateTime.parse(b.updatedAt));
-    return time > 0 || (time == 0 && a.id.compareTo(b.id) < 0);
-  }
-
-  static _ChatKey _chatKey(Map<String, dynamic> row) =>
-      (updatedAt: row['updated_at'] as String, id: row['id'] as String);
-
-  Future<List<Map<String, dynamic>>> _readChatPage(
-    SupabaseClient client, {
-    required int limit,
-    _ChatKey? before,
-    _ChatKey? until,
-    bool open = false,
-    String? project,
-  }) => readWithFirstMessage((excerpt) async {
-    var query = client.from('chats').select('$_chatColumns$excerpt');
-    if (open) query = query.not('state', 'in', '(ended,failed)');
-    if (project != null) query = query.eq('project_id', project);
-    if (before != null) {
-      final older =
-          'updated_at.lt.${before.updatedAt},'
-          'and(updated_at.eq.${before.updatedAt},id.gt.${before.id})';
-      if (until == null) {
-        query = query.or(older);
-      } else {
-        final newer =
-            'updated_at.gt.${until.updatedAt},'
-            'and(updated_at.eq.${until.updatedAt},id.lt.${until.id})';
-        query = query.or('and(or($older),or($newer))');
-      }
-    }
-    return await query
-        .order('updated_at', ascending: false)
-        .order('id', ascending: true)
-        .limit(1, referencedTable: 'chat_pulls')
-        .limit(limit);
-  });
+      _isListClient(_client) && _history.hasOlder(project);
 
   /// Fetches one page from a stable key, keeping already displayed chats
   /// while the normal list refresh continues to read the head of the list.
   Future<void> loadOlderChats({String? project}) async {
-    if (loadingOlderChats || !hasOlderChats(project: project)) return;
+    if (!hasOlderChats(project: project)) return;
+    final history = _history;
+    final request = history.begin(project);
+    if (request == null) return;
     final client = _listClient!;
-    final gap = _nextHistoryGap(project);
-    final before = gap?.next(project) ?? _olderAfter[project] ?? _historyStart!;
-    final changes = <String, Map<String, dynamic>?>{};
-    _historyChanges = changes;
     notifyListeners();
     try {
-      final rows = await _readChatPage(
-        client,
-        limit: _historyPage + 1,
-        before: before,
-        until: gap?.end,
-        project: project,
-      );
-      if (!identical(changes, _historyChanges) || !_isListClient(_client)) {
-        return;
-      }
-      final page = rows.take(_historyPage);
-      final next = rows.length > _historyPage ? _chatKey(page.last) : null;
-      if (gap == null) {
-        _olderAfter[project] = next;
-      } else if (project == null && next == null) {
-        _historyGaps.remove(gap);
-      } else {
-        gap._after[project] = next;
-      }
+      final rows = await ChatListSource(client).readOlder(request);
+      if (!identical(history, _history) || !_isListClient(_client)) return;
+      final page = history.accept(request, rows);
       final added = <String, Chat>{};
       for (final row in page) {
+        final merged = request.reconcile(row);
+        if (merged == null) continue;
         final id = row['id'] as String;
-        if (changes.containsKey(id) && changes[id] == null) continue;
         if (!_chatRows.containsKey(id)) {
-          final merged = {...row, ...?changes[id]};
           added[id] = Chat.fromJson(merged);
           _chatRows[id] = merged;
         }
-        _historyChats.add(id);
+        history.visit(id);
       }
       if (added.isNotEmpty) {
         chats = Chat.listOrder([...chats, ...added.values]);
         unawaited(unread.update(client, chats, changed: added));
       }
     } finally {
-      if (identical(changes, _historyChanges)) {
-        _historyChanges = null;
-        notifyListeners();
-      }
+      history.finish(request);
+      if (identical(history, _history)) notifyListeners();
     }
   }
 
-  void _forgetChat(String id) {
-    _historyChanges?[id] = null;
-    _historyChats.remove(id);
-    _recentChats.remove(id);
-  }
+  void _forgetChat(String id) => _history.forget(id);
 
   Future<void> load({bool recheckWorkers = false}) async {
     final revision = ++_loadRevision;
@@ -1652,13 +1068,7 @@ class Agents extends ChangeNotifier {
       }
       _listClient = client;
       _listAccount = account;
-      _historyStart = null;
-      _recentNewest = null;
-      _historyGaps.clear();
-      _olderAfter.clear();
-      _historyChats.clear();
-      _recentChats.clear();
-      _historyChanges = null;
+      _history = ChatListHistory();
     }
     if (client == null) {
       unawaited(unread.update(null, const []));
@@ -1684,10 +1094,7 @@ class Agents extends ChangeNotifier {
     // The workers are a row or two: whether each chat's computer is there
     // is said as soon as they are read, not once every chat is.
     Future<void> readWorkers() async {
-      final rows = await client
-          .from('workers')
-          .select()
-          .order('name', ascending: true);
+      final rows = await AgentCatalogSource(client).readWorkerRows();
       if (!current()) return;
       _workerRows
         ..clear()
@@ -1699,39 +1106,15 @@ class Agents extends ChangeNotifier {
       }
     }
 
-    // Keep an extra page for older live chats so they can be reached from
-    // the first screenful of data. History beyond those two reads is on demand.
-    Future<
-      ({List<Map<String, dynamic>> recent, List<Map<String, dynamic>> open})
-    >
-    readChats() async {
-      final recent = await _readChatPage(client, limit: _listed);
-      final open = recent.length < _listed
-          ? const <Map<String, dynamic>>[]
-          : await _readChatPage(
-              client,
-              limit: _listed,
-              before: _chatKey(recent.last),
-              open: true,
-            );
-      return (recent: recent, open: open);
-    }
+    final listSource = ChatListSource(client);
 
     // A reconnect may have missed updates or deletions in older pages.
     // Recheck one slice per refresh, rotating by insertion order.
-    final checked = {
-      for (final id in _historyChats.take(_historyPage)) id: _chatRows[id],
-    };
+    final checked = {for (final id in _history.nextRefresh) id: _chatRows[id]};
     Future<List<Map<String, dynamic>>?> readHistory() async {
       if (checked.isEmpty) return null;
       try {
-        return await readWithFirstMessage(
-          (excerpt) async => client
-              .from('chats')
-              .select('$_chatColumns$excerpt')
-              .inFilter('id', checked.keys.toList())
-              .limit(1, referencedTable: 'chat_pulls'),
-        );
+        return await listSource.readHistory(checked.keys.toList());
       } catch (_) {
         // A refresh of the visible head can still succeed.
         return null;
@@ -1742,7 +1125,7 @@ class Agents extends ChangeNotifier {
     try {
       final (_, rows, history) = await (
         readWorkers(),
-        readChats(),
+        listSource.readHead(),
         readHistory(),
       ).wait;
       if (!current()) return;
@@ -1750,41 +1133,20 @@ class Agents extends ChangeNotifier {
         final found = {for (final row in history) row['id'] as String: row};
         for (final MapEntry(key: id, value: was) in checked.entries) {
           if (!identical(_chatRows[id], was)) continue;
-          _historyChats.remove(id);
           if (found[id] case final row?) {
             _chatRows[id] = row;
-            _historyChats.add(id);
+            _history.revisit(id);
           } else {
             _forgetChat(id);
             _chatRows.remove(id);
           }
         }
       }
-      final tail = rows.recent.length == _listed
-          ? _chatKey(rows.recent.last)
-          : null;
-      if (_olderAfter.isEmpty &&
-          _historyChanges == null &&
-          _historyGaps.isEmpty) {
-        _historyStart = tail;
-      } else {
-        // A refresh can jump over a span of unseen chats while we were
-        // away. Walk that span before resuming the older, saved cursor.
-        final previous = _recentNewest;
-        if (tail != null && previous != null && _newerThan(tail, previous)) {
-          _historyGaps.insert(0, _ChatHistoryGap(tail, previous));
-        }
-        // Keep the already visited head even when none of it is still
-        // among the latest rows.
-        _historyChats.addAll(_recentChats);
-      }
-      _recentNewest = rows.recent.isEmpty ? null : _chatKey(rows.recent.first);
-      _recentChats = {for (final row in rows.recent) row['id'] as String};
-      _historyChats.removeAll(_recentChats);
+      _history.advanceHead(rows.recent);
       // A chat begun here may not have reached the server when this read
       // started. Older pages are kept alongside the refreshed head.
       final kept = {
-        for (final id in {...begun, ..._unmade.keys, ..._historyChats})
+        for (final id in {...begun, ..._unmade.keys, ..._history.visited})
           id: ?_chatRows[id],
       };
       _chatRows
@@ -1853,20 +1215,9 @@ class Agents extends ChangeNotifier {
     bool current() =>
         identical(_client, client) && client.auth.currentUser?.id == owner;
     try {
-      final rows = await client
-          .from('agent_accounts')
-          .select()
-          .order('main', ascending: false)
-          .order('created_at', ascending: true);
+      final snapshot = await AgentCatalogSource(client).readAccounts();
       if (!current()) return false;
-      accounts = [for (final row in rows) AgentAccount.fromJson(row)];
-    } on PostgrestException catch (error) {
-      // Older servers have no catalog. A failed read on a newer server
-      // does not establish that the chosen account is gone.
-      if (!current() || error.code != 'PGRST205' && error.code != '42P01') {
-        return false;
-      }
-      accounts = const [];
+      accounts = snapshot;
     } catch (_) {
       return false;
     }
@@ -1964,11 +1315,7 @@ class Agents extends ChangeNotifier {
     final client = _client;
     if (client == null) return false;
     try {
-      final r = await client
-          .from('agent_rules')
-          .select()
-          .order('name', ascending: true);
-      rules = [for (final row in r) AgentRule.fromJson(row)];
+      rules = await AgentCatalogSource(client).readRules();
       notifyListeners();
       return true;
     } catch (_) {
@@ -2020,8 +1367,7 @@ class Agents extends ChangeNotifier {
     final client = _client;
     if (client == null) return;
     try {
-      final r = await client.from('agent_projects').select();
-      projects = _byName([for (final row in r) AgentProject.fromJson(row)]);
+      projects = _byName(await AgentCatalogSource(client).readProjects());
       notifyListeners();
     } catch (_) {
       // A server without the table yet: no projects to choose.
@@ -2154,12 +1500,7 @@ class Agents extends ChangeNotifier {
 
   /// Project [id]'s last versions, the latest first.
   Future<List<ProjectVersion>> projectVersions(String id) async {
-    final rows = await _client!
-        .from('agent_project_versions')
-        .select()
-        .eq('project_id', id)
-        .order('id', ascending: false);
-    return [for (final r in rows) ProjectVersion.fromJson(r)];
+    return AgentCatalogSource(_client!).readProjectVersions(id);
   }
 
   /// [project]'s info made [version]'s words again, as a new version.
@@ -2188,12 +1529,7 @@ class Agents extends ChangeNotifier {
     final client = _client;
     if (client == null) return;
     try {
-      final r = await client
-          .from('agent_allows')
-          .select('rule')
-          .order('created_at')
-          .order('rule');
-      allows = [for (final row in r) '${row['rule']}'];
+      allows = await AgentCatalogSource(client).readAllows();
       notifyListeners();
     } catch (_) {
       // A server without the table yet, or offline: as they were.
@@ -2235,8 +1571,7 @@ class Agents extends ChangeNotifier {
     final client = _client;
     if (client == null) return false;
     try {
-      final r = await client.from('agent_allow_sets').select().order('name');
-      allowSets = _setsByName([for (final row in r) AllowSet.fromJson(row)]);
+      allowSets = _setsByName(await AgentCatalogSource(client).readAllowSets());
       notifyListeners();
       return true;
     } catch (_) {
@@ -2293,12 +1628,9 @@ class Agents extends ChangeNotifier {
     final client = _client;
     if (client == null) return false;
     try {
-      final r = await client.from('agent_roles').select().order('name');
-      final k = await client.from('agent_subscriptions').select();
-      roles = [for (final row in r) AgentRole.fromJson(row)];
-      subscriptions = _keptByName([
-        for (final row in k) KeptSubscription.fromJson(row),
-      ]);
+      final snapshot = await AgentCatalogSource(client).readRoles();
+      roles = snapshot.roles;
+      subscriptions = _keptByName(snapshot.subscriptions);
       notifyListeners();
       return true;
     } catch (_) {
