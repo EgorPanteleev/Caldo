@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart' show Drag;
+import 'package:flutter/gestures.dart' show Drag, DragStartBehavior;
 import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
@@ -609,11 +609,13 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       child: CustomScrollView(
         key: chatGalleryGridKey,
         controller: _scroll,
+        dragStartBehavior: DragStartBehavior.down,
         cacheExtent: 2 * stride,
         physics: const _GalleryScrollPhysics(),
         slivers: [
           PinnedHeaderSliver(
             child: GestureDetector(
+              dragStartBehavior: DragStartBehavior.down,
               onVerticalDragStart: (details) {
                 _handleDrag = _scroll.dragHandle(
                   details,

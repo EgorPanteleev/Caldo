@@ -477,6 +477,30 @@ void main() {
     expect(asked.values.toSet(), {1});
   });
 
+  testWidgets('the first downward movement scrolls immediately', (
+    tester,
+  ) async {
+    final ids = [for (var i = 0; i < 60; i++) '$i'];
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(ids) : null,
+      (_) {},
+    );
+    final grid = find.byKey(chatGalleryGridKey);
+    final scroll = tester.widget<CustomScrollView>(grid).controller!;
+    await tester.drag(grid, const Offset(0, -450));
+    await tester.pumpAndSettle();
+    expect(scroll.offset, greaterThan(100));
+
+    final before = scroll.offset;
+    final drag = await tester.startGesture(tester.getCenter(grid));
+    await drag.moveBy(const Offset(0, 24));
+    await tester.pump();
+    expect(scroll.offset, closeTo(before - 24, 0.1));
+    await drag.up();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('Back scrolls to the first row and folds the expanded Gallery', (
     tester,
   ) async {
