@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:caldo_chat/caldo_chat.dart' show ChatItem, ChatTranscript;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
@@ -23,7 +24,6 @@ import 'account.dart';
 import 'attachments.dart';
 import 'chat_files.dart';
 import 'chat_photos.dart';
-import 'chat_transcript.dart';
 import 'chat_unread.dart';
 import 'desktop.dart';
 import 'sealing.dart' show Sealing;
@@ -31,7 +31,7 @@ import 'sync.dart';
 import 'task_dispatch.dart';
 import 'today_widget.dart';
 
-export 'chat_transcript.dart' show ChatItem;
+export 'package:caldo_chat/caldo_chat.dart' show ChatItem;
 
 /// One kind of agent a worker can run, as it says (`lib/mcp/agents.dart`).
 @immutable

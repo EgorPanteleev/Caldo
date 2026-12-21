@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:caldo/mcp/wire.dart';
 import 'package:caldo/services/agents.dart';
+import 'package:caldo_chat/caldo_chat.dart' show Wire;
 import 'package:flutter_test/flutter_test.dart';
 
 /// The values [constraint] allows, as the latest migration to set it says.

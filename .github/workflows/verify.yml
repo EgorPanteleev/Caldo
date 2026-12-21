@@ -36,6 +36,12 @@ jobs:
       - name: Verify the agent sandbox
         run: bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --die-with-parent -- /usr/bin/true
       - run: flutter pub get --enforce-lockfile
+      - name: Check standalone chat package
+        working-directory: packages/caldo_chat
+        run: |
+          dart pub get --enforce-lockfile
+          dart analyze
+          dart test
       - run: flutter analyze --no-pub
       - run: flutter test --no-pub --enable-impeller
       - name: Linux updater recovery fixtures

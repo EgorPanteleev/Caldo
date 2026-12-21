@@ -28,6 +28,8 @@ environment:
 # the latest version available on pub.dev. To see which dependencies have newer
 # versions available, run `flutter pub outdated`.
 dependencies:
+  caldo_chat:
+    path: packages/caldo_chat
   flutter:
     sdk: flutter
   # Material's own words — tooltips, text selection — in the app's language.
