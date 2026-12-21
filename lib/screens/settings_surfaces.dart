@@ -34,7 +34,7 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
     onTry: (v) => settings.tryLook(write(settings.shownLook, v)),
     onKeep: (v) => settings.update(look: write(settings.shownLook, v)),
   );
-  _Row row(Surface surface) => _Row(
+  SettingsRow row(Surface surface) => SettingsRow(
     icon: _surfaceIcons[surface],
     title: surface.label(s),
     value: [
@@ -106,7 +106,7 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
     ..._pipelines(context, settings, s),
     _Group(
       children: [
-        _Row(
+        SettingsRow(
           icon: Icons.restart_alt_rounded,
           title: _backTo(settings, s),
           onTap: look == look.resetTo(base)
@@ -135,7 +135,7 @@ List<Widget> _pipelines(BuildContext context, SettingsProvider settings, S s) {
       footnote: s.fx('pipesHint'),
       children: [
         for (final pipeline in look.pipelines)
-          _Row(
+          SettingsRow(
             icon: _pipelineIcon,
             title: pipeline.name,
             value: [
@@ -151,7 +151,7 @@ List<Widget> _pipelines(BuildContext context, SettingsProvider settings, S s) {
             },
             onTap: () => _openPipeline(context, pipeline),
           ),
-        _Row(
+        SettingsRow(
           icon: Icons.add_rounded,
           title: s.fx('pipeNew'),
           onTap: () async {
@@ -1993,7 +1993,7 @@ class _SurfacePage extends StatelessWidget {
     );
     return _Group(
       children: [
-        _Row(
+        SettingsRow(
           icon: filled ? Icons.star_rounded : Icons.star_outline_rounded,
           title: title,
           value: label(filled),
@@ -2042,7 +2042,7 @@ class _SurfacePage extends StatelessWidget {
                       '${others.map((u) => u.label(s)).join(', ')}.',
               ].join(' '),
         children: [
-          _Row(
+          SettingsRow(
             icon: _pipelineIcon,
             title: s.fx('pipeline'),
             value: pipeline?.name ?? s.fx('pipeOwn'),
@@ -2084,7 +2084,7 @@ class _SurfacePage extends StatelessWidget {
             },
           ),
           if (pipeline == null)
-            _Row(
+            SettingsRow(
               icon: Icons.save_alt_rounded,
               title: s.fx('pipeSave'),
               onTap: () async {
@@ -2147,7 +2147,7 @@ class _SurfacePage extends StatelessWidget {
           brightness == Brightness.dark ? 'colourDark' : 'colourLight',
         ),
         children: [
-          _Row(
+          SettingsRow(
             leading: Container(
               width: 22,
               height: 22,
@@ -2192,7 +2192,7 @@ class _SurfacePage extends StatelessWidget {
                   settings.update(look: lookWith(colour.withValues(alpha: v))),
             ),
           if (pipeline == null)
-            _Row(
+            SettingsRow(
               icon: Icons.restart_alt_rounded,
               title: _backTo(settings, s),
               value: label(base, back),
@@ -2207,7 +2207,7 @@ class _SurfacePage extends StatelessWidget {
                   : null,
             )
           else
-            _Row(
+            SettingsRow(
               icon: Icons.restart_alt_rounded,
               title: s.fx('pipeOwnColour'),
               onTap: pipeline.baseOf(brightness) == null
@@ -2235,7 +2235,7 @@ class _SurfacePage extends StatelessWidget {
         footnote: s.fx('signalsHint'),
         children: [
           for (final signal in Signal.values)
-            _Row(
+            SettingsRow(
               leading: _SurfaceSwatch(AppColors.signal(signal)),
               title: signal.label(s),
               value: ListStyle.idOf(AppColors.signal(signal)),
@@ -2261,7 +2261,7 @@ class _SurfacePage extends StatelessWidget {
       ),
       _Group(
         children: [
-          _Row(
+          SettingsRow(
             icon: Icons.restart_alt_rounded,
             title: _backTo(settings, s),
             onTap: look.signalsAs(base)
@@ -2313,7 +2313,7 @@ class _SurfacePage extends StatelessWidget {
             // painting, not over what is under: copied there, they
             // would change what it is.
             if (glass)
-              _Row(
+              SettingsRow(
                 icon: Icons.copy_all_rounded,
                 title: s.fx('everywhere'),
                 onTap:
@@ -2332,7 +2332,7 @@ class _SurfacePage extends StatelessWidget {
                         settings.update(look: look);
                       },
               ),
-            _Row(
+            SettingsRow(
               icon: Icons.restart_alt_rounded,
               title: _backTo(settings, s),
               value: _effectsLine(s, base.effectsOf(surface)),
@@ -2385,7 +2385,7 @@ class _PipelinePage extends StatelessWidget {
               children: [
                 _Group(
                   children: [
-                    _Row(
+                    SettingsRow(
                       icon: Icons.edit_outlined,
                       title: s.fx('pipeRename'),
                       value: pipeline.name,
@@ -2441,7 +2441,7 @@ class _PipelinePage extends StatelessWidget {
                 _Group(
                   footnote: s.fx('pipeDeleteHint'),
                   children: [
-                    _Row(
+                    SettingsRow(
                       icon: Icons.delete_outline,
                       title: s.fx('pipeDelete'),
                       onTap: () {
@@ -2485,7 +2485,7 @@ class _PipelinePage extends StatelessWidget {
           s.fx('pipeOpacity'),
         ].join(' '),
         children: [
-          _Row(
+          SettingsRow(
             leading: Container(
               width: 22,
               height: 22,
@@ -2521,14 +2521,14 @@ class _PipelinePage extends StatelessWidget {
             onTry: (v) => tryIt(withOpacity(v)),
             onKeep: (v) => keep(withOpacity(v)),
           ),
-          _Row(
+          SettingsRow(
             icon: Icons.restart_alt_rounded,
             title: s.fx('pipeOwnOpacity'),
             onTap: pipeline.opacity == null
                 ? null
                 : () => keep(withOpacity(null)),
           ),
-          _Row(
+          SettingsRow(
             icon: Icons.restart_alt_rounded,
             title: s.fx('pipeOwnColour'),
             onTap: base == null
@@ -2595,7 +2595,7 @@ class _EffectRunState extends State<_EffectRun> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (effects.isEmpty)
-          _Row(icon: Icons.layers_clear_outlined, title: s.fx('none')),
+          SettingsRow(icon: Icons.layers_clear_outlined, title: s.fx('none')),
         if (effects.isNotEmpty)
           ReorderableListView(
             shrinkWrap: true,
@@ -2642,7 +2642,7 @@ class _EffectRunState extends State<_EffectRun> {
                 ),
             ],
           ),
-        _Row(
+        SettingsRow(
           icon: Icons.add_rounded,
           title: s.fx('add'),
           onTap: () async {
@@ -2715,7 +2715,7 @@ class _EffectTile extends StatelessWidget {
             index: index,
             child: Semantics(
               expanded: params.isEmpty ? null : open,
-              child: _Row(
+              child: SettingsRow(
                 leading: Icon(
                   _effectIcons[kind.icon],
                   size: 21,
@@ -2795,7 +2795,7 @@ class _EffectTile extends StatelessWidget {
         );
       case ParamType.choice:
         final at = value as int;
-        return _Row(
+        return SettingsRow(
           icon: Icons.list_rounded,
           title: title,
           value: param.choiceLabel(s, at),
@@ -2826,7 +2826,7 @@ class _EffectTile extends StatelessWidget {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _Row(
+            SettingsRow(
               leading: Container(
                 width: 22,
                 height: 22,
@@ -2871,7 +2871,7 @@ class _EffectTile extends StatelessWidget {
         );
       case ParamType.file:
         final file = value as String;
-        return _Row(
+        return SettingsRow(
           icon: Icons.image_outlined,
           title: s.fx('pickImage'),
           value: file.isEmpty ? s.fx('noImage') : path.basename(file),
@@ -2989,7 +2989,9 @@ class _LookSlider extends StatelessWidget {
             ],
           ),
           Padding(
-            padding: const EdgeInsets.only(left: _Row.textStart - 16 - 16),
+            padding: const EdgeInsets.only(
+              left: SettingsRow.textStart - 16 - 16,
+            ),
             child: Semantics(
               label: title,
               child: Slider(

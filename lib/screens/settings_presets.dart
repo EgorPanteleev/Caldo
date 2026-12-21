@@ -34,7 +34,7 @@ List<Widget> _presets(BuildContext context, SettingsProvider settings, S s) {
     }
   }
 
-  Widget row(LookPreset preset) => _Row(
+  Widget row(LookPreset preset) => SettingsRow(
     leading: _PresetMark(preset.accent),
     title: _presetName(preset, s),
     value: _themeNames(s)[preset.themeMode],
@@ -74,7 +74,7 @@ List<Widget> _presets(BuildContext context, SettingsProvider settings, S s) {
     _Group(
       footnote: settings.presets.isEmpty ? s.presetsNone : null,
       children: [
-        _Row(
+        SettingsRow(
           icon: Icons.bookmark_add_outlined,
           title: s.presetSave,
           onTap: () async {
@@ -82,13 +82,13 @@ List<Widget> _presets(BuildContext context, SettingsProvider settings, S s) {
             if (name != null) await settings.savePreset(name);
           },
         ),
-        _Row(
+        SettingsRow(
           icon: Icons.content_paste_rounded,
           title: s.presetPaste,
           onTap: () => _pastePresets(context, settings),
         ),
         if (settings.presets.length > 1)
-          _Row(
+          SettingsRow(
             icon: Icons.copy_rounded,
             title: s.presetsCopy,
             onTap: () => _copyPresets(context, settings.presets),

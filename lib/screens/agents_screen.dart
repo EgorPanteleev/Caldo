@@ -55,6 +55,7 @@ import '../widgets/quick_add_bar.dart'
 import '../widgets/screen_header.dart';
 import '../widgets/selection.dart' show Selection;
 import '../widgets/settings_glyph.dart';
+import '../widgets/settings_panel.dart';
 import '../widgets/surface_places.dart';
 import '../widgets/talk_view.dart';
 import 'task_edit_screen.dart' show openTaskForm;
@@ -2544,7 +2545,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
                       _RowGroup(
                         footnote: s.chatOwnFolderHint,
                         children: [
-                          _ChoiceRow(
+                          SettingsRow.compact(
                             icon: Icons.workspaces_outlined,
                             title: s.chatProject,
                             value: project?.name.trim() ?? s.chatNoProject,
@@ -2557,7 +2558,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
                         label: s.chatToolsGroup,
                         children: [
                           if (kind.rules)
-                            _ChoiceRow(
+                            SettingsRow.compact(
                               icon: Icons.badge_outlined,
                               title: s.agentRoles,
                               value: _rolesLine(s, _roles),
@@ -2570,7 +2571,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
                               ),
                             ),
                           if (kind.plugins.isNotEmpty)
-                            _ChoiceRow(
+                            SettingsRow.compact(
                               icon: Icons.extension_outlined,
                               title: s.chatPlugins,
                               value: _pluginsLine(s, kind, _plugins),
@@ -2583,7 +2584,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
                               ),
                             ),
                           if (kind.skills.isNotEmpty)
-                            _ChoiceRow(
+                            SettingsRow.compact(
                               icon: Icons.school_outlined,
                               title: s.chatSkills,
                               value: _namesOf(s, _skills),
@@ -2646,7 +2647,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
   List<Widget> _runsWith(S s, AgentWorker? w, AgentKind? kind) => [
     // A subchat runs on its parent's computer.
     if (widget.parent == null && _agents.workers.isNotEmpty)
-      _ChoiceRow(
+      SettingsRow.compact(
         icon: Icons.computer_outlined,
         title: s.chatWorker,
         value: w == null
@@ -2679,7 +2680,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
         },
       ),
     if (w != null)
-      _ChoiceRow(
+      SettingsRow.compact(
         icon: Icons.smart_toy_outlined,
         title: s.chatAgent,
         value: kind?.label ?? s.none,
@@ -2700,7 +2701,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
         },
       ),
     if (kind != null) ...[
-      _ChoiceRow(
+      SettingsRow.compact(
         icon: Icons.auto_awesome_outlined,
         title: s.chatModel,
         value: _modelName(s, kind, _model),
@@ -2712,7 +2713,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
         ),
       ),
       if (kind.efforts.isNotEmpty)
-        _ChoiceRow(
+        SettingsRow.compact(
           icon: Icons.speed_rounded,
           title: s.chatEffort,
           value: _effort ?? s.chatDefault,
@@ -2724,7 +2725,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
           ),
         ),
       if (kind.permissions.isNotEmpty)
-        _ChoiceRow(
+        SettingsRow.compact(
           icon: Icons.shield_outlined,
           title: s.chatPermission,
           value: permissionName(s, _permission),
@@ -2736,7 +2737,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
           ),
         ),
       if (w != null && kind.accounts)
-        _ChoiceRow(
+        SettingsRow.compact(
           icon: Icons.account_circle_outlined,
           title: s.chatAccount,
           value: _accountName(s, w, kind, _ready(_account) ? _account : null),
@@ -5503,7 +5504,7 @@ Future<void> _quickSettings(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           child: _RowGroup(
             children: [
-              _ChoiceRow(
+              SettingsRow.compact(
                 icon: Icons.auto_awesome_outlined,
                 title: s.chatModel,
                 value: _modelName(s, kind, chat.model),
@@ -5515,7 +5516,7 @@ Future<void> _quickSettings(
                 ),
               ),
               if (kind.efforts.isNotEmpty)
-                _ChoiceRow(
+                SettingsRow.compact(
                   icon: Icons.speed_rounded,
                   title: s.chatEffort,
                   value: chat.effort ?? s.chatDefault,
@@ -5527,7 +5528,7 @@ Future<void> _quickSettings(
                   ),
                 ),
               if (kind.permissions.isNotEmpty)
-                _ChoiceRow(
+                SettingsRow.compact(
                   icon: Icons.shield_outlined,
                   title: s.chatPermission,
                   value: chat.permission ?? s.chatDefault,
@@ -5538,7 +5539,7 @@ Future<void> _quickSettings(
                     (m) => save({'permission': m}),
                   ),
                 ),
-              _ChoiceRow(
+              SettingsRow.compact(
                 icon: Icons.tune_rounded,
                 title: s.chatAllSettings,
                 onTap: () {
