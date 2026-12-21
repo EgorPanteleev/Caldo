@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show Drag;
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 
 import '../l10n/strings.dart';
 import '../services/attachments.dart';
@@ -69,7 +70,6 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   bool _expanded = false;
   bool _pulled = false;
   Drag? _handleDrag;
-  int _returnRun = 0;
   // The library may change while a page is in flight, for example when the
   // app resumes after Android changes which photos it can see.
   int _offset = 0;
@@ -85,7 +85,9 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       pullDown: _pullDown,
       scrollUp: _scrollUp,
       endPull: _endPull,
-      fold: _fold,
+      beginReturn: _beginReturn,
+      setReturnHeight: _setReturnHeight,
+      reduceMotion: () => MediaQuery.disableAnimationsOf(context),
     )..addListener(_updateBack);
     WidgetsBinding.instance.addObserver(this);
     _loadPage();
@@ -217,10 +219,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
 
   double get _extra => _extent.value.clamp(_minimum, _maximum);
 
-  void _beginPull() {
-    _pulled = false;
-    _returnRun++;
-  }
+  void _beginPull() => _pulled = false;
 
   void _pullDown(double delta, {required bool dismissible}) {
     if (_closing) return;
@@ -265,10 +264,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     final pull = _peak - _extra;
     final turnedUp = velocity > 0 || (velocity >= 0 && _extra - _lowest >= 12);
     if (!cancelled && !turnedUp && !_busy) {
-      if (!dismissible) {
-        _fold();
-        return true;
-      }
+      if (!dismissible) return false;
       if (pull >= 64 || (pull >= 24 && velocity < -650)) {
         _dismiss();
         return true;
@@ -278,11 +274,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     return true;
   }
 
-  void _settle(
-    double target, {
-    Duration? duration,
-    Curve curve = Curves.easeOutCubic,
-  }) {
+  void _settle(double target) {
     final distance = (target - _extra).abs();
     if (distance == 0) return;
     if (MediaQuery.disableAnimationsOf(context)) {
@@ -291,12 +283,10 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     }
     _extent.animateTo(
       target,
-      duration:
-          duration ??
-          Duration(
-            milliseconds: (220 + distance * 0.45).round().clamp(220, 320),
-          ),
-      curve: curve,
+      duration: Duration(
+        milliseconds: (220 + distance * 0.45).round().clamp(220, 320),
+      ),
+      curve: Curves.easeOutCubic,
     );
   }
 
@@ -309,36 +299,19 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     _canGoBack.value = _extra > _galleryTopSlop || scrolled;
   }
 
-  void _fold() {
-    if (_busy || _closing) return;
-    _expanded = false;
-    final remaining = _maximum > 0 ? (_extra / _maximum).clamp(0, 1) : 0;
-    _settle(
-      0,
-      duration: Duration(milliseconds: (260 + 200 * remaining).round()),
-      curve: Curves.easeInOut,
-    );
+  double _beginReturn() {
+    if (_busy || _closing) return 0;
+    _extent.stop();
+    return math.max(0, _extra);
   }
 
-  Future<void> _backToCompact() async {
-    if (_busy || _closing || !_scroll.hasClients) return;
-    final run = ++_returnRun;
-    final position = _scroll.position;
-    final top = position.minScrollExtent;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _scroll.jumpTo(top);
-    } else if (position.pixels > top) {
-      if (position.pixels - top > position.viewportDimension * 2) {
-        _scroll.jumpTo(top + position.viewportDimension);
-      }
-      await _scroll.animateTo(
-        top,
-        duration: const Duration(milliseconds: 360),
-        curve: Curves.easeOutCubic,
-      );
-    }
-    if (!mounted || run != _returnRun || !_scroll.hasClients) return;
-    if (_scroll.offset <= _scroll.position.minScrollExtent + 0.5) _fold();
+  void _setReturnHeight(double height) {
+    if (height != _extra) _extent.value = height;
+    if (height == 0) _expanded = false;
+  }
+
+  void _backToCompact() {
+    if (!_busy && !_closing) _scroll.returnToCompact();
   }
 
   void _dismiss() {
@@ -385,32 +358,34 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
           );
           _maximum = bounds.maxHeight - initial;
           _minimum = -initial * 0.5;
-          return ValueListenableBuilder(
-            valueListenable: _extent,
-            builder: (_, _, child) {
-              final height = initial + _extra;
-              final inset = math.max(
-                0.0,
-                safeTop - (bounds.maxHeight - height),
-              );
-              return SizedBox(
-                height: height,
-                child: ColoredBox(
-                  color: inset > 0 ? fill : Colors.transparent,
+          return Material(
+            color: fill,
+            shape: RoundedRectangleBorder(
+              side: BorderSide(color: p.border),
+              borderRadius: _corners,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: ValueListenableBuilder(
+              valueListenable: _extent,
+              builder: (_, _, child) {
+                final height = initial + _extra;
+                final expanded = _maximum > 0
+                    ? (_extra / _maximum).clamp(0, 1)
+                    : 0.0;
+                // Release the status-bar space throughout the fold so the
+                // first row starts moving as soon as the sheet does.
+                final inset = math.max(
+                  safeTop - (bounds.maxHeight - height),
+                  safeTop * expanded,
+                );
+                return SizedBox(
+                  height: height,
                   child: Padding(
                     padding: EdgeInsets.only(top: inset),
                     child: child,
                   ),
-                ),
-              );
-            },
-            child: Material(
-              color: fill,
-              shape: RoundedRectangleBorder(
-                side: BorderSide(color: p.border),
-                borderRadius: _corners,
-              ),
-              clipBehavior: Clip.antiAlias,
+                );
+              },
               child: SafeArea(
                 top: false,
                 child: Column(
@@ -714,18 +689,26 @@ class _GalleryScrollController extends ScrollController {
   final void Function(double, {required bool dismissible}) pullDown;
   final double Function(double) scrollUp;
   final bool Function(double, {bool cancelled, bool dismissible}) endPull;
-  final VoidCallback fold;
+  final double Function() beginReturn;
+  final ValueChanged<double> setReturnHeight;
+  final bool Function() reduceMotion;
 
   _GalleryScrollController({
     required this.beginPull,
     required this.pullDown,
     required this.scrollUp,
     required this.endPull,
-    required this.fold,
+    required this.beginReturn,
+    required this.setReturnHeight,
+    required this.reduceMotion,
   });
 
   Drag? dragHandle(DragStartDetails details, VoidCallback didCancel) =>
       hasClients ? position.drag(details, didCancel) : null;
+
+  void returnToCompact() {
+    if (hasClients) (position as _GalleryScrollPosition).returnToCompact();
+  }
 
   @override
   ScrollPosition createScrollPosition(
@@ -743,7 +726,8 @@ class _GalleryScrollController extends ScrollController {
 class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
   final _GalleryScrollController controller;
   bool _startedAtTop = false;
-  bool _foldAfterFling = false;
+  bool _returnOnRelease = false;
+  double? _returnHeight;
 
   _GalleryScrollPosition({
     required super.physics,
@@ -755,7 +739,7 @@ class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
   @override
   Drag drag(DragStartDetails details, VoidCallback dragCancelCallback) {
     _startedAtTop = pixels - minScrollExtent <= _galleryTopSlop;
-    _foldAfterFling = false;
+    _returnOnRelease = false;
     controller.beginPull();
     return _GalleryDrag(super.drag(details, dragCancelCallback), (
       velocity, {
@@ -766,27 +750,110 @@ class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
         cancelled: cancelled,
         dismissible: _startedAtTop,
       );
-      if (!consumed && !cancelled && !_startedAtTop && velocity <= 0) {
-        if (pixels <= minScrollExtent) {
-          controller.fold();
-        } else {
-          _foldAfterFling = velocity < 0;
-        }
-      }
+      _returnOnRelease =
+          !consumed && !cancelled && !_startedAtTop && velocity <= 0;
       return consumed;
     });
   }
 
+  void returnToCompact() {
+    final top = minScrollExtent;
+    final height = controller.beginReturn();
+    if (pixels - top > viewportDimension * 2 && !controller.reduceMotion()) {
+      jumpTo(top + viewportDimension);
+    }
+    _glideToCompact(height);
+  }
+
+  void _glideToCompact(double height) {
+    final top = minScrollExtent;
+    if (controller.reduceMotion() || pixels - top + height <= 0.5) {
+      jumpTo(top);
+      controller.setReturnHeight(0);
+      return;
+    }
+    final duration = Duration(
+      milliseconds: (220 + (pixels - top + height) * 0.4).round().clamp(
+        220,
+        520,
+      ),
+    );
+    beginActivity(
+      DrivenScrollActivity(
+        this,
+        from: pixels,
+        to: top - height,
+        duration: duration,
+        curve: Curves.easeOutCubic,
+        vsync: context.vsync,
+      ),
+    );
+    _returnHeight = height;
+  }
+
+  @override
+  void beginActivity(ScrollActivity? newActivity) {
+    _returnHeight = null;
+    super.beginActivity(newActivity);
+  }
+
+  @override
+  void goBallistic(double velocity) {
+    if (_returnHeight != null) {
+      goIdle();
+      return;
+    }
+    if (!_returnOnRelease) {
+      super.goBallistic(velocity);
+      return;
+    }
+    _returnOnRelease = false;
+
+    final top = minScrollExtent;
+    final natural = physics.createBallisticSimulation(this, velocity);
+    final destination = natural?.x(10) ?? pixels;
+    if (pixels > top && destination > top) {
+      super.goBallistic(velocity);
+      return;
+    }
+
+    final height = controller.beginReturn();
+    if (controller.reduceMotion() || velocity >= 0) {
+      _glideToCompact(height);
+      return;
+    }
+    if (height == 0) {
+      super.goBallistic(velocity);
+      return;
+    }
+
+    final compact = top - height;
+    // Keep the release velocity and decelerate toward compact across both
+    // the grid and the sheet.
+    final simulation = FrictionSimulation.through(
+      pixels,
+      compact,
+      velocity,
+      -math.min(60.0, -velocity * 0.2),
+    );
+    beginActivity(
+      DrivenScrollActivity.simulation(this, simulation, vsync: context.vsync),
+    );
+    _returnHeight = height;
+  }
+
   @override
   double setPixels(double newPixels) {
-    final overscroll = super.setPixels(newPixels);
-    if (_foldAfterFling &&
-        activity is BallisticScrollActivity &&
-        newPixels <= minScrollExtent) {
-      _foldAfterFling = false;
-      controller.fold();
-    }
-    return overscroll;
+    final height = _returnHeight;
+    if (height == null) return super.setPixels(newPixels);
+    final top = minScrollExtent;
+    if (newPixels >= top) return super.setPixels(newPixels);
+    // The part of the scroll past the first row moves the sheet itself.
+    // The grid's real offset stays at its bound, without overscroll.
+    final overscroll = super.setPixels(top);
+    final remaining = height + newPixels - top;
+    controller.setReturnHeight(math.max(0, remaining));
+    return overscroll + math.min(0, remaining);
   }
 
   @override
