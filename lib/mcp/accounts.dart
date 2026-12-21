@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'codex_rpc.dart';
 import 'usage.dart';
 
 /// An account a worker runs Claude or Codex under, as the server keeps it
@@ -304,37 +305,20 @@ class AgentLogins {
     final process = await Process.start('codex', [
       'app-server',
     ], environment: _environment('codex', folder));
-    final answer = Completer<Map?>();
-    final lines = process.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .listen((line) {
-          try {
-            final json = jsonDecode(line);
-            if (json is Map && json['id'] == 2 && !answer.isCompleted) {
-              answer.complete(json['result'] as Map?);
-            }
-          } on FormatException {
-            // Not the protocol.
-          }
-        });
+    final rpc = CodexRpc(process.stdin.writeln);
+    final lines = rpc.listen(process.stdout);
     unawaited(process.stderr.drain<void>());
-    void write(Map<String, Object?> message) =>
-        process.stdin.writeln(jsonEncode(message));
+    unawaited(process.stdin.done.then<void>((_) {}, onError: (Object _) {}));
     try {
-      write({
-        'id': 1,
-        'method': 'initialize',
-        'params': {
-          'clientInfo': {'name': 'caldo', 'title': 'Caldo', 'version': '1'},
-        },
-      });
-      write({'method': 'initialized'});
-      write({'id': 2, 'method': 'account/rateLimits/read'});
-      final result = await answer.future.timeout(_patience);
-      final limits = result?['rateLimits'];
+      await rpc.initialize(waitForReply: false);
+      final result = await rpc.request(
+        'account/rateLimits/read',
+        timeout: _patience,
+      );
+      final limits = result is Map ? result['rateLimits'] : null;
       return limits is Map ? codexLimitRows(limits) : null;
     } finally {
+      rpc.close();
       await lines.cancel();
       process.kill();
     }

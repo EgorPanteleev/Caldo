@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'agents.dart';
+import 'codex_rpc.dart';
 
 typedef _Models = ({Map<String, String> labels, String? defaultModel});
 
@@ -53,24 +54,41 @@ class ModelCatalog {
       );
       unawaited(process.stderr.drain<void>());
       unawaited(process.stdin.done.then<void>((_) {}, onError: (Object _) {}));
-      final lines = StreamIterator(
-        process.stdout.transform(utf8.decoder).transform(const LineSplitter()),
-      );
-      try {
-        final models =
-            await (claude
-                    ? _claudeModels(process.stdin, lines)
-                    : _codexModels(process.stdin, lines))
-                .timeout(const Duration(seconds: 8));
-        if (models.labels.isNotEmpty) _models[agent] = models;
-      } finally {
-        process.kill();
-        await lines.cancel();
-        await process.stdin.close();
-      }
+      final models = await (claude
+          ? _readClaude(process)
+          : _readCodex(process));
+      if (models.labels.isNotEmpty) _models[agent] = models;
     } on Exception {
       // An unavailable CLI or catalog leaves the last good choices in place.
     }
+  }
+}
+
+const _catalogTimeout = Duration(seconds: 8);
+
+Future<_Models> _readClaude(Process process) async {
+  final lines = StreamIterator(
+    process.stdout.transform(utf8.decoder).transform(const LineSplitter()),
+  );
+  try {
+    return await _claudeModels(process.stdin, lines).timeout(_catalogTimeout);
+  } finally {
+    process.kill();
+    await lines.cancel();
+    await process.stdin.close();
+  }
+}
+
+Future<_Models> _readCodex(Process process) async {
+  final rpc = CodexRpc(process.stdin.writeln);
+  final lines = rpc.listen(process.stdout);
+  try {
+    return await _codexModels(rpc).timeout(_catalogTimeout);
+  } finally {
+    rpc.close();
+    process.kill();
+    await lines.cancel();
+    await process.stdin.close();
   }
 }
 
@@ -110,30 +128,17 @@ Future<_Models> _claudeModels(
   return (labels: labels, defaultModel: defaultModel);
 }
 
-Future<_Models> _codexModels(IOSink input, StreamIterator<String> lines) async {
-  Future<Object?> request(int id, String method, Map params) async {
-    input.writeln(jsonEncode({'id': id, 'method': method, 'params': params}));
-    final response = await _reply(lines, (line) => line['id'] == id);
-    if (response['error'] != null) {
-      throw const FormatException('Codex request failed');
-    }
-    return response['result'];
-  }
-
-  await request(1, 'initialize', {
-    'clientInfo': {'name': 'caldo', 'title': 'Caldo', 'version': '1'},
-  });
-  input.writeln('{"method":"initialized"}');
+Future<_Models> _codexModels(CodexRpc rpc) async {
+  await rpc.initialize();
   final labels = <String, String>{};
   final seen = <String>{};
   String? defaultModel;
   String? cursor;
-  var id = 2;
   do {
-    final page = await request(id++, 'model/list', {
-      'limit': 100,
-      'cursor': ?cursor,
-    });
+    final page = await rpc.request(
+      'model/list',
+      params: {'limit': 100, 'cursor': ?cursor},
+    );
     if (page is! Map || page['data'] is! List) {
       throw const FormatException('Invalid Codex model catalog');
     }

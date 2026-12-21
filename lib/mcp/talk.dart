@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'agents.dart';
 import 'asks_back.dart';
+import 'codex_rpc.dart';
 import 'project_files.dart';
 import 'kept.dart';
 import 'usage.dart';
@@ -227,7 +228,10 @@ abstract class Talk {
   void _follow(Kept kept) {
     _kept = kept;
     kept.listen(_line, (code, why, cut) {
-      if (_kept == kept) _kept = null;
+      if (_kept == kept) {
+        _kept = null;
+        _disconnected();
+      }
       Kept.clear(kept.base);
       _sink.exited(code, why.trim(), cut: cut);
     });
@@ -242,7 +246,10 @@ abstract class Talk {
     }
   }
 
-  Future<void> _write(Map<String, Object?> message, {bool confirm = false}) {
+  Future<void> _write(Map<String, Object?> message, {bool confirm = false}) =>
+      _writeLine(jsonEncode(message), confirm: confirm);
+
+  Future<void> _writeLine(String line, {bool confirm = false}) {
     // Read again, it was answered when it was said.
     if (_replay != null) return Future.value();
     final kept = _kept;
@@ -251,13 +258,16 @@ abstract class Talk {
           ? Future.error(StateError('The program is disconnected.'))
           : Future.value();
     }
-    final written = kept.write(jsonEncode(message));
+    final written = kept.write(line);
     return confirm ? written : written.then((_) {}, onError: (Object _) {});
   }
+
+  void _disconnected() {}
 
   Future<void> _stop() async {
     final kept = _kept;
     _kept = null;
+    _disconnected();
     await kept?.stop();
   }
 }
@@ -1120,8 +1130,8 @@ class CodexTalk extends Talk {
   bool get hasPendingInput => _pendingInput != 0;
 
   var _completedTurns = 0;
-  var _next = 0;
-  final _waiting = <int, Completer<Map>>{};
+  late final _rpc = CodexRpc(_writeLine, firstId: 0, onMessage: _event);
+  static const _callTimeout = Duration(seconds: 30);
   final _asks = <String, ({Object id, String method, Map params, Map body})>{};
 
   /// The chat's permission, changed in the app perhaps since Codex began:
@@ -1147,7 +1157,7 @@ class CodexTalk extends Talk {
     _settle();
     // Past every id the worker before used, for its calls and its notes:
     // a note under one it used would be written over that one.
-    _next = DateTime.now().microsecondsSinceEpoch;
+    _rpc.advanceTo(DateTime.now().microsecondsSinceEpoch);
   }
 
   @override
@@ -1161,11 +1171,14 @@ class CodexTalk extends Talk {
       ...codexInCaldo(ask.projectFile),
       'app-server',
     ]);
-    await _call('initialize', {
-      'clientInfo': {'name': 'caldo', 'title': 'Caldo', 'version': '1'},
-      'capabilities': null,
-    });
-    _write({'method': 'initialized'});
+    try {
+      await _rpc.initialize(
+        extra: {'capabilities': null},
+        timeout: _callTimeout,
+      );
+    } on CodexRpcError catch (error) {
+      throw StateError(error.message);
+    }
     final (approval, sandbox) = codexPolicy(ask.permission);
     final settings = {
       'cwd': dir,
@@ -1209,14 +1222,21 @@ class CodexTalk extends Talk {
     }
   }
 
-  Future<Map> _call(String method, Map<String, Object?> params) {
-    final id = _next++;
-    final done = _waiting[id] = Completer<Map>();
-    _write({'method': method, 'id': id, 'params': params});
-    return done.future
-        .timeout(const Duration(seconds: 30))
-        .whenComplete(() => _waiting.remove(id));
+  Future<Map> _call(String method, Map<String, Object?> params) async {
+    try {
+      final result = await _rpc.request(
+        method,
+        params: params,
+        timeout: _callTimeout,
+      );
+      return result as Map? ?? const {};
+    } on CodexRpcError catch (error) {
+      throw StateError(error.message);
+    }
   }
+
+  @override
+  void _disconnected() => _rpc.close();
 
   @override
   Future<void> say(
@@ -1267,8 +1287,11 @@ class CodexTalk extends Talk {
       if (turn == null && completed == _completedTurns) {
         _turn ??= (result['turn'] as Map?)?['id'] as String?;
       }
+    } on CodexRpcClosed {
+      // The process exit handler owns chat state and decides whether to resume.
+      if (confirm) rethrow;
     } catch (e) {
-      sink.item('e${_next++}', 'note', {'text': '$e', 'error': true});
+      sink.item('e${_rpc.takeId()}', 'note', {'text': '$e', 'error': true});
       if (turn == null && _turn == null) {
         sink.turnEnded('', failed: true);
         sink.stands('idle');
@@ -1342,8 +1365,10 @@ class CodexTalk extends Talk {
         }
         sink.stands('running', note: 'Compacting context');
         await _call('thread/compact/start', {'threadId': thread});
+      } on CodexRpcClosed {
+        if (confirm) rethrow;
       } catch (e) {
-        sink.item('e${_next++}', 'note', {'text': '$e', 'error': true});
+        sink.item('e${_rpc.takeId()}', 'note', {'text': '$e', 'error': true});
         sink.turnEnded('', failed: true);
         sink.stands('finished');
         if (confirm) rethrow;
@@ -1361,21 +1386,12 @@ class CodexTalk extends Talk {
   final _changes = <String, String>{};
 
   @override
-  void take(Map line) {
-    final method = line['method'] as String?;
-    final id = line['id'];
-    if (method == null) {
-      // An answer to a call of ours.
-      final waiting = _waiting.remove(id);
-      if (waiting == null) return;
-      if (line['error'] case final Map error) {
-        waiting.completeError(StateError('${error['message']}'));
-      } else {
-        waiting.complete(line['result'] as Map? ?? const {});
-      }
-      return;
-    }
-    final params = line['params'] as Map? ?? const {};
+  void _line(String line) => _rpc.takeLine(line);
+
+  @override
+  void take(Map line) => _rpc.take(line);
+
+  void _event(String method, Object? id, Map params) {
     if (id != null) {
       _request(id, method, params);
       return;
@@ -1430,12 +1446,12 @@ class CodexTalk extends Talk {
         );
         sink.stands('finished');
       case 'error' when params['willRetry'] != true:
-        sink.item('e${_next++}', 'note', {
+        sink.item('e${_rpc.takeId()}', 'note', {
           'text': '${(params['error'] as Map?)?['message'] ?? 'Error'}',
           'error': true,
         });
       case 'thread/compacted':
-        sink.item('c${_next++}', 'note', {'text': 'Context compacted.'});
+        sink.item('c${_rpc.takeId()}', 'note', {'text': 'Context compacted.'});
       case 'thread/tokenUsage/updated':
         _tokens(params['tokenUsage'] as Map? ?? const {});
       case 'account/rateLimits/updated':
