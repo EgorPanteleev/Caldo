@@ -14,6 +14,7 @@ import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../utils/platform.dart';
 import 'account.dart';
+import 'app_startup.dart';
 import 'attachments.dart';
 import 'reminders.dart';
 import 'sync.dart';
@@ -48,30 +49,28 @@ class Background {
     port.listen((_) => changed.value++);
   }
 
-  static bool _prepared = false;
+  static final _startup = BackgroundStartup(
+    prepareEngine: () async {
+      WidgetsFlutterBinding.ensureInitialized();
+      DartPluginRegistrant.ensureInitialized();
+      await initializeDateFormatting();
+      TodayWidget.enable();
+    },
+    initReminders: () => Reminders.instance.init(),
+    reloadSettings: SettingsProvider.prime,
+  );
 
   /// What a fresh isolate needs before it can touch a task: plugins, the
   /// alarm service, and the settings that decide what an alarm says and
   /// when. Settings are read again every time, since this isolate can
   /// outlive a change made to them in the app.
-  static Future<void> _prepare() async {
+  static Future<void> _prepare() {
     // A desktop answers a reminder's buttons in the app itself, where all
     // of this was done as it started — and where registering the plugins a
     // second time swaps the one that shows notifications for one that was
     // never started: every reminder after the first button pressed was
     // dropped without a word.
-    if (onDesktop) return;
-    if (!_prepared) {
-      WidgetsFlutterBinding.ensureInitialized();
-      DartPluginRegistrant.ensureInitialized();
-      await initializeDateFormatting();
-      TodayWidget.enable();
-      _prepared = true;
-    }
-    // A previous attempt may have prepared the engine but failed to book
-    // reminders. The next background job can retry initialization.
-    await Reminders.instance.init();
-    await SettingsProvider.prime();
+    return onDesktop ? Future.value() : _startup.prepare();
   }
 
   /// Has [change] write the task with [id], when there still is one, and
