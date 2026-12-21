@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../models/chat_context.dart';
 import '../services/chat_files.dart';
 import 'asks_back.dart';
 import 'project_files.dart';

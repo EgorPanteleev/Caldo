@@ -170,7 +170,7 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
               f.path.startsWith('${f.source}/') &&
               (f.body?.trim().isNotEmpty ?? false) &&
               // Caldo's own copy of the info, not words to take in.
-              !ProjectSync.written(f.body))
+              !isCaldoProjectInfo(f.body))
             f.body!.trim(),
       ];
       if (!mounted) return;
