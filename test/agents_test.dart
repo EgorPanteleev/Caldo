@@ -7258,15 +7258,19 @@ IFS= read -r unused
       expect(sent, ['line One more', 'line And go', 'state new']);
       expect(agents.chat(id)?.state, ChatState.asked);
       expect(find.byKey(const ValueKey('heldStart')), findsNothing);
-      expect(find.text(s.chatStartRequested), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      final status = find.textContaining(
+        s.chatStartRequested,
+        findRichText: true,
+      );
+      expect(status, findsOneWidget);
       final queued = find.byTooltip(s.chatStartRequested);
       expect(queued, findsOneWidget);
 
-      // The worker still hasn't claimed the saved row. After the notice
-      // ends, the chat still shows the queued request and sends it once.
+      // The queued state remains visible while the worker has yet to claim it.
       await tester.pump(const Duration(seconds: 11));
       await tester.pumpAndSettle();
-      expect(find.text(s.chatStartRequested), findsNothing);
+      expect(status, findsOneWidget);
       expect(queued, findsOneWidget);
       expect(find.byKey(const ValueKey('heldStart')), findsNothing);
       await tester.tap(queued, warnIfMissed: false);
@@ -7277,10 +7281,7 @@ IFS= read -r unused
       expect(queued, findsOneWidget);
       await tester.enterText(field, 'While queued');
       await tester.pump();
-      expect(
-        find.textContaining(s.chatStartRequested, findRichText: true),
-        findsOneWidget,
-      );
+      expect(status, findsOneWidget);
       await tester.tap(find.byTooltip(s.chatSendNow));
       await settle();
       expect(sent, [
@@ -7296,10 +7297,7 @@ IFS= read -r unused
       await tester.pump();
       expect(agents.chat(id)?.state, ChatState.running);
       expect(queued, findsNothing);
-      expect(
-        find.textContaining(s.chatStartRequested, findRichText: true),
-        findsNothing,
-      );
+      expect(status, findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
