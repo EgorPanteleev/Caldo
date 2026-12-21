@@ -10,6 +10,7 @@ import '../models/task.dart';
 import '../models/task_completion.dart';
 import '../models/task_list.dart';
 import '../utils/days.dart';
+import '../services/vault_storage.dart';
 import 'sync_columns.dart';
 import 'task_dispatch.dart';
 
@@ -23,7 +24,7 @@ class _BackupDestinationChanged implements Exception {
 
 /// Thin wrapper around the local sqflite database that stores task lists and
 /// the tasks they contain.
-class AppDatabase {
+class AppDatabase implements VaultStore {
   AppDatabase._(this._dbName);
   static final AppDatabase instance = AppDatabase._('caldo.db');
 
@@ -1301,11 +1302,13 @@ class AppDatabase {
   /// Every key the vault has been sealed with, oldest first. Usually one; a
   /// second comes of two devices each making a vault before either had
   /// heard of the other's, until one of them is unlocked with both.
+  @override
   Future<List<Map<String, Object?>>> getVaultKeys() async {
     final db = await database;
     return db.query(_vaultKeys, orderBy: 'created_at ASC, uuid ASC');
   }
 
+  @override
   Future<void> insertVaultKey(Map<String, Object?> key) async {
     final db = await database;
     await db.insert(_vaultKeys, key);
@@ -1313,12 +1316,14 @@ class AppDatabase {
 
   /// Writes back the key [uuid] sealed afresh, as a new master password
   /// does.
+  @override
   Future<void> updateVaultKey(String uuid, Map<String, Object?> key) async {
     final db = await database;
     await db.update(_vaultKeys, key, where: 'uuid = ?', whereArgs: [uuid]);
   }
 
   /// Every secret, still sealed.
+  @override
   Future<List<Map<String, Object?>>> getSecrets() async {
     final db = await database;
     return db.query(_secrets);
@@ -1326,6 +1331,7 @@ class AppDatabase {
 
   /// Writes a sealed secret under its own [uuid], over the one of that uuid
   /// if there is one.
+  @override
   Future<void> putSecret({
     required String uuid,
     required String keyId,
@@ -1349,6 +1355,7 @@ class AppDatabase {
     }
   }
 
+  @override
   Future<void> deleteSecret(String uuid) async {
     final db = await database;
     await db.delete(_secrets, where: 'uuid = ?', whereArgs: [uuid]);
@@ -1357,6 +1364,7 @@ class AppDatabase {
   /// Moves the secrets sealed with the keys [from] over to [into], written
   /// with each one's box sealed afresh, and lets those keys go — all at
   /// once, so no secret is ever left sealed with a key that has gone.
+  @override
   Future<void> mergeVaultKeys({
     required Set<String> from,
     required String into,
@@ -1380,6 +1388,7 @@ class AppDatabase {
 
   /// Deletes the vault: every key and every secret, here and — through the
   /// tombstones — on every device that syncs with this one.
+  @override
   Future<void> deleteVault() async {
     final db = await database;
     await db.transaction((txn) async {
