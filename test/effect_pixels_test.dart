@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:caldo/theme/effect_pixels.dart';
+import 'package:caldo/theme/effect_composition.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,7 +31,7 @@ void main() {
 
   List<int> worked(Color fill, List<Effect> effects) => effectPixels(
     [fill.r, fill.g, fill.b, fill.a],
-    Effects.pixelSteps(effects),
+    EffectComposition.pixelSteps(effects, noiseAvailable: false),
     1,
   ).toList();
 
@@ -93,7 +94,7 @@ void main() {
           (
             luminosity,
             ColorFilter.matrix(
-              Effects.luminosity(
+              EffectComposition.luminosity(
                 shift: 0.1,
                 multiplier: 1.2,
                 contrast: 0.8,
@@ -127,7 +128,12 @@ void main() {
   });
 
   test('a plain blur of one colour all over is that colour', () {
-    expect(Effects.pixelSteps([Effect(EffectKind.blur)]), isEmpty);
+    expect(
+      EffectComposition.pixelSteps([
+        Effect(EffectKind.blur),
+      ], noiseAvailable: false),
+      isEmpty,
+    );
   });
 
   test('the noise moves each pixel as the shader does', () {

@@ -1,10 +1,12 @@
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/screens/settings_screen.dart';
+import 'package:caldo/screens/surfaces_preview.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/widgets/desk.dart';
+import 'package:caldo/widgets/gallery_placeholder.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,6 +53,34 @@ void main() {
       (widget) => widget is Semantics && widget.properties.selected != null,
     ),
   );
+
+  testWidgets('the standalone surface sample follows a tried look', (
+    tester,
+  ) async {
+    final settings = SettingsProvider();
+    addTearDown(settings.dispose);
+    final saved = settings.look;
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: settings,
+        child: MaterialApp(
+          theme: AppTheme.dark(settings.accent, look: saved),
+          home: const SurfacesPreview(surface: Surface.galleryPlaceholders),
+        ),
+      ),
+    );
+
+    const colour = Color(0xFF986334);
+    final sample = find.byType(GalleryPlaceholder);
+    expect(tester.widget<GalleryPlaceholder>(sample).colour, isNot(colour));
+    settings.tryLook(
+      saved.withColour(Surface.galleryPlaceholders, Brightness.dark, colour),
+    );
+    await tester.pump();
+
+    expect(tester.widget<GalleryPlaceholder>(sample).colour, colour);
+    expect(settings.look, saved);
+  });
 
   testWidgets('wide Appearance offers built-ins before its theme controls', (
     tester,

@@ -32,28 +32,24 @@ import '../theme/tweaks.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
 import '../widgets/background_surface.dart';
-import '../widgets/chat_send_surface.dart';
 import '../widgets/choice_sheet.dart';
 import '../widgets/colour_selector.dart';
 import '../widgets/control_motion.dart';
 import '../widgets/date_time_pickers.dart';
 import '../widgets/desk.dart';
-import '../widgets/gallery_placeholder.dart';
-import '../widgets/islands.dart';
 import '../widgets/glass.dart';
 import '../widgets/perf_hud.dart';
-import '../widgets/navigation_icon.dart';
 import '../widgets/navigation_items.dart';
 import '../widgets/quick_add_bar.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/settings_panel.dart';
 import '../widgets/sign_in_sheet.dart';
 import '../widgets/special_days.dart';
-import '../widgets/task_card.dart'
-    show CardGlass, CardPane, CheckMark, InProgressBadge, TaskCard;
+import '../widgets/task_card.dart' show CheckMark;
 import '../widgets/theme_switcher.dart';
 import 'send_recording.dart';
 import '../widgets/surface_places.dart';
+import 'surfaces_preview.dart';
 
 part 'settings_debug.dart';
 part 'settings_presets.dart';
@@ -314,7 +310,7 @@ class _Page extends StatelessWidget {
   /// Named in the language in force, which the page itself can change.
   final String Function(S s) title;
   final _Rows rows;
-  final _SurfacesPreview? preview;
+  final SurfacesPreview? preview;
   final bool limitDesktopWidth;
 
   const _Page({
@@ -565,7 +561,7 @@ List<Widget> _appearance(BuildContext context, SettingsProvider settings, S s) {
               builder: (_) => _Page(
                 title: (s) => s.surfaces,
                 rows: _surfaces,
-                preview: const _SurfacesPreview(),
+                preview: const SurfacesPreview(),
               ),
             ),
           ),

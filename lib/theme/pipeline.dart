@@ -3,7 +3,7 @@ import 'dart:ui' show Brightness, Color;
 
 import 'package:flutter/foundation.dart';
 
-import 'effects.dart';
+import 'effect_settings.dart';
 
 /// A base colour and a run of effects kept under a name, as Blur my Shell
 /// keeps its pipelines, for any surface with effects to use: the tab bar
