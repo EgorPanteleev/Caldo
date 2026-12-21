@@ -1,0 +1,537 @@
+import 'dart:async';
+
+import 'package:caldo_chat/caldo_chat.dart' show ChatItem, ChatTranscript;
+import 'package:flutter/foundation.dart';
+import 'package:supabase/supabase.dart';
+
+import '../mcp/usage.dart' show ChatUsage;
+import 'chat_files.dart';
+import 'chat_line.dart' show chatBroadcastPayload;
+import 'chat_photos.dart';
+
+/// A chat's items, read from the newest page back and kept up by realtime; and the
+/// words of an answer as they are written, heard on the chat's private
+/// channel before the item that ends them is.
+class TalkFeed extends ChangeNotifier {
+  final SupabaseClient? _client;
+  final String? _photoUser;
+  final Future<void> Function() _photoReady;
+  final String chat;
+
+  static const _recentCount = 50;
+  static final _recent =
+      Expando<({String user, Map<String, List<ChatItem>> chats})>();
+  Map<String, List<ChatItem>>? _cache;
+  final ChatTranscript _transcript;
+  List<ChatItem> get items => _transcript.items;
+  bool loaded = false;
+
+  /// Answers being written, by item: their words so far. Told apart from
+  /// [items] so a word arriving redraws only the answer it is in.
+  final pieces = ValueNotifier<Map<String, String>>(const {});
+
+  /// The chat's state as last broadcast — sooner than its row, which the
+  /// list of chats is read from; null once the row has caught up.
+  final state = ValueNotifier<String?>(null);
+
+  /// What the chat has spent as last broadcast: said on every request, its
+  /// row only at a turn's end. Null until one is heard, then always at
+  /// least as new as the row.
+  final usage = ValueNotifier<ChatUsage?>(null);
+
+  RealtimeChannel? _rows;
+
+  /// Whether realtime is bringing [_rows]' changes as they happen.
+  bool _heard = false;
+  final VoidCallback? _release;
+
+  /// Told the key of each line of the user's the worker has written back.
+  final void Function(String key)? _writtenBack;
+  Timer? _poll;
+  bool _closed = false;
+
+  /// The page of history being read, for whoever else wants it read.
+  Future<void>? _historyRead;
+  bool _readingRecent = false;
+  bool _historyComplete = false;
+  int? _before;
+  Future<void>? _showHistoryAfter;
+  Set<String>? _liveDuringHistory;
+
+  /// Whether the reader has come near the earliest item read, and the page
+  /// before it is wanted ([wantOlder]).
+  bool _wantOlder = false;
+
+  /// Whether everything the chat has said has been read.
+  bool get historyComplete => _historyComplete;
+
+  /// The page before the earliest item read, fetched as the reader scrolls
+  /// up towards it. The whole history used to be read the moment a chat
+  /// opened, five hundred items a page however long it ran — a long
+  /// chat's every tool and its output, most of it never scrolled to.
+  void wantOlder() {
+    if (_historyComplete || _wantOlder || _before == null) return;
+    _wantOlder = true;
+    unawaited(_readHistory());
+  }
+
+  /// [items] as they are, heard from nothing: for tests.
+  @visibleForTesting
+  TalkFeed.held(this.chat, List<ChatItem> items, {SupabaseClient? client})
+    : _client = client,
+      _photoUser = client?.auth.currentUser?.id,
+      _photoReady = _readyForTest,
+      _release = null,
+      _writtenBack = null,
+      _transcript = ChatTranscript() {
+    _transcript.take(items, history: true);
+    loaded = true;
+  }
+
+  static Future<void> _readyForTest() async {}
+
+  /// Words of an answer as the channel brings them: for tests.
+  @visibleForTesting
+  void hear(Map<String, dynamic> message) => _piece(message);
+
+  /// An item as the worker writes it: for tests.
+  @visibleForTesting
+  void hearItem(Map<String, dynamic> row) => _receiveItem(row);
+
+  void _receiveItem(Map<String, dynamic> row) {
+    _liveDuringHistory?.add(row['id'] as String);
+    _take([row]);
+  }
+
+  TalkFeed(
+    SupabaseClient client,
+    this.chat,
+    RealtimeChannel line,
+    VoidCallback release, {
+    required Future<void> Function() photoReady,
+    Future<void>? showHistoryAfter,
+    void Function(String key)? writtenBack,
+  }) : _client = client,
+       _photoUser = client.auth.currentUser?.id,
+       _photoReady = photoReady,
+       _release = release,
+       _showHistoryAfter = showHistoryAfter,
+       _writtenBack = writtenBack,
+       _transcript = ChatTranscript(acknowledge: writtenBack) {
+    final user = client.auth.currentUser?.id;
+    if (user != null) {
+      var recent = _recent[client];
+      if (recent?.user != user) {
+        recent = (user: user, chats: <String, List<ChatItem>>{});
+        _recent[client] = recent;
+      }
+      final cache = _cache = recent!.chats;
+      final saved = cache.remove(chat);
+      if (saved != null) {
+        cache[chat] = saved;
+        _transcript.restoreRecent(saved);
+        loaded = true;
+      }
+    }
+    _rows = client
+        .channel('caldo-talk-$chat')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'chat_items',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'chat_id',
+            value: chat,
+          ),
+          callback: (change) {
+            if (change.eventType != PostgresChangeEvent.delete) {
+              _receiveItem(change.newRecord);
+            }
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.update,
+          schema: 'public',
+          table: 'chat_in',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'chat_id',
+            value: chat,
+          ),
+          callback: (change) {
+            final row = change.newRecord;
+            if (row['delivery_issue'] == null) return;
+            if (row['key'] case final String key) {
+              _writtenBack?.call(key);
+              unsaid(key);
+            }
+          },
+        )
+        .subscribe(
+          (status, _) => _heard = status == RealtimeSubscribeStatus.subscribed,
+        );
+    line
+        .onBroadcast(event: 'delta', callback: _piece)
+        .onBroadcast(
+          event: 'item',
+          callback: (message) => _receiveItem(chatBroadcastPayload(message)),
+        )
+        .onBroadcast(
+          event: 'state',
+          callback: (message) {
+            if (!_closed) {
+              state.value = chatBroadcastPayload(message)['state'] as String?;
+            }
+          },
+        )
+        .onBroadcast(
+          event: 'usage',
+          callback: (message) {
+            if (!_closed) {
+              usage.value = ChatUsage.of(chatBroadcastPayload(message));
+            }
+          },
+        );
+    unawaited(_readHistory());
+    unawaited(_readQueued());
+    // Realtime can drop a change; the last few are read again now and then.
+    // Every six seconds that was half a megabyte a minute of tools' output
+    // read again, with realtime there all along: then only every thirty.
+    var ticks = 0;
+    _poll = Timer.periodic(const Duration(seconds: 6), (_) {
+      unawaited(_readHistory());
+      if (_heard && ++ticks % 5 != 0) return;
+      if (_before != null || _historyComplete) unawaited(_readRecent());
+    });
+  }
+
+  // Select every column so older servers without the timestamp also answer.
+  PostgrestFilterBuilder<List<Map<String, dynamic>>> _rowsForChat() =>
+      _client!.from('chat_items').select().eq('chat_id', chat);
+
+  Future<void> _readHistory() {
+    if (_historyComplete) return Future.value();
+    return _historyRead ??= _readHistoryNow().whenComplete(
+      () => _historyRead = null,
+    );
+  }
+
+  /// Whether this session's pages reach back to the item [seq], or to what
+  /// was said by [since]: everything said after is among [items]. Items
+  /// kept from the chat's last opening may leave a gap before the newest
+  /// page, so only what was read now counts.
+  bool reaches({int? seq, DateTime? since}) {
+    if (_historyComplete) return true;
+    final before = _before;
+    if (before == null) return false;
+    if (seq != null) return before <= seq + 1;
+    if (since == null) return true;
+    final at = _transcript.timeAt(before);
+    return at == null || !at.isAfter(since);
+  }
+
+  /// Pages read back, up to [pages] of them, until they [reaches] [seq] or
+  /// [since]: so a chat opens at the first thing unread.
+  Future<void> readBack({int? seq, DateTime? since, int pages = 5}) async {
+    if (_client == null) return;
+    if (_before == null) await _readHistory();
+    while (!_closed && pages-- > 0 && !reaches(seq: seq, since: since)) {
+      _wantOlder = true;
+      await _readHistory();
+    }
+  }
+
+  Future<void> _readHistoryNow() async {
+    try {
+      while (!_closed && !_historyComplete) {
+        final before = _before;
+        // The latest page at once; one before it only when wanted.
+        if (before != null && !_wantOlder) break;
+        final limit = before == null ? _recentCount : 200;
+        final query = _rowsForChat();
+        final entrance = _showHistoryAfter;
+        final live = _liveDuringHistory = entrance == null ? null : <String>{};
+        final rows = await (before == null ? query : query.lt('seq', before))
+            .order('seq', ascending: false)
+            .limit(limit);
+        // Fetch during the slide, but merge and lay out the fetched history
+        // once it ends. Cached and live messages can still show immediately.
+        if (entrance != null) {
+          await entrance;
+          _showHistoryAfter = null;
+        }
+        if (_closed) return;
+        if (rows.isNotEmpty) _before = rows.last['seq'] as int;
+        _historyComplete = rows.length < limit;
+        final first = !loaded;
+        loaded = true;
+        if (before != null) _wantOlder = false;
+        // The saved page can contain an older version of an item heard
+        // since this request started. Its row still counts for pagination.
+        var apply = rows;
+        var reactionsChanged = false;
+        if (live != null && live.isNotEmpty) {
+          apply = [];
+          for (final row in rows) {
+            final id = row['id'] as String;
+            if (!live.contains(id)) {
+              apply.add(row);
+            } else if (ChatItem.reactionFromJson(row) case final reaction?) {
+              // A newer worker broadcast may carry no reaction of its own.
+              reactionsChanged |= _transcript.reacted(id, reaction);
+            }
+          }
+        }
+        _take(apply, history: true, announce: !first && !reactionsChanged);
+        if (first || reactionsChanged) notifyListeners();
+      }
+    } catch (_) {
+      // Resume at the same page on the next poll, or the next scroll.
+      _wantOlder = false;
+    } finally {
+      _liveDuringHistory = null;
+    }
+  }
+
+  Future<void> _readRecent() async {
+    if (_readingRecent) return;
+    _readingRecent = true;
+    try {
+      var from = latestConfirmedSeq - 40;
+      while (!_closed) {
+        final rows = await _rowsForChat()
+            .gte('seq', from)
+            .order('seq', ascending: true)
+            .limit(500);
+        _take(rows, history: true);
+        if (rows.length < 500) break;
+        from = (rows.last['seq'] as int) + 1;
+      }
+    } catch (_) {
+      // Realtime can still deliver updates until the next poll.
+    } finally {
+      _readingRecent = false;
+    }
+  }
+
+  int get latestConfirmedSeq => _transcript.latestConfirmedSeq;
+
+  void _take(
+    List<Map<String, dynamic>> rows, {
+    bool history = false,
+    bool announce = true,
+  }) {
+    if (_closed) return;
+    if (_transcript.take(rows.map(ChatItem.fromJson), history: history)) {
+      _changed(announce: announce);
+    }
+  }
+
+  void _changed({bool announce = true}) {
+    pieces.value = _transcript.pieces;
+    if (announce) notifyListeners();
+  }
+
+  /// The user's words shown at once, before the worker has said them back;
+  /// its item, when it comes by the same id, takes their place.
+  void said(
+    String text,
+    String key, {
+    List<Map<String, Object?>> files = const [],
+    DateTime? at,
+  }) {
+    if (!_closed && _transcript.said(text, key, files: files, at: at)) {
+      _changed();
+    }
+  }
+
+  /// The first message of a held chat, ahead of any later local sends.
+  void opening(
+    String text, {
+    List<Map<String, Object?>> files = const [],
+    DateTime? at,
+  }) {
+    if (!_closed && _transcript.opening(text, files: files, at: at)) {
+      _changed();
+    }
+  }
+
+  /// A chat begun and not yet heard from: its first message, [text] with
+  /// [files], shown on its way as [opening] shows it while held. Its
+  /// worker says it back only once it has made the chat's folder and
+  /// started its program — seconds after taking it — and the chat showed
+  /// nothing meanwhile if opened, or opened again, once taken. Not for a
+  /// chat that has said anything of the user's already: one begun anew
+  /// without its opening, or from before openings were said back so.
+  Future<void> openingOnItsWay(
+    String text, {
+    List<Map<String, Object?>> files = const [],
+    DateTime? at,
+  }) async {
+    if (_transcript.hasOpening) return;
+    if (_client != null) {
+      await _readHistory();
+      if (!_historyComplete) return;
+    }
+    if (_closed || items.any((i) => i.kind == 'user' && !pending(i))) return;
+    opening(text, files: files, at: at);
+  }
+
+  /// Lines sent and still waiting in `chat_in` for a worker that is away:
+  /// shown as on their way, as they were when sent, after the app has been
+  /// closed in between. Each keeps its key, so the worker's item replaces
+  /// it.
+  Future<void> _readQueued() async {
+    try {
+      final rows = await _client!
+          .from('chat_in')
+          .select()
+          .eq('chat_id', chat)
+          .eq('kind', 'line')
+          .not('key', 'is', null)
+          .order('id', ascending: true);
+      for (final row in rows) {
+        if (row['delivery_issue'] != null) {
+          final key = row['key'] as String;
+          _writtenBack?.call(key);
+          unsaid(key);
+          continue;
+        }
+        final files = row['files'];
+        said(
+          row['data'] as String? ?? '',
+          row['key'] as String,
+          files: files is List
+              ? [for (final f in files.whereType<Map>()) f.cast()]
+              : const [],
+          at: DateTime.tryParse(row['created_at'] as String? ?? ''),
+        );
+        queued(row['key'] as String);
+      }
+    } catch (_) {
+      // Shown when the worker writes them back.
+    }
+  }
+
+  /// Words shown by [said] kept in `chat_in`: they wait there for the worker.
+  void queued(String key) => _transcript.queued(key);
+
+  /// Takes back an outgoing line if the worker has yet to confirm it.
+  void unsaid(String key) {
+    if (!_closed && _transcript.unsaid(key)) _changed();
+  }
+
+  /// Whether the worker has echoed an outgoing line with this key.
+  bool acknowledged(String key) => _transcript.confirmed('u$key');
+
+  /// Whether [item] is still on its way to the agent.
+  static bool pending(ChatItem item) => ChatTranscript.pending(item);
+
+  bool canReact(ChatItem item) =>
+      _client != null &&
+      item.reaction != null &&
+      !pending(item) &&
+      (item.kind == 'user' || item.kind == 'text');
+
+  final _savingReactions = <String>{};
+
+  Future<void> setReaction(ChatItem item, String? emoji) async {
+    if (_closed || !canReact(item) || !_savingReactions.add(item.id)) return;
+    try {
+      // Only write the reaction. The worker may edit the message meanwhile.
+      final row = await _client!
+          .from('chat_items')
+          .update({'reaction': emoji})
+          .eq('chat_id', chat)
+          .eq('id', item.id)
+          .select('reaction,reaction_version')
+          .single();
+      final reaction = ChatItem.reactionFromJson(row)!;
+      if (!_closed && _transcript.reacted(item.id, reaction)) _changed();
+    } finally {
+      _savingReactions.remove(item.id);
+    }
+  }
+
+  /// A message of the user's shown edited at once, before the worker has
+  /// written it so.
+  void edited(String id, String text) {
+    if (!_closed && _transcript.edited(id, text)) _changed();
+  }
+
+  /// What was shared in the chat, newest first: its words that carry
+  /// files or links, from the user and its agent — read afresh from the
+  /// server, as [items] holds only the pages scrolled to. Its profile's
+  /// Files and Links.
+  Future<List<ChatItem>> shared() async {
+    bool sharing(ChatItem i) =>
+        (i.kind == 'user' || i.kind == 'text') &&
+        (i.body['files'] is List || i.text.contains('http'));
+    final client = _client;
+    if (client == null) return items.reversed.where(sharing).toList();
+    final rows = await _rowsForChat()
+        .inFilter('kind', ['user', 'text'])
+        .or('body->files.not.is.null,body->>text.ilike.*http*')
+        .order('seq', ascending: false)
+        .limit(300);
+    return [for (final row in rows) ChatItem.fromJson(row)];
+  }
+
+  ChatPhoto? knownPhoto(String key) {
+    final client = _client;
+    final user = _photoUser;
+    if (client == null || user == null || !_canReadPhoto(client, user, key)) {
+      return null;
+    }
+    return ChatPhotos.instance.known(client, user, key);
+  }
+
+  bool _canReadPhoto(SupabaseClient client, String user, String key) =>
+      user == client.auth.currentUser?.id &&
+      ChatFiles.objectId(chat, key) != null;
+
+  Future<ChatPhoto> photo(String key, {bool refresh = false}) async {
+    final client = _client;
+    final user = _photoUser;
+    if (client == null || user == null || !_canReadPhoto(client, user, key)) {
+      throw StateError('Photo unavailable');
+    }
+    return ChatPhotos.instance.read(
+      client,
+      user,
+      key,
+      // Only a cloud read needs to wait for the first upload.
+      _photoReady,
+      refresh: refresh,
+    );
+  }
+
+  void _piece(Map<String, dynamic> message) {
+    if (_closed) return;
+    final p = chatBroadcastPayload(message);
+    final id = p['id'], at = p['at'], text = p['text'];
+    if (id is! String || at is! int || text is! String) return;
+    _transcript.piece(id, at, text);
+    pieces.value = _transcript.pieces;
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    _poll?.cancel();
+    final cache = _cache;
+    if (loaded && cache != null) {
+      cache.remove(chat);
+      cache[chat] = _transcript.recent(_recentCount);
+      if (cache.length > 12) cache.remove(cache.keys.first);
+    }
+    final rows = _rows;
+    if (rows != null) unawaited(_client?.removeChannel(rows));
+    _release?.call();
+    pieces.dispose();
+    state.dispose();
+    usage.dispose();
+    super.dispose();
+  }
+}
