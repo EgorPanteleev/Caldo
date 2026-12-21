@@ -4,36 +4,16 @@ import 'package:flutter/services.dart';
 
 import '../utils/platform.dart';
 
-/// Why a fingerprint did not open the vault.
-enum FingerProblem {
-  /// Backed out of; nothing to say.
-  cancelled,
+import 'vault_runtime.dart';
 
-  /// The phone's fingerprints have changed since it was set up, or the
-  /// key was otherwise lost: it is not coming back, and the master password
-  /// is needed to set it up again.
-  gone,
-
-  /// Anything else — too many tries, no screen lock any more.
-  failed,
-}
-
-class FingerException implements Exception {
-  final FingerProblem problem;
-  final String? message;
-
-  const FingerException(this.problem, [this.message]);
-
-  @override
-  String toString() => 'FingerException($problem, $message)';
-}
+export 'vault_runtime.dart' show FingerException, FingerProblem;
 
 /// What the vault asks of the device (`Vault.kt`): the fingerprint, keeping
 /// the screen out of screenshots, and a clipboard that forgets.
 ///
 /// A desktop has none of the fingerprint and the screen; it copies through
 /// Flutter's own clipboard.
-class VaultDevice {
+class VaultDevice implements VaultRuntime {
   VaultDevice._();
   static final instance = VaultDevice._();
 
@@ -43,6 +23,7 @@ class VaultDevice {
   static const clipboardFor = Duration(seconds: 30);
 
   /// Whether the vault can be opened by fingerprint here.
+  @override
   Future<bool> fingerAvailable() async {
     if (onDesktop) return false;
     try {
@@ -53,10 +34,12 @@ class VaultDevice {
   }
 
   /// [key] sealed by a fingerprint shown now, for [open] to give back.
+  @override
   Future<Uint8List> sealWithFinger(Uint8List key, Map<String, String> words) =>
       _ask('seal', {'key': key, 'words': words});
 
   /// The key [box] holds, once a fingerprint is shown.
+  @override
   Future<Uint8List> openWithFinger(Uint8List box, Map<String, String> words) =>
       _ask('open', {'box': box, 'words': words});
 
@@ -77,6 +60,7 @@ class VaultDevice {
   }
 
   /// Lets go of the fingerprint's key, as turning it off does.
+  @override
   Future<void> forgetFinger() async {
     if (onDesktop) return;
     try {
@@ -123,6 +107,7 @@ class VaultDevice {
   /// Takes the last copied secret off the clipboard if it is still there
   /// and its time is up. Android will not show the clipboard to an app in
   /// the background, so it is asked again when the app comes back.
+  @override
   Future<void> clearCopied() async {
     final text = _copied;
     if (text == null || (_clear?.isActive ?? false)) return;
