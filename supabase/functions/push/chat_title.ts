@@ -1,12 +1,27 @@
+// Dart's String.trim also treats the Unicode next-line character as whitespace.
+const titleWhitespace = /[\s\u0085]/u;
+
+function trimTitleField(value: string | null | undefined): string {
+  const text = value ?? "";
+  if (!text.includes("\u0085")) return text.trim();
+
+  let start = 0;
+  let end = text.length;
+  while (start < end && titleWhitespace.test(text[start])) start++;
+  while (end > start && titleWhitespace.test(text[end - 1])) end--;
+  return text.slice(start, end);
+}
+
 export function chatTitle(chat: {
   title?: string | null;
   prompt?: string | null;
   first_message_excerpt?: string | null;
 }): string {
-  const title = chat.title?.trim();
+  const title = trimTitleField(chat.title);
   if (title) return title;
 
-  const message = chat.prompt?.trim() || chat.first_message_excerpt || "";
+  const message = trimTitleField(chat.prompt) || chat.first_message_excerpt ||
+    "";
   const words: string[] = [];
   let remaining = 60;
   for (const word of (message.match(/\S+/gu) ?? []).slice(0, 6)) {

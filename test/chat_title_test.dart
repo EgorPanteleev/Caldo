@@ -1,21 +1,31 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:caldo/services/agents.dart' show Chat;
 import 'package:caldo/utils/chat_title.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase/supabase.dart';
 
 void main() {
-  test('an automatic title uses at most the first six words', () {
-    expect(
-      chatTitleFromMessage('  One  two\nthree four five\tsix seven  '),
-      'One two three four five six',
-    );
-    expect(chatTitleFromMessage(' \t\n'), '');
-    expect(
-      chatTitleFromMessage('Первая строка\nещё слова'),
-      'Первая строка ещё слова',
-    );
-    expect(chatTitleFromMessage('🗓' * 61), '🗓' * 60);
-    expect(chatTitleFromMessage('Short ${'a' * 61}'), 'Short');
-  });
+  final fixtures =
+      jsonDecode(File('test/fixtures/chat_titles.json').readAsStringSync())
+          as List<dynamic>;
+  for (final fixture in fixtures.cast<Map<String, dynamic>>()) {
+    test(fixture['name'] as String, () {
+      final row = fixture['row'] as Map<String, dynamic>;
+      final expected = fixture['expected'] as String;
+      expect(chatTitleFromRow(row), expected);
+      expect(
+        Chat.fromJson({
+          'id': 'chat',
+          'agent': 'codex',
+          'updated_at': '2026-12-01T00:00:00Z',
+          ...row,
+        }).name,
+        expected,
+      );
+    });
+  }
 
   test('older servers can still return their chat rows', () async {
     final columns = <String>[];

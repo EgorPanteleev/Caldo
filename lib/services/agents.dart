@@ -298,9 +298,12 @@ class Chat {
       state == ChatState.yourTurn ||
       state == ChatState.limited;
 
-  String get automaticTitle => chatTitleFromMessage(
-    prompt.trim().isEmpty ? firstMessageExcerpt : prompt,
-  );
+  String get automaticTitle {
+    final opening = prompt.trim();
+    return chatTitleFromMessage(
+      opening.isEmpty ? firstMessageExcerpt : opening,
+    );
+  }
 
   String get name {
     final custom = title.trim();
