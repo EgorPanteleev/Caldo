@@ -31,7 +31,9 @@ import 'terminal.dart';
 import 'usage.dart';
 import 'worker_usage.dart';
 import 'project_files.dart';
+import 'worker_inbox.dart';
 import 'worker_state.dart';
+import 'worker_task_reports.dart';
 import 'worker_transcript.dart';
 import 'workspace.dart';
 
@@ -172,12 +174,30 @@ class Worker {
   /// The chats spoken to in messages, by id: their programs, while up.
   final Map<String, _Talker> _talks = {};
 
-  late final _inbox = ChatInbox(
+  late final _inbox = WorkerInbox(
     state.id,
-    apply: (command, begin) =>
-        _apply(command['chat_id'] as String, command, begin: begin),
-    report: _reportDelivery,
+    inbox: ChatInbox(
+      state.id,
+      apply: (command, begin) =>
+          _apply(command['chat_id'] as String, command, begin: begin),
+      report: _reportDelivery,
+      log: log,
+    ),
+    beforeRead: _restoreDeferred,
+    liveChats: () => {..._live.keys, ..._talks.keys},
+    revoked: () => scoped?.revoked == true,
+    startAsked: (id, {required task}) => _takeAsked(id, 'new', task: task),
+    startDue: _startDue,
+    guard: _guard,
+  );
+
+  late final _reports = WorkerTaskReports(
+    remote: remote,
+    state: state,
+    enabled: tasks != null,
+    wake: _inbox.wake,
     log: log,
+    reportLegacy: reportLegacy,
   );
 
   Worker({
@@ -208,7 +228,7 @@ class Worker {
     AgentSpec spec,
     Talk Function(TalkSink) build,
   ) async {
-    _know(ask);
+    _reports.rememberTask(ask.id, ask.taskUuid);
     final talker = _talks[ask.id] = await _Talker.make(this, ask, spec);
     final talk = talker.talk = build(talker);
     await talk.start(files: talker._files);
@@ -222,7 +242,7 @@ class Worker {
   }
 
   @visibleForTesting
-  Future<bool> readInboxForTest() async => (await _readInbox(await _db)).more;
+  Future<bool> readInboxForTest() async => (await _inbox.read(await _db)).more;
 
   @visibleForTesting
   Future<void> takeAskedForTest(String chat, String from) =>
@@ -232,13 +252,12 @@ class Worker {
   Future<void> scanForTest({bool inboxFirst = false}) =>
       _guard(() => _look(inboxFirst: inboxFirst));
 
-  Future<({bool more, DateTime? next})> _readInbox(SupabaseClient db) async {
+  Future<void> _restoreDeferred() async {
     // Restore a deferred clear before the next queued message could use
     // the old context after restart.
     await Future.wait([
       for (final talker in _talks.values) _guard(talker._applyDeferred),
     ]);
-    return _inbox.read(db, {..._live.keys, ..._talks.keys});
   }
 
   /// The account's tasks, for those its chats were sent from: where each
@@ -292,21 +311,14 @@ class Worker {
     _watchSoon(const Duration(seconds: 5));
     _tendSoon(const Duration(seconds: 20));
     while (true) {
-      final inboxFirst = _inboxWoken;
-      _inboxWoken = false;
+      final inboxFirst = _inbox.takeInboxWake();
       await _guard(() => _look(inboxFirst: inboxFirst));
       await _guard(_answerWaiting);
-      await _guard(_sendTaskReports);
-      await Future.any([
-        _wake.future,
-        Future<void>.delayed(const Duration(seconds: 15)),
-      ]);
-      if (_wake.isCompleted) _wake = Completer<void>();
+      await _guard(_reports.drain);
+      await _inbox.waitForWake();
     }
   }
 
-  var _wake = Completer<void>();
-  bool _inboxWoken = false;
   String? _failing;
 
   Future<void> _guard(Future<void> Function() body) async {
@@ -394,9 +406,9 @@ class Worker {
       // With its context, so a program started again for it is told it.
       final ask = await _withContext(ChatAsk.fromJson(row));
       final before = row['state'] as String;
-      _know(ask);
+      _reports.rememberTask(ask.id, ask.taskUuid);
       // Answered before: its task has the answer already.
-      if (_ready(before)) _answered.add(ask.id);
+      if (_ready(before)) _reports.rememberAnswer(ask.id);
       if (ask.mode == 'chat') {
         final spec = _specOf(ask.agent);
         if (spec == null) {
@@ -473,7 +485,7 @@ class Worker {
           event: PostgresChangeEvent.insert,
           schema: 'public',
           table: 'chat_in',
-          callback: (_) => _wakeInbox(),
+          callback: (_) => _inbox.wakeForInput(),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -490,7 +502,7 @@ class Worker {
             if (gone && id is String) {
               unawaited(_guard(() => Workspace.remove(home, id)));
             }
-            if (!_wake.isCompleted) _wake.complete();
+            _inbox.wake();
           },
         )
         .subscribe();
@@ -504,7 +516,7 @@ class Worker {
           schema: 'public',
           table: 'chat_later',
           callback: (_) {
-            if (!_wake.isCompleted) _wake.complete();
+            _inbox.wake();
           },
         )
         .subscribe();
@@ -572,51 +584,13 @@ class Worker {
             'chat:$chat',
             opts: const RealtimeChannelConfig(private: true),
           )
-          .onBroadcast(event: 'in', callback: (_) => _wakeInbox())
+          .onBroadcast(event: 'in', callback: (_) => _inbox.wakeForInput())
         ..subscribe();
-
-  void _wakeInbox() {
-    _inboxWoken = true;
-    _wakeLook();
-  }
-
-  void _wakeLook() {
-    if (!_wake.isCompleted) _wake.complete();
-  }
 
   /// Starts the chats asked of this worker, and puts in what was typed.
   Future<void> _look({required bool inboxFirst}) async {
     if (scoped?.revoked == true) return;
-    final db = await _db;
-    // Input for an open chat can reach its agent while other launches
-    // and task refreshes are still waiting for this scan.
-    if (inboxFirst) await _guard(() => _lookInbox(db));
-    if (scoped?.revoked == true) return;
-    final asked = await db
-        .from('chats')
-        .select('id, task_uuid')
-        .eq('worker_id', state.id)
-        .eq('state', 'new');
-    for (final row in asked) {
-      if (scoped?.revoked == true) return;
-      await _takeAsked(
-        row['id'] as String,
-        'new',
-        task: row['task_uuid'] != null,
-      );
-    }
-    final due = await _startDue();
-    if (scoped?.revoked == true) return;
-    if (!inboxFirst || asked.isNotEmpty || due) await _lookInbox(db);
-  }
-
-  Future<void> _lookInbox(SupabaseClient db) async {
-    final (:more, :next) = await _readInbox(db);
-    _nextLater?.cancel();
-    if (next != null) {
-      _nextLater = Timer(next.difference(DateTime.now()), _wakeInbox);
-    }
-    if (more) _wakeInbox();
+    await _inbox.scan(await _db, inboxFirst: inboxFirst);
   }
 
   /// Starts chat [id] once taken from [from]: a second
@@ -657,8 +631,8 @@ class Worker {
           .select('task_uuid')
           .maybeSingle();
       if (failed?['task_uuid'] case final String task) {
-        _taskOf[id] = task;
-        _follow(id, 'failed', error.message);
+        _reports.rememberTask(id, task);
+        _reports.follow(id, 'failed', error.message);
       }
       return;
     }
@@ -675,8 +649,8 @@ class Worker {
     );
     if (row == null) return;
     var ask = ChatAsk.fromJson(row);
-    _know(ask);
-    _tellTask(ask.id, AgentState.working);
+    _reports.rememberTask(ask.id, ask.taskUuid);
+    _reports.tell(ask.id, AgentState.working);
     final told = await _toldNow(row);
     if (told != null && told != ask.prompt) {
       await db.from('chats').update({'prompt': told}).eq('id', ask.id);
@@ -811,9 +785,6 @@ class Worker {
     }
     return started;
   }
-
-  /// Wakes [_look] when the next message left for later is due.
-  Timer? _nextLater;
 
   /// How often what chats are subscribed to is looked at: a minute late
   /// at most, a call to GitHub a repository a minute — far inside its
@@ -1663,7 +1634,7 @@ class Worker {
   /// Starts [ask] in a terminal: fresh, or with Claude's [resume] taken up
   /// and [prompt] in place of the chat's own first message.
   Future<_Live?> _start(ChatAsk ask, {String? resume, String? prompt}) async {
-    _know(ask);
+    _reports.rememberTask(ask.id, ask.taskUuid);
     final place = await _placeOf(ask);
     if (place == null) return null;
     final (spec, dir, placed) = place;
@@ -2190,7 +2161,7 @@ class Worker {
     BeginDelivery? begin,
     ScopedChatStatus? checkedStatus,
   }) async {
-    _know(ask);
+    _reports.rememberTask(ask.id, ask.taskUuid);
     final place = await _placeOf(ask);
     if (place == null) return null;
     final (spec, dir, placed) = place;
@@ -2441,167 +2412,20 @@ class Worker {
           .eq('worker_id', state.id)
           .eq('state', before)
           .select('id');
-      if (rows.isNotEmpty) _follow(chat, to, note);
+      if (rows.isNotEmpty) _reports.follow(chat, to, note);
       return;
     }
-    if (changed) _follow(chat, to, note);
+    if (changed) _reports.follow(chat, to, note);
   }
 
   Future<void> _setRow(String chat, String to, String? note) async {
     final db = await _db;
     await db.from('chats').update({'state': to, 'note': note}).eq('id', chat);
-    _follow(chat, to, note);
-  }
-
-  // ---- The tasks chats were sent from ---------------------------------
-
-  /// Each chat's task, by chat id, for those sent from one.
-  final Map<String, String> _taskOf = {};
-
-  /// The watcher's errands: it writes their answers itself ([Watcher]),
-  /// so only where they stand on the way is said here.
-  final Set<String> _errands = {};
-
-  /// The chats whose answer is in their task's notes already: only a
-  /// task's first answer goes there; what is said after is in the chat.
-  final Set<String> _answered = {};
-
-  /// What was last said of each chat's task, so a state said again is not
-  /// written again.
-  final Map<String, String> _toldTask = {};
-
-  void _know(ChatAsk ask) {
-    if (ask.taskUuid case final task?) _taskOf[ask.id] = task;
-  }
-
-  /// [chat] standing at [to], said of its task.
-  void _follow(String chat, String to, String? note) {
-    final stand = AgentState.ofChat(to);
-    if (stand == null) return;
-    // A failed errand is the watcher's to tell, with its reason.
-    if (stand == AgentState.failed && _errands.contains(chat)) return;
-    // Exited after answering: the answer stands.
-    if (stand == AgentState.failed && _toldTask[chat] == AgentState.review) {
-      return;
-    }
-    _tellTask(
-      chat,
-      stand,
-      note: stand == AgentState.failed
-          ? 'Not done: ${note ?? 'it stopped.'}'
-          : null,
-    );
-  }
-
-  /// A turn of [chat]'s done: its task is to be looked over, with the
-  /// first answer in its notes; or, failed, says so — unless it had
-  /// answered already, an ending that says nothing of the answer.
-  void _turnDone(
-    String chat,
-    String answer,
-    String who, {
-    bool failed = false,
-  }) {
-    if (_errands.contains(chat)) return;
-    if (failed) {
-      if (_toldTask[chat] == AgentState.review || answer.trim().isEmpty) {
-        return;
-      }
-      _tellTask(chat, AgentState.failed, note: answer, who: who);
-      return;
-    }
-    final first = _answered.add(chat);
-    _tellTask(
-      chat,
-      AgentState.review,
-      note: first
-          ? _cut(answer.trim().isEmpty ? '(Nothing said.)' : answer)
-          : null,
-      who: who,
-    );
-  }
-
-  void _tellTask(String chat, String stand, {String? note, String? who}) {
-    final task = _taskOf[chat];
-    if (task == null || tasks == null) return;
-    final user = remote.userId;
-    if (user == null) return;
-    final owner = jsonEncode([remote.server, user]);
-    if (_toldTask[chat] == stand && note == null) return;
-    _toldTask[chat] = stand;
-    state.taskReports.add(
-      TaskReport(
-        id: newUuid(),
-        owner: owner,
-        chat: chat,
-        task: task,
-        state: stand,
-        note: note?.replaceAll('\u0000', ''),
-        who: who ?? 'Agent',
-        at: DateTime.now(),
-      ),
-    );
-    try {
-      state.save(flush: true);
-    } catch (error) {
-      // If the disk is temporarily unavailable, keep the in-memory report
-      // and try saving again before it is sent.
-      log('Could not checkpoint task report: $error');
-    }
-    _wakeLook();
+    _reports.follow(chat, to, note);
   }
 
   @visibleForTesting
-  Future<void> sendTaskReportsForTest() => _sendTaskReports();
-
-  Future<void> _sendTaskReports() async {
-    if (state.taskReports.isEmpty) return;
-    final db = await _db;
-    final owner = jsonEncode([remote.server, remote.userId]);
-    state.save(flush: true);
-    for (final report in state.taskReports.toList()) {
-      if (report.owner != owner) continue;
-      await _sendTaskReport(db, report);
-      state.taskReports.remove(report);
-      state.save(flush: true);
-    }
-  }
-
-  Future<void> _sendTaskReport(SupabaseClient db, TaskReport report) async {
-    final note = report.note?.trim();
-    try {
-      final handled = await db.rpc<bool>(
-        'report_task_chat',
-        params: {
-          'p_chat': report.chat,
-          'p_worker': state.id,
-          'p_report': report.id,
-          'p_state': report.state,
-          'p_note': note == null || note.isEmpty
-              ? null
-              : '${agentLine(report.who, report.at)}\n$note',
-        },
-      );
-      if (!handled) {
-        throw StateError('The server did not settle the task report.');
-      }
-      return;
-    } on PostgrestException catch (error) {
-      if (error.code != 'PGRST202') rethrow;
-    }
-    // Servers without the report RPC still use task sync for write-back.
-    await reportLegacy?.call(
-      report.task,
-      state: report.state,
-      note: note,
-      who: report.who,
-    );
-  }
-
-  /// Most of an answer a task's notes take; the rest is in its chat.
-  static String _cut(String text) => text.length <= 6000
-      ? text
-      : '${text.substring(0, 6000)}…\n(The rest is in its chat.)';
+  Future<void> sendTaskReportsForTest() => _reports.drain();
 
   /// The user's phones told of a chat waiting on them.
   late final notices = Notices(
@@ -2791,7 +2615,7 @@ class Worker {
         note = event['message'] as String?;
       case 'Stop':
         to = _ended(event['last_assistant_message'] as String? ?? '');
-        _turnDone(
+        _reports.turnDone(
           chat,
           event['last_assistant_message'] as String? ?? '',
           live.spec.label,
@@ -3124,7 +2948,7 @@ class Worker {
           .single();
       chat = made['id'] as String;
     }
-    _errands.add(chat);
+    _reports.rememberErrand(chat);
     final row = await db.from('chats').select().eq('id', chat).single();
     final turn = Completer<_Turn>();
     _waiting[chat] = turn;
@@ -3976,7 +3800,7 @@ class _Talker implements TalkSink {
     // Stopped by the limit, it carries on once lifted; waiting on its
     // background work, once that ends: its task is still under way.
     if (!limited && !goesOn && !forgotten && !compacted) {
-      worker._turnDone(ask.id, reply.text, spec.label, failed: failed);
+      worker._reports.turnDone(ask.id, reply.text, spec.label, failed: failed);
     }
     // A compaction's turn says nothing: the chat stands as its last
     // answer left it (`stands` reads it).

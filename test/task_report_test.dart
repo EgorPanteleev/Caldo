@@ -8,6 +8,7 @@ import 'package:caldo/mcp/task_report.dart';
 import 'package:caldo/mcp/terminal.dart';
 import 'package:caldo/mcp/task_lookup.dart';
 import 'package:caldo/mcp/worker.dart';
+import 'package:caldo/mcp/worker_task_reports.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -39,7 +40,72 @@ class _LocalRemote implements SupabaseRemote {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _ReportCheckpoint extends WorkerState {
+  _ReportCheckpoint(super.file);
+
+  bool unavailable = true;
+
+  @override
+  void save({bool flush = false}) {
+    if (unavailable) throw FileSystemException('Cannot write checkpoint');
+    super.save(flush: flush);
+  }
+}
+
 void main() {
+  test(
+    'a report is checkpointed with its original ID before delivery',
+    () async {
+      final dir = Directory.systemTemp.createTempSync(
+        'caldo_report_checkpoint',
+      );
+      final file = File('${dir.path}/state');
+      addTearDown(() {
+        if (file.existsSync()) file.deleteSync();
+        dir.deleteSync();
+      });
+      final state = _ReportCheckpoint(file);
+      final delivered = <String>[];
+      final client = SupabaseClient(
+        'http://localhost:54321',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) async {
+          expect(request.url.pathSegments.last, 'report_task_chat');
+          final body = jsonDecode(request.body) as Map;
+          final id = body['p_report'] as String;
+          expect(WorkerState(file).taskReports.single.id, id);
+          delivered.add(id);
+          return http.Response(
+            'true',
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final reports = WorkerTaskReports(
+        remote: _LocalRemote(client),
+        state: state,
+        enabled: true,
+        wake: () {},
+        log: (_) {},
+      )..rememberTask('chat', 'task');
+      reports.turnDone('chat', 'First answer', 'Agent');
+      final id = state.taskReports.single.id;
+
+      await expectLater(reports.drain(), throwsA(isA<FileSystemException>()));
+      expect(delivered, isEmpty);
+      expect(state.taskReports.single.id, id);
+
+      state.unavailable = false;
+      await reports.drain();
+      expect(delivered, [id]);
+      expect(WorkerState(file).taskReports, isEmpty);
+    },
+  );
+
   test(
     'a restarted worker sends reports only to their saved server and user',
     () async {
