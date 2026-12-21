@@ -42,6 +42,8 @@ import '../widgets/gallery_placeholder.dart';
 import '../widgets/islands.dart';
 import '../widgets/glass.dart';
 import '../widgets/perf_hud.dart';
+import '../widgets/navigation_icon.dart';
+import '../widgets/navigation_items.dart';
 import '../widgets/quick_add_bar.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/sign_in_sheet.dart';
@@ -49,8 +51,6 @@ import '../widgets/special_days.dart';
 import '../widgets/task_card.dart'
     show CardGlass, CardPane, CheckMark, InProgressBadge, TaskCard;
 import '../widgets/theme_switcher.dart';
-import 'home_screen.dart'
-    show NavigationIcon, screenItems, standaloneTabs, tasksItem;
 import 'send_recording.dart';
 import '../widgets/surface_places.dart';
 
