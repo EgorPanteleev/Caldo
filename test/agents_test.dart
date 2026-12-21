@@ -5213,7 +5213,7 @@ IFS= read -r unused
         parentId: parent,
         agent: 'claude',
         workerId: 'desk',
-        state: ChatState.ended,
+        state: ChatState.idle,
         inChat: true,
         updatedAt: now,
       );
@@ -5261,7 +5261,15 @@ IFS= read -r unused
       final list = find.byType(AgentsScreen);
 
       Future<void> swipeRight(Finder previousPage) async {
-        final finger = await tester.startGesture(const Offset(65, 320));
+        expect(
+          tester.widget<TalkView>(find.byType(TalkView).last).replyAction,
+          isNotNull,
+        );
+        final message = find
+            .textContaining(RegExp(r'^Reply \d+$'))
+            .hitTestable()
+            .first;
+        final finger = await tester.startGesture(tester.getCenter(message));
         await finger.moveBy(const Offset(40, 0));
         await tester.pump();
         expect(chatLeft(), closeTo(40 - kTouchSlop, 0.1));
@@ -7548,6 +7556,89 @@ IFS= read -r unused
       }
     }
 
+    testWidgets('a left swipe quotes the message and keeps the draft', (
+      tester,
+    ) async {
+      const id = 'swipe-to-reply';
+      const incoming = 'Which option should I use?';
+      const outgoing = 'Show me the options';
+      const draft = 'Use the second option.';
+      final sent = <String>[];
+      await openBegun(
+        tester,
+        id: id,
+        sent: sent,
+        items: [
+          {
+            'id': 'u1',
+            'seq': 1,
+            'kind': 'user',
+            'body': {'text': outgoing},
+          },
+          {
+            'id': 'a1',
+            'seq': 2,
+            'kind': 'text',
+            'body': {'text': incoming},
+          },
+          {
+            'id': 'a2',
+            'seq': 3,
+            'kind': 'text',
+            'body': {'text': '```\n${'long line ' * 20}\n```'},
+          },
+        ],
+      );
+      final quote = Agents.instance.replyDraftOf(id);
+      final agent = saidInTalk(incoming);
+      final center = tester.getCenter(agent);
+      final code = find.byWidgetPredicate(
+        (widget) =>
+            widget is SingleChildScrollView &&
+            widget.scrollDirection == Axis.horizontal,
+      );
+      final codeScroll = tester.state<ScrollableState>(
+        find.descendant(of: code, matching: find.byType(Scrollable)),
+      );
+      await tester.drag(code, const Offset(-100, 0));
+      await tester.pump();
+      expect(codeScroll.position.pixels, greaterThan(0));
+      expect(quote.value, isNull);
+
+      await tester.drag(agent, const Offset(-32, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(quote.value, isNull);
+
+      final cancelled = await tester.startGesture(center);
+      await cancelled.moveBy(const Offset(-80, 0));
+      await tester.pump();
+      expect(tester.getCenter(agent).dx, lessThan(center.dx));
+      expect(quote.value, isNull);
+      await cancelled.cancel();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(quote.value, isNull);
+      expect(tester.getCenter(agent).dx, center.dx);
+
+      await tester.enterText(draftField, draft);
+      await tester.drag(saidInTalk(outgoing), const Offset(-80, 0));
+      await tester.pump();
+      expect(quote.value, outgoing);
+      expect(draftOf(tester).text, draft);
+
+      tester.widget<TextField>(draftField).focusNode!.unfocus();
+      await tester.pump();
+      await tester.drag(agent, const Offset(-80, 0));
+      await tester.pump();
+      expect(quote.value, incoming);
+      expect(draftOf(tester).text, draft);
+      expect(tester.widget<TextField>(draftField).focusNode!.hasFocus, isTrue);
+      await sendDraft(tester);
+      expect(sent, ['> $incoming\n\n$draft']);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets(
       'a legacy agent bubble can be quoted, canceled and sent again',
       (tester) async {
@@ -7821,6 +7912,9 @@ IFS= read -r unused
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
+      await tester.drag(saidInTalk(b), const Offset(-80, 0));
+      await tester.pump();
+      expect(Agents.instance.replyDraftOf(id).value, a);
 
       await tester.runAsync(() async {
         uploads[0].complete(http.Response('{"message":"Unavailable"}', 500));

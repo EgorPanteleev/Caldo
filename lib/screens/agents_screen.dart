@@ -3537,6 +3537,13 @@ class _ChatScreenState extends State<ChatScreen> {
     return excerpt == text ? excerpt : '${excerpt.trimRight()}…';
   }
 
+  void _replyTo(String excerpt) {
+    if (_sending) return;
+    _stopEditing();
+    _replyDraft.value = excerpt;
+    _inputFocus.requestFocus();
+  }
+
   Future<void> _messageTapped(
     ChatItem item,
     BuildContext bubble, {
@@ -3637,10 +3644,7 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     if (what == 'reply') {
-      if (_sending) return;
-      _stopEditing();
-      _replyDraft.value = excerpt;
-      _inputFocus.requestFocus();
+      _replyTo(excerpt);
       return;
     }
     if (what == 'copy') {
@@ -4706,7 +4710,19 @@ class _ChatScreenState extends State<ChatScreen> {
                                     // A held chat's first message is edited as the task
                                     // it was made as. Later messages wait for
                                     // its worker before they can be edited.
-                                    canReply: canReply,
+                                    replyAction: canReply
+                                        ? (item) {
+                                            if (heldTalk &&
+                                                item.id ==
+                                                    'u${Wire.openingKey}') {
+                                              return null;
+                                            }
+                                            final excerpt = _replyExcerpt(item);
+                                            return excerpt.isEmpty
+                                                ? null
+                                                : () => _replyTo(excerpt);
+                                          }
+                                        : null,
                                     onMessage: (item, bubble, read) =>
                                         heldTalk &&
                                             item.id == 'u${Wire.openingKey}'

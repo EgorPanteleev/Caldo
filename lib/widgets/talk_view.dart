@@ -2,6 +2,7 @@ import 'dart:async' show unawaited;
 import 'dart:math' show max, min;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
@@ -81,8 +82,8 @@ class TalkView extends StatefulWidget {
   /// item at the foot.
   final List<TalkMark> marks;
 
-  /// Whether this chat can take a reply from its composer.
-  final bool canReply;
+  /// The composer action for a swipe on this message, when it can be quoted.
+  final VoidCallback? Function(ChatItem item)? replyAction;
 
   /// Opens the actions for a message.
   final void Function(ChatItem item, BuildContext bubble, bool read)? onMessage;
@@ -107,7 +108,7 @@ class TalkView extends StatefulWidget {
     this.unread,
     this.marks = const [],
     this.onMessage,
-    this.canReply = false,
+    this.replyAction,
     this.wrapScroll,
   });
 
@@ -802,7 +803,7 @@ class _TalkViewState extends State<TalkView>
       return _Spaced(
         key: ValueKey(item.id),
         top: above == null ? 0 : 8,
-        child: _withReaction(
+        child: _messageRow(
           item,
           i,
           item.kind == 'user'
@@ -829,7 +830,7 @@ class _TalkViewState extends State<TalkView>
     return _Spaced(
       key: ValueKey(item.id),
       top: above == null ? 0 : (close ? 4 : 14),
-      child: _withReaction(
+      child: _messageRow(
         item,
         i,
         stamp &&
@@ -849,12 +850,15 @@ class _TalkViewState extends State<TalkView>
     return (origin: from.origin, motion: _sendMotion);
   }
 
+  bool _isMessage(ChatItem item) =>
+      (item.kind == 'text' || item.kind == 'user') &&
+      !_carriedOn(item) &&
+      item.body['edit'] == null;
+
   ValueChanged<BuildContext>? _messageActions(ChatItem item, int i) =>
       widget.onMessage != null &&
-          (item.kind == 'text' || item.kind == 'user') &&
-          !_carriedOn(item) &&
-          item.body['edit'] == null &&
-          (widget.canReply ||
+          _isMessage(item) &&
+          (widget.replyAction != null ||
               item.text.trim().isNotEmpty ||
               widget.feed.canReact(item) ||
               (item.kind == 'user' &&
@@ -863,16 +867,19 @@ class _TalkViewState extends State<TalkView>
       ? (bubble) => widget.onMessage!(item, bubble, _layout.answered(i))
       : null;
 
-  Widget _withReaction(ChatItem item, int i, Widget message) {
+  Widget _messageRow(ChatItem item, int i, Widget message) {
+    final bubble = _isMessage(item)
+        ? _SwipeReply(onReply: widget.replyAction?.call(item), child: message)
+        : message;
     final emoji = item.reaction?.emoji;
-    if (emoji == null) return message;
+    if (emoji == null) return bubble;
     final actions = _messageActions(item, i);
     final right = item.kind == 'user' && item.body['sender'] is! Map;
     final p = AppTheme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        message,
+        bubble,
         Align(
           alignment: right ? Alignment.centerRight : Alignment.centerLeft,
           child: SelectionContainer.disabled(
@@ -1149,6 +1156,158 @@ class _Spaced extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       Padding(padding: EdgeInsets.fromLTRB(16, top, 16, 0), child: child);
+}
+
+class _SwipeReply extends StatefulWidget {
+  final VoidCallback? onReply;
+  final Widget child;
+
+  const _SwipeReply({required this.onReply, required this.child});
+
+  @override
+  State<_SwipeReply> createState() => _SwipeReplyState();
+}
+
+class _SwipeReplyState extends State<_SwipeReply>
+    with SingleTickerProviderStateMixin {
+  static const _commitDistance = 56.0;
+  static const _maxPull = 52.0;
+  late final AnimationController _pull;
+  Offset? _start;
+
+  @override
+  void initState() {
+    super.initState();
+    _pull = AnimationController(vsync: this, upperBound: _maxPull);
+  }
+
+  @override
+  void didUpdateWidget(_SwipeReply oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onReply == null) _settle();
+  }
+
+  @override
+  void dispose() {
+    _pull.dispose();
+    super.dispose();
+  }
+
+  void _update(DragUpdateDetails details) {
+    final start = _start;
+    if (start == null || MediaQuery.disableAnimationsOf(context)) return;
+    final travel = start - details.globalPosition;
+    final slop = computeHitSlop(
+      details.kind ?? PointerDeviceKind.touch,
+      MediaQuery.maybeGestureSettingsOf(context),
+    );
+    _pull.value = (travel.dx - slop).clamp(0, _maxPull);
+  }
+
+  void _settle() {
+    if (_start == null) return;
+    _start = null;
+    final duration = controlMotionOf(context);
+    if (duration == Duration.zero) {
+      _pull.value = 0;
+    } else {
+      _pull.animateTo(0, duration: duration, curve: Curves.easeOutCubic);
+    }
+  }
+
+  void _end(DragEndDetails details) {
+    final start = _start;
+    if (start == null) return;
+    final travel = start - details.globalPosition;
+    _settle();
+    final reply = widget.onReply;
+    if (reply != null &&
+        travel.dx >= _commitDistance &&
+        travel.dx > travel.dy.abs()) {
+      unawaited(HapticFeedback.selectionClick());
+      reply();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    // Flutter ends an accepted drag even when its pointer is cancelled.
+    onPointerCancel: (_) => _settle(),
+    child: RawGestureDetector(
+      excludeFromSemantics: true,
+      gestures: {
+        if (widget.onReply != null)
+          _ReplyDrag: GestureRecognizerFactoryWithHandlers<_ReplyDrag>(
+            _ReplyDrag.new,
+            (drag) => drag
+              ..onStart = (details) {
+                _pull.stop();
+                _start = details.globalPosition;
+              }
+              ..onUpdate = _update
+              ..onEnd = _end
+              ..onCancel = _settle,
+          ),
+      },
+      child: AnimatedBuilder(
+        animation: _pull,
+        child: widget.child,
+        builder: (context, child) {
+          final pull = _pull.value;
+          return ClipRect(
+            clipBehavior: pull == 0 ? Clip.none : Clip.hardEdge,
+            child: Stack(
+              alignment: Alignment.centerRight,
+              fit: StackFit.passthrough,
+              children: [
+                Transform.translate(offset: Offset(-pull, 0), child: child),
+                if (pull > 0)
+                  Positioned(
+                    right: (pull - 24) / 2,
+                    child: ExcludeSemantics(
+                      child: Transform.scale(
+                        scale: pull / _maxPull,
+                        child: Icon(
+                          Icons.reply_rounded,
+                          size: 24,
+                          color: AppTheme.of(context).muted,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    ),
+  );
+}
+
+class _ReplyDrag extends HorizontalDragGestureRecognizer {
+  _ReplyDrag()
+    : super(
+        supportedDevices: const {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.stylus,
+          PointerDeviceKind.invertedStylus,
+        },
+      ) {
+    dragStartBehavior = DragStartBehavior.down;
+    onlyAcceptDragOnThreshold = true;
+  }
+
+  // The enclosing chat can still claim a swipe to the right for Back.
+  @override
+  bool hasSufficientGlobalDistanceToAccept(
+    PointerDeviceKind pointerDeviceKind,
+    double? deviceTouchSlop,
+  ) =>
+      globalDistanceMoved < 0 &&
+      super.hasSufficientGlobalDistanceToAccept(
+        pointerDeviceKind,
+        deviceTouchSlop,
+      );
 }
 
 class _MessageActions extends StatelessWidget {
