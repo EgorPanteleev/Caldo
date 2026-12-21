@@ -7,10 +7,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/strings.dart';
 import '../models/task.dart';
 import '../models/task_agenda.dart';
+import '../models/task_agenda_projection.dart';
 import '../models/task_list.dart';
 import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
-import '../utils/days.dart' show CivilDate;
 import 'widget_appearance.dart';
 
 /// Hands the home-screen widget what it shows (`TodayWidget.kt`).
@@ -131,7 +131,8 @@ class TodayWidget {
     try {
       final rows = [
         for (final task in agenda.overdue) _row(task, agenda.lists),
-        for (final day in agenda.upcomingByDay.keys.toList()..sort())
+        for (final day
+            in agenda.upcomingByDay.keys.toList()..sort(compareAgendaDays))
           for (final task in agenda.upcomingByDay[day]!)
             _row(task, agenda.lists),
         for (final task in agenda.undated) _row(task, agenda.lists),
@@ -173,9 +174,7 @@ class TodayWidget {
     return {
       'id': task.id,
       'title': task.title,
-      'day': due == null
-          ? null
-          : (task.dueDate ?? CivilDate.of(due)).toString(),
+      'day': task.civilDueDay?.toString(),
       'time': task.hasTime && due != null ? due.hour * 60 + due.minute : null,
       'end': switch (task.end) {
         final end? => end.hour * 60 + end.minute,

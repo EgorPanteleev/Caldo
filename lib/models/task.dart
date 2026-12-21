@@ -746,12 +746,17 @@ class Task {
       dueDate?.calendar ??
       (_dueAt == null ? null : DateTime.fromMillisecondsSinceEpoch(_dueAt));
 
-  /// The due date with the time stripped — the calendar day this task sits on.
-  DateTime? get dueDay {
-    if (dueDate case final day?) return day.calendar;
-    final d = due;
-    return d == null ? null : dayOf(d);
+  /// The task's stored all-day date or the local day of its timed instant.
+  CivilDate? get civilDueDay {
+    if (dueDate case final day?) return day;
+    final instant = _dueAt;
+    return instant == null
+        ? null
+        : CivilDate.of(DateTime.fromMillisecondsSinceEpoch(instant));
   }
+
+  /// The due date with the time stripped — the calendar day this task sits on.
+  DateTime? get dueDay => civilDueDay?.calendar;
 
   /// True when an open task's due moment is already in the past. All-day tasks
   /// only count as overdue once their whole day has passed.

@@ -7,6 +7,7 @@ import '../db/database.dart';
 import '../models/special_day.dart';
 import '../models/task.dart';
 import '../models/task_agenda.dart';
+import '../models/task_agenda_projection.dart';
 import '../models/task_list.dart';
 import '../services/background.dart';
 import '../services/task_effects.dart';
@@ -409,7 +410,9 @@ class TaskProvider extends ChangeNotifier {
     final monthRequest = _monthRequest;
     final (monthFrom, monthTo) = _monthWindow(_month);
     final sharesWindow =
-        month && !today.isBefore(monthFrom) && !to.isAfter(monthTo);
+        month &&
+        compareAgendaDays(today, monthFrom) >= 0 &&
+        compareAgendaDays(to, monthTo) <= 0;
     final overdue = await _db.getOverdue(today);
     final dated = await _db.getTasksInRange(
       sharesWindow ? monthFrom : today,
@@ -423,7 +426,8 @@ class TaskProvider extends ChangeNotifier {
     final undated = await _db.getUndated();
     final families = await _db.getFamilies();
     if (_disposed) return;
-    bool inAgenda(DateTime day) => !day.isBefore(today) && day.isBefore(to);
+    bool inAgenda(DateTime day) =>
+        compareAgendaDays(day, today) >= 0 && compareAgendaDays(day, to) < 0;
     final byDay = calendar == null ? null : _groupByDay(calendar);
     _readOn = today;
     _families = {for (final t in families) t.id!: t};
@@ -481,14 +485,9 @@ class TaskProvider extends ChangeNotifier {
   Map<DateTime, List<Task>> get upcomingByDay => _upcomingByDay;
 
   Map<DateTime, List<Task>> _groupByDay(List<Task> tasks) {
-    final map = <DateTime, List<Task>>{};
-    for (final task in tasks) {
-      final day = task.dueDay;
-      if (day == null) continue;
-      map.putIfAbsent(day, () => []).add(task);
-    }
-    for (final entry in map.entries) {
-      entry.value.sort(_compare);
+    final map = groupAgendaDays(tasks, (task) => task);
+    for (final tasksOnDay in map.values) {
+      tasksOnDay.sort(_compare);
     }
     return map;
   }
@@ -520,15 +519,8 @@ class TaskProvider extends ChangeNotifier {
       final byTick = (a.completedAt ?? 0).compareTo(b.completedAt ?? 0);
       if (byTick != 0) return byTick;
     }
-    if (a.sortOrder != b.sortOrder) {
-      if (a.sortOrder == null) return 1;
-      if (b.sortOrder == null) return -1;
-      return a.sortOrder!.compareTo(b.sortOrder!);
-    }
-    // Higher priority first among what nobody has placed by hand.
-    if (a.priority != b.priority) {
-      return b.priority.index.compareTo(a.priority.index);
-    }
+    final byPlacement = compareAgendaPlacement(a, b);
+    if (byPlacement != 0) return byPlacement;
     if (a.hasTime != b.hasTime) return a.hasTime ? 1 : -1;
     final byDue = (a.dueAt ?? 0).compareTo(b.dueAt ?? 0);
     if (byDue != 0) return byDue;
