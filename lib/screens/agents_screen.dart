@@ -3683,12 +3683,6 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_request != null || !_canRequest(request)) return;
     final messenger = ScaffoldMessenger.of(context);
     final s = S.of(context);
-    final accepted = request.startsChat
-        ? s.chatStartRequested
-        : s.chatStopRequested;
-    final failed = request.startsChat
-        ? s.chatStartRequestFailed
-        : s.chatStopRequestFailed;
     setState(() => _request = request);
     HapticFeedback.selectionClick();
     var queued = true;
@@ -3708,17 +3702,20 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     if (!mounted) return;
     final canRetry = _canRequest(request);
-    if (queued || canRetry || request != _ChatRequest.start) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(queued ? accepted : failed)),
-      );
+    if (queued && !request.startsChat) {
+      messenger.showSnackBar(SnackBar(content: Text(s.chatStopRequested)));
+    } else if (!queued && (canRetry || request != _ChatRequest.start)) {
+      final failed = request.startsChat
+          ? s.chatStartRequestFailed
+          : s.chatStopRequestFailed;
+      messenger.showSnackBar(SnackBar(content: Text(failed)));
     }
     // A held Start is kept on the chat row until claimed. Its queued
     // status comes from that row, including when the chat is reopened.
     if (queued && canRetry && request != _ChatRequest.start) {
       setState(() => _requestQueued = true);
       // A worker can take a request without reporting a new state. Let
-      // the user retry if the state still hasn't changed after the notice.
+      // the user retry if the state still hasn't changed after ten seconds.
       _requestFeedback = Timer(const Duration(seconds: 10), _clearRequest);
     } else {
       _clearRequest();
