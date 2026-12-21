@@ -13,7 +13,7 @@ import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
 import '../widgets/glass.dart';
-import '../widgets/quick_add_bar.dart' show BarRoom;
+import '../widgets/bar_room.dart' show BarRoom;
 import '../widgets/screen_header.dart';
 import '../widgets/task_card.dart' show CheckMark, TaskCard;
 import 'task_edit_screen.dart';

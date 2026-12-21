@@ -4,10 +4,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import 'quick_add_bar.dart';
+import 'keyboard_gap.dart';
 
 /// The add field in the tab bar's room, carried on the keyboard by Android
 /// itself for the length of each of its slides (`KeysCarry.kt`).
@@ -31,8 +30,6 @@ import 'quick_add_bar.dart';
 /// picture is put away a few frames after — the two in the same place, so
 /// the overlap cannot be seen, where a gap between them would be.
 abstract final class KeysCarry {
-  static const _channel = MethodChannel('caldo/carry');
-
   /// Whether this device carries the field: Android 11 and later, which
   /// say so in their reports of the keys. Never in a test.
   static bool get can => KeyboardGap.instance.carries;
@@ -43,18 +40,13 @@ abstract final class KeysCarry {
 
   /// Hands the picture over, with where the field rests with no keys.
   static void arm(Map<String, Object> picture) {
-    _channel.invokeMethod<void>('arm', picture).catchError((_) {});
+    keyboardCarryChannel.invokeMethod<void>('arm', picture).catchError((_) {});
   }
 
   /// Takes the picture back: the field is no longer up on the keys, or
   /// is not to ride them down.
   static void disarm() {
-    _channel.invokeMethod<void>('disarm').catchError((_) {});
-  }
-
-  /// Flutter's own field is drawn again, where the picture stands.
-  static void drawn() {
-    _channel.invokeMethod<void>('drawn').catchError((_) {});
+    keyboardCarryChannel.invokeMethod<void>('disarm').catchError((_) {});
   }
 }
 

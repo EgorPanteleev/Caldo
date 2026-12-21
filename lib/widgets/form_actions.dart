@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../theme/app_theme.dart';
 import 'background_surface.dart';
-import 'quick_add_bar.dart' show KeyboardLift;
+import 'keyboard_lift.dart' show KeyboardLift;
 
 /// The two actions pinned above the keyboard on an edited form.
 class FormActions extends StatelessWidget {
