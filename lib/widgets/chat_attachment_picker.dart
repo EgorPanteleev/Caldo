@@ -88,6 +88,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       stopHeight: _extent.stop,
       pullDown: _pullDown,
       scrollUp: _scrollUp,
+      openingTravel: _openingTravel,
       endPull: _endPull,
       beginReturn: _beginReturn,
       setReturnHeight: _setReturnHeight,
@@ -293,6 +294,8 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
 
   double _contentRise(double extra) => extra - _topInset(extra);
 
+  double _openingTravel() => _contentRise(_maximum) - _contentRise(_extra);
+
   void _beginPull() {
     _extent.stop();
     _pulled = false;
@@ -334,11 +337,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     bool dismissible = false,
   }) {
     if (_closing) return true;
-    if (!_pulled) {
-      // Partial expansion ends where the finger lifts. The open grid
-      // still flings normally.
-      return !cancelled && velocity > 0 && _extra < _maximum;
-    }
+    if (!_pulled) return false;
     _pulled = false;
     final pull = _peak - _extra;
     final turnedUp = velocity > 0 || (velocity >= 0 && _extra - _lowest >= 12);
@@ -776,6 +775,7 @@ class _GalleryScrollController extends ScrollController {
   final VoidCallback stopHeight;
   final void Function(double, {required bool dismissible}) pullDown;
   final double Function(double) scrollUp;
+  final double Function() openingTravel;
   final bool Function(double, {bool cancelled, bool dismissible}) endPull;
   final double Function() beginReturn;
   final ValueChanged<double> setReturnHeight;
@@ -786,6 +786,7 @@ class _GalleryScrollController extends ScrollController {
     required this.stopHeight,
     required this.pullDown,
     required this.scrollUp,
+    required this.openingTravel,
     required this.endPull,
     required this.beginReturn,
     required this.setReturnHeight,
@@ -819,6 +820,7 @@ class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
   bool _startedAtTop = false;
   bool _returnOnRelease = false;
   double? _returnHeight;
+  double? _openingSample;
 
   _GalleryScrollPosition({
     required super.physics,
@@ -909,16 +911,44 @@ class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
   @override
   void beginActivity(ScrollActivity? newActivity) {
     _returnHeight = null;
+    _openingSample = null;
     super.beginActivity(newActivity);
+  }
+
+  bool _flingOpen(double velocity) {
+    final travel = controller.openingTravel();
+    if (travel <= 0) return false;
+    if (controller.reduceMotion()) {
+      super.goBallistic(0);
+      return true;
+    }
+
+    // The available scroll includes room to expand even when the gallery
+    // has too few photos to scroll on their own.
+    final metrics = copyWith(
+      maxScrollExtent: math.max(maxScrollExtent, pixels + travel),
+    );
+    final simulation = physics.createBallisticSimulation(metrics, velocity);
+    if (simulation == null) return false;
+    beginActivity(
+      DrivenScrollActivity.simulation(this, simulation, vsync: context.vsync),
+    );
+    _openingSample = pixels;
+    return true;
   }
 
   @override
   void goBallistic(double velocity) {
-    if (_returnHeight != null) {
+    if (_returnHeight != null || _openingSample != null) {
       goIdle();
       return;
     }
     if (!_returnOnRelease) {
+      if (velocity > 0 &&
+          activity is DragScrollActivity &&
+          _flingOpen(velocity)) {
+        return;
+      }
       super.goBallistic(velocity);
       return;
     }
@@ -947,6 +977,13 @@ class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
 
   @override
   double setPixels(double newPixels) {
+    final opening = _openingSample;
+    if (opening != null) {
+      _openingSample = newPixels;
+      final delta = opening - newPixels;
+      final remainder = delta < 0 ? controller.scrollUp(delta) : delta;
+      return remainder == 0 ? 0 : super.setPixels(pixels - remainder);
+    }
     final height = _returnHeight;
     if (height == null) return super.setPixels(newPixels);
     final top = minScrollExtent;
