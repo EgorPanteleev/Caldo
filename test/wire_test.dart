@@ -1,43 +1,27 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:caldo/services/agents.dart';
 import 'package:caldo_chat/caldo_chat.dart' show Wire;
 import 'package:flutter_test/flutter_test.dart';
 
-/// The values [constraint] allows, as the latest migration to set it says.
-Set<String> _allowed(String constraint, String table, String column) {
-  final files =
-      Directory('supabase/migrations')
-          .listSync()
-          .whereType<File>()
-          .where((f) => f.path.endsWith('.sql'))
-          .toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
-  Set<String>? last;
-  final named = RegExp(
-    'add constraint $constraint\\s+check \\($column in \\(([^)]*)\\)\\)',
-  );
-  final inline = RegExp(
-    'create table public\\.$table \\(.*?\\b$column text[^,]*?'
-    'check \\($column in \\(([^)]*)\\)\\)',
-    dotAll: true,
-  );
-  for (final file in files) {
-    final sql = file.readAsStringSync();
-    for (final m in [...inline.allMatches(sql), ...named.allMatches(sql)]) {
-      last = {for (final w in RegExp(r"'([a-z_]+)'").allMatches(m[1]!)) w[1]!};
-    }
-  }
-  return last ?? const {};
-}
-
 void main() {
-  test('the database allows the words and no others', () {
-    expect(_allowed('chats_state_check', 'chats', 'state'), Wire.chatStates);
-    expect(_allowed('chat_in_kind_check', 'chat_in', 'kind'), Wire.inputKinds);
+  test('Dart matches the vocabulary checked by the database test', () {
+    final sql = File(
+      'supabase/tests/chat_wire_vocabulary_test.sql',
+    ).readAsStringSync();
+    final sections = sql.split(r'$vocabulary$');
+    expect(sections, hasLength(3));
+    final vocabulary = jsonDecode(sections[1]) as Map<String, dynamic>;
     expect(
-      _allowed('chat_items_kind_check', 'chat_items', 'kind'),
-      Wire.itemKinds,
+      vocabulary.map(
+        (field, words) => MapEntry(field, (words as List).toSet()),
+      ),
+      {
+        'chats.state': Wire.chatStates,
+        'chat_in.kind': Wire.inputKinds,
+        'chat_items.kind': Wire.itemKinds,
+      },
     );
   });
 
