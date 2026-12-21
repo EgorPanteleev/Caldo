@@ -2783,14 +2783,14 @@ Attachment _storedFile(Map f) => Attachment(
   size: f['size'] is int ? f['size'] as int : 0,
 );
 
-/// The photos and files said with a chat's first message, on its form and
-/// its card: × leaves one out, Attach adds more.
 // A held chat's server attachments may have no local copy.
 ImageProvider? _attachmentImage(Attachment file) {
   final copy = file.isImage ? Attachments.instance.fileOf(file) : null;
   return copy != null && copy.existsSync() ? FileImage(copy) : null;
 }
 
+/// The photos and files said with a chat's first message, on its form and
+/// its card: × leaves one out, Attach adds more.
 class _FirstFiles extends StatelessWidget {
   final List<Attachment> files;
   final VoidCallback? onAttach;
