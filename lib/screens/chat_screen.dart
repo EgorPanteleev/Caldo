@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:caldo_chat/caldo_chat.dart' show Wire;
+import 'package:caldo_chat/caldo_chat.dart'
+    show CarryOn, ChatUsage, UsageLimit, Wire;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -11,7 +12,6 @@ import '../l10n/strings.dart';
 import '../mcp/agents.dart' show sizeWord;
 import '../mcp/allows.dart';
 import '../mcp/subscriptions.dart' show Subscription;
-import '../mcp/usage.dart';
 import '../models/chat_context.dart' show bigContext, roughTokens;
 import '../models/task.dart';
 import '../services/agents.dart';

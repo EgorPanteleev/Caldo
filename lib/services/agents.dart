@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:caldo_chat/caldo_chat.dart'
-    show ChatInput, ChatItem, ChatOverview;
+    show CarryOn, ChatInput, ChatItem, ChatOverview, ChatUsage;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -13,7 +13,6 @@ import '../db/database.dart';
 import '../db/task_dispatch.dart';
 import '../l10n/strings.dart';
 import '../mcp/subscriptions.dart' show Subscription;
-import '../mcp/usage.dart';
 import '../models/agent_catalog.dart';
 import '../models/chat_context.dart';
 import '../models/context_file.dart';
