@@ -1,11 +1,11 @@
 import 'dart:async' show unawaited;
 import 'dart:math' show max, min;
-import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart'
+    show RenderAbstractViewport, RenderSliverMultiBoxAdaptor;
 import 'package:flutter/services.dart';
-import 'package:flutter/rendering.dart';
 
 import '../l10n/strings.dart';
 import '../mcp/allows.dart' show refusedByAuto;
@@ -13,16 +13,16 @@ import '../mcp/usage.dart' show CarryOn, ChatUsage, CutOff;
 import '../presentation/transcript_layout.dart';
 import '../services/agents.dart';
 import '../services/chat_files.dart';
-import '../services/chat_photos.dart';
 import '../services/chat_unread.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
 import '../utils/dates.dart';
+import 'chat_bubbles.dart';
+import 'chat_tool_rows.dart';
 import 'chat_usage.dart' show limitBrief, limitLifts, limitSpan;
 import 'control_motion.dart';
 import 'limit_ring.dart';
 import 'markdown_text.dart';
-import 'photo_viewer.dart';
 import 'popups.dart';
 import 'surface_box.dart';
 import 'surface_places.dart';
@@ -653,7 +653,10 @@ class _TalkViewState extends State<TalkView>
                   _Spaced(
                     key: ValueKey('w$id'),
                     top: 14,
-                    child: _IncomingMessage(feed: feed, text: '$text ▍'),
+                    child: IncomingChatBubble(
+                      media: _bubbleMedia,
+                      text: '$text ▍',
+                    ),
                   ),
                 if (widget.working && pieces.isEmpty)
                   const _Spaced(top: 14, child: _Working()),
@@ -795,9 +798,9 @@ class _TalkViewState extends State<TalkView>
             (item.kind == 'user' && item.body['sender'] is! Map)) &&
         files is List &&
         files.isNotEmpty &&
-        isChatPhoto(files.last)) {
-      final attachments = _ChatAttachments(
-        feed: widget.feed,
+        ChatFiles.isPhotoReference(files.last)) {
+      final attachments = ChatAttachments(
+        media: _bubbleMedia,
         files: files,
         right: item.kind == 'user',
         caption: item.text,
@@ -814,7 +817,7 @@ class _TalkViewState extends State<TalkView>
           item.kind == 'user'
               ? Align(
                   alignment: Alignment.centerRight,
-                  child: _MessageLift(
+                  child: ChatMessageLift(
                     lift: _liftFor(item.id),
                     child: attachments,
                   ),
@@ -824,8 +827,8 @@ class _TalkViewState extends State<TalkView>
       );
     }
     final message = item.kind == 'text'
-        ? _IncomingMessage(
-            feed: widget.feed,
+        ? IncomingChatBubble(
+            media: _bubbleMedia,
             text: item.text,
             files: files,
             at: stamp ? at : null,
@@ -849,7 +852,10 @@ class _TalkViewState extends State<TalkView>
     );
   }
 
-  _SendLift? _liftFor(String id) {
+  ChatBubbleMedia get _bubbleMedia =>
+      (load: widget.feed.photo, known: widget.feed.knownPhoto);
+
+  ChatSendLift? _liftFor(String id) {
     final from = widget.sentFrom;
     if (from == null || from.id != id || _sendMotion.isCompleted) return null;
     return (origin: from.origin, motion: _sendMotion);
@@ -919,10 +925,10 @@ class _TalkViewState extends State<TalkView>
       error: false,
       icon: Icons.edit_outlined,
     ),
-    'user' => _Said(
+    'user' => OutgoingChatBubble(
       text: item.text,
       files: item.body['files'],
-      feed: widget.feed,
+      media: _bubbleMedia,
       sender: item.body['sender'],
       at: item.at,
       read: _layout.answered(i),
@@ -931,14 +937,19 @@ class _TalkViewState extends State<TalkView>
       lift: _liftFor(item.id),
       onTap: _messageActions(item, i),
     ),
-    'thinking' => _Thinking(
+    'thinking' => ChatThinkingRow(
       text: item.text,
       open: _open.contains(item.id),
       onTap: () => _toggle(item.id),
     ),
-    'tool' => _Tool(
+    'tool' => ChatToolRow(
       key: _toolAnchorKey(item, run: false),
-      body: item.body,
+      name: '${item.body['name']}',
+      line: '${item.body['line'] ?? ''}',
+      detail: '${item.body['detail'] ?? ''}'.trim(),
+      output: '${item.body['output'] ?? ''}'.trim(),
+      done: item.body['done'] == true,
+      failed: item.body['failed'] == true,
       open: _open.contains(item.id),
       onTap: (row) => _toggleTool(row, item, i),
       onAllow: widget.onAllow == null || !refusedByAuto(item.body)
@@ -1107,19 +1118,6 @@ class _TalkScrollPosition extends ScrollPositionWithSingleContext {
   }
 }
 
-/// "14:05" today, "Yesterday 14:05" or "Nov 20 14:05" before — on the
-/// app's clock.
-String _when(BuildContext context, DateTime at) {
-  final time = Dates.time(at, h24: MediaQuery.alwaysUse24HourFormatOf(context));
-  return DateUtils.isSameDay(at, DateTime.now())
-      ? time
-      : '${Dates.dayWord(at) ?? Dates.shortDay(at)} $time';
-}
-
-/// "14:05": the day is on its pill above.
-String _time(BuildContext context, DateTime at) =>
-    Dates.time(at, h24: MediaQuery.alwaysUse24HourFormatOf(context));
-
 /// [child] with when it was said under it, faint, on its side: kept out
 /// of a selection, so words copied from the chat come without times.
 class _Stamped extends StatelessWidget {
@@ -1139,7 +1137,7 @@ class _Stamped extends StatelessWidget {
           padding: EdgeInsets.only(top: 4, left: 2, right: 6),
           child: SelectionContainer.disabled(
             child: Text(
-              _time(context, at),
+              Dates.time(at, h24: MediaQuery.alwaysUse24HourFormatOf(context)),
               style: TextStyle(color: p.faint, fontSize: 11.5),
             ),
           ),
@@ -1310,1054 +1308,6 @@ class _ReplyDrag extends HorizontalDragGestureRecognizer {
         pointerDeviceKind,
         deviceTouchSlop,
       );
-}
-
-class _MessageActions extends StatelessWidget {
-  final ValueChanged<BuildContext> onActions;
-  final Widget child;
-
-  const _MessageActions({required this.onActions, required this.child});
-
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    onTap: () => onActions(context),
-    onSecondaryTapUp: (_) => onActions(context),
-    child: child,
-  );
-}
-
-typedef _SendLift = ({Offset origin, Animation<double> motion});
-
-/// Paint the real bubble along its path while the list lays it out in its
-/// final slot. This keeps scroll extent, selection and delivery state on
-/// the same row throughout the send.
-class _MessageLift extends SingleChildRenderObjectWidget {
-  final _SendLift? lift;
-
-  const _MessageLift({required this.lift, required super.child});
-
-  @override
-  _RenderMessageLift createRenderObject(BuildContext context) =>
-      _RenderMessageLift(lift);
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderMessageLift render) =>
-      render.lift = lift;
-}
-
-class _RenderMessageLift extends RenderProxyBox {
-  _RenderMessageLift(this._lift);
-
-  _SendLift? _lift;
-
-  set lift(_SendLift? value) {
-    if (value == _lift) return;
-    if (attached) _lift?.motion.removeListener(_moved);
-    _lift = value;
-    if (attached) _lift?.motion.addListener(_moved);
-    _moved();
-  }
-
-  @override
-  void attach(PipelineOwner owner) {
-    super.attach(owner);
-    _lift?.motion.addListener(_moved);
-  }
-
-  @override
-  void detach() {
-    _lift?.motion.removeListener(_moved);
-    super.detach();
-  }
-
-  void _moved() {
-    markNeedsPaint();
-    markNeedsSemanticsUpdate();
-  }
-
-  Offset get _shift {
-    final lift = _lift;
-    if (lift == null || lift.motion.isCompleted) return Offset.zero;
-    final remaining = 1 - Curves.easeOutCubic.transform(lift.motion.value);
-    return globalToLocal(lift.origin) * remaining;
-  }
-
-  @override
-  void paint(PaintingContext context, Offset offset) =>
-      super.paint(context, offset + _shift);
-
-  @override
-  void applyPaintTransform(RenderBox child, Matrix4 transform) {
-    final shift = _shift;
-    transform.translateByDouble(shift.dx, shift.dy, 0, 1);
-  }
-
-  @override
-  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
-      result.addWithPaintOffset(
-        offset: _shift,
-        position: position,
-        hitTest: (result, position) =>
-            super.hitTest(result, position: position),
-      );
-}
-
-/// A chat input from the user, a subscription, or another assistant.
-class _Said extends StatelessWidget {
-  final String text;
-  final Object? files;
-  final TalkFeed feed;
-  final Object? sender;
-  final _SendLift? lift;
-
-  /// When it was said, in the corner of the user's own bubble.
-  final DateTime? at;
-
-  /// Whether the agent has answered it since: two ticks, not one.
-  final bool read;
-
-  /// Whether it is still on its way: a clock, not a tick.
-  final bool pending;
-
-  /// Whether the user has edited it since it was sent.
-  final bool edited;
-
-  /// A tap on the user's own bubble: what can be done to it.
-  final ValueChanged<BuildContext>? onTap;
-
-  const _Said({
-    required this.text,
-    required this.feed,
-    this.files,
-    this.sender,
-    this.lift,
-    this.at,
-    this.read = false,
-    this.pending = false,
-    this.edited = false,
-    this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    final from = sender;
-    if (from is! Map) {
-      final bubble = SurfaceBox(
-        surface: Surface.bubble,
-        radius: BorderRadius.circular(18),
-        colour: p.panelHi,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 9, 14, 10),
-          child: _content(
-            right: true,
-            stamp: at == null && !edited
-                ? null
-                : _Sent(at: at, read: read, pending: pending, edited: edited),
-          ),
-        ),
-      );
-      return _bubble(
-        right: true,
-        child: _MessageLift(
-          lift: lift,
-          child: onTap == null
-              ? bubble
-              : _MessageActions(onActions: onTap!, child: bubble),
-        ),
-      );
-    }
-
-    final s = S.of(context);
-    final title = '${from['title'] ?? ''}'.trim();
-    final event = from['event'] != null;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final accent = event
-        ? (dark ? const Color(0xFF67C9BF) : const Color(0xFF176B64))
-        : (dark ? const Color(0xFFBBA7FF) : const Color(0xFF6248AC));
-    final radius = event
-        ? const BorderRadius.all(Radius.circular(16))
-        : const BorderRadius.only(
-            topLeft: Radius.circular(5),
-            topRight: Radius.circular(16),
-            bottomLeft: Radius.circular(16),
-            bottomRight: Radius.circular(16),
-          );
-    // One of the chat's cards, with the tint of where it came from laid
-    // over whatever the cards are set to.
-    final card = SurfaceBox(
-      surface: Surface.chatCards,
-      radius: radius,
-      colour: p.panel,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: accent.withValues(alpha: 0.10),
-          borderRadius: radius,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 11),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: event
-                ? CrossAxisAlignment.stretch
-                : CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    event ? Icons.call_merge : Icons.smart_toy_outlined,
-                    size: 15,
-                    color: accent,
-                  ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      event
-                          ? s.chatFromEvent(title)
-                          : from['chat'] == null || title.isEmpty
-                          ? s.chatFromOutside
-                          : s.chatFrom(title),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: accent,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 5),
-              _content(right: false),
-            ],
-          ),
-        ),
-      ),
-    );
-    final message = onTap == null
-        ? card
-        : _MessageActions(onActions: onTap!, child: card);
-    return event ? message : _bubble(right: false, child: message);
-  }
-
-  Widget _bubble({required bool right, required Widget child}) {
-    final alignment = right ? Alignment.centerRight : Alignment.centerLeft;
-    return FractionallySizedBox(
-      widthFactor: 0.85,
-      alignment: alignment,
-      child: Align(alignment: alignment, child: child),
-    );
-  }
-
-  Widget _content({required bool right, Widget? stamp}) {
-    final words = _MessageWords(text: text, stamp: stamp);
-    final sent = files;
-    if (sent is! List || sent.isEmpty) {
-      return text.isEmpty && stamp != null ? stamp : words;
-    }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: right
-          ? CrossAxisAlignment.end
-          : CrossAxisAlignment.start,
-      children: [
-        _ChatAttachments(feed: feed, files: sent, right: right),
-        if (text.trim().isNotEmpty) ...[const SizedBox(height: 2), words],
-        if (text.trim().isEmpty && stamp != null) ...[
-          const SizedBox(height: 2),
-          stamp,
-        ],
-      ],
-    );
-  }
-}
-
-class _MessageWords extends StatelessWidget {
-  final String text;
-  final Widget? stamp;
-
-  const _MessageWords({required this.text, this.stamp});
-
-  @override
-  Widget build(BuildContext context) {
-    final stamp = this.stamp;
-    if (MarkdownText.hasBlockFormatting(text)) {
-      final message = MarkdownText(text);
-      if (stamp == null) return message;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [message, const SizedBox(height: 2), stamp],
-      );
-    }
-    return MarkdownParagraph(
-      text,
-      TextStyle(color: AppTheme.of(context).text, fontSize: 15, height: 1.35),
-      builder: stamp == null
-          ? null
-          : (message) => _MessageWithStamp(message: message, stamp: stamp),
-    );
-  }
-}
-
-/// Lay out the message at its full width so the stamp cannot push words
-/// onto another line. Keep the stamp a separate, unselectable widget.
-class _MessageWithStamp extends StatelessWidget {
-  final Text message;
-  final Widget stamp;
-
-  const _MessageWithStamp({required this.message, required this.stamp});
-
-  @override
-  Widget build(BuildContext context) {
-    final defaults = DefaultTextStyle.of(context);
-    final style = defaults.style.merge(message.style);
-    final span = TextSpan(
-      text: message.data,
-      children: message.textSpan == null ? null : [message.textSpan!],
-      style: MediaQuery.boldTextOf(context)
-          ? style.copyWith(fontWeight: FontWeight.bold)
-          : style,
-    );
-    final direction = Directionality.of(context);
-    final scaler = MediaQuery.textScalerOf(context);
-    final heightBehavior =
-        defaults.textHeightBehavior ??
-        DefaultTextHeightBehavior.maybeOf(context);
-    final locale = Localizations.maybeLocaleOf(context);
-    return _StampLayout(
-      measure: (width) {
-        final painter = TextPainter(
-          text: span,
-          textAlign: defaults.textAlign ?? TextAlign.start,
-          textDirection: direction,
-          textScaler: scaler,
-          textWidthBasis: defaults.textWidthBasis,
-          textHeightBehavior: heightBehavior,
-          locale: locale,
-        )..layout(maxWidth: width);
-        final line = painter.computeLineMetrics().last;
-        painter.dispose();
-        return line;
-      },
-      children: [message, stamp],
-    );
-  }
-}
-
-class _StampLayout extends MultiChildRenderObjectWidget {
-  final ui.LineMetrics Function(double) measure;
-
-  const _StampLayout({required this.measure, required super.children});
-
-  @override
-  _RenderStampLayout createRenderObject(BuildContext context) =>
-      _RenderStampLayout(measure);
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderStampLayout render) {
-    render.measure = measure;
-  }
-}
-
-class _StampParentData extends ContainerBoxParentData<RenderBox> {}
-
-class _RenderStampLayout extends RenderBox
-    with
-        ContainerRenderObjectMixin<RenderBox, _StampParentData>,
-        RenderBoxContainerDefaultsMixin<RenderBox, _StampParentData> {
-  ui.LineMetrics Function(double) _measure;
-
-  _RenderStampLayout(this._measure);
-
-  set measure(ui.LineMetrics Function(double) value) {
-    _measure = value;
-    markNeedsLayout();
-  }
-
-  @override
-  void setupParentData(RenderBox child) {
-    if (child.parentData is! _StampParentData) {
-      child.parentData = _StampParentData();
-    }
-  }
-
-  @override
-  void performLayout() {
-    final message = firstChild!;
-    final stamp = lastChild!;
-    final loose = constraints.loosen();
-    message.layout(loose, parentUsesSize: true);
-    stamp.layout(loose, parentUsesSize: true);
-    final line = _measure(loose.maxWidth);
-    final inlineWidth = line.left + line.width + 8 + stamp.size.width;
-    final fits =
-        inlineWidth <= loose.maxWidth && stamp.size.height <= line.height;
-    size = constraints.constrain(
-      Size(
-        max(message.size.width, fits ? inlineWidth : stamp.size.width),
-        message.size.height + (fits ? 0 : 2 + stamp.size.height),
-      ),
-    );
-    (stamp.parentData! as _StampParentData).offset = Offset(
-      size.width - stamp.size.width,
-      size.height - stamp.size.height,
-    );
-  }
-
-  @override
-  void paint(PaintingContext context, Offset offset) =>
-      defaultPaint(context, offset);
-
-  @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
-      defaultHitTestChildren(result, position: position);
-}
-
-bool isChatPhoto(Object? file) =>
-    file is Map &&
-    file['key'] is String &&
-    '${file['mime']}'.startsWith('image/');
-
-class _ChatAttachments extends StatelessWidget {
-  final TalkFeed feed;
-  final List files;
-  final bool right;
-  final String caption;
-  final DateTime? at;
-  final bool stamp;
-  final ValueChanged<BuildContext>? onActions;
-
-  const _ChatAttachments({
-    required this.feed,
-    required this.files,
-    this.right = false,
-    this.caption = '',
-    this.at,
-    this.stamp = false,
-    this.onActions,
-  });
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: right
-        ? CrossAxisAlignment.end
-        : CrossAxisAlignment.start,
-    children: [
-      for (final (i, file) in files.whereType<Map>().indexed)
-        Padding(
-          padding: EdgeInsets.only(top: i == 0 ? 0 : 5),
-          child: isChatPhoto(file)
-              ? _ChatPhoto(
-                  key: ValueKey((i, file['key'])),
-                  feed: feed,
-                  object: file['key'],
-                  name: '${file['name']}',
-                  shape: ChatFiles.shapeIn(file),
-                  right: right,
-                  caption: identical(file, files.last) ? caption : '',
-                  at: at,
-                  stamp: stamp && identical(file, files.last),
-                  onActions: onActions,
-                )
-              : _FileLabel(
-                  name: '${file['name']}',
-                  icon: '${file['mime']}'.startsWith('image/')
-                      ? Icons.image_outlined
-                      : Icons.insert_drive_file_outlined,
-                ),
-        ),
-    ],
-  );
-}
-
-class _FileLabel extends StatelessWidget {
-  final String name;
-  final IconData icon;
-
-  const _FileLabel({required this.name, required this.icon});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 16, color: p.muted),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(
-            name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: p.text, fontSize: 13.5),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _ChatPhoto extends StatefulWidget {
-  final TalkFeed feed;
-  final String object;
-  final String name;
-  final ChatFileShape? shape;
-  final bool right;
-  final String caption;
-  final DateTime? at;
-  final bool stamp;
-  final ValueChanged<BuildContext>? onActions;
-
-  const _ChatPhoto({
-    super.key,
-    required this.feed,
-    required this.object,
-    required this.name,
-    required this.shape,
-    required this.right,
-    required this.caption,
-    required this.at,
-    required this.stamp,
-    this.onActions,
-  });
-
-  @override
-  State<_ChatPhoto> createState() => _ChatPhotoState();
-}
-
-class _ChatPhotoState extends State<_ChatPhoto> {
-  late Future<ChatPhoto> _photo = widget.feed.photo(widget.object);
-
-  void _retry() => setState(() {
-    _photo = widget.feed.photo(widget.object, refresh: true);
-  });
-
-  @override
-  void didUpdateWidget(_ChatPhoto oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.feed != widget.feed || oldWidget.object != widget.object) {
-      _photo = widget.feed.photo(widget.object);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    final caption = widget.caption;
-    final feed = widget.feed;
-    final object = widget.object;
-    final hasCaption = caption.trim().isNotEmpty;
-    final at = widget.at;
-    final time = widget.stamp && at != null ? _time(context, at) : null;
-    final screen = MediaQuery.sizeOf(context);
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-
-    return LayoutBuilder(
-      builder: (context, box) {
-        final bounds = box.loosen().enforce(
-          BoxConstraints(
-            maxWidth: (screen.width * 0.72).clamp(0.0, 320.0),
-            maxHeight: (screen.height * 0.6).clamp(0.0, 440.0),
-          ),
-        );
-        return FutureBuilder(
-          key: ValueKey(_photo),
-          future: _photo,
-          initialData: widget.feed.knownPhoto(widget.object),
-          builder: (context, snapshot) {
-            final photo = snapshot.hasError ? null : snapshot.data;
-            final shape = widget.shape;
-            final ratio = shape == null
-                ? photo?.size.aspectRatio
-                : shape.width / shape.height;
-            // Hold the final frame while the download and decode finish.
-            // Match the portrait and landscape limits of an Instagram post.
-            final size = ratio == null
-                ? null
-                : bounds.constrainSizeAndAttemptToPreserveAspectRatio(
-                    Size(
-                      bounds.maxWidth,
-                      bounds.maxWidth / ratio.clamp(.75, 1.91),
-                    ),
-                  );
-            final width = size?.width ?? bounds.constrainWidth(180);
-            final overlayStamp = size != null && !hasCaption;
-            final stamp = time == null
-                ? null
-                : SelectionContainer.disabled(
-                    child: Text(
-                      time,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: overlayStamp ? Colors.white : p.muted,
-                        fontSize: 11.5,
-                      ),
-                    ),
-                  );
-            final fallback = Center(
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: _FileLabel(
-                  name: widget.name,
-                  icon: Icons.broken_image_outlined,
-                ),
-              ),
-            );
-            final loading = size == null
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: _FileLabel(
-                        name: widget.name,
-                        icon: Icons.image_outlined,
-                      ),
-                    ),
-                  )
-                : Center(child: Icon(Icons.image_outlined, color: p.faint));
-            final thumbnail = photo == null || size == null
-                ? null
-                : _thumbnail(photo, size, dpr);
-            final preview = thumbnail != null
-                ? InkWell(
-                    onTap: () => showPhotoViewer(
-                      context,
-                      image: () async => (await feed.photo(object)).image,
-                      preview: thumbnail,
-                      name: widget.name,
-                      caption: caption,
-                      time: at == null ? null : _when(context, at),
-                    ),
-                    child: Image(
-                      image: thumbnail,
-                      semanticLabel: widget.name,
-                      fit: BoxFit.cover,
-                      frameBuilder: (context, child, frame, synchronous) =>
-                          frame == null ? loading : child,
-                      errorBuilder: (_, _, _) =>
-                          InkWell(onTap: _retry, child: fallback),
-                    ),
-                  )
-                : snapshot.hasError
-                ? Tooltip(
-                    message: MaterialLocalizations.of(
-                      context,
-                    ).refreshIndicatorSemanticLabel,
-                    child: InkWell(onTap: _retry, child: fallback),
-                  )
-                : loading;
-
-            // The user's own in their bubble's surface, an agent's among
-            // its cards.
-            final onActions = widget.onActions;
-            final card = SurfaceBox(
-              surface: widget.right ? Surface.bubble : Surface.chatCards,
-              radius: BorderRadius.circular(16),
-              colour: p.panelHi,
-              rim: BorderSide(color: p.border),
-              child: Material(
-                color: Colors.transparent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: SizedBox(
-                  width: width,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SelectionContainer.disabled(
-                        child: SizedBox(
-                          height: size?.height ?? 48,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              onActions == null
-                                  ? preview
-                                  : GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onLongPress: () => onActions(context),
-                                      child: preview,
-                                    ),
-                              if (overlayStamp && stamp != null)
-                                Positioned(
-                                  right: 6,
-                                  bottom: 6,
-                                  child: ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxWidth: (width - 12).clamp(
-                                        0,
-                                        double.infinity,
-                                      ),
-                                    ),
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        color: Colors.black54,
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 7,
-                                          vertical: 3,
-                                        ),
-                                        child: stamp,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (hasCaption || (!overlayStamp && stamp != null))
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(10, 7, 10, 6),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (hasCaption) _MessageWords(text: caption),
-                              if (stamp != null)
-                                Align(
-                                  alignment: Alignment.centerRight,
-                                  child: stamp,
-                                ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-            return onActions == null
-                ? card
-                : _MessageActions(onActions: onActions, child: card);
-          },
-        );
-      },
-    );
-  }
-
-  ImageProvider _thumbnail(ChatPhoto photo, Size frame, double dpr) {
-    // Decode at the scale of the visible crop while retaining the whole
-    // thumbnail for the full-screen viewer's loading state.
-    final visible = applyBoxFit(BoxFit.cover, photo.size, frame).source;
-    final scale = visible.isEmpty ? 0.0 : frame.width * dpr / visible.width;
-    return ResizeImage(
-      photo.image,
-      width: (photo.size.width * scale).ceil().clamp(1, 4096),
-      height: (photo.size.height * scale).ceil().clamp(1, 4096),
-      policy: ResizeImagePolicy.fit,
-    );
-  }
-}
-
-/// Completed and streaming agent messages share the same left-hand bubble.
-class _IncomingMessage extends StatelessWidget {
-  final TalkFeed feed;
-  final String text;
-  final Object? files;
-  final DateTime? at;
-  final ValueChanged<BuildContext>? onActions;
-
-  const _IncomingMessage({
-    required this.feed,
-    required this.text,
-    this.files,
-    this.at,
-    this.onActions,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    final at = this.at;
-    final stamp = at == null
-        ? null
-        : SelectionContainer.disabled(
-            child: Text(
-              _time(context, at),
-              style: TextStyle(color: p.faint, fontSize: 11.5),
-            ),
-          );
-    final files = this.files;
-    final bubble = SurfaceBox(
-      surface: Surface.chatCards,
-      colour: p.panel,
-      radius: const BorderRadius.only(
-        topLeft: Radius.circular(6),
-        topRight: Radius.circular(18),
-        bottomLeft: Radius.circular(18),
-        bottomRight: Radius.circular(18),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(13, 9, 12, 10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (files is List && files.isNotEmpty) ...[
-              _ChatAttachments(feed: feed, files: files),
-              if (text.isNotEmpty) const SizedBox(height: 4),
-            ],
-            if (text.isNotEmpty)
-              _MessageWords(text: text, stamp: stamp)
-            else
-              ?stamp,
-          ],
-        ),
-      ),
-    );
-    final actions = onActions;
-    return FractionallySizedBox(
-      alignment: Alignment.centerLeft,
-      widthFactor: 0.94,
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: actions == null
-            ? bubble
-            : _MessageActions(onActions: actions, child: bubble),
-      ),
-    );
-  }
-}
-
-class _Thinking extends StatelessWidget {
-  final String text;
-  final bool open;
-  final VoidCallback onTap;
-
-  const _Thinking({
-    required this.text,
-    required this.open,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _Line(
-          icon: Icons.psychology_outlined,
-          name: S.of(context).chatThinking,
-          line: open ? '' : text.split('\n').first,
-          onTap: onTap,
-          open: open,
-        ),
-        if (open)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(26, 4, 0, 2),
-            child: Text(
-              text,
-              style: TextStyle(
-                color: p.muted,
-                fontSize: 13.5,
-                height: 1.4,
-                fontStyle: FontStyle.italic,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// A tool the agent used: its name and what it was asked to do on one
-/// line, a mark for how it went, and under it, opened, the whole of it and
-/// what came back.
-class _Tool extends StatelessWidget {
-  final Map<String, dynamic> body;
-  final bool open;
-  final ValueChanged<BuildContext> onTap;
-
-  /// Under one auto mode refused: let it be done from now on.
-  final VoidCallback? onAllow;
-
-  const _Tool({
-    super.key,
-    required this.body,
-    required this.open,
-    required this.onTap,
-    this.onAllow,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    final done = body['done'] == true;
-    final failed = body['failed'] == true;
-    final detail = '${body['detail'] ?? ''}'.trim();
-    final output = '${body['output'] ?? ''}'.trim();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _Line(
-          icon: _iconOf('${body['name']}'),
-          name: '${body['name']}',
-          line: '${body['line'] ?? ''}',
-          onTap: detail.isEmpty && output.isEmpty ? null : () => onTap(context),
-          open: open,
-          trailing: !done
-              ? SizedBox.square(
-                  dimension: 12,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 1.6,
-                    color: p.muted,
-                  ),
-                )
-              : failed
-              ? Icon(
-                  Icons.error_outline_rounded,
-                  size: 15,
-                  color: AppColors.danger,
-                )
-              : null,
-        ),
-        if (onAllow != null)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(start: 22, top: 2),
-              child: TextButton.icon(
-                onPressed: onAllow,
-                style: TextButton.styleFrom(
-                  foregroundColor: p.text,
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  textStyle: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                icon: Icon(
-                  Icons.verified_user_outlined,
-                  size: 15,
-                  color: p.muted,
-                ),
-                label: Text(S.of(context).allowCommand),
-              ),
-            ),
-          ),
-        if (open && (detail.isNotEmpty || output.isNotEmpty))
-          Padding(
-            padding: const EdgeInsets.fromLTRB(26, 6, 0, 2),
-            child: SurfaceBox(
-              surface: Surface.chatCards,
-              radius: BorderRadius.circular(8),
-              colour: p.panel,
-              child: Container(
-                constraints: const BoxConstraints(maxHeight: 320),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Text(
-                      [
-                        if (detail.isNotEmpty) detail,
-                        if (output.isNotEmpty) output,
-                      ].join('\n\n'),
-                      style: TextStyle(
-                        fontFamily: MarkdownText.mono,
-                        fontSize: 11.5,
-                        height: 1.4,
-                        color: failed ? AppColors.danger : p.muted,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
-  static IconData _iconOf(String name) => switch (name) {
-    'Bash' || 'Shell' => Icons.terminal_rounded,
-    'Read' => Icons.description_outlined,
-    'Write' || 'Edit' || 'NotebookEdit' => Icons.edit_outlined,
-    'Glob' || 'Grep' => Icons.search_rounded,
-    'WebFetch' || 'WebSearch' || 'Search' => Icons.public_rounded,
-    'Task' || 'Agent' => Icons.call_split_rounded,
-    'TodoWrite' => Icons.checklist_rounded,
-    'Skill' => Icons.auto_awesome_outlined,
-    _ => Icons.build_outlined,
-  };
-}
-
-/// One line of work: an icon, a name, what it was about, cut to the width.
-class _Line extends StatelessWidget {
-  final IconData icon;
-  final String name;
-  final String line;
-  final VoidCallback? onTap;
-  final bool open;
-  final Widget? trailing;
-
-  const _Line({
-    required this.icon,
-    required this.name,
-    required this.line,
-    required this.onTap,
-    required this.open,
-    this.trailing,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    return InkWell(
-      borderRadius: BorderRadius.circular(6),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(
-          children: [
-            Icon(icon, size: 16, color: p.faint),
-            const SizedBox(width: 10),
-            Text(
-              name,
-              style: TextStyle(
-                color: p.muted,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                line,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: p.faint,
-                  fontSize: 12,
-                  fontFamily: MarkdownText.mono,
-                ),
-              ),
-            ),
-            if (trailing != null) ...[const SizedBox(width: 8), trailing!],
-            if (onTap != null)
-              Icon(
-                open
-                    ? Icons.keyboard_arrow_up_rounded
-                    : Icons.keyboard_arrow_down_rounded,
-                size: 18,
-                color: p.faint,
-              ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 /// A question of permission: what the agent wants to do, and the buttons
@@ -2893,7 +1843,7 @@ class _Limit extends StatelessWidget {
     final status = at == null
         ? null
         : at.isAfter(DateTime.now())
-        ? s.chatCarryOnScheduled(_when(context, at))
+        ? s.chatCarryOnScheduled(chatTimeLabel(context, at))
         : s.chatCarryOnWaiting;
     final toggle = savingCarryOn ? null : onTap;
     return SelectionContainer.disabled(
@@ -3030,58 +1980,6 @@ class _Working extends StatelessWidget {
           style: TextStyle(color: p.faint, fontSize: 13),
         ),
       ],
-    );
-  }
-}
-
-/// In the user's bubble: when the words were said, and a
-/// tick once they are with the agent — two once it has answered, as a
-/// messenger marks a message read; a clock while it has not reached the
-/// worker yet (one that is away takes it when it runs again). Kept out of
-/// a selection.
-class _Sent extends StatelessWidget {
-  final DateTime? at;
-  final bool read;
-  final bool pending;
-
-  /// "edited" ahead of the time, as a messenger says it.
-  final bool edited;
-
-  const _Sent({
-    required this.at,
-    required this.read,
-    this.pending = false,
-    this.edited = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    final style = TextStyle(color: p.faint, fontSize: 11);
-    final at = this.at;
-    return SelectionContainer.disabled(
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (edited) ...[
-            Flexible(child: Text(S.of(context).chatEdited, style: style)),
-            if (at != null) const SizedBox(width: 4),
-          ],
-          if (at != null) ...[
-            Flexible(child: Text(_time(context, at), style: style)),
-            const SizedBox(width: 3),
-            Icon(
-              pending
-                  ? Icons.schedule_rounded
-                  : read
-                  ? Icons.done_all_rounded
-                  : Icons.done_rounded,
-              size: 14,
-              color: p.faint,
-            ),
-          ],
-        ],
-      ),
     );
   }
 }

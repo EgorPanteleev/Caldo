@@ -29,6 +29,7 @@ import '../providers/task_provider.dart';
 import '../services/account.dart';
 import '../services/agents.dart';
 import '../services/attachments.dart';
+import '../services/chat_files.dart';
 import '../services/push.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
