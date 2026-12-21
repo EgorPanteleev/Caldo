@@ -574,6 +574,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     final gridWidth = math.max(0.0, width - 2 * inset);
     final columns = math.max(1, (gridWidth / (145 + spacing)).ceil());
     final tileWidth = (gridWidth - (columns - 1) * spacing) / columns;
+    final stride = tileWidth + spacing;
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final pixels = (tileWidth * dpr).ceil().clamp(1, 384);
     final generation = _generation;
@@ -597,6 +598,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
           photo,
           pixels,
           thumbnails: _thumbnailReads,
+          gridIndex: index,
         );
         _thumbnails.add(thumbnail);
         return _PhotoTile(
@@ -619,7 +621,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       child: CustomScrollView(
         key: chatGalleryGridKey,
         controller: _scroll,
-        cacheExtent: 145,
+        cacheExtent: 2 * stride,
         physics: const _GalleryScrollPhysics(),
         slivers: [
           PinnedHeaderSliver(
@@ -655,10 +657,22 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
               padding: const EdgeInsets.symmetric(horizontal: inset),
               sliver: SliverLayoutBuilder(
                 builder: (context, constraints) {
+                  final offset = constraints.scrollOffset;
+                  final covered = math.max(0.0, constraints.overlap);
+                  // Give the mostly visible rows the first reader slots.
+                  final halfTile = tileWidth / 2;
+                  final first = ((offset + covered + halfTile) / stride)
+                      .floor();
+                  final last =
+                      ((offset + constraints.remainingPaintExtent - halfTile) /
+                              stride)
+                          .floor();
+                  _thumbnailReads.visible(
+                    first * columns,
+                    math.max(first, last + 1) * columns,
+                  );
                   _cameraVisibility(
-                    constraints.scrollOffset +
-                                math.max(0, constraints.overlap) <
-                            tileWidth &&
+                    offset + covered < tileWidth &&
                         constraints.remainingPaintExtent > 0,
                     generation,
                   );
@@ -1004,8 +1018,8 @@ class _GalleryDrag extends Drag {
   }
 }
 
-/// Keep the built-in image deferral active through fast flings on high-DPI
-/// phones, where the default physical-pixel threshold lets more decodes in.
+/// The thumbnail queue retires offscreen work and caps concurrent reads.
+/// Let it load the visible rows even while a fling is in progress.
 class _GalleryScrollPhysics extends AlwaysScrollableScrollPhysics {
   const _GalleryScrollPhysics({super.parent});
 
@@ -1018,7 +1032,7 @@ class _GalleryScrollPhysics extends AlwaysScrollableScrollPhysics {
     double velocity,
     ScrollMetrics metrics,
     BuildContext context,
-  ) => velocity.abs() > 900;
+  ) => false;
 }
 
 class _CameraTile extends StatelessWidget {
@@ -1309,8 +1323,14 @@ class _GalleryImage extends ImageProvider<_GalleryImage> {
   final GalleryPhoto photo;
   final int side;
   final _ThumbnailReads? thumbnails;
+  final int gridIndex;
 
-  const _GalleryImage(this.photo, this.side, {this.thumbnails});
+  const _GalleryImage(
+    this.photo,
+    this.side, {
+    this.thumbnails,
+    this.gridIndex = 0,
+  });
 
   void discardQueuedRead() => thumbnails?.discard(this);
 
@@ -1378,10 +1398,25 @@ class _GalleryImageStream extends MultiFrameImageStreamCompleter {
 class _ThumbnailReads {
   final _waiting = <_GalleryImage, Completer<Uint8List?>>{};
   int _reading = 0;
+  int _firstVisible = 0;
+  int _pastVisible = 0;
+  bool _scheduled = false;
+
+  void visible(int first, int past) {
+    _firstVisible = first;
+    _pastVisible = past;
+  }
 
   Future<Uint8List?> read(_GalleryImage image) {
     final result = _waiting.putIfAbsent(image, Completer<Uint8List?>.new);
-    _next();
+    if (!_scheduled) {
+      _scheduled = true;
+      // Start after layout has reported the visible range and queued its tiles.
+      scheduleMicrotask(() {
+        _scheduled = false;
+        _next();
+      });
+    }
     return result.future;
   }
 
@@ -1395,7 +1430,9 @@ class _ThumbnailReads {
 
   void _next() {
     while (_reading < 2 && _waiting.isNotEmpty) {
-      final image = _waiting.keys.first;
+      final image = _waiting.keys.reduce(
+        (a, b) => _distance(a.gridIndex) <= _distance(b.gridIndex) ? a : b,
+      );
       final result = _waiting.remove(image)!;
       _reading++;
       result.complete(
@@ -1407,5 +1444,11 @@ class _ThumbnailReads {
         ),
       );
     }
+  }
+
+  int _distance(int index) {
+    if (index < _firstVisible) return _firstVisible - index;
+    if (index >= _pastVisible) return index - _pastVisible + 1;
+    return 0;
   }
 }
