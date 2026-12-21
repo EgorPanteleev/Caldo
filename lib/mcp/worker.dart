@@ -7,6 +7,7 @@ import 'package:caldo_chat/caldo_chat.dart' show ChatItem, Wire;
 import 'package:meta/meta.dart';
 import 'package:supabase/supabase.dart';
 
+import '../models/chat_context.dart';
 import '../models/task.dart';
 import '../services/chat_files.dart';
 import '../utils/chat_title.dart';
@@ -1925,17 +1926,18 @@ class Worker {
             .eq('id', id)
             .maybeSingle();
         if (project != null) {
-          final name = '${project['name'] ?? ''}'.trim();
-          final words = '${project['context'] ?? ''}'.trim();
+          final parts = projectContextParts(
+            name: '${project['name'] ?? ''}',
+            instructions: '${project['instructions'] ?? ''}',
+            info: '${project['context'] ?? ''}',
+          );
           fields['project'] = {
             ...?(row['project'] as Map?),
-            'name': name,
-            'instructions': '${project['instructions'] ?? ''}'.trim(),
+            'name': parts.name,
+            'instructions': parts.instructions,
             // Where it is kept on this computer, for the agent to edit.
             'file': projects.fileOf(id),
-            'context': [
-              if (words.isNotEmpty) {'name': name, 'body': words},
-            ],
+            'context': parts.sections,
           };
         }
       } catch (e) {

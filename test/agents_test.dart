@@ -15,6 +15,7 @@ import 'package:caldo/mcp/terminal.dart';
 import 'package:caldo/mcp/usage.dart';
 import 'package:caldo/mcp/workspace.dart';
 import 'package:caldo/mcp/worker.dart' show answerOf, editOf, withoutNul;
+import 'package:caldo/models/chat_context.dart';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/settings_provider.dart';

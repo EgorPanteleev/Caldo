@@ -12,7 +12,7 @@ import '../mcp/agents.dart' show sizeWord;
 import '../mcp/allows.dart';
 import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
-import '../mcp/workspace.dart' show bigContext, roughTokens;
+import '../models/chat_context.dart' show bigContext, roughTokens;
 import '../models/task.dart';
 import '../services/agents.dart';
 import '../services/attachments.dart';

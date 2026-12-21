@@ -5,8 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../l10n/strings.dart';
-import '../mcp/project_files.dart';
-import '../mcp/workspace.dart' show bigContext, roughTokens;
+import '../models/chat_context.dart' show bigContext, roughTokens;
+import '../models/context_file.dart' show isCaldoProjectInfo;
 import '../models/task_list.dart';
 import '../services/agents.dart';
 import '../theme/app_theme.dart';

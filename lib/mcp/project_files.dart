@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../models/context_file.dart';
+
 /// What a worker reads and saves of the account's projects
 /// (`agent_projects`), for [ProjectSync]: the server in the worker, a
 /// stand-in in tests.
@@ -61,14 +63,10 @@ class ProjectSync {
 
   /// How a project's file begins; one at a link's place without it is the
   /// user's own, and is left as it is.
-  static const mark = '<!-- Caldo project info';
+  static const mark = caldoProjectInfoMark;
 
-  /// How Caldo's one-way copies from before began: taken in, then linked.
-  static const _oldMark = '<!-- Written by Caldo';
-
-  /// Whether [body] is a project's file, not the user's own words.
-  static bool written(String? body) =>
-      body != null && (body.startsWith(mark) || body.startsWith(_oldMark));
+  /// Whether [body] belongs to Caldo's project info.
+  static bool written(String? body) => isCaldoProjectInfo(body);
 
   /// Project [id]'s file.
   String fileOf(String id) => '$dir/${_short(id)}.md';

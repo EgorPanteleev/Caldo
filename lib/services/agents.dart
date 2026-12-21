@@ -11,11 +11,11 @@ import 'package:supabase/supabase.dart';
 import '../db/database.dart';
 import '../db/task_dispatch.dart';
 import '../l10n/strings.dart';
-import '../mcp/context_files.dart';
 import '../mcp/subscriptions.dart' show Subscription;
 import '../mcp/usage.dart';
-import '../mcp/workspace.dart' show bigContext, contextText, roughTokens;
 import '../models/agent_catalog.dart';
+import '../models/chat_context.dart';
+import '../models/context_file.dart';
 import '../models/task.dart';
 import '../utils/chat_title.dart';
 import '../utils/platform.dart';
@@ -39,6 +39,7 @@ import 'today_widget.dart';
 
 export 'package:caldo_chat/caldo_chat.dart' show ChatItem;
 export '../models/agent_catalog.dart';
+export '../models/chat_context.dart' show InfoSize;
 export 'talk_feed.dart' show TalkFeed;
 export 'terminal_feed.dart' show ChatFeed;
 export 'terminal_order.dart' show TermOrder;
@@ -51,33 +52,6 @@ String firstMessage(String written, Iterable<AgentRule> rules) {
     for (final r in rules)
       if (r.opening.trim().isNotEmpty) r.opening.trim(),
   ].join('\n\n');
-}
-
-/// How big a project's info is (asked 2026-11-29: "how many lines in
-/// file, so it's so big we can brief it"): every chat in the project is
-/// told it whole at each start, so its size is taken from every chat's
-/// context. Tokens as the chat's start context counts them
-/// ([roughTokens]).
-@immutable
-class InfoSize {
-  final int lines;
-  final int tokens;
-
-  const InfoSize(this.lines, this.tokens);
-
-  factory InfoSize.of(String text) {
-    final words = text.trim();
-    if (words.isEmpty) return const InfoSize(0, 0);
-    return InfoSize('\n'.allMatches(words).length + 1, roughTokens(words));
-  }
-
-  /// Past either, the app suggests briefing it: half of [bigContext], as
-  /// the info is one part of what a chat is told.
-  static const longLines = 250;
-  static const longTokens = bigContext ~/ 2;
-
-  bool get isEmpty => lines == 0;
-  bool get long => lines > longLines || tokens > longTokens;
 }
 
 /// The first message of a chat begun to brief [project]'s info: to its
@@ -1308,20 +1282,23 @@ class Agents extends ChangeNotifier {
 
   /// What a chat begun in [project] keeps of it: its name, colour, the
   /// words written on it and its folders.
-  Map<String, Object?> snapshotOf(AgentProject project) => {
-    'name': project.name.trim(),
-    'colour': project.colour,
-    if (project.instructions.trim().isNotEmpty)
-      'instructions': project.instructions.trim(),
-    'context': [
-      if (project.context.trim().isNotEmpty)
-        {'name': project.name.trim(), 'body': project.context.trim()},
-    ],
-    'sources': {
-      for (final s in project.sources)
-        if (s.trim().isNotEmpty) s.trim(),
-    }.toList(),
-  };
+  Map<String, Object?> snapshotOf(AgentProject project) {
+    final parts = projectContextParts(
+      name: project.name,
+      instructions: project.instructions,
+      info: project.context,
+    );
+    return {
+      'name': parts.name,
+      'colour': project.colour,
+      if (parts.instructions.isNotEmpty) 'instructions': parts.instructions,
+      'context': parts.sections,
+      'sources': {
+        for (final s in project.sources)
+          if (s.trim().isNotEmpty) s.trim(),
+      }.toList(),
+    };
+  }
 
   /// What [chat] is told at each start ([contextText]), as this device
   /// has it: its project's words, the chats it is part of and its own.
@@ -1688,9 +1665,8 @@ class Agents extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The `CLAUDE.md` and memory files on [worker] for [project]'s folders
-  /// ([ContextFiles]): what its info can be begun from, as chats no longer
-  /// read them.
+  /// The `CLAUDE.md` and memory files on [worker] for [project]'s folders,
+  /// offered as starting material for project info.
   Future<List<ContextFile>> readContext(
     String worker,
     AgentProject project,
