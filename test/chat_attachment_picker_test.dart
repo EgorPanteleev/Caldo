@@ -480,6 +480,42 @@ void main() {
     expect(tester.getTopLeft(heading).dy, closeTo(compact, 1));
   });
 
+  testWidgets('a gentle downward fling settles at compact within 600 ms', (
+    tester,
+  ) async {
+    tester.view.viewPadding = const FakeViewPadding(top: 24);
+    final ids = [for (var i = 0; i < 60; i++) '$i'];
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(ids) : null,
+      (_) {},
+    );
+    final grid = find.byKey(chatGalleryGridKey);
+    final heading = find.text(s.attachmentGallery);
+    final compact = tester.getTopLeft(heading).dy;
+    await tester.drag(grid, const Offset(0, -250));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(heading).dy, lessThan(compact));
+    final scroll = tester.widget<CustomScrollView>(grid).controller!;
+    scroll.jumpTo(25);
+    await tester.pump();
+
+    await tester.fling(grid, const Offset(0, 52), 250);
+    await tester.pump();
+    final released = tester.getTopLeft(heading).dy;
+    for (var elapsed = 15; elapsed <= 600; elapsed += 15) {
+      await tester.pump(const Duration(milliseconds: 15));
+      if (elapsed == 150) {
+        expect(
+          tester.getTopLeft(heading).dy,
+          inExclusiveRange(released, compact),
+        );
+      }
+    }
+    expect(scroll.offset, 0);
+    expect(tester.getTopLeft(heading).dy, closeTo(compact, 1));
+  });
+
   testWidgets('a single pull closes the expanded gallery from the top row', (
     tester,
   ) async {
