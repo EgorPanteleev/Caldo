@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:caldo/services/release_catalog.dart' show ReleaseCatalog;
 import 'package:caldo/services/updates.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
@@ -131,32 +132,32 @@ void main() {
   test('a release is newer by its numbers, not by its spelling', () {
     // Compared as text, 1.3.10 comes before 1.3.9 — and every release from
     // the tenth patch on would be taken for an old one.
-    expect(Updates.isNewer('1.3.10', than: '1.3.9'), isTrue);
-    expect(Updates.isNewer('1.4.0', than: '1.3.13'), isTrue);
-    expect(Updates.isNewer('2.0.0', than: '1.99.99'), isTrue);
+    expect(ReleaseCatalog.isNewer('1.3.10', than: '1.3.9'), isTrue);
+    expect(ReleaseCatalog.isNewer('1.4.0', than: '1.3.13'), isTrue);
+    expect(ReleaseCatalog.isNewer('2.0.0', than: '1.99.99'), isTrue);
 
-    expect(Updates.isNewer('1.3.13', than: '1.3.13'), isFalse);
-    expect(Updates.isNewer('1.3.9', than: '1.3.10'), isFalse);
+    expect(ReleaseCatalog.isNewer('1.3.13', than: '1.3.13'), isFalse);
+    expect(ReleaseCatalog.isNewer('1.3.9', than: '1.3.10'), isFalse);
     // The build number after a plus is not part of the release.
-    expect(Updates.isNewer('1.3.13', than: '1.3.13+27'), isFalse);
+    expect(ReleaseCatalog.isNewer('1.3.13', than: '1.3.13+27'), isFalse);
     // A missing part counts as zero.
-    expect(Updates.isNewer('1.4', than: '1.3.13'), isTrue);
-    expect(Updates.isNewer('1.3', than: '1.3.0'), isFalse);
+    expect(ReleaseCatalog.isNewer('1.4', than: '1.3.13'), isTrue);
+    expect(ReleaseCatalog.isNewer('1.3', than: '1.3.0'), isFalse);
   });
 
   test('the file fetched is the one built for the phone', () {
-    expect(Updates.apkFor('arm64-v8a'), 'Caldo-arm64.apk');
-    expect(Updates.apkFor('armeabi-v7a'), 'Caldo-armv7.apk');
+    expect(ReleaseCatalog.apkFor('arm64-v8a'), 'Caldo-arm64.apk');
+    expect(ReleaseCatalog.apkFor('armeabi-v7a'), 'Caldo-armv7.apk');
     // Anything else — an emulator's x86_64 — gets the one that runs
     // everywhere.
-    expect(Updates.apkFor('x86_64'), 'Caldo-universal.apk');
-    expect(Updates.apkFor(''), 'Caldo-universal.apk');
+    expect(ReleaseCatalog.apkFor('x86_64'), 'Caldo-universal.apk');
+    expect(ReleaseCatalog.apkFor(''), 'Caldo-universal.apk');
   });
 
   test('Linux takes SHA-256 from the selected release asset', () {
-    const linux = Updates.linuxFile;
+    const linux = ReleaseCatalog.linuxFile;
     final digest = List.filled(32, 'b0').join();
-    final selected = Updates.pick(
+    final selected = ReleaseCatalog.pick(
       [
         _release(
           'v2.1.0',
@@ -172,9 +173,9 @@ void main() {
   });
 
   test('older Linux assets can still be opened from their release', () {
-    const linux = Updates.linuxFile;
+    const linux = ReleaseCatalog.linuxFile;
     for (final digest in [null, 'sha256:invalid', 'sha512:${'a' * 64}']) {
-      final selected = Updates.pick(
+      final selected = ReleaseCatalog.pick(
         [
           _release('v2.1.0', files: const [linux], digests: {linux: ?digest}),
         ],
@@ -184,6 +185,30 @@ void main() {
       expect(selected?.file.pathSegments.last, linux);
       expect(selected?.linuxSha256, isNull);
     }
+  });
+
+  test('an unusable preferred asset leaves the HTTPS fallback available', () {
+    final update = ReleaseCatalog.pick(
+      [
+        {
+          'tag_name': 'v2.0',
+          'assets': [
+            {
+              'name': 'Caldo-arm64.apk',
+              'browser_download_url': 'http://example.invalid/preferred.apk',
+            },
+            {
+              'name': 'Caldo-universal.apk',
+              'browser_download_url': 'https://example.invalid/fallback.apk',
+            },
+          ],
+        },
+      ],
+      installed: '1.0',
+      names: ['Caldo-arm64.apk', 'Caldo-universal.apk'],
+    );
+
+    expect(update?.file, Uri.parse('https://example.invalid/fallback.apk'));
   });
 
   test('foreground checks and notifications share release selection', () async {
@@ -593,7 +618,7 @@ void main() {
   });
 
   test('the newest release is offered, with every skipped one\'s notes', () {
-    final update = Updates.pick(
+    final update = ReleaseCatalog.pick(
       [
         _release('v2.10.0', body: 'Ten\r\n'),
         _release('v2.9.8', body: '<!-- priority: high -->\nNew:\n\n- Fix'),
@@ -617,18 +642,22 @@ void main() {
 
   test('nothing newer, or no file for this device, is no update', () {
     expect(
-      Updates.pick([_release('v2.9.6')], installed: '2.9.6', names: _phone),
-      isNull,
-    );
-    expect(
-      Updates.pick(
-        [_release('v2.9.7')],
+      ReleaseCatalog.pick(
+        [_release('v2.9.6')],
         installed: '2.9.6',
-        names: [Updates.linuxFile],
+        names: _phone,
       ),
       isNull,
     );
-    final plain = Updates.pick(
+    expect(
+      ReleaseCatalog.pick(
+        [_release('v2.9.7')],
+        installed: '2.9.6',
+        names: [ReleaseCatalog.linuxFile],
+      ),
+      isNull,
+    );
+    final plain = ReleaseCatalog.pick(
       [_release('v2.9.7', body: 'priority: high, in words')],
       installed: '2.9.6',
       names: _phone,
@@ -637,14 +666,14 @@ void main() {
   });
 
   test('each device is offered its latest compatible stable release', () {
-    const linux = Updates.linuxFile;
+    const linux = ReleaseCatalog.linuxFile;
     final releases = [
       _release('v2.10.0', body: '<!-- priority: high -->\nAndroid only'),
       _release('v2.9.9', body: 'Both platforms', files: [linux, ..._phone]),
       _release('v2.9.8', body: '<!-- priority: high -->\nEarlier fix'),
       _release('v99.example', files: [linux]),
     ];
-    final selected = Updates.pick(
+    final selected = ReleaseCatalog.pick(
       releases,
       installed: '2.9.7',
       names: [linux],
@@ -655,13 +684,17 @@ void main() {
       'Earlier fix',
     ]);
     expect(selected.urgent, isTrue);
-    final afterFix = Updates.pick(
+    final afterFix = ReleaseCatalog.pick(
       releases,
       installed: '2.9.8',
       names: [linux],
     )!;
     expect(afterFix.urgent, isFalse);
-    final android = Updates.pick(releases, installed: '2.9.8', names: _phone)!;
+    final android = ReleaseCatalog.pick(
+      releases,
+      installed: '2.9.8',
+      names: _phone,
+    )!;
     expect(android.version, '2.10.0');
     expect(android.urgent, isTrue);
   });
