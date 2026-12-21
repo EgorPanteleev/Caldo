@@ -8,7 +8,7 @@ import 'package:caldo/mcp/remote.dart';
 import 'package:caldo/mcp/scoped_worker.dart';
 import 'package:caldo/mcp/talk.dart';
 import 'package:caldo/mcp/terminal.dart';
-import 'package:caldo/mcp/tools.dart';
+import 'package:caldo/mcp/task_lookup.dart';
 import 'package:caldo/mcp/worker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -191,14 +191,25 @@ void main() {
         addTearDown(() => dir.deleteSync(recursive: true));
         final tasks = FakeRemote(FakeServer());
         const task = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+        const parent = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
         await tasks.push([
           const ServerRow(
             table: 'tasks',
             uuid: task,
             updatedAt: 1,
-            data: {'title': 'Due task'},
+            data: {'title': 'Due task', 'parent_uuid': parent},
+          ),
+          const ServerRow(
+            table: 'tasks',
+            uuid: parent,
+            updatedAt: 1,
+            data: {'title': 'Parent task'},
           ),
         ]);
+        final revision = (await tasks.pull(
+          0,
+          1000,
+        )).singleWhere((row) => row.uuid == task).seq;
         final states = [
           if (revokedDuring == 'new') ...['new', 'new'],
           'waiting',
@@ -213,7 +224,8 @@ void main() {
                   'agent': 'shell',
                   'mode': 'chat',
                   'state': state,
-                  'prompt': 'Open ${index + 1}.',
+                  'prompt': 'Old prompt.',
+                  'preface': 'Open ${index + 1}.',
                   'task_uuid': task,
                 },
         };
@@ -244,12 +256,17 @@ void main() {
                 ]);
               case 'chats':
                 final row = rows[id]!;
-                if (state != row['state']) return answer(null);
+                if (state != null && state != row['state']) return answer(null);
                 final change = jsonDecode(request.body) as Map<String, dynamic>;
                 if (change['state'] == 'running') claims.add(id!);
                 row.addAll(change);
                 return answer(row);
               case 'claim_task_chat':
+                final claim = jsonDecode(request.body) as Map;
+                expect(
+                  claim['p_task_revision'],
+                  claim['p_from'] == 'waiting' ? revision : null,
+                );
                 return http.Response(
                   '{"code":"PGRST202","message":"Missing RPC"}',
                   404,
@@ -307,7 +324,7 @@ void main() {
           addTearDown(access.close);
           return Worker(
             remote: _Remote(client),
-            caldo: Caldo(tasks),
+            tasks: RemoteTaskLookup(tasks),
             scoped: access,
             tmux: Tmux(dir: dir.path),
             book: AgentBook(home: dir.path, config: dir.path),
@@ -343,6 +360,11 @@ void main() {
         await enrolled.scanForTest();
         expect(claims, rows.keys);
         expect(talks.map((talk) => talk.starts), List.filled(rows.length, 1));
+        for (final row in rows.values) {
+          expect(row['prompt'], contains(row['preface'] as String));
+          expect(row['prompt'], contains('Parent task'));
+          expect(row['prompt'], contains('Due task'));
+        }
         expect(talks.map((talk) => talk.openings.single), [
           for (final row in rows.values) ('uopening', row['prompt']),
         ]);

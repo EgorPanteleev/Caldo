@@ -6,7 +6,7 @@ import 'package:caldo/mcp/remote.dart';
 import 'package:caldo/mcp/talk.dart';
 import 'package:caldo/mcp/task_report.dart';
 import 'package:caldo/mcp/terminal.dart';
-import 'package:caldo/mcp/tools.dart';
+import 'package:caldo/mcp/task_lookup.dart';
 import 'package:caldo/mcp/worker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -37,22 +37,6 @@ class _LocalRemote implements SupabaseRemote {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _LegacyCaldo extends Caldo {
-  _LegacyCaldo() : super(FakeRemote(FakeServer()));
-
-  final answers = <String?>[];
-
-  @override
-  Future<void> agentSays(
-    String uuid, {
-    String? state,
-    String? note,
-    String who = 'Agent',
-  }) async {
-    answers.add(note);
-  }
 }
 
 void main() {
@@ -132,7 +116,7 @@ void main() {
   test('only an absent report RPC uses the legacy write path', () async {
     final dir = Directory.systemTemp.createTempSync('caldo_legacy_report');
     addTearDown(() => dir.deleteSync(recursive: true));
-    final legacy = _LegacyCaldo();
+    final answers = <String?>[];
     var rpcAvailable = true;
     final client = SupabaseClient(
       'http://localhost:54321',
@@ -169,16 +153,19 @@ void main() {
       book: AgentBook(home: dir.path, config: dir.path),
       state: state,
       home: dir.path,
-      caldo: legacy,
+      reportLegacy: (task, {required state, note, required who}) async {
+        expect((task, state, who), ('legacy-task', 'review', 'Codex'));
+        answers.add(note);
+      },
     );
 
     await expectLater(worker.sendTaskReportsForTest(), throwsStateError);
-    expect(legacy.answers, isEmpty);
+    expect(answers, isEmpty);
     expect(state.taskReports.single.id, report.id);
 
     rpcAvailable = false;
     await worker.sendTaskReportsForTest();
-    expect(legacy.answers, ['Legacy answer']);
+    expect(answers, ['Legacy answer']);
     expect(state.taskReports, isEmpty);
   });
 
@@ -230,7 +217,7 @@ void main() {
         book: AgentBook(home: dir.path, config: dir.path),
         state: WorkerState(checkpoint),
         home: dir.path,
-        caldo: Caldo(FakeRemote(FakeServer())),
+        tasks: RemoteTaskLookup(FakeRemote(FakeServer())),
       );
       final first = worker();
       const ask = ChatAsk(

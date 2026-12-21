@@ -7,6 +7,10 @@ import '../models/task_edit.dart';
 import '../utils/days.dart';
 import 'book.dart';
 import 'remote.dart';
+import 'task_lookup.dart';
+import 'task_report.dart' show agentLine;
+
+export 'task_report.dart' show agentLine;
 
 /// What a tool says when it will not do what it was asked, in words for
 /// whoever asked.
@@ -53,23 +57,17 @@ class Tool {
 /// the same moment is said to have, not passed off as made.
 class Caldo {
   final Remote remote;
-  final Book book = Book();
+  final RemoteTaskLookup taskLookup;
+  Book get book => taskLookup.book;
 
   /// The time, put back for tests.
   final DateTime Function() _now;
 
-  Caldo(this.remote, {DateTime Function()? now}) : _now = now ?? DateTime.now;
+  Caldo(this.remote, {DateTime Function()? now})
+    : taskLookup = RemoteTaskLookup(remote),
+      _now = now ?? DateTime.now;
 
-  static const _page = 1000;
-
-  /// Takes up everything written since the last pull.
-  Future<void> refresh() async {
-    while (true) {
-      final rows = await remote.pull(book.cursor, _page);
-      book.take(rows);
-      if (rows.length < _page) return;
-    }
-  }
+  Future<void> refresh() => taskLookup.refresh();
 
   /// Sends [rows] and reads them back; says so if one did not hold.
   Future<void> _write(List<ServerRow> rows) async {
@@ -1290,10 +1288,3 @@ class Caldo {
       "times HH:MM in the user's own time zone. Tasks sit in groups (lists). "
       'Ask before deleting anything.';
 }
-
-/// The line an agent's words in a task's notes stand under: who, and when
-/// — "— Claude, 25.11 14:05 —".
-String agentLine(String who, DateTime at) =>
-    '— $who, ${at.day}.${at.month.toString().padLeft(2, '0')} '
-    '${at.hour.toString().padLeft(2, '0')}:'
-    '${at.minute.toString().padLeft(2, '0')} —';

@@ -16,6 +16,7 @@ import 'asks_back.dart';
 import 'book.dart';
 import 'chat_inbox.dart';
 import 'context_files.dart';
+import 'errand.dart';
 import 'kept.dart';
 import 'model_catalog.dart';
 import 'notices.dart';
@@ -23,12 +24,11 @@ import 'remote.dart';
 import 'scoped_worker.dart';
 import 'subscriptions.dart';
 import 'talk.dart';
+import 'task_lookup.dart';
 import 'task_report.dart';
 import 'terminal.dart';
-import 'tools.dart';
 import 'transcript_writer.dart';
 import 'usage.dart';
-import 'watch.dart';
 import 'worker_usage.dart';
 import 'project_files.dart';
 import 'worker_state.dart';
@@ -184,7 +184,8 @@ class Worker {
     required this.book,
     required this.state,
     required this.home,
-    this.caldo,
+    this.tasks,
+    this.reportLegacy,
     this.scoped,
     void Function(String line)? log,
     GitHub? github,
@@ -241,7 +242,8 @@ class Worker {
   /// The account's tasks, for those its chats were sent from: where each
   /// stands and the answer written back to it, and one left to start when
   /// due started then. Without it a task's chat is only a chat.
-  final Caldo? caldo;
+  final TaskLookup? tasks;
+  final LegacyTaskReport? reportLegacy;
 
   /// Reads the pull requests its chats are subscribed to.
   final GitHub github;
@@ -729,28 +731,21 @@ class Worker {
   Future<String?> _toldNow(Map row) async {
     final preface = row['preface'] as String?;
     final task = row['task_uuid'] as String?;
-    final caldo = this.caldo;
-    if (preface == null || task == null || caldo == null) return null;
+    final tasks = this.tasks;
+    if (preface == null || task == null || tasks == null) return null;
     final canonical = row['handoff_task'] as Map?;
     try {
-      await caldo.refresh();
+      await tasks.refresh();
     } catch (_) {
       if (canonical == null) return null;
     }
-    final h = caldo.book.tasks.where((t) => t.uuid == task).firstOrNull;
+    final found = tasks.taskByUuid(task);
     final current = canonical == null
-        ? h?.task
-        : _handoffTask(canonical) ?? h?.task;
+        ? found?.task
+        : _handoffTask(canonical) ?? found?.task;
     return current == null
         ? null
-        : taskMessage(
-            current,
-            preface,
-            parents: [
-              if (h != null)
-                for (final p in caldo.book.parentsOf(h)) p.task,
-            ],
-          );
+        : taskMessage(current, preface, parents: tasks.parentsOf(task));
   }
 
   Task? _handoffTask(Map row) {
@@ -768,8 +763,8 @@ class Worker {
   /// come — read from the task each time, so one moved to another day
   /// waits for that day — and ends those whose task went meanwhile.
   Future<bool> _startDue() async {
-    final caldo = this.caldo;
-    if (caldo == null || scoped?.revoked == true) return false;
+    final tasks = this.tasks;
+    if (tasks == null || scoped?.revoked == true) return false;
     // Every write to a chat wakes the look, its worker's own among them:
     // the tasks are pulled for this a few times a minute at most.
     final now = DateTime.now();
@@ -786,31 +781,29 @@ class Worker {
     // One with no task waits for the user to start it, whenever.
     final waiting = [...rows.where((r) => r['task_uuid'] != null)];
     if (waiting.isEmpty) return false;
-    await caldo.refresh();
+    await tasks.refresh();
     var started = false;
     for (final row in waiting) {
       if (scoped?.revoked == true) return started;
       final uuid = row['task_uuid'] as String?;
-      final h = uuid == null
-          ? null
-          : caldo.book.tasks.where((t) => t.uuid == uuid).firstOrNull;
-      if (h == null || h.task.done) {
+      final found = uuid == null ? null : tasks.taskByUuid(uuid);
+      if (found == null || found.task.done) {
         await _set(
           row['id'] as String,
           'ended',
-          h == null
+          found == null
               ? 'Its task was deleted before it was due.'
               : 'Its task was ticked off before it was due.',
         );
         continue;
       }
-      if (!h.task.isDueBy(now)) continue;
+      if (!found.task.isDueBy(now)) continue;
       log('[${_short(row['id'] as String)}] its task is due');
       await _takeAsked(
         row['id'] as String,
         'waiting',
         task: true,
-        taskRevision: caldo.book.row('tasks', h.uuid)?.seq,
+        taskRevision: found.revision,
       );
       started = true;
     }
@@ -2529,7 +2522,7 @@ class Worker {
 
   void _tellTask(String chat, String stand, {String? note, String? who}) {
     final task = _taskOf[chat];
-    if (task == null || caldo == null) return;
+    if (task == null || tasks == null) return;
     final user = remote.userId;
     if (user == null) return;
     final owner = jsonEncode([remote.server, user]);
@@ -2596,7 +2589,7 @@ class Worker {
       if (error.code != 'PGRST202') rethrow;
     }
     // Servers without the report RPC still use task sync for write-back.
-    await caldo?.agentSays(
+    await reportLegacy?.call(
       report.task,
       state: report.state,
       note: note,
