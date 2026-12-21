@@ -8,6 +8,7 @@ import '../db/database.dart';
 import '../models/task.dart';
 import '../utils/platform.dart';
 import 'desktop.dart';
+import 'local_attachment_files.dart';
 
 /// Where an attachment is taken from.
 enum AttachFrom { photos, camera, files, media }
@@ -112,7 +113,10 @@ class Attachments {
       // The system's file dialog, and the copying done here: a path on a
       // desktop needs no grant to be read.
       final paths = await Desktop.pickFiles(images: from == AttachFrom.photos);
-      final copied = await Desktop.attach(paths, into: dir);
+      final copied = await copyLocalAttachments(
+        paths,
+        into: dir ?? Desktop.attachments,
+      );
       return Picked(copied.attached, copied.tooBig);
     }
     return Picked.fromPlatform(
