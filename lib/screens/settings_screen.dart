@@ -44,6 +44,7 @@ import '../widgets/glass.dart';
 import '../widgets/perf_hud.dart';
 import '../widgets/quick_add_bar.dart';
 import '../widgets/screen_header.dart';
+import '../widgets/settings_panel.dart';
 import '../widgets/sign_in_sheet.dart';
 import '../widgets/special_days.dart';
 import '../widgets/task_card.dart'
@@ -201,7 +202,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     // corner of an empty one.
     final wide = Desk.wideOf(context);
 
-    Widget row(int i) => _Row(
+    Widget row(int i) => SettingsRow(
       icon: entries[i].icon,
       title: entries[i].title(s),
       value: entries[i].value,
@@ -379,7 +380,7 @@ List<Widget> _screens(BuildContext context, SettingsProvider settings, S s) {
   return [
     _Group(
       children: [
-        _Row(
+        SettingsRow(
           icon: Icons.login_rounded,
           title: s.startScreen,
           value: _screenName(s, settings.startScreen),
@@ -431,7 +432,7 @@ List<Widget> _general(BuildContext context, SettingsProvider settings, S s) {
   return [
     _Group(
       children: [
-        _Row(
+        SettingsRow(
           icon: Icons.translate,
           title: s.language,
           value: settings.language == null
@@ -460,7 +461,7 @@ List<Widget> _general(BuildContext context, SettingsProvider settings, S s) {
         // One clock for every time in the app — the cards, the time picker
         // and its shortcuts, the notifications — which used to disagree: a
         // 12-hour picker set times the cards then wrote on a 24-hour clock.
-        _Row(
+        SettingsRow(
           icon: Icons.schedule,
           title: s.timesWritten,
           value: _timeFormats[settings.use24Hour]!,
@@ -486,7 +487,7 @@ List<Widget> _general(BuildContext context, SettingsProvider settings, S s) {
 /// The theme and the accent.
 List<Widget> _appearance(BuildContext context, SettingsProvider settings, S s) {
   final wide = Desk.wideOf(context);
-  final presets = _Row(
+  final presets = SettingsRow(
     icon: Icons.bookmarks_outlined,
     title: s.presets,
     value: switch (settings.presetInForce) {
@@ -516,7 +517,7 @@ List<Widget> _appearance(BuildContext context, SettingsProvider settings, S s) {
     ],
     _Group(
       children: [
-        _Row(
+        SettingsRow(
           icon: Icons.contrast,
           title: s.theme,
           value: _themeNames(s)[settings.themeMode]!,
@@ -555,7 +556,7 @@ List<Widget> _appearance(BuildContext context, SettingsProvider settings, S s) {
           selected: settings.accent,
           onChanged: (accent) => settings.update(accent: accent),
         ),
-        _Row(
+        SettingsRow(
           icon: Icons.blur_on_rounded,
           title: s.surfaces,
           value: s.surfacesHint,
@@ -605,7 +606,7 @@ List<Widget> _calendar(BuildContext context, SettingsProvider settings, S s) {
           onChanged: (v) => settings.update(showHolidays: v),
         ),
         if (settings.showHolidays)
-          _Row(
+          SettingsRow(
             icon: Icons.public,
             title: s.holidayCountry,
             value: settings.holidayCountry == null
@@ -642,7 +643,7 @@ List<Widget> _calendar(BuildContext context, SettingsProvider settings, S s) {
             final count = context.select<TaskProvider, int>(
               (t) => t.specialDays.length,
             );
-            return _Row(
+            return SettingsRow(
               icon: Icons.cake_outlined,
               title: s.specialDays,
               value: count == 0 ? s.noneYet : s.specialDaysCount(count),
@@ -706,7 +707,7 @@ List<Widget> _specialDays(
       footnote: s.specialDaysNote,
       children: [
         for (final day in days)
-          _Row(
+          SettingsRow(
             leading: Icon(day.icon, size: 21, color: day.color),
             title: day.name,
             value: () {
@@ -716,7 +717,7 @@ List<Widget> _specialDays(
             }(),
             onTap: () => showSpecialDaySheet(context, day: day),
           ),
-        _Row(
+        SettingsRow(
           icon: Icons.add,
           title: s.addSpecialDay,
           onTap: () => showSpecialDaySheet(context),
@@ -747,7 +748,7 @@ List<Widget> _tasks(BuildContext context, SettingsProvider settings, S s) => [
     children: [
       // Red, and without a chevron: it is not a setting to open but a thing
       // done.
-      _Row(
+      SettingsRow(
         icon: Icons.delete_sweep_outlined,
         title: s.clearCompleted,
         value: s.clearCompletedHint,
@@ -840,7 +841,7 @@ class _SyncRows extends StatelessWidget {
               footnote: s.syncNote,
               children: [
                 if (email == null) ...[
-                  _Row(
+                  SettingsRow(
                     icon: Icons.person_outline_rounded,
                     title: s.syncSignIn,
                     value: server == null
@@ -851,20 +852,20 @@ class _SyncRows extends StatelessWidget {
                         : () => showSignInSheet(context),
                   ),
                   if (server != null)
-                    _Row(
+                    SettingsRow(
                       icon: Icons.person_add_alt_outlined,
                       title: s.syncJoin,
                       value: s.syncJoinHint,
                       onTap: () => showJoinSheet(context),
                     ),
                 ] else ...[
-                  _Row(
+                  SettingsRow(
                     icon: Icons.person_outline_rounded,
                     title: Account.nameIn(email),
                     value: status,
                     warn: error != null && !syncing,
                   ),
-                  _Row(
+                  SettingsRow(
                     icon: Icons.sync_rounded,
                     title: s.syncNow,
                     onTap: confirmOwner
@@ -872,7 +873,7 @@ class _SyncRows extends StatelessWidget {
                         : () => sync.run(retryRejected: true),
                   ),
                   if (account.admin.value)
-                    _Row(
+                    SettingsRow(
                       icon: Icons.person_add_alt_outlined,
                       title: s.syncMakeInvite,
                       value: s.syncMakeInviteHint,
@@ -883,7 +884,7 @@ class _SyncRows extends StatelessWidget {
             ),
             _Group(
               children: [
-                _Row(
+                SettingsRow(
                   icon: Icons.dns_outlined,
                   title: s.syncServer,
                   value: server ?? s.syncServerNone,
@@ -894,13 +895,13 @@ class _SyncRows extends StatelessWidget {
             if (email != null)
               _Group(
                 children: [
-                  _Row(
+                  SettingsRow(
                     icon: Icons.logout_rounded,
                     title: s.syncSignOut,
                     value: s.syncSignOutHint,
                     onTap: account.signOut,
                   ),
-                  _Row(
+                  SettingsRow(
                     icon: Icons.delete_outline,
                     title: s.syncDelete,
                     danger: true,
@@ -1021,18 +1022,18 @@ List<Widget> _backup(BuildContext context, SettingsProvider settings, S s) => [
   _Group(
     footnote: s.backupNote,
     children: [
-      _Row(
+      SettingsRow(
         icon: Icons.save_alt_rounded,
         title: s.backupSave,
         value: s.backupSaveHint,
         onTap: () => _saveBackup(context),
       ),
-      _Row(
+      SettingsRow(
         icon: Icons.copy_all_outlined,
         title: s.backupImport,
         onTap: () => _importBackup(context),
       ),
-      _Row(
+      SettingsRow(
         icon: Icons.settings_backup_restore_rounded,
         title: s.backupRestore,
         value: s.backupRestoreHint,
@@ -1043,14 +1044,14 @@ List<Widget> _backup(BuildContext context, SettingsProvider settings, S s) => [
   _Group(
     footnote: settings.autoBackup > 0 ? s.backupAutoNote : null,
     children: [
-      _Row(
+      SettingsRow(
         icon: Icons.update_rounded,
         title: s.backupAuto,
         value: _autoBackupNames(s)[settings.autoBackup],
         onTap: () => _chooseAutoBackup(context, settings),
       ),
       if (settings.autoBackup > 0)
-        _Row(
+        SettingsRow(
           icon: Icons.folder_outlined,
           title: s.backupFolder,
           value: settings.autoBackupFailed
@@ -1322,7 +1323,7 @@ List<Widget> _reminders(
       children: [
         // How far ahead a timed task is announced when it does not say for
         // itself; a task can still choose its own.
-        _Row(
+        SettingsRow(
           icon: Icons.alarm,
           title: s.timedTasks,
           value: _capital(Dates.lead(settings.reminderLead)),
@@ -1342,7 +1343,7 @@ List<Widget> _reminders(
             if (lead != null) settings.update(reminderLead: lead);
           },
         ),
-        _Row(
+        SettingsRow(
           icon: Icons.wb_sunny_outlined,
           title: s.allDayTasks,
           value: Dates.clock(settings.reminderTime, h24: settings.use24Hour),
@@ -1383,7 +1384,7 @@ String _capital(String text) => text.isEmpty
     ? text
     : Characters(text).first.toUpperCase() + Characters(text).skip(1).string;
 
-/// A section with its rows on one panel and an optional label and footnote.
+/// A Settings section with its page margins.
 class _Group extends StatelessWidget {
   final String? label;
   final List<Widget> children;
@@ -1392,137 +1393,10 @@ class _Group extends StatelessWidget {
   const _Group({this.label, required this.children, this.footnote});
 
   @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, label == null ? 10 : 18, 16, 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (label != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 4),
-              child: SectionLabel(label!),
-            ),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: SurfaceBox(
-              colour: p.panel,
-              surface: Surface.panel,
-              child: Material(
-                type: MaterialType.transparency,
-                child: Column(children: children),
-              ),
-            ),
-          ),
-          if (footnote != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-              child: Text(
-                footnote!,
-                style: TextStyle(color: p.faint, fontSize: 12.5, height: 1.4),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A row of a section: an icon, what the row is, and under it what it is
-/// set to. A tap does what the row is for.
-class _Row extends StatelessWidget {
-  final IconData? icon;
-
-  /// Drawn in the icon's place, when the row has something of its own.
-  final Widget? leading;
-  final String title;
-
-  /// What the row is set to, or what it does.
-  final String? value;
-  final Widget? trailing;
-  final VoidCallback? onTap;
-
-  /// Drawn in red, for the one thing here that cannot be taken back.
-  final bool danger;
-
-  /// The value in red, for a setting that is not doing what it says.
-  final bool warn;
-
-  /// Lifted, as the page open beside the list in a desktop's wide window.
-  final bool selected;
-
-  const _Row({
-    this.icon,
-    this.leading,
-    required this.title,
-    this.value,
-    this.trailing,
-    this.onTap,
-    this.danger = false,
-    this.warn = false,
-    this.selected = false,
-  });
-
-  /// Where the titles start, from the panel's edge.
-  static const textStart = 16.0 + 24 + 16;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    final colour = danger ? AppColors.overdue : null;
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        color: selected ? p.field : null,
-        constraints: const BoxConstraints(minHeight: 58),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(16, 10, trailing == null ? 12 : 8, 10),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 24,
-                child:
-                    leading ?? Icon(icon, size: 21, color: colour ?? p.muted),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        color: colour ?? p.text,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    if (value != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        value!,
-                        style: TextStyle(
-                          color: warn ? AppColors.overdue : p.muted,
-                          fontSize: 13,
-                          height: 1.3,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              trailing ??
-                  (onTap == null || danger
-                      ? const SizedBox.shrink()
-                      : Icon(Icons.chevron_right, size: 20, color: p.faint)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(16, label == null ? 10 : 18, 16, 6),
+    child: SettingsPanel(label: label, footnote: footnote, children: children),
+  );
 }
 
 /// A row with a switch, which the whole row flips.
@@ -1545,7 +1419,7 @@ class _SwitchRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _Row(
+    return SettingsRow(
       icon: icon,
       title: title,
       value: hint,
@@ -1603,7 +1477,7 @@ class _AccentPicker extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Padding(
-            padding: const EdgeInsets.only(left: _Row.textStart - 16),
+            padding: const EdgeInsets.only(left: SettingsRow.textStart - 16),
             child: Wrap(
               spacing: 12,
               runSpacing: 12,
@@ -1687,7 +1561,12 @@ class _CalendarPickerState extends State<_CalendarPicker> {
         if (snapshot.connectionState == ConnectionState.done &&
             calendars.isEmpty) {
           return Padding(
-            padding: const EdgeInsets.fromLTRB(_Row.textStart, 14, 16, 14),
+            padding: const EdgeInsets.fromLTRB(
+              SettingsRow.textStart,
+              14,
+              16,
+              14,
+            ),
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
@@ -1700,7 +1579,7 @@ class _CalendarPickerState extends State<_CalendarPicker> {
         return Column(
           children: [
             for (final calendar in calendars)
-              _Row(
+              SettingsRow(
                 leading: Align(
                   child: _CalendarTick(
                     color: calendar.color,
@@ -1787,7 +1666,7 @@ class _CheckUpdatesState extends State<_CheckUpdates> {
             UpdateCheck.busy => s.updateInProgress,
             _ => null,
           };
-    return _Row(
+    return SettingsRow(
       icon: Icons.refresh_rounded,
       title: s.checkForUpdates,
       value: value,
@@ -1806,7 +1685,7 @@ class _UpdateRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
-    return _Row(
+    return SettingsRow(
       icon: Icons.download_rounded,
       title: s.updateOut(update.version),
       value: update.urgent ? s.updateImportantLine : s.whatsNew,
@@ -1832,7 +1711,7 @@ class _VersionState extends State<_Version> {
   Widget build(BuildContext context) {
     return FutureBuilder<String?>(
       future: _installed,
-      builder: (context, snapshot) => _Row(
+      builder: (context, snapshot) => SettingsRow(
         icon: Icons.info_outline,
         title: 'Caldo',
         value: snapshot.data == null

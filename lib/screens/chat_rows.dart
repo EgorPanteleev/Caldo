@@ -12,98 +12,15 @@ class _RowGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
     if (children.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.only(top: label == null ? 12 : 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (label != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 4),
-              child: SectionLabel(label!.toUpperCase()),
-            ),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: SurfaceBox(
-              surface: Surface.panel,
-              radius: BorderRadius.circular(16),
-              colour: p.panel,
-              child: Material(
-                type: MaterialType.transparency,
-                child: Column(children: children),
-              ),
-            ),
-          ),
-          if (footnote != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-              child: Text(
-                footnote!,
-                style: TextStyle(color: p.faint, fontSize: 12.5, height: 1.4),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// One row of a [_RowGroup]: an icon, its name, and under it what it is
-/// set to. With [onTap] it opens what changes it; without, it only says.
-class _ChoiceRow extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String? value;
-  final VoidCallback? onTap;
-  final Widget? trailing;
-
-  const _ChoiceRow({
-    required this.icon,
-    required this.title,
-    this.value,
-    this.onTap,
-    this.trailing,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    return InkWell(
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 54),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(16, 9, trailing == null ? 12 : 8, 9),
-          child: Row(
-            children: [
-              Icon(icon, size: 22, color: p.muted),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(title, style: TextStyle(color: p.text, fontSize: 15)),
-                    if (value case final value? when value.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        value,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: p.muted, fontSize: 13),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              ?trailing,
-              if (trailing == null && onTap != null)
-                Icon(Icons.chevron_right, size: 20, color: p.faint),
-            ],
-          ),
-        ),
+      child: SettingsPanel(
+        label: label?.toUpperCase(),
+        footnote: footnote,
+        stretch: true,
+        surfaceRadius: SettingsPanel.radius,
+        children: children,
       ),
     );
   }
@@ -126,7 +43,7 @@ class _ToggleRow extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => _ChoiceRow(
+  Widget build(BuildContext context) => SettingsRow.compact(
     icon: icon,
     title: title,
     value: hint,

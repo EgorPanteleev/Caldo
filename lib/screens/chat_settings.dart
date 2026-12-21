@@ -804,7 +804,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final moves = _movesTo;
     return [
       if (kind != null) ...[
-        _ChoiceRow(
+        SettingsRow.compact(
           icon: Icons.auto_awesome_outlined,
           title: s.chatModel,
           value: _modelName(s, kind, _model),
@@ -820,7 +820,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
               : null,
         ),
         if (kind.efforts.isNotEmpty)
-          _ChoiceRow(
+          SettingsRow.compact(
             icon: Icons.speed_rounded,
             title: s.chatEffort,
             value: _effort ?? s.chatDefault,
@@ -836,7 +836,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                 : null,
           ),
         if (kind.permissions.isNotEmpty)
-          _ChoiceRow(
+          SettingsRow.compact(
             icon: Icons.shield_outlined,
             title: s.chatPermission,
             // A chat begun under its agent's own modes shows the one it
@@ -856,7 +856,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         // Another account carries the same session on: one at its limit
         // is left for another.
         if (w != null && kind.accounts)
-          _ChoiceRow(
+          SettingsRow.compact(
             icon: Icons.account_circle_outlined,
             title: s.chatAccount,
             value: _accountName(s, w, kind, _account),
@@ -885,7 +885,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
             unawaited(_apply());
           },
         ),
-      _ChoiceRow(
+      SettingsRow.compact(
         icon: Icons.smart_toy_outlined,
         title: s.chatAgent,
         value: kind?.label ?? chat.agent,
@@ -909,7 +909,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final kind = _kind;
     return [
       if (kind != null && (kind.rules || _roles.isNotEmpty))
-        _ChoiceRow(
+        SettingsRow.compact(
           icon: Icons.badge_outlined,
           title: s.agentRoles,
           value: _rolesLine(s, _roles),
@@ -927,14 +927,14 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         ),
       // Claude's alone: given to every Claude chat as it starts.
       if (kind?.id == 'claude')
-        _ChoiceRow(
+        SettingsRow.compact(
           icon: Icons.verified_user_outlined,
           title: s.allowedCommands,
           onTap: () => openAllows(context),
         ),
       // Given by hand before roles: shown to be dropped.
       if (kind?.id == 'claude' && (_was?.allowSets.isNotEmpty ?? false))
-        _ChoiceRow(
+        SettingsRow.compact(
           icon: Icons.playlist_add_check_rounded,
           title: s.permissionSets,
           value: _namesOf(s, [
@@ -963,7 +963,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
               : null,
         ),
       if (_kept.isNotEmpty)
-        _ChoiceRow(
+        SettingsRow.compact(
           icon: Icons.rule_rounded,
           title: s.agentRules,
           value: _namesOf(s, [
@@ -973,7 +973,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
           onTap: changes ? () => _then(_chooseRules()) : null,
         ),
       if (kind != null && kind.plugins.isNotEmpty)
-        _ChoiceRow(
+        SettingsRow.compact(
           icon: Icons.extension_outlined,
           title: s.chatPlugins,
           value: _pluginsLine(s, kind, _plugins),
@@ -989,7 +989,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
               : null,
         ),
       if (kind != null && (kind.skills.isNotEmpty || _skills.isNotEmpty))
-        _ChoiceRow(
+        SettingsRow.compact(
           icon: Icons.school_outlined,
           title: s.chatSkills,
           value: _namesOf(s, _skills),
@@ -1007,13 +1007,13 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
               : null,
         ),
       if ((kind?.events ?? false) || _subs.isNotEmpty)
-        _ChoiceRow(
+        SettingsRow.compact(
           icon: Icons.call_merge,
           title: s.chatSubscriptions,
           value: _subs.isEmpty ? s.none : '${_subs.length}',
           onTap: () => _openSubs(kind?.events ?? false),
         ),
-      _ChoiceRow(
+      SettingsRow.compact(
         icon: Icons.article_outlined,
         title: s.chatContext,
         onTap: () => openChatContext(context, chat),
