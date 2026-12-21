@@ -308,7 +308,7 @@ Future<int> _watch(SessionFile file, List<String> args) async {
   final caldo = Caldo(remote);
   Worker? worker;
   if (Tmux.installed) {
-    final state = WorkerState(File('${file.dir}/worker.json'));
+    final state = WorkerState(File('${file.dir}/worker.json'), log: log);
     final WorkerCredential? credential;
     try {
       credential = WorkerCredentialFile(file.dir).read();
