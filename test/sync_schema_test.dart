@@ -99,6 +99,115 @@ void main() {
     );
   });
 
+  test(
+    'a failed tick outbox insert rolls back the task and Done row',
+    () async {
+      final app = AppDatabase.instance;
+      final saved = await app.insert(task('Atomic'));
+      final d = await db();
+      final before = await row('tasks', saved.id!);
+      await d.execute('''
+      CREATE TRIGGER reject_test_tick BEFORE INSERT ON task_tick_outbox
+      BEGIN
+        SELECT RAISE(ABORT, 'outbox insert refused');
+      END
+    ''');
+
+      await expectLater(
+        app.complete(saved, 1000),
+        throwsA(isA<DatabaseException>()),
+      );
+      expect(await row('tasks', saved.id!), before);
+      expect(await d.query('completions'), isEmpty);
+      expect(await d.query('task_tick_outbox'), isEmpty);
+
+      await d.execute('DROP TRIGGER reject_test_tick');
+      final completed = (await app.complete(saved, 1000))!;
+      expect(completed.done, isTrue);
+      expect((await d.query('completions')).single['uuid'], completed.tickMark);
+      expect(
+        (await d.query('task_tick_outbox')).single['log_uuid'],
+        completed.tickMark,
+      );
+    },
+  );
+
+  test(
+    'v1 upgrades through all schema steps with usable sync triggers',
+    () async {
+      final app = AppDatabase.instance;
+      final fresh = await db();
+      Future<Set<String>> schemaObjects(Database database) async => {
+        for (final row in await database.rawQuery(
+          "SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
+        ))
+          "${row['type']}:${row['name']}",
+      };
+      final objects = await schemaObjects(fresh);
+      await resetTestDatabase();
+      final path = '${await databaseFactory.getDatabasesPath()}/caldo.db';
+      final old = await databaseFactory.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 1,
+          onCreate: (db, _) async {
+            await db.execute('''
+            CREATE TABLE lists (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              style_id TEXT NOT NULL DEFAULT 'violet',
+              created_at INTEGER NOT NULL
+            )
+          ''');
+            await db.execute('''
+            CREATE TABLE tasks (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              list_id INTEGER NOT NULL DEFAULT 1,
+              title TEXT NOT NULL,
+              notes TEXT NOT NULL DEFAULT '',
+              due_at INTEGER,
+              has_time INTEGER NOT NULL DEFAULT 0,
+              done INTEGER NOT NULL DEFAULT 0,
+              priority INTEGER NOT NULL DEFAULT 0,
+              repeat_rule TEXT NOT NULL DEFAULT 'none',
+              created_at INTEGER NOT NULL,
+              completed_at INTEGER
+            )
+          ''');
+            await db.execute('CREATE INDEX idx_tasks_due ON tasks (due_at)');
+            await db.execute('CREATE INDEX idx_tasks_list ON tasks (list_id)');
+            await db.insert('lists', {'name': 'My group', 'created_at': 1});
+            await db.insert('tasks', {
+              'title': 'Legacy tick',
+              'due_at': DateTime(2026, 11, 25, 12).millisecondsSinceEpoch,
+              'created_at': 1,
+              'completed_at': 7,
+              'done': 1,
+            });
+          },
+        ),
+      );
+      await old.close();
+
+      final upgraded = await db();
+      expect(await upgraded.getVersion(), AppDatabase.schema);
+      expect(await schemaObjects(upgraded), objects);
+      expect((await row('lists', 1))['uuid'], AppDatabase.defaultListUuid);
+      final saved = (await app.getTask(1))!;
+      expect(saved.dueDate.toString(), '2026-11-25');
+      final completion = (await app.getCompletions(0)).single;
+      expect(completion.title, saved.title);
+      expect(completion.doneAt, 7);
+      expect(completion.taskId, saved.id);
+
+      final uuid = await app.taskUuid(saved.id!);
+      await app.delete(saved.id!);
+      expect(await app.getTask(saved.id!), isNull);
+      expect((await tombstones()).single['uuid'], uuid);
+      expect((await app.getCompletions(0)).single.title, saved.title);
+    },
+  );
+
   test('while a sync applies what it pulled, nothing is stamped', () async {
     final d = await db();
     await d.execute('UPDATE sync_state SET applying = 1');
