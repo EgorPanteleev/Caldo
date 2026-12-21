@@ -867,7 +867,72 @@ void main() {
     });
   }
 
-  testWidgets('only two thumbnail reads run and queued offscreen reads drop', (
+  testWidgets('the Gallery warms the second row beyond the viewport', (
+    tester,
+  ) async {
+    final asked = <String>{};
+    final ids = [for (var i = 0; i < 60; i++) '$i'];
+    await show(tester, (call) async {
+      if (call.method == 'galleryPage') return galleryOf(ids);
+      if (call.method == 'galleryThumbnail') {
+        asked.add(call.arguments['id'] as String);
+      }
+      return null;
+    }, (_) {});
+    final viewport = find.byKey(chatGalleryGridKey);
+    final bottom = tester.getBottomLeft(viewport).dy;
+    final row = tester.getSize(tile('0')).height + 4;
+    final warmed = asked.where((id) {
+      final thumbnail = tile(id, skipOffstage: false);
+      return thumbnail.evaluate().isNotEmpty &&
+          tester.getTopLeft(thumbnail).dy >= bottom + row;
+    });
+    expect(warmed, isNotEmpty);
+    expect(asked.length, lessThan(ids.length));
+  });
+
+  testWidgets('the Gallery loads visible thumbnails during a fling', (
+    tester,
+  ) async {
+    final asked = <String>{};
+    final ids = [for (var i = 0; i < 60; i++) '$i'];
+    await show(tester, (call) async {
+      if (call.method == 'galleryPage') return galleryOf(ids);
+      if (call.method == 'galleryThumbnail') {
+        asked.add(call.arguments['id'] as String);
+      }
+      return null;
+    }, (_) {});
+    final grid = find.byKey(chatGalleryGridKey);
+    await tester.drag(grid, const Offset(0, -180));
+    await tester.pumpAndSettle();
+    final warmed = asked.toSet();
+
+    await tester.fling(grid, const Offset(0, -300), 4000);
+    for (var i = 0; i < 7; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    final controller = tester.widget<CustomScrollView>(grid).controller!;
+    expect(controller.position.isScrollingNotifier.value, isTrue);
+    final header = tester
+        .widget<PinnedHeaderSliver>(find.byType(PinnedHeaderSliver))
+        .child!;
+    final top = tester.getBottomLeft(find.byWidget(header)).dy;
+    final bottom = tester.getBottomLeft(grid).dy;
+    expect(
+      asked.difference(warmed).where((id) {
+        final thumbnail = tile(id);
+        if (!thumbnail.tryEvaluate()) return false;
+        final centre = tester.getCenter(thumbnail).dy;
+        return centre >= top && centre < bottom;
+      }),
+      isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('two thumbnail reads prioritize visible tiles over the cache', (
     tester,
   ) async {
     final pending = <String, Completer<Object?>>{};
@@ -897,7 +962,7 @@ void main() {
     final current = pending.keys.skip(2).toList();
     expect(current, hasLength(2));
     for (final id in current) {
-      expect(tile(id, skipOffstage: false), findsOneWidget);
+      expect(tile(id).hitTestable(), findsOneWidget);
       pending[id]!.complete(null);
     }
     Navigator.of(tester.element(find.text(s.attachmentGallery))).pop();
