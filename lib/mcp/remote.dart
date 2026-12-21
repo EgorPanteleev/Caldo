@@ -7,6 +7,7 @@ import 'package:supabase/supabase.dart';
 
 import '../models/task_edit.dart';
 import '../services/caldo_server.dart';
+import '../services/supabase_sync_rpc.dart';
 import 'book.dart';
 
 /// The account's rows on the server: the same two functions every device
@@ -114,6 +115,7 @@ class SessionFile {
 class SupabaseRemote implements Remote {
   final SessionFile file;
   final SupabaseClient _client;
+  late final _syncRpc = SupabaseSyncRpc(_client);
   final String server;
 
   SupabaseRemote._(this.file, this.server)
@@ -217,12 +219,7 @@ class SupabaseRemote implements Remote {
   @override
   Future<void> push(List<ServerRow> rows) async {
     await ready();
-    await _client.rpc(
-      'sync_push',
-      params: {
-        'rows': [for (final r in rows) r.toJson()],
-      },
-    );
+    await _syncRpc.push(rows);
   }
 
   @override
@@ -232,18 +229,10 @@ class SupabaseRemote implements Remote {
   ) async {
     await ready();
     try {
-      final rows =
-          await _client.rpc(
-                taskEditsRpc,
-                params: {
-                  'rows': [TaskEdit.entry(uuid, edit.toWire())],
-                },
-              )
-              as List;
-      final receipt = TaskEditReceipt.fromJson(
-        (rows.single as Map).cast<String, Object?>(),
-        ServerRow.fromJson,
-      );
+      final rows = await _syncRpc.pushTaskEdits([
+        TaskEdit.entry(uuid, edit.toWire()),
+      ]);
+      final receipt = TaskEditReceipt.fromJson(rows.single, ServerRow.fromJson);
       if (receipt.id != edit.id ||
           receipt.row.uuid != uuid ||
           receipt.row.table != 'tasks') {
@@ -286,14 +275,7 @@ class SupabaseRemote implements Remote {
   @override
   Future<List<ServerRow>> pull(int since, int page) async {
     await ready();
-    final rows = await _client.rpc(
-      'sync_pull',
-      params: {'since': since, 'page': page},
-    );
-    return [
-      for (final r in rows as List)
-        ServerRow.fromJson((r as Map).cast<String, Object?>()),
-    ];
+    return _syncRpc.pull(since, page, ServerRow.fromJson);
   }
 
   /// The client, its session good for a while yet: for the worker's
