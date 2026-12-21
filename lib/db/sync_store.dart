@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 
 import '../mcp/book.dart' show newUuid;
+import '../models/sync_row_wire.dart';
 import '../models/task.dart';
 import '../models/task_edit.dart';
 import 'database.dart';
@@ -10,63 +11,24 @@ import 'sync_columns.dart';
 
 part 'task_revisions.dart';
 
-/// One row as the server keeps it: the device's row without its local id,
-/// and with the ids that point at other rows turned into their uuids.
-class SyncRow {
-  final String table;
-  final String uuid;
-
-  /// Null for a deletion.
-  final Map<String, Object?>? data;
-  final Object? _malformedData;
-
-  /// When the device that wrote it last changed it, in epoch millis.
-  final int updatedAt;
-  final bool deleted;
-
-  /// The server's count when it was written; 0 on the way up.
-  final int seq;
-
+/// A sync envelope with the device's pending completion rows.
+class SyncRow extends SyncRowWire {
   /// Done rows travelling inside this task's request, never as loose rows.
   final List<SyncRow> ticks;
 
   const SyncRow({
-    required this.table,
-    required this.uuid,
-    this.data,
-    required this.updatedAt,
-    this.deleted = false,
-    this.seq = 0,
+    required super.table,
+    required super.uuid,
+    super.data,
+    required super.updatedAt,
+    super.deleted,
+    super.seq,
     this.ticks = const [],
-  }) : _malformedData = null;
+  });
 
-  SyncRow._fromWire({
-    required this.table,
-    required this.uuid,
-    required Object? payload,
-    required this.updatedAt,
-    required this.deleted,
-    required this.seq,
-  }) : data = payload is Map ? payload.cast<String, Object?>() : null,
-       _malformedData = payload is Map ? null : payload,
-       ticks = const [];
-
-  Map<String, Object?> toJson() => {
-    'tbl': table,
-    'uuid': uuid,
-    if (!deleted) 'data': _malformedData ?? data,
-    'updated_at': updatedAt,
-    'deleted': deleted,
-  };
-
-  factory SyncRow.fromJson(Map<String, Object?> json) => SyncRow._fromWire(
-    table: json['tbl'] as String,
-    uuid: json['uuid'] as String,
-    payload: json['data'],
-    updatedAt: (json['updated_at'] as num).toInt(),
-    deleted: json['deleted'] as bool? ?? false,
-    seq: (json['seq'] as num?)?.toInt() ?? 0,
-  );
+  SyncRow.fromJson(super.json)
+    : ticks = const [],
+      super.fromJson(preserveMalformedPayload: true);
 }
 
 /// This device's pending changes belong to a different sync account.

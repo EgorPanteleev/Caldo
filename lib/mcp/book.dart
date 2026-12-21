@@ -1,51 +1,10 @@
 import 'dart:math';
 
+import '../models/sync_row_wire.dart';
 import '../models/task.dart';
 
-/// One row as the server keeps it (`supabase/migrations/…_sync.sql`): a
-/// device's row without its local id, ids pointing at other rows turned
-/// into uuids. The same JSON as the app's `SyncRow`, which sits beside
-/// sqflite and so cannot be used here.
-class ServerRow {
-  final String table;
-  final String uuid;
-
-  /// Null for a deletion.
-  final Map<String, Object?>? data;
-
-  /// When whoever wrote it last changed it, in epoch millis.
-  final int updatedAt;
-  final bool deleted;
-
-  /// The server's count when it was written; 0 on the way up.
-  final int seq;
-
-  const ServerRow({
-    required this.table,
-    required this.uuid,
-    this.data,
-    required this.updatedAt,
-    this.deleted = false,
-    this.seq = 0,
-  });
-
-  Map<String, Object?> toJson() => {
-    'tbl': table,
-    'uuid': uuid,
-    if (!deleted) 'data': data,
-    'updated_at': updatedAt,
-    'deleted': deleted,
-  };
-
-  factory ServerRow.fromJson(Map<String, Object?> json) => ServerRow(
-    table: json['tbl'] as String,
-    uuid: json['uuid'] as String,
-    data: (json['data'] as Map?)?.cast<String, Object?>(),
-    updatedAt: (json['updated_at'] as num).toInt(),
-    deleted: json['deleted'] as bool? ?? false,
-    seq: (json['seq'] as num?)?.toInt() ?? 0,
-  );
-}
+/// An MCP sync row, using UUIDs for links to other rows.
+typedef ServerRow = SyncRowWire;
 
 /// A group, as the sync carries it.
 class Group {
