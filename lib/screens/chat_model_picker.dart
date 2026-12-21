@@ -1,4 +1,13 @@
-part of 'agents_screen.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../l10n/strings.dart';
+import '../services/agents.dart';
+import '../theme/app_theme.dart';
+import '../widgets/date_time_pickers.dart';
+import '../widgets/popups.dart';
+import '../widgets/surface_places.dart';
 
 class _ModelChoices extends StatefulWidget {
   final AgentKind kind;
@@ -103,7 +112,7 @@ class _ModelChoicesState extends State<_ModelChoices> {
 }
 
 /// A model chosen in a sheet, or one written in: null for the default.
-Future<void> _chooseModel(
+Future<void> chooseChatModel(
   BuildContext context,
   AgentKind kind,
   String? model,

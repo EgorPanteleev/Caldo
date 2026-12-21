@@ -1,7 +1,21 @@
-part of 'agents_screen.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../l10n/strings.dart';
+import '../mcp/subscriptions.dart' show Subscription;
+import '../services/agents.dart';
+import '../theme/app_theme.dart';
+import '../theme/effects.dart';
+import '../widgets/background_surface.dart';
+import '../widgets/desk.dart';
+import '../widgets/popups.dart';
+import '../widgets/quick_add_bar.dart' show KeyboardGap;
+import '../widgets/screen_header.dart';
+import 'agent_form_controls.dart';
 
 /// Subscriptions are saved independently of the chat settings.
-class _SubscriptionsList extends StatelessWidget {
+class ChatSubscriptionsList extends StatelessWidget {
   final List<Subscription> subs;
 
   /// Whether the chat's worker watches them: else they are shown, to be
@@ -9,7 +23,8 @@ class _SubscriptionsList extends StatelessWidget {
   final bool watched;
   final void Function(Subscription? sub) onOpen;
 
-  const _SubscriptionsList({
+  const ChatSubscriptionsList({
+    super.key,
     required this.subs,
     required this.watched,
     required this.onOpen,
@@ -22,7 +37,7 @@ class _SubscriptionsList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Section(s.chatSubscriptions),
+        AgentFormSection(s.chatSubscriptions),
         for (final sub in subs)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
@@ -66,7 +81,8 @@ class _SubscriptionsList extends StatelessWidget {
                                 ),
                               ),
                               Text(
-                                sub.error ?? _eventsLine(s, sub.events),
+                                sub.error ??
+                                    subscriptionEventsLine(s, sub.events),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -107,7 +123,7 @@ String _eventName(S s, String event) => switch (event) {
   _ => s.chatSubOpened,
 };
 
-String _eventsLine(S s, List<String> events) => [
+String subscriptionEventsLine(S s, List<String> events) => [
   for (final e in Subscription.kinds)
     if (events.contains(e)) _eventName(s, e),
 ].join(' · ');
@@ -293,10 +309,10 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                       style: TextStyle(color: p.muted, fontSize: 13.5),
                     ),
                     if (widget.forRoles) ...[
-                      _Section(s.permissionSetName),
-                      _Field(controller: _name),
+                      AgentFormSection(s.permissionSetName),
+                      AgentFormField(controller: _name),
                     ],
-                    _Section(s.chatSubRepo),
+                    AgentFormSection(s.chatSubRepo),
                     SurfaceBox(
                       surface: Surface.panel,
                       radius: BorderRadius.circular(12),
@@ -332,7 +348,10 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                     ),
                     if (!_useChatRepo) ...[
                       const SizedBox(height: 8),
-                      _Field(controller: _repo, hint: s.chatSubRepoHint),
+                      AgentFormField(
+                        controller: _repo,
+                        hint: s.chatSubRepoHint,
+                      ),
                     ],
                     if (_badRepo || error != null)
                       Padding(
@@ -345,7 +364,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                           ),
                         ),
                       ),
-                    _Section(s.chatSubWhen),
+                    AgentFormSection(s.chatSubWhen),
                     SurfaceBox(
                       surface: Surface.panel,
                       radius: BorderRadius.circular(12),
@@ -375,8 +394,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                         ),
                       ),
                     ),
-                    _Section(s.chatSubNote),
-                    _Field(
+                    AgentFormSection(s.chatSubNote),
+                    AgentFormField(
                       controller: _note,
                       hint: s.chatSubNoteHint,
                       lines: 4,

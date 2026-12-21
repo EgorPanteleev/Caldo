@@ -1,4 +1,4 @@
-part of 'agents_screen.dart';
+part of 'chat_screen.dart';
 
 /// A chat's profile, as a messenger's (asked 2026-12-01, after Telegram's;
 /// opened from its head): its logo, name and state large, what is done to
@@ -402,7 +402,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                         const SizedBox(height: 20),
                         _ActionTiles(tiles: _tiles(s, chat)),
                         if (chat.taskUuid case final task?)
-                          _RowGroup(children: [_TaskBar(uuid: task)]),
+                          ChatRowGroup(children: [ChatTaskBar(uuid: task)]),
                         ?_usage(context, chat),
                       ],
                       if (kind != null && !changes)
@@ -414,7 +414,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                           ),
                         ),
                       if (chat != null)
-                        _RowGroup(
+                        ChatRowGroup(
                           label: s.chatRunsWith,
                           footnote: changes
                               ? s.chatSettingsHint(kind?.label ?? '')
@@ -422,7 +422,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                           children: _runsWith(s, chat, changes),
                         ),
                       if (chat != null)
-                        _RowGroup(
+                        ChatRowGroup(
                           label: s.chatMore,
                           children: _more(s, chat, changes),
                         ),
@@ -469,14 +469,16 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                     ),
                     child: Row(
                       children: [
-                        _ChatLogo(chat: chat, size: 30),
+                        ChatLogo(chat: chat, size: 30),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                chat.name.isEmpty ? _lineOf(chat) : chat.name,
+                                chat.name.isEmpty
+                                    ? unnamedChatLabel(chat)
+                                    : chat.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -486,7 +488,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                                 ),
                               ),
                               Text.rich(
-                                _infoLine(context, chat),
+                                chatInfoLine(context, chat),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(color: p.muted, fontSize: 12),
@@ -514,7 +516,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final begun = chat.createdAt;
     return [
       const SizedBox(height: 4),
-      Center(child: _ChatLogo(chat: chat, size: 88)),
+      Center(child: ChatLogo(chat: chat, size: 88)),
       const SizedBox(height: 14),
       Focus(
         onFocusChange: (on) {
@@ -551,7 +553,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       ),
       const SizedBox(height: 6),
       Text.rich(
-        _infoLine(context, chat),
+        chatInfoLine(context, chat),
         textAlign: TextAlign.center,
         style: TextStyle(color: p.muted, fontSize: 13.5),
       ),
@@ -564,9 +566,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
               : w.online
               ? w.name
               : '${w.name} (${s.chatOffline})',
-          w == null
-              ? chat.dir ?? '~'
-              : _NewChatScreenState._short(w, chat.dir ?? '~'),
+          w == null ? chat.dir ?? '~' : shortWorkerPath(w, chat.dir ?? '~'),
         ].join(' · '),
         textAlign: TextAlign.center,
         style: TextStyle(color: p.faint, fontSize: 12.5),
@@ -651,7 +651,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       return told == null ? 0 : roughTokens(told);
     }
 
-    return _RowGroup(
+    return ChatRowGroup(
       label: s.usageTitle,
       children: [
         InkWell(
@@ -707,7 +707,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final on = tabs.any((t) => t.$1 == _tab) ? _tab : tabs.first.$1;
     return [
       const SizedBox(height: 24),
-      _Tabs<_ProfileTab>(
+      ChatProfileTabs<_ProfileTab>(
         on: on,
         onPick: (tab) => setState(() => _tab = tab),
         tabs: [
@@ -720,8 +720,9 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       ...switch (on) {
         _ProfileTab.subchats => [
           for (final c in subchats)
-            _ChatRow(
+            ChatListRow(
               chat: c,
+              onOpen: () => openChat(context, c.id),
               picking: false,
               picked: false,
               onPick: () {},
@@ -807,10 +808,10 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         SettingsRow.compact(
           icon: Icons.auto_awesome_outlined,
           title: s.chatModel,
-          value: _modelName(s, kind, _model),
+          value: chatModelName(s, kind, _model),
           onTap: changes
               ? () => _then(
-                  _chooseModel(
+                  chooseChatModel(
                     context,
                     kind,
                     _model,
@@ -826,7 +827,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
             value: _effort ?? s.chatDefault,
             onTap: changes
                 ? () => _then(
-                    _chooseEffort(
+                    chooseChatEffort(
                       context,
                       kind,
                       _effort,
@@ -844,7 +845,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
             value: permissionName(s, fitPermission(kind, _permission)),
             onTap: changes
                 ? () => _then(
-                    _choosePermission(
+                    chooseChatPermission(
                       context,
                       kind,
                       fitPermission(kind, _permission),
@@ -859,10 +860,10 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
           SettingsRow.compact(
             icon: Icons.account_circle_outlined,
             title: s.chatAccount,
-            value: _accountName(s, w, kind, _account),
+            value: chatAccountName(s, w, kind, _account),
             onTap: changes
                 ? () => _then(
-                    _chooseAccount(
+                    chooseChatAccount(
                       context,
                       worker: w,
                       kind: kind,
@@ -875,7 +876,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       ],
       // Only a chat hears of the limit; a terminal is left as it stops.
       if (chat.talks)
-        _ToggleRow(
+        ChatToggleRow(
           icon: Icons.update_rounded,
           title: s.chatCarryOnAlways,
           hint: s.chatCarryOnAlwaysHint,
@@ -912,10 +913,10 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         SettingsRow.compact(
           icon: Icons.badge_outlined,
           title: s.agentRoles,
-          value: _rolesLine(s, _roles),
+          value: chatRolesLine(s, _roles),
           onTap: changes
               ? () => _then(
-                  _chooseRoles(
+                  chooseChatRoles(
                     context,
                     chosen: _roles,
                     onToggle: (id) => setState(() {
@@ -937,13 +938,13 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         SettingsRow.compact(
           icon: Icons.playlist_add_check_rounded,
           title: s.permissionSets,
-          value: _namesOf(s, [
+          value: chatOptionNames(s, [
             for (final a in _agents.allowSets)
               if (_sets.contains(a.id)) a.name,
           ]),
           onTap: changes
               ? () => _then(
-                  _chooseMany(
+                  chooseChatOptions(
                     context,
                     title: s.permissionSets,
                     options: [
@@ -966,9 +967,9 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         SettingsRow.compact(
           icon: Icons.rule_rounded,
           title: s.agentRules,
-          value: _namesOf(s, [
+          value: chatOptionNames(s, [
             for (final r in _rules)
-              _ruleName(s, AgentRule(id: '', name: r.name, body: r.body)),
+              agentRuleName(s, AgentRule(id: '', name: r.name, body: r.body)),
           ]),
           onTap: changes ? () => _then(_chooseRules()) : null,
         ),
@@ -976,10 +977,10 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         SettingsRow.compact(
           icon: Icons.extension_outlined,
           title: s.chatPlugins,
-          value: _pluginsLine(s, kind, _plugins),
+          value: chatPluginsLine(s, kind, _plugins),
           onTap: changes
               ? () => _then(
-                  _choosePlugins(
+                  chooseChatPlugins(
                     context,
                     kind: kind,
                     plugins: _plugins,
@@ -992,10 +993,10 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         SettingsRow.compact(
           icon: Icons.school_outlined,
           title: s.chatSkills,
-          value: _namesOf(s, _skills),
+          value: chatOptionNames(s, _skills),
           onTap: changes
               ? () => _then(
-                  _chooseSkills(
+                  chooseChatSkills(
                     context,
                     kind: kind,
                     chosen: _skills,
@@ -1032,16 +1033,16 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       for (final (i, r) in orphans.indexed)
         if (_keep.contains(r)) 'o$i',
     };
-    return _chooseMany(
+    return chooseChatOptions(
       context,
       title: s.agentRules,
       options: [
         for (final rule in _agents.rules)
-          Option('r${rule.id}', _ruleName(s, rule)),
+          Option('r${rule.id}', agentRuleName(s, rule)),
         for (final (i, r) in orphans.indexed)
           Option(
             'o$i',
-            _ruleName(s, AgentRule(id: '', name: r.name, body: r.body)),
+            agentRuleName(s, AgentRule(id: '', name: r.name, body: r.body)),
           ),
       ],
       chosen: chosen,
@@ -1114,7 +1115,7 @@ class _AddRow extends StatelessWidget {
         child: Row(
           children: [
             SizedBox(
-              width: _RowShape.box,
+              width: ChatRowShape.box,
               child: Icon(Icons.add_rounded, color: p.muted),
             ),
             const SizedBox(width: 10),
@@ -1165,7 +1166,7 @@ class _SharedRow extends StatelessWidget {
         child: Row(
           children: [
             SizedBox(
-              width: _RowShape.box,
+              width: ChatRowShape.box,
               child: Center(child: lead),
             ),
             const SizedBox(width: 10),
@@ -1433,7 +1434,7 @@ class _ChatSubsScreenState extends State<_ChatSubsScreen> {
                 builder: (context, gutter) => ListView(
                   padding: EdgeInsets.fromLTRB(20 + gutter, 0, 20 + gutter, 24),
                   children: [
-                    _SubscriptionsList(
+                    ChatSubscriptionsList(
                       subs: _subs,
                       watched: widget.watched,
                       onOpen: _open,

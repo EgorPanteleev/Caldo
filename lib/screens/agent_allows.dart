@@ -1,4 +1,4 @@
-part of 'agents_screen.dart';
+part of 'agent_catalog_screens.dart';
 
 /// What Claude may do in every chat without asking (`agent_allows`):
 /// Claude Code's own allow rules, kept on the server and given to each

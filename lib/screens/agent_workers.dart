@@ -1,4 +1,4 @@
-part of 'agents_screen.dart';
+part of 'agent_catalog_screens.dart';
 
 class WorkersScreen extends StatefulWidget {
   const WorkersScreen({super.key, this.accountId});

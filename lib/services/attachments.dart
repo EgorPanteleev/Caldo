@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -93,6 +94,16 @@ class Attachments {
   /// Whether [a]'s copy is on this phone. A task restored from a backup
   /// made elsewhere names files that never came with it.
   bool has(Attachment a) => fileOf(a)?.existsSync() ?? false;
+
+  /// [a]'s copy deleted, with the folder it was made in: it was the chat's
+  /// to send, not a task's to keep.
+  void discardChatCopy(Attachment a) {
+    final folder = fileOf(a)?.parent;
+    if (folder == null) return;
+    unawaited(
+      folder.delete(recursive: true).then((_) {}, onError: (Object _) {}),
+    );
+  }
 
   /// Has the user pick photos or files, or take a photo, and copies them in.
   /// Nothing comes back when they back out.

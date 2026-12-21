@@ -1,23 +1,4 @@
-part of 'agents_screen.dart';
-
-/// The colour [project] wears.
-Color _projectColour(AgentProject project) =>
-    ListStyle.byId(project.colour).color;
-
-/// The colour [chat] wears in the list: its project's as it is now, else
-/// as it was when the chat began; null for a chat in none.
-Color? _chatColour(Chat chat) {
-  final project = Agents.instance.project(chat.projectId);
-  if (project != null) return _projectColour(project);
-  if (chat.projectName == null && chat.projectColour == null) return null;
-  return ListStyle.byId(chat.projectColour).color;
-}
-
-/// [chat]'s project's name: as it is now, else as it was.
-String? _chatProjectName(Chat chat) {
-  final project = Agents.instance.project(chat.projectId);
-  return project != null ? project.name.trim() : chat.projectName;
-}
+part of 'agent_catalog_screens.dart';
 
 class _Dot extends StatelessWidget {
   final Color colour;
@@ -143,7 +124,7 @@ class _ProjectRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     final s = S.of(context);
-    final colour = _projectColour(project);
+    final colour = agentProjectColour(project);
     final about = [project.instructions, project.context]
         .map((w) => w.trim())
         .firstWhere(
@@ -307,7 +288,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
     final out = <String>{};
     for (final w in _agents.workers) {
       for (final d in w.dirs) {
-        final short = _NewChatScreenState._short(w, d);
+        final short = shortWorkerPath(w, d);
         if (short != '~') out.add(short);
       }
     }
@@ -408,9 +389,9 @@ class _ProjectScreenState extends State<ProjectScreen> {
                     24 + KeyboardGap.of(context),
                   ),
                   children: [
-                    _Section(s.projectName),
-                    _Field(controller: _name),
-                    _Section(s.projectColour),
+                    AgentFormSection(s.projectName),
+                    AgentFormField(controller: _name),
+                    AgentFormSection(s.projectColour),
                     ColourSelector(
                       value: _colour,
                       sample: _name.text.trim().isEmpty
@@ -418,14 +399,14 @@ class _ProjectScreenState extends State<ProjectScreen> {
                           : _name.text.trim(),
                       onChanged: (id) => setState(() => _colour = id),
                     ),
-                    _Section(s.contextInstructions),
-                    _Field(
+                    AgentFormSection(s.contextInstructions),
+                    AgentFormField(
                       controller: _instructions,
                       hint: s.projectInstructionsHint,
                       lines: 8,
                     ),
-                    _Section(s.contextProject),
-                    _Field(
+                    AgentFormSection(s.contextProject),
+                    AgentFormField(
                       controller: _context,
                       hint: s.projectContextHint,
                       lines: 14,
@@ -446,8 +427,8 @@ class _ProjectScreenState extends State<ProjectScreen> {
                         ),
                       ),
                     ),
-                    _Section(s.projectSources),
-                    _Field(
+                    AgentFormSection(s.projectSources),
+                    AgentFormField(
                       controller: _sources,
                       hint: '~/dev/src/Caldo',
                       lines: 4,
@@ -465,10 +446,10 @@ class _ProjectScreenState extends State<ProjectScreen> {
                     if (_offered case final offered
                         when offered.isNotEmpty) ...[
                       const SizedBox(height: 8),
-                      _Picks(
+                      AgentFormChoices(
                         children: [
                           for (final d in offered)
-                            _Pick(
+                            AgentFormChoice(
                               label: d,
                               icon: Icons.folder_outlined,
                               selected: lines.contains(d),
