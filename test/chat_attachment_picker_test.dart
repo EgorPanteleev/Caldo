@@ -213,6 +213,73 @@ void main() {
     expect(camera.disposed, 3);
   });
 
+  for (final pageFails in [false, true]) {
+    testWidgets(
+      pageFails
+          ? 'a failed resume page leaves the Gallery camera closed'
+          : 'the Gallery camera waits for the resumed page to lay out',
+      (tester) async {
+        final oldPlatform = CameraPlatform.instance;
+        final camera = _GalleryCamera();
+        CameraPlatform.instance = camera;
+        addTearDown(() => CameraPlatform.instance = oldPlatform);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        final resumedPage = Completer<Object?>();
+        var pages = 0;
+        var accessChecks = 0;
+        await show(tester, (call) async {
+          switch (call.method) {
+            case 'galleryPage':
+              return ++pages == 1 ? galleryOf(['1']) : resumedPage.future;
+            case 'cameraAccess':
+              accessChecks++;
+              return true;
+            default:
+              return null;
+          }
+        }, (_) {});
+        expect(find.byType(GalleryCameraPreview), findsOneWidget);
+        expect(camera.opened, 1);
+        expect(accessChecks, 1);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        await tester.pumpAndSettle();
+        expect(camera.disposed, 1);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(pages, 2);
+        expect(find.byType(GalleryCameraPreview), findsNothing);
+        expect(camera.opened, 1);
+        expect(accessChecks, 1);
+
+        if (pageFails) {
+          resumedPage.completeError(
+            PlatformException(code: 'galleryReadFailed'),
+          );
+        } else {
+          resumedPage.complete(galleryOf(['2']));
+        }
+        await tester.pumpAndSettle();
+        expect(
+          find.byType(GalleryCameraPreview),
+          pageFails ? findsNothing : findsOneWidget,
+        );
+        expect(camera.opened, pageFails ? 1 : 2);
+        expect(accessChecks, pageFails ? 1 : 2);
+
+        await tester.tap(find.byIcon(Icons.close));
+        await tester.pumpAndSettle();
+        expect(camera.disposed, camera.opened);
+      },
+    );
+  }
+
   testWidgets('gallery attaches only the confirmed photos in selection order', (
     tester,
   ) async {
@@ -911,7 +978,7 @@ class _GalleryCamera extends CameraPlatform {
     CameraDescription cameraDescription,
     MediaSettings? mediaSettings,
   ) async {
-    expect(mediaSettings?.enableAudio, isFalse);
+    expectSync(mediaSettings?.enableAudio, isFalse);
     return ++opened;
   }
 

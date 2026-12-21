@@ -113,8 +113,11 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    unawaited(_updateCamera());
-    if (state == AppLifecycleState.resumed && !_busy) _refresh();
+    if (state == AppLifecycleState.resumed && !_busy) {
+      unawaited(_refresh());
+    } else {
+      unawaited(_updateCamera());
+    }
   }
 
   Future<void> _updateCamera() {
@@ -132,18 +135,19 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   bool get _showCameraTile =>
       _access != null && _access != GalleryAccess.unsupported;
 
-  void _cameraVisibility(bool visible) {
-    if (visible == _cameraInView) return;
+  void _cameraVisibility(bool visible, int generation) {
+    if (generation != _generation || visible == _cameraInView) return;
     _cameraInView = visible;
     // Permission and texture changes must happen after the grid's layout.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_updateCamera());
+      if (mounted && generation == _generation) unawaited(_updateCamera());
     });
   }
 
   Future<void> _refresh() {
     setState(() {
       _generation++;
+      _cameraInView = false;
       _offset = 0;
       _more = true;
       _loading = false;
@@ -152,6 +156,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       if (_access != GalleryAccess.full) _selection.value = const [];
       _access = null;
     });
+    unawaited(_updateCamera());
     return _loadPage();
   }
 
@@ -571,6 +576,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     final tileWidth = (gridWidth - (columns - 1) * spacing) / columns;
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final pixels = (tileWidth * dpr).ceil().clamp(1, 384);
+    final generation = _generation;
     final grid = SliverGrid.builder(
       addAutomaticKeepAlives: false,
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -654,6 +660,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                                 math.max(0, constraints.overlap) <
                             tileWidth &&
                         constraints.remainingPaintExtent > 0,
+                    generation,
                   );
                   return grid;
                 },
