@@ -5,50 +5,17 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart'
-    show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/strings.dart';
 import '../utils/platform.dart';
+import 'android_update_installer.dart';
 import 'desktop.dart';
+import 'linux_update_installer.dart';
+import 'release_catalog.dart';
 
-/// A newer release than the one installed, and the file of it this phone
-/// should fetch — an APK, or on a desktop the program packed up.
-@immutable
-class Update {
-  final String version;
-  final Uri file;
-
-  /// SHA-256 from the official GitHub release asset metadata for Linux.
-  final String? linuxSha256;
-
-  /// What each release between the one installed and this one says about
-  /// itself, newest first — skipping a few versions shows all their notes.
-  final List<ReleaseNotes> notes;
-
-  /// Whether any of those releases is marked as one not to put off
-  /// ([Updates.urgentMark]): it stands in front of the whole app until it
-  /// is installed (`UpdateWall`).
-  final bool urgent;
-
-  const Update(
-    this.version,
-    this.file, {
-    this.linuxSha256,
-    this.notes = const [],
-    this.urgent = false,
-  });
-}
-
-/// A release's own words, as written on GitHub.
-@immutable
-class ReleaseNotes {
-  final String version;
-  final String text;
-
-  const ReleaseNotes(this.version, this.text);
-}
+export 'release_catalog.dart' show ReleaseNotes, Update;
 
 /// Where a download has got to, from nothing to all of it, or null while
 /// nothing is being downloaded.
@@ -68,7 +35,7 @@ enum UpdateCheck { available, current, failed, busy }
 /// and no token: the repository is public for exactly this reason, since an
 /// app that can read a private repository carries a key to it that anyone
 /// with the APK can take out. Android selects the processor's APK or a
-/// universal one. Linux selects [linuxFile] and installs it through
+/// universal one. Linux selects [ReleaseCatalog.linuxFile] and installs it through
 /// `Desktop.replaceWith`.
 ///
 /// The app checks only after `main` calls [enable]. Android's periodic job
@@ -82,19 +49,10 @@ class Updates {
   static final instance = Updates._();
 
   static const _channel = MethodChannel('caldo/updates');
-  static const _downloads = MethodChannel('caldo/update-download');
-  static const _downloadPoll = Duration(milliseconds: 500);
   // Every recent release rather than only the latest, so that notes and an
   // urgent mark on one in between are not lost on a phone that skipped it.
   static final _releases = Uri.parse(
     'https://api.github.com/repos/EgorPanteleev/Caldo/releases?per_page=20',
-  );
-
-  /// Written in a release's notes, marks it as one not to be put off. A
-  /// comment, so GitHub's page does not show it.
-  static final urgentMark = RegExp(
-    r'<!--\s*priority:\s*high\s*-->',
-    caseSensitive: false,
   );
 
   /// The last urgent release found, kept so that the app is barred from
@@ -111,13 +69,6 @@ class Updates {
   /// in front, which is most of the day on the desktop. Thirty an hour
   /// keeps well inside GitHub's sixty.
   static const _lookEvery = Duration(minutes: 2);
-
-  /// Where a release can be read about and fetched by hand.
-  static const _page = 'https://github.com/EgorPanteleev/Caldo/releases/tag';
-
-  /// The desktop's file in a release: the program's directory, packed
-  /// (`tool/package_linux.sh`).
-  static const linuxFile = 'Caldo-linux-x64.tar.gz';
 
   bool _enabled = false;
 
@@ -262,12 +213,13 @@ class Updates {
     final prefs = await SharedPreferences.getInstance();
     final info = await _info();
     if (info == null) throw StateError('No installed build information');
-    final installed = _installedVersion(info);
+    final installed = ReleaseCatalog.installedVersion(info);
     // The urgent release found before bars the app before GitHub has
     // answered, and whether or not it can.
     if (offered.value == null) {
       final kept = _unkeep(prefs.getString(_urgentKey));
-      if (kept != null && isNewer(kept.version, than: installed)) {
+      if (kept != null &&
+          ReleaseCatalog.isNewer(kept.version, than: installed)) {
         available.value = offered.value = kept;
       }
     }
@@ -322,7 +274,11 @@ class Updates {
   static Future<Map<String, String>> backgroundNotice(
     Map<String, Object?> info,
   ) async => _notice(
-    await _fetch(info, installed: _installedVersion(info), desktop: false),
+    await _fetch(
+      info,
+      installed: ReleaseCatalog.installedVersion(info),
+      desktop: false,
+    ),
   );
 
   static String _keep(Update update) => jsonEncode({
@@ -342,7 +298,7 @@ class Updates {
       return Update(
         map['version'] as String,
         Uri.parse(map['file'] as String),
-        linuxSha256: _sha256(map['linux_sha256']),
+        linuxSha256: ReleaseCatalog.linuxDigest(map['linux_sha256']),
         notes: [
           for (final n in map['notes'] as List<dynamic>)
             ReleaseNotes(n[0] as String, n[1] as String),
@@ -366,14 +322,6 @@ class Updates {
     offered.value = null;
   }
 
-  static final _versionPattern = RegExp(r'^\d+(?:\.\d+)*(?:\+\d+)?$');
-
-  static String _installedVersion(Map<String, Object?> info) {
-    final version = info['version'];
-    if (version is String && _versionPattern.hasMatch(version)) return version;
-    throw StateError('Invalid installed version');
-  }
-
   /// The newer release, or null when there is none; throws when that can't
   /// be found out.
   static Future<Update?> _fetch(
@@ -387,99 +335,14 @@ class Updates {
     // not a program for this one, and nor is one built for another
     // processor.
     final names = desktop
-        ? [if (Abi.current() == Abi.linuxX64) linuxFile]
-        : [apkFor(abi), 'Caldo-universal.apk'];
-    return pick(await _getReleases(), installed: installed, names: names);
+        ? [if (Abi.current() == Abi.linuxX64) ReleaseCatalog.linuxFile]
+        : [ReleaseCatalog.apkFor(abi), 'Caldo-universal.apk'];
+    return ReleaseCatalog.pick(
+      await _getReleases(),
+      installed: installed,
+      names: names,
+    );
   }
-
-  /// The newest of [releases] (GitHub's list) newer than [installed], with
-  /// the first of [names] it carries, or null if it is not newer or carries
-  /// none of them. Drafts and pre-releases don't count.
-  @visibleForTesting
-  static Update? pick(
-    List<dynamic> releases, {
-    required String installed,
-    required List<String> names,
-  }) {
-    final newer = <(String, Map<dynamic, dynamic>)>[
-      for (final r in releases)
-        if (r is Map && r['draft'] != true && r['prerelease'] != true)
-          if (_versionOf(r) case final String v
-              when isNewer(v, than: installed))
-            (v, r),
-    ]..sort((a, b) => _compareVersions(b.$1, a.$1));
-    for (final (version, release) in newer) {
-      final asset = _assetFor(release, names);
-      if (asset == null) continue;
-
-      // Include only releases the selected download would catch up through.
-      final bodies = [
-        for (final (v, r) in newer)
-          if (!isNewer(v, than: version))
-            if (r['body'] case final String body) (v, body),
-      ];
-      return Update(
-        version,
-        asset.file,
-        linuxSha256: asset.sha256,
-        notes: [
-          for (final (v, body) in bodies)
-            if (cleanNotes(body) case final text when text.isNotEmpty)
-              ReleaseNotes(v, text),
-        ],
-        urgent: bodies.any((b) => urgentMark.hasMatch(b.$2)),
-      );
-    }
-    return null;
-  }
-
-  static ({Uri file, String? sha256})? _assetFor(
-    Map<dynamic, dynamic> release,
-    List<String> names,
-  ) {
-    final assets = release['assets'];
-    if (assets is! List) return null;
-    for (final name in names) {
-      for (final asset in assets.whereType<Map>()) {
-        if (asset['name'] != name) continue;
-        final download = asset['browser_download_url'];
-        final file = download is String ? Uri.tryParse(download) : null;
-        if (file == null || !file.isScheme('https') || file.host.isEmpty) {
-          continue;
-        }
-        final digest = asset['digest'];
-        final sha256 =
-            name == linuxFile &&
-                digest is String &&
-                digest.startsWith('sha256:')
-            ? _sha256(digest.substring(7))
-            : null;
-        return (file: file, sha256: sha256);
-      }
-    }
-    return null;
-  }
-
-  static String? _sha256(Object? raw) =>
-      raw is String && RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(raw)
-      ? raw.toLowerCase()
-      : null;
-
-  static String? _versionOf(Map<dynamic, dynamic> release) {
-    final tag = release['tag_name'];
-    if (tag is! String) return null;
-    final version = tag.startsWith('v') ? tag.substring(1) : tag;
-    return _versionPattern.hasMatch(version) ? version : null;
-  }
-
-  /// A release's notes as they read on its page: without comments (the
-  /// [urgentMark] among them), Windows line ends, or blank lines at either
-  /// end.
-  @visibleForTesting
-  static String cleanNotes(String body) => body
-      .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
-      .replaceAll('\r', '')
-      .trim();
 
   /// Installs [update], noting in [hitch] what stopped it. A tap while a
   /// download is under way does nothing.
@@ -490,17 +353,16 @@ class Updates {
 
   Future<void> _restoreDownload() async {
     try {
-      final saved = await _downloads.invokeMapMethod<String, Object?>(
-        'current',
-      );
+      final saved = await AndroidUpdateInstaller.current();
       if (saved == null) return;
-      final id = saved['id'] as int;
-      final update = _unkeep(saved['update'] as String?);
+      final (:id, :savedUpdate) = saved;
+      final update = _unkeep(savedUpdate);
       if (update == null) return;
       // Android can replace Caldo before it retires the queued download.
       final installed = await this.installed();
-      if (installed != null && !isNewer(update.version, than: installed)) {
-        await _downloads.invokeMethod<void>('clear', {'id': id});
+      if (installed != null &&
+          !ReleaseCatalog.isNewer(update.version, than: installed)) {
+        await AndroidUpdateInstaller.clear(id);
         return;
       }
       available.value = offered.value = update;
@@ -516,9 +378,19 @@ class Updates {
     hitch.value = null;
     try {
       if (onDesktop) {
-        await _installDesktop(update);
+        await LinuxUpdateInstaller.install(
+          update,
+          directory: () async => (await _info())?['dir'] as String?,
+          onProgress: (value) => progress.value = value,
+        );
       } else {
-        await _installAndroid(update, downloadId: downloadId);
+        final started = await AndroidUpdateInstaller.install(
+          update,
+          savedUpdate: _keep(update),
+          downloadId: downloadId,
+          onProgress: (value) => progress.value = value,
+        );
+        if (!started) hitch.value = InstallHitch.allow;
       }
     } catch (error) {
       debugPrint('Could not start a Caldo update: $error');
@@ -526,140 +398,6 @@ class Updates {
     } finally {
       progress.value = null;
       _starting = false;
-    }
-  }
-
-  Future<void> _installAndroid(Update update, {int? downloadId}) async {
-    progress.value = 0;
-    String? path;
-    if (downloadId == null) {
-      final started = (await _downloads.invokeMapMethod<String, Object?>(
-        'begin',
-        {
-          'version': update.version,
-          'url': '${update.file}',
-          'update': _keep(update),
-        },
-      ))!;
-      path = started['path'] as String?;
-      downloadId = started['id'] as int?;
-    }
-    while (path == null) {
-      await _waitForForeground();
-      final status = (await _downloads.invokeMapMethod<String, Object?>(
-        'status',
-        {'id': downloadId!},
-      ))!;
-      path = status['path'] as String?;
-      if (path == null) {
-        progress.value = (status['progress'] as num).toDouble();
-        await Future<void>.delayed(_downloadPoll);
-      }
-    }
-    // The download can finish while Caldo is hidden. Android's installer
-    // needs the visible activity to show its confirmation.
-    await _waitForForeground();
-    final outcome = await _channel.invokeMethod<String>('install', {
-      'path': path,
-      'words': {
-        'title': S.current.updateInstalled(update.version),
-        'text': S.current.tapToOpen,
-        'channel': S.current.updatesChannel,
-      },
-    });
-    if (downloadId != null) {
-      await _downloads.invokeMethod<void>('clear', {'id': downloadId});
-    }
-    if (outcome != 'started') hitch.value = InstallHitch.allow;
-  }
-
-  Future<void> _waitForForeground() async {
-    final binding = WidgetsBinding.instance;
-    while (binding.lifecycleState != AppLifecycleState.resumed) {
-      final resumed = Completer<void>();
-      final listener = AppLifecycleListener(onResume: resumed.complete);
-      try {
-        await resumed.future;
-      } finally {
-        listener.dispose();
-      }
-    }
-  }
-
-  /// Unpacks the program over the installed one if its directory can be
-  /// updated. A package-managed copy opens the release page instead.
-  Future<void> _installDesktop(Update update) async {
-    final linuxSha256 = update.linuxSha256;
-    if (linuxSha256 == null || !await Desktop.canUpdate()) {
-      await Desktop.open('$_page/v${update.version}');
-      return;
-    }
-    final info = await _info();
-    final dir = info?['dir'] as String?;
-    if (dir == null) throw StateError('no download directory');
-    final file = File('$dir/Caldo-${update.version}.tar.gz');
-
-    if (!file.existsSync()) {
-      // Whatever an earlier update left behind goes first: each is twenty
-      // megabytes of a version that is either installed already or never
-      // will be.
-      final folder = Directory(dir)..createSync(recursive: true);
-      for (final old in folder.listSync()) {
-        if (old is File) old.deleteSync();
-      }
-      final partial = File('${file.path}.part');
-      progress.value = 0;
-      try {
-        final client = HttpClient()
-          ..connectionTimeout = const Duration(seconds: 10);
-        try {
-          final request = await client.getUrl(update.file);
-          final response = await request.close();
-          if (response.statusCode != 200) {
-            throw HttpException('download failed: ${response.statusCode}');
-          }
-          final total = response.contentLength;
-          var received = 0;
-          final sink = partial.openWrite();
-          try {
-            // A connection that stops sending without closing would hold
-            // the prompt at its last percent for good.
-            await for (final chunk in response.timeout(
-              const Duration(seconds: 30),
-            )) {
-              sink.add(chunk);
-              received += chunk.length;
-              if (total > 0) progress.value = received / total;
-            }
-          } finally {
-            await sink.close();
-          }
-          // A connection dropped early ends the stream as if it were done.
-          // Renamed into place, that half of a bundle was taken for a finished
-          // download on every tap after, and every install of it failed.
-          if (total > 0 && received != total) {
-            throw HttpException('download cut short: $received of $total');
-          }
-        } finally {
-          client.close(force: true);
-        }
-        // Renamed into place only once it is whole, so a download cut off
-        // half way is never mistaken for one that finished.
-        await partial.rename(file.path);
-      } finally {
-        progress.value = null;
-      }
-    }
-
-    try {
-      // Ends this program; the new one opens in its place.
-      if (!await Desktop.replaceWith(file.path, linuxSha256)) {
-        await Desktop.open('$_page/v${update.version}');
-      }
-    } on FileSystemException {
-      // Not a download worth keeping: the next tap fetches it again.
-      if (file.existsSync()) file.deleteSync();
-      rethrow;
     }
   }
 
@@ -705,35 +443,6 @@ class Updates {
       client.close(force: true);
     }
   }
-
-  /// Whether [version] comes after [than], read as dotted numbers — so 1.3.10
-  /// is after 1.3.9, which comparing them as text gets backwards.
-  @visibleForTesting
-  static bool isNewer(String version, {required String than}) =>
-      _compareVersions(version, than) > 0;
-
-  static int _compareVersions(String version, String than) {
-    List<int> parts(String v) => [
-      for (final p in v.split('+').first.split('.')) int.tryParse(p) ?? 0,
-    ];
-    final a = parts(version);
-    final b = parts(than);
-    for (var i = 0; i < a.length || i < b.length; i++) {
-      final x = i < a.length ? a[i] : 0;
-      final y = i < b.length ? b[i] : 0;
-      if (x != y) return x.compareTo(y);
-    }
-    return 0;
-  }
-
-  /// Which of a release's three APKs is built for a phone whose processor
-  /// Android names [abi].
-  @visibleForTesting
-  static String apkFor(String abi) => switch (abi) {
-    'arm64-v8a' => 'Caldo-arm64.apk',
-    'armeabi-v7a' => 'Caldo-armv7.apk',
-    _ => 'Caldo-universal.apk',
-  };
 }
 
 class _ReleaseStatus implements Exception {
