@@ -596,6 +596,7 @@ class S {
   String get chatEdited => _word('chatEdited');
   String chatEditedNote(String text) => _fill('chatEditedNote', {'text': text});
   String get chatEditing => _word('chatEditing');
+  String get chatReply => _word('chatReply');
   String get chatCopy => _word('chatCopy');
   String get chatCopied => _word('chatCopied');
   String get chatReaction => _word('chatReaction');

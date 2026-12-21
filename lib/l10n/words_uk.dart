@@ -802,6 +802,7 @@ const Map<String, Object> uk = {
   'chatEdited': "змінено",
   'chatEditedNote': "Змінено: «{text}»",
   'chatEditing': "Редагування",
+  'chatReply': "Відповісти",
   'chatCopy': "Копіювати",
   'chatCopied': "Скопійовано",
   'chatReaction': "Реакція",

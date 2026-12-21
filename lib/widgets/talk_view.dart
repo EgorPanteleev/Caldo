@@ -30,7 +30,7 @@ import 'surface_places.dart';
 typedef TalkMark = ({String id, DateTime at, Widget line});
 
 /// A chat with an agent as a chat: the user's words on the right, the
-/// agent's answers across the width in Markdown, each tool it used as one
+/// agent's messages on the left in Markdown, each tool it used as one
 /// line that opens to what it did, questions of permission with their
 /// buttons — the same for Claude and Codex, whatever their terminals look
 /// like.
@@ -81,6 +81,9 @@ class TalkView extends StatefulWidget {
   /// item at the foot.
   final List<TalkMark> marks;
 
+  /// Whether this chat can take a reply from its composer.
+  final bool canReply;
+
   /// Opens the actions for a message.
   final void Function(ChatItem item, BuildContext bubble, bool read)? onMessage;
 
@@ -104,6 +107,7 @@ class TalkView extends StatefulWidget {
     this.unread,
     this.marks = const [],
     this.onMessage,
+    this.canReply = false,
     this.wrapScroll,
   });
 
@@ -646,7 +650,7 @@ class _TalkViewState extends State<TalkView>
                   _Spaced(
                     key: ValueKey('w$id'),
                     top: 14,
-                    child: _Answer(text: text, writing: true),
+                    child: _IncomingMessage(feed: feed, text: '$text ▍'),
                   ),
                 if (widget.working && pieces.isEmpty)
                   const _Spaced(top: 14, child: _Working()),
@@ -694,7 +698,7 @@ class _TalkViewState extends State<TalkView>
   }
 
   /// [list]'s item [i], spaced from the one above it: tools in a run sit
-  /// close, as one block of work. With [stamp], when it was said under it.
+  /// close, as one block of work.
   Widget _tile(List<ChatItem> list, int i, int live, bool stamp) {
     final item = list[i];
     final layout = _layout;
@@ -793,7 +797,7 @@ class _TalkViewState extends State<TalkView>
         caption: item.text,
         at: at,
         stamp: stamp,
-        onActions: _reactionActions(item, i),
+        onActions: _messageActions(item, i),
       );
       return _Spaced(
         key: ValueKey(item.id),
@@ -813,25 +817,23 @@ class _TalkViewState extends State<TalkView>
         ),
       );
     }
-    final shown = _shown(item, i, live);
-    final actions = item.kind == 'user' && item.body['sender'] is! Map
-        ? null // The outgoing bubble provides its own anchor.
-        : _reactionActions(item, i);
-    final message = actions == null
-        ? shown
-        : _MessageActions(onActions: actions, child: shown);
+    final message = item.kind == 'text'
+        ? _IncomingMessage(
+            feed: widget.feed,
+            text: item.text,
+            files: files,
+            at: stamp ? at : null,
+            onActions: _messageActions(item, i),
+          )
+        : _shown(item, i, live);
     return _Spaced(
       key: ValueKey(item.id),
       top: above == null ? 0 : (close ? 4 : 14),
-      // The user's own words carry their time inside their bubble.
       child: _withReaction(
         item,
         i,
-        stamp &&
-                at != null &&
-                !_carriedOn(item) &&
-                !(item.kind == 'user' && item.body['sender'] is! Map)
-            ? _Stamped(at: at, right: false, child: message)
+        item.kind == 'user' && item.body['sender'] is Map && at != null
+            ? _Stamped(at: at, child: message)
             : message,
       ),
     );
@@ -843,18 +845,24 @@ class _TalkViewState extends State<TalkView>
     return (origin: from.origin, motion: _sendMotion);
   }
 
-  ValueChanged<BuildContext>? _reactionActions(ChatItem item, int i) =>
+  ValueChanged<BuildContext>? _messageActions(ChatItem item, int i) =>
       widget.onMessage != null &&
-          widget.feed.canReact(item) &&
+          (item.kind == 'text' || item.kind == 'user') &&
           !_carriedOn(item) &&
-          item.body['edit'] == null
+          item.body['edit'] == null &&
+          (widget.canReply ||
+              item.text.trim().isNotEmpty ||
+              widget.feed.canReact(item) ||
+              (item.kind == 'user' &&
+                  item.body['sender'] is! Map &&
+                  item.at != null))
       ? (bubble) => widget.onMessage!(item, bubble, _layout.answered(i))
       : null;
 
   Widget _withReaction(ChatItem item, int i, Widget message) {
     final emoji = item.reaction?.emoji;
     if (emoji == null) return message;
-    final actions = _reactionActions(item, i);
+    final actions = _messageActions(item, i);
     final right = item.kind == 'user' && item.body['sender'] is! Map;
     final p = AppTheme.of(context);
     return Column(
@@ -905,18 +913,8 @@ class _TalkViewState extends State<TalkView>
       pending: TalkFeed.pending(item),
       edited: item.body['edited'] == true,
       lift: _liftFor(item.id),
-      onTap: widget.onMessage == null || item.body['sender'] is Map
-          ? null
-          : (bubble) => widget.onMessage!(item, bubble, _layout.answered(i)),
+      onTap: _messageActions(item, i),
     ),
-    'text' when item.body['files'] is List => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _ChatAttachments(feed: widget.feed, files: item.body['files']),
-        if (item.text.isNotEmpty) _Answer(text: item.text),
-      ],
-    ),
-    'text' => _Answer(text: item.text),
     'thinking' => _Thinking(
       text: item.text,
       open: _open.contains(item.id),
@@ -1113,22 +1111,19 @@ String _time(BuildContext context, DateTime at) =>
 /// of a selection, so words copied from the chat come without times.
 class _Stamped extends StatelessWidget {
   final DateTime at;
-  final bool right;
   final Widget child;
 
-  const _Stamped({required this.at, required this.right, required this.child});
+  const _Stamped({required this.at, required this.child});
 
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     return Column(
-      crossAxisAlignment: right
-          ? CrossAxisAlignment.end
-          : CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         child,
         Padding(
-          padding: EdgeInsets.only(top: 4, left: right ? 0 : 2, right: 6),
+          padding: EdgeInsets.only(top: 4, left: 2, right: 6),
           child: SelectionContainer.disabled(
             child: Text(
               _time(context, at),
@@ -1377,7 +1372,10 @@ class _Said extends StatelessWidget {
         ),
       ),
     );
-    return event ? card : _bubble(right: false, child: card);
+    final message = onTap == null
+        ? card
+        : _MessageActions(onActions: onTap!, child: card);
+    return event ? message : _bubble(right: false, child: message);
   }
 
   Widget _bubble({required bool right, required Widget child}) {
@@ -1855,10 +1853,7 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              if (hasCaption && widget.right)
-                                _MessageWords(text: caption)
-                              else if (hasCaption)
-                                _Answer(text: caption),
+                              if (hasCaption) _MessageWords(text: caption),
                               if (stamp != null)
                                 Align(
                                   alignment: Alignment.centerRight,
@@ -1895,16 +1890,74 @@ class _ChatPhotoState extends State<_ChatPhoto> {
   }
 }
 
-/// The agent's words, across the width; [writing] while they come.
-class _Answer extends StatelessWidget {
+/// Completed and streaming agent messages share the same left-hand bubble.
+class _IncomingMessage extends StatelessWidget {
+  final TalkFeed feed;
   final String text;
-  final bool writing;
+  final Object? files;
+  final DateTime? at;
+  final ValueChanged<BuildContext>? onActions;
 
-  const _Answer({required this.text, this.writing = false});
+  const _IncomingMessage({
+    required this.feed,
+    required this.text,
+    this.files,
+    this.at,
+    this.onActions,
+  });
 
   @override
-  Widget build(BuildContext context) =>
-      MarkdownText(writing ? '$text ▍' : text);
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    final at = this.at;
+    final stamp = at == null
+        ? null
+        : SelectionContainer.disabled(
+            child: Text(
+              _time(context, at),
+              style: TextStyle(color: p.faint, fontSize: 11.5),
+            ),
+          );
+    final files = this.files;
+    final bubble = SurfaceBox(
+      surface: Surface.chatCards,
+      colour: p.panel,
+      radius: const BorderRadius.only(
+        topLeft: Radius.circular(6),
+        topRight: Radius.circular(18),
+        bottomLeft: Radius.circular(18),
+        bottomRight: Radius.circular(18),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(13, 9, 12, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (files is List && files.isNotEmpty) ...[
+              _ChatAttachments(feed: feed, files: files),
+              if (text.isNotEmpty) const SizedBox(height: 4),
+            ],
+            if (text.isNotEmpty)
+              _MessageWords(text: text, stamp: stamp)
+            else
+              ?stamp,
+          ],
+        ),
+      ),
+    );
+    final actions = onActions;
+    return FractionallySizedBox(
+      alignment: Alignment.centerLeft,
+      widthFactor: 0.94,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: actions == null
+            ? bubble
+            : _MessageActions(onActions: actions, child: bubble),
+      ),
+    );
+  }
 }
 
 class _Thinking extends StatelessWidget {

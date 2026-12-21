@@ -750,6 +750,7 @@ const Map<String, Object> tr = {
   'chatEdited': "düzenlendi",
   'chatEditedNote': "Düzenlendi: “{text}”",
   'chatEditing': "Düzenleniyor",
+  'chatReply': "Yanıtla",
   'chatCopy': "Kopyala",
   'chatCopied': "Kopyalandı",
   'chatReaction': "Tepki",
