@@ -627,6 +627,7 @@ const Map<String, Object> fr = {
       "{name} est hors ligne depuis {when}. Ce que vous envoyez ici attend que son worker tourne à nouveau.",
   'chatAwaySent':
       "{name} est hors ligne. Votre message ira à l'agent quand son worker tournera à nouveau.",
+  'chatRetrySend': "Réessayer l’envoi",
   'chatSendFailed':
       "Le message n'a pas pu être envoyé. Vérifiez la connexion et réessayez.",
   'chatOther': "Autre…",

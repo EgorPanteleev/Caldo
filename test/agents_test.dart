@@ -1738,15 +1738,32 @@ IFS= read -r unused
         at: before.add(const Duration(minutes: 1)),
       ),
       ChatItem(
-        id: 'u2',
+        id: 'event',
         seq: 4,
+        kind: 'user',
+        body: const {
+          'text': 'Project event',
+          'sender': {'title': 'Build', 'event': 'finished'},
+        },
+        at: before.add(const Duration(minutes: 2)),
+      ),
+      ChatItem(
+        id: 'carry',
+        seq: 5,
+        kind: 'user',
+        body: {'text': CarryOn.words},
+        at: before.add(const Duration(minutes: 3)),
+      ),
+      ChatItem(
+        id: 'u2',
+        seq: 6,
         kind: 'user',
         body: const {'text': 'Thanks'},
         at: today,
       ),
       ChatItem(
         id: 'm3',
-        seq: 5,
+        seq: 7,
         kind: 'text',
         body: const {'text': 'On it'},
         at: today,
@@ -1776,6 +1793,8 @@ IFS= read -r unused
     // one between its tools; the turn still going has none yet.
     expect(find.text('14:30'), findsOneWidget);
     expect(find.text('14:31'), findsOneWidget);
+    expect(find.text('14:32'), findsOneWidget);
+    expect(find.text('14:33'), findsNothing);
     expect(find.text('09:05'), findsOneWidget);
     // In the user's own bubble, with two ticks once the agent answered.
     expect(
@@ -7401,7 +7420,7 @@ IFS= read -r unused
       List<Map<String, dynamic>> items = const [],
       String id = 'begun-chat',
       List<String>? sent,
-      bool Function()? refuseSend,
+      FutureOr<bool> Function()? refuseSend,
       bool wide = false,
     }) async {
       final agents = Agents.instance;
@@ -7429,7 +7448,7 @@ IFS= read -r unused
             final table = request.url.pathSegments.last;
             if (table == 'chat_in' && request.method == 'POST') {
               sent?.add(jsonDecode(request.body)['data'] as String);
-              if (refuseSend?.call() == true) {
+              if (await refuseSend?.call() == true) {
                 return http.Response(
                   '{"message":"Unavailable"}',
                   503,
@@ -7612,6 +7631,83 @@ IFS= read -r unused
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets('a delayed reply failure keeps the newer quote and draft', (
+      tester,
+    ) async {
+      final s = S.forCode('en');
+      final failure = Completer<bool>();
+      final sent = <String>[];
+      var firstSend = true;
+      const a = 'Question about the first file';
+      const b = 'Question about the second file';
+      const answerA = 'Use the old version.';
+      const answerB = 'Use the new version.';
+      await openBegun(
+        tester,
+        id: 'delayed-reply-failure',
+        sent: sent,
+        refuseSend: () {
+          if (!firstSend) return false;
+          firstSend = false;
+          return failure.future;
+        },
+        items: [
+          for (final (i, question) in [a, b].indexed)
+            {
+              'id': 'question-$i',
+              'seq': i + 1,
+              'kind': 'text',
+              'body': {'text': question},
+            },
+        ],
+      );
+
+      Future<void> replyTo(String question, String answer) async {
+        await tester.tap(saidInTalk(question));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.text(s.chatReply));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.enterText(draftField, answer);
+        await tester.pump();
+      }
+
+      await replyTo(a, answerA);
+      await sendDraft(tester);
+      const first = '> $a\n\n$answerA';
+      const second = '> $b\n\n$answerB';
+      expect(sent, [first]);
+
+      await replyTo(b, answerB);
+      await tester.runAsync(() async {
+        failure.complete(true);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump();
+      expect(draftOf(tester).text, answerB);
+      expect(Agents.instance.replyDraftOf('delayed-reply-failure').value, b);
+      expect(find.text(answerA), findsOneWidget);
+      expect(find.text(s.chatSendFailed), findsOneWidget);
+
+      ScaffoldMessenger.of(tester.element(draftField)).hideCurrentSnackBar();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byTooltip(s.chatRetrySend));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      expect(sent, [first, first]);
+      expect(find.byTooltip(s.chatRetrySend), findsNothing);
+      expect(draftOf(tester).text, answerB);
+      expect(Agents.instance.replyDraftOf('delayed-reply-failure').value, b);
+
+      await sendDraft(tester);
+      expect(sent, [first, first, second]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     for (final reducedMotion in [false, true]) {
       testWidgets(

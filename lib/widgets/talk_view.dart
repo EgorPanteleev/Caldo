@@ -832,7 +832,11 @@ class _TalkViewState extends State<TalkView>
       child: _withReaction(
         item,
         i,
-        item.kind == 'user' && item.body['sender'] is Map && at != null
+        stamp &&
+                at != null &&
+                !_carriedOn(item) &&
+                item.kind != 'text' &&
+                !(item.kind == 'user' && item.body['sender'] is! Map)
             ? _Stamped(at: at, child: message)
             : message,
       ),

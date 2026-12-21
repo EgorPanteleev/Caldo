@@ -581,6 +581,8 @@ enum ChatSendStatus { sending, queued }
 /// A rule as a chat keeps it: its words when it was chosen for the chat.
 typedef ChatRule = ({String name, String body});
 
+typedef FailedChatReply = ({String text, String? quote, DateTime? at});
+
 /// A message left for a chat to be told at [at]: kept on the server until
 /// the chat's worker says it, so it goes while the phone is away.
 @immutable
@@ -1131,6 +1133,7 @@ class Agents extends ChangeNotifier {
 
   final _drafts = <String, ValueNotifier<String>>{};
   final _replyDrafts = <String, ValueNotifier<String?>>{};
+  final _failedReplies = <String, ValueNotifier<List<FailedChatReply>>>{};
 
   /// Unsent text kept on this device while the app is open.
   ValueNotifier<String> draftOf(String chat) =>
@@ -1138,6 +1141,9 @@ class Agents extends ChangeNotifier {
 
   ValueNotifier<String?> replyDraftOf(String chat) =>
       _replyDrafts.putIfAbsent(chat, () => ValueNotifier(null));
+
+  ValueNotifier<List<FailedChatReply>> failedRepliesOf(String chat) =>
+      _failedReplies.putIfAbsent(chat, () => ValueNotifier(const []));
 
   SupabaseClient? get _client => clientForTest ?? Account.instance.client;
 
@@ -3363,6 +3369,7 @@ class Agents extends ChangeNotifier {
       _letGo(_unmade.remove(chat)?.files ?? const []);
       _drafts.remove(chat);
       _replyDrafts.remove(chat);
+      _failedReplies.remove(chat);
       _unheard.remove(chat);
       _forgetChat(chat);
       _chatRows.remove(chat);

@@ -628,6 +628,7 @@ const Map<String, Object> it = {
       "{name} è offline da {when}. Ciò che invii qui aspetta che il suo worker torni attivo.",
   'chatAwaySent':
       "{name} è offline. Il messaggio arriverà all'agente quando il suo worker tornerà attivo.",
+  'chatRetrySend': "Riprova l’invio",
   'chatSendFailed':
       "Impossibile inviare il messaggio. Controlla la connessione e riprova.",
   'chatOther': "Altro…",

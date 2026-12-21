@@ -3090,6 +3090,7 @@ class _ChatScreenState extends State<ChatScreen> {
   double? _compactComposerHeight;
   late final ValueNotifier<String> _draft;
   late final ValueNotifier<String?> _replyDraft;
+  late final ValueNotifier<List<FailedChatReply>> _failedReplies;
   ChatFeed? _feed;
   TalkFeed? _talk;
   bool _checkedEntrance = false;
@@ -3114,6 +3115,7 @@ class _ChatScreenState extends State<ChatScreen> {
     super.initState();
     _draft = _agents.draftOf(widget.chat)..addListener(_restoreDraft);
     _replyDraft = _agents.replyDraftOf(widget.chat);
+    _failedReplies = _agents.failedRepliesOf(widget.chat);
     _lastChat = _chat;
     _restoreDraft();
     _files = widget.files;
@@ -3400,12 +3402,13 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     // A held chat's, in its terminal or not, wait under its first message.
-    await _sendLine(
+    final sent = await _sendLine(
       text,
       quote: quote,
       over: over,
       onLocalMessage: onLocalMessage,
     );
+    if (!sent) _restoreFailedLine(text, quote);
   }
 
   /// Send the excerpt as ordinary Markdown so it follows the message through
@@ -3429,9 +3432,8 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   /// [text] sent: while the chat's computer is away it waits on the server
-  /// for its worker, and the user is told so; if even that fails, it is
-  /// put back in the field rather than lost.
-  Future<void> _sendLine(
+  /// for its worker, and the user is told whether it was queued.
+  Future<bool> _sendLine(
     String text, {
     String? quote,
     TalkFeed? over,
@@ -3449,33 +3451,72 @@ class _ChatScreenState extends State<ChatScreen> {
         onLocalMessage: onLocalMessage,
       );
     } catch (_) {
-      // Into the chat's draft, which outlives this screen: back in the
-      // field now or when the chat is opened again, ahead of anything
-      // written since.
-      _restoreFailedLine(text, quote);
       if (messenger?.mounted ?? false) {
         messenger!.showSnackBar(SnackBar(content: Text(s.chatSendFailed)));
       }
-      return;
+      return false;
     }
     if (away != null && (messenger?.mounted ?? false)) {
       messenger!.showSnackBar(
         SnackBar(content: Text(s.chatAwaySent(away.name))),
       );
     }
+    return true;
   }
 
-  void _restoreFailedLine(String text, String? quote) {
+  void _restoreFailedLine(String text, String? quote, {DateTime? at}) {
     final since = _draft.value;
-    if (quote != null && since.isEmpty && _replyDraft.value == null) {
-      _replyDraft.value = quote;
-    } else {
-      text = _withQuote(text, quote);
+    if (_editing != null ||
+        _replyDraft.value != null ||
+        (quote != null && (since.isNotEmpty || _files.isNotEmpty))) {
+      // A quote applies to everything in its composer. Keep the failed
+      // message and its own quote together when there is another draft.
+      _failedReplies.value = [
+        ..._failedReplies.value,
+        (text: text, quote: quote, at: at),
+      ];
+      return;
     }
+    if (quote != null) _replyDraft.value = quote;
     if (since != text && !since.startsWith('$text\n')) {
       _draft.value = since.isEmpty ? text : '$text\n$since';
     }
   }
+
+  Future<void> _retryFailedReply(List<FailedChatReply> displayed) async {
+    if (!identical(_failedReplies.value, displayed)) return;
+    final reply = displayed.first;
+    _failedReplies.value = displayed.sublist(1);
+    final at = reply.at;
+    final sent = at == null
+        ? await _sendLine(reply.text, quote: reply.quote, over: _talk)
+        : await _saveLater(_withQuote(reply.text.trim(), reply.quote), at);
+    if (!sent) _failedReplies.value = [reply, ..._failedReplies.value];
+  }
+
+  Widget _failedReplyBar(S s) => ValueListenableBuilder(
+    valueListenable: _failedReplies,
+    builder: (context, replies, _) {
+      if (replies.isEmpty) return const SizedBox.shrink();
+      final reply = replies.first;
+      return _MessageContextBar(
+        text: reply.text,
+        label: s.chatFailed,
+        icon: Icons.error_outline_rounded,
+        details: _withQuote(reply.text, reply.quote),
+        action: IconButton(
+          tooltip: s.chatRetrySend,
+          icon: const Icon(Icons.refresh_rounded, size: 18),
+          onPressed: () => _retryFailedReply(replies),
+        ),
+        onCancel: () {
+          if (identical(_failedReplies.value, replies)) {
+            _failedReplies.value = replies.sublist(1);
+          }
+        },
+      );
+    },
+  );
 
   String _replyExcerpt(ChatItem item) {
     var text = item.text.trim();
@@ -3905,22 +3946,31 @@ class _ChatScreenState extends State<ChatScreen> {
     final quote = _chat?.inChat == true ? _replyDraft.value : null;
     final at = await _whenLater();
     if (at == null || !mounted) return;
-    if (quote != null && _replyDraft.value == quote) _replyDraft.value = null;
-    if (_input.text == draft) _input.clear();
+    if (_input.text == draft &&
+        (_chat?.inChat != true || _replyDraft.value == quote)) {
+      if (quote != null) _replyDraft.value = null;
+      _input.clear();
+    }
+    if (await _saveLater(_withQuote(text, quote), at)) {
+      if (mounted) _closeComposerAfterSend();
+    } else {
+      _restoreFailedLine(draft, quote, at: at);
+    }
+  }
+
+  Future<bool> _saveLater(String text, DateTime at) async {
     try {
-      final line = await _agents.later(
-        widget.chat,
-        _withQuote(text, quote),
-        at,
-      );
-      if (!mounted) return;
-      setState(
-        () => _later = [..._later, line]..sort((a, b) => a.at.compareTo(b.at)),
-      );
-      _closeComposerAfterSend();
-      unawaited(_readLater());
+      final line = await _agents.later(widget.chat, text, at);
+      if (mounted) {
+        setState(
+          () =>
+              _later = [..._later, line]..sort((a, b) => a.at.compareTo(b.at)),
+        );
+        unawaited(_readLater());
+      }
+      return true;
     } catch (_) {
-      _restoreFailedLine(draft, quote);
+      return false;
     }
   }
 
@@ -4427,26 +4477,33 @@ class _ChatScreenState extends State<ChatScreen> {
           controller: _input,
           focus: _inputFocus,
           undo: _undoInput,
-          contextBar: switch (_editing) {
-            final item? => _MessageContextBar(
-              text: item.text,
-              label: s.chatEditing,
-              icon: Icons.edit_outlined,
-              onCancel: _stopEditing,
-            ),
-            null when asChat || heldTalk => ValueListenableBuilder(
-              valueListenable: _replyDraft,
-              builder: (context, quote, _) => quote == null
-                  ? const SizedBox.shrink()
-                  : _MessageContextBar(
-                      text: quote,
-                      label: s.chatReply,
-                      icon: Icons.reply_rounded,
-                      onCancel: () => _replyDraft.value = null,
-                    ),
-            ),
-            _ => null,
-          },
+          contextBar: asChat || heldTalk
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _failedReplyBar(s),
+                    if (_editing case final item?)
+                      _MessageContextBar(
+                        text: item.text,
+                        label: s.chatEditing,
+                        icon: Icons.edit_outlined,
+                        onCancel: _stopEditing,
+                      )
+                    else
+                      ValueListenableBuilder(
+                        valueListenable: _replyDraft,
+                        builder: (context, quote, _) => quote == null
+                            ? const SizedBox.shrink()
+                            : _MessageContextBar(
+                                text: quote,
+                                label: s.chatReply,
+                                icon: Icons.reply_rounded,
+                                onCancel: () => _replyDraft.value = null,
+                              ),
+                      ),
+                  ],
+                )
+              : null,
           richText: asChat || heldTalk,
           onExpand: _expandComposer,
           onCollapse: expanded ? _collapseComposer : null,
@@ -6588,6 +6645,8 @@ class _MessageContextBar extends StatelessWidget {
   final String text;
   final String label;
   final IconData icon;
+  final String? details;
+  final Widget? action;
   final VoidCallback onCancel;
 
   const _MessageContextBar({
@@ -6595,11 +6654,20 @@ class _MessageContextBar extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.onCancel,
+    this.details,
+    this.action,
   });
 
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
+    final preview = Text(
+      text.trim().split('\n').first,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(color: p.text, fontSize: 14),
+    );
+    final details = this.details;
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
       child: SurfaceBox(
@@ -6625,13 +6693,11 @@ class _MessageContextBar extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  text.trim().split('\n').first,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.text, fontSize: 14),
-                ),
+                child: details == null
+                    ? preview
+                    : Tooltip(message: details, child: preview),
               ),
+              ?action,
               IconButton(
                 visualDensity: VisualDensity.compact,
                 iconSize: 18,
