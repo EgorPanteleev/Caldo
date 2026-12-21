@@ -129,6 +129,7 @@ flutter {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517") // Exercise the persisted widget JSON on the JVM.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     // The daily sync round while the app is closed (DailySync).
     implementation("androidx.work:work-runtime-ktx:2.10.5")
