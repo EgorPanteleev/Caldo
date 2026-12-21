@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show Drag;
 import 'package:flutter/material.dart';
-import 'package:flutter/physics.dart';
 
 import '../l10n/strings.dart';
 import '../services/attachments.dart';
@@ -724,6 +723,8 @@ class _GalleryScrollController extends ScrollController {
 }
 
 class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
+  static const _returnLimit = Duration(milliseconds: 520);
+
   final _GalleryScrollController controller;
   bool _startedAtTop = false;
   bool _returnOnRelease = false;
@@ -765,26 +766,44 @@ class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
     _glideToCompact(height);
   }
 
-  void _glideToCompact(double height) {
+  void _glideToCompact(double height, {double velocity = 0}) {
     final top = minScrollExtent;
-    if (controller.reduceMotion() || pixels - top + height <= 0.5) {
+    final distance = pixels - top + height;
+    if (controller.reduceMotion() || distance <= 0.5) {
       jumpTo(top);
       controller.setReturnHeight(0);
       return;
     }
-    final duration = Duration(
-      milliseconds: (220 + (pixels - top + height) * 0.4).round().clamp(
-        220,
-        520,
-      ),
-    );
+    final Duration duration;
+    final Curve curve;
+    if (velocity < 0) {
+      // Match the release speed and reach compact at rest. Shorten faster
+      // returns so the cubic never overshoots, and cap slow flings too.
+      final speed = -velocity;
+      duration = Duration(
+        microseconds: math.min(
+          _returnLimit.inMicroseconds,
+          (3 * distance / speed * Duration.microsecondsPerSecond).floor(),
+        ),
+      );
+      final seconds = duration.inMicroseconds / Duration.microsecondsPerSecond;
+      curve = _GalleryFlingCurve(speed * seconds / distance);
+    } else {
+      duration = Duration(
+        milliseconds: math.min(
+          _returnLimit.inMilliseconds,
+          (220 + distance * 0.4).round(),
+        ),
+      );
+      curve = Curves.easeOutCubic;
+    }
     beginActivity(
       DrivenScrollActivity(
         this,
         from: pixels,
         to: top - height,
         duration: duration,
-        curve: Curves.easeOutCubic,
+        curve: curve,
         vsync: context.vsync,
       ),
     );
@@ -827,19 +846,7 @@ class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
       return;
     }
 
-    final compact = top - height;
-    // Keep the release velocity and decelerate toward compact across both
-    // the grid and the sheet.
-    final simulation = FrictionSimulation.through(
-      pixels,
-      compact,
-      velocity,
-      -math.min(60.0, -velocity * 0.2),
-    );
-    beginActivity(
-      DrivenScrollActivity.simulation(this, simulation, vsync: context.vsync),
-    );
-    _returnHeight = height;
+    _glideToCompact(height, velocity: velocity);
   }
 
   @override
@@ -871,6 +878,19 @@ class _GalleryScrollPosition extends ScrollPositionWithSingleContext {
     if (delta > toTop) {
       controller.pullDown(delta - toTop, dismissible: _startedAtTop);
     }
+  }
+}
+
+class _GalleryFlingCurve extends Curve {
+  final double initialSlope;
+
+  const _GalleryFlingCurve(this.initialSlope);
+
+  @override
+  double transformInternal(double t) {
+    final rest = 1 - t;
+    // Smoothstep with the starting slope set by the release velocity.
+    return t * t * (3 - 2 * t) + initialSlope * t * rest * rest;
   }
 }
 
