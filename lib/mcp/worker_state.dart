@@ -77,7 +77,13 @@ class WorkerState {
 
     final directories = json['project_dirs'];
     if (directories is List) {
-      projectDirs.addAll(directories.map((directory) => '$directory'));
+      for (final (index, directory) in directories.indexed) {
+        if (directory is String) {
+          projectDirs.add(directory);
+        } else {
+          ignored('project_dirs[$index]');
+        }
+      }
     } else if (directories != null) {
       ignored('project_dirs');
     }

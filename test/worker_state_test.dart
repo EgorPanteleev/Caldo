@@ -45,7 +45,7 @@ void main() {
           {...report, 'id': 'bad', 'at': 'not a timestamp'},
           {...report, 'id': 'second'},
         ],
-        'project_dirs': ['/tmp/example'],
+        'project_dirs': ['/tmp/example', false],
       }),
     );
     final diagnostics = <String>[];
@@ -62,6 +62,7 @@ void main() {
     expect(loaded.projectDirs, {'/tmp/example'});
     expect(diagnostics, [
       'Ignored malformed worker checkpoint at task_reports[1].',
+      'Ignored malformed worker checkpoint at project_dirs[1].',
     ]);
 
     loaded.save(flush: true);
@@ -72,6 +73,7 @@ void main() {
     expect(restarted.marks, loaded.marks);
     expect(restarted.talks, loaded.talks);
     expect(restarted.deferred, loaded.deferred);
+    expect(restarted.projectDirs, loaded.projectDirs);
     expect(
       restarted.taskReports.map((item) => item.toJson()),
       loaded.taskReports.map((item) => item.toJson()),
