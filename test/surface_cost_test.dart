@@ -1,6 +1,8 @@
 import 'dart:ui' show ImageByteFormat, ImageFilter, RSTransform, TileMode;
 
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effect_tiles.dart' show EffectTiles;
+import 'package:caldo/theme/effect_composition.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/glass.dart';
@@ -42,13 +44,13 @@ void main() {
       ),
     );
     // The tiles are made apart from the frame, and drawn once in.
-    for (var i = 0; i < 50 && Effects.makingTiles; i++) {
+    for (var i = 0; i < 50 && EffectTiles.makingTiles; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
       await tester.pump();
     }
-    expect(Effects.makingTiles, isFalse);
+    expect(EffectTiles.makingTiles, isFalse);
   }
 
   /// Whether [paint] is a colour, drawn from no picture.
@@ -117,13 +119,13 @@ void main() {
   );
 
   testWidgets('panes of one colour each begin no tile', (tester) async {
-    final begun = Effects.tilesBegun;
+    final begun = EffectTiles.tilesBegun;
     await pumpIn(
       tester,
       Look.defaults.withEffects(Surface.cards, [tint]),
       colouredPanes,
     );
-    expect(Effects.tilesBegun, begun);
+    expect(EffectTiles.tilesBegun, begun);
     for (final pane in tester.renderObjectList(find.byType(DecoratedBox))) {
       expect(pane, paintsExactlyCountTimes(#saveLayer, 0));
     }
@@ -131,21 +133,21 @@ void main() {
 
   // Run with flutter test --enable-impeller to exercise actual noise tiles.
   testWidgets('visible noise tiles outlive the reuse cache', (tester) async {
-    final begun = Effects.tilesBegun;
+    final begun = EffectTiles.tilesBegun;
     await pumpIn(
       tester,
       Look.defaults.withEffects(Surface.cards, [tint, noise]),
       colouredPanes,
     );
-    expect(Effects.tilesBegun - begun, 60);
+    expect(EffectTiles.tilesBegun - begun, 60);
     for (var i = 0; i < 10; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
       await tester.pump();
     }
-    expect(Effects.makingTiles, isFalse);
-    expect(Effects.tilesBegun - begun, 60);
+    expect(EffectTiles.makingTiles, isFalse);
+    expect(EffectTiles.tilesBegun - begun, 60);
     for (final pane in tester.renderObjectList(find.byType(DecoratedBox))) {
       expect(pane, paintsExactlyCountTimes(#drawAtlas, 1));
       expect(pane, paintsExactlyCountTimes(#saveLayer, 0));
@@ -823,21 +825,33 @@ void main() {
   test('a glass\'s noise is folded into a colour that can carry it', () {
     // Nearly opaque: what is under shows at 5%.
     const thick = Color(0xF2111112);
-    final strength = Effects.foldedStrength(noise, thick)!;
+    final strength = EffectComposition.foldedStrength(noise, thick)!;
     // (1 − a) / a of the noise's own.
     expect(strength, closeTo(0.4 * (1 - thick.a) / thick.a, 1e-9));
     // The head as built, the ground at 65%: over a black screen the copy's
     // darkest speckles show not at all, the tile's by 7 steps.
-    expect(Effects.foldedStrength(noise, const Color(0xA6111112)), isNull);
+    expect(
+      EffectComposition.foldedStrength(noise, const Color(0xA6111112)),
+      isNull,
+    );
     // Too clear a colour can't carry it at all.
-    expect(Effects.foldedStrength(noise, const Color(0x0D111112)), isNull);
+    expect(
+      EffectComposition.foldedStrength(noise, const Color(0x0D111112)),
+      isNull,
+    );
     // At 90% a dark colour carries it; a white one, taken past white as
     // well as what is under, does not.
-    expect(Effects.foldedStrength(noise, const Color(0xE6111112)), isNotNull);
-    expect(Effects.foldedStrength(noise, const Color(0xE6FFFFFF)), isNull);
+    expect(
+      EffectComposition.foldedStrength(noise, const Color(0xE6111112)),
+      isNotNull,
+    );
+    expect(
+      EffectComposition.foldedStrength(noise, const Color(0xE6FFFFFF)),
+      isNull,
+    );
     // Light noise over a clearer colour can.
     expect(
-      Effects.foldedStrength(
+      EffectComposition.foldedStrength(
         Effect(EffectKind.noise, const {'noise': 0.1}),
         const Color(0xCC111112),
       ),
@@ -845,13 +859,13 @@ void main() {
     );
     // Noise at none is no noise.
     expect(
-      Effects.foldedStrength(
+      EffectComposition.foldedStrength(
         Effect(EffectKind.noise, const {'noise': 0.0}),
         thick,
       ),
       isNull,
     );
-    expect(Effects.foldedStrength(tint, thick), isNull);
+    expect(EffectComposition.foldedStrength(tint, thick), isNull);
   });
 
   test('folded noise is within three steps of the copy over any screen', () {
@@ -873,7 +887,7 @@ void main() {
               'lightness': lightness,
             });
             final colour = Color.from(alpha: a, red: c, green: c, blue: c);
-            final strength = Effects.foldedStrength(effect, colour);
+            final strength = EffectComposition.foldedStrength(effect, colour);
             if (strength == null) continue;
             folded++;
             // Black, white and between under it; the darkest, the
@@ -935,12 +949,12 @@ void main() {
   });
 
   test('the head draws what follows its one blur once, over its bands', () {
-    final graded = Effects.gradedBlur([tint, blur, noise])!;
+    final graded = EffectComposition.gradedBlur([tint, blur, noise])!;
     expect(graded.blur, blur);
     expect(graded.after, [tint, noise]);
     // Noise before the blur is blurred with what is under, band by band.
-    expect(Effects.gradedBlur([noise, blur]), isNull);
-    expect(Effects.gradedBlur([blur, noise, blur]), isNull);
+    expect(EffectComposition.gradedBlur([noise, blur]), isNull);
+    expect(EffectComposition.gradedBlur([blur, noise, blur]), isNull);
   });
 
   test('a glass paints colours in the normal blend over its blur', () {
@@ -1011,18 +1025,22 @@ void main() {
     final over = Effect(EffectKind.color, const {'colour': 0x40FFFFFF});
     final overlay = Effect(EffectKind.color, const {'blend': 3});
     final dimmed = Effect(EffectKind.blur, const {'brightness': 0.5});
-    expect(Effects.blurFirst([tint, over, blur, noise]), [
+    expect(EffectComposition.blurFirst([tint, over, blur, noise]), [
       blur,
       tint,
       over,
       noise,
     ]);
     // Overlay bends at each pixel's own brightness.
-    expect(Effects.blurFirst([overlay, blur]), [overlay, blur]);
+    expect(EffectComposition.blurFirst([overlay, blur]), [overlay, blur]);
     // Not past anything but a blur, nor a blur that dims after itself.
-    expect(Effects.blurFirst([tint, noise, blur]), [tint, noise, blur]);
-    expect(Effects.blurFirst([tint, dimmed]), [tint, dimmed]);
-    expect(Effects.blurFirst([blur, tint]), [blur, tint]);
+    expect(EffectComposition.blurFirst([tint, noise, blur]), [
+      tint,
+      noise,
+      blur,
+    ]);
+    expect(EffectComposition.blurFirst([tint, dimmed]), [tint, dimmed]);
+    expect(EffectComposition.blurFirst([blur, tint]), [blur, tint]);
   });
 
   testWidgets('what stands on a surface keeps its place as the look turns', (

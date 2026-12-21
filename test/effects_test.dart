@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter, TileMode;
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/l10n/words_en.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effect_composition.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
@@ -128,7 +129,7 @@ void main() {
       EffectKind.noise,
     ]);
     expect(blendModes[indigo.effects[1]['blend'] as int], isNot('normal'));
-    expect(Effects.blurFirst(indigo.effects), indigo.effects);
+    expect(EffectComposition.blurFirst(indigo.effects), indigo.effects);
   });
 
   test('presets keep theme, accent and look, and skip what is unreadable', () {
@@ -526,8 +527,8 @@ void main() {
     expect(glass.glassOf(Surface.panel), isTrue);
     expect(glass.stockIn(Surface.panel, AppPalette.dark, Brightness.dark).a, 1);
     // So does the liquid glass; other effects alone do not.
-    expect(Effects.glassy([Effect(EffectKind.refraction)]), isTrue);
-    expect(Effects.glassy([Effect(EffectKind.noise)]), isFalse);
+    expect(EffectComposition.glassy([Effect(EffectKind.refraction)]), isTrue);
+    expect(EffectComposition.glassy([Effect(EffectKind.noise)]), isFalse);
     // The head, a glass with a blur, is built at 65% over it; without
     // one, whole, or what passes under shows through its words.
     final frosted = Look.defaults.withEffects(Surface.head, [
@@ -617,7 +618,7 @@ void main() {
       Effect(EffectKind.blur, {'radius': 12.0}),
     ]);
     // Still a blur, drawn as a frost now ([Surface.frosts]).
-    expect(Effects.glassy(old.effectsOf(Surface.field)), isTrue);
+    expect(EffectComposition.glassy(old.effectsOf(Surface.field)), isTrue);
     expect(old.glassOf(Surface.field), isFalse);
   });
 
@@ -742,7 +743,7 @@ void main() {
     );
     expect(old.effectsOf(Surface.field).first.number('radius'), 24);
     // The chat field's blur is the fields', so it stays frosted.
-    expect(Effects.glassy(old.effectsOf(Surface.field)), isTrue);
+    expect(EffectComposition.glassy(old.effectsOf(Surface.field)), isTrue);
     expect(old.effectsOf(Surface.bar), [
       Effect(EffectKind.blur, {'radius': 0.0}),
       Effect(EffectKind.noise),
@@ -808,7 +809,7 @@ void main() {
       ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.mirror),
     ]);
     final clearLens = Effect(EffectKind.refraction).atStrength(0);
-    expect(Effects.placed([clearLens]), isFalse);
+    expect(EffectComposition.placed([clearLens]), isFalse);
     expect(
       Effects.stages(
         [clearLens],
@@ -905,30 +906,30 @@ void main() {
 
   test('the head fades a plain blur, and grades the rest', () {
     expect(
-      Effects.plainBlur([
+      EffectComposition.plainBlur([
         Effect(EffectKind.blur, const {'radius': Surface.blur}),
       ]),
       isTrue,
     );
     expect(
-      Effects.plainBlur([
+      EffectComposition.plainBlur([
         Effect(EffectKind.blur, {'brightness': 0.5}),
       ]),
       isFalse,
     );
     expect(
-      Effects.mostBlur([
+      EffectComposition.mostBlur([
         Effect(EffectKind.blur, {'radius': 5.0}),
         Effect(EffectKind.luminosity),
         Effect(EffectKind.blur, {'radius': 9.0}),
       ]),
       9,
     );
-    expect(Effects.placed([Effect(EffectKind.refraction)]), isTrue);
+    expect(EffectComposition.placed([Effect(EffectKind.refraction)]), isTrue);
   });
 
   test('luminosity at its stock changes nothing', () {
-    final m = Effects.luminosity();
+    final m = EffectComposition.luminosity();
     const identity = [
       1, 0, 0, 0, 0, //
       0, 1, 0, 0, 0,
@@ -939,7 +940,7 @@ void main() {
       expect(m[i], closeTo(identity[i].toDouble(), 1e-9), reason: 'at $i');
     }
     // Brightness shifted by a half is half of 255 on every colour.
-    final up = Effects.luminosity(shift: 0.5);
+    final up = EffectComposition.luminosity(shift: 0.5);
     expect(up[4], closeTo(127.5, 1e-9));
     expect(up[9], closeTo(127.5, 1e-9));
   });

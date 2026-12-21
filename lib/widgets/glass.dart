@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../theme/app_theme.dart';
+import '../theme/effect_composition.dart';
 import '../theme/effects.dart';
 import '../theme/look.dart';
 import 'desk.dart';
@@ -643,7 +644,7 @@ class _Glass extends StatelessWidget {
   /// Made solid: its colour with its effects over it, faded out at its
   /// foot as the glass is ([_FadingSolid]); a colour alone, as built, as
   /// a gradient of it; effects that can't be drawn from a tile
-  /// ([Effects.tiled]), by a mask.
+  /// ([EffectComposition.tiled]), by a mask.
   Widget _solid(BuildContext context) {
     final drawn = SurfaceBox.drawnOf(context, Surface.head);
     if (drawn.effects.isEmpty) {
@@ -670,7 +671,7 @@ class _Glass extends StatelessWidget {
         ),
       );
     }
-    if (!Effects.tiled(drawn.effects)) return _masked();
+    if (!EffectComposition.tiled(drawn.effects)) return _masked();
     final ratio = MediaQuery.devicePixelRatioOf(context);
     return IgnorePointer(
       child: EffectPlace(
@@ -736,7 +737,7 @@ class _Glass extends StatelessWidget {
       effects = [for (final effect in effects) effect.atStrength(strength)];
     }
     final ratio = MediaQuery.devicePixelRatioOf(context);
-    final most = Effects.mostBlur(effects);
+    final most = EffectComposition.mostBlur(effects);
     final all = Effects.stages(effects, ratio: ratio, at: at);
     if (all.isEmpty) return const [];
     // Nothing to fade by: the effects over the whole glass, square.
@@ -755,8 +756,10 @@ class _Glass extends StatelessWidget {
     // noise a copy of the screen a band. Colours laid over in the normal
     // blend at the end are only painted over. With more blurs than one,
     // each band has the whole run.
-    final graded = Effects.gradedBlur(effects);
-    final after = graded == null ? null : Effects.laidOver(graded.after);
+    final graded = EffectComposition.gradedBlur(effects);
+    final after = graded == null
+        ? null
+        : EffectComposition.laidOver(graded.after);
     final first = after?.run.firstOrNull;
     // On the opaque tab backdrop, multiply just scales each destination
     // channel. Paint that scale over the blur without taking a copy.
@@ -776,8 +779,8 @@ class _Glass extends StatelessWidget {
             at: at,
           );
     final plain = graded == null
-        ? Effects.plainBlur(effects)
-        : Effects.plainBlur([graded.blur]);
+        ? EffectComposition.plainBlur(effects)
+        : EffectComposition.plainBlur([graded.blur]);
     List<ImageFilter> band(double sigma) => Effects.stages(
       graded == null ? effects : [graded.blur],
       ratio: ratio,
@@ -989,7 +992,8 @@ class _EffectPlaceState extends State<EffectPlace> {
   @override
   void didUpdateWidget(EffectPlace old) {
     super.didUpdateWidget(old);
-    if (Effects.placed(old.effects) != Effects.placed(widget.effects)) {
+    if (EffectComposition.placed(old.effects) !=
+        EffectComposition.placed(widget.effects)) {
       _listenForMoves();
     }
   }
@@ -997,7 +1001,7 @@ class _EffectPlaceState extends State<EffectPlace> {
   void _listenForMoves() {
     // In a scroll the glass moves with no layout or paint of its own: the
     // scroll is listened to only when the shader needs screen coordinates.
-    final scroll = Effects.shaders && Effects.placed(widget.effects)
+    final scroll = Effects.shaders && EffectComposition.placed(widget.effects)
         ? Scrollable.maybeOf(context)?.position
         : null;
     if (scroll != _scroll) {
@@ -1011,13 +1015,13 @@ class _EffectPlaceState extends State<EffectPlace> {
   }
 
   void _moved() {
-    if (Effects.placed(widget.effects)) _place(Duration.zero);
+    if (EffectComposition.placed(widget.effects)) _place(Duration.zero);
   }
 
   /// Where the glass is, in pixels, read after each frame that drew it or
   /// moved it.
   void _place(Duration _) {
-    if (!mounted || !Effects.placed(widget.effects)) return;
+    if (!mounted || !EffectComposition.placed(widget.effects)) return;
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize || box.size.isEmpty || !box.attached) {
       return;
@@ -1050,7 +1054,7 @@ class _EffectPlaceState extends State<EffectPlace> {
 
   @override
   Widget build(BuildContext context) {
-    final placed = Effects.shaders && Effects.placed(widget.effects);
+    final placed = Effects.shaders && EffectComposition.placed(widget.effects);
     final built = widget.builder(context, placed ? _placing : null);
     if (!placed) return built;
     return _Painted(

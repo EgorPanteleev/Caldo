@@ -4,7 +4,8 @@ import 'dart:ui' show Brightness, Color;
 import 'package:flutter/foundation.dart';
 
 import 'app_theme.dart';
-import 'effects.dart';
+import 'effect_composition.dart';
+import 'effect_settings.dart';
 import 'pipeline.dart';
 import 'tweaks.dart';
 
@@ -129,13 +130,15 @@ class Look {
   /// it, rather than over its own fill: whether they blur, where a blur
   /// reads what is under it ([Surface.frosts]).
   bool glassOf(Surface surface) =>
-      surface.frosts && Effects.glassy(effectsOf(surface));
+      surface.frosts && EffectComposition.glassy(effectsOf(surface));
 
   double stockFillOf(Surface surface, {List<Effect>? effects}) {
     final run = effects ?? effectsOf(surface);
-    final fill = surface.fillAs(glass: surface.frosts && Effects.glassy(run));
+    final fill = surface.fillAs(
+      glass: surface.frosts && EffectComposition.glassy(run),
+    );
     // An opaque stock tint would cover the lens as soon as it was added.
-    return surface.frosts && Effects.liquidGlass(run)
+    return surface.frosts && EffectComposition.liquidGlass(run)
         ? fill.clamp(0, 0.45)
         : fill;
   }
@@ -689,11 +692,11 @@ class Look {
       for (final e in run)
         if (e.kind == EffectKind.blur && e.number('brightness') != 1)
           Effect(EffectKind.luminosity, {'multiplier': e.number('brightness')})
-        else if (!Effects.glassy([e]))
+        else if (!EffectComposition.glassy([e]))
           e,
     ];
     List<Effect> made(List<Effect> run, bool? g) =>
-        switch ((g, Effects.glassy(run))) {
+        switch ((g, EffectComposition.glassy(run))) {
           (true, false) => [
             Effect(EffectKind.blur, const {'radius': 0.0}),
             ...run,
@@ -708,7 +711,7 @@ class Look {
     );
     // The way [surface] drew [run]: as switched or built, else by the run.
     bool wayOf(Surface surface, List<Effect> run) =>
-        glassOf(surface) ?? Effects.glassy(run);
+        glassOf(surface) ?? EffectComposition.glassy(run);
 
     for (final surface in Surface.withEffects) {
       final g = glassOf(surface);

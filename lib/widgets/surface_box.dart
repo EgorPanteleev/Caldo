@@ -2,13 +2,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../theme/effect_composition.dart';
 import '../theme/effects.dart';
 import '../theme/look.dart';
 import 'glass.dart';
 
 /// One of Settings › Appearance › Surfaces' surfaces drawn in place under
 /// [child]: its colour and its effects, as a glass where they blur
-/// ([Effects.glassy]) — the effects run over what passes under it, its
+/// ([EffectComposition.glassy]) — the effects run over what passes under it, its
 /// colour laid over them — or else filled with its colour, the effects
 /// drawn over that alone, never over what stands on it.
 ///
@@ -123,7 +124,9 @@ class SurfaceBox extends StatefulWidget {
           colour ??
           look.stockIn(surface, AppTheme.of(context), brightness);
     }
-    if (set == null && surface.frosts && Effects.liquidGlass(drawnEffects)) {
+    if (set == null &&
+        surface.frosts &&
+        EffectComposition.liquidGlass(drawnEffects)) {
       drawnColour = drawnColour.withValues(
         alpha: drawnColour.a.clamp(
           0,
@@ -131,7 +134,7 @@ class SurfaceBox extends StatefulWidget {
         ),
       );
     }
-    if (!surface.frosts && Effects.glassy(drawnEffects)) {
+    if (!surface.frosts && EffectComposition.glassy(drawnEffects)) {
       // A frost too thick to see through: what it would blur, near enough,
       // is the screen's colour, so its colour is laid over that, made
       // whole, and its effects over that as a solid surface's are. A
@@ -152,7 +155,7 @@ class SurfaceBox extends StatefulWidget {
     }
     return (
       colour: drawnColour,
-      glass: Effects.glassy(drawnEffects),
+      glass: EffectComposition.glassy(drawnEffects),
       effects: drawnEffects,
     );
   }
