@@ -6,7 +6,6 @@ import 'package:caldo_chat/caldo_chat.dart'
     show ChatInput, ChatItem, ChatOverview;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:path/path.dart' as p;
 import 'package:supabase/supabase.dart';
 
 import '../db/database.dart';
@@ -17,22 +16,23 @@ import '../mcp/usage.dart';
 import '../models/agent_catalog.dart';
 import '../models/chat_context.dart';
 import '../models/context_file.dart';
+import '../models/failed_chat_reply.dart';
 import '../models/task.dart';
 import '../utils/chat_title.dart';
 import '../utils/platform.dart';
 import 'account.dart';
 import 'agent_catalog_source.dart';
 import 'agents_watch.dart';
-import 'attachments.dart';
 import 'chat_files.dart';
 import 'chat_line.dart';
 import 'chat_list_history.dart';
 import 'chat_list_source.dart';
-import 'chat_photos.dart';
+import 'chat_openings.dart';
+import 'chat_send_queue.dart';
+import 'chat_uploads.dart';
 import 'chat_unread.dart';
 import 'desktop.dart';
 import 'sealing.dart' show Sealing;
-import 'supabase_chats.dart';
 import 'sync.dart';
 import 'talk_feed.dart';
 import 'task_dispatch.dart';
@@ -42,6 +42,8 @@ import 'today_widget.dart';
 export 'package:caldo_chat/caldo_chat.dart' show ChatItem;
 export '../models/agent_catalog.dart';
 export '../models/chat_context.dart' show InfoSize;
+export '../models/failed_chat_reply.dart' show FailedChatReply;
+export 'chat_send_queue.dart' show ChatSendStatus;
 export 'talk_feed.dart' show TalkFeed;
 export 'terminal_feed.dart' show ChatFeed;
 export 'terminal_order.dart' show TermOrder;
@@ -87,12 +89,8 @@ enum ChatState {
   failed,
 }
 
-enum ChatSendStatus { sending, queued }
-
 /// A rule as a chat keeps it: its words when it was chosen for the chat.
 typedef ChatRule = ({String name, String body});
-
-typedef FailedChatReply = ({String text, String? quote, DateTime? at});
 
 /// A message left for a chat to be told at [at]: kept on the server until
 /// the chat's worker says it, so it goes while the phone is away.
@@ -593,12 +591,6 @@ List<String> _strings(Object? list) => [
   for (final s in list as List? ?? const []) '$s',
 ];
 
-class _TaskDispatchRefused implements Exception {
-  final String reason;
-
-  const _TaskDispatchRefused(this.reason);
-}
-
 /// The account's workers and chats, read from the server while the Agents
 /// tab is on show and kept up by realtime; nothing of it is stored here.
 class Agents extends ChangeNotifier {
@@ -677,82 +669,45 @@ class Agents extends ChangeNotifier {
     redraw: notifyListeners,
   );
 
-  final _taskDelivery = TaskDispatchDelivery(AppDatabase.instance);
-  final _taskRequests = <String, TaskDispatch>{};
-  bool _dispatchEnabled = false;
-  bool _readingDispatches = false;
+  late final _taskDelivery = TaskDispatchDelivery(
+    AppDatabase.instance,
+    client: () => _client,
+    sync: Sync.instance,
+  );
+  Map<String, TaskDispatch> get _taskRequests => _taskDelivery.requests;
 
-  /// Starts only from the accepted foreground engine. The outbox can drain
-  /// while the user is on any tab, including after a restart.
-  void enableTaskDispatches() {
-    if (_dispatchEnabled) return;
-    _dispatchEnabled = true;
-    Account.instance.email.addListener(_resumeTaskDispatches);
-    Timer.periodic(const Duration(seconds: 20), (_) => _resumeTaskDispatches());
-    _resumeTaskDispatches();
-  }
-
-  ({SupabaseClient client, SyncServer server, String owner})?
-  _dispatchAccount() {
-    final client = _client;
-    final server = Sync.instance.server;
-    final user = client?.auth.currentUser?.id;
-    if (client == null ||
-        server == null ||
-        user == null ||
-        server.account != user) {
-      return null;
-    }
-    return (client: client, server: server, owner: server.keyFor(user));
-  }
+  /// Starts only from the accepted foreground engine.
+  void enableTaskDispatches() =>
+      _taskDelivery.watch(Account.instance.email, _resumeTaskDispatches);
 
   void _resumeTaskDispatches() => unawaited(_restoreTaskDispatches());
 
-  Future<void> _restoreTaskDispatches() async {
-    if (_readingDispatches) return;
-    _readingDispatches = true;
-    try {
-      final scope = _dispatchAccount();
-      final stale = _taskRequests.values
-          .where((request) => scope?.owner != request.owner)
-          .toList();
-      for (final request in stale) {
-        _taskRequests.remove(request.id);
-        _unmade.remove(request.id);
-        _chatRows.remove(request.id);
-        _forgetChat(request.id);
+  Future<void> _restoreTaskDispatches() => _taskDelivery.restore(
+    retire: (ids) {
+      for (final id in ids) {
+        _unmade.remove(id);
+        _chatRows.remove(id);
+        _forgetChat(id);
       }
-      if (stale.isNotEmpty) {
-        _chatsFromRows();
-        notifyListeners();
-      }
-      if (scope == null) return;
-      final requests = await _taskDelivery.db.taskDispatches(scope.owner);
-      if (scope != _dispatchAccount()) return;
-      for (final request in requests) {
-        final id = request.id;
-        _taskRequests[id] = request;
+      _chatsFromRows();
+      notifyListeners();
+    },
+    show: (request) {
+      final id = request.id;
+      if (!_chatRows.containsKey(id)) {
         if (request.failure case final reason?) {
-          if (!_chatRows.containsKey(id)) {
-            _showOpening({
-              ...request.chat,
-              'state': 'failed',
-              'note': reason,
-            }, const []);
-          }
-          continue;
-        }
-        if (!request.cancelled && !_chatRows.containsKey(id)) {
+          _showOpening({
+            ...request.chat,
+            'state': 'failed',
+            'note': reason,
+          }, const []);
+        } else if (!request.cancelled) {
           _showOpening(request.chat, const []);
         }
-        if (!_making.containsKey(id)) _make(id);
       }
-    } catch (error) {
-      debugPrint('Task dispatch outbox: $error');
-    } finally {
-      _readingDispatches = false;
-    }
-  }
+      if (request.failure == null && !_openings.writing(id)) _make(id);
+    },
+  );
 
   /// The list read once ahead of being looked at, as the app opens: the
   /// tab, first opened, then shows it at once rather than a spinner.
@@ -961,8 +916,9 @@ class Agents extends ChangeNotifier {
     final client = _client;
     final account = client?.auth.currentUser?.id;
     if (!_isListClient(client)) {
+      _sendQueue.retireOtherAccounts();
       if (_listClient != null) {
-        final owner = _dispatchAccount()?.owner;
+        final owner = _taskDelivery.scope?.owner;
         _chatRows.removeWhere(
           (id, _) => owner == null || _taskRequests[id]?.owner != owner,
         );
@@ -1735,7 +1691,7 @@ class Agents extends ChangeNotifier {
 
   /// The latest chat a task was done in, if any.
   Future<String?> chatOfTask(String taskUuid) async {
-    final owner = _dispatchAccount()?.owner;
+    final owner = _taskDelivery.scope?.owner;
     for (final request in _taskRequests.values) {
       if (request.owner == owner &&
           request.task == taskUuid &&
@@ -1888,7 +1844,7 @@ class Agents extends ChangeNotifier {
       'rows': rows.clamp(5, 300),
     };
     if (selectedTask != null) {
-      final scope = _dispatchAccount();
+      final scope = _taskDelivery.scope;
       if (scope == null) throw StateError('Sign in before assigning a task.');
       final request = await _taskDelivery.db.queueTaskDispatch(
         owner: scope.owner,
@@ -1896,12 +1852,12 @@ class Agents extends ChangeNotifier {
         label: taskAgentLabel!,
         chat: made,
       );
-      if (scope != _dispatchAccount()) {
+      if (scope != _taskDelivery.scope) {
         throw StateError('The account changed before task dispatch.');
       }
       _taskRequests[request.id] = request;
       final shown = chat(request.id) ?? _showOpening(request.chat, const []);
-      if (!_making.containsKey(request.id)) _make(request.id);
+      if (!_openings.writing(request.id)) _make(request.id);
       return shown;
     }
     final shown = _showOpening(made, files);
@@ -1911,19 +1867,12 @@ class Agents extends ChangeNotifier {
 
   Chat _showOpening(Map<String, Object?> made, List<Attachment> files) {
     final id = made['id'] as String;
-    final at = DateTime.now().toUtc().toIso8601String();
-    final row = <String, dynamic>{
-      ...made,
-      'state': made['state'] ?? 'new',
-      'created_at': at,
-      'updated_at': at,
-    };
-    _unmade[id] = (made: made, files: files, row: row);
+    final row = _openings.stage(made, files);
     // Known here, none or some: its opening shows the moment its chat
     // opens, not a read later — by which its worker may have begun it,
     // and an opening begun is no longer shown as held. Named as
     // [ChatFiles.upload] names them.
-    _firstFiles[id] = Future.value(_fileReferences(id, files));
+    _firstFiles[id] = Future.value(_uploads.references(id, files));
     _chatRows[id] = row;
     final chat = Chat.fromJson(row);
     chats = Chat.listOrder([chat, ...chats.where((c) => c.id != id)]);
@@ -1931,89 +1880,32 @@ class Agents extends ChangeNotifier {
     return chat;
   }
 
-  /// Chats begun here whose rows are on their way to the server, by id:
-  /// what is asked of one meanwhile goes once it is there ([_madeFirst]).
-  /// One that could not go stays, failed, until it does.
-  final _making = <String, Future<void>>{};
+  final _uploads = appChatUploads();
+  late final _openings = ChatOpenings(
+    currentClient: () => _client,
+    uploads: _uploads,
+  );
+  Map<String, PendingOpening> get _unmade => _openings.pending;
 
-  /// Of those, what each was begun with, to send again; [row] is what is
-  /// listed until the server's own comes.
-  final _unmade =
-      <
-        String,
-        ({
-          Map<String, Object?> made,
-          List<Attachment> files,
-          Map<String, dynamic> row,
-        })
-      >{};
-
-  /// [chat]'s row sent, after its photos and files: Save waited on both,
-  /// seconds with photos or a slow line, before the chat even opened.
-  void _make(String chat) {
-    final making = _making[chat] = _send(chat);
-    // Its error is told to whoever waits on it, and shown on the chat.
-    unawaited(
-      making.then(
-        (_) {
-          if (identical(_making[chat], making)) _making.remove(chat);
-        },
-        onError: (Object _) {
-          if (_taskRequests.containsKey(chat) &&
-              identical(_making[chat], making)) {
-            _making.remove(chat);
-          }
-        },
-      ),
-    );
-  }
+  void _make(String chat) => _openings.launch(
+    chat,
+    () => _send(chat),
+    retryable: _taskRequests.containsKey(chat),
+  );
 
   Future<void> _sendTask(TaskDispatch original) async {
     final id = original.id;
     final shown = _unmade[id]?.row;
-    final scope = _dispatchAccount();
+    final scope = _taskDelivery.scope;
     if (scope == null ||
         scope.owner != original.owner ||
         original.failure != null) {
       return;
     }
-    final (:client, :server, owner: _) = scope;
     try {
-      final row = await _taskDelivery.send(
-        original,
-        sync: () async {
-          await Sync.instance.run();
-          if (scope != _dispatchAccount() || !Sync.instance.reachedServer) {
-            throw Sync.instance.error.value ??
-                StateError('Task sync was interrupted.');
-          }
-        },
-        publish: (request) async {
-          if (scope != _dispatchAccount()) {
-            throw StateError('The account changed before task dispatch.');
-          }
-          try {
-            final result = await client.rpc(
-              'dispatch_task_chat',
-              params: {
-                'p_chat': request.chat,
-                'p_label': request.label,
-                'p_completed_at': request.completedAt,
-                'p_tick_mark': request.tickMark,
-                'p_reopen_mark': request.reopenMark,
-                'p_cancel': request.cancelled,
-                'p_remove': request.removeChat,
-              },
-            );
-            return (result as Map?)?.cast<String, dynamic>();
-          } on PostgrestException catch (error) {
-            if (error.code != '22023' || request.cancelled) rethrow;
-            throw _TaskDispatchRefused(error.message);
-          }
-        },
-      );
+      final row = await _taskDelivery.deliver(original, scope);
       _taskRequests.remove(id);
-      if (scope != _dispatchAccount()) return;
+      if (scope != _taskDelivery.scope) return;
       _unmade.remove(id);
       if (row != null) _lines[id]?.join();
       if (shown != null && identical(_chatRows[id], shown)) {
@@ -2027,17 +1919,17 @@ class Agents extends ChangeNotifier {
               },
         );
       }
-      if (identical(server, Sync.instance.server)) Sync.instance.soon();
+      _taskDelivery.refreshSync(scope);
       if (await _taskDelivery.db.taskDispatch(original.owner, id) != null) {
         // A cancellation could have been committed while the create was
         // in flight. Let this send clear its slot, then settle the cancel.
         Timer.run(_resumeTaskDispatches);
       }
-    } on _TaskDispatchRefused catch (error) {
+    } on TaskDispatchRefused catch (error) {
       final db = _taskDelivery.db;
       await db.rejectTaskDispatch(original, error.reason);
       final failed = await db.taskDispatch(original.owner, id);
-      if (scope != _dispatchAccount()) return;
+      if (scope != _taskDelivery.scope) return;
       if (failed == null) {
         _taskRequests.remove(id);
       } else {
@@ -2047,11 +1939,11 @@ class Agents extends ChangeNotifier {
         }
       }
     } catch (error) {
-      if (scope == _dispatchAccount() && shown != null) {
+      if (scope == _taskDelivery.scope && shown != null) {
         final request = _unmade[id];
         if (request != null) {
           final failed = {...shown, 'state': 'failed', 'note': '$error'};
-          _unmade[id] = (made: request.made, files: request.files, row: failed);
+          _openings.replaceRow(id, failed);
           _shown(id, failed);
         }
       }
@@ -2063,51 +1955,23 @@ class Agents extends ChangeNotifier {
     if (_taskRequests[chat] case final request?) return _sendTask(request);
     final unmade = _unmade[chat];
     if (unmade == null) return;
-    final (:made, :files, row: shown) = unmade;
-    Future<Map<String, dynamic>> insert(Map<String, Object?> fields) =>
-        _client!.from('chats').insert(fields).select().single();
+    final shown = unmade.row;
     Map<String, dynamic> row;
     try {
-      final put = await _put(chat, files);
-      // Left out when none, so a server without the column still starts
-      // a chat.
-      final fields = {...made, if (put.isNotEmpty) 'files': put};
-      try {
-        row = await insert(fields);
-      } on PostgrestException catch (e) {
-        // A server without the column yet (PostgREST's "no such column")
-        // still starts the chat, titled in the message's language.
-        if (e.code != 'PGRST204' || !e.message.contains('language')) rethrow;
-        row = await insert({...fields}..remove('language'));
-      }
-    } catch (e) {
-      unawaited(_unput(chat));
-      // Shown failed, and why, in place of the chat that never began:
-      // Again sends it once more ([again]).
-      if (_unmade.containsKey(chat)) {
-        final failed = {...shown, 'state': 'failed', 'note': '$e'};
-        _unmade[chat] = (made: made, files: files, row: failed);
+      row = await _openings.publish(chat, unmade);
+    } catch (error) {
+      if (_openings.owns(unmade) && identical(_unmade[chat]?.row, shown)) {
+        final failed = {...shown, 'state': 'failed', 'note': '$error'};
+        _openings.replaceRow(chat, failed);
         _shown(chat, failed);
       }
       rethrow;
     }
-    _unmade.remove(chat);
+    if (identical(_unmade[chat]?.row, shown)) _unmade.remove(chat);
+    _uploads.release(unmade.files);
+    if (!_openings.owns(unmade)) return;
     _lines[chat]?.join();
-    // Gone up with it: the copies here are no one's now.
-    _letGo(files);
-    // The server's row, unless realtime brought a later one first.
     if (identical(_chatRows[chat], shown)) _shown(chat, row);
-  }
-
-  /// [files], copies on this device a new chat was handed, deleted.
-  static void _letGo(List<Attachment> files) {
-    for (final a in files) {
-      final folder = Attachments.instance.fileOf(a)?.parent;
-      if (folder == null) continue;
-      unawaited(
-        folder.delete(recursive: true).then((_) {}, onError: (Object _) {}),
-      );
-    }
   }
 
   void _shown(String chat, Map<String, dynamic> row) {
@@ -2124,18 +1988,14 @@ class Agents extends ChangeNotifier {
   /// Once [chat]'s row is on the server, if it was begun here: throws what
   /// kept it from going.
   Future<void> _madeFirst(String chat) async {
-    if (_making[chat] case final making?) await making;
+    await _openings.ready(chat);
     if (_taskRequests[chat]?.failure case final reason?) {
       throw StateError(reason);
     }
   }
 
   /// [ids]' rows on the server, those that could go.
-  Future<void> _madeAll(Iterable<String> ids) => Future.wait([
-    for (final id in ids)
-      if (_making[id] case final making?)
-        making.then((_) {}, onError: (Object _) {}),
-  ]);
+  Future<void> _madeAll(Iterable<String> ids) => _openings.settled(ids);
 
   /// Keys as the terminal puts them out.
   Future<void> keys(String chat, String data) => _in(chat, 'keys', data: data);
@@ -2152,22 +2012,19 @@ class Agents extends ChangeNotifier {
     ValueChanged<String>? onLocalMessage,
   }) async {
     final client = _client!;
-    final user = client.auth.currentUser?.id;
-    final copies = _keepPhotos(chat, files);
+    final copies = _uploads.remember(client, chat, files);
     final sent = _in(
       chat,
       'line',
       data: text,
       over: over,
       onLocalMessage: onLocalMessage,
-      files: _fileReferences(chat, files),
-      prepare: files.isEmpty ? null : () => _put(chat, files, copies: copies),
+      files: _uploads.references(chat, files),
+      prepare: files.isEmpty
+          ? null
+          : () => _uploads.upload(client, chat, files, copies: copies),
     );
-    if (user != null) {
-      for (final file in files.where((file) => file.isImage)) {
-        ChatPhotos.instance.sending(client, user, _fileKey(chat, file), sent);
-      }
-    }
+    _uploads.sending(client, chat, files, sent);
     await sent;
   }
 
@@ -2183,67 +2040,6 @@ class Agents extends ChangeNotifier {
     if (text.trim().isEmpty || text == item.text) return;
     over?.edited(item.id, text);
     await _in(chat, 'edit', data: '${item.id} $text');
-  }
-
-  /// [files], copies on this device, put on the server for [chat]'s worker
-  /// to take down, and named as a message names them. Keyed by each
-  /// copy's own folder, a uuid: the server takes no other letters than
-  /// Latin in a key, and the name goes beside it.
-  Future<List<Map<String, Object?>>> _put(
-    String chat,
-    List<Attachment> files, {
-    Future<void>? copies,
-  }) async {
-    if (files.isEmpty) return const [];
-    final client = _client!;
-    final kept = copies ?? _keepPhotos(chat, files);
-    try {
-      return [
-        for (final a in files)
-          if (Attachments.instance.fileOf(a) case final file?)
-            await ChatFiles.upload(
-              client,
-              _fileKey(chat, a),
-              file,
-              name: a.name,
-              mime: a.mime,
-              size: a.size,
-              upsert: true,
-            ),
-      ];
-    } finally {
-      // The compose flow can delete its picked copies as soon as we return.
-      await kept;
-    }
-  }
-
-  static String _fileKey(String chat, Attachment file) =>
-      '$chat/${p.dirname(file.file)}';
-
-  static List<Map<String, Object?>> _fileReferences(
-    String chat,
-    List<Attachment> files,
-  ) => [
-    for (final a in files)
-      if (Attachments.instance.fileOf(a) != null)
-        {
-          'key': _fileKey(chat, a),
-          'name': a.name,
-          'mime': a.mime,
-          'size': a.size,
-        },
-  ];
-
-  Future<void> _keepPhotos(String chat, List<Attachment> files) async {
-    final client = _client;
-    final user = client?.auth.currentUser?.id;
-    if (client == null || user == null) return;
-    await Future.wait([
-      for (final a in files)
-        if (a.isImage)
-          if (Attachments.instance.fileOf(a) case final file?)
-            ChatPhotos.instance.remember(client, user, _fileKey(chat, a), file),
-    ]);
   }
 
   /// The most a file sent to a chat may be: the bucket's own limit.
@@ -2375,7 +2171,7 @@ class Agents extends ChangeNotifier {
     if (!canStartAgain(chat)) return;
     final unmade = _unmade[chat];
     if (unmade == null) return _in(chat, 'start');
-    if (_making.containsKey(chat) &&
+    if (_openings.writing(chat) &&
         (_taskRequests.containsKey(chat) || unmade.row['state'] != 'failed')) {
       return _madeFirst(chat);
     }
@@ -2384,7 +2180,7 @@ class Agents extends ChangeNotifier {
       'state': unmade.made['state'] ?? 'new',
       'note': null,
     };
-    _unmade[chat] = (made: unmade.made, files: unmade.files, row: row);
+    _openings.replaceRow(chat, row);
     _shown(chat, row);
     _make(chat);
     return _madeFirst(chat);
@@ -2428,7 +2224,7 @@ class Agents extends ChangeNotifier {
     await _madeFirst(chat.id);
     final files = kept == null && added.isEmpty
         ? null
-        : [...?kept, ...await _put(chat.id, added)];
+        : [...?kept, ...await _uploads.upload(_client!, chat.id, added)];
     final had = files == null ? null : await firstFiles(chat.id);
     final rows = await _client!
         .from('chats')
@@ -2614,11 +2410,11 @@ class Agents extends ChangeNotifier {
       await _client!.from('chats').delete().inFilter('id', [...remote]);
     }
     for (final chat in gone) {
-      _letGo(_unmade.remove(chat)?.files ?? const []);
+      _uploads.release(_unmade.remove(chat)?.files ?? const []);
       _drafts.remove(chat);
       _replyDrafts.remove(chat);
       _failedReplies.remove(chat);
-      _unheard.remove(chat);
+      _sendQueue.forget(chat);
       _forgetChat(chat);
       _chatRows.remove(chat);
       if (!failed.contains(chat)) unawaited(_unput(chat));
@@ -2690,37 +2486,23 @@ class Agents extends ChangeNotifier {
     ]);
   }
 
-  /// Photos and any undelivered files are removed with the chat.
   Future<void> _unput(String chat) async {
-    try {
-      final client = _client!;
-      final folder = '${client.auth.currentUser!.id}/$chat';
-      final bucket = client.storage.from(ChatFiles.bucket);
-      const limit = 100;
-      while (true) {
-        final left = await bucket.list(
-          path: folder,
-          searchOptions: const SearchOptions(limit: limit),
-        );
-        if (left.isEmpty) return;
-        final removed = await bucket.remove([
-          for (final f in left) '$folder/${f.name}',
-        ]);
-        if (left.length < limit || removed.isEmpty) return;
-      }
-    } catch (_) {
-      // Offline, or a server without the bucket: they wait there.
+    final client = _client;
+    if (client != null) {
+      await _uploads.remove(client, client.auth.currentUser?.id, chat);
     }
   }
 
   /// Input for the program itself, which it waits on as it is typed.
   static const _typed = {'keys', 'line', 'answer', 'interrupt', 'edit'};
 
-  final _inputSends = <String, Future<void>>{};
-  final _savingLines = <(SupabaseClient, String?, String), int>{};
-  final _sendChanges = ValueNotifier(0);
+  late final _sendQueue = ChatSendQueue(
+    currentClient: () => _client,
+    ready: _madeFirst,
+    openFeeds: (chat) => _talking[chat] ?? const [],
+  );
 
-  Listenable get sendChanges => _sendChanges;
+  Listenable get sendChanges => _sendQueue.changes;
 
   ChatSendStatus? sendStatus(Chat chat) {
     if (!chat.inChat ||
@@ -2731,22 +2513,9 @@ class Agents extends ChangeNotifier {
         }.contains(chat.state)) {
       return null;
     }
-    final client = _client;
-    if (client == null) return null;
-    final owner = (client, client.auth.currentUser?.id, chat.id);
-    if (_savingLines.containsKey(owner)) return ChatSendStatus.sending;
-    final previous = (chat.state, chat.updatedAt);
-    if (_unheard[chat.id]?.values.any(
-          (line) => line.owner == owner && line.previous == previous,
-        ) ??
-        false) {
-      return ChatSendStatus.queued;
-    }
-    return null;
+    return _sendQueue.status(chat.id, (chat.state, chat.updatedAt));
   }
 
-  /// Keep input in invocation order for each chat. The broadcast can wake
-  /// its worker sooner, but can carry a command only after the row commits.
   Future<void> _in(
     String chat,
     String kind, {
@@ -2759,100 +2528,23 @@ class Agents extends ChangeNotifier {
     Future<List<Map<String, Object?>>> Function()? prepare,
   }) {
     final line = _lines[chat];
-    final key = _key();
-    final kept = kind == 'line';
-    final client = _client!;
-    final user = client.auth.currentUser?.id;
-    final owner = (client, user, chat);
-    final before = kept ? this.chat(chat) : null;
-    final showStatus =
-        kept &&
-        before?.inChat == true &&
-        (data?.trim().isNotEmpty == true || files.isNotEmpty);
-    if (showStatus) {
-      _savingLines.update(owner, (count) => count + 1, ifAbsent: () => 1);
-      _sendChanges.value++;
-    }
-    if (kept && over != null) {
-      over.said(data ?? '', key, files: files);
-      onLocalMessage?.call('u$key');
-    }
-    final saved = (_inputSends[chat] ?? Future<void>.value()).then((_) async {
-      List<Map<String, Object?>> sentFiles;
-      try {
-        await _madeFirst(chat);
-        if (!identical(client, _client) ||
-            client.auth.currentUser?.id != user) {
-          throw StateError('The account changed.');
-        }
-        sentFiles = prepare == null ? files : await prepare();
-        if (!identical(client, _client) ||
-            client.auth.currentUser?.id != user) {
-          throw StateError('The account changed.');
-        }
-        await SupabaseChats(client).enqueue(
-          ChatInput(
-            chat: chat,
-            kind: kind,
-            key: key,
-            data: data,
-            cols: cols,
-            rows: rows,
-            files: sentFiles,
-          ),
-        );
-      } catch (_) {
-        if (kept) over?.unsaid(key);
-        rethrow;
-      }
-      if (kept) {
-        final feeds = {?over, ...?_talking[chat]};
-        // The worker can echo the message before its insert response returns.
-        if (!feeds.any((feed) => feed.acknowledged(key))) {
-          (_unheard[chat] ??= {})[key] = (
-            text: data ?? '',
-            files: sentFiles,
-            at: DateTime.now(),
-            owner: owner,
-            previous: showStatus ? (before!.state, before.updatedAt) : null,
-          );
-          for (final feed in feeds) {
-            feed
-              ..said(data ?? '', key, files: sentFiles)
-              ..queued(key);
-          }
-        }
-      }
-      if (_typed.contains(kind)) {
-        line?.cast({
-          'kind': kind,
-          'data': data,
-          'key': key,
-          if (sentFiles.isNotEmpty) 'files': sentFiles,
-        });
-      }
-    });
-    final sent = showStatus
-        ? saved.whenComplete(() {
-            final remaining = _savingLines[owner]! - 1;
-            if (remaining == 0) {
-              _savingLines.remove(owner);
-            } else {
-              _savingLines[owner] = remaining;
-            }
-            _sendChanges.value++;
-          })
-        : saved;
-    final settled = _inputSends[chat] = sent.then(
-      (_) {},
-      onError: (Object _) {},
+    final before = kind == 'line' ? this.chat(chat) : null;
+    return _sendQueue.send(
+      ChatInput(
+        chat: chat,
+        kind: kind,
+        key: _key(),
+        data: data,
+        cols: cols,
+        rows: rows,
+        files: files,
+      ),
+      before: before?.inChat == true ? (before!.state, before.updatedAt) : null,
+      over: over,
+      onLocalMessage: onLocalMessage,
+      prepare: prepare,
+      broadcast: _typed.contains(kind) ? line?.cast : null,
     );
-    unawaited(
-      settled.then((_) {
-        if (identical(_inputSends[chat], settled)) _inputSends.remove(chat);
-      }),
-    );
-    return sent;
   }
 
   static final _random = Random();
@@ -2884,43 +2576,12 @@ class Agents extends ChangeNotifier {
       },
       photoReady: () => _madeFirst(chat),
       showHistoryAfter: showHistoryAfter,
-      writtenBack: (key) {
-        final lines = _unheard[chat];
-        if (lines?.remove(key) case final line?) {
-          if (lines!.isEmpty) _unheard.remove(chat);
-          if (line.previous != null) _sendChanges.value++;
-        }
-      },
+      writtenBack: (key) => _sendQueue.acknowledge(chat, key),
     );
     (_talking[chat] ??= {}).add(feed);
-    for (final MapEntry(:key, :value) in [...?_unheard[chat]?.entries]) {
-      feed
-        ..said(value.text, key, files: value.files, at: value.at)
-        ..queued(key);
-    }
+    _sendQueue.replay(chat, feed);
     return feed;
   }
-
-  /// Lines kept for each chat, by key, that no feed has yet heard its
-  /// worker write back: shown in a feed opened meanwhile. Left before its
-  /// row was kept, a chat had none of them to keep, and its worker may
-  /// have taken the row before it was opened again — while it woke its
-  /// program, seconds — so the queue read then had it neither: the
-  /// message was gone until written back.
-  final _unheard =
-      <
-        String,
-        Map<
-          String,
-          ({
-            String text,
-            List<Map<String, Object?>> files,
-            DateTime at,
-            (SupabaseClient, String?, String) owner,
-            (ChatState, DateTime)? previous,
-          })
-        >
-      >{};
 
   /// Each chat's open feeds: a line kept by the server is shown in each,
   /// one opened while it was being sent (having read the queue without
