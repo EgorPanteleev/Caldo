@@ -13,6 +13,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
 /**
@@ -39,6 +40,29 @@ class PushService : FirebaseMessagingService() {
 }
 
 object Push {
+    internal fun listen(context: Context, messenger: BinaryMessenger) {
+        dart = MethodChannel(messenger, "caldo/push")
+            .apply {
+                setMethodCallHandler { call, result ->
+                    when (call.method) {
+                        "token" -> token(
+                            context,
+                            call.argument<String>("name"),
+                            call.argument<String>("hint"),
+                            result,
+                        )
+                        "looking" -> {
+                            val chat = call.arguments as String?
+                            looking = chat
+                            if (chat != null) seen(context, chat)
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                }
+            }
+    }
+
     private const val CHANNEL = "caldo_agents"
     private const val ID = 1
     const val EXTRA_OPEN_CHAT = "com.igor.caldo.OPEN_CHAT"

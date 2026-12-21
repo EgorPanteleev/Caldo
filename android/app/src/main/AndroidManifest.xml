@@ -86,7 +86,7 @@
               android:resource="@style/NormalTheme"
               />
             <!-- An invite to make an account, caldo://invite/<code>, handed to
-                 Dart by MainActivity.launchRequest. Flutter's own deep
+                 Dart by WidgetLaunchChannel. Flutter's own deep
                  linking is off: it would push the link as a route. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
