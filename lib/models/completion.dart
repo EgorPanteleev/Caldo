@@ -28,14 +28,23 @@ class Completion {
 
   DateTime get at => DateTime.fromMillisecondsSinceEpoch(doneAt);
 
-  Map<String, Object?> toMap() => {
-    'id': id,
-    'task_id': taskId,
+  Map<String, Object?> _snapshot() => {
     'title': title,
-    'list_id': listId,
     'style_id': styleId,
     'done_at': doneAt,
   };
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'task_id': taskId,
+    'list_id': listId,
+    ..._snapshot(),
+  };
+
+  Map<String, Object?> toWire({
+    required String taskUuid,
+    required String listUuid,
+  }) => {'task_uuid': taskUuid, 'list_uuid': listUuid, ..._snapshot()};
 
   factory Completion.fromMap(Map<String, Object?> map) => Completion(
     id: map['id'] as int?,

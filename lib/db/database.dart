@@ -7,6 +7,7 @@ import 'package:sqflite/sqflite.dart';
 import '../models/completion.dart';
 import '../models/special_day.dart';
 import '../models/task.dart';
+import '../models/task_completion.dart';
 import '../models/task_list.dart';
 import '../utils/days.dart';
 import 'sync_columns.dart';
@@ -1100,23 +1101,20 @@ class AppDatabase {
     String uuid,
     int now,
   ) async {
-    final tick = Task.tickId(uuid, task.occurrence);
-    final written = task.completed(now).copyWith(tickMark: tick);
+    final (task: written, :tickId, :entry) = completeOccurrence(
+      task,
+      taskUuid: uuid,
+      now: now,
+    );
     await txn.update(
       _tasks,
       written.toMap(),
       where: 'id = ?',
       whereArgs: [task.id],
     );
-    await txn.insert(_completions, {
-      'uuid': tick,
-      'task_id': task.id,
-      'title': task.title,
-      'list_id': task.listId,
-      'style_id': task.styleId,
-      'done_at': now,
-    });
-    await _queueTick(txn, uuid, tick);
+    final log = entry.toMap()..remove('id');
+    await txn.insert(_completions, {...log, 'uuid': tickId});
+    await _queueTick(txn, uuid, tickId);
     return written;
   }
 

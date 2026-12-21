@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import '../models/task.dart';
+import '../models/task_completion.dart';
 import '../models/task_edit.dart';
 import '../utils/days.dart';
 import 'book.dart';
@@ -420,24 +421,20 @@ class Caldo {
         'Read the task and pass its occurrence before completing a repeat.',
       );
     }
-    final now = _ms;
     final row = book.row('tasks', h.uuid)!;
-    final tick = Task.tickId(h.uuid, h.task.occurrence);
-    final ticked = h.task.completed(now).copyWith(tickMark: tick);
+    final (task: ticked, :tickId, :entry) = completeOccurrence(
+      h.task,
+      taskUuid: h.uuid,
+      now: _ms,
+    );
     await _writeTransition(
       row,
       _diff(row, Book.dataOf(ticked, h.group)),
       ServerRow(
         table: 'completions',
-        uuid: tick,
-        data: {
-          'task_uuid': h.uuid,
-          'list_uuid': h.group,
-          'title': h.task.title,
-          'style_id': h.task.styleId,
-          'done_at': now,
-        },
-        updatedAt: now,
+        uuid: tickId,
+        data: entry.toWire(taskUuid: h.uuid, listUuid: h.group),
+        updatedAt: entry.doneAt,
       ),
     );
     return ticked.done

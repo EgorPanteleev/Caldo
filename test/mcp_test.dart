@@ -331,6 +331,57 @@ void main() {
     },
   );
 
+  for (final (label, repeat) in [
+    ('one-off', Repeat.none),
+    ('repeating', Repeat.daily),
+  ]) {
+    test(
+      'SQLite and MCP complete a $label task with the same snapshot',
+      () async {
+        server.revisioned = true;
+        caldo = Caldo(remote, now: () => now);
+        final at = now.millisecondsSinceEpoch;
+        final work = await phone.db.insertList(
+          TaskList(name: 'Work', styleId: 'teal', createdAt: at),
+        );
+        final shown = await phone.db.insert(
+          Task(
+            listId: work.id!,
+            title: 'Water',
+            styleId: 'pink',
+            dueAt: today.millisecondsSinceEpoch,
+            createdAt: at,
+            repeat: repeat,
+          ),
+        );
+        await phone.round();
+        await caldo.refresh();
+        final held = caldo.book.tasks.single;
+
+        final localTask = (await phone.db.complete(shown, at))!;
+        final localEntry = (await phone.db.getCompletions(0)).single;
+        expect(localEntry.taskId, shown.id);
+        expect(localEntry.listId, work.id);
+
+        await run('complete_task', {
+          'id': held.id,
+          'occurrence': shown.occurrence,
+        });
+        final remoteTask = caldo.book.tasks.single.task;
+        expect(remoteTask.occurrence, localTask.occurrence);
+        expect(remoteTask.done, repeat.isNone);
+        expect(remoteTask.dueDay, repeat.isNone ? today : dayAfter(1));
+        expect(caldo.book.row('completions', localTask.tickMark!)?.data, {
+          'task_uuid': held.uuid,
+          'list_uuid': held.group,
+          'title': localEntry.title,
+          'style_id': localEntry.styleId,
+          'done_at': localEntry.doneAt,
+        });
+      },
+    );
+  }
+
   test(
     'an offline tick cannot restore an occurrence MCP has already undone',
     () async {
