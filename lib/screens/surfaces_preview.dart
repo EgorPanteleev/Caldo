@@ -288,6 +288,7 @@ class SurfacesPreview extends StatelessWidget {
     final look = context.read<SettingsProvider>().shownLook;
     const head = 46.0;
     final rim = BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth);
+    final tabOutline = BarRoom.tabOutline(p, look);
     final bar = BarRoom.tint(p);
     return Stack(
       children: [
@@ -324,10 +325,10 @@ class SurfacesPreview extends StatelessWidget {
             Surface.bar,
             radius: 26,
             colour: bar,
-            rim: rim,
+            rim: tabOutline,
             // The first tab picked, on its pill, as the bar draws it.
             Padding(
-              padding: const EdgeInsets.all(1 + BarRoom.rimWidth),
+              padding: EdgeInsets.all(1 + (tabOutline?.width ?? 0)),
               child: Row(
                 children: [
                   for (final (i, item) in [

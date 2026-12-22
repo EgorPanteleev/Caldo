@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 
 import 'app_theme.dart';
-import 'effect_composition.dart';
 import 'effect_settings.dart';
 import 'look.dart';
 import 'pipeline.dart';
@@ -44,12 +43,6 @@ class LookPreset {
       accent: AppAccent.byId('violet'),
       look: _frosted,
     ),
-    LookPreset(
-      name: 'Indigo',
-      themeMode: ThemeMode.dark,
-      accent: AppAccent.byId('blue'),
-      look: _indigo,
-    ),
     ..._builtInCollection,
   ]);
 
@@ -74,6 +67,7 @@ class LookPreset {
   /// on them. The grey of a surface that lays its own over the palette
   /// (the menus') is the palette's own, so nothing else reading it moves.
   static final _frosted = Look(
+    showTabBarOutline: false,
     pipelines: [
       Pipeline(
         id: 1,
@@ -99,45 +93,6 @@ class LookPreset {
       'light.actionBars': 0xD1E6E6EB,
       'light.menus': 0xDBF1F1F3,
       'light.popups': 0xE0F7F7F8,
-    },
-  );
-
-  /// Indigo: Telegram's night blue for the ground, the greys and the
-  /// words, its blue for what the user wrote and the picked tab. Its glass
-  /// blurs, then multiplies what is under by a steel blue — a blend that
-  /// passes the blur, laid on its small copy ([EffectComposition.blurFirst]) — and
-  /// lays a little noise over, under one navy for every surface on it.
-  static final _indigo = Look(
-    pipelines: [
-      Pipeline(
-        id: 1,
-        name: 'Indigo glass',
-        colours: const {'dark': 0x232F3D},
-        opacity: 0.62,
-        effects: [
-          Effect(EffectKind.blur, const {'radius': 26.0}),
-          Effect(EffectKind.color, {
-            'colour': 0xFF7FA3CC,
-            'blend': blendModes.indexOf('multiply'),
-          }),
-          Effect(EffectKind.noise, const {'noise': 0.12}),
-        ],
-      ),
-    ],
-    uses: {for (final surface in floating) surface: 1},
-    colours: const {
-      'dark.ground': 0xFF17212B,
-      'dark.sidebar': 0xFF1D2733,
-      'dark.panel': 0xFF1F2B38,
-      'dark.calendar': 0xFF17212B,
-      'dark.field': 0xFF263445,
-      'dark.messageBar': 0xFF263445,
-      'dark.text': 0xFFF5F7FA,
-      'dark.muted': 0xFF7F91A4,
-      'dark.faint': 0xFF566779,
-      'dark.lines': 0xFF253242,
-      'dark.selection': 0xFF2B4A6B,
-      'dark.bubble': 0xFF2B5278,
     },
   );
 

@@ -17,6 +17,7 @@ import '../services/today_widget.dart';
 import '../services/updates.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import '../theme/look.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
 import '../widgets/glass.dart';
@@ -968,16 +969,14 @@ class _TabBar extends StatelessWidget {
         ? _isView(page)
         : page == AppScreen.calendar.index;
     final at = tabs.indexWhere((tab) => lit(tab.$1));
-    // The picked tab's pill all but touches the rim, as on the bar this was
-    // matched to: four points in, it was a pill floating inside a pill. A
-    // seam of the bar's fill is kept, or the pill's grey runs into the rim
-    // and the rim is lost round the picked tab.
+    // Keep a seam of the bar's fill around the picked tab's pill.
     const inset = 1.0;
+    final outline = BarRoom.tabOutline(p, Look.current);
     final pill = Container(
       padding: const EdgeInsets.all(inset),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(_height / 2),
-        border: Border.all(color: BarRoom.rim(p), width: BarRoom.rimWidth),
+        border: outline == null ? null : Border.fromBorderSide(outline),
       ),
       child: LayoutBuilder(
         builder: (context, box) {

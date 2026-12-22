@@ -413,7 +413,6 @@ String _presetName(LookPreset preset, S s) => !preset.isBuiltIn
     : switch (preset.name) {
         'Dark' => s.themeDark,
         'Light' => s.themeLight,
-        'Indigo' => s.presetIndigo,
         _ => preset.name,
       };
 

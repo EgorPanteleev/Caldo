@@ -1443,32 +1443,32 @@ void main() {
     await tester.tap(find.text('Presets'));
     await tester.pumpAndSettle();
     expect(find.text('BUILT IN'), findsOneWidget);
-    expect(find.text('Indigo'), findsOneWidget);
+    expect(find.text('Indigo'), findsNothing);
     // Not renamed or deleted: no menu of its own.
     expect(find.byIcon(Icons.more_horiz_rounded), findsNothing);
 
     await tester.runAsync(() async {
-      await tester.tap(find.text('Indigo'));
+      await tester.tap(find.text('Midnight Glass'));
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     await tester.pumpAndSettle();
-    final indigo = LookPreset.builtIn.singleWhere(
-      (preset) => preset.name == 'Indigo',
+    final midnight = LookPreset.builtIn.singleWhere(
+      (preset) => preset.name == 'Midnight Glass',
     );
-    expect(settings.look, indigo.look);
+    expect(settings.look, midnight.look);
     expect(settings.accent.id, 'blue');
     expect(settings.themeMode, ThemeMode.dark);
-    expect(settings.presetInForce, indigo);
+    expect(settings.presetInForce, midnight);
     expect(settings.presets, isEmpty);
     expect(find.byIcon(Icons.check_rounded), findsOneWidget);
 
     // Changed since, a way back still goes back to it.
     await tester.runAsync(
-      () => settings.update(look: indigo.look.copyWith(corners: 6)),
+      () => settings.update(look: midnight.look.copyWith(corners: 6)),
     );
     expect(settings.presetInForce, isNull);
-    expect(settings.basePreset, indigo);
-    expect(settings.baseLook, indigo.look);
+    expect(settings.basePreset, midnight);
+    expect(settings.baseLook, midnight.look);
   });
 
   testWidgets('phone Presets shows the new built-ins by name and applies one', (
@@ -1481,7 +1481,7 @@ void main() {
     await tester.tap(find.text('Presets'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Indigo'), findsOneWidget);
+    expect(find.text('Indigo'), findsNothing);
     expect(find.text('Midnight Glass'), findsOneWidget);
     expect(find.text('Daylight Glass'), findsOneWidget);
     final rose = find.text('Rose Paper');
@@ -3903,6 +3903,30 @@ void main() {
     await drainDatabase(tester);
   });
 
+  testWidgets('a built-in preset draws the phone tab bar without an outline', (
+    tester,
+  ) async {
+    final dark = LookPreset.builtIn.singleWhere((p) => p.name == 'Dark');
+    Look.current = dark.look;
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(
+      tester,
+      const HomeScreen(),
+      theme: AppTheme.dark(dark.accent, look: dark.look),
+    );
+    final tabSurface = tester.widget<SurfaceBox>(
+      find.descendant(
+        of: find.byKey(tabBarKey),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is SurfaceBox && widget.surface == Surface.bar,
+        ),
+      ),
+    );
+    final decoration = (tabSurface.child as Container).decoration;
+    expect((decoration as BoxDecoration).border, isNull);
+    await drainDatabase(tester);
+  });
+
   testWidgets('the tab bar swaps screens, and back returns to the first', (
     tester,
   ) async {
@@ -4442,10 +4466,10 @@ void main() {
   testWidgets('Calendar quick add fades like the tab bar with blue Fields', (
     tester,
   ) async {
-    final indigo = LookPreset.builtIn.singleWhere(
-      (preset) => preset.name == 'Indigo',
+    final midnight = LookPreset.builtIn.singleWhere(
+      (preset) => preset.name == 'Midnight Glass',
     );
-    final look = indigo.look.withColour(
+    final look = midnight.look.withColour(
       Surface.field,
       Brightness.dark,
       const Color(0x403B76EF),
@@ -4456,7 +4480,7 @@ void main() {
     await pumpScreen(
       tester,
       const HomeScreen(start: AppScreen.calendar),
-      theme: AppTheme.dark(indigo.accent, look: look),
+      theme: AppTheme.dark(midnight.accent, look: look),
     );
 
     final fieldFade = find.descendant(

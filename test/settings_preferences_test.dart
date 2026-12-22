@@ -27,7 +27,7 @@ void main() {
     'navigation and appearance decode legacy preferences independently',
     () async {
       final preset = LookPreset.builtIn
-          .singleWhere((preset) => preset.name == 'Indigo')
+          .singleWhere((preset) => preset.name == 'Midnight Glass')
           .named('Saved');
       SharedPreferences.setMockInitialValues({
         'start_screen': 'unknown',
@@ -65,7 +65,7 @@ void main() {
       addTearDown(() => Look.current = Look.defaults);
       final forest = LookPreset.builtIn.singleWhere((p) => p.name == 'Forest');
       final saved = LookPreset.builtIn
-          .singleWhere((p) => p.name == 'Indigo')
+          .singleWhere((p) => p.name == 'Midnight Glass')
           .named(forest.name);
       SharedPreferences.setMockInitialValues({
         'look_presets': LookPreset.toStorage([saved]),

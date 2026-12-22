@@ -143,7 +143,6 @@ const Map<String, Object> fr = {
   'presetsNone':
       "Un préréglage garde le thème, l’accent et chaque surface, à retrouver d’un geste.",
   'presetsBuiltIn': "Intégrés",
-  'presetIndigo': "Indigo",
   'lookSampleTask': "Arroser les plantes",
   'lookSampleNext': "Appeler le dentiste",
   'lookSampleDone': "Acheter du pain",

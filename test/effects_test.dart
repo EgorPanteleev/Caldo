@@ -186,11 +186,10 @@ void main() {
   });
 
   test('the original presets draw what floats as glass', () {
-    final originals = LookPreset.builtIn.take(3);
+    final originals = LookPreset.builtIn.take(2);
     expect(originals.map((p) => (p.name, p.themeMode, p.accent.id)), [
       ('Dark', ThemeMode.dark, 'violet'),
       ('Light', ThemeMode.light, 'violet'),
-      ('Indigo', ThemeMode.dark, 'blue'),
     ]);
     for (final preset in originals) {
       final brightness = preset.themeMode == ThemeMode.light
@@ -205,18 +204,6 @@ void main() {
       expect(preset.look.glassOf(Surface.field), isFalse);
       expect(preset.look.glassOf(Surface.cards), isFalse);
     }
-    // Indigo's glass blends a colour and lays noise over its blur.
-    final indigo = LookPreset.builtIn
-        .singleWhere((preset) => preset.name == 'Indigo')
-        .look
-        .pipelineOf(Surface.bar)!;
-    expect(indigo.effects.map((e) => e.kind), [
-      EffectKind.blur,
-      EffectKind.color,
-      EffectKind.noise,
-    ]);
-    expect(blendModes[indigo.effects[1]['blend'] as int], isNot('normal'));
-    expect(EffectComposition.blurFirst(indigo.effects), indigo.effects);
   });
 
   test('Midnight Glass ships the supplied preset under its own name', () {
@@ -227,7 +214,11 @@ void main() {
       (preset) => preset.name == 'Midnight Glass',
     );
     expect(
-      supplied.matches(midnight.themeMode, midnight.accent, midnight.look),
+      supplied.matches(
+        midnight.themeMode,
+        midnight.accent,
+        midnight.look.copyWith(showTabBarOutline: true),
+      ),
       isTrue,
     );
   });
@@ -237,6 +228,7 @@ void main() {
     () {
       final presets = LookPreset.builtIn;
       final back = LookPreset.fromStorage(LookPreset.toStorage(presets));
+      expect(presets.map((preset) => preset.name), isNot(contains('Indigo')));
       expect(
         presets.map((preset) => preset.name).toSet(),
         hasLength(presets.length),
@@ -247,6 +239,7 @@ void main() {
       );
       for (final (index, preset) in presets.indexed) {
         expect(preset.isBuiltIn, isTrue);
+        expect(preset.look.showTabBarOutline, isFalse, reason: preset.name);
         expect(back[index].name, preset.name);
         expect(
           back[index].matches(preset.themeMode, preset.accent, preset.look),
@@ -325,8 +318,8 @@ void main() {
   });
 
   test('presets go out as text and are read back from it', () {
-    final indigo = LookPreset.builtIn.singleWhere(
-      (preset) => preset.name == 'Indigo',
+    final midnight = LookPreset.builtIn.singleWhere(
+      (preset) => preset.name == 'Midnight Glass',
     );
     final day = LookPreset(
       name: 'Day',
@@ -340,13 +333,13 @@ void main() {
             const Color(0xFF336699),
           ),
     );
-    final text = LookPreset.toText([indigo, day]);
+    final text = LookPreset.toText([midnight, day]);
     // The look spelled out, so it reads where it is pasted.
     expect(text, contains('"pipelines": ['));
     final back = LookPreset.fromText(text);
-    expect(back.map((p) => p.name), ['Indigo', 'Day']);
+    expect(back.map((p) => p.name), ['Midnight Glass', 'Day']);
     expect(
-      back.first.matches(ThemeMode.dark, indigo.accent, indigo.look),
+      back.first.matches(ThemeMode.dark, midnight.accent, midnight.look),
       isTrue,
     );
     expect(back.last.matches(ThemeMode.light, day.accent, day.look), isTrue);

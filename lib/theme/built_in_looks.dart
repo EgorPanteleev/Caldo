@@ -197,6 +197,7 @@ LookPreset _palettePreset(
     effects: effects,
     corners: corners,
     fillSelectedTabIcons: fillSelectedTabIcons,
+    showTabBarOutline: false,
     pipelines: [?floating],
     uses: {
       if (floating != null)
@@ -225,6 +226,7 @@ LookPreset _layeredGlass(
     themeMode: mode,
     accent: AppAccent.byId('blue'),
     look: Look(
+      showTabBarOutline: false,
       colours: _surfaceColours(mode, colours),
       effects: {
         Surface.ground: _texture(dark ? 0x144A6BD1 : 0x15A8C8E8),
