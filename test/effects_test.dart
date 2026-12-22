@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' show ImageFilter, TileMode;
 
 import 'package:caldo/l10n/strings.dart';
@@ -184,18 +185,14 @@ void main() {
     );
   });
 
-  test('the built-in presets keep and draw what floats as glass', () {
-    expect(LookPreset.builtIn.map((p) => (p.name, p.themeMode, p.accent.id)), [
+  test('the original presets draw what floats as glass', () {
+    final originals = LookPreset.builtIn.take(3);
+    expect(originals.map((p) => (p.name, p.themeMode, p.accent.id)), [
       ('Dark', ThemeMode.dark, 'violet'),
       ('Light', ThemeMode.light, 'violet'),
       ('Indigo', ThemeMode.dark, 'blue'),
     ]);
-    for (final preset in LookPreset.builtIn) {
-      // Read back as kept, as a backup or a save of it would be.
-      final back = LookPreset.fromJson(preset.toJson())!;
-      expect(back.look, preset.look, reason: preset.name);
-      expect(back.isBuiltIn, isFalse);
-      expect(preset.isBuiltIn, isTrue);
+    for (final preset in originals) {
       final brightness = preset.themeMode == ThemeMode.light
           ? Brightness.light
           : Brightness.dark;
@@ -209,7 +206,10 @@ void main() {
       expect(preset.look.glassOf(Surface.cards), isFalse);
     }
     // Indigo's glass blends a colour and lays noise over its blur.
-    final indigo = LookPreset.builtIn.last.look.pipelineOf(Surface.bar)!;
+    final indigo = LookPreset.builtIn
+        .singleWhere((preset) => preset.name == 'Indigo')
+        .look
+        .pipelineOf(Surface.bar)!;
     expect(indigo.effects.map((e) => e.kind), [
       EffectKind.blur,
       EffectKind.color,
@@ -218,6 +218,81 @@ void main() {
     expect(blendModes[indigo.effects[1]['blend'] as int], isNot('normal'));
     expect(EffectComposition.blurFirst(indigo.effects), indigo.effects);
   });
+
+  test('Midnight Glass ships the supplied preset under its own name', () {
+    final supplied = LookPreset.fromText(
+      File('test/fixtures/midnight_glass.json').readAsStringSync(),
+    ).single;
+    final midnight = LookPreset.builtIn.singleWhere(
+      (preset) => preset.name == 'Midnight Glass',
+    );
+    expect(
+      supplied.matches(midnight.themeMode, midnight.accent, midnight.look),
+      isTrue,
+    );
+  });
+
+  test(
+    'built-in presets have distinct looks and round-trip as saved copies',
+    () {
+      final presets = LookPreset.builtIn;
+      final back = LookPreset.fromStorage(LookPreset.toStorage(presets));
+      expect(
+        presets.map((preset) => preset.name).toSet(),
+        hasLength(presets.length),
+      );
+      expect(
+        presets.map((p) => (p.themeMode, p.accent.id, p.look)).toSet(),
+        hasLength(presets.length),
+      );
+      for (final (index, preset) in presets.indexed) {
+        expect(preset.isBuiltIn, isTrue);
+        expect(back[index].name, preset.name);
+        expect(
+          back[index].matches(preset.themeMode, preset.accent, preset.look),
+          isTrue,
+          reason: preset.name,
+        );
+        expect(back[index].isBuiltIn, isFalse);
+      }
+
+      final midnight = presets
+          .singleWhere((p) => p.name == 'Midnight Glass')
+          .look;
+      final daylight = presets.singleWhere((p) => p.name == 'Daylight Glass');
+      expect(daylight.themeMode, ThemeMode.light);
+      for (final surface in Surface.values) {
+        expect(
+          daylight.look.pipelineOf(surface)?.id,
+          midnight.pipelineOf(surface)?.id,
+          reason: surface.name,
+        );
+      }
+      expect(
+        daylight.look
+            .colourOf(Surface.ground, Brightness.light)!
+            .computeLuminance(),
+        greaterThan(0.75),
+      );
+      expect(
+        EffectComposition.liquidGlass(
+          daylight.look.effectsOf(Surface.chatIslands),
+        ),
+        isTrue,
+      );
+
+      final forest = presets.singleWhere((p) => p.name == 'Forest');
+      expect(forest.accent.id, 'green');
+      expect(forest.look.glassOf(Surface.bar), isTrue);
+      final cocoa = presets.singleWhere((p) => p.name == 'Cocoa');
+      expect(cocoa.accent.id, 'amber');
+      expect(cocoa.look.glassOf(Surface.bar), isFalse);
+      expect(cocoa.look.effectsOf(Surface.panel).single.kind, EffectKind.noise);
+      final graphite = presets.singleWhere((p) => p.name == 'Graphite').look;
+      expect(graphite.effectsOf(Surface.ground), isEmpty);
+      expect(graphite.fillSelectedTabIcons, isFalse);
+    },
+  );
 
   test('presets keep theme, accent and look, and skip what is unreadable', () {
     final look = Look.defaults
@@ -250,7 +325,9 @@ void main() {
   });
 
   test('presets go out as text and are read back from it', () {
-    final indigo = LookPreset.builtIn.last;
+    final indigo = LookPreset.builtIn.singleWhere(
+      (preset) => preset.name == 'Indigo',
+    );
     final day = LookPreset(
       name: 'Day',
       themeMode: ThemeMode.light,
