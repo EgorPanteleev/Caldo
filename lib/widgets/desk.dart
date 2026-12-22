@@ -46,9 +46,9 @@ class Desk extends InheritedWidget {
   static bool isWide(BuildContext context) =>
       context.getInheritedWidgetOfExactType<Desk>()?.wide ?? false;
 
-  /// The room either side of a column of [column] in a box [width] wide.
-  static double gutter(double width) =>
-      width > column ? (width - column) / 2 : 0;
+  /// The room either side of a centered column in a box [width] wide.
+  static double gutter(double width, {double maxWidth = column}) =>
+      width > maxWidth ? (width - maxWidth) / 2 : 0;
 
   @override
   bool updateShouldNotify(Desk old) => old.wide != wide;
@@ -178,12 +178,17 @@ class FormRequest {
   const FormRequest({this.task, this.date, this.parent});
 }
 
-/// Holds a column of cards to [Desk.column] in the middle of a wide window,
+/// Holds a column of cards to [maxWidth] in the middle of a wide window,
 /// and leaves a phone's alone.
 class DeskColumn extends StatelessWidget {
   final Widget child;
+  final double maxWidth;
 
-  const DeskColumn({super.key, required this.child});
+  const DeskColumn({
+    super.key,
+    required this.child,
+    this.maxWidth = Desk.column,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -191,7 +196,7 @@ class DeskColumn extends StatelessWidget {
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: Desk.column),
+        constraints: BoxConstraints(maxWidth: maxWidth),
         child: child,
       ),
     );
@@ -207,14 +212,20 @@ class DeskColumn extends StatelessWidget {
 /// that room.
 class DeskGutter extends StatelessWidget {
   final Widget Function(BuildContext context, double gutter) builder;
+  final double maxWidth;
 
-  const DeskGutter({super.key, required this.builder});
+  const DeskGutter({
+    super.key,
+    required this.builder,
+    this.maxWidth = Desk.column,
+  });
 
   @override
   Widget build(BuildContext context) {
     if (!Desk.wideOf(context)) return builder(context, 0);
     return LayoutBuilder(
-      builder: (context, box) => builder(context, Desk.gutter(box.maxWidth)),
+      builder: (context, box) =>
+          builder(context, Desk.gutter(box.maxWidth, maxWidth: maxWidth)),
     );
   }
 }

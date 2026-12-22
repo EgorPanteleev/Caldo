@@ -30,8 +30,7 @@ import '../widgets/tick_off.dart';
 import 'search_screen.dart';
 import 'task_edit_screen.dart';
 
-/// The landing screen: one run of days, each with what is on it — written out
-/// as the same cards the calendar puts under its grid.
+/// The landing screen: one run of days, each with what is on it.
 class TasksScreen extends StatefulWidget {
   const TasksScreen({super.key});
 
@@ -40,6 +39,7 @@ class TasksScreen extends StatefulWidget {
 }
 
 class _TasksScreenState extends State<TasksScreen> {
+  static const _columnWidth = 900.0;
   final _scroll = ScrollController();
   final _quickAdd = TextEditingController();
 
@@ -150,6 +150,7 @@ class _TasksScreenState extends State<TasksScreen> {
     );
 
     final field = DeskColumn(
+      maxWidth: _columnWidth,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -183,6 +184,7 @@ class _TasksScreenState extends State<TasksScreen> {
           body: GlassTop(
             fade: 0,
             head: DeskColumn(
+              maxWidth: _columnWidth,
               child: ScreenHeader(
                 title: S.of(context).schedule,
                 view: AppScreen.schedule,
@@ -213,6 +215,7 @@ class _TasksScreenState extends State<TasksScreen> {
                   child: Stack(
                     children: [
                       DeskGutter(
+                        maxWidth: _columnWidth,
                         builder: (context, gutter) => _RunOfDays(
                           controller: _scroll,
                           gutter: gutter,
@@ -595,6 +598,7 @@ class _RunOfDaysState extends State<_RunOfDays> {
         run.day ?? dayOf(DateTime.now()),
         run.holidays,
         run.events,
+        schedule: true,
       );
       if (fixed.isNotEmpty) {
         slivers.add(
@@ -614,7 +618,7 @@ class _RunOfDaysState extends State<_RunOfDays> {
       slivers.add(
         SliverPadding(
           key: ValueKey(('schedule-panel', run.id)),
-          padding: TaskCard.margin,
+          padding: TaskCard.scheduleMargin,
           sliver: SliverSurface(
             surface: Surface.panel,
             colour: widget.panel,
