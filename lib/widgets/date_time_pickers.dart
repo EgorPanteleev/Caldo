@@ -58,6 +58,7 @@ Future<T?> showAppSheet<T>(
   BuildContext context, {
   required Widget child,
   double? maxHeight,
+  bool avoidKeyboard = false,
 }) {
   if (Desk.isWide(context)) {
     return showAppDialog<T>(
@@ -72,7 +73,12 @@ Future<T?> showAppSheet<T>(
     constraints: maxHeight == null
         ? null
         : BoxConstraints(maxHeight: maxHeight),
-    builder: (_) => PickerSheet(child: child),
+    builder: (context) => Padding(
+      padding: EdgeInsets.only(
+        bottom: avoidKeyboard ? MediaQuery.viewInsetsOf(context).bottom : 0,
+      ),
+      child: PickerSheet(child: child),
+    ),
   );
 }
 
@@ -783,7 +789,7 @@ class _DayWheelsState extends State<DayWheels> {
 /// than the other until the user has decided.
 class SheetAction extends StatelessWidget {
   final String label;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const SheetAction({super.key, required this.label, required this.onTap});
 
@@ -800,7 +806,7 @@ class SheetAction extends StatelessWidget {
           child: Text(
             label,
             style: TextStyle(
-              color: p.text,
+              color: onTap == null ? p.muted : p.text,
               fontSize: 16,
               fontWeight: FontWeight.w700,
             ),

@@ -557,7 +557,6 @@ class _SurfacePage extends StatelessWidget {
               final id = await showCustomColourSheet(
                 context,
                 start: colour.withValues(alpha: 1),
-                sample: surface.label(s),
               );
               final rgb = id == null
                   ? null
@@ -637,7 +636,6 @@ class _SurfacePage extends StatelessWidget {
                 final id = await showCustomColourSheet(
                   context,
                   start: AppColors.signal(signal),
-                  sample: signal.label(s),
                 );
                 final rgb = id == null
                     ? null
@@ -895,7 +893,6 @@ class _PipelinePage extends StatelessWidget {
               final id = await showCustomColourSheet(
                 context,
                 start: base ?? p.panel,
-                sample: pipeline.name,
               );
               final rgb = id == null
                   ? null
@@ -1236,7 +1233,6 @@ class _EffectTile extends StatelessWidget {
                 final id = await showCustomColourSheet(
                   context,
                   start: colour.withValues(alpha: 1),
-                  sample: title,
                 );
                 final rgb = id == null
                     ? null

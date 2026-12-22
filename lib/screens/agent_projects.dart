@@ -394,9 +394,6 @@ class _ProjectScreenState extends State<ProjectScreen> {
                     AgentFormSection(s.projectColour),
                     ColourSelector(
                       value: _colour,
-                      sample: _name.text.trim().isEmpty
-                          ? s.newProject
-                          : _name.text.trim(),
                       onChanged: (id) => setState(() => _colour = id),
                     ),
                     AgentFormSection(s.contextInstructions),

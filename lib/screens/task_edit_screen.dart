@@ -912,9 +912,6 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
                               const SizedBox(height: 10),
                               ColourSelector(
                                 value: _styleId,
-                                sample: _title.text.trim().isEmpty
-                                    ? s.taskField
-                                    : _title.text.trim(),
                                 groupColour:
                                     lists
                                         .where((l) => l.id == validId)

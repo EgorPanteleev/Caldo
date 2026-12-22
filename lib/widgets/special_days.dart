@@ -203,9 +203,6 @@ class _SpecialDaySheetState extends State<_SpecialDaySheet> {
             const SizedBox(height: 8),
             ColourSelector(
               value: _styleId,
-              sample: _name.text.trim().isEmpty
-                  ? s.specialName
-                  : _name.text.trim(),
               onChanged: (v) => setState(() {
                 _styleId = v!;
                 _coloured = true;
