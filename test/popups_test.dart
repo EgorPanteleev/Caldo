@@ -36,6 +36,24 @@ void main() {
       .widgetList<SurfaceBox>(find.byType(SurfaceBox))
       .singleWhere((box) => box.surface == surface);
 
+  Future<void> checkChatPopupOpening(
+    WidgetTester tester,
+    Finder content, {
+    required int closingMilliseconds,
+  }) async {
+    await tester.pump();
+    final route = ModalRoute.of(tester.element(content))!;
+    expect(route.transitionDuration, const Duration(milliseconds: 280));
+    expect(
+      route.reverseTransitionDuration,
+      Duration(milliseconds: closingMilliseconds),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(route.animation!.status, AnimationStatus.forward);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(route.animation!.isCompleted, isTrue);
+  }
+
   Future<void> openDialog(WidgetTester tester) async {
     final context = await pump(tester);
     showAppDialog<void>(
@@ -161,10 +179,11 @@ void main() {
         bubble: tester.element(find.byKey(const ValueKey('bubble'))),
         items: const [PopupMenuItem(value: 1, child: Text('Copy'))],
       );
-      await tester.pumpAndSettle();
+      await checkChatPopupOpening(tester, menu, closingMilliseconds: 160);
     }
 
     await openAt(580);
+    expect(boxOf(tester, Surface.menus).radius, BorderRadius.circular(28));
     expect(tester.getRect(menu).bottom, lessThan(580));
     expect(tester.getRect(menu).right, 348);
     await tester.tapAt(const Offset(20, 100));
@@ -178,6 +197,50 @@ void main() {
     await tester.tap(find.text('Copy'));
     await tester.pumpAndSettle();
     expect(await chosen, 1);
+  });
+
+  testWidgets('the chat header menu grows into a rounded menu', (tester) async {
+    final context = await pump(tester);
+    const anchor = Rect.fromLTWH(700, 24, 64, 36);
+    final chosen = showCornerMenu<int>(
+      context: context,
+      anchor: anchor,
+      items: const [PopupMenuItem(value: 1, child: Text('Rename'))],
+    );
+    final card = find.byWidgetPredicate(
+      (widget) => widget is Material && widget.type == MaterialType.card,
+    );
+    await tester.pump();
+    final openingShape = tester.widget<Material>(card).shape!;
+    expect(openingShape.getOuterPath(tester.getRect(card)).getBounds(), anchor);
+
+    final item = find.text('Rename');
+    await checkChatPopupOpening(tester, item, closingMilliseconds: 160);
+    final shape = tester.widget<Material>(card).shape as RoundedRectangleBorder;
+    expect(shape.borderRadius, BorderRadius.circular(28));
+    expect(tester.getTopRight(card), anchor.topRight);
+    await tester.tap(item);
+    await tester.pumpAndSettle();
+    expect(await chosen, 1);
+  });
+
+  testWidgets('the chat header menu snaps open with reduced motion', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final context = await pump(tester);
+    showCornerMenu<int>(
+      context: context,
+      anchor: const Rect.fromLTWH(700, 24, 64, 36),
+      items: const [PopupMenuItem(value: 1, child: Text('Rename'))],
+    );
+    await tester.pump();
+    final route = ModalRoute.of(tester.element(find.text('Rename')))!;
+    expect(route.transitionDuration, Duration.zero);
+    expect(route.reverseTransitionDuration, Duration.zero);
+    expect(route.animation!.isCompleted, isTrue);
   });
 
   testWidgets('an island popup stays usable as the window shrinks', (
@@ -198,8 +261,14 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
     final popup = find.byType(SurfaceBox);
+    await checkChatPopupOpening(tester, popup, closingMilliseconds: 150);
+    final reveal = tester.widget<ClipRRect>(
+      find.byWidgetPredicate(
+        (widget) => widget is ClipRRect && widget.clipper is IslandReveal,
+      ),
+    );
+    expect(reveal.clipper!.getClip(tester.getSize(popup)).tlRadiusX, 28);
     expect(tester.getTopLeft(popup).dx, 650);
     expect(tester.getSize(popup).width, 440);
 
