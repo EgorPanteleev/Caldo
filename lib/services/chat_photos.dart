@@ -1,17 +1,13 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
-import 'package:pointycastle/digests/sha256.dart';
 import 'package:supabase/supabase.dart';
 
-import '../utils/platform.dart';
+import 'chat_cache.dart';
 import 'chat_files.dart';
-import 'desktop.dart';
 
 typedef ChatPhoto = ({ImageProvider image, Size size});
 
@@ -21,7 +17,6 @@ class ChatPhotos {
   ChatPhotos._();
   static final instance = ChatPhotos._();
 
-  static const _backupChannel = MethodChannel('caldo/backup');
   static const _budget = 256 * 1024 * 1024;
   static const _maxFiles = 512;
   final _known = <String, ChatPhoto>{};
@@ -33,23 +28,12 @@ class ChatPhotos {
   bool _trimQueued = false;
 
   Future<String?> _findDirectory() async {
-    try {
-      final cache = onDesktop
-          ? Desktop.cache
-          : await _backupChannel.invokeMethod<String>('cache');
-      return cache == null ? null : p.join(cache, 'chat-photos');
-    } on PlatformException {
-      return null;
-    } on MissingPluginException {
-      return null;
-    }
+    final cache = await chatCacheRoot();
+    return cache == null ? null : p.join(cache, 'chat-photos');
   }
 
-  String _id(SupabaseClient client, String user, String key) => base64UrlEncode(
-    SHA256Digest().process(
-      utf8.encode(jsonEncode([client.storage.url, user, key])),
-    ),
-  );
+  String _id(SupabaseClient client, String user, String key) =>
+      chatCacheKey([client.storage.url, user, key]);
 
   Future<File?> _file(String id) async {
     final dir = await (_directory ??= _findDirectory());
@@ -131,13 +115,23 @@ class ChatPhotos {
     final known = refresh ? null : _known[id];
     if (known?.image is MemoryImage) return known!;
     final file = await _file(id);
-    if (!refresh && file != null && await file.exists()) {
+    if (!refresh && file != null) {
       try {
-        return known ??
-            (
-              image: FileImage(file),
-              size: await _size(ui.ImmutableBuffer.fromFilePath(file.path)),
-            );
+        final stat = await file.stat();
+        if (stat.type == FileSystemEntityType.file) {
+          final photo =
+              known ??
+              (
+                image: FileImage(file),
+                size: await _size(ui.ImmutableBuffer.fromFilePath(file.path)),
+              );
+          final now = DateTime.now();
+          // Reopening a photo keeps it ahead of older, unused downloads.
+          if (now.difference(stat.modified) > const Duration(minutes: 1)) {
+            unawaited(_touch(file, now));
+          }
+          return photo;
+        }
       } on Exception {
         // A purged or unreadable cache entry can be fetched again.
       }
@@ -161,6 +155,14 @@ class ChatPhotos {
       if (await file.exists()) return (image: FileImage(file), size: size);
     }
     return (image: MemoryImage(bytes), size: size);
+  }
+
+  Future<void> _touch(File file, DateTime now) async {
+    try {
+      await file.setLastModified(now);
+    } on FileSystemException {
+      // The file can disappear between the read and the timestamp update.
+    }
   }
 
   static Future<Size> _size(Future<ui.ImmutableBuffer> loading) async {

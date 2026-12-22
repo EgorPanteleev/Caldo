@@ -20,6 +20,7 @@ import 'services/agents.dart';
 import 'services/app_startup.dart';
 import 'services/attachments.dart';
 import 'services/background.dart';
+import 'services/chat_cache.dart';
 import 'services/desktop.dart';
 import 'services/device_calendars.dart';
 import 'services/recording.dart';
@@ -61,6 +62,7 @@ void main() async {
     },
     enableUpdates: () => Updates.instance.enable(),
     bindForeground: () {
+      ChatHistoryCache.enable();
       if (!onDesktop) TodayWidget.enable();
       Background.listen();
       Sync.instance.onChanged = () => Background.changed.value++;

@@ -338,7 +338,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
       );
     } else if (!_agents.loaded) {
       body = const Center(child: CircularProgressIndicator());
-    } else if (_agents.workers.isEmpty) {
+    } else if (_agents.workers.isEmpty && _agents.chats.isEmpty) {
       body = _empty(
         Icons.computer_outlined,
         s.agentsNoWorker,

@@ -213,6 +213,24 @@ class ChatTranscript {
         if (pending(item)) item.id.substring(1),
     ]);
   }
+
+  /// A disk snapshot can arrive after this opening's first live messages.
+  void seedHistory(List<ChatItem> saved) {
+    for (final item in saved) {
+      _byId.putIfAbsent(item.id, () => item);
+    }
+    _items = _byId.values.toList()..sort((a, b) => a.seq.compareTo(b.seq));
+  }
+
+  void discardHistory(Set<String> ids) {
+    for (final id in ids) {
+      _byId.remove(id);
+    }
+    _items = [
+      for (final item in _items)
+        if (!ids.contains(item.id)) item,
+    ];
+  }
 }
 
 // Compare fields shallowly so repeated broadcasts can reuse the existing item.

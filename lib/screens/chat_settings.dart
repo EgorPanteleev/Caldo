@@ -41,20 +41,28 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   /// The pull requests it opened, and its words carrying files or links;
   /// read as it opens.
   List<ChatPull> _pulls = const [];
-  List<ChatItem> _shared = const [];
+  late List<ChatItem> _shared = widget.feed?.loadedShared ?? const [];
 
-  Future<void> _readShared() async {
+  Future<void> _readPulls() async {
     try {
       final pulls = await _agents.pullsOf(widget.chat);
       if (mounted) setState(() => _pulls = pulls);
     } catch (_) {
       // A server without the table yet: none.
     }
+  }
+
+  Future<void> _readShared() async {
+    final feed = widget.feed;
+    if (feed == null) return;
     try {
-      final shared = await widget.feed?.shared();
-      if (shared != null && mounted) setState(() => _shared = shared);
+      await feed.cacheReady;
+      if (!mounted) return;
+      setState(() => _shared = feed.loadedShared);
+      final shared = await feed.shared();
+      if (mounted) setState(() => _shared = shared);
     } catch (_) {
-      // Offline: none shown, read again next time.
+      // Offline: keep the files and links already in the transcript.
     }
   }
 
@@ -133,6 +141,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     unawaited(_agents.readChatOptions());
     _scroll.addListener(_scrolled);
     unawaited(_readSubs());
+    unawaited(_readPulls());
     unawaited(_readShared());
     final chat = _was;
     if (chat == null) return;

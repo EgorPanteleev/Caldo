@@ -22,6 +22,7 @@ import '../utils/platform.dart';
 import 'account.dart';
 import 'agent_catalog_source.dart';
 import 'agents_watch.dart';
+import 'chat_cache.dart';
 import 'chat_files.dart';
 import 'chat_line.dart';
 import 'chat_list_history.dart';
@@ -593,7 +594,8 @@ List<String> _strings(Object? list) => [
 ];
 
 /// The account's workers and chats, read from the server while the Agents
-/// tab is on show and kept up by realtime; nothing of it is stored here.
+/// tab is on show and kept up by realtime. Opened chats can appear from disk
+/// while the list refreshes.
 class Agents extends ChangeNotifier {
   Agents._();
   static final instance = Agents._();
@@ -759,6 +761,7 @@ class Agents extends ChangeNotifier {
       if (isChat) {
         final next = deleted ? null : Chat.fromJson(rows[id]!);
         _replaceChat(id, next);
+        if (next != null && _talking.containsKey(id)) _rememberChat(id);
         _unreadChanges.add(id);
       } else {
         workers = [
@@ -861,6 +864,9 @@ class Agents extends ChangeNotifier {
   SupabaseClient? _listClient;
   String? _listAccount;
   var _history = ChatListHistory();
+  Future<List<ChatListRow>>? _cacheListRead;
+  bool _cacheListLoaded = false;
+  final _forgotWhileRestoring = <String>{};
 
   bool openedPull(String chat) => switch (_chatRows[chat]?['chat_pulls']) {
     final List rows => rows.isNotEmpty,
@@ -910,7 +916,69 @@ class Agents extends ChangeNotifier {
     }
   }
 
-  void _forgetChat(String id) => _history.forget(id);
+  void _forgetChat(String id) {
+    _history.forget(id);
+    if (ChatHistoryCache.instance.enabled && !_cacheListLoaded) {
+      _forgotWhileRestoring.add(id);
+    }
+    final client = _listClient;
+    if (client == null || !_isListClient(_client)) return;
+    for (final feed in _talking[id] ?? const <TalkFeed>{}) {
+      feed.retireCache();
+    }
+    TalkFeed.forgetCached(client, id);
+  }
+
+  void _rememberChat(String id) {
+    if (!ChatHistoryCache.instance.enabled ||
+        !_isListClient(_client) ||
+        _unmade.containsKey(id)) {
+      return;
+    }
+    final owner = chatCacheOwner(_listClient);
+    final row = _chatRows[id];
+    if (owner != null && row != null) {
+      unawaited(ChatHistoryCache.instance.rememberChat(owner, id, row));
+    }
+  }
+
+  Future<void> _restoreChatList(
+    SupabaseClient client,
+    bool Function() current,
+  ) async {
+    if (_cacheListLoaded) return;
+    final owner = chatCacheOwner(client);
+    if (owner == null) return;
+    final rows = await (_cacheListRead ??= ChatHistoryCache.instance.readChats(
+      owner,
+    ));
+    if (!current()) return;
+    _cacheListLoaded = true;
+    var changed = false;
+    for (final row in rows) {
+      final id = row['id'];
+      if (id is! String ||
+          _chatRows.containsKey(id) ||
+          _forgotWhileRestoring.contains(id)) {
+        continue;
+      }
+      try {
+        Chat.fromJson(row);
+        chatListKey(row);
+      } on TypeError {
+        continue;
+      }
+      _chatRows[id] = row;
+      _history.visit(id);
+      changed = true;
+    }
+    _forgotWhileRestoring.clear();
+    if (changed) {
+      _chatsFromRows();
+      loaded = true;
+      notifyListeners();
+    }
+  }
 
   Future<void> load({bool recheckWorkers = false}) async {
     final revision = ++_loadRevision;
@@ -924,13 +992,20 @@ class Agents extends ChangeNotifier {
           (id, _) => owner == null || _taskRequests[id]?.owner != owner,
         );
       }
-      if (_listAccount != null && _listAccount != account) {
+      if (_listAccount != null &&
+          (_listAccount != account ||
+              _listClient?.storage.url != client?.storage.url)) {
         chats = const [];
+        workers = const [];
+        _workerRows.clear();
         loaded = false;
       }
       _listClient = client;
       _listAccount = account;
       _history = ChatListHistory();
+      _cacheListRead = null;
+      _cacheListLoaded = false;
+      _forgotWhileRestoring.clear();
     }
     if (client == null) {
       unawaited(unread.update(null, const []));
@@ -972,8 +1047,15 @@ class Agents extends ChangeNotifier {
 
     // A reconnect may have missed updates or deletions in older pages.
     // Recheck one slice per refresh, rotating by insertion order.
-    final checked = {for (final id in _history.nextRefresh) id: _chatRows[id]};
+    final checked = <String, ChatListRow?>{};
     Future<List<Map<String, dynamic>>?> readHistory() async {
+      if (ChatHistoryCache.instance.enabled) {
+        await _restoreChatList(client, current);
+      }
+      if (!current()) return null;
+      checked.addEntries(
+        _history.nextRefresh.map((id) => MapEntry(id, _chatRows[id])),
+      );
       if (checked.isEmpty) return null;
       try {
         return await listSource.readHistory(checked.keys.toList());
@@ -998,6 +1080,7 @@ class Agents extends ChangeNotifier {
           if (found[id] case final row?) {
             _chatRows[id] = row;
             _history.revisit(id);
+            if (_talking.containsKey(id)) _rememberChat(id);
           } else {
             _forgetChat(id);
             _chatRows.remove(id);
@@ -1978,6 +2061,7 @@ class Agents extends ChangeNotifier {
   void _shown(String chat, Map<String, dynamic> row) {
     if (!_chatRows.containsKey(chat)) return;
     _chatRows[chat] = row;
+    if (_talking.containsKey(chat)) _rememberChat(chat);
     final changed = Chat.fromJson(row);
     chats = Chat.listOrder([
       for (final c in chats)
@@ -2602,6 +2686,7 @@ class Agents extends ChangeNotifier {
   /// What [chat] has said as a chat, kept up as it says more.
   TalkFeed talk(String chat, {Future<void>? showHistoryAfter}) {
     if (talksForTest?.call(chat) case final feed?) return feed;
+    _rememberChat(chat);
     late final TalkFeed feed;
     feed = TalkFeed(
       _client!,

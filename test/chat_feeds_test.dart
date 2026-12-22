@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:caldo/services/chat_cache.dart';
 import 'package:caldo/services/talk_feed.dart';
 import 'package:caldo/services/terminal_order.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,126 @@ import 'package:http/testing.dart';
 import 'package:supabase/supabase.dart';
 
 void main() {
+  test(
+    'a fresh client opens cached history and then reconciles the server page',
+    () async {
+      final root = await Directory.systemTemp.createTemp('caldo-history');
+      addTearDown(() => root.delete(recursive: true));
+      ChatHistoryCache disk() =>
+          ChatHistoryCache(root: Future.value(root.path));
+      final firstCache = disk();
+      Map<String, dynamic> row(String id, int seq, String text) => {
+        'id': id,
+        'seq': seq,
+        'kind': 'text',
+        'body': {
+          'text': text,
+          if (id == 'message')
+            'files': [
+              {'key': 'viewed/photo', 'mime': 'image/png'},
+            ],
+        },
+        'reaction': '👍',
+        'reaction_version': 2,
+      };
+
+      Future<TalkFeed> open(
+        ChatHistoryCache cache,
+        Future<List<Map<String, dynamic>>> Function() history, {
+        String server = 'https://cache.invalid',
+        String user = 'me',
+      }) async {
+        final client = SupabaseClient(
+          server,
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+          ),
+          httpClient: MockClient(
+            (request) async => http.Response(
+              jsonEncode(
+                request.url.path.endsWith('/chat_items') ? await history() : [],
+              ),
+              200,
+              headers: {'content-type': 'application/json'},
+              request: request,
+            ),
+          ),
+        );
+        await client.auth.recoverSession(
+          jsonEncode({
+            'access_token': 'token',
+            'token_type': 'bearer',
+            'user': {'id': user},
+          }),
+        );
+        addTearDown(client.dispose);
+        final feed = TalkFeed(
+          client,
+          'viewed',
+          client.channel('chat:viewed'),
+          () {},
+          photoReady: () async {},
+          disk: cache,
+        );
+        addTearDown(feed.dispose);
+        return feed;
+      }
+
+      final first = await open(
+        firstCache,
+        () async => [
+          row('message', 2, 'Read before restart'),
+          row('deleted', 1, 'Removed on another device'),
+        ],
+      );
+      first.said('Unconfirmed', 'local');
+      await first.readBack(pages: 0);
+      // Drain the first cache write before creating a new store and client.
+      final owner = chatCacheKey(['https://cache.invalid/storage/v1', 'me']);
+      expect(await firstCache.readItems(owner, 'viewed'), hasLength(2));
+
+      final remote = Completer<List<Map<String, dynamic>>>();
+      addTearDown(() {
+        if (!remote.isCompleted) remote.complete([]);
+      });
+      final reopened = await open(disk(), () => remote.future);
+      final anotherAccount = await open(
+        disk(),
+        () => remote.future,
+        user: 'other',
+      );
+      final anotherServer = await open(
+        disk(),
+        () => remote.future,
+        server: 'https://other.invalid',
+      );
+      await Future.wait([
+        reopened.cacheReady,
+        anotherAccount.cacheReady,
+        anotherServer.cacheReady,
+      ]);
+      expect(reopened.loaded, isTrue);
+      expect(reopened.items.map((item) => item.text), [
+        'Removed on another device',
+        'Read before restart',
+      ]);
+      expect(reopened.items.last.reaction, (emoji: '👍', version: 2));
+      expect(reopened.loadedShared.single.id, 'message');
+      expect(anotherAccount.items, isEmpty);
+      expect(anotherServer.items, isEmpty);
+
+      reopened.hearItem(row('live', 3, 'Arrived while refreshing'));
+      remote.complete([row('message', 2, 'Updated elsewhere')]);
+      await reopened.readBack(pages: 0);
+      expect(reopened.items.map((item) => item.text), [
+        'Updated elsewhere',
+        'Arrived while refreshing',
+      ]);
+    },
+  );
+
   test('terminal fragments fill a gap and leave only the unseen row tail', () {
     final chunks = <String>[];
     final order = TermOrder(chunks.add);

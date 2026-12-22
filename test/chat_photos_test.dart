@@ -166,6 +166,9 @@ void main() {
       expect(first.size, const Size(40, 20));
       expect(first.image, isA<FileImage>());
       expect(downloads, 1);
+      final file = (first.image as FileImage).file;
+      final lastWeek = DateTime.now().subtract(const Duration(days: 7));
+      await file.setLastModified(lastWeek);
 
       final offline = await signIn(server, 'me', (_) async {
         fail('A photo already on disk should open offline');
@@ -174,6 +177,22 @@ void main() {
       addTearDown(reopened.dispose);
       expect(reopened.knownPhoto(key)?.size, const Size(40, 20));
       expect((await reopened.photo(key)).image, first.image);
+      for (
+        var i = 0;
+        i < 50 &&
+            (await file.lastModified()).isBefore(
+              lastWeek.add(const Duration(days: 1)),
+            );
+        i++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(
+        (await file.lastModified()).isAfter(
+          lastWeek.add(const Duration(days: 1)),
+        ),
+        isTrue,
+      );
       await expectLater(reopened.photo('other-chat/photo'), throwsStateError);
 
       for (final (host, user) in [
