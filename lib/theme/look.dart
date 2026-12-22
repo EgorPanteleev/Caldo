@@ -46,6 +46,9 @@ class Look {
   /// Whether selecting a tab fills its icon.
   final bool fillSelectedTabIcons;
 
+  /// Whether the phone's tab bar draws its outer outline.
+  final bool showTabBarOutline;
+
   /// The pipelines kept, in the order they were saved.
   final List<Pipeline> pipelines;
 
@@ -65,6 +68,7 @@ class Look {
     this.cardRim = 1,
     this.corners = 14,
     this.fillSelectedTabIcons = true,
+    this.showTabBarOutline = true,
     this.pipelines = const [],
     Map<Surface, int> uses = const {},
     Map<Signal, int> signals = const {},
@@ -485,6 +489,7 @@ class Look {
     for (final MapEntry(:key, :value) in _fields.entries)
       if (value != defaults._fields[key]) key: value,
     if (!fillSelectedTabIcons) 'fillSelectedTabIcons': false,
+    if (!showTabBarOutline) 'showTabBarOutline': false,
     if (_effectsJson case final effects when effects.isNotEmpty)
       'effects': effects,
     if (_colours.isNotEmpty) 'colours': _sortedColours,
@@ -612,6 +617,7 @@ class Look {
       cardRim: read('cardRim', d.cardRim, 0, 1.75),
       corners: read('corners', d.corners, 0, 28),
       fillSelectedTabIcons: json['fillSelectedTabIcons'] != false,
+      showTabBarOutline: json['showTabBarOutline'] != false,
       pipelines: pipelines,
       uses: {
         for (final surface in Surface.withEffects)
@@ -951,6 +957,7 @@ class Look {
     double? cardRim,
     double? corners,
     bool? fillSelectedTabIcons,
+    bool? showTabBarOutline,
     List<Pipeline>? pipelines,
     Map<Surface, int>? uses,
     Map<Signal, int>? signals,
@@ -962,6 +969,7 @@ class Look {
     cardRim: cardRim ?? this.cardRim,
     corners: corners ?? this.corners,
     fillSelectedTabIcons: fillSelectedTabIcons ?? this.fillSelectedTabIcons,
+    showTabBarOutline: showTabBarOutline ?? this.showTabBarOutline,
     pipelines: pipelines ?? this.pipelines,
     uses: uses ?? _uses,
     signals: signals ?? _signals,
@@ -974,6 +982,7 @@ class Look {
       mapEquals(other._colours, _colours) &&
       mapEquals(other._fields, _fields) &&
       other.fillSelectedTabIcons == fillSelectedTabIcons &&
+      other.showTabBarOutline == showTabBarOutline &&
       listEquals(other.pipelines, pipelines) &&
       mapEquals(other._uses, _uses) &&
       mapEquals(other._signals, _signals);
@@ -982,6 +991,7 @@ class Look {
   int get hashCode => Object.hash(
     Object.hashAll(_fields.values),
     fillSelectedTabIcons,
+    showTabBarOutline,
     jsonEncode(_effectsJson),
     jsonEncode(_sortedColours),
     jsonEncode(_pipelinesJson),

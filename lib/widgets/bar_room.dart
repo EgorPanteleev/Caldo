@@ -58,6 +58,11 @@ class BarRoom extends InheritedWidget {
 
   static const rimWidth = 1.4;
 
+  static BorderSide? tabOutline(AppPalette p, Look look) =>
+      look.showTabBarOutline
+      ? BorderSide(color: rim(p), width: rimWidth)
+      : null;
+
   /// The tab bar's and its plus's own grey at the alpha it is built
   /// with: whole, or 60% over a blur ([Surface.fillAs]).
   static Color tint(AppPalette p) =>

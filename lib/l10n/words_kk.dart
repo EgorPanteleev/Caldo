@@ -141,7 +141,6 @@ const Map<String, Object> kk = {
   'presetsNone':
       "Үлгі тақырыпты, екпін түсін және барлық беттерді сақтайды — оларға бір түртумен оралуға болады.",
   'presetsBuiltIn': "Кірістірілген",
-  'presetIndigo': "Индиго",
   'lookSampleTask': "Гүлдерді суару",
   'lookSampleNext': "Тіс дәрігеріне қоңырау шалу",
   'lookSampleDone': "Нан сатып алу",

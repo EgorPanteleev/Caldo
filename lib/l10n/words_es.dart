@@ -144,7 +144,6 @@ const Map<String, Object> es = {
   'presetsNone':
       "Un ajuste guarda el tema, el acento y cada superficie, para volver a ellos con un toque.",
   'presetsBuiltIn': "Incluidos",
-  'presetIndigo': "Índigo",
   'lookSampleTask': "Regar las plantas",
   'lookSampleNext': "Llamar al dentista",
   'lookSampleDone': "Comprar pan",

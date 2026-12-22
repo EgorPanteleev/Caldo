@@ -146,7 +146,6 @@ const Map<String, Object> uk = {
   'presetsNone':
       "Пресет зберігає тему, акцент і всі поверхні — повернутися до них можна одним дотиком.",
   'presetsBuiltIn': "Вбудовані",
-  'presetIndigo': "Індиго",
   'lookSampleTask': "Полити квіти",
   'lookSampleNext': "Зателефонувати стоматологу",
   'lookSampleDone': "Купити хліб",

@@ -88,11 +88,12 @@ void main() {
     final settings = await openAppearance(tester);
     final dark = tile('Dark');
     final light = tile('Light');
-    final indigo = tile('Indigo');
+    final midnight = tile('Midnight Glass');
     expect(dark.hitTestable(), findsOneWidget);
     expect(light.hitTestable(), findsOneWidget);
-    expect(indigo.hitTestable(), findsOneWidget);
-    expect(tester.getTopLeft(dark).dy, tester.getTopLeft(indigo).dy);
+    expect(midnight.hitTestable(), findsOneWidget);
+    expect(tile('Indigo'), findsNothing);
+    expect(tester.getTopLeft(dark).dy, tester.getTopLeft(midnight).dy);
     expect(
       tester.getBottomLeft(dark).dy,
       lessThan(tester.getTopLeft(find.text('Theme')).dy),
@@ -137,7 +138,7 @@ void main() {
   ) async {
     final settings = await openAppearance(tester);
     final saved = LookPreset(
-      name: 'Evening',
+      name: 'Indigo',
       themeMode: ThemeMode.dark,
       accent: AppAccent.byId('teal'),
       look: Look.defaults.withColour(
@@ -150,17 +151,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Presets'));
     await tester.pumpAndSettle();
-    final evening = tile('Evening');
-    expect(evening.hitTestable(), findsOneWidget);
-    expect(tile('Indigo').hitTestable(), findsOneWidget);
+    final indigo = tile(saved.name);
+    expect(indigo, findsOneWidget);
+    expect(indigo.hitTestable(), findsOneWidget);
     expect(find.text('Save current appearance'), findsOneWidget);
     expect(find.text('Paste preset'), findsOneWidget);
 
-    await tester.tap(evening);
+    await tester.tap(indigo);
     await tester.pumpAndSettle();
     expect(settings.presetInForce, saved);
     expect(settings.accent.id, 'teal');
-    expect(tester.widget<Semantics>(evening).properties.selected, isTrue);
+    expect(tester.widget<Semantics>(indigo).properties.selected, isTrue);
 
     String? copied;
     final messenger = tester.binding.defaultBinaryMessenger;

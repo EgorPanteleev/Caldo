@@ -794,7 +794,6 @@ class S {
       _fill('presetsPasted', {'names': names});
   String get presetsNone => _word('presetsNone');
   String get presetsBuiltIn => _word('presetsBuiltIn');
-  String get presetIndigo => _word('presetIndigo');
 
   /// A word of the glass's effects (`theme/effects.dart`): a surface, an
   /// effect, one of its settings or choices.
