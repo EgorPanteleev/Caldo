@@ -2309,12 +2309,11 @@ class Worker {
       _talks.remove(ask.id);
       await talker.close();
       _rememberStartKey(ask.id, null);
-      if (begin != null || e is _StartupStopped) rethrow;
-      await _set(
-        ask.id,
-        'failed',
-        e is UndeliverableCommand ? e.message : '$e',
-      );
+      if (e is _StartupStopped) rethrow;
+      final reason = e is UndeliverableCommand ? e.message : '$e';
+      log('[${_short(ask.id)}] ${spec.label} could not start: $reason');
+      if (begin != null) rethrow;
+      await _set(ask.id, 'failed', reason);
       return null;
     }
     if (parent != null) {

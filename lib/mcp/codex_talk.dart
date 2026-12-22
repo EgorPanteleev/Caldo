@@ -89,6 +89,8 @@ class CodexTalk extends Talk {
   var _completedTurns = 0;
   late final _rpc = CodexRpc(writeLine, firstId: 0, onMessage: _event);
   static const _callTimeout = Duration(seconds: 30);
+  // A loaded worker can start the process before its app server can answer.
+  static const _startupTimeout = Duration(seconds: 60);
   final _asks = <String, ({Object id, String method, Map params, Map body})>{};
 
   /// The chat's permission, changed in the app perhaps since Codex began:
@@ -131,7 +133,7 @@ class CodexTalk extends Talk {
     try {
       await _rpc.initialize(
         extra: {'capabilities': null},
-        timeout: _callTimeout,
+        timeout: _startupTimeout,
       );
     } on CodexRpcError catch (error) {
       throw StateError(error.message);
@@ -155,13 +157,13 @@ class CodexTalk extends Talk {
         result = await _call(fork ? 'thread/fork' : 'thread/resume', {
           'threadId': resume,
           ...settings,
-        });
+        }, timeout: _startupTimeout);
         forked = fork;
       } on StateError {
         // A thread never spoken in may not have been kept: begun afresh.
       }
     }
-    result ??= await _call('thread/start', settings);
+    result ??= await _call('thread/start', settings, timeout: _startupTimeout);
     final model = result['model'] ?? ask.model;
     if (model is String) sink.usage(set: {'model': model});
     final thread = result['thread'] as Map? ?? const {};
@@ -179,12 +181,16 @@ class CodexTalk extends Talk {
     }
   }
 
-  Future<Map> _call(String method, Map<String, Object?> params) async {
+  Future<Map> _call(
+    String method,
+    Map<String, Object?> params, {
+    Duration timeout = _callTimeout,
+  }) async {
     try {
       final result = await _rpc.request(
         method,
         params: params,
-        timeout: _callTimeout,
+        timeout: timeout,
       );
       return result as Map? ?? const {};
     } on CodexRpcError catch (error) {

@@ -70,7 +70,11 @@ class CodexRpc {
     final pending = _pending[id] = Completer<Object?>();
     final reply = timeout == null
         ? pending.future
-        : pending.future.timeout(timeout);
+        : pending.future.timeout(
+            timeout,
+            onTimeout: () =>
+                throw TimeoutException('Codex did not answer $method', timeout),
+          );
     try {
       _send(_request(id, method, params));
     } catch (error, stack) {
