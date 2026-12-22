@@ -26,7 +26,9 @@ void main() {
   test(
     'navigation and appearance decode legacy preferences independently',
     () async {
-      final preset = LookPreset.builtIn.last.named('Saved');
+      final preset = LookPreset.builtIn
+          .singleWhere((preset) => preset.name == 'Indigo')
+          .named('Saved');
       SharedPreferences.setMockInitialValues({
         'start_screen': 'unknown',
         'hidden_screens': ['calendar', 'unknown', 'calendar'],

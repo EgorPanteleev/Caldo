@@ -101,11 +101,35 @@ void main() {
 
     await tester.tap(light);
     await tester.pumpAndSettle();
-    expect(settings.presetInForce, LookPreset.builtIn[1]);
+    expect(
+      settings.presetInForce,
+      LookPreset.builtIn.singleWhere((preset) => preset.name == 'Light'),
+    );
     expect(tester.widget<Semantics>(light).properties.selected, isTrue);
     expect(Theme.of(tester.element(light)).brightness, Brightness.light);
     expect(find.text('Appearance'), findsNWidgets(2));
     expect(find.text('Surfaces'), findsOneWidget);
+  }, variant: linux);
+
+  testWidgets('wide Appearance applies Daylight Glass from the gallery', (
+    tester,
+  ) async {
+    final settings = await openAppearance(tester);
+    final daylight = tile('Daylight Glass');
+    expect(tile('Midnight Glass').hitTestable(), findsOneWidget);
+    expect(tile('Forest').hitTestable(), findsOneWidget);
+    expect(tile('Cocoa').hitTestable(), findsOneWidget);
+    await tester.tap(daylight);
+    await tester.pumpAndSettle();
+
+    expect(settings.presetInForce?.name, 'Daylight Glass');
+    expect(tester.widget<Semantics>(daylight).properties.selected, isTrue);
+    expect(Theme.of(tester.element(daylight)).brightness, Brightness.light);
+    expect(settings.presets, isEmpty);
+    final reopened = SettingsProvider();
+    addTearDown(reopened.dispose);
+    await reopened.load();
+    expect(reopened.presetInForce, same(settings.presetInForce));
   }, variant: linux);
 
   testWidgets('the wide preset gallery keeps saved looks and their actions', (

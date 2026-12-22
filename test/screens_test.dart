@@ -1390,7 +1390,9 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     await tester.pumpAndSettle();
-    final indigo = LookPreset.builtIn.last;
+    final indigo = LookPreset.builtIn.singleWhere(
+      (preset) => preset.name == 'Indigo',
+    );
     expect(settings.look, indigo.look);
     expect(settings.accent.id, 'blue');
     expect(settings.themeMode, ThemeMode.dark);
@@ -1405,6 +1407,37 @@ void main() {
     expect(settings.presetInForce, isNull);
     expect(settings.basePreset, indigo);
     expect(settings.baseLook, indigo.look);
+  });
+
+  testWidgets('phone Presets shows the new built-ins by name and applies one', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Presets'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Indigo'), findsOneWidget);
+    expect(find.text('Midnight Glass'), findsOneWidget);
+    expect(find.text('Daylight Glass'), findsOneWidget);
+    final rose = find.text('Rose Paper');
+    await tester.ensureVisible(rose);
+    await tester.pumpAndSettle();
+    expect(rose.hitTestable(), findsOneWidget);
+    await tester.tap(rose);
+    await tester.pumpAndSettle();
+
+    final settings = Provider.of<SettingsProvider>(
+      tester.element(rose),
+      listen: false,
+    );
+    expect(settings.presetInForce?.name, 'Rose Paper');
+    expect(settings.themeMode, ThemeMode.light);
+    expect(settings.accent.id, 'pink');
+    expect(settings.presets, isEmpty);
+    expect(find.byIcon(Icons.more_horiz_rounded), findsNothing);
   });
 
   testWidgets('a way back in Appearance goes back to the preset in force', (
@@ -4347,7 +4380,9 @@ void main() {
   testWidgets('Calendar quick add fades like the tab bar with blue Fields', (
     tester,
   ) async {
-    final indigo = LookPreset.builtIn.last;
+    final indigo = LookPreset.builtIn.singleWhere(
+      (preset) => preset.name == 'Indigo',
+    );
     final look = indigo.look.withColour(
       Surface.field,
       Brightness.dark,
