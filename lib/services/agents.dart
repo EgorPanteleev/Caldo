@@ -769,7 +769,7 @@ class Agents extends ChangeNotifier {
         rows[id] = merged;
       }
       if (isChat) {
-        final next = deleted ? null : Chat.fromJson(rows[id]!);
+        final next = deleted ? null : _chatFromRow(rows[id]!);
         _replaceChat(id, next);
         if (next != null && _talking.containsKey(id)) _rememberChat(id);
         _unreadChanges.add(id);
@@ -854,8 +854,18 @@ class Agents extends ChangeNotifier {
         ..sort((a, b) => a.name.compareTo(b.name));
 
   void _chatsFromRows() => chats = Chat.listOrder([
-    for (final r in _chatRows.values) Chat.fromJson(r),
+    for (final r in _chatRows.values) _chatFromRow(r),
   ]);
+
+  Chat _chatFromRow(Map<String, dynamic> row) {
+    final id = row['id'] as String;
+    if (ChatOverview(row).firstMessageExcerpt.trim().isNotEmpty) {
+      _sendQueue.confirmFirstTitle(id);
+    } else if (_sendQueue.firstTitle(id) case final title?) {
+      return Chat.fromJson({...row, 'first_message_excerpt': title});
+    }
+    return Chat.fromJson(row);
+  }
 
   void _publishWidgetChats() {
     final client = _client;
@@ -911,7 +921,7 @@ class Agents extends ChangeNotifier {
         if (merged == null) continue;
         final id = row['id'] as String;
         if (!_chatRows.containsKey(id)) {
-          added[id] = Chat.fromJson(merged);
+          added[id] = _chatFromRow(merged);
           _chatRows[id] = merged;
         }
         history.visit(id);
@@ -927,6 +937,7 @@ class Agents extends ChangeNotifier {
   }
 
   void _forgetChat(String id) {
+    _sendQueue.forget(id);
     _history.forget(id);
     if (ChatHistoryCache.instance.enabled && !_cacheListLoaded) {
       _forgotWhileRestoring.add(id);
@@ -1968,7 +1979,7 @@ class Agents extends ChangeNotifier {
     // [ChatFiles.upload] names them.
     _firstFiles[id] = Future.value(_uploads.references(id, files));
     _chatRows[id] = row;
-    final chat = Chat.fromJson(row);
+    final chat = _chatFromRow(row);
     chats = Chat.listOrder([chat, ...chats.where((c) => c.id != id)]);
     notifyListeners();
     return chat;
@@ -2077,7 +2088,7 @@ class Agents extends ChangeNotifier {
     if (!_chatRows.containsKey(chat)) return;
     _chatRows[chat] = row;
     if (_talking.containsKey(chat)) _rememberChat(chat);
-    final changed = Chat.fromJson(row);
+    final changed = _chatFromRow(row);
     chats = Chat.listOrder([
       for (final c in chats)
         if (c.id == chat) changed else c,
@@ -2420,10 +2431,10 @@ class Agents extends ChangeNotifier {
         .select();
     final row = rows.firstOrNull;
     if (row == null) return false;
-    final started = Chat.fromJson(row);
     // Realtime may have already shown the worker claiming the chat.
     if (this.chat(chat)?.state != ChatState.waiting) return true;
     _chatRows[chat] = row;
+    final started = _chatFromRow(row);
     chats = Chat.listOrder([
       for (final c in chats)
         if (c.id == chat) started else c,
@@ -2479,7 +2490,7 @@ class Agents extends ChangeNotifier {
         );
       }
     }
-    final changed = Chat.fromJson(row);
+    final changed = _chatFromRow(row);
     // Realtime may have already shown the worker claiming the chat.
     if (this.chat(chat.id)?.state != changed.state) return true;
     _chatRows[changed.id] = row;
@@ -2569,8 +2580,8 @@ class Agents extends ChangeNotifier {
         .eq('id', chat)
         .select()
         .single();
-    final changed = Chat.fromJson(row);
     _chatRows[chat] = row;
+    final changed = _chatFromRow(row);
     chats = Chat.listOrder([
       for (final c in chats)
         if (c.id == chat) changed else c,
@@ -2636,7 +2647,6 @@ class Agents extends ChangeNotifier {
       _uploads.release(_attachmentDrafts.remove(chat)?.value.files ?? const []);
       _replyDrafts.remove(chat);
       _failedReplies.remove(chat);
-      _sendQueue.forget(chat);
       _forgetChat(chat);
       _chatRows.remove(chat);
       if (!failed.contains(chat)) unawaited(_unput(chat));
@@ -2722,6 +2732,12 @@ class Agents extends ChangeNotifier {
     currentClient: () => _client,
     ready: _madeFirst,
     openFeeds: (chat) => _talking[chat] ?? const [],
+    firstTitleChanged: (id) {
+      final row = _chatRows[id];
+      if (row == null) return;
+      _replaceChat(id, _chatFromRow(row));
+      notifyListeners();
+    },
   );
 
   Listenable get sendChanges => _sendQueue.changes;
@@ -2752,6 +2768,14 @@ class Agents extends ChangeNotifier {
   }) {
     final line = _lines[chat];
     final before = kind == 'line' ? this.chat(chat) : null;
+    final row = _chatRows[chat];
+    final firstTitle =
+        before?.inChat == true &&
+            before!.talks &&
+            row != null &&
+            chatTitleFromRow(row).isEmpty
+        ? chatTitleFromMessage(data ?? '')
+        : '';
     return _sendQueue.send(
       ChatInput(
         chat: chat,
@@ -2763,6 +2787,7 @@ class Agents extends ChangeNotifier {
         files: files,
       ),
       before: before?.inChat == true ? (before!.state, before.updatedAt) : null,
+      firstTitle: firstTitle.isEmpty ? null : firstTitle,
       over: over,
       onLocalMessage: onLocalMessage,
       prepare: prepare,
