@@ -7,6 +7,9 @@ import '../theme/app_theme.dart';
 import '../theme/look.dart';
 import '../theme/look_preset.dart';
 
+/// A null origin identifies a selection written by a name-only client.
+typedef PresetBase = ({String name, bool? builtIn});
+
 /// The stored name and type of a setting.
 final class Setting<T extends Object> {
   const Setting._(this.name);
@@ -49,6 +52,9 @@ abstract final class SettingsPreferences {
   static const look = Setting<String>._('app_look');
   static const lookPresets = Setting<String>._('look_presets');
   static const lookBase = Setting<String>._('look_preset_base');
+  static const _lookBaseSelection = Setting<List<String>>._(
+    'look_preset_base_selection',
+  );
   static const weekStart = Setting<bool>._('week_starts_monday');
   static const showCompleted = Setting<bool>._('show_completed');
   static const holidayCountry = Setting<String>._('holiday_country');
@@ -79,6 +85,7 @@ abstract final class SettingsPreferences {
     look,
     lookPresets,
     lookBase,
+    _lookBaseSelection,
     weekStart,
     showCompleted,
     holidayCountry,
@@ -112,7 +119,7 @@ abstract final class SettingsPreferences {
     AppAccent accent,
     Look look,
     List<LookPreset> presets,
-    String? baseName,
+    PresetBase? base,
   })
   appearance(SharedPreferences prefs) => (
     theme:
@@ -120,7 +127,27 @@ abstract final class SettingsPreferences {
     accent: AppAccent.byId(accent.read(prefs)),
     look: Look.fromStorage(prefs.get(look.name)),
     presets: LookPreset.fromStorage(prefs.get(lookPresets.name)),
-    baseName: lookBase.read(prefs),
+    base: switch (_lookBaseSelection.read(prefs)) {
+      ['built-in', final name] => (name: name, builtIn: true),
+      ['saved', final name] => (name: name, builtIn: false),
+      [] => null,
+      _ => switch (lookBase.read(prefs)) {
+        final name? => (name: name, builtIn: null),
+        null => null,
+      },
+    },
+  );
+
+  // Keep the origin and name in one preference. An empty selection also
+  // overrides a legacy name after the user deletes its saved preset.
+  static Future<bool> savePresetBase(
+    SharedPreferences prefs,
+    LookPreset? preset,
+  ) => _lookBaseSelection.write(
+    prefs,
+    preset == null
+        ? []
+        : [preset.isBuiltIn ? 'built-in' : 'saved', preset.name],
   );
 
   static Future<bool> saveLook(SharedPreferences prefs, Look value) =>
