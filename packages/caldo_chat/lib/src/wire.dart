@@ -53,4 +53,9 @@ abstract final class Wire {
   /// chat is not begun: once its worker says it, its item — `u` and the
   /// key, as each of the user's messages is — takes that one's place.
   static const openingKey = 'opening';
+
+  /// Data on a Stop that may preempt a launch still being prepared.
+  static const startupStop = 'startup';
+
+  static String stopStartupOf(String startKey) => '$startupStop/$startKey';
 }

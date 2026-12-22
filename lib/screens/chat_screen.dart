@@ -23,6 +23,7 @@ import '../theme/app_theme.dart';
 import '../theme/effects.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
+import '../utils/uuid.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/chat_attachment_picker.dart';
 import '../widgets/chat_composer.dart';
@@ -173,7 +174,14 @@ class _ChatScreenState extends State<ChatScreen> {
     _failedReplies = _agents.failedRepliesOf(widget.chat);
     _lastChat = _chat;
     _restoreDraft();
-    _files = widget.files;
+    _attachmentDraft = _agents.attachmentDraftOf(widget.chat);
+    if (widget.files.isNotEmpty) {
+      _attachmentDraft.value = (
+        files: [..._files, ...widget.files],
+        sending: _sending,
+      );
+    }
+    _attachmentDraft.addListener(_attachmentsChanged);
     _input.addListener(_saveDraft);
     _agents.addListener(_changed);
     _agents.watch();
@@ -215,6 +223,8 @@ class _ChatScreenState extends State<ChatScreen> {
     if (entered != null && !entered.isCompleted) entered.complete();
   }
 
+  void _attachmentsChanged() => setState(() {});
+
   void _saveDraft() => _draft.value = _input.text;
 
   void _restoreDraft() {
@@ -253,6 +263,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _laterCheck?.cancel();
     _requestFeedback?.cancel();
     _draft.removeListener(_restoreDraft);
+    _attachmentDraft.removeListener(_attachmentsChanged);
     _input.dispose();
     _inputFocus.dispose();
     _undoInput.dispose();
@@ -420,6 +431,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _send() async {
+    if (_sending) return;
     if (_editing case final item?) {
       final text = _input.text.trimRight();
       if (text.trim().isEmpty) return;
@@ -427,42 +439,64 @@ class _ChatScreenState extends State<ChatScreen> {
       unawaited(_agents.edit(widget.chat, item, text, over: _talk));
       return;
     }
-    if (_files.isNotEmpty) return _sendWithFiles();
+    final files = _files;
     final text = _input.text;
     final chat = _chat;
-    final held = _held(chat);
-    if (text.trim().isEmpty && ((chat?.inChat ?? false) || held)) return;
-    final over = chat != null && (chat.inChat || held) ? _talk : null;
+    if (files.isEmpty &&
+        text.trim().isEmpty &&
+        (chat == null || chat.inChat || _held(chat) || !chat.live)) {
+      return;
+    }
+    final over = chat?.inChat == true || _held(chat) ? _talk : null;
     final onLocalMessage = _liftFromInput(over);
     final quote = over == null ? null : _replyDraft.value;
     if (quote != null) _replyDraft.value = null;
+    if (files.isNotEmpty) {
+      _attachmentDraft.value = (files: const [], sending: true);
+    }
     _input.clear();
     _closeComposerAfterSend();
-    // As in Claude's own: in its terminal the program reads it itself.
-    if (quote == null &&
-        text.trim() == '/clear' &&
+    if (files.isEmpty &&
+        quote == null &&
         chat != null &&
         chat.inChat &&
-        _canClear) {
-      unawaited(_agents.clear(widget.chat));
-      return;
+        chat.live) {
+      // In a terminal, the program reads these commands itself.
+      if (text.trim() == '/clear' && _canClear) {
+        unawaited(_agents.clear(widget.chat));
+        return;
+      }
+      if (text.trim() == '/compact' && _canCompact) {
+        unawaited(_agents.compact(widget.chat));
+        return;
+      }
     }
-    if (quote == null &&
-        text.trim() == '/compact' &&
-        chat != null &&
-        chat.inChat &&
-        _canCompact) {
-      unawaited(_agents.compact(widget.chat));
-      return;
+    if (chat != null && !chat.live && !_startingChat) {
+      final request = chat.state == ChatState.waiting
+          ? _ChatRequest.start
+          : _ChatRequest.restart;
+      unawaited(_requestChat(request));
     }
-    // A held chat's, in its terminal or not, wait under its first message.
     final sent = await _sendLine(
       text,
       quote: quote,
       over: over,
+      files: files,
       onLocalMessage: onLocalMessage,
     );
-    if (!sent) _restoreFailedLine(text, quote);
+    if (files.isEmpty) {
+      if (!sent) _restoreFailedLine(text, quote);
+      return;
+    }
+    if (sent) files.forEach(Attachments.instance.discardChatCopy);
+    _attachmentDraft.value = (
+      files: sent ? _files : [...files, ..._files],
+      sending: false,
+    );
+    if (!sent && _draft.value.isEmpty && _replyDraft.value == null) {
+      _draft.value = text;
+      _replyDraft.value = quote;
+    }
   }
 
   /// Send the excerpt as ordinary Markdown so it follows the message through
@@ -485,16 +519,13 @@ class _ChatScreenState extends State<ChatScreen> {
     return (id) => setState(() => _sentFrom = (id: id, origin: origin));
   }
 
-  /// [text] sent: while the chat's computer is away it waits on the server
-  /// for its worker, and the user is told whether it was queued.
   Future<bool> _sendLine(
     String text, {
     String? quote,
     TalkFeed? over,
+    List<Attachment> files = const [],
     ValueChanged<String>? onLocalMessage,
   }) async {
-    final chat = _chat;
-    final away = chat == null ? null : _agents.away(chat);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final s = S.of(context);
     try {
@@ -502,18 +533,18 @@ class _ChatScreenState extends State<ChatScreen> {
         widget.chat,
         _withQuote(text.trimRight(), quote),
         over: over,
+        files: files,
         onLocalMessage: onLocalMessage,
       );
     } catch (_) {
       if (messenger?.mounted ?? false) {
-        messenger!.showSnackBar(SnackBar(content: Text(s.chatSendFailed)));
+        messenger!.showSnackBar(
+          SnackBar(
+            content: Text(files.isEmpty ? s.chatSendFailed : s.chatFilesFailed),
+          ),
+        );
       }
       return false;
-    }
-    if (away != null && (messenger?.mounted ?? false)) {
-      messenger!.showSnackBar(
-        SnackBar(content: Text(s.chatAwaySent(away.name))),
-      );
     }
     return true;
   }
@@ -747,10 +778,9 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   /// Photos and files to go with the next message, copies on this device.
-  List<Attachment> _files = const [];
-
-  /// While they go up: the message goes once they are there.
-  bool _sending = false;
+  late final ValueNotifier<ChatAttachmentDraft> _attachmentDraft;
+  List<Attachment> get _files => _attachmentDraft.value.files;
+  bool get _sending => _attachmentDraft.value.sending;
 
   /// Whether the chat's worker takes files: one not reinstalled since
   /// would say the words and leave the files on the server.
@@ -819,13 +849,13 @@ class _ChatScreenState extends State<ChatScreen> {
   _ChatRequest? _request;
   bool _requestQueued = false;
   Future<bool>? _startWrite;
+  String? _restartKey;
   Timer? _requestFeedback;
 
   bool get _startingChat =>
-      _request?.startsChat == true || _chat?.state == ChatState.asked;
-
-  String _stopLabel(S s) =>
-      _requestQueued ? s.chatStopRequested : s.chatStopping;
+      _request?.startsChat == true ||
+      _chat?.state == ChatState.asked ||
+      _beginning(_chat);
 
   bool _canRequest(_ChatRequest request) {
     final chat = _chat;
@@ -833,9 +863,9 @@ class _ChatScreenState extends State<ChatScreen> {
     return switch (request) {
       _ChatRequest.start => chat.state == ChatState.waiting,
       _ChatRequest.restart => !chat.live && chat.state != ChatState.asked,
-      _ChatRequest.interrupt => _turnActive(
-        _talk?.state.value ?? chat.state.name,
-      ),
+      _ChatRequest.interrupt =>
+        _turnActive(_talk?.state.value ?? chat.state.name) ||
+            _agents.sendStatus(chat) != null,
       _ChatRequest.stop => chat.live || _startingChat,
     };
   }
@@ -846,6 +876,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _request = null;
       _requestQueued = false;
       _startWrite = null;
+      _restartKey = null;
     });
   }
 
@@ -875,7 +906,10 @@ class _ChatScreenState extends State<ChatScreen> {
         case _ChatRequest.start:
           queued = await (_startWrite = _agents.startNow(widget.chat));
         case _ChatRequest.restart:
-          await (_startWrite = _agents.again(widget.chat).then((_) => true));
+          final key = _restartKey = newUuid();
+          await (_startWrite = _agents
+              .again(widget.chat, key: key)
+              .then((_) => true));
         case _ChatRequest.interrupt:
           await _agents.interrupt(widget.chat);
         case _ChatRequest.stop:
@@ -883,7 +917,7 @@ class _ChatScreenState extends State<ChatScreen> {
             stoppedBeforeClaim = !await _agents.stopStarting(
               widget.chat,
               startWrite: _startWrite,
-              restarting: previous == _ChatRequest.restart,
+              restartKey: _restartKey,
             );
           } else {
             await _agents.stop(widget.chat);
@@ -920,74 +954,12 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _attach() async {
     final fits = await _pickForChat(context);
     if (!mounted) return fits.forEach(Attachments.instance.discardChatCopy);
-    setState(() => _files = [..._files, ...fits]);
+    _attachmentDraft.value = (files: [..._files, ...fits], sending: _sending);
   }
 
   void _unattach(Attachment a) {
-    setState(() => _files = [..._files]..remove(a));
+    _attachmentDraft.value = (files: [..._files]..remove(a), sending: _sending);
     Attachments.instance.discardChatCopy(a);
-  }
-
-  /// The message and its files: the files up first, the words and files
-  /// kept where they are until they have gone.
-  Future<void> _sendWithFiles() async {
-    if (_sending) return;
-    final files = _files;
-    final draft = _input.text;
-    final chat = _chat;
-    final over = chat != null && (chat.inChat || _held(chat)) ? _talk : null;
-    final draftQuote = _replyDraft.value;
-    final quote = over == null ? null : draftQuote;
-    final onLocalMessage = _liftFromInput(over);
-    final expanded = _compactComposerHeight != null;
-    String? localMessage;
-    setState(() => _sending = true);
-    try {
-      await _agents.line(
-        widget.chat,
-        _withQuote(draft.trimRight(), quote),
-        over: over,
-        files: files,
-        onLocalMessage: expanded ? (id) => localMessage = id : onLocalMessage,
-      );
-    } catch (_) {
-      if (mounted) {
-        setState(() => _sending = false);
-        ScaffoldMessenger.maybeOf(
-          context,
-        )?.showSnackBar(SnackBar(content: Text(S.of(context).chatFilesFailed)));
-      }
-      return;
-    }
-    files.forEach(Attachments.instance.discardChatCopy);
-    if (mounted && chat != null) {
-      if (_agents.away(chat) case final away?) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text(S.of(context).chatAwaySent(away.name))),
-        );
-      }
-    }
-    // The caption and its quote describe the same draft. If either has
-    // changed, leave both in the composer.
-    if (_draft.value == draft && _replyDraft.value == draftQuote) {
-      _draft.value = '';
-      if (quote != null) _replyDraft.value = null;
-    }
-    if (!mounted) return;
-    setState(() {
-      _sending = false;
-      _files = [
-        for (final a in _files)
-          if (!files.contains(a)) a,
-      ];
-    });
-    final wasExpanded = _compactComposerHeight != null;
-    _closeComposerAfterSend();
-    // The expanded editor hides the transcript while its files upload.
-    // Start the lift when that editor gives way to the chat.
-    if (wasExpanded && _compactComposerHeight == null) {
-      if (localMessage case final id?) onLocalMessage?.call(id);
-    }
   }
 
   /// Messages left for later and not yet said, soonest first.
@@ -1545,7 +1517,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                 child: Text(
                   stopping
-                      ? _stopLabel(s)
+                      ? s.chatStopping
                       : starting
                       ? s.chatStop
                       : (waits ? s.chatStartNow : s.chatAgain),
@@ -1556,8 +1528,14 @@ class _ChatScreenState extends State<ChatScreen> {
         : null;
     final canCompose =
         heldTalk ||
-        live &&
-            (asChat ? chat.inChat && talk != null : !(talks && chat.inChat));
+        asChat &&
+            chat.inChat &&
+            talk != null &&
+            (live ||
+                starting ||
+                stopping ||
+                _agents.canStartAgain(widget.chat)) ||
+        live && !(talks && chat.inChat);
     final expanded = canCompose && _compactComposerHeight != null;
     final canReply = canCompose && !_sending;
     Widget composer() => ListenableBuilder(
@@ -1612,27 +1590,38 @@ class _ChatScreenState extends State<ChatScreen> {
           onSend: _send,
           // Its files could not be put back to edit it. Nothing is said
           // later to a chat not begun.
-          onLater: _canLater && _files.isEmpty && _editing == null && !heldTalk
+          onLater:
+              live &&
+                  _canLater &&
+                  _files.isEmpty &&
+                  _editing == null &&
+                  !heldTalk
               ? _sendLater
               : null,
-          onStart: heldTalk && waits && _request == null
-              ? () => _requestChat(_ChatRequest.start)
+          onStart:
+              _request == null && !live && _agents.canStartAgain(widget.chat)
+              ? () => _requestChat(
+                  waits ? _ChatRequest.start : _ChatRequest.restart,
+                )
               : null,
-          requestLabel: stopping
-              ? _stopLabel(s)
-              : (send == null ? null : chatSendLabel(s, send)),
-          requestQueued: send == ChatSendStatus.queued,
+          status: stopping
+              ? s.chatStopping
+              : starting
+              ? s.chatStartRequested
+              : _sending || send != null || _turnActive(state)
+              ? s.chatRunning
+              : null,
           stopping: stopping,
+          starting: starting && !stopping,
           // A pending opening can be stopped even when its worker is away.
           onStop: starting
               ? () => _requestChat(_ChatRequest.stop)
-              : away == null && _turnActive(state)
+              : away == null && (send != null || _turnActive(state))
               ? () => _requestChat(_ChatRequest.interrupt)
               : null,
           stopLabel: starting ? s.chatStop : null,
           onAttach: _canAttach && _editing == null ? _attach : null,
           files: _files,
-          imageFor: _attachmentImage,
           sending: _sending,
           onUnattach: _unattach,
         );
@@ -1697,8 +1686,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                   (state) => state.name == talk?.state.value,
                                 )
                                 .firstOrNull,
-                            status: _request == _ChatRequest.stop
-                                ? _stopLabel(s)
+                            status: stopping
+                                ? s.chatStopping
                                 : (starting ? s.chatStartRequested : null),
                             onSettings: _settings,
                             onActions: (button) =>
@@ -1880,7 +1869,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                       label: Text(
                         stopping
-                            ? _stopLabel(s)
+                            ? s.chatStopping
                             : (starting ? s.chatStop : s.chatStartNow),
                       ),
                     ),
@@ -1968,7 +1957,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
         if (chat != null) item(Icons.edit_outlined, s.chatRename, _rename),
         if (_request?.startsChat == false)
-          item(Icons.stop_rounded, _stopLabel(s), null)
+          item(Icons.stop_rounded, s.chatStopping, null)
         else if (_startingChat || chat?.live == true)
           item(
             Icons.stop_rounded,

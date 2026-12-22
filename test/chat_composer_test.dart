@@ -123,7 +123,8 @@ void main() {
     expect(focus.hasFocus, isTrue);
 
     await tester.pumpWidget(composer(sending: true));
-    expect(find.text('notes.txt'), findsOneWidget);
+    expect(find.text('notes.txt'), findsNothing);
+    expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
     expect(find.byTooltip(s.delete), findsNothing);
     final cancelButton = find.byWidgetPredicate(
       (widget) => widget is IconButton && widget.tooltip == 'Cancel',

@@ -96,15 +96,20 @@ class ChatOpenings {
 
   Future<Map<String, dynamic>> publish(
     String chat,
-    PendingOpening opening,
-  ) async {
+    PendingOpening opening, {
+    bool Function()? cancelled,
+  }) async {
     final (:client, :user, :made, :files, row: _) = opening;
     if (client == null || !owns(opening)) {
       throw StateError('The account changed.');
     }
     Future<Map<String, dynamic>> insert(Map<String, Object?> fields) {
       if (!owns(opening)) throw StateError('The account changed.');
-      return client.from('chats').insert(fields).select().single();
+      return client
+          .from('chats')
+          .insert({...fields, if (cancelled?.call() == true) 'state': 'ended'})
+          .select()
+          .single();
     }
 
     // A retry uses the same keys. Let an earlier cleanup retire before it

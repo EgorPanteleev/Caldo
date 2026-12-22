@@ -1,3 +1,4 @@
+import 'package:caldo_chat/caldo_chat.dart' show Wire;
 import 'package:supabase/supabase.dart';
 
 import 'book.dart' show newUuid;
@@ -172,6 +173,9 @@ class ChatInbox {
     for (final row in commands) {
       final id = row['id'] as int;
       final chat = row['chat_id'] as String;
+      if (row['kind'] == 'stop' && row['delivery_issue'] == Wire.startupStop) {
+        continue;
+      }
       if (blocked.contains(chat)) continue;
       var began = false;
       try {

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:caldo_chat/caldo_chat.dart'
-    show CarryOn, ChatInput, ChatItem, ChatOverview, ChatUsage;
+    show CarryOn, ChatInput, ChatItem, ChatOverview, ChatUsage, Wire;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase/supabase.dart';
@@ -36,6 +36,7 @@ import 'sealing.dart' show Sealing;
 import 'sync.dart';
 import 'talk_feed.dart';
 import 'task_dispatch.dart';
+import 'supabase_chats.dart';
 import 'terminal_feed.dart';
 import 'today_widget.dart';
 
@@ -118,6 +119,8 @@ class LaterLine {
     key: json['key'] as String? ?? '',
   );
 }
+
+typedef ChatAttachmentDraft = ({List<Attachment> files, bool sending});
 
 @immutable
 class Chat {
@@ -629,12 +632,19 @@ class Agents extends ChangeNotifier {
   final unread = ChatUnread();
 
   final _drafts = <String, ValueNotifier<String>>{};
+  final _attachmentDrafts = <String, ValueNotifier<ChatAttachmentDraft>>{};
   final _replyDrafts = <String, ValueNotifier<String?>>{};
   final _failedReplies = <String, ValueNotifier<List<FailedChatReply>>>{};
 
   /// Unsent text kept on this device while the app is open.
   ValueNotifier<String> draftOf(String chat) =>
       _drafts.putIfAbsent(chat, () => ValueNotifier(''));
+
+  ValueNotifier<ChatAttachmentDraft> attachmentDraftOf(String chat) =>
+      _attachmentDrafts.putIfAbsent(
+        chat,
+        () => ValueNotifier((files: const [], sending: false)),
+      );
 
   ValueNotifier<String?> replyDraftOf(String chat) =>
       _replyDrafts.putIfAbsent(chat, () => ValueNotifier(null));
@@ -1970,6 +1980,7 @@ class Agents extends ChangeNotifier {
     uploads: _uploads,
   );
   Map<String, PendingOpening> get _unmade => _openings.pending;
+  final _cancelledOpenings = <String>{};
 
   void _make(String chat) => _openings.launch(
     chat,
@@ -2042,7 +2053,11 @@ class Agents extends ChangeNotifier {
     final shown = unmade.row;
     Map<String, dynamic> row;
     try {
-      row = await _openings.publish(chat, unmade);
+      row = await _openings.publish(
+        chat,
+        unmade,
+        cancelled: () => _cancelledOpenings.contains(chat),
+      );
     } catch (error) {
       if (_openings.owns(unmade) && identical(_unmade[chat]?.row, shown)) {
         final failed = {...shown, 'state': 'failed', 'note': '$error'};
@@ -2245,55 +2260,127 @@ class Agents extends ChangeNotifier {
 
   Future<void> stop(String chat) => _in(chat, 'stop');
 
-  /// Stops a pending opening at its row, or stops the program if the worker
-  /// claimed it first. An accepted restart is already in the worker's inbox.
-  /// Returns whether a Stop command was sent to the worker.
+  /// Cancels an opening that is still pending. If the worker already took
+  /// it, a startup stop can be read before the program is launched.
+  /// Returns whether the worker still has a Stop to process.
   Future<bool> stopStarting(
     String chat, {
     Future<bool>? startWrite,
-    required bool restarting,
+    String? restartKey,
   }) async {
     final client = _client!;
     final owner = client.auth.currentUser?.id;
     bool active() =>
         identical(client, _client) && client.auth.currentUser?.id == owner;
 
-    await startWrite?.then<void>((_) {}, onError: (Object _, StackTrace _) {});
-    await _madeFirst(chat);
-    if (!active()) throw StateError('The account changed.');
-    final rows = await client
-        .from('chats')
-        .update({'state': 'ended'})
-        .eq('id', chat)
-        .eq('state', 'new')
-        .select();
-    if (rows.firstOrNull case final cancelled?) {
-      if (active() && _chatRows[chat]?['state'] == 'new') {
-        _shown(chat, cancelled);
-      }
-      return false;
+    final opening = _unmade[chat];
+    final targeted = restartKey != null && opening == null;
+    final stopKey = _key();
+    final stopData = targeted
+        ? Wire.stopStartupOf(restartKey)
+        : Wire.startupStop;
+    Future<void> requestStop() {
+      if (!active()) throw StateError('The account changed.');
+      // A file upload ahead of ordinary input must not hold up this stop.
+      return SupabaseChats(client).enqueue(
+        ChatInput(chat: chat, kind: 'stop', key: stopKey, data: stopData),
+      );
     }
 
-    if (!restarting) {
+    if (targeted) {
+      // A restart command may commit before its reply reaches the app.
+      // Keep this cancellation out of ordinary inbox order so it cannot
+      // be consumed ahead of the start it targets.
+      final cancellationKey = _key();
+      await client.from('chat_in').insert({
+        ...ChatInput(
+          chat: chat,
+          kind: 'stop',
+          key: cancellationKey,
+          data: stopData,
+        ).toJson(),
+        'delivery_issue': Wire.startupStop,
+      });
+      try {
+        await startWrite;
+      } catch (_) {
+        // A lost response can conceal a committed start. Keep its stop.
+        return false;
+      }
+      await requestStop();
+      // The ordinary Stop now carries the same cancellation.
+      if (active()) {
+        await client
+            .from('chat_in')
+            .delete()
+            .eq('chat_id', chat)
+            .eq('key', cancellationKey);
+      }
+      return true;
+    }
+
+    final cancelInsert =
+        opening != null &&
+        _openings.owns(opening) &&
+        !_taskRequests.containsKey(chat) &&
+        opening.made['state'] != 'waiting';
+    if (cancelInsert) _cancelledOpenings.add(chat);
+    try {
+      // A held Start already in flight can be claimed before its response
+      // reaches the app. Leave the stop where the worker can see it first.
+      final earlyStop =
+          startWrite != null &&
+          !cancelInsert &&
+          this.chat(chat)?.state == ChatState.waiting;
+      if (earlyStop) await requestStop();
+      await startWrite?.then<void>(
+        (_) {},
+        onError: (Object _, StackTrace _) {},
+      );
+      await _madeFirst(chat);
+      if (!active()) throw StateError('The account changed.');
+      final rows = await client
+          .from('chats')
+          .update({'state': 'ended'})
+          .eq('id', chat)
+          .eq('state', 'new')
+          .select();
+      if (rows.firstOrNull case final cancelled?) {
+        if (active() && _chatRows[chat]?['state'] == 'new') {
+          _shown(chat, cancelled);
+        }
+        return false;
+      }
+
       final row = await client
           .from('chats')
           .select('state')
           .eq('id', chat)
           .maybeSingle();
-      if (!Chat._isLive(Chat._stateOf(row?['state'] as String?))) return false;
+      if (!Chat._isLive(Chat._stateOf(row?['state'] as String?))) {
+        if (earlyStop && row?['state'] == 'waiting' && active()) {
+          await client
+              .from('chat_in')
+              .delete()
+              .eq('chat_id', chat)
+              .eq('key', stopKey);
+        }
+        return false;
+      }
+      if (!earlyStop) await requestStop();
+      return true;
+    } finally {
+      if (cancelInsert) _cancelledOpenings.remove(chat);
     }
-    if (!active()) throw StateError('The account changed.');
-    await stop(chat);
-    return true;
   }
 
   bool canStartAgain(String chat) => _taskRequests[chat]?.failure == null;
 
   /// Started again; begun here and never sent, sent again ([_make]).
-  Future<void> again(String chat) async {
+  Future<void> again(String chat, {String? key}) async {
     if (!canStartAgain(chat)) return;
     final unmade = _unmade[chat];
-    if (unmade == null) return _in(chat, 'start');
+    if (unmade == null) return _in(chat, 'start', key: key);
     if (_openings.writing(chat) &&
         (_taskRequests.containsKey(chat) || unmade.row['state'] != 'failed')) {
       return _madeFirst(chat);
@@ -2535,6 +2622,7 @@ class Agents extends ChangeNotifier {
     for (final chat in gone) {
       _uploads.release(_unmade.remove(chat)?.files ?? const []);
       _drafts.remove(chat);
+      _uploads.release(_attachmentDrafts.remove(chat)?.value.files ?? const []);
       _replyDrafts.remove(chat);
       _failedReplies.remove(chat);
       _sendQueue.forget(chat);
@@ -2642,6 +2730,7 @@ class Agents extends ChangeNotifier {
   Future<void> _in(
     String chat,
     String kind, {
+    String? key,
     String? data,
     int? cols,
     int? rows,
@@ -2656,7 +2745,7 @@ class Agents extends ChangeNotifier {
       ChatInput(
         chat: chat,
         kind: kind,
-        key: _key(),
+        key: key ?? _key(),
         data: data,
         cols: cols,
         rows: rows,
