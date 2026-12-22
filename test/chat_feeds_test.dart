@@ -89,10 +89,14 @@ void main() {
       );
       first.said('Unconfirmed', 'local');
       await first.readBack(pages: 0);
+      first.hearItem(row('unsaved', 3, 'Still awaiting its server row'));
       first.dispose();
-      // Drain the first cache write before creating a new store and client.
+      // Only the two server rows survive a process restart.
       final owner = chatCacheKey(['https://cache.invalid/storage/v1', 'me']);
-      expect(await firstCache.readItems(owner, 'viewed'), hasLength(2));
+      expect(
+        (await firstCache.readItems(owner, 'viewed')).map((item) => item.id),
+        ['deleted', 'message'],
+      );
 
       final remote = Completer<List<Map<String, dynamic>>>();
       addTearDown(() {

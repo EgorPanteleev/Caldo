@@ -22,11 +22,13 @@ class TalkFeed extends ChangeNotifier {
   static const _recentCount = 50;
   static const _firstPageSize = 30;
   static final _recent =
-      Expando<({String user, Map<String, List<ChatItem>> chats})>();
-  Map<String, List<ChatItem>>? _cache;
+      Expando<({String user, Map<String, _Snapshot> chats})>();
+  Map<String, _Snapshot>? _cache;
   final ChatHistoryCache? _disk;
   final String? _cacheOwner;
   final _cachedIds = <String>{};
+  // The worker can broadcast a new item before its first Postgres write.
+  final _unconfirmedBroadcasts = <String>{};
   Future<void>? _cacheRead;
   Future<void> get cacheReady => _cacheRead ?? Future.value();
 
@@ -127,15 +129,13 @@ class TalkFeed extends ChangeNotifier {
   @visibleForTesting
   void hearItem(Map<String, dynamic> row) => _receiveItem(row);
 
-  void _receiveItem(Map<String, dynamic> row) {
+  void _receiveItem(Map<String, dynamic> row, {bool stored = false}) {
+    if (_closed) return;
     final id = row['id'] as String;
     _liveDuringHistory?.add(id);
-    final wasHidden = _cachedIds.remove(id) && _loadingLatest;
-    if (_take([row])) {
-      _queueCacheWrite();
-    } else if (wasHidden && !_closed) {
-      notifyListeners();
-    }
+    final firstStore = stored && _unconfirmedBroadcasts.remove(id);
+    if (!stored && !_transcript.confirmed(id)) _unconfirmedBroadcasts.add(id);
+    if (_take([row]) || firstStore) _queueCacheWrite();
   }
 
   TalkFeed(
@@ -161,20 +161,21 @@ class TalkFeed extends ChangeNotifier {
     if (user != null) {
       var recent = _recent[client];
       if (recent?.user != user) {
-        recent = (user: user, chats: <String, List<ChatItem>>{});
+        recent = (user: user, chats: <String, _Snapshot>{});
         _recent[client] = recent;
       }
       final cache = _cache = recent!.chats;
       final saved = cache.remove(chat);
       if (saved != null) {
         cache[chat] = saved;
-        _transcript.restoreRecent(saved);
+        _transcript.restoreRecent(saved.items);
+        _unconfirmedBroadcasts.addAll(saved.unconfirmed);
         _openedFromMemory = true;
         _cachedIds.addAll([
-          for (final item in saved)
+          for (final item in saved.items)
             if (!pending(item)) item.id,
         ]);
-        _openedFromCache = saved.isNotEmpty;
+        _openedFromCache = saved.items.isNotEmpty;
         loaded = true;
       }
     }
@@ -192,7 +193,7 @@ class TalkFeed extends ChangeNotifier {
           ),
           callback: (change) {
             if (change.eventType != PostgresChangeEvent.delete) {
-              _receiveItem(change.newRecord);
+              _receiveItem(change.newRecord, stored: true);
             }
           },
         )
@@ -284,11 +285,10 @@ class TalkFeed extends ChangeNotifier {
     _cacheTimer = null;
     if (!_canCache) return;
     unawaited(
-      _disk!.rememberItems(
-        _cacheOwner!,
-        chat,
-        _transcript.recent(_recentCount),
-      ),
+      _disk!.rememberItems(_cacheOwner!, chat, [
+        for (final item in _transcript.recent(_recentCount))
+          if (!_unconfirmedBroadcasts.contains(item.id)) item,
+      ]),
     );
   }
 
@@ -364,16 +364,9 @@ class TalkFeed extends ChangeNotifier {
         _historyComplete = rows.length < limit;
         loaded = true;
         if (before != null) _wantOlder = false;
-        if (before == null && _cachedIds.isNotEmpty) {
-          // A worker broadcast heard by the previous feed can still be on
-          // its way to Postgres. Keep those in-memory rows through the merge.
-          if (!_openedFromMemory) {
-            final fetched = rows.map((row) => row['id']).toSet();
-            _cachedIds.removeWhere(fetched.contains);
-            if (_cachedIds.isNotEmpty) _transcript.discardHistory(_cachedIds);
-          }
-          _cachedIds.clear();
-        }
+        final fetched = rows.map((row) => row['id'] as String).toSet();
+        _unconfirmedBroadcasts.removeAll(fetched);
+        if (before == null) _retireSnapshot(fetched, live);
         // The saved page can contain an older version of an item heard
         // since this request started. Its row still counts for pagination.
         var apply = rows;
@@ -409,6 +402,25 @@ class TalkFeed extends ChangeNotifier {
     }
   }
 
+  void _retireSnapshot(Set<String> fetched, Set<String> live) {
+    _cachedIds.removeAll(fetched);
+    _cachedIds.removeAll(live);
+    _cachedIds.removeAll(_unconfirmedBroadcasts);
+    final oldest = _before;
+    if (oldest != null) {
+      // Older rows can come back through paging. Keeping them here would
+      // let the reader scroll straight across a gap before the latest page.
+      _cachedIds.addAll([
+        for (final item in items)
+          if (item.seq < oldest) item.id,
+      ]);
+    }
+    if (_cachedIds.isEmpty) return;
+    _transcript.discardHistory(_cachedIds);
+    _unconfirmedBroadcasts.removeAll(_cachedIds);
+    _cachedIds.clear();
+  }
+
   Future<void> _readRecent() async {
     if (_readingRecent) return;
     _readingRecent = true;
@@ -419,7 +431,14 @@ class TalkFeed extends ChangeNotifier {
             .gte('seq', from)
             .order('seq', ascending: true)
             .limit(500);
-        if (_take(rows, history: true)) _queueCacheWrite();
+        final unconfirmedCount = _unconfirmedBroadcasts.length;
+        _unconfirmedBroadcasts.removeAll(
+          rows.map((row) => row['id'] as String),
+        );
+        if (_take(rows, history: true) ||
+            _unconfirmedBroadcasts.length != unconfirmedCount) {
+          _queueCacheWrite();
+        }
         if (rows.length < 500) break;
         from = (rows.last['seq'] as int) + 1;
       }
@@ -653,7 +672,14 @@ class TalkFeed extends ChangeNotifier {
         !_cacheRetired &&
         _client?.auth.currentUser?.id == _photoUser) {
       cache.remove(chat);
-      cache[chat] = _transcript.recent(_recentCount);
+      final saved = _transcript.recent(_recentCount);
+      cache[chat] = (
+        items: saved,
+        unconfirmed: {
+          for (final item in saved)
+            if (_unconfirmedBroadcasts.contains(item.id)) item.id,
+        },
+      );
       if (cache.length > 12) cache.remove(cache.keys.first);
     }
     final rows = _rows;
@@ -665,3 +691,5 @@ class TalkFeed extends ChangeNotifier {
     super.dispose();
   }
 }
+
+typedef _Snapshot = ({List<ChatItem> items, Set<String> unconfirmed});
