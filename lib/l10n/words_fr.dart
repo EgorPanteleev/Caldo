@@ -1024,6 +1024,8 @@ const Map<String, Object> fr = {
   'fx_surface_field': "Champs",
   'fx_surface_chips': "Puces",
   'fx_surface_islands': "Îlots",
+  'fx_surface_chatListIslands': "Îlots de la liste des chats",
+  'fx_surface_chatIslands': "Îlots dans le chat",
   'fx_frost':
       "Ici, un flou ne lit pas ce qui est sous le champ : il est dessiné comme un givre sur la couleur de l'écran et ne coûte rien.",
   'fx_surface_islandSelection': "Indicateur de sélection",

@@ -284,6 +284,8 @@ const _surfaceIcons = {
   Surface.field: Icons.input_rounded,
   Surface.chips: Icons.label_outline_rounded,
   Surface.islands: Icons.panorama_wide_angle_outlined,
+  Surface.chatListIslands: Icons.view_agenda_outlined,
+  Surface.chatIslands: Icons.panorama_wide_angle_outlined,
   Surface.islandSelection: Icons.radio_button_checked_rounded,
   Surface.buttons: Icons.smart_button_outlined,
   Surface.pills: Icons.label_outline_rounded,

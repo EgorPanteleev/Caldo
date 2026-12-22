@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../services/attachments.dart';
 import '../theme/app_theme.dart';
+import '../theme/effect_settings.dart';
 import 'gallery_camera.dart';
 import 'gallery_placeholder.dart';
 import 'gallery_scroll.dart';
@@ -506,7 +507,11 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                 child: Padding(
                   padding: const EdgeInsetsDirectional.only(end: 8),
                   child: Material(
-                    color: Island.colourOver(context, fill),
+                    color: Island.colourOver(
+                      context,
+                      fill,
+                      surface: Surface.chatIslands,
+                    ),
                     shape: CircleBorder(side: BorderSide(color: p.border)),
                     child: IconButton(
                       onPressed: _backToCompact,

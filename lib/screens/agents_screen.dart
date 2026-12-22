@@ -9,6 +9,7 @@ import '../l10n/strings.dart';
 import '../services/account.dart';
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
+import '../theme/effect_settings.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
 import '../widgets/glass.dart';
@@ -566,6 +567,7 @@ class _ProjectTabs extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 2, bottom: 8),
       child: Island(
+        surface: Surface.chatListIslands,
         onGround: true,
         child: IslandRow(
           children: [

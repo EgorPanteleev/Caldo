@@ -1021,6 +1021,8 @@ const Map<String, Object> nl = {
   'fx_surface_field': "Velden",
   'fx_surface_chips': "Chips",
   'fx_surface_islands': "Eilandjes",
+  'fx_surface_chatListIslands': "Eilanden in de chatlijst",
+  'fx_surface_chatIslands': "Eilanden in de chat",
   'fx_frost':
       "Een vervaging leest hier niet wat onder een veld ligt: ze wordt als matglas over de kleur van het scherm getekend en kost niets.",
   'fx_surface_islandSelection': "Selectiemarkering",

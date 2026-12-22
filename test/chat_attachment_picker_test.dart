@@ -1053,7 +1053,10 @@ void main() {
     ) async {
       final look = Look.current;
       final blur = Effect(EffectKind.blur, {'radius': 20.0, 'brightness': 0.9});
+      const backColour = Color(0xFF542871);
       Look.current = Look.defaults
+          .withColour(Surface.chatIslands, Brightness.dark, backColour)
+          .withEffects(Surface.chatIslands, [blur])
           .withColour(Surface.popups, Brightness.dark, tint)
           .withEffects(Surface.popups, [
             Effect(EffectKind.color, {'colour': 0x404378B4}),
@@ -1072,6 +1075,11 @@ void main() {
       final grid = find.byType(CustomScrollView);
       await tester.drag(find.text(s.attachmentGallery), const Offset(0, -250));
       await tester.pumpAndSettle();
+      final back = find.widgetWithIcon(IconButton, Icons.arrow_back_rounded);
+      expect(
+        tester.element(back).findAncestorWidgetOfExactType<Material>()!.color,
+        backColour,
+      );
       await tester.drag(grid, const Offset(0, -360));
       await tester.pump();
       expect(
