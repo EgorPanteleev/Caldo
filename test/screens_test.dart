@@ -3712,6 +3712,59 @@ void main() {
     await drainDatabase(tester);
   });
 
+  testWidgets('phone tab labels share the colour of their icons', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const HomeScreen());
+    final bar = find.byKey(tabBarKey);
+    final context = tester.element(bar);
+    final settings = context.read<SettingsProvider>();
+    final palette = AppTheme.of(context);
+    Finder inBar(Finder matching) =>
+        find.descendant(of: bar, matching: matching);
+    final tasks = inBar(find.byType(TasksGlyph));
+    final calendar = inBar(find.byType(CalendarGlyph));
+    final tasksLabel = inBar(find.text('Tasks'));
+    final calendarLabel = inBar(find.text('Calendar'));
+    Color? labelColour(Finder label) => tester.widget<Text>(label).style?.color;
+
+    expect(labelColour(tasksLabel), palette.text);
+    expect(labelColour(calendarLabel), palette.muted);
+
+    const colour = Color(0xFF64B5F6);
+    await tester.runAsync(
+      () => settings.update(
+        look: Look.defaults.withColour(
+          Surface.selectedTabIcons,
+          Brightness.dark,
+          colour,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(labelColour(tasksLabel), colour);
+    expect(tester.widget<TasksGlyph>(tasks).color, colour);
+
+    await tester.tap(calendarLabel);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(
+      labelColour(tasksLabel),
+      tester.widget<TasksGlyph>(tasks.first).color,
+    );
+    expect(
+      labelColour(calendarLabel),
+      tester.widget<CalendarGlyph>(calendar.first).color,
+    );
+
+    await tester.pumpAndSettle();
+    expect(labelColour(tasksLabel), palette.muted);
+    expect(labelColour(calendarLabel), colour);
+    expect(tester.widget<CalendarGlyph>(calendar).color, colour);
+    await drainDatabase(tester);
+  });
+
   testWidgets('reduced motion switches tabs immediately', (tester) async {
     await pumpScreen(tester, const HomeScreen(), reduceMotion: true);
     await tester.tap(find.text('Calendar'));

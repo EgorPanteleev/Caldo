@@ -1146,8 +1146,7 @@ class _Tab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    final color = selected ? p.text : p.muted;
+    final label = item.label(S.of(context));
     return Semantics(
       button: true,
       selected: selected,
@@ -1159,49 +1158,50 @@ class _Tab extends StatelessWidget {
         },
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  NavigationIcon(
-                    item: item,
-                    selected: selected,
-                    size: 24,
-                    animate: true,
-                  ),
-                  if (dot)
-                    Positioned(
-                      top: -2,
-                      right: -4,
-                      child: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: AppColors.overdue,
-                          shape: BoxShape.circle,
+          child: NavigationIcon(
+            item: item,
+            selected: selected,
+            size: 24,
+            animate: true,
+            builder: (icon, color) => Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    icon,
+                    if (dot)
+                      Positioned(
+                        top: -2,
+                        right: -4,
+                        child: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: AppColors.overdue,
+                            shape: BoxShape.circle,
+                          ),
                         ),
                       ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                // Shrunk rather than cut: four to a phone's width is about
+                // eleven letters each, and "Einstellungen" has thirteen.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 11.5,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                     ),
-                ],
-              ),
-              const SizedBox(height: 3),
-              // Shrunk rather than cut: four to a phone's width is about
-              // eleven letters each, and "Einstellungen" has thirteen.
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  item.label(S.of(context)),
-                  maxLines: 1,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 11.5,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
