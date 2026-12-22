@@ -592,14 +592,17 @@ class _ChatUnreadBadgeState extends State<_ChatUnreadBadge> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      _count == 0 ? const SizedBox.shrink() : _UnreadBadge(count: _count);
+  Widget build(BuildContext context) => _count == 0
+      // Reading a chat must keep its row and the rows below in place.
+      ? const SizedBox(height: _UnreadBadge.size)
+      : _UnreadBadge(count: _count);
 }
 
 /// How many of the agent's words and questions came since the chat was
 /// last read here: under its time, on the right, as a messenger's list
 /// has it — slate with white figures, as asked against Telegram's.
 class _UnreadBadge extends StatelessWidget {
+  static const size = 22.0;
   final int count;
 
   const _UnreadBadge({required this.count});
@@ -608,8 +611,8 @@ class _UnreadBadge extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsetsDirectional.only(start: 8),
     child: Container(
-      constraints: const BoxConstraints(minWidth: 22),
-      height: 22,
+      constraints: const BoxConstraints(minWidth: size),
+      height: size,
       padding: const EdgeInsets.symmetric(horizontal: 6),
       alignment: Alignment.center,
       decoration: const ShapeDecoration(

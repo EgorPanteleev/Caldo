@@ -73,7 +73,16 @@ void main() {
     expect(rpc.takeId(), 0);
     rpc.advanceTo(100);
     final old = rpc.request('old', timeout: Duration.zero);
-    await expectLater(old, throwsA(isA<TimeoutException>()));
+    await expectLater(
+      old,
+      throwsA(
+        isA<TimeoutException>().having(
+          (error) => error.message,
+          'message',
+          'Codex did not answer old',
+        ),
+      ),
+    );
     final next = rpc.request('next');
     expect(writes.map((row) => row['id']), [100, 101]);
     rpc.take({'id': 100, 'result': 'stale'});

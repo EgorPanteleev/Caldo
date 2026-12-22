@@ -139,6 +139,29 @@ class _Heard implements TalkSink {
   Cut? cut;
 }
 
+class _CodexStarting extends CodexTalk {
+  _CodexStarting(TalkSink sink)
+    : super(
+        const ChatAsk(id: 'chat', agent: 'codex'),
+        sink,
+        dir: '/work',
+      );
+
+  final requests = <Map<String, Object?>>[];
+
+  @override
+  Future<void> startProgram(String files, List<String> argv) async {}
+
+  @override
+  Future<void> writeLine(String line, {bool confirm = false}) async {
+    requests.add(jsonDecode(line) as Map<String, Object?>);
+  }
+
+  void reply(Map<String, Object?> result) {
+    take({'id': requests.last['id'], 'result': result});
+  }
+}
+
 /// Waits, a little at a time, until [done].
 Future<void> _until(bool Function() done) async {
   for (var i = 0; i < 200 && !done(); i++) {
@@ -513,6 +536,29 @@ void main() {
       expect(heard.states.last, 'finished');
       talk.answer('ask:7', 'always');
       expect(heard.items['ask:7']!.$2['answer'], 'always');
+    });
+
+    testWidgets('Codex can start when its opening requests take over 30s', (
+      tester,
+    ) async {
+      final heard = _Heard();
+      final talk = _CodexStarting(heard);
+      final started = talk.start(files: '/unused');
+
+      await tester.pump();
+      expect(talk.requests.last['method'], 'initialize');
+      await tester.pump(const Duration(seconds: 37));
+      talk.reply({});
+
+      await tester.pump();
+      expect(talk.requests.last['method'], 'thread/start');
+      await tester.pump(const Duration(seconds: 37));
+      talk.reply({
+        'thread': {'id': 'session'},
+      });
+
+      await started;
+      expect(heard.session, 'session');
     });
 
     for (final completesFirst in [false, true]) {
@@ -6222,10 +6268,22 @@ IFS= read -r unused
       );
       expect(find.descendant(of: beta, matching: find.text('0')), findsNothing);
       final otherRow = tester.widget(beta);
+      final alpha = find.ancestor(
+        of: find.text('Alpha'),
+        matching: find.byType(InkWell),
+      );
+      final alphaHeight = tester.getSize(alpha).height;
+      final betaTop = tester.getTopLeft(beta).dy;
       Agents.instance.unread.set('a', 7);
       await tester.pumpAndSettle();
       expect(find.text('7'), findsOneWidget);
       expect(tester.widget(beta), same(otherRow));
+
+      Agents.instance.unread.set('a', 0);
+      await tester.pumpAndSettle();
+      expect(find.text('7'), findsNothing);
+      expect(tester.getSize(alpha).height, alphaHeight);
+      expect(tester.getTopLeft(beta).dy, betaTop);
 
       await tester.pumpWidget(const SizedBox());
     });
