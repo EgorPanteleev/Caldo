@@ -2234,9 +2234,29 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       return counts;
     }
 
-    for (final cacheStartsAt in [0, 20]) {
+    for (final scenario in [
+      (name: 'uses the saved marker', start: 0, fail: false, retry: false),
+      (
+        name: 'reconciles an incomplete cache',
+        start: 20,
+        fail: false,
+        retry: false,
+      ),
+      (
+        name: 'keeps the saved marker on exit after older history fails',
+        start: 20,
+        fail: true,
+        retry: false,
+      ),
+      (
+        name: 'places again when a later page reaches the saved marker',
+        start: 20,
+        fail: true,
+        retry: true,
+      ),
+    ]) {
       testWidgets(
-        'disk history starting at $cacheStartsAt uses the saved marker while the count is pending',
+        'with the unread-count request still pending, reopening cached chat history ${scenario.name}',
         (tester) async {
           const chat = 'cold';
           final seenKey = ChatUnread.seenKey(chat);
@@ -2245,6 +2265,9 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           final countReply = Completer<void>.sync();
           final historyReply = Completer<void>.sync();
           final counts = ChatUnread();
+          final latest = scenario.fail ? 69 : 44;
+          var olderUnavailable = scenario.fail;
+          var olderRequests = 0;
           late Future<void> counting;
           late TalkFeed feed;
           await tester.runAsync(() async {
@@ -2266,12 +2289,28 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
                     countRequested.complete();
                     await countReply.future;
                     rows = [
-                      {'chat_id': chat, 'unread': 35},
+                      {'chat_id': chat, 'unread': latest - 9},
                     ];
                   case 'chat_items':
                     await historyReply.future;
+                    final cursor = request.url.queryParameters['seq'];
+                    final older = cursor?.startsWith('lt.') == true;
+                    if (older) {
+                      olderRequests++;
+                      if (olderUnavailable) {
+                        return http.Response(
+                          '{"message":"Older history unavailable"}',
+                          400,
+                          request: request,
+                        );
+                      }
+                    }
+                    final newest = older
+                        ? int.parse(cursor!.substring(3)) - 1
+                        : latest;
+                    final oldest = older || !scenario.fail ? 0 : 20;
                     rows = [
-                      for (var i = 44; i >= 0; i--)
+                      for (var i = newest; i >= oldest; i--)
                         {
                           'id': 'm$i',
                           'seq': i,
@@ -2300,7 +2339,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
             );
             final owner = chatCacheOwner(client)!;
             await disk.rememberItems(owner, chat, [
-              for (var i = cacheStartsAt; i < 40; i++) said(i),
+              for (var i = scenario.start; i < 40; i++) said(i),
             ]);
             counting = counts.update(client, [
               Chat(
@@ -2334,7 +2373,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           expect(counts.unreadOf(chat), 0);
           expect(feed.hasCachedHistory, isTrue);
           await open(tester, feed, unread: 0, counts: counts);
-          final first = cacheStartsAt == 0 ? 10 : 20;
+          final first = scenario.start == 0 ? 10 : 20;
           final marker = find.text('${40 - first} new since you left');
           expect(marker, findsOneWidget);
           expect(tester.getTopLeft(marker).dy, lessThan(60));
@@ -2343,7 +2382,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           await tester.pumpWidget(const SizedBox());
           await tester.pump();
           final prefs = await SharedPreferences.getInstance();
-          if (cacheStartsAt == 0) {
+          if (scenario.start == 0) {
             expect(prefs.getInt(seenKey), inInclusiveRange(10, 20));
             return;
           }
@@ -2356,9 +2395,42 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
             await feed.readBack(pages: 0);
           });
           await tester.pumpAndSettle();
-          expect(find.text('35 new since you left'), findsOneWidget);
+          if (scenario.fail) {
+            // Let the bounded read-back attempt finish while older pages fail.
+            for (var i = 0; i < 20 && olderRequests < 5; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 5)),
+              );
+              await tester.pumpAndSettle();
+            }
+            expect(olderRequests, greaterThanOrEqualTo(5));
+            expect(feed.reaches(), isTrue);
+            expect(feed.reaches(seq: 9), isFalse);
+            expect(find.textContaining('Message 10'), findsNothing);
+            if (!scenario.retry) {
+              await tester.pumpWidget(const SizedBox());
+              await tester.pump();
+              expect(prefs.getInt(seenKey), 9);
+              return;
+            }
+
+            olderUnavailable = false;
+            feed.wantOlder();
+            for (var i = 0; i < 20 && !feed.reaches(seq: 9); i++) {
+              await tester.pumpAndSettle();
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 5)),
+              );
+            }
+            expect(feed.reaches(seq: 9), isTrue);
+            await tester.pumpAndSettle();
+          }
+          expect(find.text('${latest - 9} new since you left'), findsOneWidget);
           expect(find.textContaining('Message 10'), findsOneWidget);
-          expect(find.textContaining('Message 44').hitTestable(), findsNothing);
+          expect(
+            find.textContaining('Message $latest').hitTestable(),
+            findsNothing,
+          );
           await tester.pumpWidget(const SizedBox());
           await tester.pump();
           expect(prefs.getInt(seenKey), inInclusiveRange(10, 20));
