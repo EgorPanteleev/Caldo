@@ -91,6 +91,17 @@ const sheetMotion = AnimationStyle(
 /// first third, then fades it out.
 const menuMotion = AnimationStyle(duration: Duration(milliseconds: 160));
 
+const _chatPopupOpening = Duration(milliseconds: 280);
+const _chatPopupCorners = BorderRadius.all(Radius.circular(28));
+
+RoundedRectangleBorder _chatMenuShape(PopupMenuThemeData theme) {
+  final shape = theme.shape;
+  return RoundedRectangleBorder(
+    borderRadius: _chatPopupCorners,
+    side: shape is OutlinedBorder ? shape.side : BorderSide.none,
+  );
+}
+
 /// [dialog] on the popups' surface: an `AlertDialog`, as it lays itself
 /// out, or a `Dialog`, with its fill made clear and the surface drawn in
 /// its shape under what it holds. Anything else is handed back as it is.
@@ -346,6 +357,10 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
 
   @override
   Duration get transitionDuration =>
+      reduceMotion ? Duration.zero : _chatPopupOpening;
+
+  @override
+  Duration get reverseTransitionDuration =>
       reduceMotion ? Duration.zero : menuMotion.duration!;
 
   @override
@@ -381,10 +396,12 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
                 type: MaterialType.card,
                 color: Colors.transparent,
                 elevation: theme.elevation ?? 8,
-                shape: theme.shape,
+                shape: _chatMenuShape(theme),
                 shadowColor: theme.shadowColor,
                 clipBehavior: Clip.antiAlias,
-                child: SingleChildScrollView(child: _MenuSurface<T>(items)),
+                child: SingleChildScrollView(
+                  child: _MenuSurface<T>(items, radius: _chatPopupCorners),
+                ),
               ),
             ),
           );
@@ -470,7 +487,7 @@ class _IslandPopupRoute<T> extends DimmedPopupRoute<T> {
 
   @override
   Duration get transitionDuration =>
-      reduceMotion ? Duration.zero : sheetMotion.duration!;
+      reduceMotion ? Duration.zero : _chatPopupOpening;
 
   @override
   Duration get reverseTransitionDuration =>
@@ -483,7 +500,6 @@ class _IslandPopupRoute<T> extends DimmedPopupRoute<T> {
     Animation<double> secondaryAnimation,
   ) {
     final safe = MediaQuery.viewPaddingOf(context);
-    const radius = Radius.circular(20);
     return LayoutBuilder(
       builder: (context, box) {
         final bounds = PopupPlacement.islandPopup(
@@ -505,7 +521,7 @@ class _IslandPopupRoute<T> extends DimmedPopupRoute<T> {
                     clipper: IslandReveal(
                       anchor.shift(-bounds.topLeft),
                       Curves.easeOutCubic.transform(animation.value),
-                      radius: radius,
+                      radius: _chatPopupCorners.topLeft,
                     ),
                     child: child,
                   ),
@@ -574,6 +590,7 @@ Future<T?> showCornerMenu<T>({
       items: items,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
       barrierLabel: MaterialLocalizations.of(context).menuDismissLabel,
+      reduceMotion: MediaQuery.disableAnimationsOf(context),
     ),
   );
 }
@@ -582,12 +599,14 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
   final Rect anchor;
   final List<PopupMenuEntry<T>> items;
   final CapturedThemes themes;
+  final bool reduceMotion;
 
   _CornerMenuRoute({
     required this.anchor,
     required this.items,
     required this.themes,
     required this.barrierLabel,
+    required this.reduceMotion,
   });
 
   @override
@@ -600,7 +619,12 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
   bool get barrierDismissible => true;
 
   @override
-  Duration get transitionDuration => menuMotion.duration!;
+  Duration get transitionDuration =>
+      reduceMotion ? Duration.zero : _chatPopupOpening;
+
+  @override
+  Duration get reverseTransitionDuration =>
+      reduceMotion ? Duration.zero : menuMotion.duration!;
 
   @override
   Animation<double> createAnimation() => CurvedAnimation(
@@ -616,11 +640,7 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
     Animation<double> secondaryAnimation,
   ) {
     final theme = PopupMenuTheme.of(context);
-    final shape = theme.shape;
-    final card = shape is RoundedRectangleBorder
-        ? shape
-        : const RoundedRectangleBorder();
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final card = _chatMenuShape(theme);
     final padding = MediaQuery.paddingOf(context);
     return themes.wrap(
       MediaQuery.removePadding(
@@ -639,7 +659,7 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
                 color: Colors.transparent,
                 type: MaterialType.card,
                 shape: progress == 1
-                    ? shape
+                    ? card
                     : _CornerMenuShape(anchor.size, card, progress),
                 elevation: (theme.elevation ?? 8) * progress,
                 shadowColor: theme.shadowColor,
@@ -662,7 +682,7 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
                 explicitChildNodes: true,
                 label: MaterialLocalizations.of(context).popupMenuLabel,
                 child: SingleChildScrollView(
-                  child: _MenuSurface<T>(items, clipToShape: false),
+                  child: _MenuSurface<T>(items, radius: BorderRadius.zero),
                 ),
               ),
             ),
@@ -775,9 +795,9 @@ abstract final class MenuOnSurface {
 class _MenuSurface<T> extends PopupMenuEntry<T> {
   final List<PopupMenuEntry<T>> items;
 
-  final bool clipToShape;
+  final BorderRadius? radius;
 
-  const _MenuSurface(this.items, {this.clipToShape = true});
+  const _MenuSurface(this.items, {this.radius});
 
   @override
   double get height => items.fold(0.0, (all, item) => all + item.height);
@@ -796,9 +816,11 @@ class _MenuSurfaceState<T> extends State<_MenuSurface<T>> {
     final shape = theme.shape;
     return SurfaceBox(
       surface: Surface.menus,
-      radius: widget.clipToShape && shape is RoundedRectangleBorder
-          ? shape.borderRadius.resolve(Directionality.maybeOf(context))
-          : BorderRadius.zero,
+      radius:
+          widget.radius ??
+          (shape is RoundedRectangleBorder
+              ? shape.borderRadius.resolve(Directionality.maybeOf(context))
+              : BorderRadius.zero),
       colour: theme.color,
       child: _Inked(
         child: Padding(
