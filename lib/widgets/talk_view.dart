@@ -189,7 +189,7 @@ class _TalkViewState extends State<TalkView>
     unread?.opened(feed.chat);
     if (unread == null ||
         (feed.loaded &&
-            !feed.hasCachedHistory &&
+            !feed.openedFromCache &&
             unread.unreadOf(feed.chat) == 0)) {
       _placed = true;
       _readThrough = feed.latestConfirmedSeq;
@@ -206,18 +206,12 @@ class _TalkViewState extends State<TalkView>
       final seen = await ChatUnread.seenOf(feed.chat);
       if (!feed.loaded) await feed.cacheReady;
       if (!mounted || feed != widget.feed) return;
-      if (!_placed && feed.hasCachedHistory) {
-        final oldest = feed.items.first;
-        final coversSeen = seen.seq != null
-            ? oldest.seq <= seen.seq! + 1
-            : seen.since == null || oldest.at?.isAfter(seen.since!) != true;
+      if (!_placed && feed.openedFromCache) {
         setState(() {
-          // The badge may still be loading. Place against the saved marker,
-          // and leave it alone if earlier unread items could be missing.
-          _waitingForUnreadHistory = !coversSeen;
+          // A snapshot can omit messages anywhere in its window.
+          _waitingForUnreadHistory = true;
           _placeAtSeen(feed, seen);
         });
-        if (coversSeen) return;
       }
       await feed.readBack(seq: seen.seq, since: seen.since);
       // Not read at all yet: tried again as the first page comes.

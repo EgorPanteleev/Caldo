@@ -28,7 +28,11 @@ class TalkFeed extends ChangeNotifier {
   final _cachedIds = <String>{};
   Future<void>? _cacheRead;
   Future<void> get cacheReady => _cacheRead ?? Future.value();
-  bool get hasCachedHistory => _cachedIds.isNotEmpty;
+
+  /// History was shown from a snapshot. Only fresh server pages establish
+  /// coverage, even after live items have replaced cached versions.
+  bool get openedFromCache => _openedFromCache;
+  bool _openedFromCache = false;
   Timer? _cacheTimer;
   bool _cacheRetired = false;
   final ChatTranscript _transcript;
@@ -146,6 +150,7 @@ class TalkFeed extends ChangeNotifier {
       if (saved != null) {
         cache[chat] = saved;
         _transcript.restoreRecent(saved);
+        _openedFromCache = saved.isNotEmpty;
         loaded = true;
       }
     }
@@ -240,6 +245,7 @@ class TalkFeed extends ChangeNotifier {
     if (missing.isEmpty) return;
     _cachedIds.addAll(missing.map((item) => item.id));
     _transcript.seedHistory(missing);
+    _openedFromCache = true;
     loaded = true;
     notifyListeners();
   }
