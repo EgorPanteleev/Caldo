@@ -224,7 +224,8 @@ class _TalkViewState extends State<TalkView>
       if (!mounted ||
           feed != widget.feed ||
           !feed.loaded ||
-          (_waitingForUnreadHistory && !feed.reaches())) {
+          (_waitingForUnreadHistory &&
+              !feed.reaches(seq: seen.seq, since: seen.since))) {
         return;
       }
       setState(() {

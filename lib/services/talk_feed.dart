@@ -343,7 +343,6 @@ class TalkFeed extends ChangeNotifier {
         // The saved page can contain an older version of an item heard
         // since this request started. Its row still counts for pagination.
         var apply = rows;
-        var reactionsChanged = false;
         if (live.isNotEmpty) {
           apply = [];
           for (final row in rows) {
@@ -352,18 +351,14 @@ class TalkFeed extends ChangeNotifier {
               apply.add(row);
             } else if (ChatItem.reactionFromJson(row) case final reaction?) {
               // A newer worker broadcast may carry no reaction of its own.
-              reactionsChanged |= _transcript.reacted(id, reaction);
+              _transcript.reacted(id, reaction);
             }
           }
         }
-        _take(
-          apply,
-          history: true,
-          announce: before != null && !reactionsChanged,
-        );
+        _take(apply, history: true, announce: false);
         if (before == null) _writeCache();
-        // The first page can confirm a cached window without changing a row.
-        if (before == null || reactionsChanged) notifyListeners();
+        // A page can reach the unread marker without changing a visible row.
+        notifyListeners();
       }
     } catch (_) {
       // Resume at the same page on the next poll, or the next scroll.
