@@ -995,7 +995,9 @@ const Map<String, Object> en = {
   'fx_surface_islands': "Islands",
   'fx_frost':
       "A blur here doesn't read what's under a field: it is drawn as a frost over the screen's colour, which costs nothing.",
-  'fx_surface_pills': "Buttons and pills",
+  'fx_surface_islandSelection': "Selected pill",
+  'fx_surface_buttons': "Buttons",
+  'fx_surface_pills': "Pills",
   'fx_surface_actionBars': "Action bars",
   'fx_surface_messageBar': "Message bar",
   'fx_surface_usageLimit': "Usage limit card",

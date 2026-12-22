@@ -171,6 +171,30 @@ void main() {
     expect(tester.getCenter(pill).dx, tester.getCenter(label).dx);
   });
 
+  testWidgets('an island tab uses the selected pill in and out of its track', (
+    tester,
+  ) async {
+    const colour = Color(0xFF3355AA);
+    await pump(
+      tester,
+      Column(
+        children: [
+          track(['All', 'Caldo'], picked: 'All'),
+          IslandTab(label: 'Carried group', selected: true, onTap: () {}),
+        ],
+      ),
+      look: Look.defaults
+          .withColour(Surface.chips, Brightness.dark, const Color(0xFFFFAA33))
+          .withColour(Surface.islandSelection, Brightness.dark, colour),
+    );
+    final pills = tester.elementList(find.byType(PillSurface)).toList();
+    expect(pills, hasLength(2));
+    for (final pill in pills) {
+      expect((pill.widget as PillSurface).surface, Surface.islandSelection);
+      expect(SurfaceBox.drawnOf(pill, Surface.islandSelection).colour, colour);
+    }
+  });
+
   /// The folders' surface drawn as the track (the first [SurfaceBox] in it
   /// of [Surface.islands]): what it is drawn with.
   SurfaceDrawn trackOf(WidgetTester tester) {

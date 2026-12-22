@@ -999,7 +999,9 @@ const Map<String, Object> tr = {
   'fx_surface_islands': "Adacıklar",
   'fx_frost':
       "Burada bulanıklık alanın altındakini okumaz: ekranın renginin üzerine buzlu cam gibi çizilir ve hiçbir şeye mal olmaz.",
-  'fx_surface_pills': "Haplar ve düğmeler",
+  'fx_surface_islandSelection': "Seçim göstergesi",
+  'fx_surface_buttons': "Düğmeler",
+  'fx_surface_pills': "Rozetler",
   'fx_surface_actionBars': "Eylem çubukları",
   'fx_surface_messageBar': "Mesaj çubuğu",
   'fx_surface_usageLimit': "Kullanım sınırı kartı",

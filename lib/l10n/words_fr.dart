@@ -1024,7 +1024,9 @@ const Map<String, Object> fr = {
   'fx_surface_islands': "Îlots",
   'fx_frost':
       "Ici, un flou ne lit pas ce qui est sous le champ : il est dessiné comme un givre sur la couleur de l'écran et ne coûte rien.",
-  'fx_surface_pills': "Pastilles et boutons",
+  'fx_surface_islandSelection': "Indicateur de sélection",
+  'fx_surface_buttons': "Boutons",
+  'fx_surface_pills': "Pastilles",
   'fx_surface_actionBars': "Barres d'action",
   'fx_surface_messageBar': "Barre de message",
   'fx_surface_usageLimit': "Carte de la limite d’utilisation",

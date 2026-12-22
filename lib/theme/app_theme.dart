@@ -368,12 +368,12 @@ class AppTheme {
     );
   }
 
-  /// A button drawn on the pills' surface (`Surface.pills`): [built] is
+  /// A button drawn on [Surface.buttons]: [built] is
   /// the colour it was built in, kept until the surface's own is set. Ink
   /// is painted under whatever a button's background is built of, so the
   /// press is a wash of [ink] laid over it instead of a ripple — which is
   /// why the stock buttons, with nothing set, keep Material's own.
-  static ButtonLayerBuilder _onPills({
+  static ButtonLayerBuilder _buttonLayer({
     required Color built,
     required Color ink,
     required BorderRadius radius,
@@ -394,7 +394,7 @@ class AppTheme {
         ? 0.08
         : 0.0;
     return SurfaceBox(
-      surface: Surface.pills,
+      surface: Surface.buttons,
       colour: built,
       radius: radius,
       child: DecoratedBox(
@@ -413,11 +413,16 @@ class AppTheme {
     AppAccent accent,
     Look look,
   ) {
-    // The buttons are the pills' surface once it is set; until then as
-    // built, ink and all ([_onPills]).
-    final pills =
-        look.colourSet(Surface.pills, brightness) ||
-        look.effectsSet(Surface.pills);
+    final buttonColour = look.colourOf(Surface.buttons, brightness);
+    final customButtons =
+        buttonColour != null || look.effectsSet(Surface.buttons);
+    // Both styles share the chosen fill. Pick ink for that fill over the
+    // screen so a light or dark choice keeps its labels legible.
+    final buttonInk = buttonColour == null
+        ? null
+        : Color.alphaBlend(buttonColour, p.bg).computeLuminance() > 0.179
+        ? Colors.black
+        : Colors.white;
     const buttonRadius = BorderRadius.all(Radius.circular(10));
     final scheme =
         ColorScheme.fromSeed(
@@ -530,29 +535,33 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: pills ? Colors.transparent : p.text,
-          foregroundColor: p.bg,
+          backgroundColor: customButtons ? Colors.transparent : p.text,
+          foregroundColor: buttonInk ?? p.bg,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           shape: const RoundedRectangleBorder(borderRadius: buttonRadius),
           textStyle: const TextStyle(fontWeight: FontWeight.w600),
-          backgroundBuilder: pills
-              ? _onPills(built: p.text, ink: p.bg, radius: buttonRadius)
+          backgroundBuilder: customButtons
+              ? _buttonLayer(
+                  built: p.text,
+                  ink: buttonInk ?? p.bg,
+                  radius: buttonRadius,
+                )
               : null,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: p.text,
+          foregroundColor: buttonInk ?? p.text,
           side: BorderSide(color: p.border),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           shape: const RoundedRectangleBorder(borderRadius: buttonRadius),
           textStyle: const TextStyle(fontWeight: FontWeight.w600),
-          // Clear as built: the pills' colour fills it once set.
-          backgroundBuilder: pills
-              ? _onPills(
+          // A configured fill also goes behind the outlined button.
+          backgroundBuilder: customButtons
+              ? _buttonLayer(
                   built: Colors.transparent,
-                  ink: p.text,
+                  ink: buttonInk ?? p.text,
                   radius: buttonRadius,
                 )
               : null,

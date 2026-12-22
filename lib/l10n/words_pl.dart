@@ -1070,7 +1070,9 @@ const Map<String, Object> pl = {
   'fx_surface_islands': "Wyspy",
   'fx_frost':
       "Rozmycie nie czyta tu tego, co pod polem: jest rysowane jak matowe szkło na kolorze ekranu i nic nie kosztuje.",
-  'fx_surface_pills': "Pigułki i przyciski",
+  'fx_surface_islandSelection': "Wskaźnik wyboru",
+  'fx_surface_buttons': "Przyciski",
+  'fx_surface_pills': "Pigułki",
   'fx_surface_actionBars': "Paski działań",
   'fx_surface_messageBar': "Pasek wiadomości",
   'fx_surface_usageLimit': "Karta limitu użycia",

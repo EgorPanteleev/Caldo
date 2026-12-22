@@ -231,7 +231,7 @@ class _IslandTrackState extends State<_IslandTrack>
             listenable: Listenable.merge([_slide, _scroll]),
             child: const IgnorePointer(
               child: PillSurface(
-                surface: Surface.chips,
+                surface: Surface.islandSelection,
                 child: SizedBox.expand(),
               ),
             ),
@@ -378,7 +378,7 @@ class _RenderSpread extends RenderBox
 
 /// One tab on an [Island]: its words, after a dot in its colour if
 /// it has one, with nothing under them — no outline, no fill — but on the
-/// chips' surface (`Surface.chips`) while it is the one on show.
+/// selection surface (`Surface.islandSelection`) while it is the one on show.
 class IslandTab extends StatelessWidget {
   /// The words; none for the plus that makes a new one.
   final String? label;
@@ -519,7 +519,7 @@ class _TabAnchorState extends State<_TabAnchor> {
         selected: widget.selected,
         button: true,
         child: localPill && widget.selected
-            ? PillSurface(surface: Surface.chips, child: widget.child)
+            ? PillSurface(surface: Surface.islandSelection, child: widget.child)
             : widget.child,
       ),
     );

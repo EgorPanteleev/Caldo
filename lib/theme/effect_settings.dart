@@ -88,8 +88,13 @@ enum Surface {
   /// blur, a field is not. Stored as `folders` before v7.
   islands(SurfaceGroup.controls, palette: 'field', fill: 0.45),
 
-  /// Pills and buttons: Today, the counts, buttons, a chat's day, the
-  /// switches between views.
+  /// The pill that follows the selected tab inside an island.
+  islandSelection(SurfaceGroup.controls, palette: 'field'),
+
+  /// Filled and outlined form buttons.
+  buttons(SurfaceGroup.controls, palette: 'text'),
+
+  /// Today, the counts, a chat's day and the switches between views.
   pills(SurfaceGroup.controls, palette: 'panel'),
 
   /// The bars that stand in for the add field: Undo, what is picked out,

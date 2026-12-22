@@ -1021,7 +1021,9 @@ const Map<String, Object> es = {
   'fx_surface_islands': "Islas",
   'fx_frost':
       "Aquí un desenfoque no lee lo que hay bajo el campo: se dibuja como un esmerilado sobre el color de la pantalla y no cuesta nada.",
-  'fx_surface_pills': "Píldoras y botones",
+  'fx_surface_islandSelection': "Indicador de selección",
+  'fx_surface_buttons': "Botones",
+  'fx_surface_pills': "Pastillas",
   'fx_surface_actionBars': "Barras de acción",
   'fx_surface_messageBar': "Barra de mensajes",
   'fx_surface_usageLimit': "Tarjeta del límite de uso",

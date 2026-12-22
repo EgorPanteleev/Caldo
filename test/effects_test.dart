@@ -208,7 +208,7 @@ void main() {
     for (final surface in Surface.values) {
       expect(Look.defaults.effectsOf(surface), surface.stock);
     }
-    expect(Look.defaults.toStorage(), '{"v":8}');
+    expect(Look.defaults.toStorage(), '{"v":9}');
     final look = Look.defaults.withEffects(Surface.head, [
       Effect(EffectKind.luminosity),
       Effect(EffectKind.blur, {'radius': 30.0}),
@@ -222,7 +222,7 @@ void main() {
     ]);
     expect(back.effectsOf(Surface.bar), Surface.bar.stock);
     // Reset, it is not kept at all.
-    expect(look.withEffects(Surface.head, null).toStorage(), '{"v":8}');
+    expect(look.withEffects(Surface.head, null).toStorage(), '{"v":9}');
     // Picked at its stock, it stays picked: a place built apart follows.
     final none = Look.defaults.withEffects(Surface.field, const []);
     expect(none.effectsSet(Surface.field), isTrue);
@@ -273,7 +273,7 @@ void main() {
     // Back to its stock, nothing is kept.
     expect(
       look.withColour(Surface.panel, Brightness.dark, null).toStorage(),
-      '{"v":8}',
+      '{"v":9}',
     );
     // Only those that are coloured are read.
     expect(
@@ -1081,6 +1081,7 @@ void main() {
     expect(old.usersOf(pipeline), [
       Surface.field,
       Surface.chips,
+      Surface.islandSelection,
       Surface.messageBar,
     ]);
     expect(old.pipelineOf(Surface.messageBar)?.id, 12);
@@ -1103,6 +1104,39 @@ void main() {
       pipeline.withBase(Brightness.dark, newBase),
     );
     expect(edited.colourOf(Surface.messageBar, Brightness.dark), newBase);
+  });
+
+  test('v8 buttons and island selection retain their earlier appearance', () {
+    final old = Look.fromStorage('''
+      {"v":8,
+       "colours":{"dark.pills":4281558681,"light.pills":2868903935},
+       "effects":{"pills":[{"kind":"noise"}]},
+       "pipelines":[{"id":1,"name":"Frost","colours":{"dark":2245734},
+                     "opacity":0.55,"effects":[{"kind":"blur"}]}],
+       "uses":{"chips":1}}
+      ''');
+    for (final (source, target) in [
+      (Surface.pills, Surface.buttons),
+      (Surface.chips, Surface.islandSelection),
+    ]) {
+      for (final brightness in Brightness.values) {
+        expect(
+          old.colourOf(target, brightness),
+          old.colourOf(source, brightness),
+        );
+      }
+      expect(old.effectsOf(target), old.effectsOf(source));
+      expect(old.pipelineOf(target), old.pipelineOf(source));
+    }
+
+    final reset = old
+        .withColour(Surface.buttons, Brightness.dark, null)
+        .using(Surface.islandSelection, null);
+    final reloaded = Look.fromStorage(reset.toStorage());
+    expect(reloaded.colourOf(Surface.buttons, Brightness.dark), isNull);
+    expect(reloaded.colourOf(Surface.pills, Brightness.dark), isNotNull);
+    expect(reloaded.pipelineOf(Surface.islandSelection), isNull);
+    expect(reloaded.pipelineOf(Surface.chips)?.id, 1);
   });
 
   test('every effect, setting and choice has its words', () {
