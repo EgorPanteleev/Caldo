@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'talk.dart';
+import 'tool_words.dart' show clip;
 
 /// What a chat is subscribed to (`chat_subscriptions`): a repository's
 /// pull requests, watched by the chat's worker, each happening told to the

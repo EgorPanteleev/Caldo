@@ -14,7 +14,7 @@ import 'agents.dart';
 import 'book.dart' show newUuid;
 import 'remote.dart';
 import 'subscriptions.dart';
-import 'talk.dart';
+import 'tool_words.dart' show clip;
 import 'tools.dart';
 
 /// The account's chats with agents as the server holds them: the Agents

@@ -186,6 +186,44 @@ void main() {
       command: ['claude'],
     );
 
+    test('selects the provider adapter at the worker boundary', () {
+      final sink = _Heard();
+      final chosen = talkFor(
+        claude,
+        ask,
+        sink,
+        '/workspace',
+        given: '/attachments',
+        promptFile: '/prompt',
+      );
+      expect(
+        chosen,
+        isA<ClaudeTalk>()
+            .having((talk) => talk.dir, 'dir', '/workspace')
+            .having((talk) => talk.given, 'given', '/attachments')
+            .having((talk) => talk.promptFile, 'promptFile', '/prompt')
+            .having((talk) => talk.sink, 'sink', same(sink)),
+      );
+      expect(
+        talkFor(
+          const AgentSpec(id: 'codex', label: 'Codex', command: ['codex']),
+          const ChatAsk(id: 'c', agent: 'codex'),
+          sink,
+          '/workspace',
+        ),
+        isA<CodexTalk>().having((talk) => talk.sink, 'sink', same(sink)),
+      );
+      expect(
+        talkFor(
+          const AgentSpec(id: 'shell', label: 'Shell', command: ['sh']),
+          const ChatAsk(id: 'c', agent: 'shell'),
+          sink,
+          '/workspace',
+        ),
+        isNull,
+      );
+    });
+
     test(
       'Claude hides the status line and sends the outcome to the worker',
       () {
