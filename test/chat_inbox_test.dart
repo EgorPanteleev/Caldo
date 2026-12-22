@@ -60,7 +60,7 @@ class _InboxServer {
   bool lacksExcerpt = false;
   String? issue;
   bool pending = true;
-  int? startupStop;
+  ({int id, String key})? startupStop;
   bool loseAcknowledgement = false;
   Map<String, Object?>? chatRow;
   String? chatNote;
@@ -71,6 +71,9 @@ class _InboxServer {
     'http://localhost:54321',
     'test-key',
     authOptions: const AuthClientOptions(autoRefreshToken: false),
+    realtimeClientOptions: const RealtimeClientOptions(
+      timeout: Duration(milliseconds: 100),
+    ),
     httpClient: MockClient((request) async {
       if (request.url.path.startsWith('/storage/v1/object/') &&
           request.method == 'GET' &&
@@ -137,8 +140,11 @@ class _InboxServer {
         case 'chat_in' when request.url.queryParameters['kind'] == 'eq.stop':
           final data = request.url.queryParameters['data'];
           return answer([
-            if (startupStop != null && data == 'eq.startup/${row['key']}')
-              {'id': startupStop},
+            if (startupStop case (
+              :final id,
+              :final key,
+            ) when data == 'eq.startup/$key')
+              {'id': id},
           ]);
         case 'chat_in' when legacy && request.method == 'GET':
           return answer([if (pending) row]);
@@ -171,6 +177,8 @@ class _InboxServer {
             }
           }
           return http.Response('', 204, request: request);
+        case 'chat_out' when request.method == 'GET':
+          return answer([]);
         case 'chat_items':
           if (request.method == 'GET') return answer([]);
           final body = jsonDecode(request.body);
@@ -203,6 +211,7 @@ class _Remote implements SupabaseRemote {
 
 class _OpeningTalk extends Talk {
   int starts = 0;
+  int closes = 0;
   final openings = <(String?, String)>[];
 
   _OpeningTalk(super.ask, super.sink, {required super.dir});
@@ -226,10 +235,29 @@ class _OpeningTalk extends Talk {
   }) async => openings.add((id, text));
 
   @override
-  Future<void> close() async {}
+  Future<void> close() async => closes++;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _LaunchTmux extends Tmux {
+  _LaunchTmux({required super.dir});
+
+  int starts = 0;
+  int stops = 0;
+
+  @override
+  Future<void> start(
+    String chat,
+    List<String> argv, {
+    required String cwd,
+    required int cols,
+    required int rows,
+  }) async => starts++;
+
+  @override
+  Future<void> kill(String chat) async => stops++;
 }
 
 void main() {
@@ -828,7 +856,7 @@ void main() {
       addTearDown(() => dir.deleteSync(recursive: true));
       final server = _InboxServer()
         ..row['kind'] = 'start'
-        ..startupStop = 41
+        ..startupStop = (id: 41, key: 'send-42')
         ..chatRow = {
           'id': _chat,
           'worker_id': _worker,
@@ -852,6 +880,92 @@ void main() {
       expect(server.issue, isNull);
     },
   );
+
+  for (final (mode, stopData) in [
+    ('chat', 'startup/restart-b'),
+    ('chat', null),
+    ('terminal', 'startup/restart-b'),
+    ('terminal', null),
+  ]) {
+    test(
+      'a late Stop for restart A leaves restart B running in $mode (Stop B: $stopData)',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('caldo_stop_restart');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final server = _InboxServer()
+          ..startupStop = (id: 41, key: 'restart-a')
+          ..chatRow = {
+            'id': _chat,
+            'worker_id': _worker,
+            'agent': 'shell',
+            'mode': mode,
+            'state': 'ended',
+            'permission': 'full',
+          };
+        addTearDown(server.client.dispose);
+        final checkpoint = File('${dir.path}/worker.json');
+        final talks = <_OpeningTalk>[];
+        final tmux = _LaunchTmux(dir: dir.path);
+        final worker = Worker(
+          remote: _Remote(server.client),
+          tmux: tmux,
+          book: AgentBook(home: dir.path, config: dir.path),
+          state: WorkerState(checkpoint)..id = _worker,
+          home: dir.path,
+          log: (_) {},
+          makeTalk: (_, ask, sink, dir, {given, promptFile}) {
+            final talk = _OpeningTalk(ask, sink, dir: dir);
+            talks.add(talk);
+            return talk;
+          },
+        );
+        Future<void> deliver(
+          int id,
+          String kind,
+          String key, {
+          String? data,
+        }) async {
+          server.row
+            ..clear()
+            ..addAll({
+              'id': id,
+              'chat_id': _chat,
+              'kind': kind,
+              'key': key,
+              'data': data,
+              'delivery_started': false,
+            });
+          server.pending = true;
+          expect(await worker.readInboxForTest(), isTrue);
+          expect(server.pending, isFalse);
+          expect(server.issue, isNull);
+        }
+
+        await deliver(42, 'start', 'restart-a');
+        expect(talks, isEmpty);
+        expect(tmux.starts, 0);
+        // A's startup marker is still saved when the other device restarts B.
+        await deliver(43, 'start', 'restart-b');
+        expect(WorkerState(checkpoint).startKeys[_chat], 'restart-b');
+        expect(talks.length, mode == 'chat' ? 1 : 0);
+        expect(tmux.starts, mode == 'terminal' ? 1 : 0);
+        final begins = server.events.where((event) => event == 'begin').length;
+
+        await deliver(44, 'stop', 'stop-a', data: 'startup/restart-a');
+        expect(server.events.where((event) => event == 'begin').length, begins);
+        expect(talks.firstOrNull?.closes ?? 0, 0);
+        expect(tmux.stops, 0);
+
+        await deliver(45, 'stop', 'stop-b', data: stopData);
+        expect(
+          server.events.where((event) => event == 'begin').length,
+          begins + 1,
+        );
+        expect(talks.firstOrNull?.closes ?? 0, mode == 'chat' ? 1 : 0);
+        expect(tmux.stops, mode == 'terminal' ? 1 : 0);
+      },
+    );
+  }
 
   test('an error before handoff retries the same command', () async {
     final server = _InboxServer();

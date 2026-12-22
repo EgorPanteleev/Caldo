@@ -466,6 +466,7 @@ class Worker {
         log('[${_short(ask.id)}] taken up again');
       } else {
         state.chats.remove(ask.id);
+        _rememberStartKey(ask.id, null);
         if (pane != null) await tmux.kill(ask.id);
         await _set(
           ask.id,
@@ -1056,11 +1057,20 @@ class Worker {
       case 'compact' when talker != null:
         await handOff();
         await _inTurn(chat, () => talker.compact(keep: begin != null));
-      case 'stop' when talker != null:
+      case 'stop':
+        if (talker == null && live == null) break;
+        final target = Wire.startupStopTarget(row['data']);
+        if (target != null && target != state.startKeys[chat]) break;
         await handOff();
-        _talks.remove(chat);
-        await talker.close();
-        await _set(chat, 'ended', null);
+        if (target != null && target != state.startKeys[chat]) break;
+        if (talker != null && identical(_talks[chat], talker)) {
+          _talks.remove(chat);
+          await talker.close();
+          _rememberStartKey(chat, null);
+          await _set(chat, 'ended', null);
+        } else if (live != null && identical(_live[chat], live)) {
+          await tmux.kill(chat);
+        }
       case 'mode':
         await handOff();
         await _move(chat, row['data'] as String? ?? '');
@@ -1075,10 +1085,22 @@ class Worker {
           begin: begin,
         );
       case 'start' when talker != null && talker.talk == null:
-        await talker.wake(begin: begin);
-      case 'stop' when live != null:
-        await handOff();
-        await tmux.kill(chat);
+        final startKey = row['key'] as String?;
+        final previous = state.startKeys[chat];
+        Future<void> checkStop() => _checkStartupStop(
+          chat,
+          startKey: startKey,
+          after: row['id'] as int?,
+        );
+        _rememberStartKey(chat, startKey);
+        try {
+          await talker.wake(begin: begin, checkStop: checkStop);
+        } on _StartupStopped {
+          _rememberStartKey(chat, previous);
+        } catch (_) {
+          _rememberStartKey(chat, previous);
+          rethrow;
+        }
       case 'size':
         final cols = row['cols'] as int?;
         final rows = row['rows'] as int?;
@@ -1668,12 +1690,23 @@ class Worker {
     });
   }
 
+  void _rememberStartKey(String chat, String? key) {
+    if (state.startKeys[chat] == key) return;
+    if (key == null) {
+      state.startKeys.remove(chat);
+    } else {
+      state.startKeys[chat] = key;
+    }
+    state.save();
+  }
+
   /// Starts [ask] in a terminal: fresh, or with Claude's [resume] taken up
   /// and [prompt] in place of the chat's own first message.
   Future<_Live?> _start(
     ChatAsk ask, {
     String? resume,
     String? prompt,
+    String? startKey,
     Future<void> Function()? checkStop,
   }) async {
     _reports.rememberTask(ask.id, ask.taskUuid);
@@ -1730,6 +1763,7 @@ class Worker {
       await remote.client.removeChannel(live.line);
       rethrow;
     }
+    _rememberStartKey(ask.id, startKey);
     _live[ask.id] = live;
     _brisk();
     state.chats[ask.id] = live.kept;
@@ -1738,6 +1772,7 @@ class Worker {
       await tmux.start(ask.id, argv, cwd: dir, cols: ask.cols, rows: ask.rows);
     } catch (e) {
       _live.remove(ask.id);
+      _rememberStartKey(ask.id, null);
       await remote.client.removeChannel(live.line);
       await _set(ask.id, 'failed', '$e');
       return null;
@@ -1746,6 +1781,7 @@ class Worker {
       await checkStop?.call();
     } catch (error) {
       _live.remove(ask.id);
+      _rememberStartKey(ask.id, null);
       await tmux.kill(ask.id);
       await remote.client.removeChannel(live.line);
       if (error is _StartupStopped) rethrow;
@@ -1807,6 +1843,7 @@ class Worker {
           resume: ask.session,
           begin: status == null ? null : begin,
           checkStop: checkStop,
+          startKey: startKey,
         );
       } else {
         await begin?.call();
@@ -1814,6 +1851,7 @@ class Worker {
           ask,
           resume: ask.agent == 'claude' ? ask.session : null,
           checkStop: checkStop,
+          startKey: startKey,
         );
       }
     } on _StartupStopped {
@@ -2233,6 +2271,7 @@ class Worker {
     ChatAsk ask, {
     String? resume,
     String? prompt,
+    String? startKey,
     BeginDelivery? begin,
     ScopedChatStatus? checkedStatus,
     Future<void> Function()? checkStop,
@@ -2258,6 +2297,7 @@ class Worker {
       talker.fork = fork;
       parent = row;
     }
+    _rememberStartKey(ask.id, startKey);
     try {
       await talker.wake(
         begin: begin,
@@ -2268,6 +2308,7 @@ class Worker {
     } catch (e) {
       _talks.remove(ask.id);
       await talker.close();
+      _rememberStartKey(ask.id, null);
       if (begin != null || e is _StartupStopped) rethrow;
       await _set(
         ask.id,
@@ -2300,6 +2341,7 @@ class Worker {
       } on _StartupStopped {
         _talks.remove(ask.id);
         await talker.close();
+        _rememberStartKey(ask.id, null);
         rethrow;
       }
     }
@@ -2366,6 +2408,7 @@ class Worker {
       session: session,
       dir: dir,
     );
+    state.startKeys.remove(chat);
     final since = state.marks.remove(chat);
     state.save();
     if (since != null && session != null) talker.readBack(since);
@@ -2871,6 +2914,7 @@ class Worker {
     await tmux.kill(chat);
     tmux.forget(chat);
     state.chats.remove(chat);
+    state.startKeys.remove(chat);
     state.save();
   }
 
@@ -2979,6 +3023,7 @@ class Worker {
     tmux.forget(chat);
     tmux.forgetGiven(chat);
     state.chats.remove(chat);
+    state.startKeys.remove(chat);
     state.deferred.remove(chat);
     state.save();
     final turn = live?.turn;
