@@ -5,6 +5,7 @@ import 'package:caldo_chat/caldo_chat.dart'
 import 'package:flutter/foundation.dart';
 import 'package:supabase/supabase.dart';
 
+import 'chat_cache.dart';
 import 'chat_files.dart';
 import 'chat_line.dart' show chatBroadcastPayload;
 import 'chat_photos.dart';
@@ -22,6 +23,14 @@ class TalkFeed extends ChangeNotifier {
   static final _recent =
       Expando<({String user, Map<String, List<ChatItem>> chats})>();
   Map<String, List<ChatItem>>? _cache;
+  final ChatHistoryCache? _disk;
+  final String? _cacheOwner;
+  final _cachedIds = <String>{};
+  Future<void>? _cacheRead;
+  Future<void> get cacheReady => _cacheRead ?? Future.value();
+  bool get hasCachedHistory => _cachedIds.isNotEmpty;
+  Timer? _cacheTimer;
+  bool _cacheRetired = false;
   final ChatTranscript _transcript;
   List<ChatItem> get items => _transcript.items;
   bool loaded = false;
@@ -83,6 +92,8 @@ class TalkFeed extends ChangeNotifier {
       _photoReady = _readyForTest,
       _release = null,
       _writtenBack = null,
+      _disk = null,
+      _cacheOwner = null,
       _transcript = ChatTranscript() {
     _transcript.take(items, history: true);
     loaded = true;
@@ -99,8 +110,10 @@ class TalkFeed extends ChangeNotifier {
   void hearItem(Map<String, dynamic> row) => _receiveItem(row);
 
   void _receiveItem(Map<String, dynamic> row) {
-    _liveDuringHistory?.add(row['id'] as String);
-    _take([row]);
+    final id = row['id'] as String;
+    _liveDuringHistory?.add(id);
+    _cachedIds.remove(id);
+    if (_take([row])) _queueCacheWrite();
   }
 
   TalkFeed(
@@ -111,12 +124,15 @@ class TalkFeed extends ChangeNotifier {
     required Future<void> Function() photoReady,
     Future<void>? showHistoryAfter,
     void Function(String key)? writtenBack,
+    ChatHistoryCache? disk,
   }) : _client = client,
        _photoUser = client.auth.currentUser?.id,
        _photoReady = photoReady,
        _release = release,
        _showHistoryAfter = showHistoryAfter,
        _writtenBack = writtenBack,
+       _disk = disk ?? ChatHistoryCache.instance,
+       _cacheOwner = chatCacheOwner(client),
        _transcript = ChatTranscript(acknowledge: writtenBack) {
     final user = client.auth.currentUser?.id;
     if (user != null) {
@@ -133,6 +149,7 @@ class TalkFeed extends ChangeNotifier {
         loaded = true;
       }
     }
+    if (_canCache && !loaded) _cacheRead = _readCachedHistory();
     _rows = client
         .channel('caldo-talk-$chat')
         .onPostgresChanges(
@@ -206,6 +223,57 @@ class TalkFeed extends ChangeNotifier {
     });
   }
 
+  bool get _canCache =>
+      !_cacheRetired &&
+      _disk?.enabled == true &&
+      _cacheOwner != null &&
+      _client?.auth.currentUser?.id == _photoUser;
+
+  Future<void> _readCachedHistory() async {
+    final saved = await _disk!.readItems(_cacheOwner!, chat);
+    if (_closed || !_canCache || _before != null || _historyComplete) return;
+    final visible = items.map((item) => item.id).toSet();
+    final missing = [
+      for (final item in saved)
+        if (!visible.contains(item.id)) item,
+    ];
+    if (missing.isEmpty) return;
+    _cachedIds.addAll(missing.map((item) => item.id));
+    _transcript.seedHistory(missing);
+    loaded = true;
+    notifyListeners();
+  }
+
+  void _queueCacheWrite() {
+    if (!_canCache || _closed) return;
+    _cacheTimer ??= Timer(const Duration(seconds: 1), _writeCache);
+  }
+
+  void _writeCache() {
+    _cacheTimer?.cancel();
+    _cacheTimer = null;
+    if (!_canCache) return;
+    unawaited(
+      _disk!.rememberItems(
+        _cacheOwner!,
+        chat,
+        _transcript.recent(_recentCount),
+      ),
+    );
+  }
+
+  /// Deletion can arrive while a route is still open or its write is queued.
+  void retireCache() {
+    _cacheRetired = true;
+    _cacheTimer?.cancel();
+  }
+
+  static void forgetCached(SupabaseClient client, String chat) {
+    _recent[client]?.chats.remove(chat);
+    final owner = chatCacheOwner(client);
+    if (owner != null) unawaited(ChatHistoryCache.instance.forget(owner, chat));
+  }
+
   // Select every column so older servers without the timestamp also answer.
   PostgrestFilterBuilder<List<Map<String, dynamic>>> _rowsForChat() =>
       _client!.from('chat_items').select().eq('chat_id', chat);
@@ -251,7 +319,7 @@ class TalkFeed extends ChangeNotifier {
         final limit = before == null ? _recentCount : 200;
         final query = _rowsForChat();
         final entrance = _showHistoryAfter;
-        final live = _liveDuringHistory = entrance == null ? null : <String>{};
+        final live = _liveDuringHistory = <String>{};
         final rows = await (before == null ? query : query.lt('seq', before))
             .order('seq', ascending: false)
             .limit(limit);
@@ -267,11 +335,19 @@ class TalkFeed extends ChangeNotifier {
         final first = !loaded;
         loaded = true;
         if (before != null) _wantOlder = false;
+        var discarded = false;
+        if (before == null && _cachedIds.isNotEmpty) {
+          final fetched = rows.map((row) => row['id']).toSet();
+          _cachedIds.removeWhere(fetched.contains);
+          discarded = _cachedIds.isNotEmpty;
+          if (discarded) _transcript.discardHistory(_cachedIds);
+          _cachedIds.clear();
+        }
         // The saved page can contain an older version of an item heard
         // since this request started. Its row still counts for pagination.
         var apply = rows;
         var reactionsChanged = false;
-        if (live != null && live.isNotEmpty) {
+        if (live.isNotEmpty) {
           apply = [];
           for (final row in rows) {
             final id = row['id'] as String;
@@ -283,8 +359,13 @@ class TalkFeed extends ChangeNotifier {
             }
           }
         }
-        _take(apply, history: true, announce: !first && !reactionsChanged);
-        if (first || reactionsChanged) notifyListeners();
+        _take(
+          apply,
+          history: true,
+          announce: !first && !reactionsChanged && !discarded,
+        );
+        if (before == null) _writeCache();
+        if (first || reactionsChanged || discarded) notifyListeners();
       }
     } catch (_) {
       // Resume at the same page on the next poll, or the next scroll.
@@ -304,7 +385,7 @@ class TalkFeed extends ChangeNotifier {
             .gte('seq', from)
             .order('seq', ascending: true)
             .limit(500);
-        _take(rows, history: true);
+        if (_take(rows, history: true)) _queueCacheWrite();
         if (rows.length < 500) break;
         from = (rows.last['seq'] as int) + 1;
       }
@@ -317,15 +398,17 @@ class TalkFeed extends ChangeNotifier {
 
   int get latestConfirmedSeq => _transcript.latestConfirmedSeq;
 
-  void _take(
+  bool _take(
     List<Map<String, dynamic>> rows, {
     bool history = false,
     bool announce = true,
   }) {
-    if (_closed) return;
+    if (_closed) return false;
     if (_transcript.take(rows.map(ChatItem.fromJson), history: history)) {
       _changed(announce: announce);
+      return true;
     }
+    return false;
   }
 
   void _changed({bool announce = true}) {
@@ -448,7 +531,10 @@ class TalkFeed extends ChangeNotifier {
           .select('reaction,reaction_version')
           .single();
       final reaction = ChatItem.reactionFromJson(row)!;
-      if (!_closed && _transcript.reacted(item.id, reaction)) _changed();
+      if (!_closed && _transcript.reacted(item.id, reaction)) {
+        _changed();
+        _queueCacheWrite();
+      }
     } finally {
       _savingReactions.remove(item.id);
     }
@@ -460,16 +546,21 @@ class TalkFeed extends ChangeNotifier {
     if (!_closed && _transcript.edited(id, text)) _changed();
   }
 
+  /// The photos, files and links already available in the transcript.
+  List<ChatItem> get loadedShared => [
+    for (final item in items.reversed)
+      if ((item.kind == 'user' || item.kind == 'text') &&
+          (item.body['files'] is List || item.text.contains('http')))
+        item,
+  ];
+
   /// What was shared in the chat, newest first: its words that carry
   /// files or links, from the user and its agent — read afresh from the
   /// server, as [items] holds only the pages scrolled to. Its profile's
   /// Files and Links.
   Future<List<ChatItem>> shared() async {
-    bool sharing(ChatItem i) =>
-        (i.kind == 'user' || i.kind == 'text') &&
-        (i.body['files'] is List || i.text.contains('http'));
     final client = _client;
-    if (client == null) return items.reversed.where(sharing).toList();
+    if (client == null) return loadedShared;
     final rows = await _rowsForChat()
         .inFilter('kind', ['user', 'text'])
         .or('body->files.not.is.null,body->>text.ilike.*http*')
@@ -520,8 +611,13 @@ class TalkFeed extends ChangeNotifier {
   void dispose() {
     _closed = true;
     _poll?.cancel();
+    if (_cacheTimer != null) _writeCache();
     final cache = _cache;
-    if (loaded && cache != null) {
+    if (loaded &&
+        cache != null &&
+        _cachedIds.isEmpty &&
+        !_cacheRetired &&
+        _client?.auth.currentUser?.id == _photoUser) {
       cache.remove(chat);
       cache[chat] = _transcript.recent(_recentCount);
       if (cache.length > 12) cache.remove(cache.keys.first);

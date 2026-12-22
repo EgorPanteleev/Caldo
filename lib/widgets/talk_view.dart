@@ -200,7 +200,15 @@ class _TalkViewState extends State<TalkView>
     final feed = widget.feed;
     try {
       final seen = await ChatUnread.seenOf(feed.chat);
+      await feed.cacheReady;
       if (!mounted || feed != widget.feed) return;
+      if (feed.hasCachedHistory && widget.unread?.unreadOf(feed.chat) == 0) {
+        setState(() {
+          _readThrough = feed.latestConfirmedSeq;
+          _placed = true;
+        });
+        return;
+      }
       await feed.readBack(seq: seen.seq, since: seen.since);
       // Not read at all yet: tried again as the first page comes.
       if (!mounted || feed != widget.feed || !feed.loaded) return;

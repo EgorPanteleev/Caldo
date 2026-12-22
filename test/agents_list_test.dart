@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:caldo/services/agents.dart';
+import 'package:caldo/services/chat_cache.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -208,6 +211,48 @@ void main() {
     expect(agents.chats.map((c) => c.id), containsAll(['new', 'old']));
     expect(asked.where((u) => u.contains('state=not.in.')), isNotEmpty);
   });
+
+  test(
+    'the list opens viewed chats from disk while the server is pending',
+    () async {
+      final root = await Directory.systemTemp.createTemp('caldo-chat-list');
+      const channel = MethodChannel('caldo/backup');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => root.path);
+      ChatHistoryCache.enable();
+      final cache = ChatHistoryCache.instance;
+      final owner = chatCacheOwner(client)!;
+      const id = 'viewed-and-deleted';
+      await cache.rememberChat(owner, id, {..._chat(id), 'mode': 'chat'});
+      chatsHeld = Completer<void>();
+      final agents = Agents.instance;
+      final restored = Completer<void>();
+      void changed() {
+        if (agents.chat(id) != null && !restored.isCompleted) {
+          restored.complete();
+        }
+      }
+
+      agents.addListener(changed);
+      final reading = agents.load();
+      try {
+        await restored.future.timeout(const Duration(seconds: 5));
+        expect(agents.loaded, isTrue);
+        expect(agents.chat(id)?.name, id);
+      } finally {
+        agents.removeListener(changed);
+        chatsHeld!.complete();
+        await reading;
+        messenger.setMockMethodCallHandler(channel, null);
+        // Wait for the deletion queued by the server reconciliation.
+        expect(await cache.readChats(owner), isEmpty);
+        await root.delete(recursive: true);
+        ChatHistoryCache.enable();
+      }
+      expect(agents.chat(id), isNull);
+    },
+  );
 
   test('fewer than two hundred are read at once, without projects', () async {
     latest = 3;
