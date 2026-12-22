@@ -76,7 +76,7 @@ void main() {
   });
 
   test(
-    'failed upload leaves no input and the next send still commits',
+    'the next queued message supplies the chat title if the first upload fails',
     () async {
       final writes = <String>[];
       final client = SupabaseClient(
@@ -88,10 +88,12 @@ void main() {
         }),
       );
       addTearDown(client.dispose);
+      final titleChanges = <String>[];
       final queue = ChatSendQueue(
         currentClient: () => client,
         ready: (_) async {},
         openFeeds: (_) => const [],
+        firstTitleChanged: titleChanges.add,
       );
       final upload = Completer<List<Map<String, Object?>>>();
       final mark = ('ready', DateTime.utc(2026));
@@ -103,6 +105,7 @@ void main() {
           data: 'caption',
         ),
         before: mark,
+        firstTitle: 'caption',
         prepare: () => upload.future,
       );
       final failure = expectLater(failed, throwsStateError);
@@ -114,7 +117,9 @@ void main() {
           data: 'text',
         ),
         before: mark,
+        firstTitle: 'text',
       );
+      expect(queue.firstTitle('chat'), 'caption');
       expect(queue.status('chat', mark), ChatSendStatus.sending);
       await Future<void>.delayed(Duration.zero);
       expect(writes, isEmpty);
@@ -122,9 +127,14 @@ void main() {
       await failure;
       await next;
       expect(writes, ['second']);
+      expect(titleChanges, ['chat', 'chat']);
+      expect(queue.firstTitle('chat'), 'text');
       expect(queue.status('chat', mark), ChatSendStatus.queued);
       queue.acknowledge('chat', 'second');
       expect(queue.status('chat', mark), isNull);
+      expect(queue.firstTitle('chat'), 'text');
+      queue.confirmFirstTitle('chat');
+      expect(queue.firstTitle('chat'), isNull);
     },
   );
 
@@ -147,6 +157,7 @@ void main() {
         currentClient: () => current,
         ready: (_) => ready.future,
         openFeeds: (_) => const [],
+        firstTitleChanged: (_) {},
       );
       var prepared = false;
       final sent = queue.send(
@@ -156,16 +167,20 @@ void main() {
           key: 'pending',
           data: 'text',
         ),
+        firstTitle: 'text',
         prepare: () async {
           prepared = true;
           return [];
         },
       );
       final failure = expectLater(sent, throwsStateError);
+      expect(queue.firstTitle('chat'), 'text');
       current = null;
       queue.retireOtherAccounts();
       ready.complete();
       await failure;
+      current = client;
+      expect(queue.firstTitle('chat'), isNull);
       expect(prepared, isFalse);
       expect(writes, isEmpty);
     },

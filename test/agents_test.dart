@@ -9493,7 +9493,7 @@ IFS= read -r unused
       testWidgets(
         hasDraft
             ? 'Save preserves a recording and its draft alongside a role opening'
-            : 'Save opens an untitled chat with an empty composer',
+            : 'the first send names a new chat before the server accepts it',
         (tester) async {
           final agents = Agents.instance;
           final now = DateTime.now().toUtc().toIso8601String();
@@ -9538,6 +9538,7 @@ IFS= read -r unused
           }
           final rows = <Map<String, dynamic>>[];
           final messages = <Map<String, dynamic>>[];
+          final acceptMessage = Completer<void>();
           final client = (await tester.runAsync(
             () async => SupabaseClient(
               'https://example.invalid',
@@ -9565,6 +9566,7 @@ IFS= read -r unused
                     messages.add(
                       jsonDecode(request.body) as Map<String, dynamic>,
                     );
+                    await acceptMessage.future;
                     return reply({}, 201);
                   case 'agent_rules':
                     return reply([
@@ -9676,11 +9678,23 @@ IFS= read -r unused
             expect(find.text(file.name), findsOneWidget);
             expect(copy!.readAsStringSync(), 'Recording contents');
           } else {
-            await tester.enterText(composer, 'My first message');
+            final id = rows.single['id'] as String;
+            const text = 'My first message\nhas seven words here';
+            const title = 'My first message has seven words';
+            expect(agents.chat(id)!.name, isEmpty);
+            await tester.enterText(composer, text);
             await tester.pump();
             await tester.tap(find.byTooltip(s.chatSendNow));
             await tester.pumpAndSettle();
-            expect(messages.single['data'], 'My first message');
+            expect(find.text(title), findsOneWidget);
+            expect(
+              agents.chats.singleWhere((chat) => chat.id == id).name,
+              title,
+            );
+            expect(messages.single['data'], text);
+            acceptMessage.complete();
+            await tester.pumpAndSettle();
+            expect(find.text(title), findsOneWidget);
           }
           await tester.pumpWidget(const SizedBox.shrink());
         },
