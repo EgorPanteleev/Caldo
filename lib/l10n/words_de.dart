@@ -1025,8 +1025,8 @@ const Map<String, Object> de = {
   'fx_surface_dim': "Abdunkeln hinter Einblendungen",
   'fx_surface_field': "Felder",
   'fx_surface_chips': "Chips",
-  'fx_surface_islands': "Inseln",
-  'fx_surface_chatListIslands': "Inseln in der Chatliste",
+  'fx_islands': "Inseln",
+  'fx_surface_islands': "Gemeinsame Inseln",
   'fx_surface_chatIslands': "Inseln im Chat",
   'fx_frost':
       "Eine Unschärfe liest hier nicht, was unter dem Feld liegt: Sie wird als Milchglas über der Farbe des Bildschirms gezeichnet und kostet nichts.",

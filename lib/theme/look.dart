@@ -78,8 +78,9 @@ class Look {
   /// The look in force. Set by `SettingsProvider`, never elsewhere.
   static Look current = defaults;
 
-  /// What [toStorage] writes as `v`: 10 since the chat list and open
-  /// chats got their own island surfaces. At 9 buttons and the island
+  /// What [toStorage] writes as `v`: 11 since tab islands share one style.
+  /// At 10 the chat list and open chats got their own island surfaces.
+  /// At 9 buttons and the island
   /// selection took their settings from pills and chips. At 8 the
   /// message bar and usage limit card took theirs from Fields and Chat cards.
   /// At 7 the folders' tracks became islands, read in from `folders`.
@@ -92,7 +93,7 @@ class Look {
   /// colour was laid by a tint effect; before, the glass's fill and grain,
   /// the cards' frost and the grain's size were sliders of their own. All
   /// are read in ([Look.fromStorage]).
-  static const _version = 10;
+  static const _version = 11;
 
   static String _keyOf(Surface surface, Brightness brightness) =>
       '${brightness.name}.${surface.name}';
@@ -358,7 +359,6 @@ class Look {
     final from =
         surface.owns ||
             surface == Surface.islands ||
-            surface == Surface.chatListIslands ||
             surface == Surface.chatIslands ||
             surface == Surface.messageBar
         ? Tweaks.instance.applyTo(
@@ -588,10 +588,20 @@ class Look {
       _copySurface('chips', 'islandSelection', effects, colours, uses);
     }
     if (version < 10) {
-      _copySurface('islands', 'chatListIslands', effects, colours, uses);
       _copySurface('islands', 'chatIslands', effects, colours, uses);
     }
     final ids = {for (final p in pipelines) p.id};
+    // When the two tab styles differ, keep the existing Islands style
+    // together. A look with only a chat list style can carry it forward.
+    if (version == 10 &&
+        !effects.containsKey('islands') &&
+        !ids.contains(uses['islands']) &&
+        !Brightness.values.any(
+          (b) => colours.containsKey('${b.name}.islands'),
+        )) {
+      uses.remove('islands');
+      _copySurface('chatListIslands', 'islands', effects, colours, uses);
+    }
     final look = Look(
       colours: {
         for (final MapEntry(:key, :value) in colours.entries)

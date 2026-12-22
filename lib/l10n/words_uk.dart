@@ -1061,8 +1061,8 @@ const Map<String, Object> uk = {
   'fx_surface_dim': "Затемнення під вікнами",
   'fx_surface_field': "Поля",
   'fx_surface_chips': "Мітки",
-  'fx_surface_islands': "Острівці",
-  'fx_surface_chatListIslands': "Острівці списку чатів",
+  'fx_islands': "Острівці",
+  'fx_surface_islands': "Спільні острівці",
   'fx_surface_chatIslands': "Острівці в чаті",
   'fx_frost':
       "Розмиття тут не читає те, що під полем: воно малюється як матове скло над кольором екрана й нічого не коштує.",

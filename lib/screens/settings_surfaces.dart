@@ -44,7 +44,10 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
         label: s.fx('group_${group.name}').toUpperCase(),
         children: [
           for (final surface in Surface.of(group))
-            if (surface != Surface.islandSelection)
+            if (surface == Surface.islands)
+              _islandsRow(context, s)
+            else if (surface != Surface.islandSelection &&
+                surface != Surface.chatIslands)
               _surfaceRow(context, look, surface),
         ],
       ),
@@ -100,6 +103,26 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
     ),
   ];
 }
+
+SettingsRow _islandsRow(BuildContext context, S s) => SettingsRow(
+  icon: _surfaceIcons[Surface.islands],
+  title: s.fx('islands'),
+  onTap: () => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => _Page(
+        title: (s) => s.fx('islands'),
+        rows: (context, settings, _) => [
+          _Group(
+            children: [
+              for (final surface in [Surface.islands, Surface.chatIslands])
+                _surfaceRow(context, settings.shownLook, surface),
+            ],
+          ),
+        ],
+      ),
+    ),
+  ),
+);
 
 SettingsRow _surfaceRow(BuildContext context, Look look, Surface surface) {
   final s = S.of(context);
@@ -290,7 +313,6 @@ const _surfaceIcons = {
   Surface.field: Icons.input_rounded,
   Surface.chips: Icons.label_outline_rounded,
   Surface.islands: Icons.panorama_wide_angle_outlined,
-  Surface.chatListIslands: Icons.view_agenda_outlined,
   Surface.chatIslands: Icons.panorama_wide_angle_outlined,
   Surface.islandSelection: Icons.radio_button_checked_rounded,
   Surface.buttons: Icons.smart_button_outlined,
