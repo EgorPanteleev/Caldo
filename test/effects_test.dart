@@ -33,7 +33,7 @@ void main() {
         .withEffects(Surface.cards, const [])
         .withSignal(Signal.values.first, null)
         .copyWith(corners: 8)
-        .withPipeline(Pipeline(id: 1, name: 'Haze'))
+        .withPipeline(preset.pipelineById(1)!.copyWith(name: 'Haze'))
         .withPipeline(Pipeline(id: 2, name: 'Mist', effects: run));
 
     final back = changed.resetTo(preset);
@@ -90,10 +90,11 @@ void main() {
           .withPipeline(panels)
           .using(Surface.head, frost)
           .using(Surface.panel, panels);
-      final changedFrost = frost
+      final renamed = frost
           .withBase(Brightness.dark, const Color(0xFF112233))
           .withBase(Brightness.light, const Color(0xFF445566))
           .copyWith(name: 'Renamed', opacity: () => .35, effects: []);
+      final changedFrost = Pipeline.fromJson(renamed.toJson())!;
       final changed = saved
           .withoutPipeline(panels)
           .withPipeline(changedFrost)
@@ -126,6 +127,62 @@ void main() {
       expect(changed.withPipelineOf(Look.defaults, frost.id), changed);
     },
   );
+
+  test(
+    'legacy pipeline collisions retain both pipelines and live assignments',
+    () {
+      final saved = Look.fromStorage(
+        '{"v":10,"pipelines":[{"id":1,"name":"Frost","effects":[]},'
+        '{"id":2,"name":"Panels","effects":[]}],"uses":{"head":1,"panel":2}}',
+      );
+      final live = Look.fromStorage(
+        '{"v":10,"pipelines":[{"id":1,"name":"Haze","opacity":0.4,"effects":[]},'
+        '{"id":2,"name":"Panels","effects":[]}],"uses":{"head":1,"bar":1,"panel":2}}',
+      );
+      final haze = live.pipelineById(1)!;
+      final frost = saved.pipelineById(1)!;
+      final panels = saved.pipelineById(2)!;
+
+      expect(live.assignmentAs(saved, Surface.head), isFalse);
+      expect(live.withPipelineOf(saved, 1), live);
+      expect(live.withColourOf(saved, Surface.head, Brightness.dark), live);
+      expect(live.withEffectsOf(saved, Surface.head), live);
+
+      final reassigned = live.withAssignmentOf(saved, Surface.head);
+      final movedHaze = haze.copyWith(id: 3);
+      expect(reassigned.pipelineOf(Surface.head), frost);
+      expect(reassigned.pipelineOf(Surface.bar), movedHaze);
+      expect(reassigned.pipelineOf(Surface.panel), panels);
+      expect(reassigned.withAssignmentOf(saved, Surface.head), reassigned);
+      expect(Look.fromStorage(reassigned.toStorage()), reassigned);
+
+      final reset = live.resetTo(saved);
+      expect(reset.pipelines, [frost, panels, movedHaze]);
+      expect(reset.pipelineOf(Surface.head), frost);
+      expect(reset.pipelineOf(Surface.bar), isNull);
+      expect(reset.resetTo(saved), reset);
+
+      // A whole-pipeline restore can also need an assignment to a deleted
+      // pipeline. Bring it back without taking Haze off its other users.
+      final withPanelsOnHead = live.using(Surface.head, panels);
+      final restoredPanels = withPanelsOnHead.withPipelineOf(saved, panels.id);
+      expect(restoredPanels, reassigned);
+    },
+  );
+
+  test('a new pipeline identity distinguishes even a matching legacy name', () {
+    final saved = Pipeline(id: 1, name: 'Frost');
+    final created = Pipeline.create(id: 1, name: 'Frost');
+    expect(created.matchesPreset(saved), isFalse);
+    final reloaded = Pipeline.fromJson(
+      created.copyWith(name: 'Haze').toJson(),
+    )!;
+    expect(reloaded.matchesPreset(created), isTrue);
+    expect(
+      created.copyAs(id: 1, name: 'Frost').matchesPreset(created),
+      isFalse,
+    );
+  });
 
   test('the built-in presets keep and draw what floats as glass', () {
     expect(LookPreset.builtIn.map((p) => (p.name, p.themeMode, p.accent.id)), [

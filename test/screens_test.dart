@@ -1036,17 +1036,21 @@ void main() {
     await tap(back(null));
     expect(settings.look, saved.copyWith(corners: 8));
 
+    final haze = Pipeline(id: pipeline.id, name: 'Haze');
     await tester.runAsync(
-      () => settings.update(look: settings.look.using(Surface.head, null)),
+      () => settings.update(
+        look: settings.look.withPipeline(haze).using(Surface.bar, haze),
+      ),
     );
     tester.state<NavigatorState>(find.byType(Navigator).last).pop();
     await tester.pumpAndSettle();
     final head = find.text('Top of screens');
     await tester.scrollUntilVisible(head, -200);
     await tap(head);
-    expect(find.text('No pipeline'), findsOneWidget);
+    expect(find.text('Haze'), findsOneWidget);
     await tap(back('Frost'));
     expect(settings.look.pipelineOf(Surface.head), pipeline);
+    expect(settings.look.pipelineOf(Surface.bar), haze.copyWith(id: 2));
 
     final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
     expect(SettingsPreferences.appearance(prefs).look, settings.look);
@@ -1105,7 +1109,7 @@ void main() {
     await tester.pumpAndSettle();
     final copy = settings.look.pipelines.last;
     expect(settings.look.pipelines, hasLength(2));
-    expect(copy.toJson(), {
+    expect(copy.toJson()..remove('restoreKey'), {
       ...source.toJson(),
       'id': 5,
       'name': 'Morning frost',

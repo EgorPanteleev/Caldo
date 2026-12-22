@@ -125,6 +125,12 @@ class Look {
   Pipeline? pipelineById(int id) =>
       pipelines.where((p) => p.id == id).firstOrNull;
 
+  Pipeline? presetPipelineFor(Pipeline pipeline) =>
+      switch (pipelineById(pipeline.id)) {
+        final saved? when pipeline.matchesPreset(saved) => saved,
+        _ => null,
+      };
+
   /// The surfaces using [pipeline], in their order.
   List<Surface> usersOf(Pipeline pipeline) => [
     for (final surface in Surface.values)
@@ -211,7 +217,7 @@ class Look {
     required Color colour,
     Look? base,
   }) {
-    var pipeline = Pipeline(
+    var pipeline = Pipeline.create(
       id: nextPipelineId(base: base),
       name: name,
       opacity: colour.a,
@@ -229,27 +235,60 @@ class Look {
   }
 
   /// [base] with pipelines created since it was saved still available.
-  Look resetTo(Look base) => base.copyWith(
-    pipelines: [
-      ...base.pipelines,
-      for (final pipeline in pipelines)
-        if (base.pipelineById(pipeline.id) == null) pipeline,
-    ],
-  );
+  Look resetTo(Look base) {
+    var fresh = nextPipelineId(base: base);
+    return base.copyWith(
+      pipelines: [
+        ...base.pipelines,
+        for (final pipeline in pipelines)
+          if (base.presetPipelineFor(pipeline) == null)
+            base.pipelineById(pipeline.id) == null
+                ? pipeline
+                : pipeline.copyWith(id: fresh++),
+      ],
+    );
+  }
+
+  bool assignmentAs(Look base, Surface surface) {
+    final current = pipelineOf(surface);
+    final saved = base.pipelineOf(surface);
+    return current == null
+        ? saved == null
+        : saved != null && current.matchesPreset(saved);
+  }
 
   /// Restores the assignment, bringing back its pipeline if it was deleted.
   Look withAssignmentOf(Look base, Surface surface) {
+    if (assignmentAs(base, surface)) return this;
     final saved = base.pipelineOf(surface);
-    if (pipelineOf(surface)?.id == saved?.id) return this;
-    final restored = saved != null && pipelineById(saved.id) == null
-        ? withPipeline(saved)
-        : this;
-    return restored.using(surface, saved);
+    if (saved == null) return using(surface, null);
+    final existing = pipelineById(saved.id);
+    if (existing == null) return withPipeline(saved).using(surface, saved);
+    if (existing.matchesPreset(saved)) return using(surface, existing);
+
+    // Both pipelines need to survive. Move the live pipeline together with
+    // its assignments before restoring the preset's ID for the target surface.
+    final fresh = nextPipelineId(base: base);
+    return copyWith(
+      pipelines: [
+        for (final pipeline in pipelines)
+          if (pipeline.id == existing.id)
+            pipeline.copyWith(id: fresh)
+          else
+            pipeline,
+        saved,
+      ],
+      uses: {
+        for (final entry in _uses.entries)
+          entry.key: entry.value == existing.id ? fresh : entry.value,
+      },
+    ).using(surface, saved);
   }
 
   /// Restores one pipeline and the assignments that involved it.
   Look withPipelineOf(Look base, int id) {
-    final saved = base.pipelineById(id);
+    final pipeline = pipelineById(id);
+    final saved = pipeline == null ? null : base.presetPipelineFor(pipeline);
     if (saved == null) return this;
     var restored = withPipeline(saved);
     for (final surface in Surface.withEffects) {
@@ -263,7 +302,7 @@ class Look {
   /// Restores the active colour controls, including inherited pipeline values.
   Look withColourOf(Look base, Surface surface, Brightness brightness) {
     if (pipelineOf(surface) case final pipeline?) {
-      final saved = base.pipelineById(pipeline.id);
+      final saved = base.presetPipelineFor(pipeline);
       if (saved == null) return this;
       return withPipeline(
         pipeline
@@ -280,7 +319,7 @@ class Look {
   /// Restores the run being edited, including a shared pipeline's run.
   Look withEffectsOf(Look base, Surface surface) {
     if (pipelineOf(surface) case final pipeline?) {
-      final saved = base.pipelineById(pipeline.id);
+      final saved = base.presetPipelineFor(pipeline);
       return saved == null ? this : withEffects(surface, saved.effects);
     }
     return withEffects(
