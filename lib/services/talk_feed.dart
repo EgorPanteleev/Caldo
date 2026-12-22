@@ -133,9 +133,12 @@ class TalkFeed extends ChangeNotifier {
     if (_closed) return;
     final id = row['id'] as String;
     _liveDuringHistory?.add(id);
+    final wasHidden = _cachedIds.remove(id) && _loadingLatest;
     final firstStore = stored && _unconfirmedBroadcasts.remove(id);
     if (!stored && !_transcript.confirmed(id)) _unconfirmedBroadcasts.add(id);
-    if (_take([row]) || firstStore) _queueCacheWrite();
+    final changed = _take([row]);
+    if (changed || firstStore) _queueCacheWrite();
+    if (wasHidden && !changed) notifyListeners();
   }
 
   TalkFeed(

@@ -129,8 +129,13 @@ void main() {
       expect(anotherServer.items, isEmpty);
       expect(reopened.visibleItems, isEmpty);
 
+      reopened.hearItem(row('message', 2, 'Read before restart'));
+      expect(reopened.visibleItems.single.text, 'Read before restart');
       reopened.hearItem(row('live', 3, 'Arrived while refreshing'));
-      expect(reopened.visibleItems.single.text, 'Arrived while refreshing');
+      expect(reopened.visibleItems.map((item) => item.text), [
+        'Read before restart',
+        'Arrived while refreshing',
+      ]);
       remote.complete([row('message', 2, 'Updated elsewhere')]);
       await reopened.readBack(pages: 0);
       expect(reopened.visibleItems.map((item) => item.text), [
