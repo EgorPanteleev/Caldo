@@ -5339,17 +5339,37 @@ IFS= read -r unused
 
       double chatLeft() => tester.getTopLeft(find.byType(ChatScreen).last).dx;
       final list = find.byType(AgentsScreen);
+      Finder replyMessage() =>
+          find.textContaining(RegExp(r'^Reply \d+$')).hitTestable().first;
+
+      Future<void> flickRight() async {
+        // Replay the shortest flick that moved the page in the phone recording.
+        final finger = await tester.startGesture(
+          tester.getCenter(replyMessage()),
+        );
+        for (final (ms, delta) in const [
+          (7, Offset.zero),
+          (16, Offset.zero),
+          (24, Offset.zero),
+          (33, Offset(3.7, -0.2)),
+          (41, Offset(8.4, -2.0)),
+          (49, Offset(10.5, -3.3)),
+        ]) {
+          await finger.moveBy(delta, timeStamp: Duration(milliseconds: ms));
+          await tester.pump(const Duration(milliseconds: 8));
+        }
+        await finger.up(timeStamp: const Duration(milliseconds: 57));
+        await tester.pumpAndSettle();
+      }
 
       Future<void> swipeRight(Finder previousPage) async {
         expect(
           tester.widget<TalkView>(find.byType(TalkView).last).replyAction,
           isNotNull,
         );
-        final message = find
-            .textContaining(RegExp(r'^Reply \d+$'))
-            .hitTestable()
-            .first;
-        final finger = await tester.startGesture(tester.getCenter(message));
+        final finger = await tester.startGesture(
+          tester.getCenter(replyMessage()),
+        );
         await finger.moveBy(const Offset(40, 0));
         await tester.pump();
         expect(chatLeft(), closeTo(40 - kTouchSlop, 0.1));
@@ -5400,17 +5420,26 @@ IFS= read -r unused
       expect(scroll.offset, lessThan(initialOffset));
 
       final short = await tester.startGesture(const Offset(65, 320));
-      await short.moveBy(const Offset(kTouchSlop - 1, 0));
+      await short.moveBy(
+        const Offset(kTouchSlop - 1, 0),
+        timeStamp: const Duration(milliseconds: 80),
+      );
       await tester.pump();
       expect(chatLeft(), 0);
-      await short.moveBy(const Offset(3, 0));
+      await short.moveBy(
+        const Offset(3, 0),
+        timeStamp: const Duration(milliseconds: 96),
+      );
       await tester.pump();
       expect(chatLeft(), closeTo(2, 0.1));
-      await short.moveBy(const Offset(35 - kTouchSlop - 2, 0));
+      await short.moveBy(
+        const Offset(35 - kTouchSlop - 2, 0),
+        timeStamp: const Duration(milliseconds: 144),
+      );
       await tester.pump();
       const shortRelease = 35 - kTouchSlop;
       expect(chatLeft(), closeTo(shortRelease, 0.1));
-      await short.up();
+      await short.up(timeStamp: const Duration(milliseconds: 152));
       await tester.pump();
       expect(chatLeft(), closeTo(shortRelease, 0.1));
       await tester.pump(const Duration(milliseconds: 60));
@@ -5451,6 +5480,11 @@ IFS= read -r unused
       await swipeRight(list);
       expect(find.byType(AgentsScreen), findsOneWidget);
 
+      await open('Child');
+      await flickRight();
+      expect(list, findsOneWidget);
+      expect(find.byType(ChatScreen), findsNothing);
+
       final dispatcher = tester.platformDispatcher;
       dispatcher.accessibilityFeaturesTestValue =
           const FakeAccessibilityFeatures(disableAnimations: true);
@@ -5463,6 +5497,11 @@ IFS= read -r unused
       await reduced.up();
       await tester.pumpAndSettle();
       expect(list, findsOneWidget);
+
+      await open('Child');
+      await flickRight();
+      expect(list, findsOneWidget);
+      expect(find.byType(ChatScreen), findsNothing);
     });
 
     testWidgets('reactions can be set, replaced and removed from messages', (
