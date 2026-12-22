@@ -12618,7 +12618,8 @@ IFS= read -r unused
         final menu = tester.getRect(menuMaterial);
         final open = menuOutline();
         expect(open.getBounds(), menu);
-        expect(open.contains(menu.topLeft + const Offset(5, 5)), isTrue);
+        expect(open.contains(menu.topLeft + const Offset(5, 5)), isFalse);
+        expect(open.contains(menu.topLeft + const Offset(12, 12)), isTrue);
         expect(menu.topRight, island.topRight);
         expect(menu.height, greaterThan(growing.height));
         // Ended: started again from the menu, as from under the chat.
