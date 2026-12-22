@@ -448,9 +448,6 @@ class _GroupSheetState extends State<_GroupSheet> {
             const SizedBox(height: 18),
             ColourSelector(
               value: _styleId,
-              sample: _name.text.trim().isEmpty
-                  ? s.groupName
-                  : _name.text.trim(),
               onChanged: (v) => setState(() => _styleId = v!),
             ),
             const SizedBox(height: 14),

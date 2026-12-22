@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
@@ -20,27 +21,22 @@ class ColourSelector extends StatelessWidget {
   /// group to fall back on.
   final Color? groupColour;
 
-  /// What the custom sheet's sample card says: the task's title, or the
-  /// group's name.
-  final String sample;
   final ValueChanged<String?> onChanged;
 
   const ColourSelector({
     super.key,
     required this.value,
     this.groupColour,
-    required this.sample,
     required this.onChanged,
   });
 
   static const _perRow = 8;
-  static const _gap = 10.0;
+  static const _gap = 8.0;
 
   Future<void> _custom(BuildContext context) async {
     final made = await showCustomColourSheet(
       context,
       start: value == null ? groupColour : ListStyle.byId(value).color,
-      sample: sample,
     );
     if (made != null) onChanged(made);
   }
@@ -113,52 +109,53 @@ class _Swatch extends StatelessWidget {
   final IconData? icon;
   final VoidCallback onTap;
 
-  /// Whether it is drawn faint until picked. The palette's are, so the one
-  /// picked stands out of it; the custom sheet's tones are not, since
-  /// telling them apart is all they are there for.
-  final bool fades;
-
   const _Swatch({
     required this.size,
     required this.color,
     required this.selected,
     required this.onTap,
     this.icon,
-    this.fades = true,
   });
 
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOut,
-        width: size,
-        height: size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: selected || !fades ? 1 : 0.35),
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: selected ? p.text : p.border,
-            width: selected ? 2 : 1,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: ListStyle.idOf(color),
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+          width: size,
+          height: size,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: selected ? p.text : p.border,
+              width: selected ? 2 : 1,
+            ),
           ),
+          child: icon == null && !selected
+              ? null
+              : Icon(
+                  icon ?? Icons.check,
+                  size: size / 2,
+                  color: _markOn(color),
+                ),
         ),
-        child: icon != null
-            ? Icon(icon, size: size * 0.47, color: ListStyle.markOn(color))
-            : (selected
-                  ? Icon(
-                      Icons.check,
-                      size: size / 2,
-                      color: ListStyle.markOn(color),
-                    )
-                  : null),
       ),
     );
   }
+
+  // Use the higher contrast mark on a solid swatch.
+  static Color _markOn(Color color) =>
+      color.computeLuminance() > 0.179 ? Colors.black : Colors.white;
 }
 
 /// The plus that opens the custom sheet: ringed with the whole wheel, the
@@ -182,11 +179,14 @@ class _MakeSwatch extends StatelessWidget {
           height: size,
           padding: const EdgeInsets.all(2),
           decoration: BoxDecoration(
-            shape: BoxShape.circle,
+            borderRadius: BorderRadius.circular(8),
             gradient: SweepGradient(colors: _wheel(0.6, 0.85)),
           ),
           child: Container(
-            decoration: BoxDecoration(color: p.bg, shape: BoxShape.circle),
+            decoration: BoxDecoration(
+              color: p.bg,
+              borderRadius: BorderRadius.circular(6),
+            ),
             child: Icon(Icons.add, size: size / 2, color: p.text),
           ),
         ),
@@ -201,7 +201,7 @@ const customColourKey = Key('custom-colour');
 /// The hue strip on the custom sheet.
 const hueStripKey = Key('hue-strip');
 
-/// The square of shades under the sample on the custom sheet.
+/// The shade field on the custom sheet.
 const shadeSquareKey = Key('shade-square');
 
 /// The greys on the custom sheet, black to white, eight to a row like the
@@ -223,12 +223,12 @@ List<Color> _wheel(double s, double v) => [
 Future<String?> showCustomColourSheet(
   BuildContext context, {
   Color? start,
-  required String sample,
 }) async {
   final settings = context.read<SettingsProvider?>();
   final made = await showAppSheet<String>(
     context,
-    child: _CustomSheet(start: start, sample: sample),
+    avoidKeyboard: true,
+    child: _CustomSheet(start: start),
   );
   if (made != null) await settings?.rememberColour(made);
   return made;
@@ -236,9 +236,8 @@ Future<String?> showCustomColourSheet(
 
 class _CustomSheet extends StatefulWidget {
   final Color? start;
-  final String sample;
 
-  const _CustomSheet({this.start, required this.sample});
+  const _CustomSheet({this.start});
 
   @override
   State<_CustomSheet> createState() => _CustomSheetState();
@@ -247,12 +246,25 @@ class _CustomSheet extends StatefulWidget {
 class _CustomSheetState extends State<_CustomSheet> {
   // Violet, the app's own colour, when there is nothing to start from.
   HSVColor _hsv = HSVColor.fromColor(ListStyle.byId('violet').color);
+  _ColourFormat _format = _ColourFormat.hex;
+  late final TextEditingController _code;
+  bool _valid = true;
+  bool _copied = false;
+
+  Color get _picked => _hsv.toColor();
 
   @override
   void initState() {
     super.initState();
     final start = widget.start;
     if (start != null) _hsv = _keepingHue(start);
+    _code = TextEditingController(text: _format.encode(_picked));
+  }
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
   }
 
   /// [colour] as the square and strip show it. A grey has no hue of its
@@ -262,48 +274,157 @@ class _CustomSheetState extends State<_CustomSheet> {
     return hsv.saturation == 0 ? hsv.withHue(_hsv.hue) : hsv;
   }
 
+  void _updateCode() {
+    final text = _format.encode(_picked);
+    _code.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _valid = true;
+    _copied = false;
+  }
+
+  void _pick(HSVColor hsv) => setState(() {
+    _hsv = hsv;
+    _updateCode();
+  });
+
+  void _type(String text) {
+    final colour = _format.decode(text);
+    setState(() {
+      _valid = colour != null;
+      _copied = false;
+      if (colour != null) _hsv = _keepingHue(colour);
+    });
+  }
+
+  Future<void> _copy() async {
+    final format = _format;
+    final text = format.encode(_picked);
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted &&
+        _valid &&
+        _format == format &&
+        format.encode(_picked) == text) {
+      setState(() => _copied = true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
-    final picked = _hsv.toColor();
+    final p = AppTheme.of(context);
+    final picked = _picked;
     final recent = context.select<SettingsProvider?, List<String>>(
       (s) => s?.customColours ?? const [],
     );
-    void pick(Color c) => setState(() => _hsv = _keepingHue(c));
+    void pick(Color c) => _pick(_keepingHue(c));
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            s.customColour,
-            style: Theme.of(
-              context,
-            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              Text(
+                s.customColour,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              SegmentedButton<_ColourFormat>(
+                showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  minimumSize: const Size(0, 32),
+                  selectedForegroundColor: p.text,
+                  selectedBackgroundColor: p.field,
+                  foregroundColor: p.muted,
+                  side: BorderSide(color: p.border),
+                ),
+                segments: const [
+                  ButtonSegment(value: _ColourFormat.hex, label: Text('HEX')),
+                  ButtonSegment(value: _ColourFormat.rgb, label: Text('RGB')),
+                ],
+                selected: {_format},
+                onSelectionChanged: (selection) => setState(() {
+                  _format = selection.single;
+                  _updateCode();
+                }),
+              ),
+            ],
           ),
-          const SizedBox(height: 14),
-          _SampleCard(colour: picked, title: widget.sample),
-          const SizedBox(height: 18),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                key: const Key('colour-preview'),
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: picked,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: p.border),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _code,
+                  onChanged: _type,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  textDirection: TextDirection.ltr,
+                  textCapitalization: TextCapitalization.characters,
+                  style: const TextStyle(
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: _format.hint,
+                    errorText: _valid || _code.text.isEmpty
+                        ? null
+                        : _format.hint,
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _copied ? Icons.check : Icons.content_copy,
+                        size: 19,
+                      ),
+                      tooltip: _copied
+                          ? s.chatCopied
+                          : MaterialLocalizations.of(context).copyButtonLabel,
+                      onPressed: _valid ? _copy : null,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
           _ShadeSquare(
             hsv: _hsv,
-            onChanged: (sat, value) => setState(
-              () => _hsv = _hsv.withSaturation(sat).withValue(value),
-            ),
+            onChanged: (sat, value) =>
+                _pick(_hsv.withSaturation(sat).withValue(value)),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           _HueStrip(
             hue: _hsv.hue,
-            onChanged: (h) => setState(() {
+            onChanged: (h) {
               // A hue asked for on a grey is a colour asked for: give it
               // some, or the strip would seem to do nothing.
-              _hsv = _hsv.withHue(h);
-              if (_hsv.saturation < 0.05) {
-                _hsv = _hsv
+              var hsv = _hsv.withHue(h);
+              if (hsv.saturation == 0 || hsv.value == 0) {
+                hsv = hsv
                     .withSaturation(0.6)
-                    .withValue(_hsv.value < 0.3 ? 0.85 : _hsv.value);
+                    .withValue(hsv.value < 0.3 ? 0.85 : hsv.value);
               }
-            }),
+              _pick(hsv);
+            },
           ),
           const SizedBox(height: 16),
           _SwatchRow(colours: _greys, picked: picked, onTap: pick),
@@ -336,13 +457,50 @@ class _CustomSheetState extends State<_CustomSheet> {
               ),
               SheetAction(
                 label: s.save,
-                onTap: () => Navigator.of(context).pop(ListStyle.idOf(picked)),
+                onTap: _valid
+                    ? () => Navigator.of(context).pop(ListStyle.idOf(picked))
+                    : null,
               ),
             ],
           ),
         ],
       ),
     );
+  }
+}
+
+enum _ColourFormat {
+  hex('#RRGGBB'),
+  rgb('rgb(0–255, 0–255, 0–255)');
+
+  const _ColourFormat(this.hint);
+  final String hint;
+
+  static final _hex = RegExp(r'^#?([a-f0-9]{6})$', caseSensitive: false);
+  static final _rgb = RegExp(r'^(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})$');
+  static final _cssRgb = RegExp(r'^rgb\(\s*(.*?)\s*\)$', caseSensitive: false);
+
+  String encode(Color colour) {
+    if (this == hex) return ListStyle.idOf(colour);
+    final argb = colour.toARGB32();
+    return 'rgb(${(argb >> 16) & 255}, ${(argb >> 8) & 255}, ${argb & 255})';
+  }
+
+  Color? decode(String input) {
+    final text = input.trim();
+    if (this == hex) {
+      final match = _hex.firstMatch(text);
+      return match == null
+          ? null
+          : Color(0xFF000000 | int.parse(match[1]!, radix: 16));
+    }
+    final match = _rgb.firstMatch(_cssRgb.firstMatch(text)?[1] ?? text);
+    if (match == null) return null;
+    final r = int.parse(match[1]!);
+    final g = int.parse(match[2]!);
+    final b = int.parse(match[3]!);
+    if (r > 255 || g > 255 || b > 255) return null;
+    return Color.fromARGB(255, r, g, b);
   }
 }
 
@@ -377,70 +535,11 @@ class _SwatchRow extends StatelessWidget {
                 size: size,
                 color: c,
                 selected: c.toARGB32() == picked.toARGB32(),
-                fades: false,
                 onTap: () => onTap(c),
               ),
           ],
         );
       },
-    );
-  }
-}
-
-/// The colour as a card wears it — a quarter of it over the ground, the
-/// tick in it at full strength — since that is where it will be seen, and a
-/// swatch at full strength says little about how the card will look. Its
-/// hex at the end, for matching a colour from elsewhere.
-class _SampleCard extends StatelessWidget {
-  final Color colour;
-  final String title;
-
-  const _SampleCard({required this.colour, required this.title});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      decoration: BoxDecoration(
-        color: colour.withValues(alpha: 0.24),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colour.withValues(alpha: 0.56), width: 1.5),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 22,
-            height: 22,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(color: colour, width: 1.8),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: p.text,
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            ListStyle.idOf(colour),
-            style: TextStyle(
-              color: p.muted,
-              fontSize: 13,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -456,8 +555,8 @@ class _ShadeSquare extends StatelessWidget {
   const _ShadeSquare({required this.hsv, required this.onChanged});
 
   static const _height = 150.0;
-  static const _thumb = 26.0;
-  static const _edge = 8.0;
+  static const _thumb = 22.0;
+  static const _edge = _thumb / 2;
 
   @override
   Widget build(BuildContext context) {
@@ -501,6 +600,7 @@ class _ShadeSquare extends StatelessWidget {
                             Colors.white,
                             HSVColor.fromAHSV(1, hsv.hue, 1, 1).toColor(),
                           ],
+                          stops: [_edge / width, 1 - _edge / width],
                         ),
                       ),
                       child: DecoratedBox(
@@ -510,6 +610,7 @@ class _ShadeSquare extends StatelessWidget {
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                             colors: [Color(0x00000000), Color(0xFF000000)],
+                            stops: [_edge / _height, 1 - _edge / _height],
                           ),
                         ),
                       ),
@@ -550,8 +651,8 @@ class _Ring extends StatelessWidget {
     decoration: BoxDecoration(
       color: colour,
       shape: BoxShape.circle,
-      border: Border.all(color: Colors.white, width: 3),
-      boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 6)],
+      border: Border.all(color: Colors.white, width: 2),
+      boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 4)],
     ),
   );
 }
@@ -564,8 +665,8 @@ class _HueStrip extends StatelessWidget {
 
   const _HueStrip({required this.hue, required this.onChanged});
 
-  static const _height = 28.0;
-  static const _thumb = 28.0;
+  static const _height = 12.0;
+  static const _thumb = 22.0;
 
   @override
   Widget build(BuildContext context) {
@@ -584,7 +685,7 @@ class _HueStrip extends StatelessWidget {
           onHorizontalDragStart: (d) => at(d.localPosition.dx),
           onHorizontalDragUpdate: (d) => at(d.localPosition.dx),
           child: SizedBox(
-            height: _thumb + 4,
+            height: 36,
             child: Stack(
               alignment: Alignment.centerLeft,
               children: [
