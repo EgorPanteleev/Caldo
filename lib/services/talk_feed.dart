@@ -20,6 +20,7 @@ class TalkFeed extends ChangeNotifier {
   final String chat;
 
   static const _recentCount = 50;
+  static const _firstPageSize = 30;
   static final _recent =
       Expando<({String user, Map<String, List<ChatItem>> chats})>();
   Map<String, List<ChatItem>>? _cache;
@@ -29,15 +30,28 @@ class TalkFeed extends ChangeNotifier {
   Future<void>? _cacheRead;
   Future<void> get cacheReady => _cacheRead ?? Future.value();
 
-  /// History was shown from a snapshot. Only fresh server pages establish
+  /// History came from a snapshot. Only fresh server pages establish
   /// coverage, even after live items have replaced cached versions.
   bool get openedFromCache => _openedFromCache;
   bool _openedFromCache = false;
+  bool _openedFromMemory = false;
   Timer? _cacheTimer;
   bool _cacheRetired = false;
   final ChatTranscript _transcript;
   List<ChatItem> get items => _transcript.items;
   bool loaded = false;
+
+  /// The first server page is still on its way. If the request fails, the
+  /// snapshot can be shown while the normal poll retries in the background.
+  bool get loadingLatest => _loadingLatest;
+  bool _loadingLatest = false;
+
+  List<ChatItem> get visibleItems => !_loadingLatest || _cachedIds.isEmpty
+      ? items
+      : [
+          for (final item in items)
+            if (!_cachedIds.contains(item.id)) item,
+        ];
 
   /// Answers being written, by item: their words so far. Told apart from
   /// [items] so a word arriving redraws only the answer it is in.
@@ -116,8 +130,12 @@ class TalkFeed extends ChangeNotifier {
   void _receiveItem(Map<String, dynamic> row) {
     final id = row['id'] as String;
     _liveDuringHistory?.add(id);
-    _cachedIds.remove(id);
-    if (_take([row])) _queueCacheWrite();
+    final wasHidden = _cachedIds.remove(id) && _loadingLatest;
+    if (_take([row])) {
+      _queueCacheWrite();
+    } else if (wasHidden && !_closed) {
+      notifyListeners();
+    }
   }
 
   TalkFeed(
@@ -138,6 +156,7 @@ class TalkFeed extends ChangeNotifier {
        _disk = disk ?? ChatHistoryCache.instance,
        _cacheOwner = chatCacheOwner(client),
        _transcript = ChatTranscript(acknowledge: writtenBack) {
+    _loadingLatest = true;
     final user = client.auth.currentUser?.id;
     if (user != null) {
       var recent = _recent[client];
@@ -150,6 +169,11 @@ class TalkFeed extends ChangeNotifier {
       if (saved != null) {
         cache[chat] = saved;
         _transcript.restoreRecent(saved);
+        _openedFromMemory = true;
+        _cachedIds.addAll([
+          for (final item in saved)
+            if (!pending(item)) item.id,
+        ]);
         _openedFromCache = saved.isNotEmpty;
         loaded = true;
       }
@@ -322,7 +346,7 @@ class TalkFeed extends ChangeNotifier {
         final before = _before;
         // The latest page at once; one before it only when wanted.
         if (before != null && !_wantOlder) break;
-        final limit = before == null ? _recentCount : 200;
+        final limit = before == null ? _firstPageSize : 200;
         final query = _rowsForChat();
         final entrance = _showHistoryAfter;
         final live = _liveDuringHistory = <String>{};
@@ -330,7 +354,7 @@ class TalkFeed extends ChangeNotifier {
             .order('seq', ascending: false)
             .limit(limit);
         // Fetch during the slide, but merge and lay out the fetched history
-        // once it ends. Cached and live messages can still show immediately.
+        // once it ends. Live messages can still show immediately.
         if (entrance != null) {
           await entrance;
           _showHistoryAfter = null;
@@ -341,9 +365,13 @@ class TalkFeed extends ChangeNotifier {
         loaded = true;
         if (before != null) _wantOlder = false;
         if (before == null && _cachedIds.isNotEmpty) {
-          final fetched = rows.map((row) => row['id']).toSet();
-          _cachedIds.removeWhere(fetched.contains);
-          if (_cachedIds.isNotEmpty) _transcript.discardHistory(_cachedIds);
+          // A worker broadcast heard by the previous feed can still be on
+          // its way to Postgres. Keep those in-memory rows through the merge.
+          if (!_openedFromMemory) {
+            final fetched = rows.map((row) => row['id']).toSet();
+            _cachedIds.removeWhere(fetched.contains);
+            if (_cachedIds.isNotEmpty) _transcript.discardHistory(_cachedIds);
+          }
           _cachedIds.clear();
         }
         // The saved page can contain an older version of an item heard
@@ -362,13 +390,20 @@ class TalkFeed extends ChangeNotifier {
           }
         }
         _take(apply, history: true, announce: false);
-        if (before == null) _writeCache();
+        if (before == null) {
+          _loadingLatest = false;
+          _queueCacheWrite();
+        }
         // A page can reach the unread marker without changing a visible row.
         notifyListeners();
       }
     } catch (_) {
       // Resume at the same page on the next poll, or the next scroll.
       _wantOlder = false;
+      if (_loadingLatest && !_closed) {
+        _loadingLatest = false;
+        notifyListeners();
+      }
     } finally {
       _liveDuringHistory = null;
     }
@@ -614,7 +649,7 @@ class TalkFeed extends ChangeNotifier {
     final cache = _cache;
     if (loaded &&
         cache != null &&
-        _cachedIds.isEmpty &&
+        (_openedFromMemory || _cachedIds.isEmpty) &&
         !_cacheRetired &&
         _client?.auth.currentUser?.id == _photoUser) {
       cache.remove(chat);

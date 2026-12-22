@@ -552,12 +552,10 @@ class _TalkViewState extends State<TalkView>
   @override
   Widget build(BuildContext context) {
     final feed = widget.feed;
-    final items = feed.items;
-    final ready = feed.loaded && _placed;
-    // History and unread placement can wait on the network; messages
-    // already in the feed, including local sends, can be shown at once.
+    final items = feed.visibleItems;
+    final ready = feed.loaded && !feed.loadingLatest && _placed;
     if (!ready && items.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const _HistoryProgress();
     }
     final end = ready
         ? _historyEnd ??= feed.latestConfirmedSeq
@@ -686,7 +684,9 @@ class _TalkViewState extends State<TalkView>
                       text: '$text ▍',
                     ),
                   ),
-                if (widget.working && pieces.isEmpty)
+                if (feed.loadingLatest)
+                  const _Spaced(top: 14, child: _HistoryProgress())
+                else if (widget.working && pieces.isEmpty)
                   const _Spaced(top: 14, child: _Working()),
               ],
             ),
@@ -1986,6 +1986,21 @@ class _Limit extends StatelessWidget {
       ),
     );
   }
+}
+
+class _HistoryProgress extends StatelessWidget {
+  const _HistoryProgress();
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: SizedBox.square(
+      dimension: 24,
+      child: CircularProgressIndicator(
+        strokeWidth: 2,
+        color: AppTheme.of(context).muted,
+      ),
+    ),
+  );
 }
 
 /// While a turn is under way and nothing is being written: a small spinner

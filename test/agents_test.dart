@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/mcp/accounts.dart';
@@ -1396,6 +1397,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     final recent = Completer<void>.sync();
     final older = Completer<void>.sync();
     final reopen = Completer<void>.sync();
+    final unavailable = Completer<void>.sync();
     final insert = Completer<void>.sync();
     final inserting = Completer<void>.sync();
     final requested = <Map<String, String>>[];
@@ -1419,19 +1421,27 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           }
           final query = request.url.queryParameters;
           requested.add(query);
-          final backfill = query.containsKey('seq');
+          final cursor = query['seq'];
+          final backfill = cursor != null;
+          final first = requested.length == 1;
+          final offline = requested.length >= 4;
           await (backfill
               ? older.future
-              : requested.length == 1
+              : first
               ? recent.future
+              : offline
+              ? unavailable.future
               : reopen.future);
+          if (offline) return http.Response('', 400, request: request);
+          final newest = backfill
+              ? int.parse(cursor.substring(3)) - 1
+              : first
+              ? 99
+              : 100;
+          final oldest = max(0, newest - int.parse(query['limit']!) + 1);
           return http.Response(
             jsonEncode([
-              for (
-                var seq = backfill ? 49 : 99;
-                seq >= (backfill ? 0 : 50);
-                seq--
-              )
+              for (var seq = newest; seq >= oldest; seq--)
                 {
                   'id': 'item-$seq',
                   'seq': seq,
@@ -1473,15 +1483,15 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
         ),
       ),
     );
-    Future<void> deliver(TalkFeed feed, Completer<void> page, int count) async {
+    Future<void> deliver(Completer<void> page, bool Function() applied) async {
       page.complete();
-      for (var i = 0; i < 100 && feed.items.length < count; i++) {
+      for (var i = 0; i < 100 && !applied(); i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 5)),
         );
         await tester.pump();
       }
-      expect(feed.items.length, count);
+      expect(applied(), isTrue, reason: 'History requests: $requested');
     }
 
     final feed = await open();
@@ -1506,7 +1516,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       expect(feed.loaded, isFalse);
       expect(feed.items.single.text, 'Sent while opening');
       expect(find.text('Sent while opening').hitTestable(), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
     } finally {
       await tester.runAsync(() async {
         insert.complete();
@@ -1516,11 +1526,11 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     await tester.pump();
     expect(find.text('Sent while opening'), findsNothing);
 
-    await deliver(feed, recent, 50);
+    await deliver(recent, () => feed.items.length == 30);
     await tester.pump();
     expect(requested.first['order'], startsWith('seq.desc'));
-    expect(requested.first['limit'], '50');
-    expect(feed.items.first.seq, 50);
+    expect(requested.first['limit'], '30');
+    expect(feed.items.first.seq, 70);
     final latest = find.text('Message 99').hitTestable();
     expect(latest, findsOneWidget);
     final openingPosition = tester.getTopLeft(latest);
@@ -1532,12 +1542,12 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     scroll.position.jumpTo(scroll.position.minScrollExtent);
     await tester.pump();
     expect(requested, hasLength(2));
-    final earliest = find.text('Message 50').hitTestable();
+    final earliest = find.text('Message 70').hitTestable();
     expect(earliest, findsOneWidget);
     final earliestPosition = tester.getTopLeft(earliest);
-    await deliver(feed, older, 100);
+    await deliver(older, () => feed.items.length == 100);
     await tester.pump();
-    expect(requested[1]['seq'], 'lt.50');
+    expect(requested[1]['seq'], 'lt.70');
     expect(feed.items.first.seq, 0);
     // What was read grows above what the reader is looking at.
     expect(tester.getTopLeft(earliest), earliestPosition);
@@ -1564,18 +1574,38 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     feed.dispose();
     firstClosed = true;
     final cached = await open();
-    addTearDown(cached.dispose);
+    var cachedClosed = false;
+    addTearDown(() {
+      if (!cachedClosed) cached.dispose();
+    });
     await show(cached);
-    expect(latest, findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(latest, findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('A new message').hitTestable(), findsOneWidget);
     // What waits on the server comes back with it, its clock on; what
     // was still being sent might yet fail, and is left to the server.
     expect(cached.items.length, 51);
     expect(cached.items.where(TalkFeed.pending).map((i) => i.text), [
       'A new message',
     ]);
+    await deliver(reopen, () => !cached.loadingLatest);
+    await tester.pump();
+    expect(find.text('Message 100').hitTestable(), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
-    reopen.complete();
+    cached.dispose();
+    cachedClosed = true;
+
+    final offline = await open();
+    addTearDown(offline.dispose);
+    await show(offline);
+    expect(find.text('Message 100'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await deliver(unavailable, () => !offline.loadingLatest);
+    await tester.pump();
+    expect(find.text('Message 100').hitTestable(), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('shows pictures sent and received using private chat storage', (
@@ -2282,7 +2312,11 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      if (feed.loadingLatest) {
+        await tester.pump();
+      } else {
+        await tester.pumpAndSettle();
+      }
       return counts;
     }
 
@@ -2362,7 +2396,8 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
                     ];
                   case 'chat_items':
                     await historyReply.future;
-                    final cursor = request.url.queryParameters['seq'];
+                    final query = request.url.queryParameters;
+                    final cursor = query['seq'];
                     final older = cursor?.startsWith('lt.') == true;
                     if (older) {
                       olderRequests++;
@@ -2377,7 +2412,10 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
                     final newest = older
                         ? int.parse(cursor!.substring(3)) - 1
                         : latest;
-                    final oldest = older || !scenario.fail ? 0 : 20;
+                    final oldest = max(
+                      0,
+                      newest - int.parse(query['limit']!) + 1,
+                    );
                     rows = [
                       for (var i = newest; i >= oldest; i--)
                         {
@@ -2443,21 +2481,13 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           expect(counts.unreadOf(chat), 0);
           expect(feed.openedFromCache, isTrue);
           await open(tester, feed, unread: 0, counts: counts);
-          final first = scenario.start == 0 ? 10 : 20;
-          final localUnread = 40 - first - (scenario.omitted == null ? 0 : 1);
-          final marker = find.text('$localUnread new since you left');
-          expect(marker, findsOneWidget);
-          expect(tester.getTopLeft(marker).dy, lessThan(60));
-          expect(find.textContaining('Message $first'), findsOneWidget);
-          expect(find.textContaining('Message 39').hitTestable(), findsNothing);
+          expect(find.byType(CircularProgressIndicator), findsOneWidget);
+          expect(find.textContaining('new since you left'), findsNothing);
+          expect(find.textContaining('Message '), findsNothing);
           if (scenario.omitted case final omitted?) {
             expect(
               feed.items.map((item) => item.seq),
               isNot(contains(omitted)),
-            );
-            expect(
-              find.textContaining('Message ${omitted + 1}').hitTestable(),
-              findsOneWidget,
             );
           }
           await tester.pumpWidget(const SizedBox());
@@ -2472,6 +2502,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
             await feed.readBack(pages: 0);
           });
           await tester.pumpAndSettle();
+          expect(find.byType(CircularProgressIndicator), findsNothing);
           if (scenario.fail) {
             // Let the bounded read-back attempt finish while older pages fail.
             for (var i = 0; i < 20 && olderRequests < 5; i++) {
@@ -2500,6 +2531,12 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
               );
             }
             expect(feed.reaches(seq: 9), isTrue);
+            await tester.pumpAndSettle();
+          }
+          for (var i = 0; i < 20 && !feed.reaches(seq: 9); i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 5)),
+            );
             await tester.pumpAndSettle();
           }
           expect(find.text('${latest - 9} new since you left'), findsOneWidget);
