@@ -7510,7 +7510,7 @@ IFS= read -r unused
       expect(edit, findsNothing);
     });
 
-    testWidgets('shows a held chat as its first message sent, and takes more', (
+    testWidgets('a held chat queues messages until explicitly started', (
       tester,
     ) async {
       final agents = Agents.instance;
@@ -7527,6 +7527,7 @@ IFS= read -r unused
       // What reached the server, in order: input left for the worker and
       // changes to the chat's row.
       final sent = <String>[];
+      final secondSaved = Completer<void>();
       final startSaved = Completer<void>();
       final client = (await tester.runAsync(
         () async => SupabaseClient(
@@ -7543,6 +7544,7 @@ IFS= read -r unused
               final fields = jsonDecode(request.body) as Map<String, dynamic>;
               expect(fields['chat_id'], id);
               sent.add('${fields['kind']} ${fields['data']}');
+              if (fields['data'] == 'Two more') await secondSaved.future;
               return http.Response('', 201, request: request);
             }
             if (request.method == 'PATCH') {
@@ -7638,26 +7640,47 @@ IFS= read -r unused
       await tester.pumpAndSettle();
       row['state'] = 'waiting';
 
-      // Send starts the chat and clears the composer before Start settles.
+      // Sending clears the composer and leaves the chat waiting.
       final field = find.byType(TextField);
+      final start = find.byKey(const ValueKey('heldStart'));
+      final stopStart = find.byTooltip(s.chatStop);
       await tester.enterText(field, 'One more');
       await tester.pump();
-      expect(find.byKey(const ValueKey('heldStart')), findsNothing);
       await tester.tap(find.byTooltip(s.chatSendNow));
-      await tester.pump();
+      await settle();
       expect(tester.widget<TextField>(field).controller!.text, isEmpty);
       expect(said('One more'), findsOneWidget);
       expect(
         tester.getTopLeft(said('Held chat')).dy,
         lessThan(tester.getTopLeft(said('One more')).dy),
       );
-      final stopStart = find.byTooltip(s.chatStop);
+      expect(sent, ['line One more']);
+      expect(stopStart, findsNothing);
+      expect(start, findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pump(tester, 'en', const ChatScreen(chat: id));
+      expect(said('One more'), findsOneWidget);
+      await tester.enterText(field, 'Two more');
+      await tester.pump();
+      await tester.tap(find.byTooltip(s.chatSendNow));
+      await tester.pump();
+      expect(said('Two more'), findsOneWidget);
+      expect(sent, ['line One more', 'line Two more']);
+      expect(agents.chat(id)?.state, ChatState.waiting);
+
+      // Explicit Start waits for messages already being saved.
+      await tester.tap(start);
+      await tester.pump();
       expect(stopStart, findsOneWidget);
       expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
+      expect(sent, ['line One more', 'line Two more']);
       expect(agents.chat(id)?.state, ChatState.waiting);
+      secondSaved.complete();
+      await tester.pump();
+      expect(sent, ['line One more', 'line Two more', 'state new']);
       startSaved.complete();
       await settle();
-      expect(sent, containsAll(['line One more', 'state new']));
       expect(agents.chat(id)?.state, ChatState.asked);
       expect(find.byKey(const ValueKey('heldStart')), findsNothing);
       expect(find.byType(SnackBar), findsNothing);
@@ -7675,7 +7698,7 @@ IFS= read -r unused
       expect(status, findsOneWidget);
       expect(stopStart, findsOneWidget);
       expect(find.byKey(const ValueKey('heldStart')), findsNothing);
-      expect(sent, hasLength(2));
+      expect(sent, hasLength(3));
 
       await tester.pumpWidget(const SizedBox.shrink());
       await pump(tester, 'en', const ChatScreen(chat: id));
@@ -7685,7 +7708,7 @@ IFS= read -r unused
       expect(status, findsOneWidget);
       await tester.tap(find.byTooltip(s.chatSendNow));
       await settle();
-      expect(sent, hasLength(3));
+      expect(sent, hasLength(4));
       expect(sent.last, 'line While queued');
       expect(stopStart, findsOneWidget);
 

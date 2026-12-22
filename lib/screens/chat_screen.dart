@@ -471,12 +471,6 @@ class _ChatScreenState extends State<ChatScreen> {
         return;
       }
     }
-    if (chat != null && !chat.live && !_startingChat) {
-      final request = chat.state == ChatState.waiting
-          ? _ChatRequest.start
-          : _ChatRequest.restart;
-      unawaited(_requestChat(request));
-    }
     final sent = await _sendLine(
       text,
       quote: quote,
@@ -528,6 +522,16 @@ class _ChatScreenState extends State<ChatScreen> {
   }) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final s = S.of(context);
+    final chat = _chat;
+    if (chat != null && !chat.live && !_startingChat) {
+      // The worker leaves a new chat's messages in its inbox until Start.
+      // A scheduled task chat can still be brought forward by sending.
+      if (chat.state != ChatState.waiting) {
+        unawaited(_requestChat(_ChatRequest.restart));
+      } else if (chat.taskUuid != null) {
+        unawaited(_requestChat(_ChatRequest.start));
+      }
+    }
     try {
       await _agents.line(
         widget.chat,

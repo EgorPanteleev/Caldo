@@ -46,6 +46,9 @@ class ChatSendQueue {
 
   Listenable get changes => _changes;
 
+  /// Waits for the submissions already made in this chat to settle.
+  Future<void>? pending(String chat) => _sends[chat];
+
   ChatSendStatus? status(String chat, SendStatusMark previous) {
     final client = currentClient();
     if (client == null) return null;
