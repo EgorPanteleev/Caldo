@@ -145,7 +145,8 @@ class _TalkViewState extends State<TalkView>
   /// Whether where it opens is known: what it was last read through, and
   /// its pages read back to there.
   bool _placed = false;
-  bool _opening = false;
+  TalkFeed? _opening;
+  bool _waitingForUnreadHistory = false;
 
   /// Opened at the first thing unread, held at the top until laid out.
   bool _placing = false;
@@ -186,7 +187,10 @@ class _TalkViewState extends State<TalkView>
     final unread = widget.unread;
     final feed = widget.feed;
     unread?.opened(feed.chat);
-    if (unread == null || (feed.loaded && unread.unreadOf(feed.chat) == 0)) {
+    if (unread == null ||
+        (feed.loaded &&
+            !feed.hasCachedHistory &&
+            unread.unreadOf(feed.chat) == 0)) {
       _placed = true;
       _readThrough = feed.latestConfirmedSeq;
       return;
@@ -195,31 +199,51 @@ class _TalkViewState extends State<TalkView>
   }
 
   Future<void> _openUnread() async {
-    if (_opening || _placed) return;
-    _opening = true;
     final feed = widget.feed;
+    if (_opening == feed || (_placed && !_waitingForUnreadHistory)) return;
+    _opening = feed;
     try {
       final seen = await ChatUnread.seenOf(feed.chat);
-      await feed.cacheReady;
+      if (!feed.loaded) await feed.cacheReady;
       if (!mounted || feed != widget.feed) return;
-      if (feed.hasCachedHistory && widget.unread?.unreadOf(feed.chat) == 0) {
+      if (!_placed && feed.hasCachedHistory) {
+        final oldest = feed.items.first;
+        final coversSeen = seen.seq != null
+            ? oldest.seq <= seen.seq! + 1
+            : seen.since == null || oldest.at?.isAfter(seen.since!) != true;
         setState(() {
-          _readThrough = feed.latestConfirmedSeq;
-          _placed = true;
+          // The badge may still be loading. Place against the saved marker,
+          // and leave it alone if earlier unread items could be missing.
+          _waitingForUnreadHistory = !coversSeen;
+          _placeAtSeen(feed, seen);
         });
-        return;
+        if (coversSeen) return;
       }
       await feed.readBack(seq: seen.seq, since: seen.since);
       // Not read at all yet: tried again as the first page comes.
-      if (!mounted || feed != widget.feed || !feed.loaded) return;
+      if (!mounted ||
+          feed != widget.feed ||
+          !feed.loaded ||
+          (_waitingForUnreadHistory && !feed.reaches())) {
+        return;
+      }
       setState(() {
-        _seen = seen.seq ?? _seenBy(feed, seen.since);
-        _readThrough = _seen!;
-        _placed = true;
+        if (_waitingForUnreadHistory) {
+          _waitingForUnreadHistory = false;
+          _historyEnd = null;
+          _splitSeq = null;
+        }
+        _placeAtSeen(feed, seen);
       });
     } finally {
-      _opening = false;
+      if (_opening == feed) _opening = null;
     }
+  }
+
+  void _placeAtSeen(TalkFeed feed, ChatSeen seen) {
+    _seen = seen.seq ?? _seenBy(feed, seen.since);
+    _readThrough = _seen!;
+    _placed = true;
   }
 
   /// For a chat never read here, the last item said by [since].
@@ -238,7 +262,7 @@ class _TalkViewState extends State<TalkView>
   /// the app. What is below it stays unread, counted in the list.
   void _keepSeen([TalkFeed? left]) {
     final unread = widget.unread;
-    if (unread == null || !_placed) return;
+    if (unread == null || !_placed || _waitingForUnreadHistory) return;
     final feed = left ?? widget.feed;
     final through = max(_readThrough, _seen ?? -1);
     if (through < 0) return;
@@ -259,7 +283,7 @@ class _TalkViewState extends State<TalkView>
   /// The latest item whose top has come into view, once this frame is
   /// laid out: what the reader has had the chance to read.
   void _trackRead() {
-    if (!_placed || _checkingRead) return;
+    if (!_placed || _waitingForUnreadHistory || _checkingRead) return;
     _checkingRead = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkingRead = false;
@@ -319,6 +343,7 @@ class _TalkViewState extends State<TalkView>
       _splitSeq = null;
       _seen = null;
       _placed = false;
+      _waitingForUnreadHistory = false;
       _placing = false;
       _toolAnchor = null;
       _movingBoundary = false;
@@ -352,7 +377,7 @@ class _TalkViewState extends State<TalkView>
 
   void _changed() {
     // Its first page come: where it opens can be told now.
-    if (!_placed) unawaited(_openUnread());
+    if (!_placed || _waitingForUnreadHistory) unawaited(_openUnread());
     setState(() {});
     // What came or went can bring the foot to the reader, or take it away,
     // with nothing scrolled; and history that does not yet fill the screen
