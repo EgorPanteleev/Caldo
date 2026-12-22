@@ -1,9 +1,12 @@
-import 'dart:ui' show ImageByteFormat, ImageFilter, TileMode;
+import 'dart:ui' show ImageByteFormat, ImageFilter, RSTransform, TileMode;
 
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effect_tiles.dart' show EffectTiles;
+import 'package:caldo/theme/effect_composition.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/glass.dart';
+import 'package:caldo/widgets/sliver_surface.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/task_card.dart';
 import 'package:flutter/material.dart';
@@ -41,13 +44,13 @@ void main() {
       ),
     );
     // The tiles are made apart from the frame, and drawn once in.
-    for (var i = 0; i < 50 && Effects.makingTiles; i++) {
+    for (var i = 0; i < 50 && EffectTiles.makingTiles; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
       await tester.pump();
     }
-    expect(Effects.makingTiles, isFalse);
+    expect(EffectTiles.makingTiles, isFalse);
   }
 
   /// Whether [paint] is a colour, drawn from no picture.
@@ -116,13 +119,13 @@ void main() {
   );
 
   testWidgets('panes of one colour each begin no tile', (tester) async {
-    final begun = Effects.tilesBegun;
+    final begun = EffectTiles.tilesBegun;
     await pumpIn(
       tester,
       Look.defaults.withEffects(Surface.cards, [tint]),
       colouredPanes,
     );
-    expect(Effects.tilesBegun, begun);
+    expect(EffectTiles.tilesBegun, begun);
     for (final pane in tester.renderObjectList(find.byType(DecoratedBox))) {
       expect(pane, paintsExactlyCountTimes(#saveLayer, 0));
     }
@@ -130,26 +133,93 @@ void main() {
 
   // Run with flutter test --enable-impeller to exercise actual noise tiles.
   testWidgets('visible noise tiles outlive the reuse cache', (tester) async {
-    final begun = Effects.tilesBegun;
+    final begun = EffectTiles.tilesBegun;
     await pumpIn(
       tester,
       Look.defaults.withEffects(Surface.cards, [tint, noise]),
       colouredPanes,
     );
-    expect(Effects.tilesBegun - begun, 60);
+    expect(EffectTiles.tilesBegun - begun, 60);
     for (var i = 0; i < 10; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
       await tester.pump();
     }
-    expect(Effects.makingTiles, isFalse);
-    expect(Effects.tilesBegun - begun, 60);
+    expect(EffectTiles.makingTiles, isFalse);
+    expect(EffectTiles.tilesBegun - begun, 60);
     for (final pane in tester.renderObjectList(find.byType(DecoratedBox))) {
       expect(pane, paintsExactlyCountTimes(#drawAtlas, 1));
       expect(pane, paintsExactlyCountTimes(#saveLayer, 0));
     }
   }, skip: !Effects.shaders);
+
+  for (final (label, effects) in [
+    ('solid', [noise]),
+    ('blurred', [blur, noise]),
+  ]) {
+    testWidgets(
+      'a long day generates only visible grain sprites when $label',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(400, 480);
+        addTearDown(tester.view.reset);
+        final scroll = ScrollController(keepScrollOffset: false);
+        addTearDown(scroll.dispose);
+        final look = Look.defaults
+            .withColour(Surface.panel, Brightness.dark, const Color(0xE08C8C8C))
+            .withEffects(Surface.panel, effects);
+
+        for (final rows in [30, 10000]) {
+          await pumpIn(
+            tester,
+            look,
+            () => CustomScrollView(
+              controller: scroll,
+              slivers: [
+                SliverSurface(
+                  surface: Surface.panel,
+                  radius: const BorderRadius.all(Radius.circular(14)),
+                  sliver: SliverFixedExtentList.builder(
+                    itemExtent: 64,
+                    itemCount: rows,
+                    itemBuilder: (_, _) => const SizedBox.expand(),
+                  ),
+                ),
+              ],
+            ),
+          );
+          final painted = tester.renderObject<RenderCustomPaint>(
+            find.descendant(
+              of: find.byType(SliverSurface),
+              matching: find.byType(CustomPaint),
+            ),
+          );
+          for (final offset in [700.0, 720.0]) {
+            scroll.jumpTo(offset);
+            await tester.pump();
+            // The effect still sees the whole rounded panel.
+            expect(painted.size.height, rows * 64);
+            expect(
+              painted,
+              paints..something((method, args) {
+                if (method != #drawAtlas) return false;
+                final positions = args[1] as List<RSTransform>;
+                final sources = args[2] as List<Rect>;
+                // 400 points spans two tile columns. Both scroll windows
+                // meet three tile rows, even with thousands of tasks below.
+                expect(positions, hasLength(6));
+                expect(positions.first.ty, offset);
+                expect(sources.first.top, EffectTile.pad + offset % 256);
+                return true;
+              }),
+            );
+          }
+        }
+      },
+      skip: !Effects.shaders,
+    );
+  }
 
   testWidgets('a square tab head paints its multiply tint over the blur', (
     tester,
@@ -678,24 +748,110 @@ void main() {
     skip: !Effects.shaders,
   );
 
+  testWidgets('liquid glass filters a narrow rim across the circle', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(100, 100);
+    addTearDown(tester.view.reset);
+    final boundary = GlobalKey();
+    final lens = Effect(EffectKind.refraction, const {
+      'blurRadius': 0.0,
+      'strength': 0.0,
+      'glare': 0.0,
+      'border': 0.0,
+      'shadow': 0.0,
+      'bezel': 1.0,
+      'glow': 1.0,
+    });
+
+    Future<List<int>> samples(Effect effect, List<(int, int)> points) async {
+      await pumpIn(
+        tester,
+        Look.defaults
+            .withEffects(Surface.bar, [effect])
+            .withColour(Surface.bar, Brightness.dark, Colors.transparent),
+        () => RepaintBoundary(
+          key: boundary,
+          child: const ColoredBox(
+            color: Colors.black,
+            child: Center(
+              child: SurfaceBox(
+                surface: Surface.bar,
+                radius: BorderRadius.all(Radius.circular(30)),
+                oval: true,
+                child: SizedBox.square(dimension: 60),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final box =
+          boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      return (await tester.runAsync(() async {
+        final image = await box.toImage();
+        try {
+          final data = (await image.toByteData(
+            format: ImageByteFormat.rawRgba,
+          ))!;
+          return [
+            for (final (x, y) in points)
+              data.getUint8((y * image.width + x) * 4),
+          ];
+        } finally {
+          image.dispose();
+        }
+      }))!;
+    }
+
+    final thin = await samples(lens, [(50, 20), (32, 26), (50, 19), (50, 22)]);
+    expect(thin[0], inInclusiveRange(25, 50));
+    expect(thin[1], closeTo(thin[0], 12));
+    expect(thin.sublist(2), [0, 0]);
+
+    final wide = await samples(
+      lens
+          .withValue('bezel', 120.0)
+          .withValue('glow', 0.0)
+          .withValue('glare', 1.0)
+          .withValue('glareAngle', 90),
+      [(50, 48), (50, 51), (50, 78)],
+    );
+    expect(wide.take(2), everyElement(lessThan(3)));
+    expect(wide[2], greaterThan(150));
+  }, skip: !Effects.shaders);
+
   test('a glass\'s noise is folded into a colour that can carry it', () {
     // Nearly opaque: what is under shows at 5%.
     const thick = Color(0xF2111112);
-    final strength = Effects.foldedStrength(noise, thick)!;
+    final strength = EffectComposition.foldedStrength(noise, thick)!;
     // (1 − a) / a of the noise's own.
     expect(strength, closeTo(0.4 * (1 - thick.a) / thick.a, 1e-9));
     // The head as built, the ground at 65%: over a black screen the copy's
     // darkest speckles show not at all, the tile's by 7 steps.
-    expect(Effects.foldedStrength(noise, const Color(0xA6111112)), isNull);
+    expect(
+      EffectComposition.foldedStrength(noise, const Color(0xA6111112)),
+      isNull,
+    );
     // Too clear a colour can't carry it at all.
-    expect(Effects.foldedStrength(noise, const Color(0x0D111112)), isNull);
+    expect(
+      EffectComposition.foldedStrength(noise, const Color(0x0D111112)),
+      isNull,
+    );
     // At 90% a dark colour carries it; a white one, taken past white as
     // well as what is under, does not.
-    expect(Effects.foldedStrength(noise, const Color(0xE6111112)), isNotNull);
-    expect(Effects.foldedStrength(noise, const Color(0xE6FFFFFF)), isNull);
+    expect(
+      EffectComposition.foldedStrength(noise, const Color(0xE6111112)),
+      isNotNull,
+    );
+    expect(
+      EffectComposition.foldedStrength(noise, const Color(0xE6FFFFFF)),
+      isNull,
+    );
     // Light noise over a clearer colour can.
     expect(
-      Effects.foldedStrength(
+      EffectComposition.foldedStrength(
         Effect(EffectKind.noise, const {'noise': 0.1}),
         const Color(0xCC111112),
       ),
@@ -703,13 +859,13 @@ void main() {
     );
     // Noise at none is no noise.
     expect(
-      Effects.foldedStrength(
+      EffectComposition.foldedStrength(
         Effect(EffectKind.noise, const {'noise': 0.0}),
         thick,
       ),
       isNull,
     );
-    expect(Effects.foldedStrength(tint, thick), isNull);
+    expect(EffectComposition.foldedStrength(tint, thick), isNull);
   });
 
   test('folded noise is within three steps of the copy over any screen', () {
@@ -731,7 +887,7 @@ void main() {
               'lightness': lightness,
             });
             final colour = Color.from(alpha: a, red: c, green: c, blue: c);
-            final strength = Effects.foldedStrength(effect, colour);
+            final strength = EffectComposition.foldedStrength(effect, colour);
             if (strength == null) continue;
             folded++;
             // Black, white and between under it; the darkest, the
@@ -793,12 +949,12 @@ void main() {
   });
 
   test('the head draws what follows its one blur once, over its bands', () {
-    final graded = Effects.gradedBlur([tint, blur, noise])!;
+    final graded = EffectComposition.gradedBlur([tint, blur, noise])!;
     expect(graded.blur, blur);
     expect(graded.after, [tint, noise]);
     // Noise before the blur is blurred with what is under, band by band.
-    expect(Effects.gradedBlur([noise, blur]), isNull);
-    expect(Effects.gradedBlur([blur, noise, blur]), isNull);
+    expect(EffectComposition.gradedBlur([noise, blur]), isNull);
+    expect(EffectComposition.gradedBlur([blur, noise, blur]), isNull);
   });
 
   test('a glass paints colours in the normal blend over its blur', () {
@@ -816,22 +972,75 @@ void main() {
     expect(multiplied.over, [own]);
   });
 
+  test(
+    'an opaque backdrop needs only one filter for a tinted, darkened blur',
+    () {
+      final before = Effect(EffectKind.color, {'colour': 0x404378B4});
+      final dimmed = blur.withValue('brightness', 0.9);
+      final after = Effect(EffectKind.color, {'colour': 0x27EF9943});
+      const own = Color(0x671B2337);
+      final glass = Effects.glassOf(
+        [before, dimmed, after],
+        own,
+        ratio: 2,
+        opaqueBackdrop: true,
+      );
+      expect(glass.stages, Effects.stages([blur], ratio: 2));
+      for (final backdrop in [
+        Colors.black,
+        Colors.white,
+        const Color(0xFF32EF76),
+      ]) {
+        final expected = Color.alphaBlend(
+          own,
+          Effects.fillOf([before, dimmed, after], backdrop)!,
+        );
+        final drawn = Color.alphaBlend(glass.over.single, backdrop);
+        expect(drawn.r, closeTo(expected.r, 1 / 255));
+        expect(drawn.g, closeTo(expected.g, 1 / 255));
+        expect(drawn.b, closeTo(expected.b, 1 / 255));
+      }
+
+      for (final (run, opaque) in [
+        ([before, dimmed], false),
+        ([before, blur.withValue('brightness', 1.2)], true),
+        (
+          [before.withValue('blend', blendModes.indexOf('overlay')), dimmed],
+          true,
+        ),
+      ]) {
+        final drawn = Effects.glassOf(
+          run,
+          own,
+          ratio: 2,
+          opaqueBackdrop: opaque,
+        );
+        expect(drawn.stages, Effects.stages(run, ratio: 2));
+        expect(drawn.over, [own]);
+      }
+    },
+  );
+
   test('a colour before a blur is laid after it where that is the same', () {
     final over = Effect(EffectKind.color, const {'colour': 0x40FFFFFF});
     final overlay = Effect(EffectKind.color, const {'blend': 3});
     final dimmed = Effect(EffectKind.blur, const {'brightness': 0.5});
-    expect(Effects.blurFirst([tint, over, blur, noise]), [
+    expect(EffectComposition.blurFirst([tint, over, blur, noise]), [
       blur,
       tint,
       over,
       noise,
     ]);
     // Overlay bends at each pixel's own brightness.
-    expect(Effects.blurFirst([overlay, blur]), [overlay, blur]);
+    expect(EffectComposition.blurFirst([overlay, blur]), [overlay, blur]);
     // Not past anything but a blur, nor a blur that dims after itself.
-    expect(Effects.blurFirst([tint, noise, blur]), [tint, noise, blur]);
-    expect(Effects.blurFirst([tint, dimmed]), [tint, dimmed]);
-    expect(Effects.blurFirst([blur, tint]), [blur, tint]);
+    expect(EffectComposition.blurFirst([tint, noise, blur]), [
+      tint,
+      noise,
+      blur,
+    ]);
+    expect(EffectComposition.blurFirst([tint, dimmed]), [tint, dimmed]);
+    expect(EffectComposition.blurFirst([blur, tint]), [blur, tint]);
   });
 
   testWidgets('what stands on a surface keeps its place as the look turns', (

@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Zaległe i nadchodzące — do odhaczenia prosto z ekranu głównego</string>
     <string name="widget_schedule">Plan</string>
     <string name="widget_overdue">Zaległe</string>
     <string name="widget_today">Dziś</string>
     <string name="widget_tomorrow">Jutro</string>
     <string name="widget_nothing">Nic nie zaplanowano</string>
+    <string name="widget_no_date">Bez daty</string>
+    <string name="widget_day_selected">Wybrano</string>
+    <string name="widget_calendar">Kalendarz</string>
+    <string name="widget_chats">Czaty</string>
+    <string name="widget_untitled_chat">Czat bez tytułu</string>
+    <string name="widget_no_chats">Jeszcze nie ma czatów</string>
+    <string name="widget_agents_sign_in">Zaloguj się, aby korzystać z agentów</string>
+    <string name="widget_nothing_on_day">Tego dnia nic nie ma</string>
     <string name="widget_all_day">Cały dzień</string>
     <string name="widget_new_task">Nowe zadanie</string>
     <string name="widget_nothing_today">Na dziś nic</string>

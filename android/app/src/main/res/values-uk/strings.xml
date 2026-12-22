@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Прострочене й майбутнє — позначайте просто з головного екрана</string>
     <string name="widget_schedule">Розклад</string>
     <string name="widget_overdue">Прострочено</string>
     <string name="widget_today">Сьогодні</string>
     <string name="widget_tomorrow">Завтра</string>
     <string name="widget_nothing">Нічого не заплановано</string>
+    <string name="widget_no_date">Без дати</string>
+    <string name="widget_day_selected">Вибрано</string>
+    <string name="widget_calendar">Календар</string>
+    <string name="widget_chats">Чати</string>
+    <string name="widget_untitled_chat">Чат без назви</string>
+    <string name="widget_no_chats">Чатів поки немає</string>
+    <string name="widget_agents_sign_in">Увійдіть, щоб користуватися агентами</string>
+    <string name="widget_nothing_on_day">Цього дня нічого немає</string>
     <string name="widget_all_day">Увесь день</string>
     <string name="widget_new_task">Нове завдання</string>
     <string name="widget_nothing_today">На сьогодні нічого</string>

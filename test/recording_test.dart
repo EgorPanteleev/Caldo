@@ -141,7 +141,11 @@ void main() {
       {'kind': 'image'},
     ]);
     expect(render.last['graphs'], isFalse);
-    expect(render.last['effects'], isEmpty);
+    expect(render.last['effects'], {
+      'messageBar': [
+        {'kind': 'blur', 'radius': 12},
+      ],
+    });
     final frame = lines.singleWhere((l) => l['k'] == 'frame' && l['n'] == 123);
     expect(frame['vsyncOverhead'], 1.0);
     expect(frame['rasterWait'], 4.0);
@@ -306,8 +310,9 @@ void main() {
 
     await tester.tap(find.text('Newer'));
     await tester.pumpAndSettle();
-    // The copying is real work on the disk, a step at a time.
-    for (var i = 0; i < 20 && find.byType(ChatScreen).evaluate().isEmpty; i++) {
+    // A copy checks the input, reads bounded chunks and closes each file.
+    // Yield to real I/O between pumps until the completed copies can open.
+    for (var i = 0; i < 100 && find.byType(ChatScreen).evaluate().isEmpty; i++) {
       await tester.runAsync(() => Future<void>.delayed(Durations.short1));
       await tester.pump();
     }

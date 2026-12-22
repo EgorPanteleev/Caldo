@@ -40,21 +40,54 @@ void offerUndo(
   required VoidCallback onUndo,
   IconData? icon,
 }) {
-  final spot = context.getInheritedWidgetOfExactType<_UndoSpot>()?.offer;
-  if (spot == null) return;
+  final place = UndoScope.placeOf(context);
+  if (place == null) return;
+  _undoRequest++;
+  _showUndo(place._offer, _Offer(task: task, onUndo: onUndo, icon: icon));
+}
+
+/// Keep the screen's Undo place while the write moves the card away.
+/// A later action or a switch to another screen retires the pending offer.
+Future<void> offerUndoAfter<T>(
+  BuildContext context,
+  Task task, {
+  required Future<T?> Function() change,
+  required void Function(T) onUndo,
+  required IconData icon,
+}) async {
+  final place = UndoScope.placeOf(context);
+  final request = place == null ? null : ++_undoRequest;
+  final committed = await change();
+  if (committed == null ||
+      place == null ||
+      place._disposed ||
+      request != _undoRequest) {
+    return;
+  }
+  _showUndo(
+    place._offer,
+    _Offer(task: task, onUndo: () => onUndo(committed), icon: icon),
+  );
+}
+
+void _showUndo(ValueNotifier<_Offer?> spot, _Offer offer) {
   // One offer at a time, whichever screen it stands on: the new one takes
   // the old one's place.
   _offered?.value = null;
-  spot.value = _Offer(task: task, onUndo: onUndo, icon: icon);
+  spot.value = offer;
   _offered = spot;
 }
 
 /// Where the offer standing now was made.
 ValueNotifier<_Offer?>? _offered;
+int _undoRequest = 0;
 
 /// Takes back whatever offer is standing — for the tab bar, which is the
 /// way off a screen, and leaves nothing of that screen's in its place.
-void withdrawUndo() => _offered?.value = null;
+void withdrawUndo() {
+  _undoRequest++;
+  _offered?.value = null;
+}
 
 const _undoFor = Duration(seconds: 4);
 
@@ -87,8 +120,9 @@ class UndoScope extends StatefulWidget {
 /// it: the shell's tab bar, which a screen's offers stand in the place of.
 class UndoPlace {
   final ValueNotifier<_Offer?> _offer;
+  bool _disposed = false;
 
-  const UndoPlace._(this._offer);
+  UndoPlace._(this._offer);
 }
 
 class _UndoScopeState extends State<UndoScope> {
@@ -98,6 +132,7 @@ class _UndoScopeState extends State<UndoScope> {
   @override
   void dispose() {
     if (_offered == _offer) _offered = null;
+    place._disposed = true;
     _offer.dispose();
     super.dispose();
   }
@@ -676,19 +711,41 @@ class _UndoButton extends StatelessWidget {
 ///
 /// The card listens to the tick rather than to the provider, so drawing a
 /// tick or crossing a card out rebuilds that card and nothing around it.
-class AsShown extends StatelessWidget {
+class AsShown extends StatefulWidget {
   final Task task;
   final Widget Function(BuildContext context, Task task) builder;
 
   const AsShown({super.key, required this.task, required this.builder});
 
   @override
+  State<AsShown> createState() => _AsShownState();
+}
+
+class _AsShownState extends State<AsShown> {
+  TaskProvider? _provider;
+  int? _id;
+
+  void _changed() => setState(() {});
+
+  @override
+  void dispose() {
+    if (_id case final id?) _provider?.removeTickListener(id, _changed);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final provider = context.read<TaskProvider>();
-    return ListenableBuilder(
-      listenable: provider.ticked,
-      builder: (context, _) => builder(context, provider.shown(task)),
-    );
+    final provider = context.select<TaskProvider, TaskProvider>((p) => p);
+    final id = widget.task.id;
+    if (_provider != provider || _id != id) {
+      if (_id case final previous?) {
+        _provider?.removeTickListener(previous, _changed);
+      }
+      _provider = provider;
+      _id = id;
+      if (id != null) provider.addTickListener(id, _changed);
+    }
+    return widget.builder(context, provider.shown(widget.task));
   }
 }
 

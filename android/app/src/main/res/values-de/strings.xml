@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Überfälliges und Kommendes – direkt vom Startbildschirm abhaken</string>
     <string name="widget_schedule">Zeitplan</string>
     <string name="widget_overdue">Überfällig</string>
     <string name="widget_today">Heute</string>
     <string name="widget_tomorrow">Morgen</string>
     <string name="widget_nothing">Nichts geplant</string>
+    <string name="widget_no_date">Ohne Datum</string>
+    <string name="widget_day_selected">Ausgewählt</string>
+    <string name="widget_calendar">Kalender</string>
+    <string name="widget_chats">Chats</string>
+    <string name="widget_untitled_chat">Chat ohne Titel</string>
+    <string name="widget_no_chats">Noch keine Chats</string>
+    <string name="widget_agents_sign_in">Anmelden, um Agenten zu nutzen</string>
+    <string name="widget_nothing_on_day">An diesem Tag ist nichts</string>
     <string name="widget_all_day">Ganztägig</string>
     <string name="widget_new_task">Neue Aufgabe</string>
     <string name="widget_nothing_today">Heute nichts mehr</string>

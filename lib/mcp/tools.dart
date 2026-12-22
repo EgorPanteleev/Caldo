@@ -2,9 +2,16 @@ import 'dart:convert';
 import 'dart:math';
 
 import '../models/task.dart';
+import '../models/task_agenda_projection.dart';
+import '../models/task_completion.dart';
+import '../models/task_edit.dart';
 import '../utils/days.dart';
 import 'book.dart';
 import 'remote.dart';
+import 'task_lookup.dart';
+import 'task_report.dart' show agentLine;
+
+export 'task_report.dart' show agentLine;
 
 /// What a tool says when it will not do what it was asked, in words for
 /// whoever asked.
@@ -51,23 +58,17 @@ class Tool {
 /// the same moment is said to have, not passed off as made.
 class Caldo {
   final Remote remote;
-  final Book book = Book();
+  final RemoteTaskLookup taskLookup;
+  Book get book => taskLookup.book;
 
   /// The time, put back for tests.
   final DateTime Function() _now;
 
-  Caldo(this.remote, {DateTime Function()? now}) : _now = now ?? DateTime.now;
+  Caldo(this.remote, {DateTime Function()? now})
+    : taskLookup = RemoteTaskLookup(remote),
+      _now = now ?? DateTime.now;
 
-  static const _page = 1000;
-
-  /// Takes up everything written since the last pull.
-  Future<void> refresh() async {
-    while (true) {
-      final rows = await remote.pull(book.cursor, _page);
-      book.take(rows);
-      if (rows.length < _page) return;
-    }
-  }
+  Future<void> refresh() => taskLookup.refresh();
 
   /// Sends [rows] and reads them back; says so if one did not hold.
   Future<void> _write(List<ServerRow> rows) async {
@@ -158,11 +159,12 @@ class Caldo {
     ]);
     final out = StringBuffer('Today is ${_dayName(today)}.\n');
     if (only != null) out.writeln('Group: ${_groupName(only)} only.');
-    if (!from.isAfter(today)) {
+    if (compareAgendaDays(from, today) <= 0) {
+      final todayDate = CivilDate.of(today);
       // Days gone by, as the app's backlog has it; earlier today is today's.
       final late = [
         for (final h in tasks)
-          if (!h.task.done && h.task.dueDay?.isBefore(today) == true) h,
+          if (isAgendaBacklog(h.task, todayDate)) h,
       ];
       if (late.isNotEmpty) {
         out.writeln('\nOverdue');
@@ -171,13 +173,12 @@ class Caldo {
         }
       }
     }
+    final visible = tasks.where((h) => withDone || !h.task.done);
+    final byDay = groupAgendaDays(visible, (held) => held.task);
     var shown = false;
     for (var i = 0; i < days; i++) {
       final day = addDays(from, i);
-      final mine = [
-        for (final h in tasks)
-          if (h.task.dueDay == day && (withDone || !h.task.done)) h,
-      ];
+      final mine = byDay[day] ?? const [];
       final special = [
         for (final y in book.yearly)
           if (y.inYear(day.year) == day) y,
@@ -198,8 +199,8 @@ class Caldo {
     }
     if (undated) {
       final loose = [
-        for (final h in tasks)
-          if (h.task.dueAt == null && (withDone || !h.task.done)) h,
+        for (final h in visible)
+          if (h.task.civilDueDay == null) h,
       ];
       if (loose.isNotEmpty) {
         out.writeln('\nNo date');
@@ -405,7 +406,7 @@ class Caldo {
       group = to;
     }
     task = _changed(task, args);
-    return _save(h, task, group, 'Updated');
+    return _saveFieldEdit(h, task, group);
   }
 
   Future<String> completeTask(Map<String, Object?> args) async {
@@ -419,24 +420,20 @@ class Caldo {
         'Read the task and pass its occurrence before completing a repeat.',
       );
     }
-    final now = _ms;
     final row = book.row('tasks', h.uuid)!;
-    final tick = Task.tickId(h.uuid, h.task.occurrence);
-    final ticked = h.task.completed(now).copyWith(tickMark: tick);
+    final (task: ticked, :tickId, :entry) = completeOccurrence(
+      h.task,
+      taskUuid: h.uuid,
+      now: _ms,
+    );
     await _writeTransition(
       row,
       _diff(row, Book.dataOf(ticked, h.group)),
       ServerRow(
         table: 'completions',
-        uuid: tick,
-        data: {
-          'task_uuid': h.uuid,
-          'list_uuid': h.group,
-          'title': h.task.title,
-          'style_id': h.task.styleId,
-          'done_at': now,
-        },
-        updatedAt: now,
+        uuid: tickId,
+        data: entry.toWire(taskUuid: h.uuid, listUuid: h.group),
+        updatedAt: entry.doneAt,
       ),
     );
     return ticked.done
@@ -734,6 +731,65 @@ class Caldo {
     return task;
   }
 
+  Future<String> _saveFieldEdit(Held h, Task task, String group) async {
+    final row = book.row('tasks', h.uuid)!;
+    final fields = taskFieldPatch(
+      Book.dataOf(h.task, h.group),
+      Book.dataOf(task, group),
+    );
+    if (fields.isEmpty) return 'Nothing to change on [${h.id}].';
+
+    final receipt = row.seq > 0
+        ? await _sendFieldEdit(h.uuid, TaskEdit(newUuid(), row.seq, fields))
+        : null;
+    if (receipt == null) {
+      await _write([
+        ServerRow(
+          table: 'tasks',
+          uuid: h.uuid,
+          data: fields,
+          updatedAt: _stamp(row.updatedAt),
+        ),
+      ]);
+    } else {
+      // Only a pull advances the book's cursor: a receipt may skip other rows.
+      await refresh();
+    }
+    final current = book.row('tasks', h.uuid);
+    if (receipt?.applied == false ||
+        current == null ||
+        current.deleted ||
+        current.data == null ||
+        fields.entries.any((e) => !_same(current.data![e.key], e.value))) {
+      throw const Refusal(
+        'The task changed on another device. Read it again before retrying.',
+      );
+    }
+    final saved = book.tasks.singleWhere((t) => t.uuid == h.uuid);
+    return 'Updated ${_line(saved, date: true, bullet: false)}';
+  }
+
+  Future<TaskEditReceipt<ServerRow>?> _sendFieldEdit(
+    String uuid,
+    TaskEdit edit,
+  ) async {
+    try {
+      return await remote.pushTaskEdit(uuid, edit);
+    } on TaskEditUnconfirmed {
+      // Retry the same command once. A missing RPC after an uncertain send
+      // does not establish that the first request failed to commit.
+      try {
+        final receipt = await remote.pushTaskEdit(uuid, edit);
+        if (receipt != null) return receipt;
+      } on TaskEditUnconfirmed {
+        // The user can read the task again to check what arrived.
+      }
+      throw const Refusal(
+        'Caldo could not confirm the edit. Read the task before retrying.',
+      );
+    }
+  }
+
   Future<String> _save(Held h, Task task, String group, String said) async {
     final row = book.row('tasks', h.uuid)!;
     final next = _diff(row, Book.dataOf(task, group));
@@ -810,9 +866,7 @@ class Caldo {
       for (final c in [
         (a.done ? 1 : 0).compareTo(b.done ? 1 : 0),
         a.done ? by(a.completedAt, b.completedAt) : 0,
-        last(a.sortOrder, b.sortOrder),
-        by(a.sortOrder, b.sortOrder),
-        b.priority.index.compareTo(a.priority.index),
+        compareAgendaPlacement(a, b),
         last(a.dueAt, b.dueAt),
         by(a.dueAt, b.dueAt),
         b.createdAt.compareTo(a.createdAt),
@@ -1233,10 +1287,3 @@ class Caldo {
       "times HH:MM in the user's own time zone. Tasks sit in groups (lists). "
       'Ask before deleting anything.';
 }
-
-/// The line an agent's words in a task's notes stand under: who, and when
-/// — "— Claude, 25.11 14:05 —".
-String agentLine(String who, DateTime at) =>
-    '— $who, ${at.day}.${at.month.toString().padLeft(2, '0')} '
-    '${at.hour.toString().padLeft(2, '0')}:'
-    '${at.minute.toString().padLeft(2, '0')} —';

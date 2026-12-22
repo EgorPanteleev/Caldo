@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 
 import 'app_theme.dart';
-import 'effects.dart';
+import 'effect_composition.dart';
+import 'effect_settings.dart';
 import 'look.dart';
 import 'pipeline.dart';
 
@@ -104,7 +105,7 @@ class LookPreset {
   /// Indigo: Telegram's night blue for the ground, the greys and the
   /// words, its blue for what the user wrote and the picked tab. Its glass
   /// blurs, then multiplies what is under by a steel blue — a blend that
-  /// passes the blur, laid on its small copy ([Effects.blurFirst]) — and
+  /// passes the blur, laid on its small copy ([EffectComposition.blurFirst]) — and
   /// lays a little noise over, under one navy for every surface on it.
   static final _indigo = Look(
     pipelines: [
@@ -130,6 +131,7 @@ class LookPreset {
       'dark.panel': 0xFF1F2B38,
       'dark.calendar': 0xFF17212B,
       'dark.field': 0xFF263445,
+      'dark.messageBar': 0xFF263445,
       'dark.text': 0xFFF5F7FA,
       'dark.muted': 0xFF7F91A4,
       'dark.faint': 0xFF566779,

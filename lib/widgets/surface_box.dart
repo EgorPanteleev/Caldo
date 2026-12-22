@@ -2,13 +2,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../theme/effect_composition.dart';
 import '../theme/effects.dart';
 import '../theme/look.dart';
 import 'glass.dart';
 
 /// One of Settings › Appearance › Surfaces' surfaces drawn in place under
 /// [child]: its colour and its effects, as a glass where they blur
-/// ([Effects.glassy]) — the effects run over what passes under it, its
+/// ([EffectComposition.glassy]) — the effects run over what passes under it, its
 /// colour laid over them — or else filled with its colour, the effects
 /// drawn over that alone, never over what stands on it.
 ///
@@ -42,6 +43,16 @@ class SurfaceBox extends StatefulWidget {
   /// A rim drawn over it, in its shape.
   final BorderSide? rim;
 
+  /// A reserved blur variation for surfaces sharing a particular copy.
+  final double? blurShare;
+
+  /// Whether this surface always blurs an already opaque scene.
+  final bool opaqueBackdrop;
+
+  /// Where to draw grain sprites, in the surface's coordinates. Read at
+  /// paint time because a sliver can scroll without rebuilding the surface.
+  final Rect Function()? grainBounds;
+
   final Widget child;
 
   const SurfaceBox({
@@ -53,6 +64,9 @@ class SurfaceBox extends StatefulWidget {
     this.effects,
     this.previewLook,
     this.rim,
+    this.blurShare,
+    this.opaqueBackdrop = false,
+    this.grainBounds,
     required this.child,
   });
 
@@ -110,7 +124,9 @@ class SurfaceBox extends StatefulWidget {
           colour ??
           look.stockIn(surface, AppTheme.of(context), brightness);
     }
-    if (set == null && surface.frosts && Effects.liquidGlass(drawnEffects)) {
+    if (set == null &&
+        surface.frosts &&
+        EffectComposition.liquidGlass(drawnEffects)) {
       drawnColour = drawnColour.withValues(
         alpha: drawnColour.a.clamp(
           0,
@@ -118,7 +134,7 @@ class SurfaceBox extends StatefulWidget {
         ),
       );
     }
-    if (!surface.frosts && Effects.glassy(drawnEffects)) {
+    if (!surface.frosts && EffectComposition.glassy(drawnEffects)) {
       // A frost too thick to see through: what it would blur, near enough,
       // is the screen's colour, so its colour is laid over that, made
       // whole, and its effects over that as a solid surface's are. A
@@ -139,7 +155,7 @@ class SurfaceBox extends StatefulWidget {
     }
     return (
       colour: drawnColour,
-      glass: Effects.glassy(drawnEffects),
+      glass: EffectComposition.glassy(drawnEffects),
       effects: drawnEffects,
     );
   }
@@ -201,17 +217,22 @@ class _SurfaceBoxState extends State<SurfaceBox> {
     return built;
   }
 
-  Widget _glass(BuildContext context, Color colour, List<Effect> effects) =>
-      EffectPlace(
-        effects: effects,
-        radius: radius.topLeft.x,
-        // Built again with its noise folded in once that is in, and
-        // holding it ([Effects.foldedSlot]).
-        builder: (context, at) => ListenableBuilder(
-          listenable: Effects.foldedSlot(effects, colour) ?? Effects.ready,
-          builder: (context, _) => _glassAt(context, colour, effects, at),
-        ),
-      );
+  Widget _glass(BuildContext context, Color colour, List<Effect> effects) {
+    // Nothing from the backdrop can show through an opaque surface tint.
+    if (widget.opaqueBackdrop && colour.a == 1) {
+      return _solid(context, colour, const []);
+    }
+    return EffectPlace(
+      effects: effects,
+      radius: radius.topLeft.x,
+      // Built again with its noise folded in once that is in, and
+      // holding it ([Effects.foldedSlot]).
+      builder: (context, at) => ListenableBuilder(
+        listenable: Effects.foldedSlot(effects, colour) ?? Effects.ready,
+        builder: (context, _) => _glassAt(context, colour, effects, at),
+      ),
+    );
+  }
 
   Widget _glassAt(
     BuildContext context,
@@ -224,8 +245,9 @@ class _SurfaceBoxState extends State<SurfaceBox> {
       colour,
       ratio: MediaQuery.devicePixelRatioOf(context),
       // Told apart from the others reading its copy ([Effects.apart]).
-      blurShare: _apart,
+      blurShare: widget.blurShare ?? _apart,
       at: at,
+      opaqueBackdrop: widget.opaqueBackdrop,
     );
     final glass = Staged(
       stages: drawn.stages,
@@ -236,6 +258,7 @@ class _SurfaceBoxState extends State<SurfaceBox> {
                 drawn.over,
                 drawn.tile,
                 MediaQuery.devicePixelRatioOf(context),
+                widget.grainBounds,
               ),
               child: child,
             ),
@@ -267,6 +290,7 @@ class _SurfaceBoxState extends State<SurfaceBox> {
           oval: oval,
           effects: effects,
           pixelRatio: ratio,
+          grainBounds: widget.grainBounds,
         ),
         child: child,
       ),
@@ -283,6 +307,7 @@ class _SolidPainter extends CustomPainter {
   final bool oval;
   final List<Effect> effects;
   final double pixelRatio;
+  final Rect Function()? grainBounds;
 
   // Drawn again from its tile once that is in, and holding it
   // ([Effects.tileOf]).
@@ -292,6 +317,7 @@ class _SolidPainter extends CustomPainter {
     required this.oval,
     required this.effects,
     required this.pixelRatio,
+    required this.grainBounds,
   }) : super(repaint: Effects.tileOf(effects, colour, pixelRatio));
 
   @override
@@ -300,7 +326,14 @@ class _SolidPainter extends CustomPainter {
     final shape = oval
         ? RRect.fromRectXY(rect, size.width / 2, size.height / 2)
         : radius.toRRect(rect);
-    Effects.paintSolid(canvas, shape, colour, effects, pixelRatio);
+    Effects.paintSolid(
+      canvas,
+      shape,
+      colour,
+      effects,
+      pixelRatio,
+      grainBounds: grainBounds?.call(),
+    );
   }
 
   @override
@@ -309,7 +342,8 @@ class _SolidPainter extends CustomPainter {
       radius != old.radius ||
       oval != old.oval ||
       !listEquals(effects, old.effects) ||
-      pixelRatio != old.pixelRatio;
+      pixelRatio != old.pixelRatio ||
+      grainBounds != old.grainBounds;
 }
 
 /// What a glass lays over its effects rather than run among them
@@ -318,8 +352,9 @@ class _LaidOver extends CustomPainter {
   final List<Color> colours;
   final EffectTile? tile;
   final double ratio;
+  final Rect Function()? grainBounds;
 
-  _LaidOver(this.colours, this.tile, this.ratio);
+  _LaidOver(this.colours, this.tile, this.ratio, this.grainBounds);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -333,6 +368,7 @@ class _LaidOver extends CustomPainter {
         RRect.fromRectAndRadius(rect, Radius.zero),
         origin: Offset.zero,
         ratio: ratio,
+        bounds: grainBounds?.call(),
       );
     }
   }
@@ -341,5 +377,6 @@ class _LaidOver extends CustomPainter {
   bool shouldRepaint(_LaidOver old) =>
       tile != old.tile ||
       ratio != old.ratio ||
+      grainBounds != old.grainBounds ||
       !listEquals(colours, old.colours);
 }

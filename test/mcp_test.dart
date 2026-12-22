@@ -331,6 +331,57 @@ void main() {
     },
   );
 
+  for (final (label, repeat) in [
+    ('one-off', Repeat.none),
+    ('repeating', Repeat.daily),
+  ]) {
+    test(
+      'SQLite and MCP complete a $label task with the same snapshot',
+      () async {
+        server.revisioned = true;
+        caldo = Caldo(remote, now: () => now);
+        final at = now.millisecondsSinceEpoch;
+        final work = await phone.db.insertList(
+          TaskList(name: 'Work', styleId: 'teal', createdAt: at),
+        );
+        final shown = await phone.db.insert(
+          Task(
+            listId: work.id!,
+            title: 'Water',
+            styleId: 'pink',
+            dueAt: today.millisecondsSinceEpoch,
+            createdAt: at,
+            repeat: repeat,
+          ),
+        );
+        await phone.round();
+        await caldo.refresh();
+        final held = caldo.book.tasks.single;
+
+        final localTask = (await phone.db.complete(shown, at))!;
+        final localEntry = (await phone.db.getCompletions(0)).single;
+        expect(localEntry.taskId, shown.id);
+        expect(localEntry.listId, work.id);
+
+        await run('complete_task', {
+          'id': held.id,
+          'occurrence': shown.occurrence,
+        });
+        final remoteTask = caldo.book.tasks.single.task;
+        expect(remoteTask.occurrence, localTask.occurrence);
+        expect(remoteTask.done, repeat.isNone);
+        expect(remoteTask.dueDay, repeat.isNone ? today : dayAfter(1));
+        expect(caldo.book.row('completions', localTask.tickMark!)?.data, {
+          'task_uuid': held.uuid,
+          'list_uuid': held.group,
+          'title': localEntry.title,
+          'style_id': localEntry.styleId,
+          'done_at': localEntry.doneAt,
+        });
+      },
+    );
+  }
+
   test(
     'an offline tick cannot restore an occurrence MCP has already undone',
     () async {
@@ -510,6 +561,180 @@ void main() {
     final got = await phone.named('Draft letter');
     expect(got.notes, 'Ask about the deposit.');
     expect(got.dueDay, dayAfter(3));
+  });
+
+  group('known-task revisions', () {
+    late String id;
+    late ServerRow original;
+
+    setUp(() async {
+      await run('add_task', {'title': 'Revision', 'notes': 'Original'});
+      id = idOf('Revision');
+      final uuid = caldo.book.tasks.single.uuid;
+      original = caldo.book.row('tasks', uuid)!;
+      server.revisioned = true;
+    });
+
+    Future<void> changeOnServer(Map<String, Object?> data) => server.push([
+      SyncRow(
+        table: 'tasks',
+        uuid: original.uuid,
+        data: data,
+        updatedAt: original.updatedAt + 1,
+      ),
+    ]);
+
+    test('a disjoint device edit survives and appears in read-back', () async {
+      remote.beforeEdit = () => changeOnServer({'title': 'Renamed on phone'});
+      final answer = await run('update_task', {'id': id, 'notes': 'From MCP'});
+
+      final edit = remote.editAttempts.single;
+      expect(edit.base, original.seq);
+      expect(edit.fields, {'notes': 'From MCP'});
+      expect(answer, contains('Renamed on phone'));
+      await phone.round();
+      expect((await phone.named('Renamed on phone')).notes, 'From MCP');
+    });
+
+    test(
+      'a lost receipt retries the same patch without undoing a later edit',
+      () async {
+        remote.loseEditReceipt = true;
+        server.afterEdits = () async {
+          server.afterEdits = null;
+          await changeOnServer({'notes': 'Newer phone edit'});
+        };
+
+        await expectLater(
+          run('update_task', {'id': id, 'append_notes': 'Added once'}),
+          throwsA(isA<Refusal>()),
+        );
+        expect(remote.editAttempts, hasLength(2));
+        expect(remote.editAttempts.last, same(remote.editAttempts.first));
+        expect(remote.editAttempts.first.fields, {
+          'notes': 'Original\n\nAdded once',
+        });
+        expect(
+          server.dataOf('tasks', original.uuid)?['notes'],
+          'Newer phone edit',
+        );
+      },
+    );
+
+    test('a lost receipt with no later edit succeeds exactly once', () async {
+      remote.loseEditReceipt = true;
+
+      expect(
+        await run('update_task', {'id': id, 'append_notes': 'Once'}),
+        contains('Updated'),
+      );
+      expect(remote.editAttempts, hasLength(2));
+      expect(remote.editAttempts.last.id, remote.editAttempts.first.id);
+      final stored = caldo.book.row('tasks', original.uuid)!;
+      expect(stored.updatedAt, original.updatedAt + 1);
+      expect(stored.data?['notes'], 'Original\n\nOnce');
+    });
+
+    test(
+      'a missing RPC after a lost receipt never falls back to push',
+      () async {
+        remote.loseEditReceipt = true;
+        server.afterEdits = () async {
+          server.revisioned = false;
+        };
+
+        await expectLater(
+          run('update_task', {'id': id, 'title': 'Committed'}),
+          throwsA(isA<Refusal>()),
+        );
+        expect(remote.editAttempts, hasLength(2));
+        await caldo.refresh();
+        final stored = caldo.book.row('tasks', original.uuid)!;
+        expect(stored.updatedAt, original.updatedAt + 1);
+        expect(stored.data?['title'], 'Committed');
+      },
+    );
+
+    test('an older sparse row does not send unchanged defaults', () async {
+      final uuid = newUuid();
+      await server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: uuid,
+          data: {'title': 'Sparse', 'created_at': original.updatedAt},
+          updatedAt: original.updatedAt,
+        ),
+      ]);
+      remote.beforeEdit = () => server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: uuid,
+          data: const {'notes': 'Added on phone'},
+          updatedAt: original.updatedAt + 1,
+        ),
+      ]);
+
+      await run('update_task', {'id': uuid, 'title': 'Only title changed'});
+      expect(remote.editAttempts.single.fields, {
+        'title': 'Only title changed',
+      });
+      expect(server.dataOf('tasks', uuid)?['notes'], 'Added on phone');
+    });
+
+    test('a concurrent tombstone is never revived by a field edit', () async {
+      remote.beforeEdit = () => server.push([
+        SyncRow(
+          table: 'tasks',
+          uuid: original.uuid,
+          deleted: true,
+          updatedAt: original.updatedAt + 1,
+        ),
+      ]);
+
+      await expectLater(
+        run('update_task', {'id': id, 'title': 'Stale'}),
+        throwsA(isA<Refusal>()),
+      );
+      expect(remote.editAttempts, hasLength(1));
+      expect(caldo.book.row('tasks', original.uuid)!.deleted, isTrue);
+      expect(caldo.book.tasks, isEmpty);
+    });
+
+    test(
+      'date fields travel together even when only the day changes',
+      () async {
+        await run('update_task', {'id': id, 'date': iso(dayAfter(1))});
+        await run('update_task', {'id': id, 'date': iso(dayAfter(2))});
+
+        expect(remote.editAttempts.last.fields, {
+          'due_at': iso(dayAfter(2)),
+          'has_time': 0,
+        });
+      },
+    );
+
+    test('uses the old push if the revision RPC is missing', () async {
+      server.revisioned = false;
+      expect(
+        await run('update_task', {'id': id, 'notes': 'Legacy'}),
+        contains('Updated'),
+      );
+      expect(remote.editAttempts, hasLength(1));
+      expect(server.receivedEdits, isEmpty);
+      expect(server.dataOf('tasks', original.uuid)?['notes'], 'Legacy');
+    });
+
+    test('uses the old push when the row has no committed revision', () async {
+      remote.omitRevisions = true;
+      // Use a fresh MCP session to read a feed without revision numbers.
+      caldo = Caldo(remote);
+      expect(
+        await run('update_task', {'id': id, 'notes': 'Unbased'}),
+        contains('Updated'),
+      );
+      expect(remote.editAttempts, isEmpty);
+      expect(server.dataOf('tasks', original.uuid)?['notes'], 'Unbased');
+    });
   });
 
   test('an edit that lost to another device says so', () async {

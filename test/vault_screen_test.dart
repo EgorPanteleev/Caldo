@@ -159,9 +159,20 @@ void main() {
     expect(find.text('Mail'), findsOneWidget);
     expect(vault.secrets.single.title, 'Mail');
 
-    await tester.tap(find.byTooltip('Lock'));
+    await tester.runAsync(() => vault.save(const Secret(title: 'Wi-Fi')));
     await settle(tester);
+    expect(find.text('Wi-Fi'), findsOneWidget);
+    expect(find.byType(Divider), findsNothing);
+
+    await tester.tap(find.byTooltip('Lock'));
+    await tester.pump();
     expect(find.text('Mail'), findsNothing);
+    final password = find.byKey(vaultPasswordKey);
+    final startX = tester.getTopLeft(password).dx;
+    await tester.pump(const Duration(milliseconds: 60));
+    final midX = tester.getTopLeft(password).dx;
+    await settle(tester);
+    expect(midX, inExclusiveRange(startX, tester.getTopLeft(password).dx));
     await tester.enterText(find.byKey(vaultPasswordKey), 'wrong pass');
     await tester.tap(find.byKey(vaultGoKey));
     await until(

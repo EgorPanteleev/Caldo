@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:caldo/services/release_catalog.dart' show ReleaseCatalog;
 import 'package:caldo/services/updates.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
@@ -37,11 +38,36 @@ Map<String, Object?> _release(
 };
 
 const _phone = ['Caldo-arm64.apk', 'Caldo-universal.apk'];
+const _updatesChannel = MethodChannel('caldo/updates');
+const _downloadsChannel = MethodChannel('caldo/update-download');
+
+Future<void> _lifecycle(AppLifecycleState state) async {
+  const channel = SystemChannels.lifecycle;
+  await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMessage(state.toString()),
+        (_) {},
+      );
+}
+
+Timer _enableUpdates(Updates updates) {
+  late final Timer timer;
+  runZoned(
+    updates.enable,
+    zoneSpecification: ZoneSpecification(
+      createPeriodicTimer: (_, parent, zone, duration, callback) =>
+          timer = parent.createPeriodicTimer(zone, duration, callback),
+    ),
+  );
+  return timer;
+}
 
 class _ReleaseClient extends Fake implements HttpClient {
   _ReleaseClient(this.replies);
 
   final Map<Uri, Object> replies;
+  final nextReplies = <Object>[];
   final requests = <_ReleaseRequest>[];
 
   @override
@@ -49,7 +75,10 @@ class _ReleaseClient extends Fake implements HttpClient {
 
   @override
   Future<HttpClientRequest> getUrl(Uri url) async {
-    final request = _ReleaseRequest(url, replies[url]);
+    final request = _ReleaseRequest(
+      url,
+      nextReplies.isNotEmpty ? nextReplies.removeAt(0) : replies[url],
+    );
     requests.add(request);
     return request;
   }
@@ -83,7 +112,11 @@ class _RequestHeaders extends Fake implements HttpHeaders {
 class _ReleaseResponse extends StreamView<List<int>>
     implements HttpClientResponse {
   _ReleaseResponse(Object? reply)
-    : statusCode = reply == null ? HttpStatus.notFound : HttpStatus.ok,
+    : statusCode = switch (reply) {
+        int status => status,
+        null => HttpStatus.notFound,
+        _ => HttpStatus.ok,
+      },
       super(Stream.value(utf8.encode(jsonEncode(reply))));
 
   @override
@@ -99,32 +132,32 @@ void main() {
   test('a release is newer by its numbers, not by its spelling', () {
     // Compared as text, 1.3.10 comes before 1.3.9 — and every release from
     // the tenth patch on would be taken for an old one.
-    expect(Updates.isNewer('1.3.10', than: '1.3.9'), isTrue);
-    expect(Updates.isNewer('1.4.0', than: '1.3.13'), isTrue);
-    expect(Updates.isNewer('2.0.0', than: '1.99.99'), isTrue);
+    expect(ReleaseCatalog.isNewer('1.3.10', than: '1.3.9'), isTrue);
+    expect(ReleaseCatalog.isNewer('1.4.0', than: '1.3.13'), isTrue);
+    expect(ReleaseCatalog.isNewer('2.0.0', than: '1.99.99'), isTrue);
 
-    expect(Updates.isNewer('1.3.13', than: '1.3.13'), isFalse);
-    expect(Updates.isNewer('1.3.9', than: '1.3.10'), isFalse);
+    expect(ReleaseCatalog.isNewer('1.3.13', than: '1.3.13'), isFalse);
+    expect(ReleaseCatalog.isNewer('1.3.9', than: '1.3.10'), isFalse);
     // The build number after a plus is not part of the release.
-    expect(Updates.isNewer('1.3.13', than: '1.3.13+27'), isFalse);
+    expect(ReleaseCatalog.isNewer('1.3.13', than: '1.3.13+27'), isFalse);
     // A missing part counts as zero.
-    expect(Updates.isNewer('1.4', than: '1.3.13'), isTrue);
-    expect(Updates.isNewer('1.3', than: '1.3.0'), isFalse);
+    expect(ReleaseCatalog.isNewer('1.4', than: '1.3.13'), isTrue);
+    expect(ReleaseCatalog.isNewer('1.3', than: '1.3.0'), isFalse);
   });
 
   test('the file fetched is the one built for the phone', () {
-    expect(Updates.apkFor('arm64-v8a'), 'Caldo-arm64.apk');
-    expect(Updates.apkFor('armeabi-v7a'), 'Caldo-armv7.apk');
+    expect(ReleaseCatalog.apkFor('arm64-v8a'), 'Caldo-arm64.apk');
+    expect(ReleaseCatalog.apkFor('armeabi-v7a'), 'Caldo-armv7.apk');
     // Anything else — an emulator's x86_64 — gets the one that runs
     // everywhere.
-    expect(Updates.apkFor('x86_64'), 'Caldo-universal.apk');
-    expect(Updates.apkFor(''), 'Caldo-universal.apk');
+    expect(ReleaseCatalog.apkFor('x86_64'), 'Caldo-universal.apk');
+    expect(ReleaseCatalog.apkFor(''), 'Caldo-universal.apk');
   });
 
   test('Linux takes SHA-256 from the selected release asset', () {
-    const linux = Updates.linuxFile;
+    const linux = ReleaseCatalog.linuxFile;
     final digest = List.filled(32, 'b0').join();
-    final selected = Updates.pick(
+    final selected = ReleaseCatalog.pick(
       [
         _release(
           'v2.1.0',
@@ -140,9 +173,9 @@ void main() {
   });
 
   test('older Linux assets can still be opened from their release', () {
-    const linux = Updates.linuxFile;
+    const linux = ReleaseCatalog.linuxFile;
     for (final digest in [null, 'sha256:invalid', 'sha512:${'a' * 64}']) {
-      final selected = Updates.pick(
+      final selected = ReleaseCatalog.pick(
         [
           _release('v2.1.0', files: const [linux], digests: {linux: ?digest}),
         ],
@@ -154,7 +187,31 @@ void main() {
     }
   });
 
-  test('the notification installs the right APK', () async {
+  test('an unusable preferred asset leaves the HTTPS fallback available', () {
+    final update = ReleaseCatalog.pick(
+      [
+        {
+          'tag_name': 'v2.0',
+          'assets': [
+            {
+              'name': 'Caldo-arm64.apk',
+              'browser_download_url': 'http://example.invalid/preferred.apk',
+            },
+            {
+              'name': 'Caldo-universal.apk',
+              'browser_download_url': 'https://example.invalid/fallback.apk',
+            },
+          ],
+        },
+      ],
+      installed: '1.0',
+      names: ['Caldo-arm64.apk', 'Caldo-universal.apk'],
+    );
+
+    expect(update?.file, Uri.parse('https://example.invalid/fallback.apk'));
+  });
+
+  test('foreground checks and notifications share release selection', () async {
     const releases =
         'https://api.github.com/repos/EgorPanteleev/Caldo/releases';
     final recent = Uri.parse('$releases?per_page=20');
@@ -171,15 +228,33 @@ void main() {
     });
 
     SharedPreferences.setMockInitialValues({});
-    const channel = MethodChannel('caldo/updates');
+    const channel = _updatesChannel;
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    await _lifecycle(AppLifecycleState.resumed);
+    addTearDown(() => _lifecycle(AppLifecycleState.detached));
     final dir = Directory.systemTemp.createTempSync('caldo-update-test-');
     addTearDown(() => dir.deleteSync(recursive: true));
     final info = {'version': '2.51.0+42', 'abi': 'arm64-v8a', 'dir': dir.path};
     var pendingAction = false;
     final notices = <Map>[];
     final installs = <String>[];
+    messenger.setMockMethodCallHandler(_downloadsChannel, (call) async {
+      switch (call.method) {
+        case 'current':
+          return null;
+        case 'begin':
+          final version = call.arguments['version'];
+          final file = File('${dir.path}/Caldo-$version.apk');
+          expect(file.existsSync(), isTrue);
+          return {'path': file.path};
+        default:
+          fail('Unexpected download method ${call.method}');
+      }
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(_downloadsChannel, null),
+    );
     messenger.setMockMethodCallHandler(channel, (call) async {
       switch (call.method) {
         case 'info':
@@ -207,7 +282,7 @@ void main() {
     });
 
     await HttpOverrides.runZoned(() async {
-      expect(await updates.check(), isNull);
+      expect(await updates.check(), UpdateCheck.failed);
       await updates.look();
       expect(client.requests, isEmpty);
 
@@ -280,11 +355,270 @@ void main() {
       expect(installs, [apk.path, apk.path]);
       expect(notices.last, isEmpty);
       expect(updates.offered.value, isNull);
+
+      // Settings bypasses the automatic gap, but joins an active check.
+      final beforeManual = client.requests.length;
+      final automatic = updates.look(force: true);
+      expect(await updates.check(), UpdateCheck.current);
+      expect(await automatic, isNull);
+      expect(client.requests, hasLength(beforeManual + 1));
+
+      // A transient server failure gets one retry. A compatible new
+      // release found that way is offered through the normal prompt.
+      client.nextReplies.add(HttpStatus.serviceUnavailable);
+      client.replies[recent] = [_release('v2.53.0')];
+      expect(await updates.check(), UpdateCheck.available);
+      final recovered = updates.available.value!;
+      expect(recovered.version, '2.53.0');
+      expect(client.requests, hasLength(beforeManual + 3));
+
+      for (final failure in [
+        HttpStatus.tooManyRequests,
+        {'message': 'Invalid response'},
+        [null],
+      ]) {
+        final beforeFailure = client.requests.length;
+        client.replies[recent] = failure;
+        expect(await updates.check(), UpdateCheck.failed);
+        expect(client.requests, hasLength(beforeFailure + 1));
+        expect(updates.available.value, same(recovered));
+        expect(updates.offered.value, same(recovered));
+        expect(notices.last['version'], '2.53.0');
+      }
+
+      final beforeOutage = client.requests.length;
+      client.replies[recent] = HttpStatus.serviceUnavailable;
+      expect(await updates.check(), UpdateCheck.failed);
+      expect(client.requests, hasLength(beforeOutage + 2));
+      expect(updates.available.value, same(recovered));
     }, createHttpClient: (_) => client);
   });
 
+  testWidgets('a hidden app leaves the transfer with Android', (tester) async {
+    final updates = Updates.forTesting();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const path = '/cache/updates/Caldo-2.9.8.apk';
+    const url = 'https://example.com/Caldo-arm64.apk';
+    final calls = <String>[];
+    String? requestedUrl;
+    String? installedPath;
+    var completed = false;
+    messenger.setMockMethodCallHandler(_downloadsChannel, (call) async {
+      calls.add(
+        call.arguments is Map && call.arguments['id'] != null
+            ? '${call.method}:${call.arguments['id']}'
+            : call.method,
+      );
+      switch (call.method) {
+        case 'begin':
+          requestedUrl = call.arguments['url'] as String;
+          return {'id': 42};
+        case 'status':
+          return completed ? {'path': path} : {'progress': 0.25};
+        case 'clear':
+          return null;
+        default:
+          fail('Unexpected download method ${call.method}');
+      }
+    });
+    messenger.setMockMethodCallHandler(_updatesChannel, (call) async {
+      calls.add(call.method);
+      installedPath = call.arguments['path'] as String;
+      return 'started';
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(_downloadsChannel, null);
+      messenger.setMockMethodCallHandler(_updatesChannel, null);
+    });
+    await _lifecycle(AppLifecycleState.resumed);
+    final update = Update('2.9.8', Uri.parse(url));
+    final waiting = updates.start(update);
+    await tester.pump();
+    expect(updates.progress.value, 0.25);
+    expect(requestedUrl, url);
+    await _lifecycle(AppLifecycleState.paused);
+
+    completed = true;
+    await tester.pump(const Duration(seconds: 5));
+    await updates.start(update);
+    expect(calls, ['begin', 'status:42']);
+
+    await _lifecycle(AppLifecycleState.resumed);
+    await tester.pump();
+    await waiting;
+    expect(calls, ['begin', 'status:42', 'status:42', 'install', 'clear:42']);
+    expect(installedPath, path);
+    expect(updates.progress.value, isNull);
+    expect(updates.hitch.value, isNull);
+  });
+
+  for (final alreadyInstalled in [false, true]) {
+    testWidgets(
+      alreadyInstalled
+          ? 'a fresh app clears a download for its installed version'
+          : 'a fresh app picks up the queued APK and keeps install permission flow',
+      (tester) async {
+        final updates = Updates.forTesting();
+        final messenger = tester.binding.defaultBinaryMessenger;
+        const path = '/cache/updates/Caldo-2.9.8.apk';
+        final calls = <String>[];
+        String? installedPath;
+        messenger.setMockMethodCallHandler(_downloadsChannel, (call) async {
+          calls.add(
+            call.arguments is Map && call.arguments['id'] != null
+                ? '${call.method}:${call.arguments['id']}'
+                : call.method,
+          );
+          switch (call.method) {
+            case 'current':
+              return {
+                'id': 42,
+                'update': jsonEncode({
+                  'version': '2.9.8',
+                  'file': 'https://example.com/Caldo-arm64.apk',
+                  'urgent': false,
+                  'notes': [
+                    ['2.9.8', 'A fix'],
+                  ],
+                }),
+              };
+            case 'status':
+              return {'path': path};
+            case 'clear':
+              return null;
+            default:
+              fail('Unexpected download method ${call.method}');
+          }
+        });
+        messenger.setMockMethodCallHandler(_updatesChannel, (call) async {
+          calls.add(call.method);
+          if (call.method == 'info') {
+            return {'version': alreadyInstalled ? '2.9.8+123' : '2.9.7'};
+          }
+          installedPath = call.arguments['path'] as String;
+          return 'needs-permission';
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(_downloadsChannel, null);
+          messenger.setMockMethodCallHandler(_updatesChannel, null);
+          _updatesChannel.setMethodCallHandler(null);
+        });
+        await _lifecycle(AppLifecycleState.paused);
+        final timer = _enableUpdates(updates);
+        try {
+          await tester.pump();
+          if (alreadyInstalled) {
+            expect(calls, ['current', 'info', 'clear:42']);
+            expect(updates.offered.value, isNull);
+            expect(updates.progress.value, isNull);
+            return;
+          }
+          expect(calls, ['current', 'info']);
+          expect(await updates.check(), UpdateCheck.busy);
+          expect(updates.offered.value?.notes.single.text, 'A fix');
+          expect(updates.offered.value?.urgent, isFalse);
+
+          await _lifecycle(AppLifecycleState.resumed);
+          await tester.pump();
+          expect(calls, [
+            'current',
+            'info',
+            'status:42',
+            'install',
+            'clear:42',
+          ]);
+          expect(installedPath, path);
+          expect(updates.progress.value, isNull);
+          expect(updates.hitch.value, InstallHitch.allow);
+        } finally {
+          timer.cancel();
+        }
+      },
+    );
+  }
+
+  testWidgets('a retiring engine clears only the job it installed', (
+    tester,
+  ) async {
+    final old = Updates.forTesting();
+    final replacement = Updates.forTesting();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final oldInstall = Completer<String>();
+    final polled = <int>[];
+    final cleared = <int>[];
+    int? active = 1;
+    var ready = false;
+    messenger.setMockMethodCallHandler(_downloadsChannel, (call) async {
+      switch (call.method) {
+        case 'begin':
+          return {'id': active};
+        case 'current':
+          return {
+            'id': active,
+            'update': jsonEncode({
+              'version': '2.9.9',
+              'file': 'https://example.com/new.apk',
+              'urgent': false,
+              'notes': [],
+            }),
+          };
+        case 'status':
+          final id = call.arguments['id'] as int;
+          polled.add(id);
+          if (id == 1) return {'path': '/updates/old.apk'};
+          return ready ? {'path': '/updates/new.apk'} : {'progress': 0.25};
+        case 'clear':
+          final id = call.arguments['id'] as int;
+          cleared.add(id);
+          if (id == active) active = null;
+          return null;
+        default:
+          fail('Unexpected download method ${call.method}');
+      }
+    });
+    messenger.setMockMethodCallHandler(_updatesChannel, (call) async {
+      if (call.method == 'info') return {'version': '2.9.7'};
+      if (call.arguments['path'] == '/updates/old.apk') {
+        return oldInstall.future;
+      }
+      return 'started';
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(_downloadsChannel, null);
+      messenger.setMockMethodCallHandler(_updatesChannel, null);
+      _updatesChannel.setMethodCallHandler(null);
+    });
+    await _lifecycle(AppLifecycleState.resumed);
+    final retiring = old.start(
+      Update('2.9.8', Uri.parse('https://example.com/old.apk')),
+    );
+    await tester.pump();
+    expect(polled, [1]);
+
+    active = 2;
+    final timer = _enableUpdates(replacement);
+    try {
+      await tester.pump();
+      expect(replacement.progress.value, 0.25);
+      expect(polled, [1, 2]);
+
+      oldInstall.complete('started');
+      await retiring;
+      expect(cleared, [1]);
+      expect(active, 2);
+
+      ready = true;
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(polled, [1, 2, 2]);
+      expect(cleared, [1, 2]);
+      expect(replacement.hitch.value, isNull);
+    } finally {
+      timer.cancel();
+    }
+  });
+
   test('the newest release is offered, with every skipped one\'s notes', () {
-    final update = Updates.pick(
+    final update = ReleaseCatalog.pick(
       [
         _release('v2.10.0', body: 'Ten\r\n'),
         _release('v2.9.8', body: '<!-- priority: high -->\nNew:\n\n- Fix'),
@@ -308,23 +642,61 @@ void main() {
 
   test('nothing newer, or no file for this device, is no update', () {
     expect(
-      Updates.pick([_release('v2.9.6')], installed: '2.9.6', names: _phone),
-      isNull,
-    );
-    expect(
-      Updates.pick(
-        [_release('v2.9.7')],
+      ReleaseCatalog.pick(
+        [_release('v2.9.6')],
         installed: '2.9.6',
-        names: [Updates.linuxFile],
+        names: _phone,
       ),
       isNull,
     );
-    final plain = Updates.pick(
+    expect(
+      ReleaseCatalog.pick(
+        [_release('v2.9.7')],
+        installed: '2.9.6',
+        names: [ReleaseCatalog.linuxFile],
+      ),
+      isNull,
+    );
+    final plain = ReleaseCatalog.pick(
       [_release('v2.9.7', body: 'priority: high, in words')],
       installed: '2.9.6',
       names: _phone,
     )!;
     expect(plain.urgent, isFalse);
+  });
+
+  test('each device is offered its latest compatible stable release', () {
+    const linux = ReleaseCatalog.linuxFile;
+    final releases = [
+      _release('v2.10.0', body: '<!-- priority: high -->\nAndroid only'),
+      _release('v2.9.9', body: 'Both platforms', files: [linux, ..._phone]),
+      _release('v2.9.8', body: '<!-- priority: high -->\nEarlier fix'),
+      _release('v99.example', files: [linux]),
+    ];
+    final selected = ReleaseCatalog.pick(
+      releases,
+      installed: '2.9.7',
+      names: [linux],
+    )!;
+    expect(selected.version, '2.9.9');
+    expect(selected.notes.map((note) => note.text), [
+      'Both platforms',
+      'Earlier fix',
+    ]);
+    expect(selected.urgent, isTrue);
+    final afterFix = ReleaseCatalog.pick(
+      releases,
+      installed: '2.9.8',
+      names: [linux],
+    )!;
+    expect(afterFix.urgent, isFalse);
+    final android = ReleaseCatalog.pick(
+      releases,
+      installed: '2.9.8',
+      names: _phone,
+    )!;
+    expect(android.version, '2.10.0');
+    expect(android.urgent, isTrue);
   });
 
   test('Later puts off that version only, never an urgent one', () {
@@ -533,14 +905,14 @@ void main() {
     testWidgets('Update starts the installer flow and shows a failure', (
       tester,
     ) async {
-      const channel = MethodChannel('caldo/updates');
+      const channel = _downloadsChannel;
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       var attempts = 0;
       messenger.setMockMethodCallHandler(channel, (call) async {
-        expect(call.method, 'info');
+        expect(call.method, 'begin');
         attempts++;
-        return null;
+        throw PlatformException(code: 'update-download');
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       updates.offered.value = Update('2.9.7', file);

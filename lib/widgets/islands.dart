@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import 'control_motion.dart';
 import 'surface_box.dart';
 import 'surface_places.dart';
 
@@ -74,29 +75,184 @@ class Island extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Round past any height a piece of a head comes to, as the pills are.
-    if (!_track) return _shaped(context, BorderRadius.circular(99));
+    if (!_track) return _shaped(context, BorderRadius.circular(99), child);
     final height = heightOf(context);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: SizedBox(
         height: height,
-        child: _shaped(context, BorderRadius.circular(height / 2)),
+        child: _shaped(
+          context,
+          BorderRadius.circular(height / 2),
+          _IslandTrack(child: child),
+        ),
       ),
     );
   }
 
-  Widget _shaped(BuildContext context, BorderRadius shape) {
+  Widget _shaped(BuildContext context, BorderRadius shape, Widget contents) {
     Widget track = SurfaceBox(
       surface: Surface.islands,
       radius: shape,
       // Tabs run out under the round ends rather than past them.
-      child: ClipRRect(borderRadius: shape, child: child),
+      child: ClipRRect(borderRadius: shape, child: contents),
     );
     if (onGround && !SurfaceBox.drawnOf(context, Surface.islands).glass) {
       track = _OnGround(shape: shape, child: track);
     }
     return track;
   }
+}
+
+/// One pill for the track, behind all the labels. Its bounds are measured in
+/// scroll content coordinates so a drag of the row carries the pill with it.
+class _IslandTrack extends StatefulWidget {
+  final Widget child;
+
+  const _IslandTrack({required this.child});
+
+  @override
+  State<_IslandTrack> createState() => _IslandTrackState();
+}
+
+class _IslandTrackState extends State<_IslandTrack>
+    with SingleTickerProviderStateMixin {
+  final _stack = GlobalKey();
+  late final AnimationController _slide;
+  BuildContext? _tab;
+  BuildContext? _measuredTab;
+  ScrollPosition? _scroll;
+  Rect? _from;
+  Rect? _to;
+  bool _measureQueued = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _slide = AnimationController(vsync: this, value: 1);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _slide.duration = controlMotionOf(context);
+    if (_slide.duration == Duration.zero) _slide.value = 1;
+    _measureAfterLayout();
+  }
+
+  @override
+  void didUpdateWidget(_IslandTrack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _measureAfterLayout();
+  }
+
+  @override
+  void dispose() {
+    _slide.dispose();
+    super.dispose();
+  }
+
+  void _reportTab(BuildContext tab, bool selected) {
+    if (selected) {
+      _tab = tab;
+    } else if (identical(_tab, tab)) {
+      _tab = null;
+    } else {
+      return;
+    }
+    _measureAfterLayout();
+  }
+
+  void _measureAfterLayout() {
+    if (_measureQueued) return;
+    _measureQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measureQueued = false;
+      if (mounted) _measure();
+    });
+  }
+
+  double _scrollOffset(ScrollPosition? scroll) {
+    if (scroll == null || !scroll.hasPixels) return 0;
+    return scroll.axisDirection == AxisDirection.left
+        ? -scroll.pixels
+        : scroll.pixels;
+  }
+
+  Rect? get _bounds =>
+      Rect.lerp(_from, _to, Curves.easeOutCubic.transform(_slide.value));
+
+  void _measure() {
+    final tab = _tab;
+    final scroll = tab != null && tab.mounted
+        ? Scrollable.maybeOf(tab, axis: Axis.horizontal)?.position
+        : null;
+    final displacement = Offset(_scrollOffset(scroll), 0);
+    Rect? target;
+    if (scroll != null) {
+      final box = tab!.findRenderObject() as RenderBox;
+      final stack = _stack.currentContext!.findRenderObject() as RenderBox;
+      final origin = box.localToGlobal(Offset.zero, ancestor: stack);
+      // A focused list item can remain mounted outside the sliver.
+      if (origin.isFinite) target = (origin & box.size).shift(displacement);
+    }
+    if (target == _to && tab == _measuredTab && scroll == _scroll) return;
+    final before = _bounds?.shift(Offset(-_scrollOffset(_scroll), 0));
+    final slide = tab != _measuredTab && before != null && target != null;
+    setState(() {
+      _measuredTab = tab;
+      _scroll = scroll;
+      _to = target;
+      _from = slide ? before.shift(displacement) : target;
+    });
+    if (slide && _slide.duration != Duration.zero) {
+      _slide.forward(from: 0);
+    } else {
+      _slide.value = 1;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<Notification>(
+    onNotification: (notice) {
+      if (notice is SizeChangedLayoutNotification ||
+          notice is ScrollMetricsNotification ||
+          (notice is ScrollUpdateNotification && _to == null)) {
+        _measureAfterLayout();
+      }
+      return false;
+    },
+    child: Stack(
+      key: _stack,
+      fit: StackFit.expand,
+      children: [
+        if (_to != null)
+          ListenableBuilder(
+            listenable: Listenable.merge([_slide, _scroll]),
+            child: const IgnorePointer(
+              child: PillSurface(
+                surface: Surface.chips,
+                child: SizedBox.expand(),
+              ),
+            ),
+            builder: (_, child) => Positioned.fromRect(
+              rect: _bounds!.shift(Offset(-_scrollOffset(_scroll), 0)),
+              child: child!,
+            ),
+          ),
+        _IslandTrackScope(track: this, child: widget.child),
+      ],
+    ),
+  );
+}
+
+class _IslandTrackScope extends InheritedWidget {
+  final _IslandTrackState track;
+
+  const _IslandTrackScope({required this.track, required super.child});
+
+  @override
+  bool updateShouldNotify(_IslandTrackScope oldWidget) => false;
 }
 
 /// The ground as the screen has it — its colour and its effects — under a
@@ -187,9 +343,7 @@ class _RenderSpread extends RenderBox
   void performLayout() {
     final height = constraints.maxHeight;
     final tabs = getChildrenAsList();
-    // Each laid out at its own width first (a tab's pill builds by its
-    // constraints, so has no intrinsic width to ask), then again at its
-    // share.
+    // Lay each tab out at its own width first, then again at its share.
     final own = [
       for (final tab in tabs)
         (tab..layout(BoxConstraints(maxHeight: height), parentUsesSize: true))
@@ -232,6 +386,9 @@ class IslandTab extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
+  /// Draw the selection on the tab itself while a reorder is in progress.
+  final bool dragging;
+
   /// Said for the plus, which has no words of its own.
   final String? semanticLabel;
 
@@ -241,6 +398,7 @@ class IslandTab extends StatelessWidget {
     this.color,
     required this.selected,
     required this.onTap,
+    this.dragging = false,
   }) : semanticLabel = null;
 
   /// The tab that makes a new one: a plus and nothing else.
@@ -250,7 +408,8 @@ class IslandTab extends StatelessWidget {
     required String this.semanticLabel,
   }) : label = null,
        color = null,
-       selected = false;
+       selected = false,
+       dragging = false;
 
   @override
   Widget build(BuildContext context) {
@@ -260,6 +419,9 @@ class IslandTab extends StatelessWidget {
       shape: const StadiumBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        splashFactory: NoSplash.splashFactory,
+        highlightColor: Colors.transparent,
+        hoverColor: Colors.transparent,
         onTap: () {
           HapticFeedback.selectionClick();
           onTap();
@@ -309,19 +471,56 @@ class IslandTab extends StatelessWidget {
         ),
       ),
     );
-    return Semantics(
-      selected: selected,
-      button: true,
-      // As wide as it is made, in a [IslandRow]; its own width in a list.
-      child: LayoutBuilder(
-        builder: (context, box) => Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minWidth: box.minWidth),
-            child: selected
-                ? PillSurface(surface: Surface.chips, child: tab)
-                : tab,
-          ),
+    // The full share in an IslandRow, or the tab's own width in a list.
+    return LayoutBuilder(
+      builder: (context, box) => Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minWidth: box.minWidth),
+          child: _TabAnchor(selected: selected, dragging: dragging, child: tab),
         ),
+      ),
+    );
+  }
+}
+
+class _TabAnchor extends StatefulWidget {
+  final bool selected;
+  final bool dragging;
+  final Widget child;
+
+  const _TabAnchor({
+    required this.selected,
+    required this.dragging,
+    required this.child,
+  });
+
+  @override
+  State<_TabAnchor> createState() => _TabAnchorState();
+}
+
+class _TabAnchorState extends State<_TabAnchor> {
+  _IslandTrackState? _track;
+
+  @override
+  void deactivate() {
+    // A group picked up for reordering leaves a placeholder in the track.
+    _track?._reportTab(context, false);
+    _track = null;
+    super.deactivate();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _track = context.getInheritedWidgetOfExactType<_IslandTrackScope>()?.track;
+    final localPill = widget.dragging || _track == null;
+    _track?._reportTab(context, widget.selected && !localPill);
+    return SizeChangedLayoutNotifier(
+      child: Semantics(
+        selected: widget.selected,
+        button: true,
+        child: localPill && widget.selected
+            ? PillSurface(surface: Surface.chips, child: widget.child)
+            : widget.child,
       ),
     );
   }

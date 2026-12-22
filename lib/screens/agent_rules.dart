@@ -1,4 +1,4 @@
-part of 'agents_screen.dart';
+part of 'agent_catalog_screens.dart';
 
 /// The rules kept for agents: standing instructions written once and
 /// chosen for each chat on the new chat's form. Each is a name, to pick it
@@ -126,7 +126,7 @@ class _RuleRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _ruleName(S.of(context), rule),
+                  agentRuleName(S.of(context), rule),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -152,7 +152,7 @@ class _RuleRow extends StatelessWidget {
 }
 
 /// A rule's name, or its first line where it has none.
-String _ruleName(S s, AgentRule rule) {
+String agentRuleName(S s, AgentRule rule) {
   if (rule.name.trim().isNotEmpty) return rule.name.trim();
   final first = rule.body.trim().split('\n').first;
   return first.isEmpty ? s.untitledRule : first;
@@ -268,12 +268,12 @@ class _RuleScreenState extends State<RuleScreen> {
                     24 + KeyboardGap.of(context),
                   ),
                   children: [
-                    _Section(s.ruleName),
-                    _Field(controller: _name),
-                    _Section(s.ruleBody),
-                    _Field(controller: _body, hint: s.ruleBodyHint, lines: 16),
-                    _Section(s.ruleOpening),
-                    _Field(
+                    AgentFormSection(s.ruleName),
+                    AgentFormField(controller: _name),
+                    AgentFormSection(s.ruleBody),
+                    AgentFormField(controller: _body, hint: s.ruleBodyHint, lines: 16),
+                    AgentFormSection(s.ruleOpening),
+                    AgentFormField(
                       controller: _opening,
                       hint: s.ruleOpeningHint,
                       lines: 4,

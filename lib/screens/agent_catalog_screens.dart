@@ -1,0 +1,38 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' hide TextDirection;
+
+import '../l10n/strings.dart';
+import '../models/chat_context.dart' show bigContext, roughTokens;
+import '../models/context_file.dart' show isCaldoProjectInfo;
+import '../models/task_list.dart';
+import '../services/agents.dart';
+import '../theme/app_theme.dart';
+import '../theme/effects.dart';
+import '../utils/dates.dart';
+import '../widgets/background_surface.dart';
+import '../widgets/chat_usage.dart';
+import '../widgets/colour_selector.dart';
+import '../widgets/date_time_pickers.dart';
+import '../widgets/desk.dart';
+import '../widgets/markdown_text.dart';
+import '../widgets/popups.dart';
+import '../widgets/quick_add_bar.dart' show KeyboardGap;
+import '../widgets/screen_header.dart';
+import '../widgets/surface_places.dart';
+import 'agent_chat_widgets.dart';
+import 'agent_form_controls.dart';
+import 'agent_labels.dart';
+import 'chat_subscriptions.dart';
+import 'new_chat_screen.dart';
+
+part 'agent_accounts.dart';
+part 'agent_allow_sets.dart';
+part 'agent_allows.dart';
+part 'agent_context.dart';
+part 'agent_projects.dart';
+part 'agent_roles.dart';
+part 'agent_rules.dart';
+part 'agent_workers.dart';

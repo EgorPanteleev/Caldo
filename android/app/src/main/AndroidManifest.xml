@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Reminders are alarms: they have to survive a reboot, and they have to
          land at the minute the task is due rather than whenever the system
          next feels like waking up. USE_EXACT_ALARM is the calendar-app form of
@@ -22,6 +23,8 @@
          do if it says so here — and the user still has to allow Caldo to
          install apps, once, in settings. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- The in-app update prompt shows progress for the system download. -->
+    <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION"/>
     <!-- Events from the phone's own calendars are shown beside the tasks,
          read-only, once Settings has been asked to and the user has said
          yes. Nothing is ever written to them. -->
@@ -29,7 +32,16 @@
     <!-- The chat gallery asks for image access when the user opens it. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
+    <!-- The Gallery previews the camera. The camera plugin also supports
+         recording, but Caldo uses only its silent preview. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" tools:node="replace"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- The vault opens with a fingerprint (Vault.kt). Granted with the
          install; nothing is asked. -->
@@ -74,7 +86,7 @@
               android:resource="@style/NormalTheme"
               />
             <!-- An invite to make an account, caldo://invite/<code>, handed to
-                 Dart by MainActivity.launchRequest. Flutter's own deep
+                 Dart by WidgetLaunchChannel. Flutter's own deep
                  linking is off: it would push the link as a route. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
@@ -147,9 +159,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- The home-screen widget, and the service that hands it its rows.
-             The receiver also takes the widget's taps and its timed
-             redraws, so it is exported only as far as the launcher needs. -->
         <!-- Says an update from inside the app is in (SelfUpdate): Android
              will not let the app open itself again after replacing it. -->
         <receiver
@@ -162,6 +171,7 @@
 
         <receiver
             android:name=".TodayWidget"
+            android:label="@string/widget_schedule"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
@@ -169,6 +179,30 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/today_widget_info"/>
+        </receiver>
+
+        <receiver
+            android:name=".CalendarWidget"
+            android:label="@string/widget_calendar"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/calendar_widget_info"/>
+        </receiver>
+
+        <receiver
+            android:name=".ChatsWidget"
+            android:label="@string/widget_chats"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/chats_widget_info"/>
         </receiver>
 
         <!-- The Agents tab's pushes, drawn by the app itself (Push). -->

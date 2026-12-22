@@ -3,6 +3,7 @@ package com.igor.caldo
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -15,17 +16,17 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.RemoteViews
 import android.widget.TextView
-import org.json.JSONObject
+import com.igor.caldo.WidgetAgenda.Item
+import com.igor.caldo.WidgetAgenda.Run
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
 /**
- * The widget's runs, read from the copy the app leaves: Overdue, then Today,
- * Tomorrow and each later day with something on it — the order Schedule
- * reads in, and in each day the order Schedule shows it.
+ * The selected widget tab, read from the agenda copy in Schedule order.
+ * Calendar picks a single day. Tasks includes undated tasks at the end.
  *
  * Drawn straight into the widget rather than handed to a list. A widget's
  * list moves nothing: a card that changed place was rebound where it now
@@ -33,8 +34,8 @@ import java.util.TimeZone
  * whose rows were whole runs, tried next, swapped each run out whole behind
  * a "Loading…" flash. A plain layout is drawn over the one already on the
  * home screen, and each run and card is added under its own key
- * (`addStableView`), so the launcher keeps the views it has. The cost is
- * that the widget does not scroll.
+ * (`addStableView`), so the launcher keeps the views it has. On Android 12
+ * and up, those views live in a single scrollable list row.
  *
  * Keeping a view is not moving it, though. The launcher keeps the views
  * whose keys come in the order it already has them and takes out the ones
@@ -54,39 +55,13 @@ import java.util.TimeZone
  * (animator/widget_*.xml). The ink sinking and the title being crossed out
  * are started the same way.
  */
-class TodayWidgetRuns(private val context: Context, private val widget: Int) {
-    /**
-     * A run's heading as Schedule writes it (`DayHeader`): [word] on a
-     * badge — Today, Tomorrow, Overdue — and [date] beside it.
-     */
+class TodayWidgetRuns(
+    private val context: Context,
+    private val widget: Int,
+    private val appearance: WidgetAppearance,
+    private val calendarDay: LocalDate?,
+) {
     private data class Heading(val word: String?, val date: String?, val overdue: Boolean)
-
-    /**
-     * A run: its heading, a quiet [note] when it has nothing in it, and its
-     * cards. [key] is the run's own, the same from one drawing to the next,
-     * so the launcher keeps the views it had for it.
-     */
-    private data class Run(
-        val key: Long,
-        val heading: Heading,
-        val note: String?,
-        val items: List<Item>,
-    )
-
-    private data class Item(
-        val id: Long,
-        val title: String,
-        val minute: Int?,
-        /** Where a task with a length ends, in minutes from midnight. */
-        val end: Int?,
-        val done: Boolean,
-        val colour: Int,
-        /** Its time written in red, as the app writes an overdue task's. */
-        val late: Boolean,
-        val occurrence: String? = null,
-        /** Set for an event from the phone's calendars, which is no task. */
-        val event: PhoneEvents.Event? = null,
-    )
 
     private var rows: List<Run> = emptyList()
 
@@ -102,195 +77,54 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
     var nextLate: Long? = null
         private set
 
-    /** Reads the copy, as it is now, into runs. */
+    private var headings: Map<Long, Heading> = emptyMap()
+
     fun load() {
         nextLate = null
         val prefs = TodayWidget.prefs(context)
-        val copy = prefs.getString(TodayWidget.KEY, null) ?: run {
+        val snapshot = prefs.getString(TodayWidget.KEY, null)?.let(::WidgetSnapshot) ?: run {
             rows = emptyList()
             return
         }
         locale = TodayWidget.language(context)
         words = TodayWidget.speaking(context, locale)
-        val showDone = prefs.getBoolean(TodayWidget.KEY_SHOW_DONE, true)
-        val iso = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val now = Calendar.getInstance()
-        val today = iso.format(now.time)
-        val minuteNow = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-        val tomorrow = iso.format(
-            Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, 1) }.time,
-        )
+        val agenda = WidgetAgenda.project(
+            snapshot,
+            Calendar.getInstance(),
+            calendarDay,
+            prefs.getBoolean(TodayWidget.KEY_SHOW_DONE, true),
+            WidgetTaskActions.leaving,
+        ) { start, end -> PhoneEvents.between(context, start, end) }
+        rows = agenda.runs
+        nextLate = agenda.nextLate
 
-        // Worked out against today as it is now, not as it was when the copy
-        // was written: a copy from last night has yesterday's open tasks in
-        // what is this morning's backlog.
-        val overdue = mutableListOf<Item>()
-        val days = linkedMapOf<String, MutableList<Item>>()
-        val read = JSONObject(copy)
-        val tasks = read.getJSONArray("tasks")
-        for (i in 0 until tasks.length()) {
-            val task = tasks.getJSONObject(i)
-            val day = task.getString("day")
-            val minute = if (task.isNull("time")) null else task.getInt("time")
-            val done = task.getBoolean("done")
-            val item = Item(
-                id = task.getLong("id"),
-                title = task.getString("title"),
-                minute = minute,
-                end = if (task.isNull("end")) null else task.optInt("end"),
-                done = done,
-                occurrence = task.optString("occurrence").ifEmpty { null },
-                colour = task.getLong("colour").toInt(),
-                // `Task.isOverdue`: an earlier day, or a time today gone by —
-                // by the app's reckoning from the minute it is due, not the
-                // one after.
-                late = !done && (day < today || (day == today && minute != null && minute <= minuteNow)),
-            )
-            if (!done && day == today && minute != null && minute > minuteNow) {
-                val due = (now.clone() as Calendar).apply {
-                    set(Calendar.HOUR_OF_DAY, minute / 60)
-                    set(Calendar.MINUTE, minute % 60)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }.timeInMillis
-                nextLate = minOf(nextLate ?: due, due)
-            }
-            when {
-                // Shown while fading out of the run, though by then done.
-                day < today -> if (!item.done || item.id in leaving) overdue.add(item)
-                item.done && !showDone && item.id !in leaving -> {}
-                else -> days.getOrPut(day) { mutableListOf() }.add(item)
-            }
-        }
-
-        // A day's events go ahead of its tasks, as Schedule puts them, and a
-        // day with only events on it has a run of its own.
-        val events = eventsByDay(read.optJSONObject("events"), iso, today)
-        val all = (days.keys + events.keys).toSortedSet().associateWith {
-            events[it].orEmpty() + days[it].orEmpty()
-        }
-
-        // "Sat, 4 Oct", and the year as well when it is not this one, as
-        // `Dates.dayDate` writes it.
-        val label = SimpleDateFormat(TodayWidget.pattern(locale, "EEEdMMM", "EEE, d MMM"), locale)
-        val labelYear = SimpleDateFormat(TodayWidget.pattern(locale, "yEEEdMMM", "EEE, d MMM yyyy"), locale)
-        // A date-only label must also work when this zone skipped that day.
-        val civil = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        // Parse civil labels in UTC so they also work on days the local zone skipped.
         val utc = TimeZone.getTimeZone("UTC")
-        civil.timeZone = utc
-        label.timeZone = utc
-        labelYear.timeZone = utc
-        fun date(day: String) = TodayWidget.capitalised(
-            (if (day.take(4) == today.take(4)) label else labelYear).format(civil.parse(day)!!),
-            locale,
-        )
-        // A day's key is its date as a number, 20261102; the backlog's is 0.
-        fun key(day: String) = day.replace("-", "").toLong()
-        rows = buildList {
-            if (overdue.isNotEmpty()) {
-                val heading = Heading(words.getString(R.string.widget_overdue), null, overdue = true)
-                add(Run(0, heading, null, overdue))
-            }
-            // Today is said even when it is empty, once there is anything
-            // else to show: a list that opens on Tomorrow leaves today to be
-            // guessed at.
-            if (today !in all && (overdue.isNotEmpty() || all.isNotEmpty())) {
-                val heading = Heading(words.getString(R.string.widget_today), date(today), overdue = false)
-                add(Run(key(today), heading, words.getString(R.string.widget_nothing_today), emptyList()))
-            }
-            for ((day, items) in all) {
-                val word = when (day) {
-                    today -> words.getString(R.string.widget_today)
-                    tomorrow -> words.getString(R.string.widget_tomorrow)
-                    else -> null
+        val civil = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = utc }
+        val label = SimpleDateFormat(TodayWidget.pattern(locale, "EEEdMMM", "EEE, d MMM"), locale)
+            .apply { timeZone = utc }
+        val labelYear = SimpleDateFormat(TodayWidget.pattern(locale, "yEEEdMMM", "EEE, d MMM yyyy"), locale)
+            .apply { timeZone = utc }
+        headings = buildMap {
+            for (run in rows) {
+                val heading = run.heading ?: continue
+                val word = when (heading.badge) {
+                    WidgetAgenda.Badge.OVERDUE -> R.string.widget_overdue
+                    WidgetAgenda.Badge.TODAY -> R.string.widget_today
+                    WidgetAgenda.Badge.TOMORROW -> R.string.widget_tomorrow
+                    WidgetAgenda.Badge.UNDATED -> R.string.widget_no_date
+                    null -> null
                 }
-                add(Run(key(day), Heading(word, date(day), overdue = false), null, items))
-            }
-        }.let(::trimmed)
-    }
-
-    /**
-     * The phone's events for today and the agenda's days after it, by day,
-     * all-day ones first and then by when they start. Read here, as the
-     * widget is drawn, rather than from the copy: they change in other apps,
-     * and the copy only changes when Caldo does. The copy says whether they
-     * are wanted, and which calendars are left out ([wanted]).
-     *
-     * An all-day event is on every day it covers; a timed one on the day it
-     * starts, with its end written only when it ends that day.
-     */
-    private fun eventsByDay(
-        wanted: JSONObject?,
-        iso: SimpleDateFormat,
-        today: String,
-    ): Map<String, List<Item>> {
-        if (wanted == null || !wanted.optBoolean("on")) return emptyMap()
-        val hidden = wanted.optJSONArray("hidden")
-            ?.let { list -> (0 until list.length()).map { list.getString(it) }.toSet() }
-            .orEmpty()
-        val start = iso.parse(today)!!.time
-        val to = Calendar.getInstance().apply {
-            timeInMillis = start
-            add(Calendar.DAY_OF_MONTH, DAYS)
-        }.timeInMillis
-        // All-day events are stored at midnight UTC on their dates, which is
-        // the day before somewhere west of Greenwich: read off in UTC.
-        val utc = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-        val byDay = sortedMapOf<String, MutableList<Item>>()
-        fun put(day: String, item: Item) = byDay.getOrPut(day) { mutableListOf() }.add(item)
-        for (event in PhoneEvents.between(context, start, to)) {
-            if (event.calendar in hidden) continue
-            if (event.allDay) {
-                var at = event.begin
-                while (at < event.end) {
-                    val day = utc.format(Date(at))
-                    if (day >= today) put(day, eventItem(event, day, null, null))
-                    at += DAY_MS
+                val date = heading.day?.let { day ->
+                    val format = if (day.take(4) == agenda.today.take(4)) label else labelYear
+                    TodayWidget.capitalised(format.format(civil.parse(day)!!), locale)
                 }
-                continue
-            }
-            if (event.begin < start) continue
-            val from = Calendar.getInstance().apply { timeInMillis = event.begin }
-            val until = Calendar.getInstance().apply { timeInMillis = event.end }
-            val day = iso.format(from.time)
-            fun minute(at: Calendar) = at.get(Calendar.HOUR_OF_DAY) * 60 + at.get(Calendar.MINUTE)
-            val sameDay = iso.format(until.time) == day
-            put(day, eventItem(event, day, minute(from), if (sameDay) minute(until) else null))
-        }
-        for (items in byDay.values) items.sortBy { it.minute ?: -1 }
-        return byDay
-    }
-
-    private fun eventItem(event: PhoneEvents.Event, day: String, minute: Int?, end: Int?) = Item(
-        // Kept clear of the tasks' ids and the headings' negative keys, and
-        // one for each day an event is on.
-        id = EVENT_KEYS + (event.id % 100_000) * 1_000 + day.replace("-", "").toLong() % 1_000,
-        title = event.title,
-        minute = minute,
-        end = end,
-        done = false,
-        colour = event.colour,
-        late = false,
-        event = event,
-    )
-
-    /**
-     * The runs cut down to [MOST] cards: the list scrolls them, but it is
-     * one row, and every card in it is sent to the launcher whole each time
-     * the widget is drawn.
-     */
-    private fun trimmed(runs: List<Run>): List<Run> {
-        var left = MOST
-        return buildList {
-            for (run in runs) {
-                if (left <= 0) break
-                add(run.copy(items = run.items.take(left)))
-                left -= run.items.size
+                put(run.key, Heading(word?.let(words::getString), date, heading.badge == WidgetAgenda.Badge.OVERDUE))
             }
         }
     }
+
+    private fun note(run: Run) = if (run.emptyToday) words.getString(R.string.widget_nothing_today) else null
 
     val isEmpty get() = rows.isEmpty()
 
@@ -302,7 +136,7 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
         views.removeAllViews(container)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             for (run in rows) {
-                views.addView(container, heading(run))
+                headings[run.key]?.let { views.addView(container, heading(run, it)) }
                 for (item in run.items) {
                     views.addView(container, if (item.event != null) event(item) else item(item))
                 }
@@ -316,18 +150,20 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
         val laid = mutableListOf<Laid>()
         var top = 0
         for (run in rows) {
-            val head = heading(run)
-            laid += Laid(headingKey(run), head, top, leaving = false)
-            top += fit(head, width, "head|${run.heading.word}|${run.heading.date}|${run.note}")
+            headings[run.key]?.let { heading ->
+                val head = heading(run, heading)
+                laid += Laid(headingKey(run), head, top, leaving = false)
+                top += fit(head, width, "head|${heading.word}|${heading.date}|${note(run)}")
+            }
             for (item in run.items) {
                 val isEvent = item.event != null
                 val card = if (isEvent) event(item) else box(item)
-                val going = item.id in leaving
+                val going = item.taskKey in WidgetTaskActions.leaving
                 laid += Laid(item.id.toInt(), card, top, going)
                 val height = fit(
                     card,
                     width,
-                    "${if (isEvent) "event" else "card"}|${item.title}",
+                    "${if (isEvent) "event" else "card"}|${item.undated}|${item.title}",
                     crossed = !isEvent,
                 )
                 if (!going) top += height
@@ -371,25 +207,37 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
     /** A run's heading's key, kept clear of the cards' (task ids) and of -1, which is none. */
     private fun headingKey(run: Run) = -2 - run.key.toInt()
 
-    private fun heading(run: Run): RemoteViews {
+    private fun heading(run: Run, heading: Heading): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_heading)
-        val heading = run.heading
         if (heading.word == null) {
             views.setViewVisibility(R.id.widget_badge, View.GONE)
         } else {
             views.setViewVisibility(R.id.widget_badge, View.VISIBLE)
             views.setTextViewText(R.id.widget_badge, heading.word)
-            views.setInt(
-                R.id.widget_badge,
-                "setBackgroundResource",
-                if (heading.overdue) R.drawable.widget_badge_overdue else R.drawable.widget_badge,
-            )
-            views.setTextColor(R.id.widget_badge, if (heading.overdue) Color.WHITE else Color.BLACK)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setColorStateList(
+                    R.id.widget_badge, "setBackgroundTintList",
+                    ColorStateList.valueOf(if (heading.overdue) appearance.overdue else appearance.dayBadge),
+                )
+            } else {
+                views.setInt(
+                    R.id.widget_badge, "setBackgroundResource",
+                    when {
+                        heading.overdue -> R.drawable.widget_badge_overdue
+                        Color.luminance(appearance.ground) > 0.5 -> R.drawable.widget_badge_light_theme
+                        else -> R.drawable.widget_badge
+                    },
+                )
+            }
+            views.setTextColor(R.id.widget_badge, if (heading.overdue) Color.WHITE else appearance.ground)
         }
         views.setViewVisibility(R.id.widget_heading, if (heading.date == null) View.GONE else View.VISIBLE)
         views.setTextViewText(R.id.widget_heading, heading.date ?: "")
-        views.setViewVisibility(R.id.widget_note, if (run.note == null) View.GONE else View.VISIBLE)
-        views.setTextViewText(R.id.widget_note, run.note ?: "")
+        views.setTextColor(R.id.widget_heading, appearance.text)
+        views.setTextColor(R.id.widget_note, appearance.muted)
+        val note = note(run)
+        views.setViewVisibility(R.id.widget_note, if (note == null) View.GONE else View.VISIBLE)
+        views.setTextViewText(R.id.widget_note, note ?: "")
         return views
     }
 
@@ -442,7 +290,6 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
         // their part of the crossing out when it changes.
         val parts = intArrayOf(
             R.id.widget_ink,
-            R.id.widget_grain,
             R.id.widget_rim,
             R.id.widget_title,
             R.id.widget_title_done,
@@ -452,7 +299,7 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
         }
         setTextViewText(R.id.widget_title, row.title)
         setTextViewText(R.id.widget_title_done, crossedOut(row.title))
-        setBoolean(R.id.widget_card, "setEnabled", row.id !in leaving)
+        setBoolean(R.id.widget_card, "setEnabled", row.taskKey !in WidgetTaskActions.leaving)
         setCompoundButtonChecked(R.id.widget_tick, row.done)
         // Filled in on the list's intent, as a card in a list must be; the
         // box adds what it now shows.
@@ -473,9 +320,6 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
     private fun event(row: Item) = RemoteViews(context.packageName, R.layout.widget_event).apply {
         val event = row.event!!
         card(row)
-        // Before Android 12 the card cannot be clipped to its corners, and
-        // the grain would square them off (see layout/widget_task.xml).
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) setViewVisibility(R.id.widget_grain, View.GONE)
         setInt(R.id.widget_event_icon, "setColorFilter", row.colour)
         setTextViewText(R.id.widget_title, row.title)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -524,6 +368,7 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
     private fun RemoteViews.card(row: Item) {
         setInt(R.id.widget_ink, "setColorFilter", row.colour)
         setInt(R.id.widget_rim, "setColorFilter", row.colour)
+        setViewVisibility(R.id.widget_time, if (row.undated) View.GONE else View.VISIBLE)
         setTextViewText(
             R.id.widget_time,
             when {
@@ -533,7 +378,11 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
                 else -> "${time(row.minute)} – ${time(row.end)}"
             },
         )
-        setTextColor(R.id.widget_time, if (row.late) OVERDUE else MUTED)
+        setTextColor(R.id.widget_title, appearance.text)
+        if (row.event == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            setTextColor(R.id.widget_title_done, appearance.muted)
+        }
+        setTextColor(R.id.widget_time, if (row.late) appearance.overdue else appearance.muted)
     }
 
     private fun crossedOut(title: String) = SpannableString(title).apply {
@@ -560,7 +409,7 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
         setInt(R.id.widget_ink, "setImageAlpha", if (row.done) INK_DONE else INK)
         setInt(R.id.widget_rim, "setImageAlpha", if (row.done) RIM_DONE else RIM)
         setTextViewText(R.id.widget_title, if (row.done) crossedOut(row.title) else row.title)
-        setTextColor(R.id.widget_title, if (row.done) FAINT else TEXT)
+        setTextColor(R.id.widget_title, if (row.done) appearance.muted else appearance.text)
         setImageViewResource(
             R.id.widget_tick,
             if (row.done) R.drawable.widget_tick_done else R.drawable.widget_tick_open,
@@ -602,12 +451,6 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
     }
 
     companion object {
-        // The app's dark palette (`AppColors`).
-        private const val TEXT = 0xFFE9E9EB.toInt()
-        private const val MUTED = 0xFF9B9BA1.toInt()
-        private const val FAINT = 0xFF6A6A70.toInt()
-        private const val OVERDUE = 0xFFE05252.toInt()
-
         /**
          * The card's ink before Android 12, out of 255, as the app inks it
          * over the same black (`TaskCard.ink`, `doneInk`): 30% of the
@@ -624,15 +467,6 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
         private const val RIM = 143
         private const val RIM_DONE = 45
 
-        private const val MOST = 60
-
-        /** How many days past today events are read for: the agenda's. */
-        private const val DAYS = 31
-        private const val DAY_MS = 24 * 60 * 60 * 1000L
-
-        /** Where events' keys start, clear of any task's id. */
-        private const val EVENT_KEYS = 1_000_000_000L
-
         /**
          * Where each widget last laid out each heading and card, by key, so
          * what has moved can be drawn back there and slide. Held in memory:
@@ -647,12 +481,10 @@ class TodayWidgetRuns(private val context: Context, private val widget: Int) {
         /** What each widget last drew leaving, so only a new leaver closes up. */
         private val left = mutableMapOf<Int, Set<Int>>()
 
-        /**
-         * Tasks ticked on the widget that are fading out of the run they are
-         * in ([TodayWidget.tick]) — out of the backlog, or rolling on to
-         * another date — drawn in their place but taking no room.
-         */
-        val leaving: MutableSet<Long> = mutableSetOf()
+        fun forget(widget: Int) {
+            placed.remove(widget)
+            left.remove(widget)
+        }
 
         /**
          * `ListStyle`'s swatches, each with its row (see [box]). A colour

@@ -4,7 +4,8 @@ import 'dart:ui' show Brightness, Color;
 import 'package:flutter/foundation.dart';
 
 import 'app_theme.dart';
-import 'effects.dart';
+import 'effect_composition.dart';
+import 'effect_settings.dart';
 import 'pipeline.dart';
 import 'tweaks.dart';
 
@@ -42,6 +43,9 @@ class Look {
   /// The radius a card's corners are cut to.
   final double corners;
 
+  /// Whether selecting a tab fills its icon.
+  final bool fillSelectedTabIcons;
+
   /// The pipelines kept, in the order they were saved.
   final List<Pipeline> pipelines;
 
@@ -60,6 +64,7 @@ class Look {
     this.doneInk = 1,
     this.cardRim = 1,
     this.corners = 14,
+    this.fillSelectedTabIcons = true,
     this.pipelines = const [],
     Map<Surface, int> uses = const {},
     Map<Signal, int> signals = const {},
@@ -73,8 +78,10 @@ class Look {
   /// The look in force. Set by `SettingsProvider`, never elsewhere.
   static Look current = defaults;
 
-  /// What [toStorage] writes as `v`: 7 since the folders' tracks are the
-  /// islands, read in from `folders`. At 6 they became a surface of their
+  /// What [toStorage] writes as `v`: 8 since the message bar and usage
+  /// limit card took their settings from the surfaces they belonged to.
+  /// At 7 the folders' tracks became islands, read in from `folders`.
+  /// At 6 they became a surface of their
   /// own, not the fields'. At 5 a surface became a glass
   /// by its blur, not a switch of its own. At 4 the like surfaces were made one
   /// (the tab bar and the plus, the fields and the chat's, the menus for
@@ -83,7 +90,7 @@ class Look {
   /// colour was laid by a tint effect; before, the glass's fill and grain,
   /// the cards' frost and the grain's size were sliders of their own. All
   /// are read in ([Look.fromStorage]).
-  static const _version = 7;
+  static const _version = 8;
 
   static String _keyOf(Surface surface, Brightness brightness) =>
       '${brightness.name}.${surface.name}';
@@ -123,13 +130,15 @@ class Look {
   /// it, rather than over its own fill: whether they blur, where a blur
   /// reads what is under it ([Surface.frosts]).
   bool glassOf(Surface surface) =>
-      surface.frosts && Effects.glassy(effectsOf(surface));
+      surface.frosts && EffectComposition.glassy(effectsOf(surface));
 
   double stockFillOf(Surface surface, {List<Effect>? effects}) {
     final run = effects ?? effectsOf(surface);
-    final fill = surface.fillAs(glass: surface.frosts && Effects.glassy(run));
+    final fill = surface.fillAs(
+      glass: surface.frosts && EffectComposition.glassy(run),
+    );
     // An opaque stock tint would cover the lens as soon as it was added.
-    return surface.frosts && Effects.liquidGlass(run)
+    return surface.frosts && EffectComposition.liquidGlass(run)
         ? fill.clamp(0, 0.45)
         : fill;
   }
@@ -271,8 +280,7 @@ class Look {
   /// colour over the palette's ([Surface.owns]) is built of the palette as
   /// shipped; the rest of [p] as it stands, so a glass over a ground set to
   /// another colour is tinted with it, and the chips follow the fields.
-  /// The islands are built of it as shipped too: they were set apart
-  /// from the fields, so a field's colour is not theirs.
+  /// The islands and message bar use the shipped field colour as well.
   /// The outline's unset colour follows the effective field and muted text,
   /// and so does the picked tab's.
   Color stockIn(Surface surface, AppPalette p, Brightness brightness) {
@@ -280,7 +288,10 @@ class Look {
     if (surface == Surface.selection) {
       return p.tabSelection.withValues(alpha: stockFillOf(surface));
     }
-    final from = surface.owns || surface == Surface.islands
+    final from =
+        surface.owns ||
+            surface == Surface.islands ||
+            surface == Surface.messageBar
         ? Tweaks.instance.applyTo(
             brightness == Brightness.dark ? AppPalette.dark : AppPalette.light,
             brightness.name,
@@ -404,6 +415,7 @@ class Look {
     'v': _version,
     for (final MapEntry(:key, :value) in _fields.entries)
       if (value != defaults._fields[key]) key: value,
+    if (!fillSelectedTabIcons) 'fillSelectedTabIcons': false,
     if (_effectsJson case final effects when effects.isNotEmpty)
       'effects': effects,
     if (_colours.isNotEmpty) 'colours': _sortedColours,
@@ -482,6 +494,26 @@ class Look {
     }
     if (version < 6) _foldersOfFields(effects, colours, uses);
     if (version < 7) _islandsOfFolders(effects, colours, uses);
+    if (version < 8) {
+      _copySurface('field', 'messageBar', effects, colours, uses);
+      final fields = pipelines.where((p) => p.id == uses['field']).firstOrNull;
+      if (fields != null &&
+          fields.id == uses['messageBar'] &&
+          fields.opacity == null) {
+        // A pipeline base without an opacity used the Fields stock fill
+        // of 100%. Keep it as the message bar's fallback for that theme
+        // so the shared pipeline can keep each user's own opacity.
+        for (final brightness in Brightness.values) {
+          if (fields.baseOf(brightness) case final base?) {
+            colours.putIfAbsent(
+              _keyOf(Surface.messageBar, brightness),
+              base.toARGB32,
+            );
+          }
+        }
+      }
+      _copySurface('chatCards', 'usageLimit', effects, colours, uses);
+    }
     final ids = {for (final p in pipelines) p.id};
     final look = Look(
       colours: {
@@ -492,6 +524,7 @@ class Look {
       doneInk: read('doneInk', d.doneInk, 0, 4),
       cardRim: read('cardRim', d.cardRim, 0, 1.75),
       corners: read('corners', d.corners, 0, 28),
+      fillSelectedTabIcons: json['fillSelectedTabIcons'] != false,
       pipelines: pipelines,
       uses: {
         for (final surface in Surface.withEffects)
@@ -587,14 +620,22 @@ class Look {
     Map<String, List<Effect>> effects,
     Map<String, int> colours,
     Map<String, int> uses,
+  ) => _copySurface('field', 'folders', effects, colours, uses);
+
+  static void _copySurface(
+    String from,
+    String to,
+    Map<String, List<Effect>> effects,
+    Map<String, int> colours,
+    Map<String, int> uses,
   ) {
-    if (effects['field'] case final list?) {
-      effects.putIfAbsent('folders', () => list);
+    if (effects[from] case final list?) {
+      effects.putIfAbsent(to, () => list);
     }
-    if (uses['field'] case final int id) uses.putIfAbsent('folders', () => id);
+    if (uses[from] case final int id) uses.putIfAbsent(to, () => id);
     for (final b in Brightness.values) {
-      if (colours['${b.name}.field'] case final int colour) {
-        colours.putIfAbsent('${b.name}.folders', () => colour);
+      if (colours['${b.name}.$from'] case final int colour) {
+        colours.putIfAbsent('${b.name}.$to', () => colour);
       }
     }
   }
@@ -651,11 +692,11 @@ class Look {
       for (final e in run)
         if (e.kind == EffectKind.blur && e.number('brightness') != 1)
           Effect(EffectKind.luminosity, {'multiplier': e.number('brightness')})
-        else if (!Effects.glassy([e]))
+        else if (!EffectComposition.glassy([e]))
           e,
     ];
     List<Effect> made(List<Effect> run, bool? g) =>
-        switch ((g, Effects.glassy(run))) {
+        switch ((g, EffectComposition.glassy(run))) {
           (true, false) => [
             Effect(EffectKind.blur, const {'radius': 0.0}),
             ...run,
@@ -670,7 +711,7 @@ class Look {
     );
     // The way [surface] drew [run]: as switched or built, else by the run.
     bool wayOf(Surface surface, List<Effect> run) =>
-        glassOf(surface) ?? Effects.glassy(run);
+        glassOf(surface) ?? EffectComposition.glassy(run);
 
     for (final surface in Surface.withEffects) {
       final g = glassOf(surface);
@@ -822,6 +863,7 @@ class Look {
     double? doneInk,
     double? cardRim,
     double? corners,
+    bool? fillSelectedTabIcons,
     List<Pipeline>? pipelines,
     Map<Surface, int>? uses,
     Map<Signal, int>? signals,
@@ -832,6 +874,7 @@ class Look {
     doneInk: doneInk ?? this.doneInk,
     cardRim: cardRim ?? this.cardRim,
     corners: corners ?? this.corners,
+    fillSelectedTabIcons: fillSelectedTabIcons ?? this.fillSelectedTabIcons,
     pipelines: pipelines ?? this.pipelines,
     uses: uses ?? _uses,
     signals: signals ?? _signals,
@@ -843,6 +886,7 @@ class Look {
       jsonEncode(other._effectsJson) == jsonEncode(_effectsJson) &&
       mapEquals(other._colours, _colours) &&
       mapEquals(other._fields, _fields) &&
+      other.fillSelectedTabIcons == fillSelectedTabIcons &&
       listEquals(other.pipelines, pipelines) &&
       mapEquals(other._uses, _uses) &&
       mapEquals(other._signals, _signals);
@@ -850,6 +894,7 @@ class Look {
   @override
   int get hashCode => Object.hash(
     Object.hashAll(_fields.values),
+    fillSelectedTabIcons,
     jsonEncode(_effectsJson),
     jsonEncode(_sortedColours),
     jsonEncode(_pipelinesJson),

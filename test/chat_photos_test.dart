@@ -1,0 +1,298 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:caldo/models/task.dart';
+import 'package:caldo/services/agents.dart';
+import 'package:caldo/services/attachments.dart';
+import 'package:caldo/services/chat_files.dart';
+import 'package:caldo/widgets/talk_view.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:path/path.dart' as p;
+import 'package:supabase/supabase.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('caldo/backup');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final portrait = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAABQAAAAoCAIAAABxU02MAAAAJElEQVR4nGMICW8gGzGMah7V'
+    'PKp5VPOo5lHNo5pHNY9qJhcBAGZzpo4L92TVAAAAAElFTkSuQmCC',
+  );
+  final landscape = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAJElEQVR4nGMICW8YEMQwavGo'
+    'xaMWj1o8avGoxaMWj1o8ciwGAOR0po4n7NN/AAAAAElFTkSuQmCC',
+  );
+  final root = Directory.systemTemp.createTempSync('caldo-chat-photos');
+  messenger.setMockMethodCallHandler(channel, (_) async => root.path);
+  tearDownAll(() async {
+    messenger.setMockMethodCallHandler(channel, null);
+    await root.delete(recursive: true);
+  });
+
+  Future<SupabaseClient> signIn(
+    String server,
+    String user,
+    MockClientHandler handle,
+  ) async {
+    final client = SupabaseClient(
+      server,
+      'anon',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+      httpClient: MockClient(handle),
+    );
+    addTearDown(client.dispose);
+    await client.auth.recoverSession(
+      jsonEncode({
+        'access_token': 'token',
+        'token_type': 'bearer',
+        'user': {'id': user},
+      }),
+    );
+    return client;
+  }
+
+  test(
+    'attachment dimensions follow the image header and JPEG orientation',
+    () {
+      expect(ChatFiles.shapeOf(landscape), (width: 40, height: 20));
+      expect(ChatFiles.shapeOf(portrait.sublist(0, 20)), isNull);
+      final jpeg = Uint8List.fromList([
+        0xFF, 0xD8,
+        0xFF, 0xE1, 0, 34, // EXIF block
+        ...'Exif'.codeUnits, 0, 0,
+        0x49, 0x49, 42, 0, 8, 0, 0, 0, // little-endian TIFF
+        1, 0, // one entry in the first IFD
+        0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, // orientation 6
+        0, 0, 0, 0,
+        0xFF, 0xC0, 0, 8, 8, 0, 20, 0, 40, 0, // stored 40 × 20
+      ]);
+      expect(ChatFiles.shapeOf(jpeg), (width: 20, height: 40));
+      expect(ChatFiles.shapeOf(jpeg.sublist(0, jpeg.length - 1)), isNull);
+      expect(ChatFiles.shapeIn({'width': 0, 'height': 40}), isNull);
+      expect(ChatFiles.shapeIn({'width': '20', 'height': 40}), isNull);
+    },
+  );
+
+  test('a picked photo is sized locally before its upload finishes', () async {
+    final uploads = <Completer<http.Response>>[
+      Completer<http.Response>(),
+      Completer<http.Response>(),
+    ];
+    final deliveries = <Map>[];
+    var started = 0;
+    final client = await signIn('https://local.invalid', 'me', (request) async {
+      if (request.method == 'POST' &&
+          request.url.path.startsWith('/storage/v1/object/')) {
+        return uploads[started++].future;
+      }
+      if (request.url.path == '/rest/v1/chat_in') {
+        deliveries.add(jsonDecode(request.body) as Map);
+        return http.Response('', 201, request: request);
+      }
+      fail('Unexpected request ${request.method} ${request.url.path}');
+    });
+    final agents = Agents.instance..clientForTest = client;
+    final attachments = Attachments.instance;
+    final oldDir = attachments.dir;
+    attachments.dir = p.join(root.path, 'picked');
+    addTearDown(() {
+      attachments.dir = oldDir;
+      agents.clientForTest = null;
+    });
+    const photo = Attachment(
+      file: 'one/portrait.png',
+      name: 'portrait.png',
+      mime: 'image/png',
+      size: 95,
+    );
+    final picked = attachments.fileOf(photo)!;
+    await picked.parent.create(recursive: true);
+    await picked.writeAsBytes(portrait);
+
+    final feed = TalkFeed.held('outgoing', [], client: client);
+    addTearDown(feed.dispose);
+    final failed = agents.line('outgoing', '', over: feed, files: [photo]);
+    final failure = expectLater(failed, throwsA(isA<StorageException>()));
+    expect(feed.items, hasLength(1));
+    final showing = await feed.photo('outgoing/one');
+    expect(showing.size, const Size(20, 40));
+    expect(showing.image, isA<FileImage>());
+    expect(deliveries, isEmpty);
+    uploads[0].complete(http.Response('{"message":"unavailable"}', 500));
+    await failure;
+    expect(feed.items, isEmpty);
+    expect(deliveries, isEmpty);
+
+    final retry = agents.line('outgoing', '', over: feed, files: [photo]);
+    uploads[1].complete(http.Response('{"Key":"me/outgoing/one"}', 200));
+    await retry;
+    expect(started, 2);
+    expect(deliveries.single['files'], [
+      {
+        'key': 'outgoing/one',
+        'name': 'portrait.png',
+        'mime': 'image/png',
+        'size': 95,
+        'width': 20,
+        'height': 40,
+      },
+    ]);
+    await picked.delete();
+    final reopened = TalkFeed.held('outgoing', [], client: client);
+    addTearDown(reopened.dispose);
+    expect((await reopened.photo('outgoing/one')).size, const Size(20, 40));
+  });
+
+  test(
+    'a downloaded photo survives reopening and is scoped to its owner',
+    () async {
+      const server = 'https://remote.invalid';
+      const key = 'photo-chat/photo';
+      var downloads = 0;
+      final client = await signIn(server, 'me', (request) async {
+        expect(request.url.path, '/storage/v1/object/chat-files/me/$key');
+        downloads++;
+        return http.Response.bytes(landscape, 200);
+      });
+      final feed = TalkFeed.held('photo-chat', [], client: client);
+      addTearDown(feed.dispose);
+      final first = await feed.photo(key);
+      expect(first.size, const Size(40, 20));
+      expect(first.image, isA<FileImage>());
+      expect(downloads, 1);
+
+      final offline = await signIn(server, 'me', (_) async {
+        fail('A photo already on disk should open offline');
+      });
+      final reopened = TalkFeed.held('photo-chat', [], client: offline);
+      addTearDown(reopened.dispose);
+      expect(reopened.knownPhoto(key)?.size, const Size(40, 20));
+      expect((await reopened.photo(key)).image, first.image);
+      await expectLater(reopened.photo('other-chat/photo'), throwsStateError);
+
+      for (final (host, user) in [
+        (server, 'other'),
+        ('https://other.invalid', 'me'),
+      ]) {
+        final other = await signIn(host, user, (request) async {
+          expect(request.url.path, '/storage/v1/object/chat-files/$user/$key');
+          return http.Response.bytes(portrait, 200);
+        });
+        final otherFeed = TalkFeed.held('photo-chat', [], client: other);
+        addTearDown(otherFeed.dispose);
+        expect(otherFeed.knownPhoto(key), isNull);
+        expect((await otherFeed.photo(key)).size, const Size(20, 40));
+      }
+    },
+  );
+
+  testWidgets('photo reserves space and can reopen an evicted original', (
+    tester,
+  ) async {
+    const key = 'eviction/photo';
+    const name = 'photo.png';
+    final initial = Completer<http.Response>();
+    final replacement = Completer<http.Response>();
+    var downloads = 0;
+    final client = (await tester.runAsync(
+      () => signIn('https://eviction.invalid', 'me', (request) async {
+        expect(request.url.path, '/storage/v1/object/chat-files/me/$key');
+        if (++downloads == 1) return initial.future;
+        return replacement.future;
+      }),
+    ))!;
+    final feed = TalkFeed.held('eviction', const [
+      ChatItem(
+        id: 'm1',
+        seq: 1,
+        kind: 'text',
+        body: {
+          'files': [
+            {
+              'key': key,
+              'name': name,
+              'mime': 'image/png',
+              'width': 40,
+              'height': 20,
+            },
+          ],
+        },
+      ),
+    ], client: client);
+    addTearDown(feed.dispose);
+
+    Finder decodedIn(Finder parent) => find.descendant(
+      of: parent,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is RawImage && widget.image != null,
+      ),
+    );
+    Future<void> waitFor(bool Function() ready) async {
+      for (var i = 0; i < 100 && !ready(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+      expect(ready(), isTrue);
+    }
+
+    final photo = find.byWidgetPredicate(
+      (widget) => widget is Image && widget.semanticLabel == name,
+    );
+    final viewer = find.byType(Dialog);
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
+          ),
+        ),
+      );
+      await waitFor(() => downloads == 1);
+      expect(photo, findsNothing);
+      final loadingFrame = find
+          .ancestor(
+            of: find.byIcon(Icons.image_outlined),
+            matching: find.byType(Stack),
+          )
+          .first;
+      final reserved = tester.getSize(loadingFrame);
+      expect(reserved.aspectRatio, closeTo(1.91, 0.001));
+
+      initial.complete(http.Response.bytes(landscape, 200));
+      await waitFor(() => decodedIn(photo).evaluate().isNotEmpty);
+      expect(tester.getSize(photo), reserved);
+      expect(tester.widget<Image>(photo).fit, BoxFit.cover);
+      expect(downloads, 1);
+
+      // Simulate the cache removing this entry while Flutter still has the
+      // thumbnail's decoded frame on screen.
+      final cached = feed.knownPhoto(key)!.image as FileImage;
+      await cached.file.delete();
+      expect(decodedIn(photo), findsOneWidget);
+
+      await tester.tap(photo);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await waitFor(() => downloads == 2);
+      expect(decodedIn(viewer), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      replacement.complete(http.Response.bytes(landscape, 200));
+      final fullSize = find.descendant(of: viewer, matching: photo);
+      await waitFor(
+        () =>
+            decodedIn(fullSize).evaluate().isNotEmpty &&
+            find.byType(CircularProgressIndicator).evaluate().isEmpty,
+      );
+      expect(find.byIcon(Icons.broken_image_outlined), findsNothing);
+      expect(await cached.file.exists(), isTrue);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+}

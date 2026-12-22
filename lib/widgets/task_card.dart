@@ -23,17 +23,9 @@ import 'special_days.dart';
 import 'surface_box.dart';
 import 'task_menu.dart';
 
-/// A task as it appears under the calendar: a card inked with its list's
-/// colour, carrying a tick, the title and when it is due.
-///
-/// The card is a pane of tinted glass: a little under a third of the
-/// list's colour and a rim of the colour itself; its grain went with the
-/// rest (2026-12-07). Picked from mock-ups over a deeper ink, which read as a slab of
-/// muddy navy once a day held several cards of one group. Left translucent
-/// rather than mixed into one named colour, so a card is inked by the
-/// ground it actually sits on — the calendar's day panel is a grey, the
-/// agenda and the day card are black, and a card worked out against the
-/// wrong one of those is a card darker than the sheet under it.
+/// A task's checkbox, title and details. On Schedule the rows share a
+/// day panel. Elsewhere each card's glass is tinted over the surface
+/// it sits on.
 class TaskCard extends StatelessWidget {
   /// The room a card leaves around itself, and the corners it is cut to.
   /// Out here because a card being carried is backed in its own shape, and
@@ -102,6 +94,9 @@ class TaskCard extends StatelessWidget {
   /// of it.
   final bool dense;
 
+  /// A row on the Schedule panel, which paints the shared background.
+  final bool schedule;
+
   const TaskCard({
     super.key,
     required this.task,
@@ -112,19 +107,17 @@ class TaskCard extends StatelessWidget {
     this.ticking = false,
     this.leaving = false,
     this.dense = false,
+    this.schedule = false,
   });
 
   /// The padding inside a card, and a dense one's.
   static const _inside = EdgeInsets.fromLTRB(14, 12, 14, 12);
   static const _insideDense = EdgeInsets.fromLTRB(14, 9, 14, 9);
 
-  /// "All day", or the time it is due, and the repeat rule if it has one. Not
-  /// the list it belongs to: the tick already wears that list's colour, and
-  /// under the calendar a day's tasks are usually all from the same one, so
-  /// the name was the same word under every card.
+  /// Schedule shows only the details beyond its day heading.
   String _subtitle(S s, bool h24, String? parent) {
     final parts = [
-      _when(s, h24),
+      if (!schedule || task.hasTime) _when(s, h24),
       if (task.repeat != Repeat.none) s.repeatName(task.repeat),
       // What a subtask is part of, last: cut short before the time is.
       if (parent != null) '↳ ${parent.trim()}',
@@ -145,9 +138,9 @@ class TaskCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final selection = Selection.maybeOf(context);
     if (selection == null) return _build(context, null);
-    return ListenableBuilder(
-      listenable: selection,
-      builder: (context, _) => _build(context, selection),
+    return Selector<Selection, (bool, bool)>(
+      selector: (_, selection) => (selection.active, selection.has(task)),
+      builder: (context, _, _) => _build(context, selection),
     );
   }
 
@@ -182,7 +175,7 @@ class TaskCard extends StatelessWidget {
       curve: Curves.easeOut,
       style: TextStyle(
         color: faded ? p.faint : p.text,
-        fontSize: dense ? 15 : 15.5,
+        fontSize: schedule ? 16 : (dense ? 15 : 15.5),
         fontWeight: FontWeight.w500,
         decoration: faded ? TextDecoration.lineThrough : null,
         decorationColor: p.faint,
@@ -202,205 +195,227 @@ class TaskCard extends StatelessWidget {
         ? const InProgressBadge()
         : null;
 
-    final card = Padding(
-      padding: TaskCard.margin,
-      child: CardGlass(
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            onLongPress: onLongPress,
-            // A right click opens what can be done with it. Not while cards
-            // are being picked out: those are dealt with together.
-            onSecondaryTapUp: onDesktop && !selecting
-                ? (details) =>
-                      showTaskMenu(context, details.globalPosition, task)
-                : null,
-            borderRadius: BorderRadius.circular(TaskCard.radius),
-            child: AnimatedContainer(
-              // Ticked off, a card sinks over a moment rather than between two
-              // frames: the point of the gesture is seeing it happen.
-              duration: _settle,
-              curve: Curves.easeOut,
-              padding: dense ? _insideDense : _inside,
-              decoration: CardPane(
-                // A done task sinks most of the way back into the ground rather
-                // than keeping its place in the run.
-                ink: color.withValues(
-                  alpha: faded
-                      ? TaskCard.doneInkOf(TaskCard.doneInk)
-                      : TaskCard.inkOf(TaskCard.ink + (picked ? 0.1 : 0)),
-                ),
-                // A picked-out card is lit in its own colour: a soft glow
-                // round it, outside only — under the translucent ink a
-                // shadow would cloud the card itself.
-                glow: color.withValues(alpha: picked ? 0.5 : 0),
+    Widget fullHead(Widget tick, Widget? count) {
+      final subtitle = _subtitle(
+        S.of(context),
+        MediaQuery.alwaysUse24HourFormatOf(context),
+        // Read, not watched: the card is built again with its run.
+        Provider.of<TaskProvider?>(context, listen: false)?.parentTitleOf(task),
+      );
+      final time = subtitle.isEmpty
+          ? null
+          : Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: task.isOverdue ? AppColors.overdue : p.muted,
+                fontSize: 12.5,
               ),
-              // The rim is the task's colour, the edge of the pane; picked
-              // out, it is lifted towards white rather than turned white: a
-              // white box round a violet card read as a frame put on it,
-              // where this reads as the card itself lit up. In front rather
-              // than a border of the card's own, which would take its width
-              // out of what is inside and shift the title.
-              foregroundDecoration: BoxDecoration(
-                border: Border.all(
-                  color: picked
-                      ? Color.lerp(color, Colors.white, 0.4)!
-                      : TaskCard.rimOf(color, faded: faded),
-                  width: 1.5,
-                ),
-                borderRadius: BorderRadius.circular(TaskCard.radius),
+            );
+      final attachment = task.attachments.isEmpty
+          ? null
+          : AttachmentMark(count: task.attachments.length, color: p.muted);
+      final agentLabel = ClaudeMark.of(task);
+      final agent = agentLabel == null
+          ? null
+          : ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 160),
+              child: ClaudeMark(
+                label: agentLabel,
+                color: p.muted,
+                state: agentStands,
               ),
-              child: _WithChecklist(
-                // Keyed by task: a reorderable list hands a card's state to
-                // another task when it reorders, and a checklist left open
-                // belongs to the task it was opened on.
-                key: ValueKey(('checklist', task.id)),
-                task: task,
-                color: color,
-                onTick: onToggle,
-                // While tasks are being picked out the tick picks this one
-                // out, which leaves nothing for its steps to hold back.
-                holdsBack: !selecting,
-                head: (tick, count) => dense
-                    ? Row(
-                        children: [
-                          tick,
-                          const SizedBox(width: 14),
-                          Expanded(child: title),
-                          if (started != null) ...[
-                            const SizedBox(width: 8),
-                            started,
-                          ],
-                          if (count != null) ...[
-                            const SizedBox(width: 8),
-                            count,
-                          ],
+            );
+      final details = [?started, ?time, ?attachment, ?agent, ?count];
+      return Row(
+        children: [
+          tick,
+          SizedBox(width: schedule ? 4 : 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                title,
+                if (details.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  if (schedule)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: details,
+                    )
+                  else
+                    Row(
+                      children: [
+                        if (started != null) ...[
+                          started,
+                          const SizedBox(width: 8),
+                        ],
+                        if (time != null) Flexible(child: time),
+                        if (attachment != null) ...[
+                          const SizedBox(width: 8),
+                          attachment,
+                        ],
+                        if (agent != null) ...[const SizedBox(width: 8), agent],
+                        if (count != null) ...[
                           const SizedBox(width: 10),
-                          // The time alone: the repeat rule is a mark, not
-                          // words, so a long rule cannot eat into the title.
-                          if (task.repeat != Repeat.none) ...[
-                            Icon(Icons.repeat, size: 14, color: p.faint),
-                            const SizedBox(width: 4),
-                          ],
-                          if (task.attachments.isNotEmpty) ...[
-                            AttachmentMark(
-                              count: task.attachments.length,
-                              color: p.faint,
-                            ),
-                            const SizedBox(width: 4),
-                          ],
-                          if (task.claude != null || task.agent != null) ...[
-                            Icon(
-                              Icons.auto_awesome,
-                              size: 14,
-                              color: agentStands == null
-                                  ? p.faint
-                                  : ClaudeMark.colourOf(p, agentStands),
-                            ),
-                            const SizedBox(width: 4),
-                          ],
-                          Text(
-                            _when(
-                              S.of(context),
-                              MediaQuery.alwaysUse24HourFormatOf(context),
-                            ),
-                            maxLines: 1,
-                            style: TextStyle(
-                              color: task.isOverdue
-                                  ? AppColors.overdue
-                                  : p.muted,
-                              fontSize: 12.5,
-                            ),
-                          ),
-                          if (flag != null) ...[const SizedBox(width: 8), flag],
+                          count,
                         ],
-                      )
-                    : Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          tick,
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                title,
-                                const SizedBox(height: 3),
-                                Row(
-                                  children: [
-                                    if (started != null) ...[
-                                      started,
-                                      const SizedBox(width: 8),
-                                    ],
-                                    Flexible(
-                                      child: Text(
-                                        _subtitle(
-                                          S.of(context),
-                                          MediaQuery.alwaysUse24HourFormatOf(
-                                            context,
-                                          ),
-                                          // Read, not watched: the card is
-                                          // built again with its run.
-                                          Provider.of<TaskProvider?>(
-                                            context,
-                                            listen: false,
-                                          )?.parentTitleOf(task),
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: task.isOverdue
-                                              ? AppColors.overdue
-                                              : p.muted,
-                                          fontSize: 12.5,
-                                        ),
-                                      ),
-                                    ),
-                                    if (task.attachments.isNotEmpty) ...[
-                                      const SizedBox(width: 8),
-                                      AttachmentMark(
-                                        count: task.attachments.length,
-                                        color: p.muted,
-                                      ),
-                                    ],
-                                    if (ClaudeMark.of(task)
-                                        case final label?) ...[
-                                      const SizedBox(width: 8),
-                                      // Never more than half the row: the
-                                      // day and time stay readable.
-                                      ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          maxWidth: 160,
-                                        ),
-                                        child: ClaudeMark(
-                                          label: label,
-                                          color: p.muted,
-                                          state: agentStands,
-                                        ),
-                                      ),
-                                    ],
-                                    if (count != null) ...[
-                                      const SizedBox(width: 10),
-                                      count,
-                                    ],
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (flag != null) ...[
-                            const SizedBox(width: 10),
-                            flag,
-                          ],
-                        ],
-                      ),
-              ),
+                      ],
+                    ),
+                ],
+              ],
             ),
           ),
-        ),
+          if (flag != null) ...[const SizedBox(width: 10), flag],
+          if (schedule) ...[
+            const SizedBox(width: 10),
+            AnimatedContainer(
+              key: taskCardStripeKey,
+              duration: _settle,
+              curve: Curves.easeOut,
+              width: 4,
+              height: 32,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: faded ? 0.4 : 1),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
+    final content = _WithChecklist(
+      // Keyed by task: a reorderable list hands a card's state to
+      // another task when it reorders, and a checklist left open
+      // belongs to the task it was opened on.
+      key: ValueKey(('checklist', task.id)),
+      task: task,
+      color: color,
+      onTick: onToggle,
+      // While tasks are being picked out the tick picks this one
+      // out, which leaves nothing for its steps to hold back.
+      holdsBack: !selecting,
+      neutralTick: schedule,
+      head: (tick, count) => dense
+          ? Row(
+              children: [
+                tick,
+                const SizedBox(width: 14),
+                Expanded(child: title),
+                if (started != null) ...[const SizedBox(width: 8), started],
+                if (count != null) ...[const SizedBox(width: 8), count],
+                const SizedBox(width: 10),
+                // The time alone: the repeat rule is a mark, not
+                // words, so a long rule cannot eat into the title.
+                if (task.repeat != Repeat.none) ...[
+                  Icon(Icons.repeat, size: 14, color: p.faint),
+                  const SizedBox(width: 4),
+                ],
+                if (task.attachments.isNotEmpty) ...[
+                  AttachmentMark(
+                    count: task.attachments.length,
+                    color: p.faint,
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                if (task.claude != null || task.agent != null) ...[
+                  Icon(
+                    Icons.auto_awesome,
+                    size: 14,
+                    color: agentStands == null
+                        ? p.faint
+                        : ClaudeMark.colourOf(p, agentStands),
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                Text(
+                  _when(
+                    S.of(context),
+                    MediaQuery.alwaysUse24HourFormatOf(context),
+                  ),
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: task.isOverdue ? AppColors.overdue : p.muted,
+                    fontSize: 12.5,
+                  ),
+                ),
+                if (flag != null) ...[const SizedBox(width: 8), flag],
+              ],
+            )
+          : fullHead(tick, count),
+    );
+
+    final surface = schedule
+        ? AnimatedContainer(
+            duration: _settle,
+            curve: Curves.easeOut,
+            padding: const EdgeInsets.fromLTRB(6, 6, 8, 6),
+            decoration: BoxDecoration(
+              color: picked ? p.panelHi : Colors.transparent,
+              borderRadius: BorderRadius.circular(radius),
+            ),
+            child: content,
+          )
+        : AnimatedContainer(
+            // Ticked off, a card sinks over a moment rather than between two
+            // frames: the point of the gesture is seeing it happen.
+            duration: _settle,
+            curve: Curves.easeOut,
+            padding: dense ? _insideDense : _inside,
+            decoration: CardPane(
+              // A done task sinks most of the way back into the ground rather
+              // than keeping its place in the run.
+              ink: color.withValues(
+                alpha: faded
+                    ? TaskCard.doneInkOf(TaskCard.doneInk)
+                    : TaskCard.inkOf(TaskCard.ink + (picked ? 0.1 : 0)),
+              ),
+              // A picked-out card is lit in its own colour: a soft glow
+              // round it, outside only — under the translucent ink a
+              // shadow would cloud the card itself.
+              glow: color.withValues(alpha: picked ? 0.5 : 0),
+            ),
+            // The rim is the task's colour, the edge of the pane; picked
+            // out, it is lifted towards white rather than turned white: a
+            // white box round a violet card read as a frame put on it,
+            // where this reads as the card itself lit up. In front rather
+            // than a border of the card's own, which would take its width
+            // out of what is inside and shift the title.
+            foregroundDecoration: BoxDecoration(
+              border: Border.all(
+                color: picked
+                    ? Color.lerp(color, Colors.white, 0.4)!
+                    : TaskCard.rimOf(color, faded: faded),
+                width: 1.5,
+              ),
+              borderRadius: BorderRadius.circular(TaskCard.radius),
+            ),
+            child: content,
+          );
+    final hitArea = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        // A right click opens what can be done with it. Not while cards
+        // are being picked out: those are dealt with together.
+        onSecondaryTapUp: onDesktop && !selecting
+            ? (details) => showTaskMenu(context, details.globalPosition, task)
+            : null,
+        borderRadius: BorderRadius.circular(radius),
+        child: surface,
       ),
     );
+    final card = schedule
+        ? hitArea
+        : Padding(
+            padding: margin,
+            child: CardGlass(child: hitArea),
+          );
 
     return TweenAnimationBuilder<double>(
       tween: Tween(end: leaving ? 0.0 : 1.0),
@@ -451,6 +466,7 @@ class _WithChecklist extends StatefulWidget {
 
   /// Whether open steps hold the tick back at all.
   final bool holdsBack;
+  final bool neutralTick;
   final Widget Function(Widget tick, Widget? count) head;
 
   const _WithChecklist({
@@ -459,6 +475,7 @@ class _WithChecklist extends StatefulWidget {
     required this.color,
     required this.onTick,
     required this.holdsBack,
+    required this.neutralTick,
     required this.head,
   });
 
@@ -504,6 +521,7 @@ class _WithChecklistState extends State<_WithChecklist> {
     final tick = _Tick(
       done: widget.task.done,
       color: widget.color,
+      neutral: widget.neutralTick,
       shakes: _heldBack,
       onTap: _tick,
     );
@@ -571,7 +589,10 @@ class _WithChecklistState extends State<_WithChecklist> {
               ? const SizedBox(width: double.infinity)
               : Padding(
                   // Lined up with the title: past the tick and its gap.
-                  padding: const EdgeInsets.only(left: 24 + 14, top: 6),
+                  padding: EdgeInsets.only(
+                    left: widget.neutralTick ? 44 + 4 : 24 + 14,
+                    top: 6,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -783,6 +804,7 @@ class InProgressBadge extends StatelessWidget {
 class _Tick extends StatefulWidget {
   final bool done;
   final Color color;
+  final bool neutral;
 
   /// Goes up by one each time a tap on the tick was held back, and the tick
   /// shakes its head once for each.
@@ -793,6 +815,7 @@ class _Tick extends StatefulWidget {
     required this.done,
     required this.color,
     this.shakes = 0,
+    this.neutral = false,
     required this.onTap,
   });
 
@@ -834,6 +857,49 @@ class _TickState extends State<_Tick> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    final color = widget.neutral ? p.muted : widget.color;
+    final size = widget.neutral ? 20.0 : 24.0;
+    final tick = AnimatedBuilder(
+      animation: Listenable.merge([_draw, _shake]),
+      builder: (context, _) {
+        // Three swings either way, dying out: a no, not a wobble.
+        final t = _shake.value;
+        final dx = 3.5 * math.sin(t * 6 * math.pi) * (1 - t);
+        // The square fills first and the stroke follows it in, so the two
+        // read as one movement rather than a fill with a mark dropped on
+        // top of it.
+        final fill = Curves.easeOut.transform(_draw.value);
+        final mark = Curves.easeOutCubic.transform(
+          ((_draw.value - 0.25) / 0.75).clamp(0.0, 1.0),
+        );
+        return Transform.translate(
+          offset: Offset(dx, 0),
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: fill),
+              borderRadius: BorderRadius.circular(widget.neutral ? 5 : 7),
+              // Outlined as the card is rimmed, so the square reads as
+              // drawn with the same pen as the card's edge rather than
+              // a brighter frame set on it.
+              border: Border.all(
+                color: widget.neutral ? p.faint : TaskCard.rimOf(color),
+                width: 1.5,
+              ),
+            ),
+            child: CustomPaint(
+              key: taskCardMarkKey,
+              painter: CheckMark(
+                progress: mark,
+                color: ListStyle.markOn(color),
+              ),
+            ),
+          ),
+        );
+      },
+    );
     return GestureDetector(
       key: taskCardTickKey,
       onTap: () {
@@ -845,46 +911,9 @@ class _TickState extends State<_Tick> with TickerProviderStateMixin {
       // it does over the card around it.
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: AnimatedBuilder(
-          animation: Listenable.merge([_draw, _shake]),
-          builder: (context, _) {
-            // Three swings either way, dying out: a no, not a wobble.
-            final t = _shake.value;
-            final dx = 3.5 * math.sin(t * 6 * math.pi) * (1 - t);
-            // The square fills first and the stroke follows it in, so the two
-            // read as one movement rather than a fill with a mark dropped on
-            // top of it.
-            final fill = Curves.easeOut.transform(_draw.value);
-            final mark = Curves.easeOutCubic.transform(
-              ((_draw.value - 0.25) / 0.75).clamp(0.0, 1.0),
-            );
-            return Transform.translate(
-              offset: Offset(dx, 0),
-              child: Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  color: widget.color.withValues(alpha: fill),
-                  borderRadius: BorderRadius.circular(7),
-                  // Outlined as the card is rimmed, so the square reads as
-                  // drawn with the same pen as the card's edge rather than
-                  // a brighter frame set on it.
-                  border: Border.all(
-                    color: TaskCard.rimOf(widget.color),
-                    width: 1.5,
-                  ),
-                ),
-                child: CustomPaint(
-                  key: taskCardMarkKey,
-                  painter: CheckMark(
-                    progress: mark,
-                    color: ListStyle.markOn(widget.color),
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
+        child: widget.neutral
+            ? SizedBox.square(dimension: 44, child: Center(child: tick))
+            : tick,
       ),
     );
   }
@@ -947,6 +976,7 @@ class CheckMark extends CustomPainter {
 /// Identifies the tick circle on a task card, and the mark inside it.
 const taskCardTickKey = Key('task-card-tick');
 const taskCardMarkKey = Key('task-card-mark');
+const taskCardStripeKey = Key('task-card-stripe');
 
 /// A public holiday beside a day's tasks: the same card as a [TaskCard], with
 /// a green mark where the tick would be and nothing to tick off. One of the

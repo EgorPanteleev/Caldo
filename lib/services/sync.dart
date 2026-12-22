@@ -56,7 +56,11 @@ class SyncPartial implements Exception {
 /// one is running is run once that one ends, rather than alongside it.
 class Sync {
   /// The app's own, on its database; [Account] hands it a server.
-  static final instance = Sync(SyncStore(), continueWindows: true);
+  static final instance = Sync(
+    SyncStore(),
+    continueWindows: true,
+    continueFiles: true,
+  );
 
   final SyncStore store;
   final FileSync files;
@@ -71,6 +75,7 @@ class Sync {
     SyncServer? server,
     FileSync? files,
     this.continueWindows = false,
+    this.continueFiles = false,
     this.pushSize = 200,
     this.pullSize = 500,
     this.pagesPerRun = 4,
@@ -79,6 +84,8 @@ class Sync {
        files = files ?? FileSync(store.db);
 
   final bool continueWindows;
+  final bool continueFiles;
+  bool attachmentWorkPending = false;
   final int pushSize;
   final int pullSize;
   final int pagesPerRun;
@@ -95,14 +102,18 @@ class Sync {
   /// session before its client can be signed out or disposed.
   Future<void> drain() async {
     _server = null;
+    _finishRowWait();
     _again = false;
     _retryRejected = false;
     _carryAgain = false;
+    _filesSoon?.cancel();
+    _filesSoon = null;
     _pullWanted = false;
     _soon?.cancel();
     _soon = null;
     await _round;
     await carried;
+    attachmentWorkPending = false;
     lastSynced.value = null;
     error.value = null;
     hasMore = false;
@@ -118,11 +129,13 @@ class Sync {
   bool get reachedServer => error.value == null || error.value is SyncPartial;
 
   Future<bool>? _round;
+  Completer<void>? _rowsWaiting;
   bool _again = false;
   bool _retryRejected = false;
   Timer? _soon;
   Future<void>? _carrying;
   bool _carryAgain = false;
+  Timer? _filesSoon;
 
   /// A round in a moment: for a change just made here, or one heard of
   /// there. Changes come in bursts — a tick is a write and a read-back, a
@@ -181,6 +194,25 @@ class Sync {
     return _round = _rounds().whenComplete(() => _round = null);
   }
 
+  /// Some callers need to know whether a record exists only after the
+  /// backlog has been read. Let the usual foreground continuation do the
+  /// remaining work, and release the caller on failure or session drain.
+  Future<void> waitForRows() async {
+    final server = _server;
+    await run();
+    if (continueWindows &&
+        identical(server, _server) &&
+        hasMore &&
+        reachedServer) {
+      await (_rowsWaiting ??= Completer<void>()).future;
+    }
+  }
+
+  void _finishRowWait() {
+    _rowsWaiting?.complete();
+    _rowsWaiting = null;
+  }
+
   Future<bool> _rounds() async {
     store.touchedTasks.clear();
     var changed = false;
@@ -194,6 +226,7 @@ class Sync {
       if (!_again || hasMore) break;
     }
     if (continueWindows && (_again || hasMore && reachedServer)) soon();
+    if (!hasMore || !reachedServer) _finishRowWait();
     if (changed) onChanged?.call();
     return changed;
   }
@@ -218,6 +251,7 @@ class Sync {
       // Finish the interrupted download before sending another set of
       // edits. Its receipts and dependency order belong to that window.
       if (!window.active) await _push(server, owner);
+      if (!identical(server, _server)) return changed;
       final head = window.active ? window.head : await server.pullHead();
       if (!window.active && head != null) {
         await store.beginPullWindow(owner, window.cursor, head);
@@ -256,7 +290,7 @@ class Sync {
         if (rejected == 0 && !hasMore) lastSynced.value = DateTime.now();
         error.value = rejected == 0 ? null : SyncPartial(rejected);
         if (fileStore != null && !hasMore && identical(server, _server)) {
-          _carry(fileStore);
+          _carry(fileStore, server, account);
         }
         return changed;
       }
@@ -341,23 +375,52 @@ class Sync {
   /// Carries the attachments' files after a round, apart from it: a photo
   /// on its way up should not hold back the next round's rows, and the
   /// rows naming a file have to be there before it.
-  void _carry(FileStore store) {
+  void _carry(FileStore store, SyncServer server, String account) {
+    if (!identical(server, _server) || server.account != account) return;
+    _filesSoon?.cancel();
+    _filesSoon = null;
     if (_carrying != null) {
       _carryAgain = true;
       return;
     }
-    _carrying = _carryAll(store).whenComplete(() => _carrying = null);
+    _carryAgain = false;
+    attachmentWorkPending = true;
+    _carrying = _carryPass(
+      store,
+      server,
+      account,
+    ).whenComplete(() => _carrying = null);
   }
 
-  Future<void> _carryAll(FileStore store) async {
-    do {
-      _carryAgain = false;
-      try {
-        if (await files.carry(store)) onChanged?.call();
-      } catch (e) {
-        // Unreachable, most likely; carried after the next round.
-        debugPrint('Attachments not carried: $e');
+  Future<void> _carryPass(
+    FileStore store,
+    SyncServer server,
+    String account,
+  ) async {
+    bool active() => identical(server, _server) && server.account == account;
+    try {
+      final pass = await files.carry(
+        store,
+        server.keyFor(account),
+        active: active,
+      );
+      if (pass.changed) onChanged?.call();
+      attachmentWorkPending = pass.more || _carryAgain;
+      final interruption = pass.interruption;
+      if (interruption != null) {
+        debugPrint('Attachments not carried: $interruption');
       }
-    } while (_carryAgain);
+      if (continueFiles &&
+          attachmentWorkPending &&
+          interruption == null &&
+          active()) {
+        _filesSoon = Timer(const Duration(seconds: 2), () {
+          if (active()) _carry(store, server, account);
+        });
+      }
+    } catch (e) {
+      // WorkManager retries; foreground sync can resume on the next trigger.
+      debugPrint('Attachments not carried: $e');
+    }
   }
 }

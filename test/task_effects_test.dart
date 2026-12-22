@@ -33,6 +33,7 @@ void main() {
       overdue: [],
       upcoming: [],
       upcomingByDay: {},
+      undated: [],
     );
     final effects = TaskEffects(
       remindersReady: () => false,
@@ -60,6 +61,7 @@ void main() {
       overdue: [const Task(listId: 1, title: 'Latest', createdAt: 0)],
       upcoming: [],
       upcomingByDay: {},
+      undated: [],
     );
     alarms.complete(true);
     expect((await widgetStarted.future).overdue.single.title, 'Latest');
@@ -213,17 +215,36 @@ void main() {
         createdAt: 0,
       ),
     );
-    await db.insert(const Task(listId: 1, title: 'Undated', createdAt: 1));
+    final undated = await db.insert(
+      const Task(listId: 1, title: 'Undated', createdAt: 1),
+    );
 
     await Background.toggle(task.id!, done: true, occurrence: task.occurrence);
 
     final committed = await db.getTask(task.id!);
     expect(committed!.done, isTrue);
     final prefs = await SharedPreferences.getInstance();
-    final widget = jsonDecode(prefs.getString(TodayWidget.key)!) as Map;
-    final row = (widget['tasks'] as List).single as Map;
+    List<Map> widgetRows() {
+      final widget = jsonDecode(prefs.getString(TodayWidget.key)!) as Map;
+      return (widget['tasks'] as List).cast<Map>();
+    }
+
+    final [row, undatedRow] = widgetRows();
     expect(row['title'], task.title);
     expect(row['done'], isTrue);
     expect(row['occurrence'], committed.occurrence);
+    expect(undatedRow['id'], undated.id);
+    expect(undatedRow['day'], isNull);
+    expect(undatedRow['time'], isNull);
+    expect(undatedRow['done'], isFalse);
+
+    await Background.toggle(
+      undated.id!,
+      done: true,
+      occurrence: undatedRow['occurrence'] as String,
+    );
+    expect((await db.getTask(undated.id!))!.done, isTrue);
+    expect(widgetRows().last['done'], isTrue);
+    expect(widgetRows().last['day'], isNull);
   });
 }

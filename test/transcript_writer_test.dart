@@ -28,16 +28,18 @@ void main() {
     );
     final old = row('tool', 'Running');
     final latest = row('tool', 'Finished');
+    final earlier = row('earlier', 'Keep its place');
     final reply = row('answer', 'Done');
+    final pending = writer.add(earlier);
     final drain = writer.add(old);
     await started.future;
     final updated = writer.add(latest);
     final more = writer.add(reply);
     first.completeError(unavailable);
-    await Future.wait([drain, updated, more]);
+    await Future.wait([pending, drain, updated, more]);
     expect(batches, [
-      [old],
-      [latest, reply],
+      [earlier, old],
+      [earlier, latest, reply],
     ]);
   });
 

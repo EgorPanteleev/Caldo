@@ -36,6 +36,12 @@ jobs:
       - name: Verify the agent sandbox
         run: bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --die-with-parent -- /usr/bin/true
       - run: flutter pub get --enforce-lockfile
+      - name: Check standalone chat package
+        working-directory: packages/caldo_chat
+        run: |
+          dart pub get --enforce-lockfile
+          dart analyze
+          dart test
       - run: flutter analyze --no-pub
       - run: flutter test --no-pub --enable-impeller
       - name: Linux updater recovery fixtures
@@ -72,8 +78,21 @@ jobs:
         if: always()
         run: supabase stop --project-id caldo --no-backup
 
+  edge-functions:
+    name: Supabase Edge Functions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: '2.9.8'
+      - run: deno test supabase/functions
+
   android:
-    name: Android engine handoff
+    name: Android JVM tests
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -93,10 +112,10 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
       - run: flutter pub get --enforce-lockfile
-      - name: Configure Flutter and run the JVM handoff test
+      - name: Configure Flutter and run the JVM tests
         env:
           CALDO_FIREBASE_CONFIG: ${{ runner.temp }}/caldo-ci-no-firebase.json
         run: |
           flutter build apk --debug --config-only --no-pub
           cd android
-          ./gradlew --no-daemon :app:testDebugUnitTest --tests com.igor.caldo.SyncEnginesTest
+          ./gradlew --no-daemon :app:testDebugUnitTest

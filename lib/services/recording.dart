@@ -12,7 +12,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/task.dart';
-import '../theme/effects.dart';
+import '../theme/effect_settings.dart';
 import '../theme/look.dart';
 import '../theme/tweaks.dart';
 import '../utils/platform.dart';

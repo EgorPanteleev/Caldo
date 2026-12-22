@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../data/holidays.dart';
 import '../models/task.dart';
+import '../models/task_list_projection.dart';
+import '../models/task_move.dart';
 import '../providers/settings_provider.dart';
 import '../services/device_calendars.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/carry.dart';
@@ -20,6 +24,7 @@ import '../widgets/reorderable_task_list.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/selection.dart';
 import '../widgets/slide_into_place.dart';
+import '../widgets/sliver_surface.dart';
 import '../widgets/task_card.dart';
 import '../widgets/tick_off.dart';
 import 'search_screen.dart';
@@ -37,14 +42,6 @@ class TasksScreen extends StatefulWidget {
 class _TasksScreenState extends State<TasksScreen> {
   final _scroll = ScrollController();
   final _quickAdd = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<TaskProvider>().loadTasks();
-    });
-  }
 
   @override
   void dispose() {
@@ -88,24 +85,21 @@ class _TasksScreenState extends State<TasksScreen> {
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     final provider = context.watch<TaskProvider>();
-    final country = context.watch<SettingsProvider>().effectiveHolidayCountry;
+    final country = context.select<SettingsProvider, String?>(
+      (settings) => settings.effectiveHolidayCountry,
+    );
     final today = dayOf(DateTime.now());
-    final overdue = provider.overdue;
-    final byDay = provider.upcomingByDay;
-    // A day with nothing on it but an event from the phone's calendars is
-    // still a day with something on it.
     final events = eventsOnShow(context);
     final horizon = addDays(today, TaskProvider.agendaDays);
-    // Nor is one with a birthday on it: it is there to be seen coming.
-    final days = {
-      ...byDay.keys,
-      for (final day in events?.byDay.keys ?? const <DateTime>[])
-        if (!day.isBefore(today) && day.isBefore(horizon)) day,
-      ...provider.specialDaysBetween(today, horizon),
-    }.toList()..sort();
-    final undated = provider.undated;
-    final hasAnything =
-        overdue.isNotEmpty || days.isNotEmpty || undated.isNotEmpty;
+    final runs = scheduleTaskRuns(
+      overdue: provider.overdue,
+      byDay: provider.upcomingByDay,
+      undated: provider.undated,
+      today: today,
+      horizon: horizon,
+      eventDays: events?.byDay.keys ?? const [],
+      specialDays: provider.specialDaysBetween(today, horizon),
+    );
 
     // Public holidays fall in among the days rather than in a list of their
     // own, the same way they do under the calendar. The months either side
@@ -116,14 +110,9 @@ class _TasksScreenState extends State<TasksScreen> {
       ...provider.daysAround(country, horizon),
     };
 
-    // One card for everything on a day. A timed task was a bare row with a
-    // lone colour bar on it and its hour stranded at the far edge, which read
-    // as unfinished beside the filled cards it sat between — and the card
-    // already writes the hour where an all-day one writes "All day", so the
-    // row was drawing a distinction the card had covered.
     // A done task is not overdue, so ticking one in the backlog takes it out
     // of the run; ticked anywhere else it stays where it is, crossed out.
-    final overdueIds = {for (final t in overdue) t.id};
+    final overdueIds = {for (final t in provider.overdue) t.id};
     // In a desktop's wide window the run keeps to a column in the middle,
     // the groups are in the sidebar and search beside them, and a card is
     // put off from the menu a right click opens rather than by a swipe,
@@ -134,6 +123,7 @@ class _TasksScreenState extends State<TasksScreen> {
       builder: (context, shown) => TaskCard(
         task: shown,
         list: provider.listById(task.listId),
+        schedule: true,
         onTap: () => _openEditor(task),
         onToggle: () => tickOff(context, shown),
         ticking: provider.isTicking(task),
@@ -147,7 +137,16 @@ class _TasksScreenState extends State<TasksScreen> {
       scope: 'schedule',
       id: task.id ?? task,
       trigger: provider.rearranging,
-      child: wide ? card(task) : PutOff(task: task, child: card(task)),
+      child: wide
+          ? card(task)
+          : ClipRect(
+              // A swiped row moves inside the edges of the shared panel.
+              child: PutOff(
+                task: task,
+                actionInset: const EdgeInsets.fromLTRB(0, 4, 4, 4),
+                child: card(task),
+              ),
+            ),
     );
 
     final field = DeskColumn(
@@ -182,32 +181,29 @@ class _TasksScreenState extends State<TasksScreen> {
           // bottom of it is out of reach while the keyboard is up.
           resizeToAvoidBottomInset: false,
           body: GlassTop(
-            // The groups stand on the full blur, which ends square at their
-            // foot: a strip fading out below them was asked off.
             fade: 0,
-            head: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DeskColumn(
-                  child: ScreenHeader(
-                    title: S.of(context).schedule,
-                    view: AppScreen.schedule,
-                    actions: [
-                      if (!wide)
-                        IconButton(
-                          icon: Icon(Icons.search, color: p.muted),
-                          tooltip: S.of(context).search,
-                          onPressed: () => openSearch(context),
-                        ),
-                      TodayButton(onTap: _jumpToToday),
-                      const SizedBox(width: 6),
-                    ],
-                  ),
-                ),
-                // The groups are in the sidebar in a wide window.
-                if (!wide) const GroupChipsOnGlass(),
-              ],
+            head: DeskColumn(
+              child: ScreenHeader(
+                title: S.of(context).schedule,
+                view: AppScreen.schedule,
+                actions: [
+                  if (!wide)
+                    IconButton(
+                      icon: Icon(Icons.search, color: p.muted),
+                      tooltip: S.of(context).search,
+                      onPressed: () => openSearch(context),
+                    ),
+                  TodayButton(onTap: _jumpToToday),
+                  const SizedBox(width: 6),
+                ],
+              ),
             ),
+            below: wide
+                ? null
+                : const Padding(
+                    padding: EdgeInsets.only(top: 2, bottom: 8),
+                    child: GroupChips(onGround: true),
+                  ),
             // The run of days fades into the ground the add field sits on
             // rather than being cut off square by it, the same way the day's
             // tasks do under the calendar.
@@ -223,11 +219,11 @@ class _TasksScreenState extends State<TasksScreen> {
                           // Room at the top for the head laid over it.
                           top: HeadRoom.of(context),
                           bottom: barRoom,
-                          ground: p.bg,
+                          panel: p.panel,
                           entry: entry,
                           onReorder: provider.reorder,
                           onMove: provider.moveAllToDay,
-                          head: hasAnything
+                          head: runs.isNotEmpty
                               ? null
                               : Padding(
                                   padding: const EdgeInsets.only(top: 40),
@@ -237,7 +233,7 @@ class _TasksScreenState extends State<TasksScreen> {
                                     message: S.of(context).nothingScheduledHint,
                                   ),
                                 ),
-                          foot: days.isEmpty
+                          foot: !runs.any((run) => run.day != null)
                               ? null
                               : Padding(
                                   padding: const EdgeInsets.fromLTRB(
@@ -257,39 +253,26 @@ class _TasksScreenState extends State<TasksScreen> {
                                   ),
                                 ),
                           runs: [
-                            // The backlog is a run like any other. It wants to be
-                            // ordered by how late each thing is until somebody says
-                            // otherwise, and dragging is them saying otherwise — on
-                            // a screen where most of what there is to drag is often
-                            // in here.
-                            if (overdue.isNotEmpty)
+                            for (final run in runs)
                               _Run(
-                                id: 'overdue',
-                                heading: () => DayHeader(
-                                  word: S.of(context).overdue,
-                                  color: AppColors.overdue,
-                                ),
-                                tasks: overdue,
-                                takesDrops: false,
-                              ),
-                            for (final day in days)
-                              _Run(
-                                id: '$day',
-                                heading: () => DayHeader(
-                                  word: Dates.dayWord(day),
-                                  label: Dates.dayDate(day),
-                                ),
-                                holidays: holidays[day] ?? const <Holiday>[],
-                                events: events?.on(day) ?? const [],
-                                tasks: byDay[day] ?? const [],
-                                day: day,
-                              ),
-                            if (undated.isNotEmpty)
-                              _Run(
-                                id: 'undated',
-                                heading: () =>
-                                    DayHeader(word: S.of(context).noDate),
-                                tasks: undated,
+                                data: run,
+                                heading: () => switch (run.kind) {
+                                  TaskRunKind.overdue => DayHeader(
+                                    word: S.of(context).overdue,
+                                    color: AppColors.overdue,
+                                  ),
+                                  TaskRunKind.undated => DayHeader(
+                                    word: S.of(context).noDate,
+                                  ),
+                                  TaskRunKind.dated => DayHeader(
+                                    word: Dates.dayWord(run.day!),
+                                    label: Dates.dayDate(run.day!),
+                                  ),
+                                },
+                                holidays: holidays[run.day] ?? const [],
+                                events: run.day == null
+                                    ? const []
+                                    : events?.on(run.day!) ?? const [],
                               ),
                           ],
                         ),
@@ -335,28 +318,21 @@ class _TasksScreenState extends State<TasksScreen> {
 /// One run in the schedule: a heading, the holidays that fall on it, and the
 /// tasks that can be dragged around inside it.
 class _Run {
-  final String id;
+  final TaskRun data;
   final Widget Function() heading;
   final List<Holiday> holidays;
   final List<CalendarEvent> events;
-  final List<Task> tasks;
-
-  /// The day a card dropped into this run moves to — null for No date.
-  final DateTime? day;
-
-  /// Whether a card from another run can be dropped into this one. Not the
-  /// backlog: it holds many dates, so there is no one date to give a card.
-  final bool takesDrops;
 
   const _Run({
-    required this.id,
+    required this.data,
     required this.heading,
-    required this.tasks,
-    this.holidays = const [],
-    this.events = const [],
-    this.day,
-    this.takesDrops = true,
+    required this.holidays,
+    required this.events,
   });
+
+  String get id => data.id;
+  List<Task> get tasks => data.tasks;
+  DateTime? get day => data.day;
 }
 
 /// Where in which run a carried card would be put down.
@@ -388,7 +364,7 @@ class _RunOfDays extends StatefulWidget {
   /// laid over the top and the foot of it.
   final double top;
   final double bottom;
-  final Color ground;
+  final Color panel;
   final Widget Function(Task) entry;
   final ValueChanged<List<Task>> onReorder;
 
@@ -410,7 +386,7 @@ class _RunOfDays extends StatefulWidget {
     this.gutter = 0,
     this.top = 0,
     this.bottom = 0,
-    required this.ground,
+    required this.panel,
     required this.entry,
     required this.onReorder,
     required this.onMove,
@@ -439,6 +415,8 @@ class _RunOfDaysState extends State<_RunOfDays> {
       _lists.putIfAbsent(id, GlobalKey<SliverReorderableListState>.new);
 
   late final _carry = Carry<_Slot>(resolve: _slotAt);
+  final _openCounts = <String, int>{};
+  String? _sourceRun;
 
   @override
   void dispose() {
@@ -458,37 +436,44 @@ class _RunOfDaysState extends State<_RunOfDays> {
   /// The run a point on the screen is in, by the headings: each run runs
   /// from its own heading down to the next one.
   _Run? _runAt(double y) {
-    _Run? found;
-    for (final run in widget.runs) {
-      final top = _topOf(_anchorOf(run.id));
-      if (top == null) continue;
-      if (top > y) break;
-      found = run;
+    var first = 0;
+    var end = widget.runs.length;
+    while (first < end) {
+      final middle = (first + end) ~/ 2;
+      final top = _topOf(_anchorOf(widget.runs[middle].id));
+      if (top == null) return null;
+      if (top > y) {
+        end = middle;
+      } else {
+        first = middle + 1;
+      }
     }
-    return found;
+    return first == 0 ? null : widget.runs[first - 1];
   }
 
   /// Where a card let go at [global] would go, if into a run other than its
-  /// own: the run, and how many of its cards would be above it. Cards that
-  /// are not built are scrolled off one end or the other, and which end is
-  /// told by whether a built one has been passed yet.
+  /// own. The slivers give the indices of mounted cards directly, even
+  /// when the viewport is deep into a run with many tasks.
   _Slot? _slotAt(Task task, Offset global) {
     final run = _runAt(global.dy);
-    if (run == null || !run.takesDrops) return null;
-    if (run.tasks.any((t) => t.id == task.id)) return null;
+    if (run == null || !run.data.takesDrops) return null;
+    if (run.id == _sourceRun) return null;
+    final open = _openCounts[run.id];
+    if (open == null) return null;
     var index = 0;
-    var seen = false;
-    for (var i = 0; i < run.tasks.length; i++) {
-      final box = _cardOf(run.tasks[i]);
-      if (box == null) {
-        if (seen) break;
+    for (final (key, from) in [(run.id, 0), ('${run.id}/done', open)]) {
+      final sliver = _lists[key]?.currentContext?.findRenderObject();
+      if (sliver is! RenderSliverMultiBoxAdaptor) continue;
+      for (
+        var child = sliver.firstChild;
+        child != null;
+        child = sliver.childAfter(child)
+      ) {
+        final i = from + sliver.indexOf(child);
+        final middle = child.localToGlobal(child.size.center(Offset.zero)).dy;
+        if (middle >= global.dy) return (run: run.id, index: i);
         index = i + 1;
-        continue;
       }
-      seen = true;
-      final middle = box.localToGlobal(box.size.center(Offset.zero)).dy;
-      if (middle >= global.dy) break;
-      index = i + 1;
     }
     return (run: run.id, index: index);
   }
@@ -503,35 +488,27 @@ class _RunOfDaysState extends State<_RunOfDays> {
         : null;
     final box = below ?? _cardOf(run.tasks.last);
     if (box == null) return null;
-    final card = TaskCard.margin.deflateRect(
-      box.localToGlobal(Offset.zero) & box.size,
-    );
-    final y = below != null
-        ? card.top - TaskCard.margin.top
-        : card.bottom + TaskCard.margin.bottom;
+    final card = box.localToGlobal(Offset.zero) & box.size;
+    final y = below != null ? card.top : card.bottom;
     return Rect.fromLTRB(card.left + 8, y, card.right - 8, y);
   }
 
   void _drop(Task task, _Slot slot) {
     final run = widget.runs.where((r) => r.id == slot.run).firstOrNull;
-    if (run == null) return;
-    final among = [...run.tasks]
-      ..insert(slot.index.clamp(0, run.tasks.length), task);
+    final among = run?.data.orderWithDrop(task, slot.index);
+    if (run == null || among == null) return;
     widget.onMove(Selection.carried(context, task), run.day, among: among);
   }
 
   void _move(_Run run, int oldIndex, int newIndex) {
-    final ordered = [...run.tasks];
-    // Flutter reports the slot the card would go into before the gap it left
-    // behind is closed up.
-    final to = newIndex > oldIndex ? newIndex - 1 : newIndex;
-    if (to == oldIndex) return;
-    ordered.insert(to, ordered.removeAt(oldIndex));
-    widget.onReorder(ordered);
+    final ordered = reorderTaskRun(run.tasks, oldIndex, newIndex);
+    if (ordered != null) widget.onReorder(ordered);
   }
 
   @override
   Widget build(BuildContext context) {
+    // Opacity and effects can change while the palette colours stay equal.
+    context.select((SettingsProvider settings) => settings.look);
     // The builder is for a context below `DragWithin`, which is where the
     // card being carried finds the box it has to stay inside.
     return CarryArea<_Slot>(
@@ -568,13 +545,26 @@ class _RunOfDaysState extends State<_RunOfDays> {
         if (!Desk.isWide(context)) {
           Selection.maybeOf(context)?.lifted(task);
         }
+        _sourceRun = run.id;
         _carry.begin(task, () => _listOf(list).currentState?.cancelReorder());
       },
       onReorderEnd: (_) => _carry.end(),
       // Held inside the schedule rather than inside its own run: every
       // other day on it is somewhere the card can be put down.
-      proxyDecorator: (child, _, animation) =>
-          liftedCard(context, widget.ground, child, animation, carry: _carry),
+      proxyDecorator: (child, _, animation) => liftedCard(
+        context,
+        widget.panel,
+        child,
+        animation,
+        margin: EdgeInsets.zero,
+        background: SurfaceBox(
+          surface: Surface.panel,
+          colour: widget.panel,
+          radius: BorderRadius.circular(TaskCard.radius),
+          child: const SizedBox.expand(),
+        ),
+        carry: _carry,
+      ),
       itemBuilder: (context, t) {
         final task = run.tasks[from + t];
         return pickUpListener(
@@ -588,6 +578,7 @@ class _RunOfDaysState extends State<_RunOfDays> {
   }
 
   Widget _build(BuildContext context) {
+    _openCounts.clear();
     final slivers = <Widget>[
       SliverToBoxAdapter(child: SizedBox(height: widget.top + 4)),
       if (widget.head != null) SliverToBoxAdapter(child: widget.head),
@@ -617,24 +608,42 @@ class _RunOfDaysState extends State<_RunOfDays> {
       // a line of their own where there are open ones to tell them from.
       // Read from the run as given, not as shown: a card being ticked stays
       // above the line until its tick is over and it slides down.
-      final firstDone = run.tasks.indexWhere((t) => t.done);
-      final open = firstDone < 0 ? run.tasks.length : firstDone;
-      slivers.add(_section(context, run, 0, open, run.id));
-      if (open < run.tasks.length) {
-        if (open > 0) {
-          slivers.add(
-            // Keyed, so a line turning up in one run is not taken for
-            // the next run's, which would fade that one in again.
-            SliverToBoxAdapter(
-              key: ValueKey('done-${run.id}'),
-              child: DoneDivider(count: run.tasks.length - open),
+      final open = run.data.openCount;
+      _openCounts[run.id] = open;
+      if (run.tasks.isEmpty) continue;
+      slivers.add(
+        SliverPadding(
+          key: ValueKey(('schedule-panel', run.id)),
+          padding: TaskCard.margin,
+          sliver: SliverSurface(
+            surface: Surface.panel,
+            colour: widget.panel,
+            radius: BorderRadius.circular(TaskCard.radius),
+            // Both lists stay lazy and keep their own reorder targets.
+            sliver: SliverPadding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  if (open > 0) _section(context, run, 0, open, run.id),
+                  if (open > 0 && open < run.tasks.length)
+                    SliverToBoxAdapter(
+                      key: ValueKey('done-${run.id}'),
+                      child: DoneDivider(count: run.tasks.length - open),
+                    ),
+                  if (open < run.tasks.length)
+                    _section(
+                      context,
+                      run,
+                      open,
+                      run.tasks.length,
+                      '${run.id}/done',
+                    ),
+                ],
+              ),
             ),
-          );
-        }
-        slivers.add(
-          _section(context, run, open, run.tasks.length, '${run.id}/done'),
-        );
-      }
+          ),
+        ),
+      );
     }
 
     slivers.add(

@@ -5,12 +5,8 @@ part of 'settings_screen.dart';
 /// surface at once. The one the app is drawn as is ticked.
 List<Widget> _presets(BuildContext context, SettingsProvider settings, S s) {
   final inForce = settings.presetInForce;
-  void apply(LookPreset preset) {
-    // Cross-faded as a change of theme is from its own row.
-    void put() => settings.applyPreset(preset);
-    final switcher = ThemeSwitcher.of(context);
-    switcher == null ? put() : switcher.change(put);
-  }
+  final wide = Desk.wideOf(context);
+  void apply(LookPreset preset) => _applyPreset(context, settings, preset);
 
   Future<void> more(LookPreset preset) async {
     final action = await choose(
@@ -38,7 +34,7 @@ List<Widget> _presets(BuildContext context, SettingsProvider settings, S s) {
     }
   }
 
-  Widget row(LookPreset preset) => _Row(
+  Widget row(LookPreset preset) => SettingsRow(
     leading: _PresetMark(preset.accent),
     title: _presetName(preset, s),
     value: _themeNames(s)[preset.themeMode],
@@ -60,11 +56,25 @@ List<Widget> _presets(BuildContext context, SettingsProvider settings, S s) {
     ),
   );
 
+  Widget group(String title, List<LookPreset> presets, {bool saved = false}) =>
+      wide
+      ? _PresetGallery(
+          title: title,
+          presets: presets,
+          active: inForce,
+          apply: apply,
+          more: saved ? more : null,
+        )
+      : _Group(
+          label: title.toUpperCase(),
+          children: [for (final preset in presets) row(preset)],
+        );
+
   return [
     _Group(
       footnote: settings.presets.isEmpty ? s.presetsNone : null,
       children: [
-        _Row(
+        SettingsRow(
           icon: Icons.bookmark_add_outlined,
           title: s.presetSave,
           onTap: () async {
@@ -72,13 +82,13 @@ List<Widget> _presets(BuildContext context, SettingsProvider settings, S s) {
             if (name != null) await settings.savePreset(name);
           },
         ),
-        _Row(
+        SettingsRow(
           icon: Icons.content_paste_rounded,
           title: s.presetPaste,
           onTap: () => _pastePresets(context, settings),
         ),
         if (settings.presets.length > 1)
-          _Row(
+          SettingsRow(
             icon: Icons.copy_rounded,
             title: s.presetsCopy,
             onTap: () => _copyPresets(context, settings.presets),
@@ -86,15 +96,284 @@ List<Widget> _presets(BuildContext context, SettingsProvider settings, S s) {
       ],
     ),
     if (settings.presets.isNotEmpty)
-      _Group(
-        label: s.presets.toUpperCase(),
-        children: [for (final preset in settings.presets) row(preset)],
-      ),
-    _Group(
-      label: s.presetsBuiltIn.toUpperCase(),
-      children: [for (final preset in LookPreset.builtIn) row(preset)],
-    ),
+      group(s.presets, settings.presets, saved: true),
+    group(s.presetsBuiltIn, LookPreset.builtIn),
   ];
+}
+
+void _applyPreset(
+  BuildContext context,
+  SettingsProvider settings,
+  LookPreset preset,
+) {
+  // Cross-fade as a change from the theme row does.
+  void put() => settings.applyPreset(preset);
+  final switcher = ThemeSwitcher.of(context);
+  switcher == null ? put() : switcher.change(put);
+}
+
+class _PresetGallery extends StatelessWidget {
+  final String title;
+  final List<LookPreset> presets;
+  final LookPreset? active;
+  final ValueChanged<LookPreset> apply;
+  final ValueChanged<LookPreset>? more;
+
+  const _PresetGallery({
+    required this.title,
+    required this.presets,
+    required this.active,
+    required this.apply,
+    this.more,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: SectionLabel(title.toUpperCase()),
+          ),
+          LayoutBuilder(
+            builder: (context, box) {
+              const gap = 8.0;
+              final minimum = more == null ? 84.0 : 132.0;
+              final columns = ((box.maxWidth + gap) / (minimum + gap))
+                  .floor()
+                  .clamp(1, 3);
+              final width = (box.maxWidth - gap * (columns - 1)) / columns;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final preset in presets)
+                    SizedBox(
+                      width: width,
+                      child: _PresetTile(
+                        preset: preset,
+                        name: _presetName(preset, s),
+                        active: preset == active,
+                        onTap: () => apply(preset),
+                        onMore: more == null ? null : () => more!(preset),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PresetTile extends StatelessWidget {
+  final LookPreset preset;
+  final String name;
+  final bool active;
+  final VoidCallback onTap;
+  final VoidCallback? onMore;
+
+  const _PresetTile({
+    required this.preset,
+    required this.name,
+    required this.active,
+    required this.onTap,
+    this.onMore,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    const radius = BorderRadius.all(Radius.circular(14));
+    return SurfaceBox(
+      surface: Surface.panel,
+      colour: p.panel,
+      radius: radius,
+      rim: BorderSide(color: active ? p.muted : p.border),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Stack(
+          children: [
+            Tooltip(
+              message: name,
+              excludeFromSemantics: true,
+              child: Semantics(
+                button: true,
+                selected: active,
+                child: InkWell(
+                  borderRadius: radius,
+                  onTap: onTap,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _PresetPreview(preset),
+                        Padding(
+                          padding: EdgeInsetsDirectional.fromSTEB(
+                            6,
+                            10,
+                            onMore == null ? 4 : 40,
+                            10,
+                          ),
+                          child: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: p.text,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (active)
+              PositionedDirectional(
+                top: 10,
+                end: 10,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: p.bg,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: Icon(Icons.check_rounded, size: 14, color: p.text),
+                    ),
+                  ),
+                ),
+              ),
+            if (onMore != null)
+              PositionedDirectional(
+                bottom: 0,
+                end: 0,
+                child: IconButton(
+                  constraints: const BoxConstraints.tightFor(
+                    width: 40,
+                    height: 36,
+                  ),
+                  icon: const Icon(Icons.more_horiz_rounded, size: 19),
+                  color: p.muted,
+                  tooltip: MaterialLocalizations.of(context).moreButtonTooltip,
+                  onPressed: onMore,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A miniature of the desktop's sidebar and task column in the preset's
+/// palette. Live effects stay in the Surfaces preview.
+class _PresetPreview extends StatelessWidget {
+  final LookPreset preset;
+
+  const _PresetPreview(this.preset);
+
+  @override
+  Widget build(BuildContext context) {
+    final brightness = switch (preset.themeMode) {
+      ThemeMode.light => Brightness.light,
+      ThemeMode.dark => Brightness.dark,
+      ThemeMode.system => MediaQuery.platformBrightnessOf(context),
+    };
+    final look = preset.look;
+    final palette = AppTheme.paletteFor(brightness, look);
+    Color composite(Surface surface, Color backdrop) =>
+        Color.alphaBlend(look.colourIn(surface, palette, brightness), backdrop);
+
+    final base = Look.defaults.stockIn(Surface.ground, palette, brightness);
+    final ground = composite(Surface.ground, base);
+    final sidebar = composite(Surface.sidebar, ground);
+    final panel = composite(Surface.panel, ground);
+    final accent = Tweaks.instance.applyToAccent(preset.accent).color;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(9),
+      child: SizedBox(
+        height: 72,
+        child: CustomPaint(
+          painter: _PresetPreviewPainter(
+            ground: ground,
+            sidebar: sidebar,
+            panel: panel,
+            muted: palette.muted,
+            text: palette.text,
+            accent: accent,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PresetPreviewPainter extends CustomPainter {
+  final Color ground, sidebar, panel, muted, text, accent;
+
+  const _PresetPreviewPainter({
+    required this.ground,
+    required this.sidebar,
+    required this.panel,
+    required this.muted,
+    required this.text,
+    required this.accent,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rail = size.width * 0.30;
+    final content = rail + 7;
+    final width = size.width - content - 7;
+    final paint = Paint();
+    void block(double x, double y, double w, double h, Color fill, double r) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(x, y, w, h), Radius.circular(r)),
+        paint..color = fill,
+      );
+    }
+
+    canvas.drawRect(Offset.zero & size, paint..color = ground);
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, rail, size.height),
+      paint..color = sidebar,
+    );
+    if (size.width < 48) return;
+    block(5, 9, rail * 0.53, 4, text, 2);
+    block(5, 22, rail - 10, 11, accent.withValues(alpha: 0.28), 4);
+    block(8, 26, rail * 0.42, 3, accent, 1.5);
+    block(8, 41, rail * 0.42, 3, muted, 1.5);
+    block(8, 51, rail * 0.34, 3, muted, 1.5);
+    block(content, 11, width * 0.48, 4, text, 2);
+    block(content, 22, width, 16, panel, 4);
+    block(content + 4, 27, 6, 6, accent, 3);
+    block(content + 14, 28, (width - 18) * 0.7, 3, text, 1.5);
+    block(content, 42, width, 16, panel, 4);
+    block(content + 4, 47, 6, 6, muted, 3);
+    block(content + 14, 48, (width - 18) * 0.5, 3, muted, 1.5);
+  }
+
+  @override
+  bool shouldRepaint(_PresetPreviewPainter old) =>
+      ground != old.ground ||
+      sidebar != old.sidebar ||
+      panel != old.panel ||
+      muted != old.muted ||
+      text != old.text ||
+      accent != old.accent;
 }
 
 /// Puts [presets] on the clipboard as text ([LookPreset.toText]), to be

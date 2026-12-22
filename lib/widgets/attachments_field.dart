@@ -7,6 +7,8 @@ import '../services/attachments.dart';
 import '../theme/app_theme.dart';
 import '../utils/platform.dart';
 import '../theme/effects.dart';
+import 'control_motion.dart';
+import 'photo_viewer.dart';
 import 'surface_box.dart';
 
 /// A task's attachments in the form: its photos as a row of thumbnails, its
@@ -45,58 +47,63 @@ class AttachmentsField extends StatelessWidget {
       surface: Surface.panel,
       radius: BorderRadius.circular(10),
       rim: BorderSide(color: p.border),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (images.isNotEmpty)
+      child: AnimatedSize(
+        duration: controlMotionOf(context),
+        alignment: Alignment.topCenter,
+        curve: Curves.easeOutCubic,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (images.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 2),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final image in images)
+                      _Thumb(
+                        key: ObjectKey(image),
+                        image: image,
+                        onTap: () => showAttachedPhotos(context, images, image),
+                        onRemove: () => onRemove(image),
+                      ),
+                  ],
+                ),
+              ),
+            for (final file in files)
+              _FileRow(
+                key: ObjectKey(file),
+                file: file,
+                onRemove: () => onRemove(file),
+              ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 2),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Row(
                 children: [
-                  for (final image in images)
-                    _Thumb(
-                      key: ObjectKey(image),
-                      image: image,
-                      onTap: () => showAttachedPhotos(context, images, image),
-                      onRemove: () => onRemove(image),
+                  _Add(
+                    key: attachPhotoKey,
+                    icon: Icons.photo_outlined,
+                    label: s.attachPhoto,
+                    onTap: () => onAdd(AttachFrom.photos),
+                  ),
+                  // A desktop has no camera app to hand a file to.
+                  if (!onDesktop)
+                    _Add(
+                      icon: Icons.photo_camera_outlined,
+                      label: s.attachCamera,
+                      onTap: () => onAdd(AttachFrom.camera),
                     ),
+                  _Add(
+                    icon: Icons.attach_file,
+                    label: s.attachFile,
+                    onTap: () => onAdd(AttachFrom.files),
+                  ),
                 ],
               ),
             ),
-          for (final file in files)
-            _FileRow(
-              key: ObjectKey(file),
-              file: file,
-              onRemove: () => onRemove(file),
-            ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            child: Row(
-              children: [
-                _Add(
-                  key: attachPhotoKey,
-                  icon: Icons.photo_outlined,
-                  label: s.attachPhoto,
-                  onTap: () => onAdd(AttachFrom.photos),
-                ),
-                // A desktop has no camera app to hand a file to.
-                if (!onDesktop)
-                  _Add(
-                    icon: Icons.photo_camera_outlined,
-                    label: s.attachCamera,
-                    onTap: () => onAdd(AttachFrom.camera),
-                  ),
-                _Add(
-                  icon: Icons.attach_file,
-                  label: s.attachFile,
-                  onTap: () => onAdd(AttachFrom.files),
-                ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -344,16 +351,9 @@ Future<void> showAttachedPhotos(
   final shown = images.where(Attachments.instance.has).toList();
   final start = shown.indexOf(first);
   if (start < 0) return Future.value();
-  return Navigator.of(context).push(
-    PageRouteBuilder<void>(
-      opaque: true,
-      barrierColor: Colors.black,
-      transitionDuration: const Duration(milliseconds: 200),
-      reverseTransitionDuration: const Duration(milliseconds: 160),
-      pageBuilder: (_, _, _) => _Photos(images: shown, start: start),
-      transitionsBuilder: (_, animation, _, child) =>
-          FadeTransition(opacity: animation, child: child),
-    ),
+  return showPhotoRoute(
+    context,
+    builder: (_) => _Photos(images: shown, start: start),
   );
 }
 
@@ -389,20 +389,22 @@ class _PhotosState extends State<_Photos> {
             controller: _pages,
             itemCount: widget.images.length,
             onPageChanged: (i) => setState(() => _at = i),
-            itemBuilder: (_, i) => InteractiveViewer(
-              maxScale: 5,
-              child: Center(
-                child: Image.file(
-                  Attachments.instance.fileOf(widget.images[i])!,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const Icon(
-                    Icons.broken_image_outlined,
-                    color: Colors.white54,
-                    size: 40,
-                  ),
+            itemBuilder: (context, i) {
+              final attachment = widget.images[i];
+              final source = FileImage(
+                Attachments.instance.fileOf(attachment)!,
+              );
+              final dpr = MediaQuery.devicePixelRatioOf(context);
+              return PhotoViewport(
+                image: () => source,
+                preview: ResizeImage(
+                  source,
+                  width: (_Thumb.side * dpr).round(),
                 ),
-              ),
-            ),
+                previewSide: _Thumb.side,
+                name: attachment.name,
+              );
+            },
           ),
           // A shade behind the bar, so its white reads over a white photo.
           Positioned(

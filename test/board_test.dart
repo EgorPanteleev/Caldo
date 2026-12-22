@@ -79,6 +79,33 @@ void main() {
     expect(await log(), isEmpty);
   });
 
+  test(
+    'a board move preserves fresh data and cannot overwrite a newer tick',
+    () async {
+      final provider = await seedProvider();
+      addTearDown(provider.dispose);
+      final db = AppDatabase.instance;
+      final shown = await taskNamed('Ship');
+      final parent = await taskNamed('Water');
+      await db.update(
+        shown.copyWith(notes: 'Fresh notes', parentId: parent.id),
+      );
+
+      await provider.moveToStage(shown, Stage.inProgress);
+      final started = await taskNamed('Ship');
+      expect(started.notes, 'Fresh notes');
+      expect(started.parentId, parent.id);
+      await db.complete(started, DateTime.now().millisecondsSinceEpoch);
+
+      await provider.moveToStage(started, Stage.notStarted);
+
+      final stored = await taskNamed('Ship');
+      expect(stored.stage, Stage.done);
+      expect(stored.parentId, parent.id);
+      expect((await db.getCompletions(0)).single.taskId, started.id);
+    },
+  );
+
   testWidgets('three lanes, and a card carried across moves', (tester) async {
     // A small phone, so a column that overflows fails the run.
     tester.view.physicalSize = const Size(1080, 1920);

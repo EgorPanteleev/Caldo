@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'effects.dart';
+import 'effect_settings.dart';
 import 'look.dart';
 import 'page_slide.dart';
 import 'tweaks.dart';

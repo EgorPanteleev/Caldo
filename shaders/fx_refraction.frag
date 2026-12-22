@@ -57,32 +57,55 @@ vec2 outward(vec2 p, vec2 half_, float r) {
   return way * vec2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
 }
 
+// Mean of the bezel's falloff over the part of the pixel inside the lens.
+float profile(vec2 t, float power, float scale) {
+  float integral = power + 1.0;
+  return (pow(t.x, integral) - pow(t.y, integral)) * scale / integral;
+}
+
+// Integral of the outline's smoothstep from the edge to a depth in pixels.
+float outlineArea(float depth) {
+  float x = min(depth * 0.5, 1.0);
+  return x * (2.0 - x * x * (2.0 - x));
+}
+
 void main() {
   vec2 p = FlutterFragCoord().xy;
   vec2 half_ = uRect.zw * 0.5;
   vec2 centre = uRect.xy + half_;
   float r = min(uRadius, min(half_.x, half_.y));
   vec2 local = p - centre;
-  float d = box(local, half_, r);
-  if (d > 0.0) {
+  float inside = -box(local, half_, r);
+  const float pixelReach = 0.707107;
+  if (inside <= -pixelReach) {
     fragColor = under(p);
     return;
   }
-  float inside = -d;
-  float t = clamp(1.0 - inside / max(uBezel, 1.0), 0.0, 1.0);
+  // The slope must reach zero before opposite sides of a pill or disc meet.
+  float bezel = min(uBezel, min(half_.x, half_.y));
   vec2 q = centre + local / max(uZoom, 0.01);
   vec4 below = under(p);
-  // Past the bezel nothing is bent, and there is no slope to light: most
-  // of the glass, read once rather than once for each colour. Clear of the
-  // border too, which a bezel under two pixels does not cover.
-  if (t <= 0.0 && inside >= 2.0) {
+  // Past the bezel and outline, the glass needs no per-channel samples.
+  if (inside >= max(bezel, 2.0) + pixelReach) {
     vec3 c = uZoom == 1.0 ? below.rgb : under(q).rgb;
     c = mix(c, uTintColour.rgb, uTint * uTintColour.a);
     fragColor = vec4(clamp(c, 0.0, 1.0) * below.a, below.a);
     return;
   }
   vec2 n = outward(local, half_, r);
-  float bend = pow(t, uThickness) * uStrength * uBezel;
+  // Project a physical pixel onto the normal and filter the narrow rim
+  // across that span so its brightness changes smoothly around curves.
+  float span = abs(n.x) + abs(n.y);
+  float far = inside + span * 0.5;
+  if (far <= 0.0) {
+    fragColor = below;
+    return;
+  }
+  float near = max(far - span, 0.0);
+  float width = far - near;
+  vec2 t = clamp(1.0 - vec2(near, far) / bezel, 0.0, 1.0);
+  float scale = bezel / width;
+  float bend = profile(t, uThickness, scale) * uStrength * bezel;
   q -= n * bend;
   vec3 c = under(q).rgb;
   vec2 spread = n * bend * uDispersion * 0.5;
@@ -92,12 +115,13 @@ void main() {
     c.rb = mix(c.rb, vec2(under(q - spread).r, under(q + spread).b), separation);
   }
   c = mix(c, uTintColour.rgb, uTint * uTintColour.a);
-  c *= 1.0 - uShadow * pow(t, 2.0) * 0.6;
-  float light = max(dot(n, uLight), 0.0) * t;
-  float glare = light * light * light;
+  c *= 1.0 - uShadow * profile(t, 2.0, scale) * 0.6;
+  float light = max(dot(n, uLight), 0.0);
+  float glare = light * light * light * profile(t, 3.0, scale);
   c += vec3(uGlare * glare);
-  c += vec3(uGlow * pow(t, 6.0));
-  float rim = 1.0 - smoothstep(0.0, 2.0, inside);
+  c += vec3(uGlow * profile(t, 6.0, scale));
+  float rim = (outlineArea(far) - outlineArea(near)) / width;
   c = mix(c, c * 0.4, uBorder * rim);
-  fragColor = vec4(clamp(c, 0.0, 1.0) * below.a, below.a);
+  fragColor = mix(
+      below, vec4(clamp(c, 0.0, 1.0) * below.a, below.a), width / span);
 }

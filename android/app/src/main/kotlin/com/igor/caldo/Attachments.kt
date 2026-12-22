@@ -1,21 +1,21 @@
 package com.igor.caldo
 
+import android.Manifest.permission.CAMERA
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
-import android.provider.OpenableColumns
-import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.UUID
 
 /**
  * The files and photos attached to tasks (`services/attachments.dart`).
@@ -29,8 +29,8 @@ import java.util.UUID
  * come from the system's photo picker, which needs no permission; files
  * from the document picker, which reaches Drive as readily as Downloads; a
  * photo taken there and then from the camera app, which is handed a file
- * of ours to write into. Caldo asks for no camera permission, and an app
- * that does not declare it may start the camera app without it.
+ * of ours to write into. Android requires the same camera permission for
+ * the Gallery preview and for handing off to the camera app.
  *
  * Opening one hands it to whatever app reads its type, through a
  * [FileProvider] that serves [dir] and nothing else.
@@ -39,6 +39,9 @@ class Attachments(private val activity: Activity) {
     /** The pick waiting on a picker, and where the camera is writing. */
     private var answer: MethodChannel.Result? = null
     private var shot: File? = null
+    private var cameraAnswer: ((Boolean) -> Unit)? = null
+    private val ingestion by lazy { AttachmentIngestion(dir) }
+    private val source by lazy { AndroidAttachmentSource(activity.contentResolver) }
     val gallery = AttachmentGallery(activity, ::copyPicked)
 
     val dir: File
@@ -47,7 +50,19 @@ class Attachments(private val activity: Activity) {
     fun call(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "dir" -> result.success(dir.absolutePath)
-            "pick" -> pick(call.argument<String>("from")!!, result)
+            "pick" -> {
+                val from = call.argument<String>("from")!!
+                if (from == "camera") {
+                    cameraAccess(request = true) { allowed ->
+                        if (allowed) pick(from, result) else result.success(null)
+                    }
+                } else {
+                    pick(from, result)
+                }
+            }
+            "cameraAccess" -> cameraAccess(call.argument<Boolean>("request") == true) {
+                result.success(it)
+            }
             "open" -> result.success(
                 open(call.argument<String>("file")!!, call.argument<String>("mime")!!),
             )
@@ -55,12 +70,38 @@ class Attachments(private val activity: Activity) {
         }
     }
 
+    private fun cameraAccess(request: Boolean, done: (Boolean) -> Unit) {
+        val allowed = activity.checkSelfPermission(CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (allowed || !request || cameraAnswer != null ||
+            !activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+        ) {
+            done(allowed)
+        } else {
+            cameraAnswer = done
+            activity.requestPermissions(arrayOf(CAMERA), ASK_CAMERA)
+        }
+    }
+
+    fun permissionAnswered(requestCode: Int, granted: Boolean): Boolean {
+        if (requestCode != ASK_CAMERA) return gallery.permissionAnswered(requestCode)
+        val done = cameraAnswer
+        cameraAnswer = null
+        done?.invoke(granted)
+        return true
+    }
+
     private fun pick(from: String, result: MethodChannel.Result) {
         answer?.success(null)
         answer = result
         val intent = when (from) {
             "camera" -> {
-                val file = place(photoName())
+                val file = try {
+                    ingestion.place(photoName())
+                } catch (_: IOException) {
+                    answer = null
+                    result.success(null)
+                    return
+                }
                 shot = file
                 Intent(MediaStore.ACTION_IMAGE_CAPTURE)
                     .putExtra(MediaStore.EXTRA_OUTPUT, uriOf(file))
@@ -80,12 +121,16 @@ class Attachments(private val activity: Activity) {
             } else {
                 documents("image/*")
             }
+            "media" -> documents("*/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
             else -> documents("*/*")
         }
         val code = if (from == "camera") TAKE else PICK
         try {
             activity.startActivityForResult(intent, code)
-        } catch (_: ActivityNotFoundException) {
+        } catch (failure: RuntimeException) {
+            if (failure !is ActivityNotFoundException && failure !is SecurityException) throw failure
+            ingestion.discard(shot)
             shot = null
             answer = null
             result.success(null)
@@ -106,7 +151,7 @@ class Attachments(private val activity: Activity) {
         answer = null
         shot = null
         if (resultCode != Activity.RESULT_OK) {
-            taken?.parentFile?.deleteRecursively()
+            ingestion.discard(taken)
             result.success(null)
             return true
         }
@@ -116,37 +161,16 @@ class Attachments(private val activity: Activity) {
         }
         // Off the main thread: a picked file may be on Drive, or a film.
         Thread {
-            val attached = if (taken != null && taken.length() in 1..LIMIT) {
-                listOf(entry(taken, taken.name, "image/jpeg"))
-            } else {
-                emptyList()
-            }
-            val tooBig = if (taken != null && taken.length() > LIMIT) {
-                listOf(taken.name)
-            } else {
-                emptyList()
-            }
-            if (attached.isEmpty()) taken?.parentFile?.deleteRecursively()
-            activity.runOnUiThread { result.success(mapOf("attached" to attached, "tooBig" to tooBig)) }
+            val picked = ingestion.finishCamera(taken)
+            activity.runOnUiThread { result.success(picked) }
         }.start()
         return true
     }
 
     private fun copyPicked(uris: List<Uri>, result: MethodChannel.Result) {
         Thread {
-            val attached = mutableListOf<Map<String, Any>>()
-            val tooBig = mutableListOf<String>()
-            var unreadable = 0
-            for (uri in uris) {
-                try {
-                    copy(uri, attached, tooBig)
-                } catch (_: Exception) {
-                    unreadable++
-                }
-            }
-            activity.runOnUiThread {
-                result.success(mapOf("attached" to attached, "tooBig" to tooBig, "unreadable" to unreadable))
-            }
+            val picked = ingestion.copyPicked(uris, source::read)
+            activity.runOnUiThread { result.success(picked) }
         }.start()
     }
 
@@ -155,83 +179,6 @@ class Attachments(private val activity: Activity) {
         if (clip != null) return (0 until clip.itemCount).map { clip.getItemAt(it).uri }
         return listOfNotNull(data?.data)
     }
-
-    /**
-     * Copies [uri] into [dir]. Anything over [LIMIT] is left where it is:
-     * one picked by mistake can be a film, and a copy is kept for as long
-     * as the task is.
-     */
-    private fun copy(uri: Uri, attached: MutableList<Map<String, Any>>, tooBig: MutableList<String>) {
-        val resolver = activity.contentResolver
-        var name: String? = null
-        var size = -1L
-        resolver.query(
-            uri,
-            arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
-            null,
-            null,
-            null,
-        )?.use { c ->
-            if (c.moveToFirst()) {
-                if (!c.isNull(0)) name = c.getString(0)
-                if (!c.isNull(1)) size = c.getLong(1)
-            }
-        }
-        val shown = name ?: uri.lastPathSegment ?: "file"
-        if (size > LIMIT) {
-            tooBig.add(shown)
-            return
-        }
-        val ext = MimeTypeMap.getFileExtensionFromUrl(Uri.encode(shown))
-            .ifEmpty { shown.substringAfterLast('.', "") }
-            .lowercase()
-        val mime = resolver.getType(uri)
-            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
-            ?: "application/octet-stream"
-        val target = place(shown)
-        var written = 0L
-        try {
-            requireNotNull(resolver.openInputStream(uri)).use { input ->
-                target.outputStream().use { out ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        written += n
-                        // A size the provider did not report is found out here.
-                        if (written > LIMIT) break
-                        out.write(buffer, 0, n)
-                    }
-                }
-            }
-        } catch (error: Exception) {
-            target.parentFile?.deleteRecursively()
-            throw error
-        }
-        if (written > LIMIT) {
-            target.parentFile?.deleteRecursively()
-            tooBig.add(shown)
-            return
-        }
-        attached.add(entry(target, shown, mime))
-    }
-
-    /** Where a copy of [name] goes: a folder of its own, under that name. */
-    private fun place(name: String): File {
-        // "." and ".." would name the folder itself, or the one above it.
-        val safe = name.map { if (it in "/\\\u0000") '_' else it }
-            .joinToString("").trim().take(120)
-            .takeUnless { it.isEmpty() || it == "." || it == ".." } ?: "file"
-        return File(File(dir, UUID.randomUUID().toString()).apply { mkdirs() }, safe)
-    }
-
-    private fun entry(file: File, name: String, mime: String): Map<String, Any> =
-        mapOf(
-            "file" to file.relativeTo(dir).path,
-            "name" to name,
-            "mime" to mime,
-            "size" to file.length(),
-        )
 
     /** A photo taken from the camera is named as the camera app would. */
     private fun photoName() =
@@ -262,6 +209,6 @@ class Attachments(private val activity: Activity) {
         const val DIR = "attachments"
         private const val PICK = 10
         private const val TAKE = 11
-        private const val LIMIT = 100L * 1024 * 1024
+        private const val ASK_CAMERA = 13
     }
 }

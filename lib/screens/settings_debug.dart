@@ -177,7 +177,7 @@ class _DebugRows extends StatelessWidget {
                     'Copied as text, to send on or to paste on another '
                     'device.',
                 children: [
-                  _Row(
+                  SettingsRow(
                     icon: Icons.copy_rounded,
                     title: 'Copy changes',
                     trailing: const SizedBox.shrink(),
@@ -188,7 +188,7 @@ class _DebugRows extends StatelessWidget {
                       if (context.mounted) _say(context, 'Copied');
                     },
                   ),
-                  _Row(
+                  SettingsRow(
                     icon: Icons.content_paste_rounded,
                     title: 'Paste changes',
                     value: 'Replaces what is set here',
@@ -203,7 +203,7 @@ class _DebugRows extends StatelessWidget {
                       }
                     },
                   ),
-                  _Row(
+                  SettingsRow(
                     icon: Icons.restart_alt_rounded,
                     title: 'Reset everything',
                     danger: true,
@@ -297,7 +297,7 @@ class _RecordRowsState extends State<_RecordRows> {
           children: [
             Opacity(
               opacity: widget.enabled || on ? 1 : 0.4,
-              child: _Row(
+              child: SettingsRow(
                 icon: on
                     ? Icons.stop_circle_outlined
                     : Icons.fiber_manual_record_outlined,
@@ -325,7 +325,7 @@ class _RecordRowsState extends State<_RecordRows> {
               ),
             ),
             if (!on && video != null)
-              _Row(
+              SettingsRow(
                 icon: Icons.send_rounded,
                 title: 'Send the last recording',
                 value: [
@@ -387,7 +387,7 @@ class _ColourRow extends StatelessWidget {
     final p = AppTheme.of(context);
     final set = Tweaks.instance.stored(tweak);
     final now = set ?? stock;
-    return _Row(
+    return SettingsRow(
       leading: _Chip(colour: now),
       title: title,
       value: set == null
@@ -726,7 +726,9 @@ class _InkRow extends StatelessWidget {
             ],
           ),
           Padding(
-            padding: const EdgeInsets.only(left: _Row.textStart - 16 - 16),
+            padding: const EdgeInsets.only(
+              left: SettingsRow.textStart - 16 - 16,
+            ),
             child: Slider(
               value: value.clamp(least, most),
               min: least,

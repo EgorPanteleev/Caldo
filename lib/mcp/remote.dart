@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:http/http.dart' show ClientException;
 import 'package:supabase/supabase.dart';
 
+import '../models/task_edit.dart';
 import '../services/caldo_server.dart';
+import '../services/supabase_sync_rpc.dart';
 import 'book.dart';
 
 /// The account's rows on the server: the same two functions every device
@@ -15,12 +18,20 @@ abstract class Remote {
   /// changed.
   Future<void> push(List<ServerRow> rows);
 
+  /// Applies an immutable patch. Null means the server lacks the RPC.
+  Future<TaskEditReceipt<ServerRow>?> pushTaskEdit(String uuid, TaskEdit edit);
+
   /// Applies a task transition and its Done log change together, when the
   /// revision the caller read is still current.
   Future<bool> pushTaskTransition(int revision, ServerRow task, ServerRow? log);
 
   /// The account's rows written after [since], oldest first, at most [page].
   Future<List<ServerRow>> pull(int since, int page);
+}
+
+/// This request may have committed even though its receipt did not arrive.
+class TaskEditUnconfirmed implements Exception {
+  const TaskEditUnconfirmed();
 }
 
 /// Said when there is no session to go on, or the server has ended it.
@@ -104,6 +115,7 @@ class SessionFile {
 class SupabaseRemote implements Remote {
   final SessionFile file;
   final SupabaseClient _client;
+  late final _syncRpc = SupabaseSyncRpc(_client);
   final String server;
 
   SupabaseRemote._(this.file, this.server)
@@ -207,12 +219,39 @@ class SupabaseRemote implements Remote {
   @override
   Future<void> push(List<ServerRow> rows) async {
     await ready();
-    await _client.rpc(
-      'sync_push',
-      params: {
-        'rows': [for (final r in rows) r.toJson()],
-      },
-    );
+    await _syncRpc.push(rows);
+  }
+
+  @override
+  Future<TaskEditReceipt<ServerRow>?> pushTaskEdit(
+    String uuid,
+    TaskEdit edit,
+  ) async {
+    await ready();
+    try {
+      final rows = await _syncRpc.pushTaskEdits([
+        TaskEdit.entry(uuid, edit.toWire()),
+      ]);
+      final receipt = TaskEditReceipt.fromJson(rows.single, ServerRow.fromJson);
+      if (receipt.id != edit.id ||
+          receipt.row.uuid != uuid ||
+          receipt.row.table != 'tasks') {
+        throw StateError('The task edit receipt does not match the request.');
+      }
+      return receipt;
+    } on PostgrestException catch (error) {
+      if (error.code == 'PGRST202') return null;
+      if (const {'502', '503', '504'}.contains(error.code)) {
+        throw const TaskEditUnconfirmed();
+      }
+      rethrow;
+    } on ClientException {
+      throw const TaskEditUnconfirmed();
+    } on IOException {
+      throw const TaskEditUnconfirmed();
+    } on TimeoutException {
+      throw const TaskEditUnconfirmed();
+    }
   }
 
   @override
@@ -236,14 +275,7 @@ class SupabaseRemote implements Remote {
   @override
   Future<List<ServerRow>> pull(int since, int page) async {
     await ready();
-    final rows = await _client.rpc(
-      'sync_pull',
-      params: {'since': since, 'page': page},
-    );
-    return [
-      for (final r in rows as List)
-        ServerRow.fromJson((r as Map).cast<String, Object?>()),
-    ];
+    return _syncRpc.pull(since, page, ServerRow.fromJson);
   }
 
   /// The client, its session good for a while yet: for the worker's

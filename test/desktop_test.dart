@@ -8,7 +8,7 @@ import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/home_screen.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/services/desktop.dart';
-import 'package:caldo/services/updates.dart';
+import 'package:caldo/services/release_catalog.dart' show ReleaseCatalog;
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/utils/platform.dart';
 import 'package:caldo/widgets/attachments_field.dart';
@@ -165,7 +165,7 @@ void main() {
 
   test('a release offers a desktop its own file, by that name', () {
     // What `tool/package_linux.sh` writes and a release has to carry.
-    expect(Updates.linuxFile, 'Caldo-linux-x64.tar.gz');
+    expect(ReleaseCatalog.linuxFile, 'Caldo-linux-x64.tar.gz');
   });
 
   test('what is said of the phone is said of the computer', () {

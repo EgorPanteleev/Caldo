@@ -2,6 +2,10 @@ import 'package:supabase/supabase.dart' show PostgrestException;
 
 typedef TranscriptRow = Map<String, Object?>;
 
+abstract interface class TranscriptWriteFailure implements Exception {
+  bool get permanent;
+}
+
 /// Serializes ordinary transcript writes, keeping only the latest queued
 /// version of each item while a write is in flight. Commands that need a durable
 /// acknowledgement write their item directly before acknowledging the inbox.
@@ -58,10 +62,12 @@ class TranscriptWriter {
 
   /// A schema or constraint rejection still fails on retry. Try the batch
   /// row by row to let its other items reach the transcript.
-  static bool _permanent(Object error) =>
-      error is PostgrestException &&
-      ((error.code?.startsWith('23') ?? false) ||
-          (error.code?.startsWith('22') ?? false));
+  static bool _permanent(Object error) => switch (error) {
+    TranscriptWriteFailure(:final permanent) => permanent,
+    PostgrestException(:final code) =>
+      (code?.startsWith('23') ?? false) || (code?.startsWith('22') ?? false),
+    _ => false,
+  };
 
   Future<void> _writeEach(List<TranscriptRow> rows) async {
     for (final (index, row) in rows.indexed) {
@@ -82,9 +88,13 @@ class TranscriptWriter {
   Future<void> _retry(Iterable<TranscriptRow> rows, Object error) async {
     if (_discarded) return;
     _log('items not sent: $error');
-    for (final row in rows) {
-      _queue.putIfAbsent(row['id'] as String, () => row);
-    }
+    final waiting = {
+      for (final row in rows) row['id'] as String: row,
+      ..._queue,
+    };
+    _queue
+      ..clear()
+      ..addAll(waiting);
     await Future<void>.delayed(_retryDelay);
   }
 }

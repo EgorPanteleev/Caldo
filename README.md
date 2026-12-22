@@ -22,6 +22,7 @@ On the shared Caldo development machine, run builds through `caldo-room 4`, test
 - The Flutter app uses Provider for view state. `lib/db` owns the device's SQLite schema and queries. Tasks, groups, completions, vault records, and special days are available offline.
 - `lib/services/sync.dart` and `lib/db/sync_store.dart` carry changed rows between SQLite and Supabase. Task attachments follow the rows that refer to them. Android has a headless Flutter engine for background sync and widget actions.
 - `lib/mcp` and `bin/caldo_mcp.dart` provide the Dart MCP server and agent worker. The worker runs Claude, Codex, or terminal sessions on the user's computer. The Agents tab reads durable chat rows from Supabase and uses Realtime for live updates.
+- `packages/caldo_chat` owns the shared transcript row codec, wire vocabulary and usage records. The worker encodes rows, and the app decodes and reconciles history, live updates and local sends.
 - `supabase/migrations` defines the server schema and access policies. `supabase/tests` exercises them with pgTAP. The Android bridge lives under `android/app/src/main/kotlin`. The Linux runner and platform services live in `linux` and `lib/services/desktop.dart`.
 
 ## Verification
@@ -36,6 +37,15 @@ flutter test --no-pub --enable-impeller
 TZ=Europe/Berlin flutter test --no-pub test/dst_test.dart
 ```
 
+The shared chat package runs with the Dart SDK alone.
+
+```sh
+cd packages/caldo_chat
+dart pub get --enforce-lockfile
+dart analyze
+dart test
+```
+
 Run SQL tests with Docker and Supabase CLI **3.1.0**. Start from a fresh local project so all migrations run. The default local project ID is `caldo`. If it is already in use, use an isolated copy with a different project ID and local ports.
 
 ```sh
@@ -44,24 +54,32 @@ supabase test db
 supabase stop
 ```
 
+The Edge Function tests use Deno **2.9.8** and stand-ins for the Supabase API.
+
+```sh
+deno test supabase/functions
+```
+
 The Flutter and SQL compatibility fixtures pin representative v2.31.1 chat and task payloads. The Flutter tests use current app and worker readers. The SQL test exercises the prior enqueue and transcript contract against the current schema under row-level security. These are contract checks. Installed older binaries and live Realtime delivery across versions require separate smoke testing.
 
-The Android job runs the foreground/headless engine handoff fixture. With the Android SDK configured and Flutter dependencies installed, prepare the Gradle wrapper and run the focused JVM check.
+The Android job runs the JVM tests for foreground/headless engine handoff and home-screen widget providers and calendar selection. With the Android SDK configured and Flutter dependencies installed, prepare the Gradle wrapper and run the tests.
 
 ```sh
 flutter build apk --debug --config-only --no-pub
 cd android
-./gradlew --no-daemon :app:testDebugUnitTest --tests com.igor.caldo.SyncEnginesTest
+./gradlew --no-daemon :app:testDebugUnitTest
 ./gradlew --stop
 ```
 
-The JVM test covers engine coordination. WorkManager on a physical device, real push delivery, APK installation, and release packaging are outside the CI checks.
+Launcher rendering, WorkManager on a physical device, real push delivery, APK installation, and release packaging are outside the CI checks.
 
 ## Backups
 
 **Save a backup** writes a `.caldo` bundle with one consistent SQLite snapshot, portable settings, and locally available attachments. The restore preview lists attachment files included in the bundle, already on the device, or missing. A damaged bundle is rejected before the task database changes. Vault entries remain sealed with the original master password.
 
 Automatic backups continue to write JSON with attachment details. Restore accepts those copies and older JSON backups. Restoring a bundle preserves existing file copies and gives incoming files new identities if their paths conflict.
+
+**Copy from backup** adds groups and tasks to the signed-in account after showing its login, server and the copy scope. First sync the destination account on an installation that belongs to it. Then the copy can be made offline while signed in. Copied rows and bundled attachments within the sync size limit receive new identities. Vault data, completion history, special days, agent assignments and settings stay out of the copy. A completed copy of the same content is recorded locally so retrying it does not duplicate tasks. Restoring a snapshot that removes the copy lets you copy the backup again.
 
 ## Linux updater
 
@@ -91,15 +109,26 @@ The verification workflow uses hosted runners, local containers, and no producti
 
 ### Scoped worker API
 
-The database can issue a separate credential for an already registered worker. The account owner calls `issue_worker_credential(p_worker)` with its authenticated client and hands the returned secret to the worker. Issuing again rotates the secret. `revoke_worker_credential(p_worker)` or deleting the worker invalidates it. The server stores its hash and returns the plaintext only at issuance.
+Scoped worker access is opt-in. The server stores a hash for each enrolled worker. The worker keeps the secret in a private local file and sends it only to the scoped RPCs over HTTPS or to a loopback development server. The owner commands run in a terminal outside agent chats, and print the worker ID only.
 
-A scoped process uses the project's public API key with no user session. It sends its credential as `p_token` in the RPC body over HTTPS and keeps it out of logs. This slice exposes three operations:
+1. Apply the additive scoped-worker migrations and install the compatible `caldo-mcp` through the normal release process. Existing unenrolled workers continue on their account sessions.
+2. On the worker machine, sign in with the account that owns its existing worker registration. With its watcher stopped, run `caldo-mcp worker-access enroll`. Start the watcher normally. Repeating enrollment rotates the credential.
+3. Run `caldo-mcp worker-access revoke` to revoke this worker or `caldo-mcp worker-access revoke WORKER-ID` from another signed-in owner terminal. A revoked worker's scoped calls fail closed. Enroll again and restart the watcher to resume them.
 
-- `scoped_worker_heartbeat(p_token)` updates the credential's worker and returns its ID.
-- `scoped_worker_chat(p_token, p_chat)` returns the ID, mode and state of an assigned chat.
-- `scoped_worker_post_text(p_token, p_chat, p_item, p_text)` appends a final reply and returns its transcript sequence. Reuse the same UUID in `p_item` when retrying the same reply.
+An enrolled worker uses the public project key and its own credential for `scoped_worker_heartbeat`, `scoped_worker_chat` when checking an assignment or waking a chat, and `scoped_worker_save_reply` for finalized plain-text replies within the scoped size limits. Automatic starts check scoped wake access before claiming the chat, so a temporary failure leaves its opening ready for retry. Revocation stops the scan and leaves queued openings ready for re-enrollment. The reply retains its streamed transcript ID. The server allocates and preserves its sequence across retries, sharing the same ordering with account writes while the chat's worker is enrolled. The original `scoped_worker_post_text` API remains available for clients that use its UUID.
 
-Deploy the additive migration before offering credentials. The shipped app and `caldo-mcp watch` continue using their existing account session. A scoped worker client still needs registration and settings, chat discovery and state transitions, inbox claim and acknowledgement, terminal and streaming output, attachment access, and any project, task or notification operations it needs. Keep those operations and credential provisioning in the trusted account process until their scoped replacements exist. Switch each chat to one transcript writer when enabling scoped posting. Caldo's filesystem Reach is enforced separately.
+The account session still serves these operations:
+
+- `workers` registration and metadata, `chats` discovery, full records and lifecycle updates, `recover_chat`, and task-chat claim and write-back where available.
+- `chat_inbox_open`, `chat_inbox_schedule`, `chat_inbox_claim`, `chat_inbox_begin`, `chat_inbox_finish`, and the older `chat_in` and `chat_later` queue paths.
+- `chat_out` terminal persistence, private Realtime channels, and `chat_items` reads and writes for user input, tools, questions, pictures, edits and replies outside the scope's size or ID limits. Scoped reply denials and retryable failures stay on the scoped path.
+- The `chat-files` Storage bucket, `push` notifications, `chat_subscriptions` and `chat_pulls`, agent settings and context (`agent_*` tables), Auth, and account-level MCP tools including `sync_pull`, `sync_push` and `sync_task_transition`.
+
+This rollout narrows the listed requests. The existing account session and Caldo's filesystem Reach still define the trust of a worker running under the same OS user and its agents. Deploy the migrations before offering enrollment. No app upgrade is required for the CLI path.
+
+### Task assignment and answer write-back
+
+Apply `20270102008000_task_agent_handoff.sql` before updating the worker and app. The new app uses a local SQLite dispatch queue. Requests stay queued if the server RPC is unavailable. A definitive destination rejection leaves a failed chat and frees the task for reassignment. The updated worker retries checkpointed reports using a stable ID. Assignments from older clients use the same server ordering and recorded reports. Workers fall back to task sync on servers that have yet to add the report RPC.
 
 ### Cloud attachment retention
 
@@ -124,4 +153,4 @@ select cron.schedule('caldo-attachment-cleanup', '*/15 * * * *', $job$
 $job$);
 ```
 
-The scheduler receives aggregate counts only. A failed deletion remains eligible unless a task re-attaches the file. The function uses the Storage API so the Storage service owns the bytes and metadata. To stop the sweep, unschedule the job. The migration itself installs no job and deletes no files. The function tests run locally with `deno test supabase/functions/attachment-cleanup/sweep_test.ts`.
+The scheduler receives aggregate counts only. A failed deletion remains eligible unless a task re-attaches the file. The function uses the Storage API so the Storage service owns the bytes and metadata. To stop the sweep, unschedule the job. The migration itself installs no job and deletes no files.

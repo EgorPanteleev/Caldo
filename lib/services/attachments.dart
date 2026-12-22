@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -7,9 +8,10 @@ import '../db/database.dart';
 import '../models/task.dart';
 import '../utils/platform.dart';
 import 'desktop.dart';
+import 'local_attachment_files.dart';
 
 /// Where an attachment is taken from.
-enum AttachFrom { photos, camera, files }
+enum AttachFrom { photos, camera, files, media }
 
 /// What a pick came back with: the copies made, and the names of any left
 /// out for being too big.
@@ -37,7 +39,12 @@ class Picked {
 
 enum GalleryAccess { unsupported, none, partial, full }
 
-typedef GalleryPhoto = ({String id, String name});
+typedef GalleryPhoto = ({
+  String id,
+  String name,
+  bool video,
+  Duration? duration,
+});
 typedef GalleryPage = ({
   GalleryAccess access,
   List<GalleryPhoto> photos,
@@ -89,6 +96,16 @@ class Attachments {
   /// made elsewhere names files that never came with it.
   bool has(Attachment a) => fileOf(a)?.existsSync() ?? false;
 
+  /// [a]'s copy deleted, with the folder it was made in: it was the chat's
+  /// to send, not a task's to keep.
+  void discardChatCopy(Attachment a) {
+    final folder = fileOf(a)?.parent;
+    if (folder == null) return;
+    unawaited(
+      folder.delete(recursive: true).then((_) {}, onError: (Object _) {}),
+    );
+  }
+
   /// Has the user pick photos or files, or take a photo, and copies them in.
   /// Nothing comes back when they back out.
   Future<Picked> pick(AttachFrom from) async {
@@ -96,7 +113,10 @@ class Attachments {
       // The system's file dialog, and the copying done here: a path on a
       // desktop needs no grant to be read.
       final paths = await Desktop.pickFiles(images: from == AttachFrom.photos);
-      final copied = await Desktop.attach(paths, into: dir);
+      final copied = await copyLocalAttachments(
+        paths,
+        into: dir ?? Desktop.attachments,
+      );
       return Picked(copied.attached, copied.tooBig);
     }
     return Picked.fromPlatform(
@@ -113,7 +133,15 @@ class Attachments {
       access: GalleryAccess.values.byName(page['access'] as String),
       photos: [
         for (final photo in page['photos'] as List)
-          (id: photo['id'] as String, name: photo['name'] as String),
+          (
+            id: photo['id'] as String,
+            name: photo['name'] as String,
+            video: photo['video'] == true,
+            duration: switch (photo['durationMs']) {
+              final int ms when ms > 0 => Duration(milliseconds: ms),
+              _ => null,
+            },
+          ),
       ],
       more: page['more'] as bool,
     );
@@ -121,12 +149,20 @@ class Attachments {
 
   Future<void> requestGalleryAccess() => _ask<void>('galleryAccess');
 
+  Future<bool> cameraAccess({required bool request}) async =>
+      await _ask<bool>('cameraAccess', {'request': request}) ?? false;
+
   Future<Uint8List?> thumbnailOf(GalleryPhoto photo, int side) =>
       _ask<Uint8List>('galleryThumbnail', {'id': photo.id, 'side': side});
 
   /// The photo itself, its longer side at most [side] pixels.
   Future<Uint8List?> imageOf(GalleryPhoto photo, int side) =>
       _ask<Uint8List>('galleryImage', {'id': photo.id, 'side': side});
+
+  Future<Uri?> videoOf(GalleryPhoto video) async {
+    final uri = await _ask<String>('galleryVideo', {'id': video.id});
+    return uri == null ? null : Uri.parse(uri);
+  }
 
   Future<Picked> pickFromGallery(List<String> ids) async => Picked.fromPlatform(
     await _ask<Map<Object?, Object?>>('galleryPick', {'ids': ids}),

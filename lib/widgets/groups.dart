@@ -32,23 +32,6 @@ EventsProvider? eventsOnShow(BuildContext context) {
 /// Identifies the row of groups under a screen's header.
 const groupChipsKey = Key('group-chips');
 
-/// The row of groups in a head laid over the top of a list that scrolls up
-/// under it ([GlassTop]), on the full blur as the title is.
-class GroupChipsOnGlass extends StatelessWidget {
-  /// The room under the chips before the list's first line.
-  static const foot = 8.0;
-
-  const GroupChipsOnGlass({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.only(bottom: foot),
-      child: SizedBox(width: double.infinity, child: GroupChips()),
-    );
-  }
-}
-
 /// The row under the Schedule and calendar headers that picks which group
 /// is on show: All, then each group in the order the user has put them in,
 /// then a plus for a new one — folders in a messenger's track
@@ -67,7 +50,10 @@ class GroupChips extends StatefulWidget {
   /// words, and carried over its neighbours, their names showed through it.
   final Color? ground;
 
-  const GroupChips({super.key, this.ground});
+  /// Whether the row floats over the scrolling tasks, as in [Island.onGround].
+  final bool onGround;
+
+  const GroupChips({super.key, this.ground, this.onGround = false});
 
   /// The row's height, which a screen laying it over its contents has to
   /// leave room for.
@@ -117,6 +103,7 @@ class _GroupChipsState extends State<GroupChips> {
   void _let(PointerEvent event) {
     if (event.pointer != _pointer) return;
     if (event is PointerUpEvent && _lifted != null && !_moved) _open = _lifted;
+    if (event is PointerCancelEvent) _carried.value = null;
     _pointer = null;
     _down = null;
     _lifted = null;
@@ -153,6 +140,7 @@ class _GroupChipsState extends State<GroupChips> {
       onPointerUp: _let,
       onPointerCancel: _let,
       child: Island(
+        onGround: widget.onGround,
         child: ReorderableListView(
           key: groupChipsKey,
           scrollDirection: Axis.horizontal,
@@ -201,18 +189,18 @@ class _GroupChipsState extends State<GroupChips> {
                 child: Center(
                   child: ValueListenableBuilder<int?>(
                     valueListenable: _carried,
-                    builder: (context, carried, tab) => DecoratedBox(
+                    builder: (context, carried, _) => DecoratedBox(
                       decoration: ShapeDecoration(
                         color: carried == i ? ground : null,
                         shape: const StadiumBorder(),
                       ),
-                      child: tab,
-                    ),
-                    child: IslandTab(
-                      label: groupLabel(context, list),
-                      color: list.style.color,
-                      selected: shown == list.id,
-                      onTap: () => tasks.showGroup(list.id),
+                      child: IslandTab(
+                        label: groupLabel(context, list),
+                        color: list.style.color,
+                        selected: shown == list.id,
+                        dragging: carried != null,
+                        onTap: () => tasks.showGroup(list.id),
+                      ),
                     ),
                   ),
                 ),

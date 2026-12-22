@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Ciò che è in ritardo e ciò che arriva, da spuntare dalla schermata Home</string>
     <string name="widget_schedule">Agenda</string>
     <string name="widget_overdue">In ritardo</string>
     <string name="widget_today">Oggi</string>
     <string name="widget_tomorrow">Domani</string>
     <string name="widget_nothing">Niente in programma</string>
+    <string name="widget_no_date">Senza data</string>
+    <string name="widget_day_selected">Selezionata</string>
+    <string name="widget_calendar">Calendario</string>
+    <string name="widget_chats">Chat</string>
+    <string name="widget_untitled_chat">Chat senza titolo</string>
+    <string name="widget_no_chats">Ancora nessuna chat</string>
+    <string name="widget_agents_sign_in">Accedi per usare gli agenti</string>
+    <string name="widget_nothing_on_day">Niente in questo giorno</string>
     <string name="widget_all_day">Tutto il giorno</string>
     <string name="widget_new_task">Nuova attività</string>
     <string name="widget_nothing_today">Niente per oggi</string>

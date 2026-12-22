@@ -44,6 +44,7 @@ void main() {
   // Holds the chats back until completed.
   Completer<void>? chatsHeld;
   Completer<void>? historyHeld;
+  Completer<void>? accountsHeld;
   var withHistory = false;
   var historyFailed = false;
   final removedHistory = <String>{};
@@ -92,6 +93,7 @@ void main() {
     newer = 0;
     chatsHeld = null;
     historyHeld = null;
+    accountsHeld = null;
     withHistory = false;
     historyFailed = false;
     removedHistory.clear();
@@ -107,6 +109,23 @@ void main() {
         final path = request.url.path;
         final query = request.url.queryParameters;
         if (path == '/rest/v1/chats') await chatsHeld?.future;
+        if (path == '/rest/v1/agent_accounts') await accountsHeld?.future;
+        if (path == '/rest/v1/workers') {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'pc',
+                'name': 'Desk',
+                'seen_at': DateTime.now()
+                    .subtract(const Duration(minutes: 5))
+                    .toUtc()
+                    .toIso8601String(),
+              },
+            ]),
+            200,
+            request: request,
+          );
+        }
         if (path == '/rest/v1/rpc/chat_unread_counts') {
           final anchors =
               (jsonDecode(request.body) as Map)['p_anchors'] as List;
@@ -221,6 +240,45 @@ void main() {
     await reading;
   });
 
+  test('chat rows appear while account details are still loading', () async {
+    final agents = Agents.instance;
+    accountsHeld = Completer<void>();
+    final reading = agents.load();
+    try {
+      for (var i = 0; i < 10 && agents.chat('new') == null; i++) {
+        await pumpEventQueue();
+      }
+      expect(agents.chat('new'), isNotNull);
+      expect(agents.loaded, isTrue);
+    } finally {
+      accountsHeld!.complete();
+      await reading;
+    }
+  });
+
+  test(
+    'heartbeats keep chat identity and do not request unread counts',
+    () async {
+      final agents = Agents.instance;
+      await agents.load();
+      await pumpEventQueue();
+      asked.clear();
+      final before = agents.chats;
+      final at = DateTime.now();
+      agents.heard(
+        'workers',
+        _change(
+          PostgresChangeEvent.update,
+          row: {'id': 'pc', 'seen_at': at.toUtc().toIso8601String()},
+        ),
+      );
+      expect(agents.worker('pc')!.online, isTrue);
+      expect(agents.chats, same(before));
+      await pumpEventQueue();
+      expect(asked, isEmpty);
+    },
+  );
+
   test("a project's name is read from its own column", () {
     final chat = Chat.fromJson({
       ..._chat('c'),
@@ -235,6 +293,7 @@ void main() {
     final agents = Agents.instance;
     await agents.load();
     asked.clear();
+    final unrelated = agents.chat('new199');
 
     // An update that leaves the large context out keeps what was read.
     agents.heard(
@@ -256,6 +315,7 @@ void main() {
     expect(old.context, 'Long words old');
     // Newest first.
     expect(agents.chats.first.id, 'old');
+    expect(agents.chat('new199'), same(unrelated));
 
     agents.heard(
       'chats',

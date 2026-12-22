@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Wat te laat is en wat eraan komt, af te vinken vanaf het startscherm</string>
     <string name="widget_schedule">Planning</string>
     <string name="widget_overdue">Te laat</string>
     <string name="widget_today">Vandaag</string>
     <string name="widget_tomorrow">Morgen</string>
     <string name="widget_nothing">Niets gepland</string>
+    <string name="widget_no_date">Geen datum</string>
+    <string name="widget_day_selected">Geselecteerd</string>
+    <string name="widget_calendar">Kalender</string>
+    <string name="widget_chats">Chats</string>
+    <string name="widget_untitled_chat">Chat zonder titel</string>
+    <string name="widget_no_chats">Nog geen chats</string>
+    <string name="widget_agents_sign_in">Log in om agents te gebruiken</string>
+    <string name="widget_nothing_on_day">Niets op deze dag</string>
     <string name="widget_all_day">Hele dag</string>
     <string name="widget_new_task">Nieuwe taak</string>
     <string name="widget_nothing_today">Niets meer voor vandaag</string>

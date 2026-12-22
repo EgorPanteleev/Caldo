@@ -189,6 +189,42 @@ void main() {
     await drain(tester);
   });
 
+  testWidgets('the glass tab bar paints before the fading plus', (
+    tester,
+  ) async {
+    Look.current = Look.defaults.withEffects(Surface.bar, [
+      Effect(EffectKind.blur),
+    ]);
+    await pumpHome(tester);
+    final tab = find.descendant(
+      of: find.byKey(tabBarKey),
+      matching: find.text('Settings'),
+    );
+    await tester.tap(tab);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final cost = _costOf(tester);
+    final [bar, plus] = cost.backdrops;
+    expect(bar.backdropKey, isNotNull);
+    expect(plus.backdropKey, bar.backdropKey);
+    bool insideFade(Layer layer) {
+      for (
+        Layer? ancestor = layer.parent;
+        ancestor != null;
+        ancestor = ancestor.parent
+      ) {
+        if (cost.offscreen.contains(ancestor)) return true;
+      }
+      return false;
+    }
+
+    expect(insideFade(bar), isFalse);
+    expect(insideFade(plus), isTrue);
+    await tester.pump(const Duration(seconds: 1));
+    await drain(tester);
+  });
+
   testWidgets("the picked tab's glass keeps its copy apart from the bar's", (
     tester,
   ) async {

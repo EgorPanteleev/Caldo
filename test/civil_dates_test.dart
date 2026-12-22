@@ -226,6 +226,104 @@ void main() {
     },
   );
 
+  test(
+    'Schedule, Calendar, MCP, and the widget agree on agenda days and order',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final db = AppDatabase.instance;
+      final provider = TaskProvider();
+      addTearDown(provider.dispose);
+
+      final today = dayOf(DateTime.now());
+      final yesterday = addDays(today, -1);
+      final tomorrow = addDays(today, 1);
+      final booked = DateTime(today.year, today.month, today.day, 9);
+      final tick = booked.millisecondsSinceEpoch;
+      final fixtures = [
+        task('Backlog Alpha', day: CivilDate.of(yesterday)),
+        task(
+          'Backlog Beta',
+          day: CivilDate.of(yesterday),
+        ).copyWith(priority: Priority.high),
+        task('Archived Gamma', day: CivilDate.of(yesterday)).completed(tick),
+        task('Early Delta', time: booked.millisecondsSinceEpoch),
+        task('All Day Epsilon', day: CivilDate.of(today)),
+        task(
+          'Placed Zeta',
+          time: booked.add(const Duration(hours: 1)).millisecondsSinceEpoch,
+        ).copyWith(sortOrder: 1),
+        task('Done Eta', day: CivilDate.of(today)).completed(tick + 1),
+        task('Done Theta', day: CivilDate.of(today)).completed(tick + 2),
+        task('Tomorrow Iota', day: CivilDate.of(tomorrow)),
+        task('No Date Kappa'),
+        task('No Date Lambda').completed(tick),
+      ];
+      for (final fixture in fixtures) {
+        await db.insert(fixture);
+      }
+
+      const todayTitles = [
+        'Placed Zeta',
+        'All Day Epsilon',
+        'Early Delta',
+        'Done Eta',
+        'Done Theta',
+      ];
+      const scheduleTitles = [
+        'Backlog Beta',
+        'Backlog Alpha',
+        ...todayTitles,
+        'Tomorrow Iota',
+        'No Date Kappa',
+        'No Date Lambda',
+      ];
+
+      await provider.loadMonth(today);
+      await provider.readAgenda();
+      expect(
+        provider.tasksForDay(today).map((task) => task.title),
+        todayTitles,
+      );
+      expect(
+        provider.agenda.upcomingByDay[today]!.map((task) => task.title),
+        todayTitles,
+      );
+      expect(
+        provider.agenda.overdue.map((task) => task.title),
+        scheduleTitles.take(2),
+      );
+
+      TodayWidget.enable();
+      await TodayWidget.publish(provider.agenda);
+      final prefs = await SharedPreferences.getInstance();
+      final widget = jsonDecode(prefs.getString(TodayWidget.key)!) as Map;
+      final rows = (widget['tasks'] as List).cast<Map>();
+      expect(rows.map((row) => row['title']), scheduleTitles);
+      expect(rows.map((row) => row['day']), [
+        for (final title in scheduleTitles)
+          fixtures
+              .singleWhere((task) => task.title == title)
+              .civilDueDay
+              ?.toString(),
+      ]);
+
+      final server = FakeServer(revisioned: true);
+      await Sync(SyncStore(db), server: server).run();
+      final mcp = Caldo(
+        FakeRemote(server),
+        now: () => booked.add(const Duration(hours: 3)),
+      );
+      await mcp.refresh();
+      final report = await mcp.agenda({'days': 2, 'include_done': true});
+      final titlesInReport = [
+        for (final line in report.split('\n'))
+          for (final fixture in fixtures)
+            if (line.contains(fixture.title)) fixture.title,
+      ];
+      expect(titlesInReport, scheduleTitles);
+    },
+  );
+
   test('a calendar month retains its last day in a zone that skipped it', () {
     final last = CivilDate.tryParse('1994-12-31')!;
     final month = MonthLayout(

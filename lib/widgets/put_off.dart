@@ -34,6 +34,7 @@ import 'surface_box.dart';
 class PutOff extends StatefulWidget {
   final Task task;
   final Widget child;
+  final EdgeInsets actionInset;
 
   /// Whether a swipe rightwards is left to what is under the card.
   final bool leftOnly;
@@ -43,6 +44,7 @@ class PutOff extends StatefulWidget {
     required this.task,
     required this.child,
     this.leftOnly = false,
+    this.actionInset = TaskCard.margin,
   });
 
   /// The day "the next day" means for [task]: tomorrow for anything due by
@@ -63,10 +65,15 @@ class PutOff extends StatefulWidget {
     Task task,
     DateTime day,
     IconData icon,
-  ) async {
+  ) {
     final provider = context.read<TaskProvider>();
-    offerUndo(context, task, icon: icon, onUndo: () => provider.putBack(task));
-    await provider.moveToDay(task, day);
+    return offerUndoAfter(
+      context,
+      task,
+      icon: icon,
+      change: () => provider.putOff(task, day),
+      onUndo: provider.putBack,
+    );
   }
 
   @override
@@ -210,9 +217,9 @@ class _PutOffState extends State<PutOff> with SingleTickerProviderStateMixin {
                   final gap = -offset - _gap;
                   if (gap <= 0) return const SizedBox.shrink();
                   return Positioned(
-                    top: TaskCard.margin.top,
-                    bottom: TaskCard.margin.bottom,
-                    right: TaskCard.margin.right,
+                    top: widget.actionInset.top,
+                    bottom: widget.actionInset.bottom,
+                    right: widget.actionInset.right,
                     width: gap,
                     child: SurfaceBox(
                       surface: Surface.actionBars,

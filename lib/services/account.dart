@@ -1,20 +1,25 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase/supabase.dart';
 
+import '../db/database.dart';
 import '../db/sync_store.dart';
 import '../theme/tweaks.dart';
 import '../utils/platform.dart';
+import 'account_attachment_deletion.dart';
 import 'account_token.dart';
+import 'attachments.dart';
+import 'backup.dart';
 import 'caldo_server.dart';
-import 'file_sync.dart';
 import 'push.dart';
+import 'supabase_sync_server.dart';
 import 'sync.dart';
+
+typedef BackupDestination = ({String login, String server, String owner});
 
 /// Signing in, and the server a signed-in device syncs with.
 ///
@@ -114,7 +119,7 @@ class Account {
         if (_retiring || await _opening == false) return false;
         await Sync.instance.run();
         await Sync.instance.carried;
-        return _reachedServer;
+        return _reachedServer && !Sync.instance.attachmentWorkPending;
       });
     }
     // A cold WorkManager engine may already be saving a rotated session.
@@ -175,7 +180,10 @@ class Account {
     try {
       final changed = await Sync.instance.run();
       await Sync.instance.carried;
-      return (reached: _reachedServer, changed: changed);
+      return (
+        reached: _reachedServer && !Sync.instance.attachmentWorkPending,
+        changed: changed,
+      );
     } finally {
       // WorkManager may time out its wait, but the headless engine still
       // owns auth until a rotated token has reached disk.
@@ -224,7 +232,7 @@ class Account {
     _client = client;
     server.value = address;
     Sync.instance.bind(
-      _Server(client, address, () async {
+      SupabaseSyncServer(client, address, () async {
         await _restore(client);
         // Keep retrying the admin check if the last attempt was offline.
         if (!_quiet && !admin.value && client.auth.currentUser != null) {
@@ -428,6 +436,35 @@ class Account {
     await Sync.instance.run();
   });
 
+  BackupDestination? get backupDestination {
+    final user = client?.auth.currentUser;
+    final sync = Sync.instance.server;
+    final login = user?.email;
+    if (user == null ||
+        login == null ||
+        sync == null ||
+        sync.account != user.id) {
+      return null;
+    }
+    return (login: login, server: sync.address, owner: sync.keyFor(user.id));
+  }
+
+  /// Hold account changes until the copy commits, without waiting on a round
+  /// trip. The store independently checks the owner before adding any rows.
+  Future<BackupCopyResult> importBackup(
+    BackupImport copy,
+    BackupDestination expected,
+  ) => _change(() async {
+    final result = await copy.save(
+      db: Sync.instance.store.db,
+      owner: expected.owner,
+      isCurrent: () => backupDestination == expected,
+      root: Attachments.instance.dir,
+    );
+    if (result == BackupCopyResult.copied) Sync.instance.sendSoon();
+    return result;
+  });
+
   /// Deletes this account's server copy. The device keeps its own data.
   Future<void> deleteAccount() => _change(() async {
     final client = _client!;
@@ -435,7 +472,7 @@ class Account {
     final address = server.value!;
     final was = Sync.instance.server!;
     await Sync.instance.drain();
-    final files = _Files(client, id);
+    final files = AccountAttachmentDeletion(client, id);
     try {
       // Pause uploads and authorize only the Storage requests for this deletion.
       final deletionToken = await files.setAccountDeletion(true);
@@ -494,166 +531,5 @@ class _AccountClient extends SupabaseClient {
   Future<void> dispose() async {
     await super.dispose();
     auth.dispose();
-  }
-}
-
-/// The account's rows on the server, through the two functions the
-/// migration makes (`supabase/migrations/…_sync.sql`).
-class _Server extends SyncServer {
-  final SupabaseClient _client;
-  @override
-  final String address;
-  final Future<void> Function() _ready;
-
-  _Server(this._client, this.address, this._ready);
-
-  @override
-  String? get account => _client.auth.currentUser?.id;
-
-  @override
-  Future<void> ready() => _ready();
-
-  @override
-  Future<void> push(List<SyncRow> rows) => _client.rpc(
-    'sync_push',
-    params: {
-      'rows': [for (final r in rows) r.toJson()],
-    },
-  );
-
-  @override
-  Future<List<TaskReceipt>?> pushTaskEdits(
-    List<SyncRow> rows,
-    Map<String, TaskMutation> edits,
-  ) async {
-    try {
-      final guarded = edits.values.any((edit) => edit.requiresCompletionRpc);
-      final result = await _client.rpc(
-        guarded ? 'sync_push_task_changes' : 'sync_push_task_edits',
-        params: {
-          'rows': [
-            for (final r in rows)
-              if ((r.table == 'tasks' ? edits[r.uuid] : null)
-                  case final TaskMutation edit)
-                {'tbl': r.table, 'uuid': r.uuid, 'edit': edit.toWire()}
-              else
-                r.toJson(),
-          ],
-        },
-      );
-      return [
-        for (final r in result as List)
-          TaskReceipt.fromJson(r as Map<String, dynamic>),
-      ];
-    } on PostgrestException catch (error) {
-      if (error.code == 'PGRST202') return null;
-      rethrow;
-    }
-  }
-
-  @override
-  FileStore? get files => account == null ? null : _Files(_client, account!);
-
-  @override
-  Future<int?> pullHead() async {
-    final row = await _client
-        .from('sync_rows')
-        .select('seq')
-        .eq('user_id', account!)
-        .order('seq', ascending: false)
-        .limit(1)
-        .maybeSingle();
-    return row?['seq'] as int? ?? 0;
-  }
-
-  @override
-  Future<List<SyncRow>> pull(int since, int page) async {
-    final rows = await _client.rpc(
-      'sync_pull',
-      params: {'since': since, 'page': page},
-    );
-    return [
-      for (final r in rows as List) SyncRow.fromJson(r as Map<String, Object?>),
-    ];
-  }
-}
-
-/// The account's attachment files, in its own folder of the `attachments`
-/// bucket (`supabase/migrations/…_attachments.sql`).
-class _Files implements FileStore {
-  final SupabaseClient _client;
-  final String _home;
-
-  _Files(this._client, this._home);
-
-  StorageFileApi get _bucket => _client.storage.from('attachments');
-
-  static const _page = 1000;
-
-  @override
-  Future<Set<String>> list() async {
-    final kept = <String>{};
-    for (var offset = 0; ; offset += _page) {
-      final page = await _bucket.list(
-        path: _home,
-        searchOptions: SearchOptions(limit: _page, offset: offset),
-      );
-      for (final f in page) {
-        // A folder has no id; there are none in a home of files alone.
-        if (f.id == null) continue;
-        kept.add(f.name);
-      }
-      if (page.length < _page) return kept;
-    }
-  }
-
-  @override
-  Future<void> put(String key, File file, String mime) async {
-    try {
-      await _bucket.upload(
-        '$_home/$key',
-        file,
-        fileOptions: FileOptions(contentType: mime, upsert: true),
-      );
-    } on StorageException catch (e) {
-      throw FileRefused(e);
-    }
-  }
-
-  @override
-  Future<Uint8List?> get(String key) async {
-    try {
-      return await _bucket.download('$_home/$key');
-    } on StorageException catch (e) {
-      // Not found is answered as a 400 as well as a 404.
-      if (e.statusCode == '400' || e.statusCode == '404') return null;
-      throw FileRefused(e);
-    }
-  }
-
-  Future<String?> setAccountDeletion(bool active) async {
-    try {
-      final token = await _client.rpc(
-        'set_attachment_account_deletion',
-        params: {'p_active': active},
-      );
-      return token as String?;
-    } on PostgrestException catch (error) {
-      // Older servers still authorize the explicit Storage call directly.
-      if (error.code == 'PGRST202') return null;
-      rethrow;
-    }
-  }
-
-  Future<void> removeAll({String? deletionToken}) async {
-    final keys = (await list()).toList();
-    final bucket = _bucket;
-    if (deletionToken != null) {
-      bucket.setHeader('x-caldo-account-deletion', deletionToken);
-    }
-    for (var i = 0; i < keys.length; i += _page) {
-      final some = keys.sublist(i, (i + _page).clamp(0, keys.length));
-      await bucket.remove([for (final k in some) '$_home/$k']);
-    }
   }
 }

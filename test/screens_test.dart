@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:caldo/db/database.dart';
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
+import 'package:caldo/models/task_move.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/providers/vault_provider.dart';
@@ -25,8 +28,16 @@ import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/theme/pipeline.dart';
 import 'package:caldo/theme/tweaks.dart';
 import 'package:caldo/utils/dates.dart';
+import 'package:caldo/widgets/navigation_glyphs.dart';
+import 'package:caldo/widgets/colour_selector.dart';
 import 'package:caldo/widgets/day_sheet.dart';
+import 'package:caldo/widgets/date_time_pickers.dart';
+import 'package:caldo/widgets/form_actions.dart';
 import 'package:caldo/widgets/day_hours.dart';
+import 'package:caldo/widgets/control_motion.dart';
+import 'package:caldo/widgets/gallery_placeholder.dart';
+import 'package:caldo/widgets/glass.dart';
+import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/put_off.dart';
 import 'package:caldo/widgets/quick_add_bar.dart';
 import 'package:caldo/widgets/reorderable_task_list.dart';
@@ -34,6 +45,7 @@ import 'package:caldo/widgets/task_card.dart';
 import 'package:caldo/widgets/tick_off.dart';
 import 'package:caldo/widgets/month_grid.dart';
 import 'package:caldo/widgets/screen_header.dart';
+import 'package:caldo/widgets/sliver_surface.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -190,14 +202,271 @@ void main() {
     expect(find.text('Water'), findsOneWidget);
     expect(find.text('Ship'), findsOneWidget);
     expect(find.text('Today'), findsOneWidget);
-    // Undated tasks come last, under their own heading — and each card says
-    // the same thing under its title, so there is more than one of it.
-    expect(find.text('No date'), findsWidgets);
+    // Undated tasks come last, under their own heading.
+    expect(find.text('No date'), findsOneWidget);
     expect(find.text('Someday idea'), findsOneWidget);
     // Today wears the word on a badge and the date beside it: the word on its
     // own used to replace the date, leaving the one day most likely to be
     // looked up as the one day not written down.
     expect(find.text(Dates.dayDate(dayOf(DateTime.now()))), findsOneWidget);
+  });
+
+  testWidgets('Schedule shares one neutral panel across groups on a day', (
+    tester,
+  ) async {
+    final provider = await pumpScreen(
+      tester,
+      const TasksScreen(),
+      size: narrow,
+    );
+    await tester.runAsync(() async {
+      final ship = await taskNamed('Ship');
+      await provider.add(
+        Task(
+          title: 'Pack boxes',
+          listId: provider.lists
+              .firstWhere((list) => list.id != ship.listId)
+              .id!,
+          dueAt: dayOf(DateTime.now()).millisecondsSinceEpoch,
+          createdAt: 0,
+        ),
+      );
+    });
+    await tester.pumpAndSettle();
+
+    Finder ofTask(String title) =>
+        find.ancestor(of: find.text(title), matching: find.byType(TaskCard));
+    Finder panelOf(Finder row) =>
+        find.ancestor(of: row, matching: find.byType(SliverSurface));
+    Finder inRow(Finder row, Key key) =>
+        find.descendant(of: row, matching: find.byKey(key));
+
+    final ship = ofTask('Ship');
+    final pack = ofTask('Pack boxes');
+    final panel = tester.widget<SliverSurface>(panelOf(ship));
+    expect(tester.widget<SliverSurface>(panelOf(pack)), same(panel));
+    expect(
+      tester.widget<SliverSurface>(panelOf(ofTask('Water'))),
+      isNot(same(panel)),
+    );
+    expect(panel.surface, Surface.panel);
+    expect(panel.colour, AppColors.darkPanel);
+    expect(find.byType(CardGlass), findsNothing);
+    expect(find.text('All day'), findsNothing);
+    expect(find.textContaining(RegExp(r'(3|15):00')), findsOneWidget);
+
+    for (final row in [ship, pack]) {
+      final stripe = inRow(row, taskCardStripeKey);
+      final task = tester.widget<TaskCard>(row);
+      final color =
+          (tester.widget<AnimatedContainer>(stripe).decoration as BoxDecoration)
+              .color;
+      expect(color, task.list!.style.color);
+      final stripeRect = tester.getRect(stripe);
+      expect(stripeRect.size, const Size(4, 32));
+      expect(stripeRect.right, tester.getRect(row).right - 8);
+      final tick = tester.getRect(inRow(row, taskCardTickKey));
+      expect(tick.size, const Size.square(44));
+      expect(tick.center.dy, stripeRect.center.dy);
+    }
+    await drainDatabase(tester);
+  });
+
+  testWidgets(
+    'Schedule paints Panels with the configured opacity and effects',
+    (tester) async {
+      final previousLook = Look.current;
+      addTearDown(() => Look.current = previousLook);
+      const tint = Color(0x80F07020);
+      final look = Look.current = Look.defaults
+          .withColour(Surface.panel, Brightness.dark, tint)
+          .withEffects(Surface.panel, [
+            Effect(EffectKind.luminosity, {'saturation': 0.0}),
+          ]);
+      final theme = AppTheme.dark(AppAccent.presets.first, look: look);
+      final palette = theme.extension<AppPalette>()!;
+      const sample = Key('panel-surface-sample');
+      const frame = Key('panel-surface-frame');
+      await pumpScreen(
+        tester,
+        Stack(
+          key: frame,
+          children: [
+            const TasksScreen(),
+            Positioned(
+              top: 0,
+              left: 0,
+              width: 20,
+              height: 20,
+              child: ColoredBox(
+                color: palette.bg,
+                child: Consumer<SettingsProvider>(
+                  builder: (_, _, _) => SurfaceBox(
+                    key: sample,
+                    surface: Surface.panel,
+                    colour: palette.panel,
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        size: narrow,
+        theme: theme,
+      );
+
+      final row = find.ancestor(
+        of: find.text('Ship'),
+        matching: find.byType(TaskCard),
+      );
+      final rect = tester.getRect(row);
+      final at = Offset(rect.right - 20, rect.center.dy);
+      final reference = tester.getCenter(find.byKey(sample));
+      Future<List<int>> pixels() async => (await tester.runAsync(() async {
+        final image = await captureImage(tester.element(find.byKey(frame)));
+        final bytes = (await image.toByteData())!;
+        final width = image.width;
+        image.dispose();
+        return [
+          for (final point in [at, reference])
+            bytes.getUint32((point.dy.round() * width + point.dx.round()) * 4),
+        ];
+      }))!;
+      final before = await pixels();
+      expect(before.first, before.last);
+      expect(before.first, isNot(0xF07020FF));
+      expect(before.first, isNot(0x111112FF));
+
+      final settings = tester.element(row).read<SettingsProvider>();
+      await tester.runAsync(
+        () => settings.update(
+          look: look.withColour(
+            Surface.panel,
+            Brightness.dark,
+            tint.withAlpha(48),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final after = await pixels();
+      expect(after.first, after.last);
+      expect(after.first, isNot(before.first));
+      await drainDatabase(tester);
+    },
+  );
+
+  testWidgets('Schedule uses one configured blur behind a day of tasks', (
+    tester,
+  ) async {
+    final previousLook = Look.current;
+    addTearDown(() => Look.current = previousLook);
+    Look.current = Look.defaults.withEffects(Surface.panel, [
+      Effect(EffectKind.blur),
+    ]);
+    await pumpScreen(tester, const TasksScreen(), size: narrow);
+
+    final panel = find.ancestor(
+      of: find.text('Ship'),
+      matching: find.byType(SliverSurface),
+    );
+    expect(
+      find.descendant(of: panel, matching: find.byType(BackdropFilter)),
+      findsOneWidget,
+    );
+    await drainDatabase(tester);
+  });
+
+  testWidgets('the Schedule group island floats below the header background', (
+    tester,
+  ) async {
+    const headColour = Color(0xFF194E64);
+    final previousLook = Look.current;
+    Look.current = Look.defaults.withColour(
+      Surface.head,
+      Brightness.dark,
+      headColour,
+    );
+    addTearDown(() => Look.current = previousLook);
+    await pumpScreen(tester, const TasksScreen(), size: const Size(1080, 900));
+
+    final island = find.byType(Island);
+    final islandBounds = tester.getRect(island);
+    expect(tester.widget<Island>(island).onGround, isTrue);
+    expect(
+      tester.getTopLeft(find.text('Overdue')).dy,
+      greaterThan(islandBounds.bottom),
+    );
+
+    final scroll = Scrollable.of(tester.element(find.text('Overdue')));
+    scroll.position.jumpTo(64);
+    await tester.pumpAndSettle();
+
+    final background = find.byWidgetPredicate(
+      (widget) =>
+          widget is DecoratedBox &&
+          widget.decoration is BoxDecoration &&
+          (widget.decoration as BoxDecoration).gradient?.colors.first ==
+              headColour,
+    );
+    expect(background, findsOneWidget);
+    expect(tester.getRect(island), islandBounds);
+    final headerBounds = tester.getRect(background);
+    expect(
+      headerBounds.contains(tester.getCenter(find.byKey(screenTitleKey))),
+      isTrue,
+    );
+    expect(headerBounds.bottom, lessThan(islandBounds.top));
+    await drainDatabase(tester);
+  });
+
+  testWidgets('Schedule closes the gap after a single task is deleted', (
+    tester,
+  ) async {
+    final provider = await pumpScreen(tester, const TasksScreen());
+    final ship = find.text('Ship');
+    final start = tester.getTopLeft(ship).dy;
+    await tester.runAsync(() async {
+      final water = await taskNamed('Water');
+      await provider.remove(water.id!);
+    });
+    await tester.pump();
+    expect(find.text('Water'), findsNothing);
+    expect(tester.getTopLeft(ship).dy, start);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final moving = tester.getTopLeft(ship).dy;
+    await tester.pumpAndSettle();
+    expect(moving, inExclusiveRange(tester.getTopLeft(ship).dy, start));
+    await drainDatabase(tester);
+  });
+
+  testWidgets('Schedule makes room when an all-day task is added', (
+    tester,
+  ) async {
+    final provider = await pumpScreen(tester, const TasksScreen());
+    final ship = find.text('Ship');
+    final start = tester.getTopLeft(ship).dy;
+    await tester.runAsync(
+      () => provider.add(
+        Task(
+          title: 'Pack boxes',
+          listId: provider.lists.first.id!,
+          dueAt: dayOf(DateTime.now()).millisecondsSinceEpoch,
+          priority: Priority.high,
+          createdAt: DateTime.now().millisecondsSinceEpoch,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Pack boxes'), findsOneWidget);
+    expect(tester.getTopLeft(ship).dy, start);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final moving = tester.getTopLeft(ship).dy;
+    await tester.pumpAndSettle();
+    expect(moving, inExclusiveRange(start, tester.getTopLeft(ship).dy));
+    await drainDatabase(tester);
   });
 
   testWidgets('the calendar lists the selected day below the month grid', (
@@ -233,10 +502,29 @@ void main() {
     expect(find.text('Overdue'), findsOneWidget);
   });
 
+  testWidgets('Settings lets users retry a failed update check', (
+    tester,
+  ) async {
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    final check = find.text('Check for updates');
+    await tester.drag(find.byType(ListView), const Offset(0, -350));
+    await tester.pumpAndSettle();
+    expect(check.hitTestable(), findsOneWidget);
+    await tester.tap(check);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Couldn’t check for updates. Tap to try again.'),
+      findsOne,
+    );
+    expect(find.text('Caldo is up to date'), findsNothing);
+    expect(check.hitTestable(), findsOneWidget);
+  });
+
   testWidgets('settings is a list of pages, and each one opens', (
     tester,
   ) async {
     await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    expect(find.byType(Divider), findsNothing);
 
     // Each kind of setting opens a page of its own — on a small phone, so
     // an overflow on any of them fails here — and its arrow comes back.
@@ -259,6 +547,7 @@ void main() {
       await tester.tap(find.text(page));
       await tester.pumpAndSettle();
       expect(find.text(row), findsOneWidget, reason: '$page has $row');
+      expect(find.byType(Divider), findsNothing, reason: page);
       await tester.tap(find.byIcon(Icons.arrow_back));
       await tester.pumpAndSettle();
     }
@@ -351,7 +640,13 @@ void main() {
     await tester.ensureVisible(find.text('1. Blur'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('1. Blur'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    final effect = find.byType(ControlReveal);
+    final openingHeight = tester.getSize(effect).height;
     await tester.pumpAndSettle();
+    expect(openingHeight, inExclusiveRange(0, tester.getSize(effect).height));
+    expect(find.byType(Divider), findsNothing);
     expect(find.text('17'), findsOneWidget);
     final radius = await tester.startGesture(
       tester.getCenter(
@@ -661,6 +956,8 @@ void main() {
     await tester.tap(find.text('Surfaces'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Frost'), 200);
+    await tester.ensureVisible(find.text('Frost'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Frost'));
     await tester.pumpAndSettle();
 
@@ -672,6 +969,25 @@ void main() {
               w.previewLook != null,
         )
         .first;
+    final preview = find.ancestor(of: sample, matching: find.byType(ClipRRect));
+    final backdrop = tester.widget<DecoratedBox>(
+      find.descendant(
+        of: preview.last,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).gradient is LinearGradient,
+        ),
+      ),
+    );
+    final gradient =
+        (backdrop.decoration as BoxDecoration).gradient! as LinearGradient;
+    final stops = gradient.stops!;
+    // The sample's own colours meet in transitions, without a hard seam.
+    for (var i = 1; i < stops.length; i++) {
+      expect(stops[i] - stops[i - 1], greaterThan(0.04));
+    }
     final position = tester.getTopLeft(sample);
     double tintInSample() => tester
         .widget<SurfaceBox>(sample)
@@ -952,6 +1268,163 @@ void main() {
     expect(settings.baseLook, Look.defaults);
   });
 
+  testWidgets('Appearance saves and resets a custom subchat connector colour', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    final settings = tester
+        .element(find.byType(SettingsScreen))
+        .read<SettingsProvider>();
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Surfaces'));
+    await tester.pumpAndSettle();
+    final connectors = find.text('Subchat connectors');
+    await tester.scrollUntilVisible(
+      connectors,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(connectors);
+    await tester.pumpAndSettle();
+    await tester.tap(connectors);
+    await tester.pumpAndSettle();
+    expect(find.text('Project colour'), findsNWidgets(2));
+
+    await tester.tap(find.text('Colour'));
+    await tester.pumpAndSettle();
+    final shade = find.byKey(shadeSquareKey);
+    await tester.tapAt(tester.getBottomLeft(shade) + const Offset(5, -5));
+    await tester.pumpAndSettle();
+    expect(find.text('#000000'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('#000000'), findsOneWidget);
+
+    final saved = (await tester.runAsync(SettingsProvider.exported))!;
+    final reloaded = Look.fromStorage(saved['app_look']);
+    expect(
+      reloaded.colourOf(Surface.subchatLines, Brightness.dark),
+      const Color(0xFF000000),
+    );
+    expect(reloaded.colourOf(Surface.subchatLines, Brightness.light), isNull);
+
+    await tester.tap(find.text('Back to default'));
+    await tester.pumpAndSettle();
+    expect(
+      settings.look.colourOf(Surface.subchatLines, Brightness.dark),
+      isNull,
+    );
+    expect(find.text('Project colour'), findsNWidgets(2));
+  });
+
+  testWidgets('Appearance previews, saves and resets Gallery placeholders', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    final settings = tester
+        .element(find.byType(SettingsScreen))
+        .read<SettingsProvider>();
+    for (final name in ['Appearance', 'Surfaces']) {
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+    }
+    final row = find.text('Gallery placeholders');
+    await tester.scrollUntilVisible(
+      row,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final sample = find.byType(GalleryPlaceholder);
+    final built = tester.widget<GalleryPlaceholder>(sample).colour;
+
+    await tester.tap(find.text('Colour'));
+    await tester.pumpAndSettle();
+    final shade = find.byKey(shadeSquareKey);
+    await tester.tapAt(tester.getBottomLeft(shade) + const Offset(5, -5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<GalleryPlaceholder>(sample).colour, isNot(built));
+
+    final opacity = find.byType(Slider);
+    await tester.tapAt(tester.getCenter(opacity));
+    await tester.pumpAndSettle();
+    final saved = (await tester.runAsync(SettingsProvider.exported))!;
+    final reloaded = Look.fromStorage(saved['app_look']);
+    const surface = Surface.galleryPlaceholders;
+    final colour = reloaded.colourOf(surface, Brightness.dark)!;
+    expect(ListStyle.idOf(colour), '#000000');
+    expect(colour.a, closeTo(0.5, 0.05));
+    expect(reloaded.colourOf(surface, Brightness.light), isNull);
+
+    await tester.tap(find.text('Back to default'));
+    await tester.pumpAndSettle();
+    expect(settings.look.colourOf(surface, Brightness.dark), isNull);
+    expect(tester.widget<GalleryPlaceholder>(sample).colour, built);
+  });
+
+  testWidgets('Appearance previews, saves and resets selected tab icons', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    for (final name in ['Appearance', 'Surfaces']) {
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+    }
+    final selectedIcons = find.text('Selected tab icons');
+    await tester.ensureVisible(selectedIcons);
+    await tester.pumpAndSettle();
+    await tester.tap(selectedIcons);
+    await tester.pumpAndSettle();
+
+    TasksGlyph sample() => tester.widget<TasksGlyph>(find.byType(TasksGlyph));
+    expect(sample().selected, isTrue);
+    await tester.tap(find.text('Icon style'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Outline'));
+    await tester.pumpAndSettle();
+    expect(sample().selected, isFalse);
+
+    await tester.tap(find.text('Colour'));
+    await tester.pumpAndSettle();
+    final shade = find.byKey(shadeSquareKey);
+    await tester.tapAt(tester.getBottomLeft(shade) + const Offset(5, -5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(sample().color, const Color(0xFF000000));
+
+    final saved = (await tester.runAsync(SettingsProvider.exported))!;
+    final reloaded = Look.fromStorage(saved['app_look']);
+    expect(reloaded.fillSelectedTabIcons, isFalse);
+    expect(
+      reloaded.colourOf(Surface.selectedTabIcons, Brightness.dark),
+      const Color(0xFF000000),
+    );
+    expect(
+      reloaded.colourOf(Surface.selectedTabIcons, Brightness.light),
+      isNull,
+    );
+
+    await tester.tap(find.byTooltip('Back to default'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Back to default'));
+    await tester.pumpAndSettle();
+    expect(sample().selected, isTrue);
+    expect(
+      sample().color,
+      AppTheme.of(tester.element(find.byType(TasksGlyph))).text,
+    );
+  });
+
   testWidgets('outline opacity can be set to zero from Appearance', (
     tester,
   ) async {
@@ -997,6 +1470,7 @@ void main() {
       'POP-UPS',
       'CONTROLS',
       'CONTENT',
+      'CHAT',
       'COLOURS ONLY',
     ]) {
       await tester.scrollUntilVisible(
@@ -1019,7 +1493,9 @@ void main() {
       Surface.chips: 'plants.jpg',
       Surface.pills: s.today,
       Surface.actionBars: s.undo,
+      Surface.messageBar: s.chatMessage,
       Surface.sendButton: s.chatMessage,
+      Surface.usageLimit: s.chatLimitTitle,
       Surface.panel: s.agents,
       Surface.calendar: '18',
       Surface.bubble: 'lib/main.dart',
@@ -1045,6 +1521,12 @@ void main() {
       await tester.pumpAndSettle();
       if (shows[surface] case final words?) {
         expect(find.text(words), findsWidgets, reason: surface.name);
+      }
+      if (surface == Surface.panel) {
+        expect(find.byType(Divider), findsNothing);
+      }
+      if (surface.group == SurfaceGroup.chat || surface == Surface.pills) {
+        expect(find.text('Colour').hitTestable(), findsOneWidget);
       }
       tester.state<NavigatorState>(find.byType(Navigator).last).pop();
       await tester.pumpAndSettle();
@@ -1620,8 +2102,27 @@ void main() {
   testWidgets('the day bar switches the day to hours and back', (tester) async {
     await pumpScreen(tester, const CalendarScreen());
     expect(find.byType(DayHours), findsNothing);
-    await tester.tap(find.byTooltip('Hours').first);
+    final hours = find.byTooltip('Hours').hitTestable().first;
+    final list = find.byTooltip('List').hitTestable().first;
+    final track = find.ancestor(of: hours, matching: find.byType(Stack)).first;
+    final indicator = find.descendant(
+      of: track,
+      matching: find.byType(AnimatedAlign),
+    );
+    double pillX() => tester
+        .getCenter(
+          find.descendant(of: indicator, matching: find.byType(DecoratedBox)),
+        )
+        .dx;
+    final start = tester.getCenter(list).dx;
+    final end = tester.getCenter(hours).dx;
+    expect(pillX(), start);
+    await tester.tap(hours);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(pillX(), inExclusiveRange(start, end));
     await tester.pumpAndSettle();
+    expect(pillX(), end);
     expect(find.byType(DayHours), findsWidgets);
     // Ship is timed, so it is a block on the hours rather than a card.
     expect(find.text('Ship'), findsOneWidget);
@@ -2287,6 +2788,80 @@ void main() {
     expect(saved.dueAt, ship!.dueAt);
   });
 
+  testWidgets('a failed timed edit can retry against the latest task', (
+    tester,
+  ) async {
+    late _CapturingProvider provider;
+    Task? ship;
+    await tester.runAsync(() async {
+      await seedProvider();
+      provider = _CapturingProvider();
+      await provider.loadLists();
+      ship = await taskNamed('Ship');
+    });
+    final day = ship!.dueDay!;
+    final shown = ship!.copyWith(hasTime: false, dueDate: CivilDate.of(day));
+    provider.stored = shown;
+    provider.failUpdate = true;
+    tester.view.physicalSize = narrow;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<TaskProvider>.value(value: provider),
+          ChangeNotifierProvider(create: (_) => SettingsProvider()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark(AppAccent.presets.first),
+          home: TaskEditScreen(task: shown),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.enterText(find.byType(TextField).first, 'Ship it');
+    await tester.pump();
+    final form = find
+        .descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(find.text('Time'), 100, scrollable: form);
+    await tester.ensureVisible(find.text('Time'));
+    await tester.tap(find.text('Time'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(QuickChip).at(2));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(SheetAction, 'Save'));
+    await tester.pumpAndSettle();
+
+    final save =
+        tester.widget<FormActions>(find.byType(FormActions)).onSave!
+            as Future<void> Function();
+    await expectLater(save(), throwsStateError);
+    expect(find.byType(TaskEditScreen), findsOneWidget);
+    provider.failUpdate = false;
+    provider.stored = shown.copyWith(
+      notes: 'The answer',
+      agentState: AgentState.review,
+    );
+    await tester.scrollUntilVisible(find.text('Save'), 100, scrollable: form);
+    await tester.ensureVisible(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+
+    final saved = provider.updated!;
+    expect(saved.title, 'Ship it');
+    expect(saved.notes, 'The answer');
+    expect(saved.agentState, AgentState.review);
+    expect(saved.hasTime, isTrue);
+    expect(saved.dueDate, isNull);
+    expect(saved.due, DateTime(day.year, day.month, day.day, 15));
+  });
+
   testWidgets('a repeat is built in its sheet and saved with the task', (
     tester,
   ) async {
@@ -2416,11 +2991,16 @@ void main() {
 
     // Pulled most of the way across, it goes to tomorrow, and is offered
     // back in the add row.
+    final committing = provider.putOffCommit = Completer<void>();
     await tester.drag(ship, const Offset(-700, 0));
     // Not settled: that would run out the four seconds of the offer.
     await tester.pump(const Duration(milliseconds: 500));
     expect(provider.moved?.title, 'Ship');
     expect(provider.movedTo, today.add(const Duration(days: 1)));
+    expect(find.text('Undo'), findsNothing);
+    committing.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Undo'));
     await tester.pump();
     expect(provider.putBackTask?.title, 'Ship');
@@ -2622,30 +3202,51 @@ void main() {
     expect(provider.movedTo, other);
   });
 
-  testWidgets('search finds a task in any list by title or notes', (
+  testWidgets('search spans groups and refreshes title and note matches', (
     tester,
   ) async {
-    await pumpScreen(tester, const SearchScreen());
+    final provider = await pumpScreen(tester, const SearchScreen());
+    final ship = (await tester.runAsync(() => taskNamed('Ship')))!;
+    await tester.runAsync(() async {
+      await provider.update(
+        ship.copyWith(title: 'Купить хлеб', notes: 'Завтра утром'),
+      );
+      final other = await taskNamed('Someday idea');
+      await provider.update(
+        other.copyWith(listId: provider.defaultGroup, notes: 'Завтра вечером'),
+      );
+      provider.showGroup(ship.listId);
+    });
+    await drainDatabase(tester);
+    await tester.pumpAndSettle();
 
-    // Nothing is claimed until something has been typed.
     expect(find.text('Search your tasks'), findsOneWidget);
 
-    await tester.enterText(find.byKey(searchFieldKey), 'Ship');
-    await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    final field = find.byKey(searchFieldKey);
+    final bread = find.widgetWithText(TaskCard, 'Купить хлеб');
+    final someday = find.widgetWithText(TaskCard, 'Someday idea');
+    await tester.enterText(field, '  ХЛЕБ  ');
     await tester.pumpAndSettle();
-    // Scoped to a result row: the field itself now reads "Ship" too.
-    expect(
-      find.descendant(of: find.byType(TaskCard), matching: find.text('Ship')),
-      findsOneWidget,
-    );
+    expect(bread, findsOneWidget);
+    expect(someday, findsNothing);
 
-    await tester.enterText(find.byKey(searchFieldKey), 'nothing matches this');
-    await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.enterText(field, 'хлебзавтра');
     await tester.pumpAndSettle();
     expect(find.text('Nothing found'), findsOneWidget);
+
+    await tester.enterText(field, 'ЗАВТРА');
+    await tester.pumpAndSettle();
+    expect(bread, findsOneWidget);
+    expect(someday, findsOneWidget);
+
+    await tester.runAsync(() async {
+      final task = await taskNamed('Купить хлеб');
+      await provider.update(task.copyWith(notes: 'На следующей неделе'));
+    });
     await drainDatabase(tester);
+    await tester.pumpAndSettle();
+    expect(bread, findsNothing);
+    expect(someday, findsOneWidget);
   });
 
   testWidgets('search lays out what it finds as Schedule lays out days', (
@@ -2807,12 +3408,14 @@ void main() {
     await tester.pump();
     expect(provider.group, uni.id);
 
-    await tester.enterText(find.byType(TextField), 'Essay');
+    await tester.enterText(find.byType(TextField), '  Essay  ');
     await tester.tap(find.byKey(quickAddButtonKey));
     await tester.pump();
 
     // In the group, and in the group's colour rather than one of its own,
     // or it would vanish from the screen it was added on.
+    expect(provider.added?.title, 'Essay');
+    expect(provider.added?.hasTime, isFalse);
     expect(provider.added?.listId, uni.id);
     expect(provider.added?.styleId, isNull);
   });
@@ -2942,12 +3545,103 @@ void main() {
     await drainDatabase(tester);
   });
 
+  testWidgets('tab icons fill inward and reverse from their current fill', (
+    tester,
+  ) async {
+    await pumpScreen(tester, const HomeScreen());
+    final bar = find.byKey(tabBarKey);
+    Finder inBar(Finder matching) =>
+        find.descendant(of: bar, matching: matching);
+    final calendar = inBar(find.byType(CalendarGlyph));
+    final tasks = inBar(find.byType(TasksGlyph));
+
+    Path clipOf(Finder glyph, {required bool filled}) {
+      final clip = inBar(
+        find.ancestor(
+          of: glyph.at(filled ? 1 : 0),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is ClipPath && widget.clipper != null,
+          ),
+        ),
+      );
+      return tester
+          .widget<ClipPath>(clip)
+          .clipper!
+          .getClip(tester.getSize(clip));
+    }
+
+    Rect openingOf(Finder glyph) => clipOf(glyph, filled: false).getBounds();
+
+    expect(tester.widget<CalendarGlyph>(calendar).selected, isFalse);
+    expect(tester.widget<TasksGlyph>(tasks).selected, isTrue);
+    await tester.tap(inBar(find.text('Calendar')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+
+    final calendarFill = clipOf(calendar, filled: true);
+    final calendarOutline = clipOf(calendar, filled: false);
+    final calendarOpening = calendarOutline.getBounds();
+    final tasksOpening = openingOf(tasks);
+    final icon = calendarFill.getBounds();
+    for (final edge in [
+      icon.topCenter.translate(0, 1),
+      icon.bottomCenter.translate(0, -1),
+      icon.centerLeft.translate(1, 0),
+      icon.centerRight.translate(-1, 0),
+    ]) {
+      expect(calendarFill.contains(edge), isTrue);
+      expect(calendarOutline.contains(edge), isFalse);
+    }
+    expect(calendarFill.contains(icon.center), isFalse);
+    expect((calendarOpening.center - icon.center).distance, lessThan(0.001));
+    expect(tester.widget<CalendarGlyph>(calendar.at(1)).selected, isTrue);
+
+    await tester.pump(const Duration(milliseconds: 60));
+    final smallerCalendar = openingOf(calendar);
+    final largerTasks = openingOf(tasks);
+    expect(smallerCalendar.width, lessThan(calendarOpening.width));
+    expect(largerTasks.width, greaterThan(tasksOpening.width));
+
+    await tester.tap(inBar(find.text('Tasks')));
+    await tester.pump();
+    expect(openingOf(calendar), smallerCalendar);
+    expect(openingOf(tasks), largerTasks);
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(openingOf(calendar).width, greaterThan(smallerCalendar.width));
+    expect(openingOf(tasks).width, lessThan(largerTasks.width));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(calendar, findsNWidgets(2));
+    expect(tasks, findsNWidgets(2));
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(tester.widget<CalendarGlyph>(calendar).selected, isFalse);
+    expect(tester.widget<TasksGlyph>(tasks).selected, isTrue);
+    await tester.pumpAndSettle();
+    await drainDatabase(tester);
+  });
+
   testWidgets('reduced motion switches tabs immediately', (tester) async {
     await pumpScreen(tester, const HomeScreen(), reduceMotion: true);
     await tester.tap(find.text('Calendar'));
     await tester.pump();
     expect(find.byType(TasksScreen), findsNothing);
     expect(tester.getTopLeft(find.byType(CalendarScreen)).dx, 0);
+    final bar = find.byKey(tabBarKey);
+    expect(
+      tester
+          .widget<CalendarGlyph>(
+            find.descendant(of: bar, matching: find.byType(CalendarGlyph)),
+          )
+          .selected,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<TasksGlyph>(
+            find.descendant(of: bar, matching: find.byType(TasksGlyph)),
+          )
+          .selected,
+      isFalse,
+    );
     await drainDatabase(tester);
   });
 
@@ -3005,6 +3699,41 @@ void main() {
     await drainDatabase(tester);
   });
 
+  testWidgets('Schedule edits wait to update the hidden Calendar grid', (
+    tester,
+  ) async {
+    final tasks = await pumpScreen(tester, const HomeScreen());
+    await drainDatabase(tester);
+    await tester.pumpAndSettle();
+    final grids = find.byType(MonthGrid, skipOffstage: false);
+    bool showsNewTask() => tester
+        .widgetList<MonthGrid>(grids)
+        .any(
+          (grid) => grid.tasksByDay.values
+              .expand((day) => day)
+              .any((task) => task.title == 'Added from Schedule'),
+        );
+    expect(grids, findsWidgets);
+
+    await tester.runAsync(
+      () => tasks.add(
+        Task(
+          title: 'Added from Schedule',
+          listId: tasks.lists.first.id!,
+          createdAt: DateTime.now().millisecondsSinceEpoch,
+          dueDate: CivilDate.of(DateTime.now()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(showsNewTask(), isFalse);
+
+    await tester.tap(find.text('Calendar'));
+    await drainDatabase(tester);
+    await tester.pumpAndSettle();
+    expect(showsNewTask(), isTrue);
+  });
+
   testWidgets('Schedule, the board and Done share the Tasks tab', (
     tester,
   ) async {
@@ -3058,6 +3787,22 @@ void main() {
   ) async {
     tester.view.viewPadding = const FakeViewPadding(bottom: 72);
     tester.view.padding = const FakeViewPadding(bottom: 72);
+    const barBase = Color(0x33111112);
+    const barEffect = Color(0xFF194E64);
+    final pipeline = Pipeline(
+      id: 1,
+      name: 'Bar',
+      opacity: barBase.a,
+      effects: [
+        Effect(EffectKind.blur, const {'radius': 12.0}),
+        Effect(EffectKind.color, {'colour': barEffect.toARGB32()}),
+      ],
+    ).withBase(Brightness.dark, barBase);
+    final previousLook = Look.current;
+    Look.current = Look.defaults
+        .withPipeline(pipeline)
+        .using(Surface.bar, pipeline);
+    addTearDown(() => Look.current = previousLook);
     await pumpScreen(tester, const HomeScreen());
 
     final fade = find.byKey(tabBarFadeKey);
@@ -3075,8 +3820,11 @@ void main() {
     final gradient = box.gradient! as LinearGradient;
     expect(gradient.begin, Alignment.topCenter);
     expect(gradient.end, Alignment.bottomCenter);
-    expect(gradient.colors.first.a, 0);
-    expect(gradient.colors.last.a, closeTo(0.8, 0.001));
+    final barColour = Color.alphaBlend(barBase, barEffect);
+    expect(gradient.colors, [
+      barColour.withValues(alpha: 0),
+      barColour.withValues(alpha: 0.8),
+    ]);
     await drainDatabase(tester);
   });
 
@@ -3212,6 +3960,109 @@ void main() {
     await drainDatabase(tester);
   });
 
+  testWidgets('Calendar quick add fades like the tab bar with blue Fields', (
+    tester,
+  ) async {
+    final indigo = LookPreset.builtIn.last;
+    final look = indigo.look.withColour(
+      Surface.field,
+      Brightness.dark,
+      const Color(0x403B76EF),
+    );
+    final previousLook = Look.current;
+    Look.current = look;
+    addTearDown(() => Look.current = previousLook);
+    await pumpScreen(
+      tester,
+      const HomeScreen(start: AppScreen.calendar),
+      theme: AppTheme.dark(indigo.accent, look: look),
+    );
+
+    final fieldFade = find.descendant(
+      of: find.byType(FieldInBarRoom),
+      matching: find.byType(EdgeFade),
+    );
+    Gradient? gradient(Finder fade) {
+      final paint = tester.widget<DecoratedBox>(
+        find.descendant(of: fade, matching: find.byType(DecoratedBox)),
+      );
+      return (paint.decoration as BoxDecoration).gradient;
+    }
+
+    expect(fieldFade, findsNothing);
+    final tabFade = gradient(find.byKey(tabBarFadeKey));
+    await tester.tap(find.byKey(barAddKey));
+    const keyboard = 300.0;
+    tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
+    await tester.pump();
+
+    expect(gradient(fieldFade), tabFade);
+    expect(
+      tester.getBottomLeft(fieldFade).dy,
+      tester.getBottomLeft(find.byType(HomeScreen)).dy -
+          keyboard / tester.view.devicePixelRatio,
+    );
+    expect(fieldFade.hitTestable(), findsNothing);
+    await drainDatabase(tester);
+  });
+
+  testWidgets('the lifted quick-add field covers the cards behind it', (
+    tester,
+  ) async {
+    final look = Look.defaults
+        .withColour(Surface.ground, Brightness.dark, const Color(0x80204060))
+        .withColour(Surface.field, Brightness.dark, const Color(0x40708090));
+    final previousLook = Look.current;
+    Look.current = look;
+    addTearDown(() => Look.current = previousLook);
+    const home = HomeScreen(start: AppScreen.schedule);
+    await pumpScreen(
+      tester,
+      home,
+      theme: AppTheme.dark(AppAccent.presets.first, look: look),
+    );
+    final card = find.ancestor(
+      of: find.text('Water'),
+      matching: find.byType(TaskCard),
+    );
+    final field = find.descendant(
+      of: find.byType(QuickAddBar),
+      matching: find.byWidgetPredicate(
+        (w) => w is SurfaceBox && w.surface == Surface.field,
+      ),
+    );
+
+    await tester.tap(find.byKey(barAddKey));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pump();
+    final lift = tester.getCenter(field).dy - tester.getCenter(card).dy;
+    tester.view.viewInsets = FakeViewPadding(bottom: 300 + 3 * lift);
+    await tester.pump();
+    final point = tester.getCenter(field) + const Offset(50, 0);
+    expect(tester.getRect(card).contains(point), isTrue);
+
+    final fieldContext = tester.element(field);
+    final fill = SurfaceBox.drawnOf(fieldContext, Surface.field).colour;
+    final ground = SurfaceBox.groundColourOf(fieldContext);
+    final expected = Color.alphaBlend(fill, ground).toARGB32();
+    final homeContext = tester.element(find.byType(HomeScreen));
+    final pixel = (await tester.runAsync(() async {
+      final image = await captureImage(homeContext);
+      final bytes = await image.toByteData();
+      final i = (point.dy.round() * image.width + point.dx.round()) * 4;
+      image.dispose();
+      return bytes!.getUint32(i);
+    }))!;
+    // The chosen field tint blends with Screens even over a blue card.
+    for (final (rgbaShift, argbShift) in [(24, 16), (16, 8), (8, 0)]) {
+      expect(
+        (pixel >> rgbaShift) & 0xFF,
+        closeTo((expected >> argbShift) & 0xFF, 2),
+      );
+    }
+    await drainDatabase(tester);
+  });
+
   testWidgets('the plus is only on the screens with a field', (tester) async {
     await pumpScreen(tester, const HomeScreen());
     expect(find.byKey(barAddKey).hitTestable(), findsOneWidget);
@@ -3299,7 +4150,12 @@ class _CapturingProvider extends TaskProvider {
   Future<void> add(Task task) async => added = task;
 
   @override
-  Future<void> update(Task task) async => updated = task;
+  Future<void> update(Task task) async {
+    if (failUpdate) throw StateError('Test write failure');
+    updated = task;
+  }
+
+  bool failUpdate = false;
 
   @override
   Future<void> toggleDone(Task task) async => toggled = task;
@@ -3308,9 +4164,17 @@ class _CapturingProvider extends TaskProvider {
   Future<void> restore(Task original) async => restored = original;
 
   Task? putBackTask;
+  Completer<void>? putOffCommit;
 
   @override
-  Future<void> putBack(Task original) async => putBackTask = original;
+  Future<void> putBack(TaskDayMove move) async => putBackTask = move.before;
+
+  @override
+  Future<TaskDayMove?> putOff(Task shown, DateTime day) async {
+    await moveAllToDay([shown], day);
+    await putOffCommit?.future;
+    return TaskDayMove('test', shown, taskOnDay(shown, CivilDate.of(day)));
+  }
 
   Task? moved;
   List<Task>? movedAll;

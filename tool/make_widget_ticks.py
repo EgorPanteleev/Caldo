@@ -119,8 +119,10 @@ TEXT = """            <LinearLayout
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:paddingTop="12dp"
-                android:paddingBottom="12dp">
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
+                android:paddingTop="7dp"
+                android:paddingBottom="7dp">
 
                 <FrameLayout
                     android:layout_width="match_parent"
@@ -164,19 +166,19 @@ TEXT = """            <LinearLayout
 
 def row(name):
     return HEADER + f"""<!-- A task card in {name}, as Schedule draws one: a pane of frosted glass
-     (`TaskCard`, `CardPane`) — its ink, the grain over it and its rim in
+     (`TaskCard`, `CardPane`) — its ink and its rim in
      front — then the tick, the title and under it the time or "All day".
      The outer frame's padding is the gap to the next card, and its top
      margin is where it stands in the widget. Each part plays its piece of a
      tick as the app's card does, on an animator started by flipping its
      enabled state (TodayWidgetRuns): the row slides, the card fades when it
-     is leaving, the ink sinks with the grain and the rim, and the title is
+     is leaving, the ink and the rim sink, and the title is
      crossed out. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_row"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingBottom="8dp"
+    android:paddingBottom="5dp"
     android:stateListAnimator="@animator/widget_slide">
 
     <FrameLayout
@@ -196,14 +198,6 @@ def row(name):
             android:src="@drawable/widget_ink"
             android:stateListAnimator="@animator/widget_ink"/>
 
-        <ImageView
-            android:id="@+id/widget_grain"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:alpha="0.0682"
-            android:scaleType="fitXY"
-            android:src="@drawable/widget_grain"
-            android:stateListAnimator="@animator/widget_grain"/>
 
         <LinearLayout
             android:layout_width="match_parent"

@@ -20,7 +20,10 @@ import '../theme/effects.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
 import '../widgets/glass.dart';
-import '../widgets/quick_add_bar.dart' show BarFoot, BarRoom, KeyboardGap;
+import '../widgets/navigation_icon.dart';
+import '../widgets/navigation_items.dart';
+import '../widgets/bar_room.dart' show BarFoot, BarRoom;
+import '../widgets/keyboard_gap.dart' show KeyboardGap;
 import '../widgets/selection.dart';
 import '../widgets/task_card.dart' show CardsCopy;
 import '../widgets/task_views.dart';
@@ -62,7 +65,6 @@ class HomeScreen extends StatefulWidget {
 }
 
 const _tabMotionTime = Duration(milliseconds: 240);
-const _tabMotionCurve = Curves.easeOutCubic;
 
 class _HomeScreenState extends State<HomeScreen>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
@@ -123,7 +125,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   late final AnimationController _tabMotion;
   late final _tabProgress = _tabMotion.drive(
-    CurveTween(curve: _tabMotionCurve),
+    CurveTween(curve: navigationMotionCurve),
   );
 
   // The screens on the move share one translation, in widths of the pane.
@@ -137,14 +139,7 @@ class _HomeScreenState extends State<HomeScreen>
     return start == null ? null : start + _slideBy * _tabProgress.value;
   }
 
-  static const _phoneOrder = [
-    AppScreen.schedule,
-    AppScreen.board,
-    AppScreen.done,
-    AppScreen.calendar,
-    AppScreen.vault,
-    AppScreen.agents,
-  ];
+  static const _navigationOrder = [...taskViews, ...standaloneTabs];
 
   void _slideTo(int page) {
     if (MediaQuery.disableAnimationsOf(context)) {
@@ -153,9 +148,9 @@ class _HomeScreenState extends State<HomeScreen>
       return;
     }
 
-    int place(int i) => Desk.isWide(context) || i == AppScreen.values.length
+    int place(int i) => i == AppScreen.values.length
         ? i
-        : _phoneOrder.indexOf(AppScreen.values[i]);
+        : _navigationOrder.indexOf(AppScreen.values[i]);
     final step = place(page) > place(_index) ? 1.0 : -1.0;
     final visible = <int, double>{
       for (var i = 0; i < _pages.length; i++)
@@ -260,6 +255,7 @@ class _HomeScreenState extends State<HomeScreen>
       _openFromWidget,
       invited: _openInvite,
       chat: _openChatFromPush,
+      tab: _openWidgetTab,
     );
     // One that started the app is already waiting by the first frame.
     Reminders.opened.addListener(_openReminder);
@@ -296,10 +292,10 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _search() => openSearch(context);
 
-  /// The screen at [place] in the sidebar's order, if it is in it; Settings
-  /// is the seventh.
   void _selectView(AppScreen view) => _select(view.index);
 
+  /// The shortcut's original screen number, even when the sidebar groups
+  /// the task views together. Settings is the seventh.
   void _show(int place) {
     final hidden = context.read<SettingsProvider>().hiddenScreens;
     if (place < AppScreen.values.length &&
@@ -403,17 +399,48 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
+  void _openWidgetTab(String tab) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final hidden = context.read<SettingsProvider>().hiddenScreens;
+      if (tab == 'schedule' || tab == 'tasks') {
+        final views = taskViews.where((screen) => !hidden.contains(screen));
+        if (views.isEmpty) return;
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        _show(
+          tab == 'schedule' && !hidden.contains(AppScreen.schedule)
+              ? AppScreen.schedule.index
+              : views.any((view) => view.index == _lastView)
+              ? _lastView
+              : views.first.index,
+        );
+        return;
+      }
+      final page = switch (tab) {
+        'calendar' => AppScreen.calendar.index,
+        'agents' => _agentsPage,
+        _ => null,
+      };
+      if (page == null) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      _show(page);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   /// A row of the home-screen widget opens its task's form, and the
   /// widget's plus a new one on today, over whichever screen is showing —
   /// and over nothing else: a form left open from before is closed first.
-  Future<void> _openFromWidget(int? id) async {
+  Future<void> _openFromWidget(int? id, [String? day]) async {
     final task = id == null ? null : await AppDatabase.instance.getTask(id);
     if (!mounted || (id != null && task == null)) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
     await openTaskForm(
       context,
       task: task,
-      initialDate: task == null ? dayOf(DateTime.now()) : null,
+      initialDate: task == null
+          ? CivilDate.tryParse(day)?.calendar ?? dayOf(DateTime.now())
+          : null,
     );
   }
 
@@ -460,7 +487,7 @@ class _HomeScreenState extends State<HomeScreen>
     _agentsShown.value = i == _agentsPage;
     DeskActions.instance.onCalendar = i == AppScreen.calendar.index;
     final provider = context.read<TaskProvider>();
-    if (i == AppScreen.schedule.index) provider.loadTasks();
+    if (i == AppScreen.schedule.index) provider.catchUp();
     if (i == AppScreen.calendar.index) provider.loadMonth(provider.month);
   }
 
@@ -489,7 +516,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// ([BarFoot]), for the sidebar's New task; with no bar's room to rest in
   /// (`BarRoom.height` nothing) the field itself stays at the foot of the
   /// screen.
-  Widget _wide(AppPalette p, Widget banner) {
+  Widget _wide(AppPalette p, Widget banner, Set<AppScreen> hidden) {
     final panel = TaskPanel.instance;
     return ListenableBuilder(
       listenable: panel,
@@ -508,6 +535,7 @@ class _HomeScreenState extends State<HomeScreen>
               children: [
                 DeskSidebar(
                   index: _index,
+                  tasksTab: _tasksTab(hidden),
                   onSelected: _select,
                   onNew: _newTask,
                   onSearch: _search,
@@ -599,7 +627,7 @@ class _HomeScreenState extends State<HomeScreen>
             )
           : const SizedBox(width: double.infinity),
     );
-    if (Desk.wideOf(context)) return _wide(p, fullScreenBanner);
+    if (Desk.wideOf(context)) return _wide(p, fullScreenBanner, hidden);
     final below = MediaQuery.viewPaddingOf(context).bottom;
     final pages = TaskViews(
       shown: [
@@ -661,8 +689,12 @@ class _HomeScreenState extends State<HomeScreen>
               right: 0,
               bottom: -below,
               height: BarRoom.room + below,
-              child: const _WhileKeyboardDown(
-                child: EdgeFade(key: tabBarFadeKey),
+              child: _WhileKeyboardDown(
+                child: EdgeFade(
+                  key: tabBarFadeKey,
+                  surface: Surface.bar,
+                  colour: BarRoom.tint(p),
+                ),
               ),
             ),
             // Over the screen rather than under it, so the ground the screen
@@ -839,7 +871,11 @@ class _TabBar extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
+      verticalDirection: VerticalDirection.up,
       children: [
+        // Take the shell's backdrop copy outside the plus's opacity layer.
+        // If the fading plus paints first, the bar can sample that layer.
+        _bar(context),
         Padding(
           padding: const EdgeInsets.only(right: BarRoom.tabsSide, bottom: 10),
           child: IgnorePointer(
@@ -862,7 +898,6 @@ class _TabBar extends StatelessWidget {
             ),
           ),
         ),
-        _bar(context),
       ],
     );
   }
@@ -907,11 +942,7 @@ class _TabBar extends StatelessWidget {
     // stands for all three views and is lit on any of them.
     final tabs = <(int, ScreenItem)>[
       if (tasksTab case final views?) (views, tasksItem),
-      for (final screen in [
-        AppScreen.calendar,
-        AppScreen.vault,
-        AppScreen.agents,
-      ])
+      for (final screen in standaloneTabs)
         if (!hidden.contains(screen)) (screen.index, screenItems[screen.index]),
       (_settings, screenItems[_settings]),
     ];
@@ -941,7 +972,7 @@ class _TabBar extends StatelessWidget {
               if (at >= 0)
                 AnimatedPositioned(
                   duration: _tabMotionTime,
-                  curve: _tabMotionCurve,
+                  curve: navigationMotionCurve,
                   left: width * at,
                   top: 0,
                   bottom: 0,
@@ -962,6 +993,7 @@ class _TabBar extends StatelessWidget {
                 children: [
                   for (final (page, item) in tabs)
                     Expanded(
+                      key: ValueKey(item),
                       child: _Tab(
                         item: item,
                         selected: lit(page),
@@ -1027,6 +1059,7 @@ class _AddButton extends StatelessWidget {
         context,
         SurfaceBox(
           surface: Surface.bar,
+          blurShare: Effects.plusApart,
           oval: true,
           radius: BorderRadius.circular(28),
           colour: BarRoom.tint(p),
@@ -1132,14 +1165,12 @@ class _Tab extends StatelessWidget {
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  if (item.glyph case final glyph?)
-                    glyph(selected, color)
-                  else
-                    Icon(
-                      selected ? item.activeIcon : item.icon,
-                      color: color,
-                      size: 22,
-                    ),
+                  NavigationIcon(
+                    item: item,
+                    selected: selected,
+                    size: 24,
+                    animate: true,
+                  ),
                   if (dot)
                     Positioned(
                       top: -2,
@@ -1176,110 +1207,4 @@ class _Tab extends StatelessWidget {
       ),
     );
   }
-}
-
-/// What the tab bar and the desktop's sidebar draw for each screen, in the
-/// order of [AppScreen] and Settings last. Settings draws its list of
-/// screens from it too, so a screen looks the same everywhere.
-final screenItems = [
-  // A list, not a tick: the screen is a running order of days, and a tick
-  // is what sits on each of the rows inside it.
-  ScreenItem(Icons.list_alt_outlined, Icons.list_alt, (s) => s.schedule),
-  ScreenItem(
-    Icons.calendar_month_outlined,
-    Icons.calendar_month,
-    (s) => s.calendar,
-  ),
-  ScreenItem(Icons.view_kanban_outlined, Icons.view_kanban, (s) => s.board),
-  ScreenItem(Icons.task_alt_outlined, Icons.task_alt, (s) => s.done),
-  ScreenItem(Icons.lock_outline_rounded, Icons.lock_rounded, (s) => s.vault),
-  ScreenItem(Icons.terminal_rounded, Icons.terminal_rounded, (s) => s.agents),
-  ScreenItem(Icons.settings_outlined, Icons.settings, (s) => s.settings),
-];
-
-/// The bar's one tab for the three task views. Drawn, not a font icon: a
-/// lone checkbox read as a form field, not as a screen of tasks, and the
-/// font has no checklist with a tick in its own colour.
-final tasksItem = ScreenItem(
-  Icons.check_box_outlined,
-  Icons.check_box,
-  (s) => s.tasks,
-  glyph: (selected, color) => _TasksGlyph(selected: selected, color: color),
-);
-
-class ScreenItem {
-  final IconData icon;
-  final IconData activeIcon;
-  final String Function(S) label;
-
-  /// Draws the tab in place of [icon] where a font icon won't do.
-  final Widget Function(bool selected, Color color)? glyph;
-
-  const ScreenItem(this.icon, this.activeIcon, this.label, {this.glyph});
-}
-
-/// A short checklist: a ticked line over an open one. The tick is the one
-/// purple in the bar — asked for — dimmer unlit so the tab doesn't outshine
-/// the one that is lit; lit, the rest only brightens, since filling the
-/// ring would tick it. Two rows of boxes and dashes looked cramped at this
-/// size; a clipboard, and a box with a tick breaking out of it, came next.
-class _TasksGlyph extends StatelessWidget {
-  final bool selected;
-  final Color color;
-
-  const _TasksGlyph({required this.selected, required this.color});
-
-  static const purple = Color(0xFF8B6CF0);
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox.square(
-      dimension: 22,
-      child: CustomPaint(
-        painter: _TasksPainter(
-          ink: color,
-          tick: selected ? purple : Color.lerp(purple, color, 0.45)!,
-        ),
-      ),
-    );
-  }
-}
-
-class _TasksPainter extends CustomPainter {
-  final Color ink;
-  final Color tick;
-
-  const _TasksPainter({required this.ink, required this.tick});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    // In a 22-unit square, near the font icons' weight of two units. The
-    // top line ends clear of the overdue dot.
-    final u = size.width / 22;
-    Paint stroke(double width, Color color) => Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = width * u
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..color = color;
-
-    canvas.drawPath(
-      Path()
-        ..moveTo(2.8 * u, 6.6 * u)
-        ..lineTo(4.8 * u, 8.6 * u)
-        ..lineTo(8.6 * u, 4.6 * u),
-      stroke(2.2, tick),
-    );
-    canvas.drawCircle(Offset(5.6 * u, 15.2 * u), 2.6 * u, stroke(1.9, ink));
-    final line = stroke(2.2, ink);
-    canvas.drawLine(Offset(11.5 * u, 6.8 * u), Offset(19.5 * u, 6.8 * u), line);
-    canvas.drawLine(
-      Offset(11.5 * u, 15.2 * u),
-      Offset(19.5 * u, 15.2 * u),
-      line,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_TasksPainter old) => old.ink != ink || old.tick != tick;
 }

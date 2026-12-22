@@ -1,8 +1,8 @@
+import 'package:caldo_chat/caldo_chat.dart' show ChatUsage, UsageLimit;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../l10n/strings.dart';
-import '../mcp/usage.dart';
 import '../theme/app_theme.dart';
 import '../utils/dates.dart';
 import 'date_time_pickers.dart';

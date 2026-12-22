@@ -1,0 +1,14 @@
+name: caldo_chat
+description: Shared Caldo chat transcript wire format and reconciliation.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.10.7
+
+dependencies:
+  meta: ^1.17.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.26.3

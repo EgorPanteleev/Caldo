@@ -2,15 +2,25 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:caldo/mcp/agents.dart';
+import 'package:caldo/mcp/book.dart';
 import 'package:caldo/mcp/chat_inbox.dart';
+import 'package:caldo/mcp/chat_tools.dart';
 import 'package:caldo/mcp/remote.dart';
+import 'package:caldo/mcp/scoped_worker.dart';
 import 'package:caldo/mcp/talk.dart';
 import 'package:caldo/mcp/terminal.dart';
+import 'package:caldo/mcp/task_lookup.dart';
 import 'package:caldo/mcp/worker.dart';
+import 'package:caldo/services/agents.dart';
+import 'package:caldo/services/chat_list_source.dart';
+import 'package:caldo_chat/caldo_chat.dart' show ChatInput;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase/supabase.dart';
+
+import 'support/fake_remote.dart';
+import 'support/fake_server.dart';
 
 const _chat = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1';
 const _worker = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -32,7 +42,7 @@ IFS= read -r unused
 ''';
 
 class _InboxServer {
-  _InboxServer({bool started = false}) {
+  _InboxServer({bool started = false, this.legacy = false}) {
     row['delivery_started'] = started;
   }
 
@@ -43,10 +53,16 @@ class _InboxServer {
     'kind': 'line',
     'data': 'Tell me the time.',
   };
+  final bool legacy;
   final events = <String>[];
+  final sent = <Map<String, dynamic>>[];
+  final chatSelects = <String>[];
+  bool lacksExcerpt = false;
   String? issue;
   bool pending = true;
   bool loseAcknowledgement = false;
+  Map<String, Object?>? chatRow;
+  String? chatNote;
   Future<void> Function()? atAcknowledgement;
   http.Response Function(http.Request)? download;
 
@@ -65,6 +81,13 @@ class _InboxServer {
           http.Response(jsonEncode(value), 200, request: request);
       switch (method) {
         case 'chat_inbox_open':
+          if (legacy) {
+            return http.Response(
+              '{"code":"PGRST202","message":"Missing function"}',
+              404,
+              request: request,
+            );
+          }
           events.add('open');
           return answer(true);
         case 'chat_inbox_schedule':
@@ -96,9 +119,46 @@ class _InboxServer {
           }
           pending = false;
           return answer(true);
+        case 'chat_later' when legacy:
+          return answer([]);
+        case 'chat_in' when request.method == 'POST':
+          final input = jsonDecode(request.body) as Map<String, dynamic>;
+          sent.add(input);
+          row
+            ..clear()
+            ..addAll({
+              'id': 42 + sent.length,
+              if (!legacy) 'delivery_started': false,
+              ...input,
+            });
+          pending = true;
+          return http.Response('', 201, request: request);
+        case 'chat_in' when legacy && request.method == 'GET':
+          return answer([if (pending) row]);
+        case 'chat_in' when legacy && request.method == 'DELETE':
+          pending = false;
+          return http.Response('', 204, request: request);
         case 'chats':
+          if (request.method == 'GET' &&
+              request.url.queryParameters['state'] == 'eq.new') {
+            events.add('scan openings');
+            return answer([]);
+          }
+          if (request.method == 'GET' && chatRow != null) {
+            final select = request.url.queryParameters['select'] ?? '';
+            chatSelects.add(select);
+            if (lacksExcerpt && select.contains('first_message_excerpt')) {
+              return http.Response(
+                '{"code":"42703","message":"column first_message_excerpt does not exist"}',
+                400,
+                request: request,
+              );
+            }
+            return answer([chatRow]);
+          }
           if (request.method == 'PATCH') {
             final row = jsonDecode(request.body) as Map;
+            if (row['note'] case final String note) chatNote = note;
             if (row.containsKey('session') && row['session'] == null) {
               events.add('context cleared');
             }
@@ -125,13 +185,630 @@ class _Remote implements SupabaseRemote {
   final SupabaseClient client;
 
   @override
+  String? get userId => client.auth.currentUser?.id;
+
+  @override
   Future<SupabaseClient> signedIn() async => client;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _OpeningTalk extends Talk {
+  int starts = 0;
+  final openings = <(String?, String)>[];
+
+  _OpeningTalk(super.ask, super.sink, {required super.dir});
+
+  @override
+  Future<void> start({
+    required String files,
+    String? resume,
+    bool fork = false,
+  }) async => starts++;
+
+  @override
+  Future<void> say(
+    String text, {
+    String? id,
+    List<Given> files = const [],
+    Map? sender,
+    String? before,
+    Map<String, Object?>? shownAs,
+    bool confirm = false,
+  }) async => openings.add((id, text));
+
+  @override
+  Future<void> close() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
+  for (final legacy in [false, true]) {
+    test(
+      'app and CLI enqueue rows the ${legacy ? 'legacy' : 'durable'} inbox reads',
+      () async {
+        final server = _InboxServer(legacy: legacy)..pending = false;
+        final agents = Agents.instance..clientForTest = server.client;
+        addTearDown(() async {
+          agents.clientForTest = null;
+          await server.client.dispose();
+        });
+        final desk = SupabaseChatDesk(_Remote(server.client));
+        final delivered = <ChatCommand>[];
+        final inbox = ChatInbox(
+          _worker,
+          apply: (command, begin) async {
+            await begin();
+            delivered.add(command);
+          },
+          report: (_, _) => fail('The worker can deliver both commands.'),
+          log: (_) {},
+        );
+
+        await agents.line(_chat, 'From Flutter');
+        expect((await inbox.read(server.client, {_chat})).more, isTrue);
+        final appKey = server.sent.single['key'];
+        expect(
+          appKey,
+          isA<String>().having((v) => v.isNotEmpty, 'present', isTrue),
+        );
+        expect(server.sent.single, {
+          'chat_id': _chat,
+          'kind': 'line',
+          'key': appKey,
+          'data': 'From Flutter',
+        });
+
+        const sender = {'chat': null, 'title': null, 'waits': false};
+        const files = [
+          {'name': 'note.txt', 'key': 'example'},
+        ];
+        await desk.send(
+          const ChatInput(
+            chat: _chat,
+            kind: 'line',
+            key: 'cli-dedup-key',
+            data: 'From MCP',
+            sender: sender,
+            files: files,
+          ),
+        );
+        expect((await inbox.read(server.client, {_chat})).more, isTrue);
+        expect(server.sent.last, {
+          'chat_id': _chat,
+          'kind': 'line',
+          'key': 'cli-dedup-key',
+          'data': 'From MCP',
+          'sender': sender,
+          'files': files,
+        });
+        expect(delivered, [
+          for (final (index, row) in server.sent.indexed)
+            {'id': 43 + index, if (!legacy) 'delivery_started': false, ...row},
+        ]);
+        expect(server.pending, isFalse);
+      },
+    );
+  }
+
+  test('app and CLI lists retry old rows with their own projections', () async {
+    final server = _InboxServer()
+      ..lacksExcerpt = true
+      ..chatRow = {
+        'id': _chat,
+        'agent': 'codex',
+        'state': 'finished',
+        'mode': 'chat',
+        'prompt': 'Legacy opening',
+        'updated_at': '2026-11-25T10:00:00Z',
+      };
+    addTearDown(server.client.dispose);
+    final app = ChatListSource(server.client);
+    final cli = SupabaseChatDesk(_Remote(server.client));
+
+    final appRow = (await app.readHead()).recent.single;
+    final cliRow = (await cli.chats()).single;
+    expect(Chat.fromJson(appRow).prompt, cliRow['prompt']);
+    expect(server.chatSelects, hasLength(4));
+    expect(server.chatSelects[0], contains('first_message_excerpt'));
+    expect(server.chatSelects[2], contains('first_message_excerpt'));
+    expect(server.chatSelects[1], contains('chat_pulls'));
+    expect(server.chatSelects[3], isNot(contains('chat_pulls')));
+    expect(server.chatSelects[1], isNot(contains('first_message_excerpt')));
+    expect(server.chatSelects[3], isNot(contains('first_message_excerpt')));
+  });
+
+  for (final revokedDuring in ['new', 'waiting']) {
+    test(
+      'revocation during $revokedDuring scan preserves openings for re-enrollment',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('caldo_auto_revoked');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final tasks = FakeRemote(FakeServer());
+        const task = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+        const parent = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+        await tasks.push([
+          const ServerRow(
+            table: 'tasks',
+            uuid: task,
+            updatedAt: 1,
+            data: {'title': 'Due task', 'parent_uuid': parent},
+          ),
+          const ServerRow(
+            table: 'tasks',
+            uuid: parent,
+            updatedAt: 1,
+            data: {'title': 'Parent task'},
+          ),
+        ]);
+        final revision = (await tasks.pull(
+          0,
+          1000,
+        )).singleWhere((row) => row.uuid == task).seq;
+        final states = [
+          if (revokedDuring == 'new') ...['new', 'new'],
+          'waiting',
+          'waiting',
+        ];
+        final rows = {
+          for (final (index, state) in states.indexed)
+            'dddddddd-dddd-4ddd-8ddd-ddddddddddd${index + 1}':
+                <String, Object?>{
+                  'id': 'dddddddd-dddd-4ddd-8ddd-ddddddddddd${index + 1}',
+                  'worker_id': _worker,
+                  'agent': 'shell',
+                  'mode': 'chat',
+                  'state': state,
+                  'prompt': 'Old prompt.',
+                  'preface': 'Open ${index + 1}.',
+                  'task_uuid': task,
+                },
+        };
+        final scans = <String>[];
+        final claims = <String>[];
+        final client = SupabaseClient(
+          'http://localhost:54321',
+          'test-key',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            timeout: const Duration(milliseconds: 100),
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+          ),
+          httpClient: MockClient((request) async {
+            final path = request.url.pathSegments.last;
+            final query = request.url.queryParameters;
+            final id = query['id']?.substring(3);
+            final state = query['state']?.substring(3);
+            http.Response answer(Object? value) =>
+                http.Response(jsonEncode(value), 200, request: request);
+            switch (path) {
+              case 'chats' when request.method == 'GET':
+                if (id != null) return answer([rows[id]!]);
+                scans.add(state!);
+                return answer([
+                  for (final row in rows.values)
+                    if (row['state'] == state) row,
+                ]);
+              case 'chats':
+                final row = rows[id]!;
+                if (state != null && state != row['state']) return answer(null);
+                final change = jsonDecode(request.body) as Map<String, dynamic>;
+                if (change['state'] == 'running') claims.add(id!);
+                row.addAll(change);
+                return answer(row);
+              case 'claim_task_chat':
+                final claim = jsonDecode(request.body) as Map;
+                expect(
+                  claim['p_task_revision'],
+                  claim['p_from'] == 'waiting' ? revision : null,
+                );
+                return http.Response(
+                  '{"code":"PGRST202","message":"Missing RPC"}',
+                  404,
+                  request: request,
+                );
+              case 'agent_allows':
+              case 'chat_items':
+                return answer([]);
+              case 'chat_inbox_open':
+                scans.add('inbox');
+                return answer(true);
+              case 'chat_inbox_schedule':
+                return answer({'next_at': null});
+              case 'chat_inbox_claim':
+                return answer([]);
+              default:
+                fail('Unexpected worker request: $path');
+            }
+          }),
+        );
+        addTearDown(client.dispose);
+        final checks = <String>[];
+        final talks = <_OpeningTalk>[];
+        final credentials = WorkerCredentialFile(dir.path);
+        Worker watcher({required bool revokeOnWake}) {
+          credentials.write(
+            WorkerCredential(
+              server: 'https://worker.example.invalid',
+              account: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+              worker: _worker,
+              token: (revokeOnWake ? 'c' : 'd') * 64,
+            ),
+          );
+          final access = ScopedWorker(
+            credentials.read()!,
+            client: MockClient((request) async {
+              expect(request.url.pathSegments.last, 'scoped_worker_chat');
+              final id = (jsonDecode(request.body) as Map)['p_chat'] as String;
+              checks.add(id);
+              if (revokeOnWake && checks.length == 2) {
+                return http.Response('{"code":"28000"}', 401);
+              }
+              return http.Response(
+                jsonEncode([
+                  {
+                    'id': id,
+                    'mode': rows[id]!['mode'],
+                    'state': rows[id]!['state'],
+                  },
+                ]),
+                200,
+              );
+            }),
+          );
+          addTearDown(access.close);
+          return Worker(
+            remote: _Remote(client),
+            tasks: RemoteTaskLookup(tasks),
+            scoped: access,
+            tmux: Tmux(dir: dir.path),
+            book: AgentBook(home: dir.path, config: dir.path),
+            state: WorkerState(File('${dir.path}/worker.json'))..id = _worker,
+            home: dir.path,
+            log: (_) {},
+            makeTalk: (_, ask, sink, dir, {given, promptFile}) {
+              final talk = _OpeningTalk(ask, sink, dir: dir);
+              talks.add(talk);
+              return talk;
+            },
+          );
+        }
+
+        final revoked = watcher(revokeOnWake: true);
+        await revoked.scanForTest();
+        expect(revoked.scoped!.revoked, isTrue);
+        expect(rows.values.map((row) => row['state']), states);
+        expect(rows.values.every((row) => row['note'] == null), isTrue);
+        expect(checks, [rows.keys.first, rows.keys.first]);
+        expect(claims, isEmpty);
+        expect(talks, isEmpty);
+        final expectedScans = [
+          'new',
+          if (revokedDuring == 'waiting') 'waiting',
+        ];
+        expect(scans, expectedScans);
+        await revoked.scanForTest();
+        expect(scans, expectedScans);
+
+        final enrolled = watcher(revokeOnWake: false);
+        await enrolled.scanForTest();
+        await enrolled.scanForTest();
+        expect(claims, rows.keys);
+        expect(talks.map((talk) => talk.starts), List.filled(rows.length, 1));
+        for (final row in rows.values) {
+          expect(row['prompt'], contains(row['preface'] as String));
+          expect(row['prompt'], contains('Parent task'));
+          expect(row['prompt'], contains('Due task'));
+        }
+        expect(talks.map((talk) => talk.openings.single), [
+          for (final row in rows.values) ('uopening', row['prompt']),
+        ]);
+      },
+    );
+  }
+
+  for (final olderServer in [false, true]) {
+    test(
+      'a task mode change prevents a scoped claim on the ${olderServer ? 'older server' : 'RPC'} path',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('caldo_auto_task_mode');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final row = <String, Object?>{
+          'id': _chat,
+          'worker_id': _worker,
+          'task_uuid': 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+          'agent': 'shell',
+          'mode': 'chat',
+          'state': 'new',
+          'prompt': 'Open only after verification.',
+        };
+        var rpcClaims = 0;
+        var fallbackClaims = 0;
+        final client = SupabaseClient(
+          'http://localhost:54321',
+          'test-key',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          httpClient: MockClient((request) async {
+            http.Response answer(Object? value, [int status = 200]) =>
+                http.Response(
+                  jsonEncode(value),
+                  status,
+                  request: request,
+                  headers: {'content-type': 'application/json'},
+                );
+            switch (request.url.pathSegments.last) {
+              case 'chats' when request.method == 'GET':
+                return answer([row]);
+              case 'claim_task_chat':
+                rpcClaims++;
+                final params = jsonDecode(request.body) as Map;
+                expect(params['p_mode'], 'chat');
+                expect(params['p_from'], 'new');
+                expect(row['mode'], 'terminal');
+                return olderServer
+                    ? answer({
+                        'code': 'PGRST202',
+                        'message': 'Missing RPC',
+                      }, 404)
+                    : answer(null);
+              case 'chats':
+                fallbackClaims++;
+                expect(request.url.queryParameters['mode'], 'eq.chat');
+                expect(request.url.queryParameters['state'], 'eq.new');
+                return answer(null);
+              case 'chat_inbox_open':
+                return answer(true);
+              case 'chat_inbox_schedule':
+                return answer({'next_at': null});
+              case 'chat_inbox_claim':
+                return answer([]);
+              default:
+                fail('Unexpected worker request: ${request.url}');
+            }
+          }),
+        );
+        addTearDown(client.dispose);
+        var checks = 0;
+        final access = ScopedWorker(
+          WorkerCredential(
+            server: 'https://worker.example.invalid',
+            account: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            worker: _worker,
+            token: 'c' * 64,
+          ),
+          client: MockClient((request) async {
+            expect(request.url.pathSegments.last, 'scoped_worker_chat');
+            final payload = jsonEncode([
+              {'id': _chat, 'mode': row['mode'], 'state': row['state']},
+            ]);
+            if (++checks == 2) row['mode'] = 'terminal';
+            return http.Response(payload, 200);
+          }),
+        );
+        addTearDown(access.close);
+        final errors = <String>[];
+        final worker = Worker(
+          remote: _Remote(client),
+          scoped: access,
+          tmux: Tmux(dir: dir.path),
+          book: AgentBook(home: dir.path, config: dir.path),
+          state: WorkerState(File('${dir.path}/worker.json'))..id = _worker,
+          home: dir.path,
+          log: errors.add,
+          makeTalk: (_, _, _, _, {given, promptFile}) =>
+              fail('The replacement mode was not verified'),
+        );
+
+        await worker.scanForTest();
+        expect(checks, 2);
+        expect(rpcClaims, 1);
+        expect(fallbackClaims, olderServer ? 1 : 0);
+        expect(row['state'], 'new');
+        expect(row['prompt'], 'Open only after verification.');
+        expect(errors, isEmpty);
+      },
+    );
+  }
+
+  for (final (source, wakeFailure) in [
+    ('new', 503),
+    ('waiting', 503),
+    ('new', 403),
+  ]) {
+    test(
+      'automatic scoped start from $source handles HTTP $wakeFailure',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('caldo_auto_start');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final row = <String, Object?>{
+          'id': _chat,
+          'worker_id': _worker,
+          'agent': 'shell',
+          'mode': 'chat',
+          'state': source,
+          'prompt': 'Open this once.',
+        };
+        final writes = <String>[];
+        final client = SupabaseClient(
+          'http://localhost:54321',
+          'test-key',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          httpClient: MockClient((request) async {
+            final table = request.url.pathSegments.last;
+            http.Response answer(Object? value) =>
+                http.Response(jsonEncode(value), 200, request: request);
+            if (table == 'chat_items' || table == 'agent_allows') {
+              return answer([]);
+            }
+            expect(table, 'chats');
+            if (request.method == 'GET') return answer([row]);
+            final filter = request.url.queryParameters;
+            if (filter['state'] case final eligible?
+                when eligible != 'eq.${row['state']}') {
+              return answer([]);
+            }
+            final change = jsonDecode(request.body) as Map<String, dynamic>;
+            if (change['state'] case final String state) writes.add(state);
+            row.addAll(change);
+            return filter.containsKey('select')
+                ? answer(row)
+                : http.Response('', 204, request: request);
+          }),
+        );
+        addTearDown(client.dispose);
+        var checks = 0;
+        final access = ScopedWorker(
+          WorkerCredential(
+            server: 'https://worker.example.invalid',
+            account: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            worker: _worker,
+            token: 'c' * 64,
+          ),
+          client: MockClient((request) async {
+            expect(request.url.pathSegments.last, 'scoped_worker_chat');
+            if (++checks == 2) return http.Response('', wakeFailure);
+            return http.Response(
+              jsonEncode([
+                {'id': _chat, 'mode': row['mode'], 'state': row['state']},
+              ]),
+              200,
+            );
+          }),
+        );
+        addTearDown(access.close);
+        final talks = <_OpeningTalk>[];
+        final worker = Worker(
+          remote: _Remote(client),
+          scoped: access,
+          tmux: Tmux(dir: dir.path),
+          book: AgentBook(home: dir.path, config: dir.path),
+          state: WorkerState(File('${dir.path}/worker.json'))..id = _worker,
+          home: dir.path,
+          log: (_) {},
+          makeTalk: (_, ask, sink, dir, {given, promptFile}) {
+            final talk = _OpeningTalk(ask, sink, dir: dir);
+            talks.add(talk);
+            return talk;
+          },
+        );
+
+        await worker.takeAskedForTest(_chat, source);
+        expect(checks, 2);
+        expect(talks, isEmpty);
+        expect(row['prompt'], 'Open this once.');
+        if (wakeFailure == 403) {
+          expect(row['state'], 'failed');
+          expect(row['note'], contains('HTTP 403'));
+          expect(writes, ['failed']);
+          return;
+        }
+
+        expect(row['state'], source);
+        expect(writes, isEmpty);
+        await worker.takeAskedForTest(_chat, source);
+        await worker.takeAskedForTest(_chat, source);
+        expect(row['state'], 'running');
+        expect(writes, ['running']);
+        expect(talks.single.starts, 1);
+        expect(talks.single.openings, [('uopening', 'Open this once.')]);
+      },
+    );
+  }
+
+  for (final (code, failsOnWake, description, issue) in [
+    (
+      503,
+      false,
+      'a scoped status failure retries before restarting a chat',
+      null,
+    ),
+    (
+      503,
+      true,
+      'a failure rechecking status at wake still precedes handoff',
+      null,
+    ),
+    (
+      403,
+      false,
+      'a scoped status denial is reported before handoff',
+      'HTTP 403',
+    ),
+    (
+      200,
+      false,
+      'a changed chat mode is reported before handoff',
+      'changed mode',
+    ),
+  ]) {
+    test(description, () async {
+      final dir = Directory.systemTemp.createTempSync('caldo_inbox_scoped');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final server = _InboxServer()
+        ..row['kind'] = 'start'
+        ..chatRow = {
+          'id': _chat,
+          'worker_id': _worker,
+          'agent': 'shell',
+          'mode': failsOnWake ? 'chat' : 'terminal',
+        };
+      addTearDown(server.client.dispose);
+      var checks = 0;
+      final access = ScopedWorker(
+        WorkerCredential(
+          server: 'https://worker.example.invalid',
+          account: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          worker: _worker,
+          token: 'c' * 64,
+        ),
+        client: MockClient((request) async {
+          expect(request.url.pathSegments.last, 'scoped_worker_chat');
+          expect((jsonDecode(request.body) as Map)['p_chat'], _chat);
+          final status = failsOnWake && checks++ == 0 ? 200 : code;
+          final body = status == 200
+              ? jsonEncode([
+                  {'id': _chat, 'mode': 'chat', 'state': 'ended'},
+                ])
+              : '';
+          return http.Response(body, status);
+        }),
+      );
+      addTearDown(access.close);
+      final worker = Worker(
+        remote: _Remote(server.client),
+        scoped: access,
+        tmux: Tmux(dir: dir.path),
+        book: AgentBook(home: dir.path, config: dir.path),
+        state: WorkerState(File('${dir.path}/worker.json'))..id = _worker,
+        home: dir.path,
+        log: (_) {},
+      );
+
+      expect(await worker.readInboxForTest(), issue != null);
+      if (failsOnWake) expect(checks, 2);
+      expect(server.row['delivery_started'], isFalse);
+      if (issue == null) {
+        expect(server.events, ['open', 'schedule', 'claim', 'retry']);
+        expect(server.pending, isTrue);
+        expect(server.chatNote, isNull);
+        return;
+      }
+
+      expect(server.events, ['open', 'schedule', 'claim', 'finish']);
+      expect(server.pending, isFalse);
+      expect(server.issue, contains(issue));
+      expect(server.chatNote, server.issue);
+      server.row.addAll({'id': 43, 'kind': 'stop', 'key': 'next'});
+      server.pending = true;
+      expect(await worker.readInboxForTest(), isTrue);
+      expect(server.pending, isFalse);
+      expect(server.issue, isNull);
+    });
+  }
+
   test('an error before handoff retries the same command', () async {
     final server = _InboxServer();
     addTearDown(server.client.dispose);
@@ -397,7 +1074,7 @@ void main() {
   }
 
   test(
-    'the worker acknowledges after Codex and the transcript have accepted the line',
+    'incoming messages reach Codex before the worker scans for openings',
     () async {
       final dir = Directory.systemTemp.createTempSync('caldo_inbox_agent');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -427,9 +1104,14 @@ void main() {
       addTearDown(() async {
         if (!closed) await attached.close();
       });
-      expect(await worker.readInboxForTest(), isTrue);
+      await worker.scanForTest(inboxFirst: true);
       expect(server.events.where((event) => event == 'begin'), hasLength(1));
-      expect(server.events.last, 'finish');
+      expect(server.pending, isFalse);
+      expect(
+        server.events,
+        containsAllInOrder(['claim', 'finish', 'scan openings']),
+      );
+      expect(server.events.where((event) => event == 'claim'), hasLength(1));
 
       server.row.addAll({
         'id': 43,

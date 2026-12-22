@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
+import 'dart:math' show max;
 
 import 'package:file_selector_linux/file_selector_linux.dart';
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
@@ -10,7 +10,8 @@ import 'package:path_provider_linux/path_provider_linux.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../db/database.dart';
-import '../models/task.dart';
+import 'attachment_ingestion.dart';
+import 'local_attachment_files.dart';
 
 /// What the activity does for the app on a phone, done on a desktop by the
 /// app itself: where its files are kept, the system's dialogs for picking
@@ -77,6 +78,8 @@ class Desktop {
   /// The directory the attachments' copies are kept in.
   static String get attachments => p.join(_data!, 'attachments');
 
+  static String? get cache => _cache;
+
   /// Where an update is downloaded to.
   static String get updates => p.join(_cache!, 'updates');
 
@@ -116,93 +119,15 @@ class Desktop {
     return [for (final file in picked) file.path];
   }
 
-  /// The largest file an attachment may be, as on a phone.
-  static const attachmentLimit = 100 * 1024 * 1024;
+  static const attachmentLimit = attachmentFileLimit;
 
-  /// Copies the files at [paths] into the attachments, each into a folder
-  /// of its own under the name it came with, and says which were left out
-  /// for being too big. One that cannot be read is left out without a
-  /// word; the rest go in.
-  static Future<({List<Attachment> attached, List<String> tooBig})> attach(
+  static Future<IngestedAttachments> attach(
     List<String> paths, {
     String? into,
     int limit = attachmentLimit,
-  }) async {
-    final dir = into ?? attachments;
-    final attached = <Attachment>[];
-    final tooBig = <String>[];
-    for (final path in paths) {
-      final name = p.basename(path);
-      try {
-        final source = File(path);
-        final size = await source.length();
-        if (size > limit) {
-          tooBig.add(name);
-          continue;
-        }
-        final folder = Directory(p.join(dir, _uuid()));
-        await folder.create(recursive: true);
-        final copy = await source.copy(p.join(folder.path, _safe(name)));
-        attached.add(
-          Attachment(
-            file: p.relative(copy.path, from: dir),
-            name: name,
-            mime: mimeOf(name),
-            size: size,
-          ),
-        );
-      } on FileSystemException {
-        // Gone, or not ours to read.
-      }
-    }
-    return (attached: attached, tooBig: tooBig);
-  }
+  }) => copyLocalAttachments(paths, into: into ?? attachments, limit: limit);
 
-  /// A name a copy can be kept under: "." and ".." would name the folder
-  /// itself, or the one above it.
-  static String _safe(String name) {
-    final safe = name.replaceAll(RegExp(r'[/\\\x00]'), '_').trim();
-    final cut = safe.length > 120 ? safe.substring(0, 120) : safe;
-    return cut.isEmpty || cut == '.' || cut == '..' ? 'file' : cut;
-  }
-
-  static String _uuid() {
-    final random = Random.secure();
-    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    final hex = [for (final b in bytes) b.toRadixString(16).padLeft(2, '0')];
-    return [
-      hex.sublist(0, 4).join(),
-      hex.sublist(4, 6).join(),
-      hex.sublist(6, 8).join(),
-      hex.sublist(8, 10).join(),
-      hex.sublist(10).join(),
-    ].join('-');
-  }
-
-  /// A file's type, from its name. Only the images Flutter can draw are
-  /// called images: the form draws those as thumbnails, and one it could
-  /// not decode would be a broken tile rather than a file with a name.
-  static String mimeOf(String name) {
-    final dot = name.lastIndexOf('.');
-    final ext = dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
-    return switch (ext) {
-      'jpg' || 'jpeg' => 'image/jpeg',
-      'png' || 'gif' || 'webp' || 'bmp' => 'image/$ext',
-      'pdf' => 'application/pdf',
-      'txt' || 'log' => 'text/plain',
-      'md' => 'text/markdown',
-      'html' || 'htm' => 'text/html',
-      'csv' => 'text/csv',
-      'json' => 'application/json',
-      'jsonl' => 'application/jsonl',
-      'zip' => 'application/zip',
-      'mp3' => 'audio/mpeg',
-      'mp4' => 'video/mp4',
-      _ => 'application/octet-stream',
-    };
-  }
+  static String mimeOf(String name) => mimeOfLocalAttachment(name);
 
   /// Opens the file or address at [target] in whatever program the desktop
   /// has for it. False when there is none, or nothing to ask.

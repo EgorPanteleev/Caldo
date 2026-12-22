@@ -7,6 +7,8 @@ import 'package:provider/provider.dart';
 import '../db/database.dart';
 import '../l10n/strings.dart';
 import '../models/task.dart';
+import '../models/task_list_projection.dart';
+import '../models/task_move.dart';
 import '../models/task_list.dart';
 import '../providers/settings_provider.dart' show AppScreen;
 import '../providers/task_provider.dart';
@@ -17,7 +19,7 @@ import '../utils/dates.dart';
 import '../widgets/attachments_field.dart' show AttachmentMark;
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
-import '../widgets/quick_add_bar.dart' show BarRoom;
+import '../widgets/bar_room.dart' show BarRoom;
 import '../widgets/groups.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/task_card.dart' show ClaudeMark, TaskCard;
@@ -41,6 +43,8 @@ class BoardScreen extends StatefulWidget {
 
 class _BoardScreenState extends State<BoardScreen> {
   List<Task> _all = const [];
+  (List<Task>, int?)? _columnInputs;
+  Map<Stage, List<Task>> _shownColumns = const {};
   late final TaskProvider _tasks = context.read<TaskProvider>();
 
   bool _listening = false;
@@ -107,7 +111,11 @@ class _BoardScreenState extends State<BoardScreen> {
   /// for as long as the read took, and then jumped.
   void _move(Task task, Stage stage) {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final moved = task.toStage(stage, now);
+    final current = _all.where((row) => row.id == task.id).firstOrNull;
+    final moved = current == null
+        ? null
+        : boardTaskMove(task, current, stage, now);
+    if (moved == null) return;
     setState(() {
       _all = [for (final t in _all) t.id == task.id ? moved : t];
     });
@@ -165,43 +173,17 @@ class _BoardScreenState extends State<BoardScreen> {
 
   Future<void> _open([Task? task]) => openTaskForm(context, task: task);
 
-  /// Not started by when each is due, soonest first and undated last; the
-  /// other two latest first, so a card just carried over is at the top of
-  /// the column it was put in.
-  static Map<Stage, List<Task>> _columns(List<Task> tasks) {
-    final columns = {for (final stage in Stage.values) stage: <Task>[]};
-    for (final task in tasks) {
-      columns[task.stage]!.add(task);
-    }
-    columns[Stage.notStarted]!.sort((a, b) {
-      if ((a.dueAt == null) != (b.dueAt == null)) {
-        return a.dueAt == null ? 1 : -1;
-      }
-      final byDue = (a.dueAt ?? 0).compareTo(b.dueAt ?? 0);
-      return byDue != 0 ? byDue : b.createdAt.compareTo(a.createdAt);
-    });
-    columns[Stage.inProgress]!.sort(
-      (a, b) => (b.startedAt ?? 0).compareTo(a.startedAt ?? 0),
-    );
-    columns[Stage.done]!.sort(
-      (a, b) => (b.completedAt ?? 0).compareTo(a.completedAt ?? 0),
-    );
-    return columns;
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     final s = S.of(context);
     final group = context.select<TaskProvider, int?>((t) => t.group);
     context.select<TaskProvider, List<TaskList>>((t) => t.lists);
-    final shown = group == null
-        ? _all
-        : [
-            for (final t in _all)
-              if (t.listId == group) t,
-          ];
-    final columns = _columns(shown);
+    if (_columnInputs != (_all, group)) {
+      _columnInputs = (_all, group);
+      _shownColumns = boardTaskColumns(_all, group: group);
+    }
+    final columns = _shownColumns;
     // In a desktop's wide window the three lanes are on show at once, a
     // third of the board each, and only turned between when there is not
     // the room for that — beside the form's panel in a small window. The

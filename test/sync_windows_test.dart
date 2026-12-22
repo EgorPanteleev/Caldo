@@ -13,6 +13,43 @@ void main() {
   setUpAll(initTestDatabase);
 
   test(
+    'waiting for rows spans bounded passes and ends on session drain',
+    () async {
+      final db = AppDatabase.named('wait_for_rows.db');
+      addTearDown(db.close);
+      final server = _CountingServer(pinHead: true);
+      await server.seed([_task(1), _task(2)]);
+      final sync = Sync(
+        SyncStore(db),
+        server: server,
+        continueWindows: true,
+        pagesPerRun: 1,
+        pushSize: 1,
+      );
+      addTearDown(sync.drain);
+
+      var finished = false;
+      final waiting = sync.waitForRows().then((_) => finished = true);
+      await sync.run();
+      expect(sync.hasMore, isTrue);
+      expect(finished, isFalse);
+      await _finish(sync);
+      await waiting;
+      expect((await db.getTasks()).length, 2);
+
+      await server.seed([_task(3), _task(4)]);
+      finished = false;
+      final abandoned = sync.waitForRows().then((_) => finished = true);
+      await sync.run();
+      expect(sync.hasMore, isTrue);
+      expect(finished, isFalse);
+      await sync.drain();
+      await abandoned;
+      expect(finished, isTrue);
+    },
+  );
+
+  test(
     'outgoing snapshots stop at 800 rows and old-server retry skips sent rows',
     () async {
       final db = AppDatabase.named('send_windows.db');

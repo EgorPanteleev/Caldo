@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../calendar/month_geometry.dart';
 import '../l10n/strings.dart';
 import '../data/holidays.dart';
 import '../services/device_calendars.dart';
@@ -185,98 +186,29 @@ class WeekdayRow extends StatelessWidget {
   }
 }
 
-/// Where the days of a [MonthGrid] fall inside it, for a grid of [size].
-///
-/// The grid lays itself out from this, and so does anything that has to find
-/// a day in it from a point on the screen — a task card carried over the
-/// month — so the two cannot come apart.
-class MonthLayout {
-  final DateTime month;
-  final bool mondayFirst;
-  final DateTime? selected;
-  final double weekCollapse;
+/// Flutter coordinates for the same month geometry used to place the rows.
+class MonthLayout extends MonthGeometry {
   final Size size;
 
-  /// The grid's inset from its own edges, either side.
-  static const inset = 8.0;
+  static const inset = MonthGeometry.inset;
+  static const weekScale = MonthGeometry.weekScale;
 
   MonthLayout({
-    required this.month,
-    required this.mondayFirst,
-    required this.selected,
-    required this.weekCollapse,
+    required super.month,
+    required super.mondayFirst,
+    required super.selected,
+    required super.weekCollapse,
     required this.size,
-  });
+  }) : super(width: size.width, height: size.height);
 
-  late final DateTime first = calendarDay(month.year, month.month);
+  Size get cellSize => Size(cellWidth, rowHeight);
 
-  // Sunday is weekday 7 in Dart, so it needs folding back to column 0.
-  late final int lead = mondayFirst ? first.weekday - 1 : first.weekday % 7;
+  DateTime? dayAt(Offset local) => dayAtPoint(local.dx, local.dy);
 
-  late final int rows =
-      ((lead + DateTime.utc(month.year, month.month + 1, 0).day) / 7).ceil();
-
-  /// The row holding the selected day — the one that stays when the grid is
-  /// squeezed down to a single week.
-  late final int selectedRow = () {
-    final index = selected == null
-        ? -1
-        : daysBetween(addDays(first, -lead), selected!);
-    return index >= 0 && index < rows * 7 ? index ~/ 7 : 0;
-  }();
-
-  /// How much taller the week view's one row is than a row of the compact
-  /// month.
-  ///
-  /// Every row is carried from its place in the month to its place in the
-  /// week, and the week's rows are this much taller, so as the month closes
-  /// the rows below the selected one draw apart from it and stay behind
-  /// while the day panel comes up over them. All moving up as one block at
-  /// one row's height, a week in the middle of the month looked as if it
-  /// were trailing the panel — "laggy when the date is not in the first or
-  /// last row". Measured off the calendar this was matched to: its week row
-  /// is 79–82 points where its month rows are 68.
-  static const weekScale = 1.2;
-
-  /// A compact month row's height, read back out of the window's: the window
-  /// runs from a rows-th of it to [weekScale] of it as the month closes.
-  late final double _monthRow =
-      size.height / (rows * (1 - weekCollapse) + weekScale * weekCollapse);
-
-  /// Every row's height now, from the month's to the week's.
-  late final double rowHeight =
-      _monthRow * (1 - weekCollapse + weekScale * weekCollapse);
-
-  /// How far the rows have slid up past the top of the window: what puts
-  /// the selected row, at the end, at the top of it.
-  late final double travel = selectedRow * _monthRow * weekScale * weekCollapse;
-
-  double get _cellWidth => (size.width - 2 * inset) / 7;
-
-  /// The size of one day's cell.
-  Size get cellSize => Size(_cellWidth, rowHeight);
-
-  DateTime dayOfCell(int row, int col) => addDays(first, row * 7 + col - lead);
-
-  /// The day under [local], a point in the grid's own box.
-  DateTime? dayAt(Offset local) {
-    if (local.dy < 0 || local.dy >= size.height) return null;
-    final col = ((local.dx - inset) / _cellWidth).floor();
-    final row = ((local.dy + travel) / rowHeight).floor();
-    if (col < 0 || col > 6 || row < 0 || row >= rows) return null;
-    return dayOfCell(row, col);
-  }
-
-  /// [day]'s cell, in the grid's own box.
   Rect? rectOf(DateTime day) {
-    final index = daysBetween(dayOfCell(0, 0), day);
-    if (index < 0 || index >= rows * 7) return null;
-    return Rect.fromLTWH(
-      inset + (index % 7) * _cellWidth,
-      (index ~/ 7) * rowHeight - travel,
-      _cellWidth,
-      rowHeight,
-    );
+    final origin = cellOrigin(day);
+    if (origin == null) return null;
+    return Rect.fromLTWH(origin.left, origin.top, cellWidth, rowHeight);
   }
 }
 
@@ -566,14 +498,8 @@ class _MonthGridState extends State<MonthGrid>
       _markerFade = _Mapped(state, _markerOpacity);
       _titleFade = _Mapped(state, _titleOpacity);
     }
-    final layout = MonthLayout(
-      month: widget.month,
-      mondayFirst: widget.mondayFirst,
-      selected: widget.selected,
-      weekCollapse: 0,
-      size: Size.zero,
-    );
-    final rows = layout.rows;
+    final days = MonthDays(widget.month, mondayFirst: widget.mondayFirst);
+    final rows = days.rows;
     // The room under a day's number its marks may fill, which is the compact
     // cell's: a row laid out opened has far more, and marks stacked into it
     // would be cut through by the compact row's edge.
@@ -589,7 +515,7 @@ class _MonthGridState extends State<MonthGrid>
         [
           for (var col = 0; col < 7; col++)
             _cell(
-              layout.dayOfCell(row, col),
+              days.dayOfCell(row, col),
               today: today,
               markerRoom: markerRoom,
             ),
@@ -778,9 +704,6 @@ class _RenderRows extends RenderBox
     );
   }
 
-  double _top(MonthLayout layout, int row) =>
-      row * layout.rowHeight - layout.travel;
-
   @override
   void performLayout() {
     size = constraints.biggest;
@@ -805,7 +728,7 @@ class _RenderRows extends RenderBox
       while (_clips.length <= data.row) {
         _clips.add(LayerHandle<ClipRectLayer>());
       }
-      final top = _top(layout, data.row);
+      final top = layout.rowTop(data.row);
       final clip = Rect.fromLTWH(
         0,
         top,
@@ -840,7 +763,7 @@ class _RenderRows extends RenderBox
       final paint = Paint()..color = _widget.rule.withValues(alpha: alpha);
       for (var row = 1; row < layout.rows; row++) {
         canvas.drawRect(
-          Rect.fromLTWH(0, _top(layout, row), size.width, 1).shift(offset),
+          Rect.fromLTWH(0, layout.rowTop(row), size.width, 1).shift(offset),
           paint,
         );
       }
@@ -875,7 +798,7 @@ class _RenderRows extends RenderBox
   @override
   void applyPaintTransform(RenderBox child, Matrix4 transform) {
     final row = (child.parentData! as _RowData).row;
-    transform.translateByDouble(0, _top(_layout(), row), 0, 1);
+    transform.translateByDouble(0, _layout().rowTop(row), 0, 1);
   }
 
   @override
@@ -884,7 +807,7 @@ class _RenderRows extends RenderBox
     var child = lastChild;
     while (child != null) {
       final data = child.parentData! as _RowData;
-      final top = _top(layout, data.row);
+      final top = layout.rowTop(data.row);
       if (position.dy >= top && position.dy < top + layout.rowHeight) {
         final hit = child;
         if (result.addWithPaintOffset(

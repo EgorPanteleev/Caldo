@@ -1,11 +1,13 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:markdown/markdown.dart' as md;
 
 import '../l10n/strings.dart';
 import '../services/agents.dart' show openPage;
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
+import '../utils/chat_markdown.dart';
 import 'surface_box.dart';
 
 /// An agent's answer, written in Markdown, drawn as it reads: paragraphs,
@@ -21,6 +23,9 @@ class MarkdownText extends StatelessWidget {
   const MarkdownText(this.text, {super.key, this.size = 15});
 
   static const mono = 'JetBrains Mono';
+
+  static bool hasBlockFormatting(String text) =>
+      _parsedOf(text).any((block) => block is! _Para);
 
   @override
   Widget build(BuildContext context) {
@@ -65,13 +70,19 @@ class MarkdownText extends StatelessWidget {
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
       final trimmed = line.trimLeft();
-      final fence = RegExp(r'^(```+|~~~+)\s*(\S*)').firstMatch(trimmed);
+      final fence = RegExp(
+        r'^(```+|~~~+)\s*([^`\s]*)[^`]*$',
+      ).firstMatch(trimmed);
       if (fence != null) {
         endPara();
         final close = fence[1]!;
         final code = <String>[];
         for (i++; i < lines.length; i++) {
-          if (lines[i].trimLeft().startsWith(close)) break;
+          final end = lines[i].trim();
+          if (end.startsWith(close) &&
+              end.codeUnits.every((c) => c == close.codeUnitAt(0))) {
+            break;
+          }
           code.add(lines[i]);
         }
         out.add(_Code(code.join('\n'), fence[2] ?? ''));
@@ -92,7 +103,10 @@ class MarkdownText extends StatelessWidget {
         out.add(const _Rule());
         continue;
       }
-      if (trimmed.startsWith('|')) {
+      if (trimmed.startsWith('|') &&
+          i + 1 < lines.length &&
+          lines[i + 1].trimLeft().startsWith('|') &&
+          _Table.divider.hasMatch(lines[i + 1].trim())) {
         endPara();
         final rows = <String>[];
         for (; i < lines.length && lines[i].trimLeft().startsWith('|'); i++) {
@@ -154,7 +168,10 @@ class _Para extends _Block {
 
   @override
   Widget build(BuildContext context, AppPalette p, double size) =>
-      _InlineText(text, TextStyle(color: p.text, fontSize: size, height: 1.4));
+      MarkdownParagraph(
+        text,
+        TextStyle(color: p.text, fontSize: size, height: 1.4),
+      );
 }
 
 class _Heading extends _Block {
@@ -166,21 +183,22 @@ class _Heading extends _Block {
   double gapAbove(double size) => size * 0.9;
 
   @override
-  Widget build(BuildContext context, AppPalette p, double size) => _InlineText(
-    text,
-    TextStyle(
-      color: p.text,
-      fontSize:
-          size +
-          (level == 1
-              ? 4
-              : level == 2
-              ? 2
-              : 0.5),
-      fontWeight: FontWeight.w700,
-      height: 1.3,
-    ),
-  );
+  Widget build(BuildContext context, AppPalette p, double size) =>
+      MarkdownParagraph(
+        text,
+        TextStyle(
+          color: p.text,
+          fontSize:
+              size +
+              (level == 1
+                  ? 4
+                  : level == 2
+                  ? 2
+                  : 0.5),
+          fontWeight: FontWeight.w700,
+          height: 1.3,
+        ),
+      );
 }
 
 class _Item extends _Block {
@@ -204,7 +222,7 @@ class _Item extends _Block {
             width: size * (mark == '•' ? 1.1 : 1.6),
             child: Text(mark, style: style.copyWith(color: p.muted)),
           ),
-          Expanded(child: _InlineText(text, style)),
+          Expanded(child: MarkdownParagraph(text, style)),
         ],
       ),
     );
@@ -221,7 +239,7 @@ class _Quote extends _Block {
     decoration: BoxDecoration(
       border: Border(left: BorderSide(color: p.border, width: 3)),
     ),
-    child: _InlineText(
+    child: MarkdownParagraph(
       text,
       TextStyle(color: p.muted, fontSize: size, height: 1.4),
     ),
@@ -304,6 +322,8 @@ class _Table extends _Block {
   final List<String> rows;
   const _Table(this.rows);
 
+  static final divider = RegExp(r'^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$');
+
   static List<String> _cells(String row) {
     var r = row.trim();
     if (r.startsWith('|')) r = r.substring(1);
@@ -348,7 +368,7 @@ class _Table extends _Block {
                     ),
                     child: ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: size * 18),
-                      child: _InlineText(
+                      child: MarkdownParagraph(
                         c < r.length ? r[c] : '',
                         i == 0
                             ? style.copyWith(fontWeight: FontWeight.w600)
@@ -364,28 +384,21 @@ class _Table extends _Block {
   }
 }
 
-final _inline = RegExp(
-  r'`([^`]+)`'
-  r'|\*\*(.+?)\*\*'
-  r'|__(.+?)__'
-  r'|~~(.+?)~~'
-  r'|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)'
-  r'|(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)'
-  r'|\[([^\]]+)\]\((?:<([^>]+)>|((?:[^()\s]|\([^()\s]*\))+))\)',
-);
-
-class _InlineText extends StatefulWidget {
+/// A paragraph that can share its shaped text with the bubble's stamp layout.
+class MarkdownParagraph extends StatefulWidget {
   final String text;
   final TextStyle style;
+  final Widget Function(Text)? builder;
 
-  const _InlineText(this.text, this.style);
+  const MarkdownParagraph(this.text, this.style, {super.key, this.builder});
 
   @override
-  State<_InlineText> createState() => _InlineTextState();
+  State<MarkdownParagraph> createState() => _MarkdownParagraphState();
 }
 
-class _InlineTextState extends State<_InlineText> {
+class _MarkdownParagraphState extends State<MarkdownParagraph> {
   final _taps = <String, TapGestureRecognizer>{};
+  late var _nodes = parseChatInline(widget.text);
 
   void _disposeTaps() {
     for (final tap in _taps.values) {
@@ -395,9 +408,12 @@ class _InlineTextState extends State<_InlineText> {
   }
 
   @override
-  void didUpdateWidget(covariant _InlineText oldWidget) {
+  void didUpdateWidget(covariant MarkdownParagraph oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.text != oldWidget.text) _disposeTaps();
+    if (widget.text != oldWidget.text) {
+      _nodes = parseChatInline(widget.text);
+      _disposeTaps();
+    }
   }
 
   @override
@@ -407,8 +423,16 @@ class _InlineTextState extends State<_InlineText> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      Text.rich(TextSpan(style: widget.style, children: _spans(widget.text)));
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    final message = _nodes.length == 1 && _nodes.single is md.Text
+        ? Text(_nodes.single.textContent, style: widget.style)
+        : Text.rich(
+            TextSpan(children: [for (final node in _nodes) _span(node, p)]),
+            style: widget.style,
+          );
+    return widget.builder?.call(message) ?? message;
+  }
 
   Future<void> _follow(String target, {required bool web}) async {
     if (web && await openPage(target)) return;
@@ -439,50 +463,28 @@ class _InlineTextState extends State<_InlineText> {
     );
   }
 
-  List<InlineSpan> _spans(String text) {
-    final p = AppTheme.of(context);
-    final spans = <InlineSpan>[];
-    var at = 0;
-    for (final m in _inline.allMatches(text)) {
-      if (m.start > at) spans.add(TextSpan(text: text.substring(at, m.start)));
-      at = m.end;
-      if (m[1] != null) {
-        spans.add(
-          TextSpan(
-            text: m[1],
-            style: TextStyle(
-              fontFamily: MarkdownText.mono,
-              fontSize: (widget.style.fontSize ?? 15) - 1.5,
-              backgroundColor: p.panelHi,
-            ),
-          ),
-        );
-      } else if (m[2] != null || m[3] != null) {
-        spans.add(
-          TextSpan(
-            children: _spans(m[2] ?? m[3]!),
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-        );
-      } else if (m[4] != null) {
-        spans.add(
-          TextSpan(
-            children: _spans(m[4]!),
-            style: const TextStyle(decoration: TextDecoration.lineThrough),
-          ),
-        );
-      } else if (m[5] != null || m[6] != null) {
-        spans.add(
-          TextSpan(
-            children: _spans(m[5] ?? m[6]!),
-            style: const TextStyle(fontStyle: FontStyle.italic),
-          ),
-        );
-      } else {
-        spans.add(_link(m[7]!, m[8] ?? m[9]!));
-      }
-    }
-    if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
-    return spans;
-  }
+  TextSpan _span(md.Node node, AppPalette p) => switch (node) {
+    md.Element(tag: 'a', :final attributes) => _link(
+      node.textContent,
+      attributes['href']!,
+    ),
+    md.Element(tag: 'code') => TextSpan(
+      text: node.textContent,
+      style: TextStyle(
+        fontFamily: MarkdownText.mono,
+        fontSize: (widget.style.fontSize ?? 15) - 1.5,
+        backgroundColor: p.panelHi,
+      ),
+    ),
+    md.Element(:final tag, children: final children?) => TextSpan(
+      style: switch (tag) {
+        'strong' => const TextStyle(fontWeight: FontWeight.w700),
+        'em' => const TextStyle(fontStyle: FontStyle.italic),
+        'del' => const TextStyle(decoration: TextDecoration.lineThrough),
+        _ => null,
+      },
+      children: [for (final child in children) _span(child, p)],
+    ),
+    _ => TextSpan(text: node.textContent),
+  };
 }

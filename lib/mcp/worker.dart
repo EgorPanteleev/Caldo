@@ -3,112 +3,42 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:caldo_chat/caldo_chat.dart' show Wire;
 import 'package:meta/meta.dart';
 import 'package:supabase/supabase.dart';
 
+import '../models/chat_context.dart';
 import '../models/task.dart';
 import '../services/chat_files.dart';
+import '../utils/chat_title.dart';
 import 'accounts.dart';
 import 'agents.dart';
 import 'asks_back.dart';
+import 'book.dart';
 import 'chat_inbox.dart';
 import 'context_files.dart';
+import 'errand.dart';
 import 'kept.dart';
 import 'model_catalog.dart';
 import 'notices.dart';
 import 'remote.dart';
+import 'scoped_worker.dart';
 import 'subscriptions.dart';
 import 'talk.dart';
+import 'task_lookup.dart';
+import 'task_report.dart';
 import 'terminal.dart';
-import 'tools.dart';
-import 'transcript_writer.dart';
 import 'usage.dart';
-import 'watch.dart';
 import 'worker_usage.dart';
-import 'wire.dart';
 import 'project_files.dart';
+import 'worker_inbox.dart';
+import 'worker_state.dart';
+import 'worker_task_reports.dart';
+import 'worker_transcript.dart';
 import 'workspace.dart';
 
-/// Who this worker is, kept beside the session so it is the same worker
-/// each time it starts, and where each chat it runs had got to.
-class WorkerState {
-  final File file;
-  late String id;
-  String? name;
-
-  /// Per chat: how far into its output file has been sent, the seq the next
-  /// piece is sent as, the last two snapshots' seqs, and how far into its
-  /// events file has been read.
-  final Map<String, Map<String, int>> chats = {};
-
-  /// Per chat moved from its chat to its terminal: when, so what was said
-  /// there is read back into the chat from its transcript on the way back.
-  final Map<String, int> marks = {};
-
-  /// Per chat spoken to in messages: how far into its program's output has
-  /// been handed on, for a worker started again to read on from.
-  final Map<String, int> talks = {};
-
-  /// A clear or compact accepted while a turn is still running.
-  final deferred = <String, String>{};
-
-  /// The folders a project's info was written into one way, before
-  /// [ProjectSync] keeps its own list: read once, for their copies to go.
-  final Set<String> projectDirs = {};
-
-  WorkerState(this.file) {
-    try {
-      final json = jsonDecode(file.readAsStringSync()) as Map;
-      id = json['id'] as String;
-      name = json['name'] as String?;
-      for (final MapEntry(:key, :value)
-          in (json['chats'] as Map? ?? const {}).entries) {
-        chats[key as String] = (value as Map).cast<String, int>();
-      }
-      marks.addAll((json['marks'] as Map? ?? const {}).cast<String, int>());
-      talks.addAll((json['talks'] as Map? ?? const {}).cast<String, int>());
-      deferred.addAll(
-        (json['deferred'] as Map? ?? const {}).cast<String, String>(),
-      );
-      projectDirs.addAll([
-        for (final d in json['project_dirs'] as List? ?? const []) '$d',
-      ]);
-    } catch (_) {
-      id = _uuid();
-    }
-  }
-
-  /// What was last written, so a save with nothing changed writes
-  /// nothing: the worker saves every second while a terminal is open.
-  String? _saved;
-
-  void save() {
-    final text = jsonEncode({
-      'id': id,
-      'name': name,
-      'chats': chats,
-      'marks': marks,
-      'talks': talks,
-      'deferred': deferred,
-      'project_dirs': projectDirs.toList(),
-    });
-    if (text == _saved) return;
-    file.parent.createSync(recursive: true);
-    final next = File('${file.path}.next')..writeAsStringSync(text);
-    next.renameSync(file.path);
-    _saved = text;
-  }
-
-  static String _uuid() {
-    final r = Random.secure();
-    final b = List<int>.generate(16, (_) => r.nextInt(256));
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
-    return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}'
-        '-${h.substring(16, 20)}-${h.substring(20)}';
-  }
-}
+export 'worker_state.dart' show WorkerState;
+export 'worker_transcript.dart' show withoutNul;
 
 /// How a turn of Claude's ended, for a task waiting on its answer.
 typedef _Turn = ({bool answered, String text});
@@ -212,6 +142,16 @@ class _NoNul implements StringSink {
   }
 }
 
+typedef TalkFactory =
+    Talk? Function(
+      AgentSpec spec,
+      ChatAsk ask,
+      TalkSink sink,
+      String dir, {
+      String? given,
+      String? promptFile,
+    });
+
 /// Runs the agents the app asks this computer for, each in a terminal of
 /// its own ([Tmux]), and is the way between them and the app: what the
 /// terminal writes goes up as `chat_out`, a few times a second at most;
@@ -221,23 +161,43 @@ class _NoNul implements StringSink {
 /// catches what it dropped.
 class Worker {
   final SupabaseRemote remote;
+  final ScopedWorker? scoped;
   final Tmux tmux;
   final AgentBook book;
   final WorkerState state;
   final String home;
   final void Function(String line) log;
+  final TalkFactory _makeTalk;
 
   final Map<String, _Live> _live = {};
 
   /// The chats spoken to in messages, by id: their programs, while up.
   final Map<String, _Talker> _talks = {};
 
-  late final _inbox = ChatInbox(
+  late final _inbox = WorkerInbox(
     state.id,
-    apply: (command, begin) =>
-        _apply(command['chat_id'] as String, command, begin: begin),
-    report: _reportDelivery,
+    inbox: ChatInbox(
+      state.id,
+      apply: (command, begin) =>
+          _apply(command['chat_id'] as String, command, begin: begin),
+      report: _reportDelivery,
+      log: log,
+    ),
+    beforeRead: _restoreDeferred,
+    liveChats: () => {..._live.keys, ..._talks.keys},
+    revoked: () => scoped?.revoked == true,
+    startAsked: (id, {required task}) => _takeAsked(id, 'new', task: task),
+    startDue: _startDue,
+    guard: _guard,
+  );
+
+  late final _reports = WorkerTaskReports(
+    remote: remote,
+    state: state,
+    enabled: tasks != null,
+    wake: _inbox.wake,
     log: log,
+    reportLegacy: reportLegacy,
   );
 
   Worker({
@@ -246,10 +206,14 @@ class Worker {
     required this.book,
     required this.state,
     required this.home,
-    this.caldo,
+    this.tasks,
+    this.reportLegacy,
+    this.scoped,
     void Function(String line)? log,
     GitHub? github,
+    TalkFactory makeTalk = talkFor,
   }) : log = log ?? print,
+       _makeTalk = makeTalk,
        github = github ?? GitHub();
 
   @visibleForTesting
@@ -264,6 +228,7 @@ class Worker {
     AgentSpec spec,
     Talk Function(TalkSink) build,
   ) async {
+    _reports.rememberTask(ask.id, ask.taskUuid);
     final talker = _talks[ask.id] = await _Talker.make(this, ask, spec);
     final talk = talker.talk = build(talker);
     await talk.start(files: talker._files);
@@ -277,21 +242,29 @@ class Worker {
   }
 
   @visibleForTesting
-  Future<bool> readInboxForTest() async => (await _readInbox(await _db)).more;
+  Future<bool> readInboxForTest() async => (await _inbox.read(await _db)).more;
 
-  Future<({bool more, DateTime? next})> _readInbox(SupabaseClient db) async {
+  @visibleForTesting
+  Future<void> takeAskedForTest(String chat, String from) =>
+      _takeAsked(chat, from);
+
+  @visibleForTesting
+  Future<void> scanForTest({bool inboxFirst = false}) =>
+      _guard(() => _look(inboxFirst: inboxFirst));
+
+  Future<void> _restoreDeferred() async {
     // Restore a deferred clear before the next queued message could use
     // the old context after restart.
     await Future.wait([
       for (final talker in _talks.values) _guard(talker._applyDeferred),
     ]);
-    return _inbox.read(db, {..._live.keys, ..._talks.keys});
   }
 
   /// The account's tasks, for those its chats were sent from: where each
   /// stands and the answer written back to it, and one left to start when
   /// due started then. Without it a task's chat is only a chat.
-  final Caldo? caldo;
+  final TaskLookup? tasks;
+  final LegacyTaskReport? reportLegacy;
 
   /// Reads the pull requests its chats are subscribed to.
   final GitHub github;
@@ -338,17 +311,14 @@ class Worker {
     _watchSoon(const Duration(seconds: 5));
     _tendSoon(const Duration(seconds: 20));
     while (true) {
-      await _guard(_look);
+      final inboxFirst = _inbox.takeInboxWake();
+      await _guard(() => _look(inboxFirst: inboxFirst));
       await _guard(_answerWaiting);
-      await Future.any([
-        _wake.future,
-        Future<void>.delayed(const Duration(seconds: 15)),
-      ]);
-      if (_wake.isCompleted) _wake = Completer<void>();
+      await _guard(_reports.drain);
+      await _inbox.waitForWake();
     }
   }
 
-  var _wake = Completer<void>();
   String? _failing;
 
   Future<void> _guard(Future<void> Function() body) async {
@@ -367,12 +337,20 @@ class Worker {
   /// Says this worker is here, and what it can run.
   Future<void> _hello() async {
     final db = await _db;
+    final access = scoped;
+    if (access != null) {
+      access.credential.check(
+        server: remote.server,
+        account: db.auth.currentUser?.id,
+        worker: state.id,
+      );
+      await access.heartbeat();
+    }
     final agents = book.read();
     await _modelCatalog.refresh(agents);
     final usage = await _usage.read();
     final seenAt = DateTime.now().toUtc().toIso8601String();
     final fields = <String, Object?>{
-      'id': state.id,
       'name': name,
       'home': home,
       'agents': [
@@ -383,17 +361,27 @@ class Worker {
           ),
       ],
       'dirs': book.dirs(),
-      'seen_at': seenAt,
     };
+    Future<void> publish(Map<String, Object?> metadata) async {
+      final workers = db.from('workers');
+      if (access == null) {
+        await workers.upsert({'id': state.id, 'seen_at': seenAt, ...metadata});
+      } else {
+        // Capabilities and resource samples are still account operations.
+        // This update must not refresh the heartbeat or recreate the worker.
+        await workers.update(metadata).eq('id', state.id);
+      }
+    }
+
     try {
-      await db.from('workers').upsert({
+      await publish({
         ...fields,
         'resources': usage.isEmpty ? null : {...usage, 'sampled_at': seenAt},
       });
     } on PostgrestException catch (e) {
       // A worker can still register while its server awaits the migration.
       if (e.code != 'PGRST204' || !e.message.contains('resources')) rethrow;
-      await db.from('workers').upsert(fields);
+      await publish(fields);
     }
   }
 
@@ -418,9 +406,9 @@ class Worker {
       // With its context, so a program started again for it is told it.
       final ask = await _withContext(ChatAsk.fromJson(row));
       final before = row['state'] as String;
-      _know(ask);
+      _reports.rememberTask(ask.id, ask.taskUuid);
       // Answered before: its task has the answer already.
-      if (_ready(before)) _answered.add(ask.id);
+      if (_ready(before)) _reports.rememberAnswer(ask.id);
       if (ask.mode == 'chat') {
         final spec = _specOf(ask.agent);
         if (spec == null) {
@@ -497,7 +485,7 @@ class Worker {
           event: PostgresChangeEvent.insert,
           schema: 'public',
           table: 'chat_in',
-          callback: (_) => _wakeInbox(),
+          callback: (_) => _inbox.wakeForInput(),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -514,7 +502,7 @@ class Worker {
             if (gone && id is String) {
               unawaited(_guard(() => Workspace.remove(home, id)));
             }
-            if (!_wake.isCompleted) _wake.complete();
+            _inbox.wake();
           },
         )
         .subscribe();
@@ -528,7 +516,7 @@ class Worker {
           schema: 'public',
           table: 'chat_later',
           callback: (_) {
-            if (!_wake.isCompleted) _wake.complete();
+            _inbox.wake();
           },
         )
         .subscribe();
@@ -596,60 +584,121 @@ class Worker {
             'chat:$chat',
             opts: const RealtimeChannelConfig(private: true),
           )
-          .onBroadcast(event: 'in', callback: (_) => _wakeInbox())
+          .onBroadcast(event: 'in', callback: (_) => _inbox.wakeForInput())
         ..subscribe();
 
-  void _wakeInbox() {
-    if (!_wake.isCompleted) _wake.complete();
-  }
-
   /// Starts the chats asked of this worker, and puts in what was typed.
-  Future<void> _look() async {
-    final db = await _db;
-    final asked = await db
-        .from('chats')
-        .select('id')
-        .eq('worker_id', state.id)
-        .eq('state', 'new');
-    for (final row in asked) {
-      await _takeAsked(row['id'] as String, 'new');
-    }
-    await _startDue();
-    final (:more, :next) = await _readInbox(db);
-    _nextLater?.cancel();
-    if (next != null) {
-      _nextLater = Timer(next.difference(DateTime.now()), _wakeInbox);
-    }
-    if (more) _wakeInbox();
+  Future<void> _look({required bool inboxFirst}) async {
+    if (scoped?.revoked == true) return;
+    await _inbox.scan(await _db, inboxFirst: inboxFirst);
   }
 
   /// Starts chat [id] once taken from [from]: a second
   /// worker started with the same id — or this one looking twice — finds
   /// it taken and leaves it. A task's chat sent with words of its own
   /// ([ChatAsk] `preface`) is told its task as the task is now.
-  Future<void> _takeAsked(String id, String from) async {
+  Future<void> _takeAsked(
+    String id,
+    String from, {
+    bool task = false,
+    int? taskRevision,
+  }) async {
     final db = await _db;
+    ScopedChatStatus? checked;
+    try {
+      final requested = await _statusForCommand(id);
+      if (requested != null && requested.state != from) return;
+      // Do the chat's wake authorization while its opening is still pending.
+      // The claim below checks the newly verified state, assignment and mode.
+      checked = requested?.mode == 'chat'
+          ? await _statusForCommand(id)
+          : requested;
+      if (checked != null && checked.state != from) return;
+    } on ScopedWorkerFailure catch (error) {
+      // The credential belongs to the worker, so revocation ends this scan
+      // and leaves every queued opening eligible after re-enrollment.
+      if (scoped?.revoked == true) rethrow;
+      log('[${_short(id)}] automatic start will retry: $error');
+      return;
+    } on UndeliverableCommand catch (error) {
+      if (scoped?.revoked == true) return;
+      final failed = await db
+          .from('chats')
+          .update({'state': 'failed', 'note': error.message})
+          .eq('id', id)
+          .eq('worker_id', state.id)
+          .eq('state', from)
+          .select('task_uuid')
+          .maybeSingle();
+      if (failed?['task_uuid'] case final String task) {
+        _reports.rememberTask(id, task);
+        _reports.follow(id, 'failed', error.message);
+      }
+      return;
+    }
+
     // Use the claimed row so edits made while it was waiting are included.
-    final row = await db
-        .from('chats')
-        .update({'state': 'running'})
-        .eq('id', id)
-        .eq('state', from)
-        .select()
-        .maybeSingle();
+    if (scoped?.revoked == true) return;
+    final row = await _claim(
+      db,
+      id,
+      from,
+      task: task,
+      taskRevision: taskRevision,
+      mode: checked?.mode,
+    );
     if (row == null) return;
     var ask = ChatAsk.fromJson(row);
-    _know(ask);
-    _tellTask(ask.id, AgentState.working);
+    _reports.rememberTask(ask.id, ask.taskUuid);
+    _reports.tell(ask.id, AgentState.working);
     final told = await _toldNow(row);
     if (told != null && told != ask.prompt) {
       await db.from('chats').update({'prompt': told}).eq('id', ask.id);
       ask = ChatAsk.fromJson({...row, 'prompt': told});
     }
     await _guard(
-      () async =>
-          ask.mode == 'chat' ? await _startTalk(ask) : await _start(ask),
+      () async => ask.mode == 'chat'
+          ? await _startTalk(ask, checkedStatus: checked)
+          : await _start(ask),
     );
+  }
+
+  Future<Map<String, dynamic>?> _claim(
+    SupabaseClient db,
+    String id,
+    String from, {
+    required bool task,
+    required String? mode,
+    int? taskRevision,
+  }) async {
+    if (task) {
+      try {
+        final row = await db.rpc(
+          'claim_task_chat',
+          params: {
+            'p_chat': id,
+            'p_worker': state.id,
+            'p_from': from,
+            'p_task_revision': ?taskRevision,
+            'p_mode': ?mode,
+          },
+        );
+        return (row as Map?)?.cast<String, dynamic>();
+      } on PostgrestException catch (error) {
+        if (error.code != 'PGRST202') rethrow;
+      }
+    }
+    // The scoped credential can be revoked while the RPC was in flight.
+    if (scoped?.revoked == true) return null;
+    final claim = db
+        .from('chats')
+        .update({'state': 'running'})
+        .eq('id', id)
+        .eq('worker_id', state.id)
+        .eq('state', from);
+    return (mode == null ? claim : claim.eq('mode', mode))
+        .select()
+        .maybeSingle();
   }
 
   /// What a task's chat sent with a preface is told first, from its task
@@ -658,21 +707,30 @@ class Worker {
   Future<String?> _toldNow(Map row) async {
     final preface = row['preface'] as String?;
     final task = row['task_uuid'] as String?;
-    final caldo = this.caldo;
-    if (preface == null || task == null || caldo == null) return null;
+    final tasks = this.tasks;
+    if (preface == null || task == null || tasks == null) return null;
+    final canonical = row['handoff_task'] as Map?;
     try {
-      await caldo.refresh();
+      await tasks.refresh();
     } catch (_) {
+      if (canonical == null) return null;
+    }
+    final found = tasks.taskByUuid(task);
+    final current = canonical == null
+        ? found?.task
+        : _handoffTask(canonical) ?? found?.task;
+    return current == null
+        ? null
+        : taskMessage(current, preface, parents: tasks.parentsOf(task));
+  }
+
+  Task? _handoffTask(Map row) {
+    try {
+      return Book.taskOf(row.cast<String, Object?>());
+    } catch (error) {
+      log('Could not read claimed task: $error');
       return null;
     }
-    final h = caldo.book.tasks.where((t) => t.uuid == task).firstOrNull;
-    return h == null
-        ? null
-        : taskMessage(
-            h.task,
-            preface,
-            parents: [for (final p in caldo.book.parentsOf(h)) p.task],
-          );
   }
 
   DateTime _dueLookedAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -680,13 +738,15 @@ class Worker {
   /// Starts the chats left to wait for their tasks whose day or time has
   /// come — read from the task each time, so one moved to another day
   /// waits for that day — and ends those whose task went meanwhile.
-  Future<void> _startDue() async {
-    final caldo = this.caldo;
-    if (caldo == null) return;
+  Future<bool> _startDue() async {
+    final tasks = this.tasks;
+    if (tasks == null || scoped?.revoked == true) return false;
     // Every write to a chat wakes the look, its worker's own among them:
     // the tasks are pulled for this a few times a minute at most.
     final now = DateTime.now();
-    if (now.difference(_dueLookedAt) < const Duration(seconds: 10)) return;
+    if (now.difference(_dueLookedAt) < const Duration(seconds: 10)) {
+      return false;
+    }
     _dueLookedAt = now;
     final db = await _db;
     final rows = await db
@@ -696,31 +756,35 @@ class Worker {
         .eq('state', 'waiting');
     // One with no task waits for the user to start it, whenever.
     final waiting = [...rows.where((r) => r['task_uuid'] != null)];
-    if (waiting.isEmpty) return;
-    await caldo.refresh();
+    if (waiting.isEmpty) return false;
+    await tasks.refresh();
+    var started = false;
     for (final row in waiting) {
+      if (scoped?.revoked == true) return started;
       final uuid = row['task_uuid'] as String?;
-      final h = uuid == null
-          ? null
-          : caldo.book.tasks.where((t) => t.uuid == uuid).firstOrNull;
-      if (h == null || h.task.done) {
+      final found = uuid == null ? null : tasks.taskByUuid(uuid);
+      if (found == null || found.task.done) {
         await _set(
           row['id'] as String,
           'ended',
-          h == null
+          found == null
               ? 'Its task was deleted before it was due.'
               : 'Its task was ticked off before it was due.',
         );
         continue;
       }
-      if (!h.task.isDueBy(now)) continue;
+      if (!found.task.isDueBy(now)) continue;
       log('[${_short(row['id'] as String)}] its task is due');
-      await _takeAsked(row['id'] as String, 'waiting');
+      await _takeAsked(
+        row['id'] as String,
+        'waiting',
+        task: true,
+        taskRevision: found.revision,
+      );
+      started = true;
     }
+    return started;
   }
-
-  /// Wakes [_look] when the next message left for later is due.
-  Timer? _nextLater;
 
   /// How often what chats are subscribed to is looked at: a minute late
   /// at most, a call to GitHub a repository a minute — far inside its
@@ -816,16 +880,18 @@ class Worker {
   Future<Map<int, String>> _openers(Subscription sub, List<Pull> pulls) async {
     try {
       final db = await _db;
-      final rows = await db
-          .from('chat_pulls')
-          .select('number, chat_id, chats(title, prompt)')
-          .eq('repo', sub.target!)
-          .inFilter('number', [for (final p in pulls) p.number]);
+      final rows = await readWithFirstMessage(
+        (excerpt) async => db
+            .from('chat_pulls')
+            .select('number, chat_id, chats(title, prompt$excerpt)')
+            .eq('repo', sub.target!)
+            .inFilter('number', [for (final p in pulls) p.number]),
+      );
       return {
         for (final row in rows)
           row['number'] as int: openerLabel(
             row['chat_id'] as String,
-            _chatTitle(row['chats'] as Map? ?? const {}),
+            chatTitleFromRow(row['chats'] as Map? ?? const {}),
             told: sub.chat,
           ),
       };
@@ -833,12 +899,6 @@ class Worker {
       log('[${_short(sub.chat)}] cannot tell who opened pull requests: $e');
       return const {};
     }
-  }
-
-  static String _chatTitle(Map chat) {
-    final title = '${chat['title'] ?? ''}'.trim();
-    if (title.isNotEmpty) return title;
-    return clip('${chat['prompt'] ?? ''}'.trim().split('\n').first, 60);
   }
 
   /// Notes the pull requests one of [chat]'s tool calls opened
@@ -886,12 +946,10 @@ class Worker {
     if (_talks[chat] case final talker?) {
       final key = row['key'] ?? row['id'];
       final id = 'inbox:${row['kind']}:$key';
-      await db
-          .from('chat_items')
-          .upsert(
-            talker._itemRow(id, 'note', {'text': issue, 'error': true}),
-            ignoreDuplicates: true,
-          );
+      await talker._transcript.saveRequired(id, 'note', {
+        'text': issue,
+        'error': true,
+      }, client: db);
     } else {
       await db.from('chats').update({'note': issue}).eq('id', chat);
     }
@@ -908,7 +966,9 @@ class Worker {
     switch (row['kind']) {
       case 'line' when talker != null:
         final text = row['data'] as String? ?? '';
-        if (!_isEvent(row)) _name(talker.ask, text);
+        if (!_keepsFirstMessage(talker.ask) && !_isEvent(row)) {
+          _name(talker.ask, text);
+        }
         final sender = row['sender'] is Map ? row['sender'] as Map : null;
         await _inTurn(chat, () async {
           final fetched = <String>[];
@@ -976,11 +1036,9 @@ class Worker {
         await handOff();
         await _retune(chat, from: row['data'] as String?);
       case 'start' when live == null && talker == null:
-        await handOff();
-        await _restart(chat);
+        await _restart(chat, begin: begin);
       case 'start' when talker != null && talker.talk == null:
-        await handOff();
-        await talker.wake();
+        await talker.wake(begin: begin);
       case 'stop' when live != null:
         await handOff();
         await tmux.kill(chat);
@@ -1138,6 +1196,7 @@ class Worker {
           mime: mime,
           size: size,
           key: keep ? key : null,
+          shape: keep ? ChatFiles.shapeIn(f) : null,
         ),
       );
     }
@@ -1575,7 +1634,7 @@ class Worker {
   /// Starts [ask] in a terminal: fresh, or with Claude's [resume] taken up
   /// and [prompt] in place of the chat's own first message.
   Future<_Live?> _start(ChatAsk ask, {String? resume, String? prompt}) async {
-    _know(ask);
+    _reports.rememberTask(ask.id, ask.taskUuid);
     final place = await _placeOf(ask);
     if (place == null) return null;
     final (spec, dir, placed) = place;
@@ -1651,7 +1710,8 @@ class Worker {
 
   /// An ended chat of this worker's started again: Claude takes up its own
   /// session; any other agent starts afresh in the same chat.
-  Future<void> _restart(String chat) async {
+  Future<void> _restart(String chat, {BeginDelivery? begin}) async {
+    final status = await _statusForCommand(chat);
     final db = await _db;
     final row = await db
         .from('chats')
@@ -1659,13 +1719,40 @@ class Worker {
         .eq('id', chat)
         .eq('worker_id', state.id)
         .maybeSingle();
-    if (row == null) return;
-    final ask = ChatAsk.fromJson(row);
-    if (ask.mode == 'chat') {
-      await _startTalk(ask, resume: ask.session);
+    if (row == null) {
+      if (status != null) {
+        throw const UndeliverableCommand(
+          'The chat is no longer assigned here.',
+        );
+      }
       return;
     }
+    final ask = ChatAsk.fromJson(row);
+    if (status != null && status.mode != ask.mode) {
+      throw const UndeliverableCommand(
+        'The chat changed mode before starting.',
+      );
+    }
+    if (ask.mode == 'chat') {
+      if (status == null) await begin?.call();
+      await _startTalk(
+        ask,
+        resume: ask.session,
+        begin: status == null ? null : begin,
+      );
+      return;
+    }
+    await begin?.call();
     await _start(ask, resume: ask.agent == 'claude' ? ask.session : null);
+  }
+
+  Future<ScopedChatStatus?> _statusForCommand(String chat) async {
+    try {
+      return await scoped?.status(chat);
+    } on ScopedWorkerFailure catch (error) {
+      if (!error.permanent || scoped?.revoked == true) rethrow;
+      throw UndeliverableCommand(error.message);
+    }
   }
 
   /// [chat]'s settings changed in the app — its model, effort,
@@ -1809,17 +1896,18 @@ class Worker {
             .eq('id', id)
             .maybeSingle();
         if (project != null) {
-          final name = '${project['name'] ?? ''}'.trim();
-          final words = '${project['context'] ?? ''}'.trim();
+          final parts = projectContextParts(
+            name: '${project['name'] ?? ''}',
+            instructions: '${project['instructions'] ?? ''}',
+            info: '${project['context'] ?? ''}',
+          );
           fields['project'] = {
             ...?(row['project'] as Map?),
-            'name': name,
-            'instructions': '${project['instructions'] ?? ''}'.trim(),
+            'name': parts.name,
+            'instructions': parts.instructions,
             // Where it is kept on this computer, for the agent to edit.
             'file': projects.fileOf(id),
-            'context': [
-              if (words.isNotEmpty) {'name': name, 'body': words},
-            ],
+            'context': parts.sections,
           };
         }
       } catch (e) {
@@ -1927,18 +2015,31 @@ class Worker {
   /// [ask] with its context read again ([_withContext]) — its own
   /// instructions and notes from its row too — for a program started
   /// again in a chat already under way; as it was if that can't be read.
-  Future<ChatAsk> _afresh(ChatAsk ask) async {
+  Future<ChatAsk> _afresh(ChatAsk ask, {bool checkAssignment = false}) async {
     try {
       final row = await (await _db)
           .from('chats')
           .select()
           .eq('id', ask.id)
           .maybeSingle();
+      if (checkAssignment) {
+        if (row == null || row['worker_id'] != state.id) {
+          throw const UndeliverableCommand(
+            'The chat is no longer assigned here.',
+          );
+        }
+        if (row['mode'] != ask.mode) {
+          throw const UndeliverableCommand(
+            'The chat changed mode before starting.',
+          );
+        }
+      }
       if (row == null) return ask;
       return await _withContext(
         ask.withRow({'context': row['context'], 'notes': row['notes']}),
       );
     } catch (e) {
+      if (checkAssignment) rethrow;
       log('[${_short(ask.id)}] its context not read again: $e');
       return ask;
     }
@@ -2057,8 +2158,10 @@ class Worker {
     ChatAsk ask, {
     String? resume,
     String? prompt,
+    BeginDelivery? begin,
+    ScopedChatStatus? checkedStatus,
   }) async {
-    _know(ask);
+    _reports.rememberTask(ask.id, ask.taskUuid);
     final place = await _placeOf(ask);
     if (place == null) return null;
     final (spec, dir, placed) = place;
@@ -2080,15 +2183,20 @@ class Worker {
       parent = row;
     }
     try {
-      await talker.wake();
+      await talker.wake(begin: begin, checkedStatus: checkedStatus);
     } catch (e) {
       _talks.remove(ask.id);
       await talker.close();
-      await _set(ask.id, 'failed', '$e');
+      if (begin != null) rethrow;
+      await _set(
+        ask.id,
+        'failed',
+        e is UndeliverableCommand ? e.message : '$e',
+      );
       return null;
     }
     if (parent != null) {
-      final title = '${parent['title'] ?? ''}'.trim();
+      final title = chatTitleFromRow(parent);
       final named = title.isEmpty ? 'its parent chat' : 'chat “$title”';
       if (talker.forked) {
         talker.item('p${DateTime.now().millisecondsSinceEpoch}', 'note', {
@@ -2107,7 +2215,7 @@ class Worker {
         : const <Given>[];
     log('[${_short(ask.id)}] ${spec.label} in $dir (chat)');
     if (first.isNotEmpty || files.isNotEmpty) {
-      _name(ask, first);
+      if (!_keepsFirstMessage(ask)) _name(ask, first);
       // By the id the app shows it under while the chat is not begun, so
       // its item takes that one's place.
       await talker.say(
@@ -2205,6 +2313,9 @@ class Worker {
   /// The chats named while this worker runs, or being named: each once.
   final _named = <String>{};
 
+  static bool _keepsFirstMessage(ChatAsk ask) =>
+      ask.row?.containsKey('first_message_excerpt') ?? false;
+
   /// [ask] named from [said], the first thing it was told, as Claude's own
   /// app names its chats — unless it has a title, is a shell (a command
   /// says nothing of what the chat is for), or there is no Claude here to
@@ -2228,11 +2339,15 @@ class Worker {
         );
         if (title == null) return;
         final db = await _db;
-        await db
+        var update = db
             .from('chats')
             .update({'title': title})
             .eq('id', ask.id)
             .eq('title', '');
+        if (_keepsFirstMessage(ask)) {
+          update = update.isFilter('first_message_excerpt', null);
+        }
+        await update;
       }),
     );
   }
@@ -2297,111 +2412,20 @@ class Worker {
           .eq('worker_id', state.id)
           .eq('state', before)
           .select('id');
-      if (rows.isNotEmpty) _follow(chat, to, note);
+      if (rows.isNotEmpty) _reports.follow(chat, to, note);
       return;
     }
-    if (changed) _follow(chat, to, note);
+    if (changed) _reports.follow(chat, to, note);
   }
 
   Future<void> _setRow(String chat, String to, String? note) async {
     final db = await _db;
     await db.from('chats').update({'state': to, 'note': note}).eq('id', chat);
-    _follow(chat, to, note);
+    _reports.follow(chat, to, note);
   }
 
-  // ---- The tasks chats were sent from ---------------------------------
-
-  /// Each chat's task, by chat id, for those sent from one.
-  final Map<String, String> _taskOf = {};
-
-  /// The watcher's errands: it writes their answers itself ([Watcher]),
-  /// so only where they stand on the way is said here.
-  final Set<String> _errands = {};
-
-  /// The chats whose answer is in their task's notes already: only a
-  /// task's first answer goes there; what is said after is in the chat.
-  final Set<String> _answered = {};
-
-  /// What was last said of each chat's task, so a state said again is not
-  /// written again.
-  final Map<String, String> _toldTask = {};
-
-  /// The task writes one after another: each reads the task afresh.
-  Future<void> _taskWrites = Future.value();
-
-  void _know(ChatAsk ask) {
-    if (ask.taskUuid case final task?) _taskOf[ask.id] = task;
-  }
-
-  /// [chat] standing at [to], said of its task.
-  void _follow(String chat, String to, String? note) {
-    final stand = AgentState.ofChat(to);
-    if (stand == null) return;
-    // A failed errand is the watcher's to tell, with its reason.
-    if (stand == AgentState.failed && _errands.contains(chat)) return;
-    // Exited after answering: the answer stands.
-    if (stand == AgentState.failed && _toldTask[chat] == AgentState.review) {
-      return;
-    }
-    _tellTask(
-      chat,
-      stand,
-      note: stand == AgentState.failed
-          ? 'Not done: ${note ?? 'it stopped.'}'
-          : null,
-    );
-  }
-
-  /// A turn of [chat]'s done: its task is to be looked over, with the
-  /// first answer in its notes; or, failed, says so — unless it had
-  /// answered already, an ending that says nothing of the answer.
-  void _turnDone(
-    String chat,
-    String answer,
-    String who, {
-    bool failed = false,
-  }) {
-    if (_errands.contains(chat)) return;
-    if (failed) {
-      if (_toldTask[chat] == AgentState.review || answer.trim().isEmpty) {
-        return;
-      }
-      _tellTask(chat, AgentState.failed, note: answer, who: who);
-      return;
-    }
-    final first = _answered.add(chat);
-    _tellTask(
-      chat,
-      AgentState.review,
-      note: first
-          ? _cut(answer.trim().isEmpty ? '(Nothing said.)' : answer)
-          : null,
-      who: who,
-    );
-  }
-
-  void _tellTask(String chat, String stand, {String? note, String? who}) {
-    final task = _taskOf[chat];
-    final caldo = this.caldo;
-    if (task == null || caldo == null) return;
-    if (_toldTask[chat] == stand && note == null) return;
-    _toldTask[chat] = stand;
-    _taskWrites = _taskWrites.then(
-      (_) => _guard(
-        () => caldo.agentSays(
-          task,
-          state: stand,
-          note: note,
-          who: who ?? 'Agent',
-        ),
-      ),
-    );
-  }
-
-  /// Most of an answer a task's notes take; the rest is in its chat.
-  static String _cut(String text) => text.length <= 6000
-      ? text
-      : '${text.substring(0, 6000)}…\n(The rest is in its chat.)';
+  @visibleForTesting
+  Future<void> sendTaskReportsForTest() => _reports.drain();
 
   /// The user's phones told of a chat waiting on them.
   late final notices = Notices(
@@ -2591,7 +2615,7 @@ class Worker {
         note = event['message'] as String?;
       case 'Stop':
         to = _ended(event['last_assistant_message'] as String? ?? '');
-        _turnDone(
+        _reports.turnDone(
           chat,
           event['last_assistant_message'] as String? ?? '',
           live.spec.label,
@@ -2924,7 +2948,7 @@ class Worker {
           .single();
       chat = made['id'] as String;
     }
-    _errands.add(chat);
+    _reports.rememberErrand(chat);
     final row = await db.from('chats').select().eq('id', chat).single();
     final turn = Completer<_Turn>();
     _waiting[chat] = turn;
@@ -2994,14 +3018,7 @@ class _Talker implements TalkSink {
   bool _closing = false;
   bool _recoveringExit = false;
 
-  /// The seq the next new item goes up as, and each item's own.
-  int _seq;
-  final _seqs = <String, int>{};
-  late final _writes = TranscriptWriter(
-    writeBatch: _writeItems,
-    writeItem: _writeItems,
-    log: (message) => worker.log('[${_short(ask.id)}] $message'),
-  );
+  late final WorkerTranscript _transcript;
 
   final _pieces = <String, StringBuffer>{};
   final _sent = <String, int>{};
@@ -3039,11 +3056,20 @@ class _Talker implements TalkSink {
     this.worker,
     this.ask,
     this.spec,
-    this._seq, {
+    Map<String, int> positions, {
     required this.dir,
     this.session,
   }) : _channel = worker._lineOf(ask.id),
-       _usage = ask.usage == null ? null : ChatUsage.merged(ask.usage);
+       _usage = ask.usage == null ? null : ChatUsage.merged(ask.usage) {
+    _transcript = WorkerTranscript(
+      chat: ask.id,
+      positions: positions,
+      connect: () => worker._db,
+      scoped: worker.scoped,
+      publish: (row) => _broadcast('item', row),
+      log: (message) => worker.log('[${_short(ask.id)}] $message'),
+    );
+  }
 
   void _broadcast(String event, Map<String, dynamic> payload) => unawaited(
     _channel
@@ -3058,23 +3084,18 @@ class _Talker implements TalkSink {
     String? session,
     String? dir,
   }) async {
-    final db = await worker._db;
-    // Each item's place, so one said again — a tool's output come after
-    // the worker started again — keeps it rather than going to the end.
-    final items = await db
-        .from('chat_items')
-        .select('id, seq')
-        .eq('chat_id', ask.id);
-    final seqs = {for (final i in items) i['id'] as String: i['seq'] as int};
+    final positions = await WorkerTranscript.readPositions(
+      await worker._db,
+      ask.id,
+    );
     return _Talker._(
         worker,
         ask,
         spec,
-        seqs.values.fold(-1, max) + 1,
+        positions,
         dir: dir ?? worker._expand(ask.dir ?? worker.home),
         session: session ?? ask.session,
       )
-      .._seqs.addAll(seqs)
       .._clearing = worker.state.deferred[ask.id] == 'clear'
       .._compactAfter = worker.state.deferred[ask.id] == 'compact'
       .._maintenanceUncertain = worker.state.deferred[ask.id] == 'dispatching'
@@ -3097,7 +3118,7 @@ class _Talker implements TalkSink {
     // never saved: what was said is on the server already.
     final kept = Kept.find(_files, offset ?? 1 << 62);
     if (kept == null) return false;
-    final made = Talk.of(
+    final made = worker._makeTalk(
       spec,
       ask,
       this,
@@ -3114,9 +3135,13 @@ class _Talker implements TalkSink {
   /// Its program started, if it is not up: carrying on its session. Asked
   /// twice at once — two messages heard together — it starts once, and
   /// neither is said before it is up.
-  Future<void> wake() => talk != null && _waking == null
+  Future<void> wake({BeginDelivery? begin, ScopedChatStatus? checkedStatus}) =>
+      talk != null && _waking == null
       ? Future.value()
-      : _waking ??= _wake().whenComplete(() => _waking = null);
+      : _waking ??= _wake(
+          begin,
+          checkedStatus,
+        ).whenComplete(() => _waking = null);
 
   Future<void>? _waking;
 
@@ -3148,20 +3173,29 @@ class _Talker implements TalkSink {
     return _sleeping = was.close().whenComplete(() => _sleeping = null);
   }
 
-  Future<void> _wake() async {
+  Future<void> _wake(
+    BeginDelivery? begin,
+    ScopedChatStatus? checkedStatus,
+  ) async {
     // Wait for the old process to finish before opening the same session.
     await _forgetting;
     await _sleeping;
     await _switching;
     if (_closing || forgotten) throw StateError('The chat is closed.');
     if (talk != null) return;
+    final status = checkedStatus ?? await worker._statusForCommand(ask.id);
+    if (status != null && status.mode != 'chat') {
+      throw const UndeliverableCommand(
+        'The chat changed mode before starting.',
+      );
+    }
     lastActivity = DateTime.now();
     await ask.workspace?.restoreIfMissing(worker.home);
     // Its context as it is now: its notes above all, kept by its agent for
     // the program that comes after a cleared context or a quiet spell.
-    ask = await worker._afresh(ask);
+    ask = await worker._afresh(ask, checkAssignment: status != null);
     if (_closing || forgotten || talk != null) return;
-    final made = Talk.of(
+    final made = worker._makeTalk(
       spec,
       ask,
       this,
@@ -3172,6 +3206,7 @@ class _Talker implements TalkSink {
     if (made == null) {
       throw StateError('${spec.label} has no chat, only a terminal.');
     }
+    await begin?.call();
     if (made is CodexTalk) made.since = _since;
     made.env = worker._envOf(ask);
     _since = null;
@@ -3219,17 +3254,11 @@ class _Talker implements TalkSink {
     if (confirm) {
       await submitted;
       if (id != null && !forgotten) {
-        final db = await worker._db;
-        await db
-            .from('chat_items')
-            .upsert(
-              _itemRow(
-                id,
-                'user',
-                shownAs ?? saidBody(text, files, sender: sender),
-              ),
-              ignoreDuplicates: true,
-            );
+        await _transcript.saveRequired(
+          id,
+          'user',
+          shownAs ?? saidBody(text, files, sender: sender),
+        );
       }
     }
   }
@@ -3443,19 +3472,17 @@ class _Talker implements TalkSink {
       worker._guard(() async {
         try {
           final db = await worker._db;
-          await db
-              .from('chat_items')
-              .upsert(
-                _itemRow(
-                  'deferred:${DateTime.now().microsecondsSinceEpoch}',
-                  'note',
-                  {
-                    'text':
-                        'A context command was interrupted. Check the context before trying again.',
-                    'error': true,
-                  },
-                ),
-              );
+          await _transcript.saveRequired(
+            'deferred:${DateTime.now().microsecondsSinceEpoch}',
+            'note',
+            {
+              'text':
+                  'A context command was interrupted. Check the context before trying again.',
+              'error': true,
+            },
+            client: db,
+            insertOnly: false,
+          );
           _maintenanceUncertain = false;
           if (worker.state.deferred[ask.id] == 'dispatching') _defer(null);
         } finally {
@@ -3617,7 +3644,7 @@ class _Talker implements TalkSink {
       _whole.add(id);
       _pieces.remove(id);
     }
-    final row = _itemRow(id, kind, body);
+    final row = _transcript.row(id, kind, body);
     if (kind == 'tool' && body['done'] == true) {
       worker._notePulls(
         ask.id,
@@ -3626,49 +3653,35 @@ class _Talker implements TalkSink {
         '${body['output'] ?? ''}',
       );
     }
-    // Heard at once on the channel; the row, a quarter of a second behind,
-    // is what is kept. One too big for a broadcast comes by the row alone.
-    if (jsonEncode(body).length < 100000) _broadcast('item', row);
-    unawaited(_writes.add(row));
+    // Enrolled chats announce items with their confirmed server position.
+    // Live reply fragments still arrive by ID as soon as they're available.
+    if (worker.scoped == null && jsonEncode(body).length < 100000) {
+      _broadcast('item', row);
+    }
+    unawaited(_transcript.enqueue(row));
   }
-
-  Map<String, Object?> _itemRow(
-    String id,
-    String kind,
-    Map<String, Object?> body,
-  ) => {
-    'chat_id': ask.id,
-    'id': id,
-    'seq': _seqs[id] ??= _seq++,
-    'kind': kind,
-    'body': withoutNul(body),
-  };
 
   Future<void> picture(String object, String caption, Map file) async {
     if (forgotten) return;
-    final row = _itemRow('picture-$object', 'text', {
+    await _transcript.savePicture('picture-$object', {
       'text': caption,
       'files': [file],
     });
-    // The input is acknowledged only once it can be read from history.
-    final db = await worker._db;
-    await db.from('chat_items').upsert(row, ignoreDuplicates: true);
-    _broadcast('item', row);
-  }
-
-  Future<void> _writeItems(Object rows) async {
-    final db = await worker._db;
-    await db.from('chat_items').upsert(rows);
   }
 
   void discard() {
     forgotten = true;
-    _writes.discard();
+    _transcript.discard();
   }
 
   @override
   void delta(String id, String text) {
-    if (forgotten || _whole.contains(id) || text.isEmpty) return;
+    if (forgotten ||
+        worker.scoped?.revoked == true ||
+        _whole.contains(id) ||
+        text.isEmpty) {
+      return;
+    }
     (_pieces[id] ??= StringBuffer()).write(text);
     _piecing ??= Timer(const Duration(milliseconds: 40), _sendPieces);
   }
@@ -3787,7 +3800,7 @@ class _Talker implements TalkSink {
     // Stopped by the limit, it carries on once lifted; waiting on its
     // background work, once that ends: its task is still under way.
     if (!limited && !goesOn && !forgotten && !compacted) {
-      worker._turnDone(ask.id, reply.text, spec.label, failed: failed);
+      worker._reports.turnDone(ask.id, reply.text, spec.label, failed: failed);
     }
     // A compaction's turn says nothing: the chat stands as its last
     // answer left it (`stands` reads it).
@@ -4031,26 +4044,6 @@ class _Talker implements TalkSink {
 }
 
 String _short(String id) => id.substring(0, 8);
-
-/// [value] with every NUL taken out of its strings, at any depth: Postgres
-/// refuses one in text or JSON (22P05), and a refused row was tried again
-/// every 2s for ever, holding back each item of its chat after it. What has
-/// none is handed back as it is.
-Object? withoutNul(Object? value) => switch (value) {
-  String s when s.contains('\u0000') => s.replaceAll('\u0000', ''),
-  Map m when _holdsNul(m) => {
-    for (final MapEntry(:key, :value) in m.entries) key: withoutNul(value),
-  },
-  List l when _holdsNul(l) => [for (final v in l) withoutNul(v)],
-  _ => value,
-};
-
-bool _holdsNul(Object? value) => switch (value) {
-  String s => s.contains('\u0000'),
-  Map m => m.values.any(_holdsNul),
-  List l => l.any(_holdsNul),
-  _ => false,
-};
 
 /// An edit's `chat_in` data, "item words": the message's item and
 /// the words it now says.

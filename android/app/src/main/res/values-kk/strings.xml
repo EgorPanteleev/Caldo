@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Мерзімі өткендер мен алдағылар — басты экраннан белгілеңіз</string>
     <string name="widget_schedule">Кесте</string>
     <string name="widget_overdue">Мерзімі өткен</string>
     <string name="widget_today">Бүгін</string>
     <string name="widget_tomorrow">Ертең</string>
     <string name="widget_nothing">Ештеңе жоспарланбаған</string>
+    <string name="widget_no_date">Күнсіз</string>
+    <string name="widget_day_selected">Таңдалды</string>
+    <string name="widget_calendar">Күнтізбе</string>
+    <string name="widget_chats">Чаттар</string>
+    <string name="widget_untitled_chat">Атаусыз чат</string>
+    <string name="widget_no_chats">Әзірге чат жоқ</string>
+    <string name="widget_agents_sign_in">Агенттерді пайдалану үшін кіріңіз</string>
+    <string name="widget_nothing_on_day">Бұл күні ештеңе жоқ</string>
     <string name="widget_all_day">Күні бойы</string>
     <string name="widget_new_task">Жаңа тапсырма</string>
     <string name="widget_nothing_today">Бүгінге ештеңе жоқ</string>

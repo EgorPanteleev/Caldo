@@ -7,7 +7,7 @@ import '../providers/task_provider.dart' show addDays, dayOf;
 import '../services/device_calendars.dart';
 import '../theme/app_theme.dart';
 import '../utils/dates.dart';
-import 'quick_add_bar.dart' show BarRoom;
+import 'bar_room.dart' show BarRoom;
 import 'task_card.dart';
 
 /// A day as hours: what has no time across the top, as dense cards, and

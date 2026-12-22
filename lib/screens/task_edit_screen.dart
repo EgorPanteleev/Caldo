@@ -2,13 +2,13 @@ import '../widgets/popups.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../models/task.dart';
+import '../models/task_draft.dart';
 import '../models/task_list.dart';
 import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
@@ -22,6 +22,7 @@ import '../utils/platform.dart';
 import '../widgets/attachments_field.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/colour_selector.dart';
+import '../widgets/control_motion.dart';
 import '../widgets/choice_sheet.dart';
 import '../widgets/date_time_pickers.dart';
 import '../widgets/desk.dart';
@@ -278,16 +279,6 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
     });
   }
 
-  /// The checklist to save: every step with words in it, and whatever was
-  /// left typed in the add field without Enter being pressed, since that was
-  /// meant as a step too.
-  List<Subtask> get _subtasks => [
-    for (final step in _steps)
-      if (step.title.text.trim().isNotEmpty)
-        Subtask(step.title.text.trim(), done: step.done),
-    if (_newStep.text.trim().isNotEmpty) Subtask(_newStep.text.trim()),
-  ];
-
   /// Has the user pick what to attach, and adds whatever comes back. The
   /// keyboard goes first: left up, it comes back over the form when the
   /// picker hands back to it.
@@ -317,16 +308,6 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
       _selectedListId = id;
       _styleId = null;
     });
-  }
-
-  /// The chosen date merged with the chosen time, or null for an undated task.
-  DateTime? get _due {
-    final date = _date;
-    if (date == null) return null;
-    final time = _time;
-    return time == null
-        ? date
-        : DateTime(date.year, date.month, date.day, time.hour, time.minute);
   }
 
   Future<void> _pickDate() async {
@@ -470,7 +451,8 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    final title = TaskDraft.titleOf(_title.text);
+    if (!_formKey.currentState!.validate() || title == null) return;
     FocusManager.instance.primaryFocus?.unfocus();
     final provider = context.read<TaskProvider>();
     final lists = provider.lists;
@@ -478,116 +460,39 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
         (_selectedListId != null && lists.any((l) => l.id == _selectedListId))
         ? _selectedListId!
         : provider.defaultGroup;
-    final due = _due;
+    final date = _date;
+    final time = _time;
+    final draft = TaskDraft(
+      listId: listId,
+      title: title,
+      notes: _notes.text,
+      day: date == null ? null : CivilDate.of(date),
+      minuteOfDay: time == null ? null : time.hour * 60 + time.minute,
+      duration: _duration,
+      priority: _priority,
+      repeat: _repeat,
+      styleId: _styleId,
+      subtasks: [
+        for (final step in _steps) Subtask(step.title.text, done: step.done),
+        Subtask(_newStep.text),
+      ],
+      attachments: _attachments,
+      remindBefore: _remindBefore,
+      claude: _claude,
+    );
     final existing = widget.task;
-
     if (existing == null) {
       await provider.add(
-        Task(
-          listId: listId,
-          title: _title.text.trim(),
-          notes: _notes.text.trim(),
-          dueAt: _time == null ? null : due?.millisecondsSinceEpoch,
-          dueDate: _time == null && due != null ? CivilDate.of(due) : null,
-          hasTime: _time != null,
-          priority: _priority,
-          repeat: due == null ? Repeat.none : _repeat,
-          styleId: _styleId,
-          createdAt: DateTime.now().millisecondsSinceEpoch,
-          subtasks: _subtasks,
-          attachments: List.of(_attachments),
-          remindBefore: _remindBefore,
-          duration: _time == null ? null : _duration,
-          claude: _claude,
+        draft.create(
+          now: DateTime.now().millisecondsSinceEpoch,
           parentId: widget.parent?.id,
         ),
       );
     } else {
-      // Only what was changed on the form is written; everything else is
-      // the task as it stands now, read afresh, not as it stood when the
-      // form was opened. An agent's answer put into the notes, a tick from
-      // the widget or a reminder's Done, a start on the board or an edit
-      // synced from another device while the form was open were otherwise
-      // written back over — and, stamped later, won on every device.
       final id = existing.id;
       final current =
           (id == null ? null : await provider.fresh(id)) ?? existing;
-      T kept<T>(T mine, T was, T now) => mine == was ? now : mine;
-      List<T> keptList<T>(List<T> mine, List<T> was, List<T> now) =>
-          listEquals(mine, was) ? now : mine;
-
-      final title = _title.text.trim();
-      final notes = _notes.text.trim();
-      final hasTime = _time != null;
-      final dueMs = hasTime ? due?.millisecondsSinceEpoch : null;
-      final duration = hasTime ? _duration : null;
-      final repeat = due == null ? Repeat.none : _repeat;
-      // A date or time set on the form goes as a pair, since either alone
-      // means something else.
-      final formDate = due == null || hasTime ? null : CivilDate.of(due);
-      final dueMoved =
-          hasTime != existing.hasTime ||
-          (hasTime ? dueMs != existing.dueAt : formDate != existing.dueDate);
-      final timed = dueMoved ? hasTime : current.hasTime;
-      final dueAt = timed ? (dueMoved ? dueMs : current.dueAt) : null;
-      final date = dueMoved ? formDate : current.dueDate;
-      final undated = dueAt == null && date == null;
-      final remindBefore = kept(
-        _remindBefore,
-        existing.remindBefore,
-        current.remindBefore,
-      );
-      final length = timed
-          ? kept(
-              duration,
-              existing.hasTime ? existing.duration : null,
-              current.duration,
-            )
-          : null;
-      final styleId = kept(_styleId, existing.styleId, current.styleId);
-      final claude = kept(_claude, existing.claude, current.claude);
-      // A snooze put off the reminder this task had; a new date or a new
-      // lead is a new reminder, and the snooze would only stand in its way.
-      final reminderMoved = dueMoved || _remindBefore != existing.remindBefore;
-      // A task moved to another day lets go of its place in the old one, as
-      // a card carried there does (`TaskProvider.moveToDay`).
-      final dayMoved =
-          dueMoved && (due == null ? null : dayOf(due)) != existing.dueDay;
-      await provider.update(
-        current.copyWith(
-          listId: kept(listId, existing.listId, current.listId),
-          title: kept(title, existing.title.trim(), current.title),
-          notes: kept(notes, existing.notes.trim(), current.notes),
-          dueAt: dueAt,
-          dueDate: date,
-          clearDueAt: undated,
-          hasTime: timed,
-          priority: kept(_priority, existing.priority, current.priority),
-          repeat: undated
-              ? Repeat.none
-              : kept(repeat, existing.repeat, current.repeat),
-          styleId: styleId,
-          clearStyleId: styleId == null,
-          subtasks: keptList(_subtasks, [
-            for (final step in existing.subtasks)
-              if (step.title.trim().isNotEmpty)
-                Subtask(step.title.trim(), done: step.done),
-          ], current.subtasks),
-          attachments: keptList(
-            List.of(_attachments),
-            existing.attachments,
-            current.attachments,
-          ),
-          remindBefore: remindBefore,
-          clearRemindBefore: remindBefore == null,
-          clearSnoozedUntil: reminderMoved,
-          clearSortOrder: dayMoved,
-          duration: length,
-          clearDuration: length == null,
-          claude: claude,
-          clearClaude: claude == null,
-        ),
-      );
+      await provider.update(draft.merge(original: existing, current: current));
     }
     if (mounted) _close();
   }
@@ -721,8 +626,7 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
                                       height: 0,
                                     ),
                                   ),
-                                  validator: (v) =>
-                                      (v == null || v.trim().isEmpty)
+                                  validator: (v) => TaskDraft.titleOf(v) == null
                                       ? s.required
                                       : null,
                                 ),
@@ -853,29 +757,32 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
                               ),
                               const SizedBox(height: 12),
                               // Only a task with a start can have an end.
-                              if (_time != null) ...[
-                                _FieldTile(
-                                  icon: Icons.timelapse_outlined,
-                                  label: s.endsAt,
-                                  value: _duration == null
-                                      ? s.none
-                                      : Dates.clock(
-                                          _endTime!,
-                                          h24:
-                                              MediaQuery.alwaysUse24HourFormatOf(
-                                                context,
-                                              ),
-                                        ),
-                                  onTap: _pickEnd,
-                                  onClear: _duration == null
-                                      ? null
-                                      : () {
-                                          _touched();
-                                          setState(() => _duration = null);
-                                        },
+                              ControlReveal(
+                                open: _time != null,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: _FieldTile(
+                                    icon: Icons.timelapse_outlined,
+                                    label: s.endsAt,
+                                    value: _duration == null
+                                        ? s.none
+                                        : Dates.clock(
+                                            _endTime!,
+                                            h24:
+                                                MediaQuery.alwaysUse24HourFormatOf(
+                                                  context,
+                                                ),
+                                          ),
+                                    onTap: _pickEnd,
+                                    onClear: _duration == null
+                                        ? null
+                                        : () {
+                                            _touched();
+                                            setState(() => _duration = null);
+                                          },
+                                  ),
                                 ),
-                                const SizedBox(height: 12),
-                              ],
+                              ),
                               // A task with no date has nothing to repeat
                               // from, so the row waits for one.
                               Opacity(
@@ -1365,55 +1272,72 @@ class _Checklist extends StatelessWidget {
         padding: const EdgeInsets.only(left: 14, right: 4),
         child: Column(
           children: [
-            for (final step in steps)
-              Row(
-                key: ObjectKey(step),
+            AnimatedSize(
+              duration: controlMotionOf(context),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: Column(
                 children: [
-                  GestureDetector(
-                    onTap: () => onToggle(step),
-                    behavior: HitTestBehavior.opaque,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: Container(
-                        width: 20,
-                        height: 20,
-                        decoration: BoxDecoration(
-                          color: step.done ? p.muted : Colors.transparent,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: p.muted, width: 1.6),
-                        ),
-                        child: CustomPaint(
-                          painter: CheckMark(
-                            progress: step.done ? 1 : 0,
-                            color: p.panel,
+                  for (final step in steps)
+                    Row(
+                      key: ObjectKey(step),
+                      children: [
+                        GestureDetector(
+                          onTap: () => onToggle(step),
+                          behavior: HitTestBehavior.opaque,
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 12),
+                            child: TweenAnimationBuilder<double>(
+                              tween: Tween(end: step.done ? 1 : 0),
+                              duration: controlMotionOf(context),
+                              curve: Curves.easeOutCubic,
+                              builder: (context, amount, _) => Container(
+                                width: 20,
+                                height: 20,
+                                decoration: BoxDecoration(
+                                  color: p.muted.withValues(alpha: amount),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: p.muted,
+                                    width: 1.6,
+                                  ),
+                                ),
+                                child: CustomPaint(
+                                  painter: CheckMark(
+                                    progress: amount,
+                                    color: p.panel,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                        Expanded(
+                          child: TextField(
+                            scrollPadding: _reveal,
+                            controller: step.title,
+                            textCapitalization: TextCapitalization.sentences,
+                            decoration: _bare,
+                            style: TextStyle(
+                              color: step.done ? p.faint : p.text,
+                              fontSize: 15,
+                              decoration: step.done
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                              decorationColor: p.faint,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: Icon(Icons.close, size: 18, color: p.faint),
+                          tooltip: S.of(context).remove,
+                          onPressed: () => onRemove(step),
+                        ),
+                      ],
                     ),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      scrollPadding: _reveal,
-                      controller: step.title,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: _bare,
-                      style: TextStyle(
-                        color: step.done ? p.faint : p.text,
-                        fontSize: 15,
-                        decoration: step.done
-                            ? TextDecoration.lineThrough
-                            : null,
-                        decorationColor: p.faint,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: Icon(Icons.close, size: 18, color: p.faint),
-                    tooltip: S.of(context).remove,
-                    onPressed: () => onRemove(step),
-                  ),
                 ],
               ),
+            ),
             Row(
               children: [
                 Padding(

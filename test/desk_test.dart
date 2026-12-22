@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:caldo/main.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
@@ -8,11 +10,15 @@ import 'package:caldo/screens/home_screen.dart';
 import 'package:caldo/screens/search_screen.dart';
 import 'package:caldo/screens/task_edit_screen.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart';
+import 'package:caldo/theme/look.dart';
+import 'package:caldo/widgets/navigation_glyphs.dart';
 import 'package:caldo/widgets/date_time_pickers.dart';
 import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/month_grid.dart';
 import 'package:caldo/widgets/quick_add_bar.dart';
 import 'package:caldo/widgets/selection.dart';
+import 'package:caldo/widgets/settings_glyph.dart';
 import 'package:caldo/widgets/task_card.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -107,6 +113,8 @@ void main() {
   Finder cardOf(String title) =>
       find.ancestor(of: find.text(title), matching: find.byType(TaskCard));
 
+  Size navigationGlyphSize(Key key) => Size.square(key == tabBarKey ? 24 : 22);
+
   testWidgets('a wide window has the sidebar, and a narrow one the tab bar', (
     tester,
   ) async {
@@ -133,12 +141,455 @@ void main() {
     await drain(tester);
   }, variant: linux);
 
+  testWidgets('custom selected icons follow navigation across layouts', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpApp(tester, wide);
+    final settings = tester
+        .element(find.byKey(deskSidebarKey))
+        .read<SettingsProvider>();
+    const colour = Color(0xFF64B5F6);
+    await tester.runAsync(
+      () => settings.update(
+        look: Look.defaults
+            .copyWith(fillSelectedTabIcons: false)
+            .withColour(Surface.selectedTabIcons, Brightness.dark, colour),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    void expectGlyphs(Key nav, {required bool calendarActive}) {
+      final navigation = find.byKey(nav);
+      final tasks = find.descendant(
+        of: navigation,
+        matching: find.byType(TasksGlyph),
+      );
+      final calendar = find.descendant(
+        of: navigation,
+        matching: find.byType(CalendarGlyph),
+      );
+      final muted = AppTheme.of(tester.element(navigation)).muted;
+      final taskIcon = tester.widget<TasksGlyph>(tasks);
+      final calendarIcon = tester.widget<CalendarGlyph>(calendar);
+      expect(taskIcon.selected, isFalse);
+      expect(calendarIcon.selected, isFalse);
+      expect(taskIcon.color, calendarActive ? muted : colour);
+      expect(calendarIcon.color, calendarActive ? colour : muted);
+    }
+
+    expectGlyphs(deskSidebarKey, calendarActive: false);
+    await show(tester, 'Calendar');
+    expectGlyphs(deskSidebarKey, calendarActive: true);
+
+    tester.view.physicalSize = const Size(480, 800);
+    await tester.pumpAndSettle();
+    expectGlyphs(tabBarKey, calendarActive: true);
+    await tester.tap(
+      find.descendant(of: find.byKey(tabBarKey), matching: find.text('Tasks')),
+    );
+    await tester.pumpAndSettle();
+    expectGlyphs(tabBarKey, calendarActive: false);
+    await drain(tester);
+  }, variant: linux);
+
   testWidgets('a phone as wide as a desk is still a phone', (tester) async {
     await pumpApp(tester, wide);
     expect(find.byKey(deskSidebarKey), findsNothing);
     expect(find.byKey(tabBarKey), findsOneWidget);
     await drain(tester);
   });
+
+  testWidgets('Tasks fills only the top card when selected', (tester) async {
+    await pumpApp(tester, wide);
+
+    Finder inNavigation(Key key, Finder matching) =>
+        find.descendant(of: find.byKey(key), matching: matching);
+
+    Future<void> expectCards(Key key, {required bool selected}) async {
+      final glyph = inNavigation(key, find.byType(TasksGlyph));
+      const size = Size.square(22);
+      expect(tester.getSize(glyph), navigationGlyphSize(key));
+      final palette = AppTheme.of(tester.element(glyph));
+      expect(
+        tester.widget<TasksGlyph>(glyph).color,
+        selected ? palette.text : palette.muted,
+      );
+      final painter = tester
+          .widget<CustomPaint>(
+            find.descendant(of: glyph, matching: find.byType(CustomPaint)),
+          )
+          .painter!;
+      final opacity = await tester.runAsync(() async {
+        const ratio = 4;
+        const width = 22 * ratio;
+        final recorder = ui.PictureRecorder();
+        painter.paint(Canvas(recorder)..scale(ratio.toDouble()), size);
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(width, width);
+        picture.dispose();
+        final bytes = (await image.toByteData())!;
+        image.dispose();
+
+        int alpha(double x, double y) => bytes.getUint8(
+          ((y * ratio).round() * width + (x * ratio).round()) * 4 + 3,
+        );
+        return (
+          outline: alpha(11, 4.5),
+          face: alpha(11, 9),
+          gap: alpha(11, 16),
+          lowerEdge: alpha(11, 17.5),
+          pastEnd: alpha(2.5, 13.25),
+        );
+      });
+      expect(opacity, (
+        outline: 255,
+        face: selected ? 255 : 0,
+        gap: 0,
+        lowerEdge: 255,
+        pastEnd: 0,
+      ));
+    }
+
+    await expectCards(deskSidebarKey, selected: true);
+    await show(tester, 'Calendar');
+    await expectCards(deskSidebarKey, selected: false);
+
+    tester.view.physicalSize = const Size(390, 800);
+    await tester.pumpAndSettle();
+    await expectCards(tabBarKey, selected: false);
+    await tester.tap(inNavigation(tabBarKey, find.text('Tasks')));
+    await tester.pumpAndSettle();
+    await expectCards(tabBarKey, selected: true);
+    await drain(tester);
+  }, variant: linux);
+
+  testWidgets('Calendar fills its page around two lines when selected', (
+    tester,
+  ) async {
+    await pumpApp(tester, wide);
+
+    Finder inNavigation(Key key, Finder matching) =>
+        find.descendant(of: find.byKey(key), matching: matching);
+
+    Future<void> expectCalendar(Key key, {required bool selected}) async {
+      final glyph = inNavigation(key, find.byType(CalendarGlyph));
+      const size = Size.square(22);
+      expect(tester.getSize(glyph), navigationGlyphSize(key));
+      final palette = AppTheme.of(tester.element(glyph));
+      expect(
+        tester.widget<CalendarGlyph>(glyph).color,
+        selected ? palette.text : palette.muted,
+      );
+      final painter = tester
+          .widget<CustomPaint>(
+            find.descendant(of: glyph, matching: find.byType(CustomPaint)),
+          )
+          .painter!;
+      await tester.runAsync(() async {
+        const ratio = 4;
+        const width = 22 * ratio;
+        final recorder = ui.PictureRecorder();
+        painter.paint(Canvas(recorder)..scale(ratio.toDouble()), size);
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(width, width);
+        picture.dispose();
+        final bytes = (await image.toByteData())!;
+        image.dispose();
+
+        int alpha(int x, int y) =>
+            bytes.getUint8(((y * ratio) * width + x * ratio) * 4 + 3);
+
+        expect(alpha(6, 3), 255);
+        expect(alpha(11, 6), 0);
+        final page = selected ? 255 : 0;
+        final line = selected ? 0 : 255;
+        expect(alpha(9, 12), line);
+        expect(alpha(14, 12), line);
+        expect(alpha(9, 14), page);
+        expect(alpha(9, 15), line);
+        expect(alpha(14, 15), page);
+      });
+    }
+
+    await expectCalendar(deskSidebarKey, selected: false);
+    await show(tester, 'Calendar');
+    await expectCalendar(deskSidebarKey, selected: true);
+
+    tester.view.physicalSize = const Size(390, 800);
+    await tester.pumpAndSettle();
+    await expectCalendar(tabBarKey, selected: true);
+    await tester.tap(inNavigation(tabBarKey, find.text('Tasks')));
+    await tester.pumpAndSettle();
+    await expectCalendar(tabBarKey, selected: false);
+    await drain(tester);
+  }, variant: linux);
+
+  testWidgets('Vault fills the padlock around its keyhole when selected', (
+    tester,
+  ) async {
+    await pumpApp(tester, wide);
+
+    Finder inNavigation(Key key, Finder matching) =>
+        find.descendant(of: find.byKey(key), matching: matching);
+
+    Future<void> expectPadlock(Key key, {required bool selected}) async {
+      final glyph = inNavigation(key, find.byType(VaultGlyph));
+      expect(tester.getSize(glyph), navigationGlyphSize(key));
+      final palette = AppTheme.of(tester.element(glyph));
+      expect(
+        tester.widget<VaultGlyph>(glyph).color,
+        selected ? palette.text : palette.muted,
+      );
+      final painter = tester
+          .widget<CustomPaint>(
+            find.descendant(of: glyph, matching: find.byType(CustomPaint)),
+          )
+          .painter!;
+      final opacity = await tester.runAsync(() async {
+        const ratio = 4;
+        const size = 22 * ratio;
+        final recorder = ui.PictureRecorder();
+        painter.paint(
+          Canvas(recorder)..scale(ratio.toDouble()),
+          const Size.square(22),
+        );
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(size, size);
+        picture.dispose();
+        final bytes = (await image.toByteData())!;
+        image.dispose();
+        int alpha(double x, double y) => bytes.getUint8(
+          ((y * ratio).round() * size + (x * ratio).round()) * 4 + 3,
+        );
+        // The crest extends beyond the old dome, but the shoulder curves in.
+        expect(alpha(9, 2.25), 255);
+        expect(alpha(7, 3), 0);
+        return (
+          shackle: alpha(11, 3),
+          gap: alpha(11, 6),
+          body: alpha(7, 14),
+          keyhole: alpha(11, 13),
+          stem: alpha(11, 16),
+        );
+      });
+      expect(
+        opacity,
+        selected
+            ? (shackle: 255, gap: 0, body: 255, keyhole: 0, stem: 0)
+            : (shackle: 255, gap: 0, body: 0, keyhole: 255, stem: 255),
+      );
+    }
+
+    await expectPadlock(deskSidebarKey, selected: false);
+    await show(tester, 'Vault');
+    await expectPadlock(deskSidebarKey, selected: true);
+
+    tester.view.physicalSize = const Size(390, 800);
+    await tester.pumpAndSettle();
+    await expectPadlock(tabBarKey, selected: true);
+    await tester.tap(inNavigation(tabBarKey, find.text('Tasks')));
+    await tester.pumpAndSettle();
+    await expectPadlock(tabBarKey, selected: false);
+    await drain(tester);
+  }, variant: linux);
+
+  testWidgets('Agents fills the terminal around its prompt when selected', (
+    tester,
+  ) async {
+    await pumpApp(tester, wide);
+
+    Finder inNavigation(Key key, Finder matching) =>
+        find.descendant(of: find.byKey(key), matching: matching);
+
+    Future<void> expectTerminal(Key key, {required bool selected}) async {
+      final glyph = inNavigation(key, find.byType(AgentsGlyph));
+      expect(tester.getSize(glyph), navigationGlyphSize(key));
+      final palette = AppTheme.of(tester.element(glyph));
+      expect(
+        tester.widget<AgentsGlyph>(glyph).color,
+        selected ? palette.text : palette.muted,
+      );
+      final painter = tester
+          .widget<CustomPaint>(
+            find.descendant(of: glyph, matching: find.byType(CustomPaint)),
+          )
+          .painter!;
+      final opacity = await tester.runAsync(() async {
+        const ratio = 4;
+        const size = 22 * ratio;
+        final recorder = ui.PictureRecorder();
+        painter.paint(
+          Canvas(recorder)..scale(ratio.toDouble()),
+          const Size.square(22),
+        );
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(size, size);
+        picture.dispose();
+        final bytes = (await image.toByteData())!;
+        image.dispose();
+        int alpha(double x, double y) => bytes.getUint8(
+          ((y * ratio).round() * size + (x * ratio).round()) * 4 + 3,
+        );
+        return (
+          frame: alpha(11, 4.5),
+          screen: alpha(13.5, 8),
+          cursor: alpha(13.5, 13.4),
+        );
+      });
+      expect(
+        opacity,
+        selected
+            ? (frame: 255, screen: 255, cursor: 0)
+            : (frame: 255, screen: 0, cursor: 255),
+      );
+    }
+
+    await expectTerminal(deskSidebarKey, selected: false);
+    await show(tester, 'Agents');
+    await expectTerminal(deskSidebarKey, selected: true);
+
+    tester.view.physicalSize = const Size(390, 800);
+    await tester.pumpAndSettle();
+    await expectTerminal(tabBarKey, selected: true);
+    await tester.tap(inNavigation(tabBarKey, find.text('Tasks')));
+    await tester.pumpAndSettle();
+    await expectTerminal(tabBarKey, selected: false);
+    await drain(tester);
+  }, variant: linux);
+
+  testWidgets('Settings fills the gear when selected in both layouts', (
+    tester,
+  ) async {
+    await pumpApp(tester, wide);
+
+    Finder inNavigation(Key key, Finder matching) =>
+        find.descendant(of: find.byKey(key), matching: matching);
+
+    Future<void> expectGear(Key key, {required bool selected}) async {
+      final gear = inNavigation(key, find.byType(SettingsGlyph));
+      expect(gear, findsOneWidget);
+      const size = Size.square(22);
+      expect(tester.getSize(gear), navigationGlyphSize(key));
+      final palette = AppTheme.of(tester.element(gear));
+      expect(
+        tester.widget<SettingsGlyph>(gear).color,
+        selected ? palette.text : palette.muted,
+      );
+      final paint = tester.widget<CustomPaint>(
+        find.descendant(of: gear, matching: find.byType(CustomPaint)),
+      );
+      await tester.runAsync(() async {
+        const scale = 4;
+        const width = 22 * scale;
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder)..scale(scale.toDouble());
+        paint.painter!.paint(canvas, size);
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(width, width);
+        picture.dispose();
+        final pixels = (await image.toByteData())!;
+        image.dispose();
+
+        int alphaAt(double x, double y) {
+          final index = (y * scale).floor() * width + (x * scale).floor();
+          return pixels.getUint8(index * 4 + 3);
+        }
+
+        expect(alphaAt(11, 6), selected ? 255 : 0);
+        expect(alphaAt(11, 11), 0);
+        // The cutout follows the middle of the unselected ring's stroke.
+        expect(alphaAt(13.75, 11), selected ? 0 : 255);
+        expect(alphaAt(14.5, 11), 255);
+      });
+    }
+
+    await expectGear(deskSidebarKey, selected: false);
+    await show(tester, 'Settings');
+    await expectGear(deskSidebarKey, selected: true);
+
+    tester.view.physicalSize = const Size(390, 800);
+    await tester.pumpAndSettle();
+    await expectGear(tabBarKey, selected: true);
+    await tester.tap(inNavigation(tabBarKey, find.text('Tasks')));
+    await tester.pumpAndSettle();
+    await expectGear(tabBarKey, selected: false);
+    await drain(tester);
+  }, variant: linux);
+
+  testWidgets('Tasks returns to the last visible task view', (tester) async {
+    await pumpApp(tester, wide);
+    final sidebar = find.byKey(deskSidebarKey);
+    bool selected(String label) => tester
+        .widgetList<Semantics>(
+          find.ancestor(of: inSidebar(label), matching: find.byType(Semantics)),
+        )
+        .any((widget) => widget.properties.selected == true);
+
+    expect(
+      tester.getTopLeft(inSidebar('Board')).dy,
+      inExclusiveRange(
+        tester.getTopLeft(inSidebar('Tasks')).dy,
+        tester.getTopLeft(inSidebar('Calendar')).dy,
+      ),
+    );
+    expect(selected('Tasks'), isTrue);
+    expect(selected('Schedule'), isTrue);
+
+    // The visual order matches the phone while Ctrl+3 still opens Board.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(selected('Board'), isTrue);
+    expect(selected('Schedule'), isFalse);
+
+    await show(tester, 'Calendar');
+    expect(selected('Calendar'), isTrue);
+    expect(selected('Tasks'), isFalse);
+    await show(tester, 'Tasks');
+    expect(selected('Tasks'), isTrue);
+    expect(selected('Board'), isTrue);
+
+    await show(tester, 'Calendar');
+    final settings = tester.element(sidebar).read<SettingsProvider>();
+    await tester.runAsync(
+      () => settings.update(hiddenScreens: {AppScreen.board}),
+    );
+    await tester.pumpAndSettle();
+    expect(inSidebar('Board'), findsNothing);
+    await show(tester, 'Tasks');
+    expect(selected('Schedule'), isTrue);
+
+    await show(tester, 'Calendar');
+    await tester.runAsync(
+      () => settings.update(
+        hiddenScreens: {AppScreen.schedule, AppScreen.board, AppScreen.done},
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(inSidebar('Tasks'), findsNothing);
+    expect(inSidebar('Schedule'), findsNothing);
+    expect(inSidebar('Done'), findsNothing);
+    expect(inSidebar('1'), findsOneWidget);
+    await drain(tester);
+  }, variant: linux);
+
+  testWidgets('sidebar navigation keeps focus when selected by keyboard', (
+    tester,
+  ) async {
+    await pumpApp(tester, wide);
+    // New task, Search, Tasks, Schedule, Board.
+    for (var i = 0; i < 5; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    }
+    final boardFocus = FocusManager.instance.primaryFocus;
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.byKey(boardLanesKey).hitTestable(), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus, same(boardFocus));
+    await drain(tester);
+  }, variant: linux);
 
   testWidgets('the wide sidebar stays put as its pages slide', (tester) async {
     await pumpApp(tester, wide);
@@ -153,6 +604,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(calendar).dx, lessThan(titleDuringSlide));
     expect(tester.getRect(sidebar), sidebarStart);
+    await drain(tester);
+  }, variant: linux);
+
+  testWidgets('a Settings page slides beside its category list', (
+    tester,
+  ) async {
+    await pumpApp(tester, wide);
+    await show(tester, 'Settings');
+    final appearance = find.text('Appearance');
+    final category = tester.getRect(appearance);
+    await tester.tap(appearance);
+    await tester.pump();
+    final heading = appearance.last;
+    final start = tester.getTopLeft(heading).dx;
+    await tester.pump(const Duration(milliseconds: 60));
+    final moving = tester.getTopLeft(heading).dx;
+    await tester.pumpAndSettle();
+    expect(moving, inExclusiveRange(tester.getTopLeft(heading).dx, start));
+    expect(tester.getRect(appearance.first), category);
     await drain(tester);
   }, variant: linux);
 

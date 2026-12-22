@@ -13,5 +13,5 @@
     android:divider="@null"
     android:dividerHeight="0dp"
     android:listSelector="@android:color/transparent"
-    android:paddingBottom="24dp"
-    android:scrollbars="none"/>
+    android:paddingBottom="8dp"
+    android:scrollbars="vertical"/>

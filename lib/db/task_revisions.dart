@@ -38,10 +38,7 @@ class TaskMutation {
   };
 
   Map<String, Object?> toWire() => {
-    'mutation_id': id,
-    'base_revision': base,
-    'deleted': snapshot == null,
-    'fields': fields,
+    ...TaskEdit(id, base, fields, deleted: snapshot == null).toWire(),
     'tick_guard': ?tickGuard,
     'initial_updated_at': ?initialUpdatedAt,
     if (initialBaseline != null) ...{
@@ -76,20 +73,18 @@ class TaskMutation {
 }
 
 /// A receipt stays the same on retry. The row can already be newer by then.
-class TaskReceipt {
-  final String id;
-  final int revision;
-  final bool applied;
-  final SyncRow row;
+class TaskReceipt extends TaskEditReceipt<SyncRow> {
+  const TaskReceipt(super.id, super.revision, super.applied, super.row);
 
-  const TaskReceipt(this.id, this.revision, this.applied, this.row);
-
-  factory TaskReceipt.fromJson(Map<String, dynamic> json) => TaskReceipt(
-    json['mutation_id'] as String,
-    (json['accepted_revision'] as num).toInt(),
-    json['applied'] as bool,
-    SyncRow.fromJson(json['row'] as Map<String, dynamic>),
-  );
+  factory TaskReceipt.fromJson(Map<String, dynamic> json) {
+    final receipt = TaskEditReceipt.fromJson(json, SyncRow.fromJson);
+    return TaskReceipt(
+      receipt.id,
+      receipt.revision,
+      receipt.applied,
+      receipt.row,
+    );
+  }
 
   Map<String, Object?> _saved() => {
     'mutation_id': id,
@@ -170,25 +165,6 @@ class _TaskRevision {
   }
 }
 
-/// A date and the flag that interprets it travel together. Otherwise a
-/// concurrent date edit could leave date text sitting in a timed task.
-Map<String, Object?> _taskPatch(
-  Map<String, Object?>? base,
-  Map<String, Object?>? next,
-) {
-  if (next == null) return {};
-  final fields = {
-    for (final MapEntry(:key, :value) in next.entries)
-      if (base == null || !base.containsKey(key) || base[key] != value)
-        key: value,
-  };
-  if (fields.containsKey('has_time') || fields.containsKey('due_at')) {
-    fields['has_time'] = next['has_time'];
-    fields['due_at'] = next['due_at'];
-  }
-  return fields;
-}
-
 bool _sameTask(Map<String, Object?> local, Map<String, Object?>? server) {
   if (server == null) return false;
   return server.entries.every(
@@ -236,7 +212,7 @@ Future<_TaskPull?> _taskPull(
       : SyncStore._wireRow('tasks', current).data;
   final local = done == null || row.deleted
       ? const <String, Object?>{}
-      : _taskPatch(sent, currentData);
+      : taskFieldPatch(sent, currentData);
   final discardedUndo = await _discardedTickUndo(
     db,
     row,

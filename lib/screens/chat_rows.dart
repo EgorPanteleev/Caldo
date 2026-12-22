@@ -1,139 +1,59 @@
-part of 'agents_screen.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../l10n/strings.dart';
+import '../mcp/reach.dart' show Reach;
+import '../services/agents.dart';
+import '../theme/app_theme.dart';
+import '../widgets/chat_usage.dart';
+import '../widgets/choice_sheet.dart';
+import '../widgets/date_time_pickers.dart';
+import '../widgets/settings_panel.dart';
+import '../widgets/surface_places.dart';
+import 'agent_catalog_screens.dart';
 
 /// A chat's form and settings drawn as Settings is (asked 2026-12-01: "the
 /// settings look awful"): panels of rows, each its name over what it is
 /// set to, a tap opening a sheet to choose from — no walls of chips.
-class _RowGroup extends StatelessWidget {
+class ChatRowGroup extends StatelessWidget {
   final String? label;
   final List<Widget> children;
   final String? footnote;
 
-  const _RowGroup({this.label, required this.children, this.footnote});
+  const ChatRowGroup({
+    super.key,
+    this.label,
+    required this.children,
+    this.footnote,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
     if (children.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.only(top: label == null ? 12 : 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (label != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 4),
-              child: SectionLabel(label!.toUpperCase()),
-            ),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: SurfaceBox(
-              surface: Surface.panel,
-              radius: BorderRadius.circular(16),
-              colour: p.panel,
-              child: Material(
-                type: MaterialType.transparency,
-                child: Column(
-                  children: [
-                    for (var i = 0; i < children.length; i++) ...[
-                      if (i > 0)
-                        Divider(
-                          height: 1,
-                          thickness: 1,
-                          indent: _ChoiceRow.textStart,
-                          color: p.border,
-                        ),
-                      children[i],
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (footnote != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-              child: Text(
-                footnote!,
-                style: TextStyle(color: p.faint, fontSize: 12.5, height: 1.4),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// One row of a [_RowGroup]: an icon, its name, and under it what it is
-/// set to. With [onTap] it opens what changes it; without, it only says.
-class _ChoiceRow extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String? value;
-  final VoidCallback? onTap;
-  final Widget? trailing;
-
-  const _ChoiceRow({
-    required this.icon,
-    required this.title,
-    this.value,
-    this.onTap,
-    this.trailing,
-  });
-
-  /// Where the titles start, from the panel's edge.
-  static const textStart = 16.0 + 22 + 16;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    return InkWell(
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 54),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(16, 9, trailing == null ? 12 : 8, 9),
-          child: Row(
-            children: [
-              Icon(icon, size: 22, color: p.muted),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(title, style: TextStyle(color: p.text, fontSize: 15)),
-                    if (value case final value? when value.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        value,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: p.muted, fontSize: 13),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              ?trailing,
-              if (trailing == null && onTap != null)
-                Icon(Icons.chevron_right, size: 20, color: p.faint),
-            ],
-          ),
-        ),
+      child: SettingsPanel(
+        label: label?.toUpperCase(),
+        footnote: footnote,
+        stretch: true,
+        surfaceRadius: SettingsPanel.radius,
+        children: children,
       ),
     );
   }
 }
 
 /// A row turned on and off where it is.
-class _ToggleRow extends StatelessWidget {
+class ChatToggleRow extends StatelessWidget {
   final IconData icon;
   final String title;
   final String? hint;
   final bool value;
   final ValueChanged<bool>? onChanged;
 
-  const _ToggleRow({
+  const ChatToggleRow({
+    super.key,
     required this.icon,
     required this.title,
     this.hint,
@@ -142,7 +62,7 @@ class _ToggleRow extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => _ChoiceRow(
+  Widget build(BuildContext context) => SettingsRow.compact(
     icon: icon,
     title: title,
     value: hint,
@@ -152,19 +72,18 @@ class _ToggleRow extends StatelessWidget {
 }
 
 /// A field in a panel of its own, as the task form's name and notes.
-class _PanelField extends StatelessWidget {
+class ChatPanelField extends StatelessWidget {
   final TextEditingController controller;
   final String label;
   final String? hint;
   final int lines;
-  final bool autofocus;
 
-  const _PanelField({
+  const ChatPanelField({
+    super.key,
     required this.controller,
     required this.label,
     this.hint,
     this.lines = 1,
-    this.autofocus = false,
   });
 
   @override
@@ -173,7 +92,6 @@ class _PanelField extends StatelessWidget {
     child: FieldSurface(
       child: TextField(
         controller: controller,
-        autofocus: autofocus,
         minLines: lines > 1 ? 3 : 1,
         maxLines: lines,
         textCapitalization: TextCapitalization.sentences,
@@ -191,7 +109,7 @@ class _PanelField extends StatelessWidget {
 /// Several of [options] chosen in a sheet, each turned on and off as it is
 /// tapped; [onToggle] hears each. [more] is a row at the foot that makes or
 /// edits what is chosen from.
-Future<void> _chooseMany(
+Future<void> chooseChatOptions(
   BuildContext context, {
   required String title,
   required List<Option<String>> options,
@@ -251,7 +169,7 @@ Future<void> _chooseMany(
 );
 
 /// What is chosen of [names], by name; "None" for nothing.
-String _namesOf(S s, Iterable<String> names) {
+String chatOptionNames(S s, Iterable<String> names) {
   final all = [
     for (final n in names)
       if (n.trim().isNotEmpty) n.trim(),
@@ -260,13 +178,13 @@ String _namesOf(S s, Iterable<String> names) {
 }
 
 /// The model's name as the sheet shows it.
-String _modelName(S s, AgentKind kind, String? model) {
+String chatModelName(S s, AgentKind kind, String? model) {
   final id = model ?? kind.defaultModel;
   return kind.modelLabels[id] ?? id ?? s.chatDefault;
 }
 
 /// Effort chosen in a sheet: '' for the agent's default.
-Future<void> _chooseEffort(
+Future<void> chooseChatEffort(
   BuildContext context,
   AgentKind kind,
   String? effort,
@@ -285,7 +203,7 @@ Future<void> _chooseEffort(
   if (got != null) onPick(got.isEmpty ? null : got);
 }
 
-Future<void> _choosePermission(
+Future<void> chooseChatPermission(
   BuildContext context,
   AgentKind kind,
   String? permission,
@@ -338,7 +256,12 @@ String? _reachDetail(S s, String permission) => switch (permission) {
 };
 
 /// The account [chosen] by its title; the worker's own for none.
-String _accountName(S s, AgentWorker worker, AgentKind kind, String? chosen) {
+String chatAccountName(
+  S s,
+  AgentWorker worker,
+  AgentKind kind,
+  String? chosen,
+) {
   final all = Agents.instance.accountsOf(worker.id, kind.id);
   final a =
       all.where((a) => a.id == chosen).firstOrNull ??
@@ -348,7 +271,7 @@ String _accountName(S s, AgentWorker worker, AgentKind kind, String? chosen) {
 
 /// An account chosen among those signed in, each with its limits, or one
 /// more added: null for the worker's own.
-Future<void> _chooseAccount(
+Future<void> chooseChatAccount(
   BuildContext context, {
   required AgentWorker worker,
   required AgentKind kind,
@@ -386,14 +309,14 @@ Future<void> _chooseAccount(
 }
 
 /// Roles chosen in a sheet, with where they are made.
-Future<void> _chooseRoles(
+Future<void> chooseChatRoles(
   BuildContext context, {
   required Set<String> chosen,
   required ValueChanged<String> onToggle,
 }) {
   final s = S.of(context);
   final roles = Agents.instance.roles;
-  return _chooseMany(
+  return chooseChatOptions(
     context,
     title: s.agentRoles,
     options: [for (final r in roles) Option(r.id, r.name)],
@@ -411,21 +334,21 @@ Future<void> _chooseRoles(
   );
 }
 
-String _rolesLine(S s, Set<String> chosen) => _namesOf(s, [
+String chatRolesLine(S s, Set<String> chosen) => chatOptionNames(s, [
   for (final r in Agents.instance.roles)
     if (chosen.contains(r.id)) r.name,
 ]);
 
 /// Plugins chosen in a sheet: [plugins] null is the agent's own choice,
 /// made a set of its own as one is first changed.
-Future<void> _choosePlugins(
+Future<void> chooseChatPlugins(
   BuildContext context, {
   required AgentKind kind,
   required Set<String>? plugins,
   required ValueChanged<Set<String>> onChange,
 }) {
   final chosen = {...plugins ?? kind.pluginsOn};
-  return _chooseMany(
+  return chooseChatOptions(
     context,
     title: S.of(context).chatPlugins,
     options: [for (final p in kind.plugins) Option(p, p.split('@').first)],
@@ -437,19 +360,20 @@ Future<void> _choosePlugins(
   );
 }
 
-String _pluginsLine(S s, AgentKind kind, Set<String>? plugins) => _namesOf(s, [
-  for (final p in kind.plugins)
-    if ((plugins ?? kind.pluginsOn).contains(p)) p.split('@').first,
-]);
+String chatPluginsLine(S s, AgentKind kind, Set<String>? plugins) =>
+    chatOptionNames(s, [
+      for (final p in kind.plugins)
+        if ((plugins ?? kind.pluginsOn).contains(p)) p.split('@').first,
+    ]);
 
 /// Skills chosen in a sheet; those [chosen] the worker no longer offers
 /// are listed too, to be dropped.
-Future<void> _chooseSkills(
+Future<void> chooseChatSkills(
   BuildContext context, {
   required AgentKind kind,
   required Set<String> chosen,
   required ValueChanged<String> onToggle,
-}) => _chooseMany(
+}) => chooseChatOptions(
   context,
   title: S.of(context).chatSkills,
   options: [

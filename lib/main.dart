@@ -16,6 +16,8 @@ import 'providers/vault_provider.dart';
 import 'screens/home_screen.dart';
 import 'screens/send_recording.dart';
 import 'services/account.dart';
+import 'services/agents.dart';
+import 'services/app_startup.dart';
 import 'services/attachments.dart';
 import 'services/background.dart';
 import 'services/desktop.dart';
@@ -50,40 +52,31 @@ void main() async {
   final acceptance = onDesktop ? Desktop.updateAcceptance : null;
   // Every language's month and weekday names, for the dates in Russian.
   await initializeDateFormatting();
-  // Before the first screen, because the first thing a screen does is load its
-  // tasks, and loading tasks is what sets the alarms.
-  if (acceptance == null) {
-    await SettingsProvider.recoverBackupSettings();
-    await Reminders.instance.init();
-    // A reminder put up over the lock screen starts the app to show it.
-    await Reminders.instance.takeLaunch();
-  }
-  // Where the keyboard is comes from Android as well as from MediaQuery —
-  // see KeyboardGap. Nothing reads it until a field is tapped, but the
-  // channel has to be listening before that.
-  if (!onDesktop) KeyboardGap.instance.listen();
-  // Checking for a newer release is switched on here and nowhere else, so
-  // the widget tests — which drive the real shell — never go online.
-  if (acceptance == null) Updates.instance.enable();
-  // The home-screen widget, and hearing about the changes it and a
-  // reminder's buttons make — both switched on here only, for the same
-  // reason the update check is.
-  // A desktop has neither a home screen to put the widget on nor a
-  // calendar of the phone's to read; a reminder's buttons it does have, and
-  // they are heard the same way.
-  if (!onDesktop) TodayWidget.enable();
-  Background.listen();
-  // A round that changed something here is read back as a change from
-  // outside is, and the account is taken up if there is one.
-  Sync.instance.onChanged = () => Background.changed.value++;
-  if (acceptance == null) {
-    await Account.instance.enable(refreshDates: Background.refreshDates);
-  }
-  if (!onDesktop) DeviceCalendars.enable();
-  // Where the attachments are kept, before the first form can draw one;
-  // then the copies no task refers to any more are let go of.
-  await Attachments.instance.enable();
-  if (acceptance == null) unawaited(Attachments.instance.sweep());
+  final startup = AppStartup(
+    recoverSettings: SettingsProvider.recoverBackupSettings,
+    initReminders: () => Reminders.instance.init(),
+    takeReminderLaunch: () => Reminders.instance.takeLaunch(),
+    listenToKeyboard: () {
+      if (!onDesktop) KeyboardGap.instance.listen();
+    },
+    enableUpdates: () => Updates.instance.enable(),
+    bindForeground: () {
+      if (!onDesktop) TodayWidget.enable();
+      Background.listen();
+      Sync.instance.onChanged = () => Background.changed.value++;
+    },
+    enableAccount: () =>
+        Account.instance.enable(refreshDates: Background.refreshDates),
+    enableTaskDispatches: () => Agents.instance.enableTaskDispatches(),
+    enableDeviceCalendars: () {
+      if (!onDesktop) DeviceCalendars.enable();
+    },
+    prepareAttachments: () => Attachments.instance.enable(),
+    sweepAttachments: () => Attachments.instance.sweep(),
+    refreshAgenda: () => Background.changed.value++,
+    checkUpdates: () => unawaited(Updates.instance.look()),
+  );
+  await startup.beforeFirstFrame(trial: acceptance != null);
   // Read before the first frame: the app has to open on the right screen,
   // not open on Schedule and swap a frame later. It is one small read, and
   // the provider reads the rest for itself once it is up.
@@ -103,18 +96,7 @@ void main() async {
   if (acceptance != null) {
     // The full shell renders during the trial, with SQLite covered by the
     // supervisor's snapshot. Start work outside that snapshot after commit.
-    unawaited(
-      acceptance.then((_) async {
-        await SettingsProvider.recoverBackupSettings();
-        await Reminders.instance.init();
-        // The first task read may already have run without reminders.
-        Background.changed.value++;
-        Updates.instance.enable();
-        unawaited(Updates.instance.look());
-        await Account.instance.enable();
-        await Attachments.instance.sweep();
-      }),
-    );
+    unawaited(startup.afterTrialAcceptance(acceptance));
   }
   WidgetsBinding.instance.addPostFrameCallback(
     (_) => Updates.instance.takeNotificationAction(),

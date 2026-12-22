@@ -187,6 +187,11 @@ class S {
   String updateOut(String version) => _fill('updateOut', {'version': version});
   String downloading(int percent) => _fill('downloading', {'percent': percent});
   String get updateReady => _word('updateReady');
+  String get checkForUpdates => _word('checkForUpdates');
+  String get checkingUpdates => _word('checkingUpdates');
+  String get upToDate => _word('upToDate');
+  String get updateCheckFailed => _word('updateCheckFailed');
+  String get updateInProgress => _word('updateInProgress');
   String get updateImportantLine => _word('updateImportantLine');
   String get updateRequired => _word('updateRequired');
   String get updateImportant => _word('updateImportant');
@@ -211,6 +216,10 @@ class S {
   String shownForNext(int days) => _count('shownForNext', days);
   String get expandMonth => _word('expandMonth');
   String get collapseMonth => _word('collapseMonth');
+  String get calendarWeek => _word('calendarWeek');
+  String get calendarCompactMonth => _word('calendarCompactMonth');
+  String get calendarExpandedMonth => _word('calendarExpandedMonth');
+  String get previousWeek => _word('previousWeek');
   String get nothingOnDay => _word('nothingOnDay');
   String get addOneBelow => _word('addOneBelow');
   String get addWithForm => _word('addWithForm');
@@ -430,7 +439,10 @@ class S {
   String chatAwayHint(String name, String when) =>
       _fill('chatAwayHint', {'name': name, 'when': when});
   String chatAwaySent(String name) => _fill('chatAwaySent', {'name': name});
+  String get chatRetrySend => _word('chatRetrySend');
   String get chatSendFailed => _word('chatSendFailed');
+  String get chatSending => _word('chatSending');
+  String get chatMessageQueued => _word('chatMessageQueued');
   String get chatOther => _word('chatOther');
   String get chatMessage => _word('chatMessage');
   String chatRanTools(int n) => _count('chatRanTools', n);
@@ -449,6 +461,10 @@ class S {
   String get chatCollapseComposer => _word('chatCollapseComposer');
   String get chatUndo => _word('chatUndo');
   String get chatRedo => _word('chatRedo');
+  String get chatBold => _word('chatBold');
+  String get chatItalic => _word('chatItalic');
+  String get chatStrike => _word('chatStrike');
+  String get chatCode => _word('chatCode');
   String get chatStop => _word('chatStop');
   String get chatAgain => _word('chatAgain');
   String get chatStartsWhenDue => _word('chatStartsWhenDue');
@@ -457,6 +473,7 @@ class S {
   String get chatRunsWith => _word('chatRunsWith');
   String get chatSwitch => _word('chatSwitch');
   String get chatMore => _word('chatMore');
+  String get chatRename => _word('chatRename');
   String get loadOlderChats => _word('loadOlderChats');
   String get chatTextSize => _word('chatTextSize');
   String get chatAllSettings => _word('chatAllSettings');
@@ -467,6 +484,11 @@ class S {
   String get chatEditTask => _word('chatEditTask');
   String get chatWaiting => _word('chatWaiting');
   String get chatStartNow => _word('chatStartNow');
+  String get chatStartRequested => _word('chatStartRequested');
+  String get chatStartRequestFailed => _word('chatStartRequestFailed');
+  String get chatStopping => _word('chatStopping');
+  String get chatStopRequested => _word('chatStopRequested');
+  String get chatStopRequestFailed => _word('chatStopRequestFailed');
   String get agentWaiting => _word('agentWaiting');
   String get agentWorking => _word('agentWorking');
   String get agentAsking => _word('agentAsking');
@@ -546,6 +568,7 @@ class S {
   String get chatLater => _word('chatLater');
   String get chatLater30 => _word('chatLater30');
   String get chatAttachFiles => _word('chatAttachFiles');
+  String get chatFileDestination => _word('chatFileDestination');
   String chatFileTooBig(String name) => _fill('chatFileTooBig', {'name': name});
   String get chatFilesFailed => _word('chatFilesFailed');
   String get chatLater60 => _word('chatLater60');
@@ -574,8 +597,11 @@ class S {
   String get chatEdited => _word('chatEdited');
   String chatEditedNote(String text) => _fill('chatEditedNote', {'text': text});
   String get chatEditing => _word('chatEditing');
+  String get chatReply => _word('chatReply');
   String get chatCopy => _word('chatCopy');
   String get chatCopied => _word('chatCopied');
+  String get chatReaction => _word('chatReaction');
+  String get chatReactionFailed => _word('chatReactionFailed');
   String get chatToTerminal => _word('chatToTerminal');
   String get chatToChat => _word('chatToChat');
   String get chatInTerminalNow => _word('chatInTerminalNow');
@@ -862,6 +888,21 @@ class S {
   String backupLast(String day) => _fill('backupLast', {'day': day});
   String get backupSave => _word('backupSave');
   String get backupSaveHint => _word('backupSaveHint');
+  String get backupImport => _word('backupImport');
+  String backupImportDestination(String account, String server) =>
+      _fill('backupImportDestination', {'account': account, 'server': server});
+  String backupImportCounts(int tasks, int groups, String day) =>
+      _fill('backupImportCounts', {
+        'tasks': _count('backupTasks', tasks),
+        'groups': _count('backupGroups', groups),
+        'day': day,
+      });
+  String backupImportFiles(int files, int skipped) =>
+      _fill('backupImportFiles', {'files': '$files', 'skipped': '$skipped'});
+  String get backupImportScope => _word('backupImportScope');
+  String get backupImportAccount => _word('backupImportAccount');
+  String get backupImportDone => _word('backupImportDone');
+  String get backupImportAlready => _word('backupImportAlready');
   String get backupRestore => _word('backupRestore');
   String get backupRestoreHint => _word('backupRestoreHint');
   String get backupNote =>
@@ -920,6 +961,8 @@ class S {
   String get attachmentNoPhotos => _word('attachmentNoPhotos');
   String get attachmentPhotoAccessHint => _word('attachmentPhotoAccessHint');
   String get attachmentReadFailed => _word('attachmentReadFailed');
+  String get attachmentPlayVideo => _word('attachmentPlayVideo');
+  String get attachmentPauseVideo => _word('attachmentPauseVideo');
   String get attachmentMissing =>
       _word(onDesktop ? 'attachmentMissingDesktop' : 'attachmentMissing');
   String get noAppOpens =>

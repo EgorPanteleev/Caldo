@@ -34,16 +34,22 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
     onTry: (v) => settings.tryLook(write(settings.shownLook, v)),
     onKeep: (v) => settings.update(look: write(settings.shownLook, v)),
   );
-  _Row row(Surface surface) => _Row(
+  SettingsRow row(Surface surface) => SettingsRow(
     icon: _surfaceIcons[surface],
     title: surface.label(s),
     value: [
       ?look.pipelineOf(surface)?.name,
-      if (surface.coloured)
+      if (surface == Surface.subchatLines &&
+          look.colourOf(surface, brightness) == null)
+        s.fx('subchatProjectColour')
+      else if (surface.coloured)
         ListStyle.idOf(look.colourIn(surface, p, brightness)),
       if (surface.effects) _effectsLine(s, look.effectsOf(surface)),
     ].join(' · '),
-    trailing: surface.coloured
+    trailing:
+        surface.coloured &&
+            (surface != Surface.subchatLines ||
+                look.colourOf(surface, brightness) != null)
         ? _SurfaceSwatch(look.colourIn(surface, p, brightness))
         : null,
     onTap: () => Navigator.of(context).push(
@@ -100,7 +106,7 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
     ..._pipelines(context, settings, s),
     _Group(
       children: [
-        _Row(
+        SettingsRow(
           icon: Icons.restart_alt_rounded,
           title: _backTo(settings, s),
           onTap: look == look.resetTo(base)
@@ -129,7 +135,7 @@ List<Widget> _pipelines(BuildContext context, SettingsProvider settings, S s) {
       footnote: s.fx('pipesHint'),
       children: [
         for (final pipeline in look.pipelines)
-          _Row(
+          SettingsRow(
             icon: _pipelineIcon,
             title: pipeline.name,
             value: [
@@ -145,7 +151,7 @@ List<Widget> _pipelines(BuildContext context, SettingsProvider settings, S s) {
             },
             onTap: () => _openPipeline(context, pipeline),
           ),
-        _Row(
+        SettingsRow(
           icon: Icons.add_rounded,
           title: s.fx('pipeNew'),
           onTap: () async {
@@ -206,7 +212,7 @@ class _SurfaceSwatch extends StatelessWidget {
 /// Keeps the sample in view while the controls beneath it scroll.
 class _AppearanceControls extends StatelessWidget {
   final String title;
-  final _SurfacesPreview preview;
+  final SurfacesPreview? preview;
   final List<Widget> children;
 
   const _AppearanceControls({
@@ -227,16 +233,17 @@ class _AppearanceControls extends StatelessWidget {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (room >= _SurfacesPreview.totalHeight)
-                  preview
-                else
-                  SizedBox(
-                    height: room,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: SizedBox(width: box.maxWidth, child: preview),
+                if (preview case final sample?)
+                  if (room >= SurfacesPreview.totalHeight)
+                    sample
+                  else
+                    SizedBox(
+                      height: room,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: SizedBox(width: box.maxWidth, child: sample),
+                      ),
                     ),
-                  ),
                 Expanded(
                   child: ListView(
                     padding: const EdgeInsets.only(bottom: 24),
@@ -252,1581 +259,12 @@ class _AppearanceControls extends StatelessWidget {
   );
 }
 
-/// A screen in small, drawn as the look stands, showing the parts a
-/// surface is made of where they are in the app: the cards under the
-/// head's glass, the bar and the plus at the foot, for the ground, the
-/// head, the bar and the cards; the sidebar and the form beside a screen;
-/// a sheet, a dialog and the dim behind them; a menu and a snack bar; the
-/// fields; the chips; the pills and buttons; the bars that stand in for
-/// the add field; Settings' rows and the day's panel; a month; a chat; the
-/// words and lines; the signals. Each part drawn by its own surface, so
-/// what is set is seen on them all as it changes. No ring picks one out
-/// (asked off, 2026-12-02): the parts of the one being set are what the
-/// example is of. With no [surface], the whole: the head, the cards, the
-/// bar and the plus.
-class _SurfacesPreview extends StatelessWidget {
-  final Surface? surface;
-  final Pipeline? unusedPipeline;
-
-  const _SurfacesPreview({this.surface, this.unusedPipeline});
-
-  static const _open = Color(0xFF7B61E8);
-  static const _done = Color(0xFF35A06A);
-  static const _work = Color(0xFFE0A33A);
-  static const _height = 168.0;
-  static const totalHeight = _height + 16;
-
-  Look? get _sampleLook => switch (unusedPipeline) {
-    final pipeline? =>
-      Look.defaults.withPipeline(pipeline).using(Surface.bar, pipeline),
-    null => null,
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final settings = context.watch<SettingsProvider>();
-    return ListenableBuilder(
-      listenable: settings.tried,
-      builder: (context, _) {
-        final theme = Theme.of(context);
-        // The palette as the look being tried has it, so a colour is seen
-        // here before it reaches the app.
-        final p = AppTheme.paletteFor(theme.brightness, settings.shownLook);
-        return Theme(
-          data: theme.copyWith(
-            extensions: [
-              for (final e in theme.extensions.values)
-                if (e is! AppPalette) e,
-              p,
-            ],
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-            child: IgnorePointer(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: SizedBox(
-                  height: _height,
-                  child: Builder(builder: (context) => _screen(context, p)),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _screen(BuildContext context, AppPalette p) => switch (surface) {
-    Surface.sidebar => _sidebar(context, p),
-    Surface.popups || Surface.dim => _popups(context, p),
-    Surface.menus => _menus(context, p),
-    Surface.field => _fields(context, p),
-    Surface.chips => _chips(context, p),
-    Surface.islands => _islands(context, p),
-    Surface.pills => _pills(context, p),
-    Surface.actionBars => _actionBars(context, p),
-    Surface.sendButton => _sendButtons(context, p),
-    Surface.panel => _panel(context, p),
-    Surface.calendar => _calendar(context, p),
-    Surface.bubble || Surface.chatCards => _chat(context, p),
-    Surface.text ||
-    Surface.muted ||
-    Surface.faint ||
-    Surface.lines => _words(context, p),
-    Surface.signals => _signals(context, p),
-    _ => _schedule(context, p),
-  };
-
-  Widget _ground(Widget child) {
-    final target = unusedPipeline != null ? Surface.bar : surface;
-    final look = _sampleLook ?? Look.current;
-    // A flat backdrop gives the blur and bend nothing to show in a sample.
-    final detail =
-        target != null &&
-        target != Surface.ground &&
-        look.glassOf(target) &&
-        Effects.liquidGlass(look.effectsOf(target));
-    return SurfaceBox(
-      child: detail
-          ? DecoratedBox(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Colors.transparent,
-                    Colors.transparent,
-                    Color(0x807B61E8),
-                    Color(0x807B61E8),
-                    Color(0x8035A06A),
-                    Color(0x8035A06A),
-                    Colors.transparent,
-                    Colors.transparent,
-                  ],
-                  stops: [0, 0.28, 0.28, 0.49, 0.49, 0.62, 0.62, 1],
-                ),
-              ),
-              child: child,
-            )
-          : child,
-    );
-  }
-
-  /// [child] on [on], cut to [radius], with what the place it stands for
-  /// was built with.
-  Widget _on(
-    Surface on,
-    Widget child, {
-    double radius = 0,
-    BorderRadius? corners,
-    bool oval = false,
-    Color? colour,
-    List<Effect>? effects,
-    BorderSide? rim,
-  }) => SurfaceBox(
-    surface: on,
-    radius: corners ?? BorderRadius.circular(radius),
-    oval: oval,
-    colour: colour,
-    effects: effects,
-    previewLook: on == Surface.bar ? _sampleLook : null,
-    rim: rim,
-    child: child,
-  );
-
-  /// A word in [role]'s colour; on the words' page, the other roles put
-  /// back so the one being set stands out.
-  Text _word(
-    AppPalette p,
-    String words,
-    Surface role, {
-    double size = 14,
-    FontWeight weight = FontWeight.w500,
-    TextDecoration? decoration,
-    Color? colour,
-  }) {
-    final shade = colour ?? Tweaks.stockOf(p, role.palette!);
-    final wordsPage =
-        surface == Surface.text ||
-        surface == Surface.muted ||
-        surface == Surface.faint ||
-        surface == Surface.lines;
-    final back = wordsPage && surface != role;
-    return Text(
-      words,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        color: back ? shade.withValues(alpha: shade.a * 0.3) : shade,
-        fontSize: size,
-        fontWeight: weight,
-        decoration: decoration,
-      ),
-    );
-  }
-
-  Widget _card(
-    BuildContext context,
-    AppPalette p,
-    String title,
-    Color colour, {
-    bool done = false,
-    EdgeInsets margin = const EdgeInsets.fromLTRB(14, 0, 14, 8),
-  }) => Padding(
-    padding: margin,
-    child: CardGlass(
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
-        decoration: CardPane(
-          ink: colour.withValues(
-            alpha: done
-                ? TaskCard.doneInkOf(TaskCard.doneInk)
-                : TaskCard.inkOf(TaskCard.ink),
-          ),
-        ),
-        foregroundDecoration: BoxDecoration(
-          border: Border.all(
-            color: TaskCard.rimOf(colour, faded: done),
-            width: 1.5,
-          ),
-          borderRadius: BorderRadius.circular(TaskCard.radius),
-        ),
-        child: _word(
-          p,
-          title,
-          done ? Surface.muted : Surface.text,
-          size: 15,
-          decoration: done ? TextDecoration.lineThrough : null,
-        ),
-      ),
-    ),
-  );
-
-  List<Widget> _cards(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    return [
-      _card(context, p, s.lookSampleTask, _open),
-      _card(context, p, s.lookSampleNext, AppTheme.accentOf(context).color),
-      _card(context, p, s.lookSampleDone, _done, done: true),
-    ];
-  }
-
-  /// The cards from [top] down, on the ground.
-  Widget _underCards(BuildContext context, AppPalette p, {double top = 12}) =>
-      Stack(
-        children: [
-          Positioned.fill(child: _ground(const SizedBox.expand())),
-          Positioned(
-            left: 0,
-            right: 0,
-            top: top,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: _cards(context, p),
-            ),
-          ),
-        ],
-      );
-
-  /// Cards on the ground under the glasses: the head's across the top, and
-  /// the bar and the plus at the foot.
-  Widget _schedule(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    const head = 46.0;
-    final rim = BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth);
-    final bar = BarRoom.tint(p);
-    return Stack(
-      children: [
-        Positioned.fill(child: _underCards(context, p, top: head - 26)),
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 0,
-          height: head,
-          child: _on(
-            Surface.head,
-            colour: p.bg.withValues(alpha: GlassTop.fill),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: _word(
-                  p,
-                  s.schedule,
-                  Surface.text,
-                  size: 20,
-                  weight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          left: 18,
-          right: 86,
-          bottom: 13,
-          height: 52,
-          child: _on(
-            Surface.bar,
-            radius: 26,
-            colour: bar,
-            rim: rim,
-            // The first tab picked, on its pill, as the bar draws it.
-            Padding(
-              padding: const EdgeInsets.all(1 + BarRoom.rimWidth),
-              child: Row(
-                children: [
-                  for (final (i, icon) in const [
-                    Icons.check_circle_outline_rounded,
-                    Icons.calendar_month_outlined,
-                    Icons.smart_toy_outlined,
-                    Icons.settings_outlined,
-                  ].indexed)
-                    Expanded(
-                      child: i == 0
-                          ? _on(
-                              Surface.selection,
-                              radius: 26,
-                              Center(
-                                child: Icon(icon, color: p.text, size: 22),
-                              ),
-                            )
-                          : Icon(icon, color: p.muted, size: 22),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          right: 21,
-          bottom: 13,
-          width: 52,
-          height: 52,
-          child: _on(
-            Surface.bar,
-            oval: true,
-            radius: 26,
-            colour: bar,
-            rim: rim,
-            Icon(Icons.add_rounded, color: p.text, size: 26),
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// The desktop's menu down the side, cards on the ground, and the task
-  /// form's panel on the other side.
-  Widget _sidebar(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    Widget item(IconData icon, String name, {bool on = false}) => Container(
-      height: 30,
-      margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: on
-          ? BoxDecoration(
-              color: p.panelHi,
-              borderRadius: BorderRadius.circular(8),
-            )
-          : null,
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: on ? p.text : p.muted),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _word(
-              p,
-              name,
-              on ? Surface.text : Surface.muted,
-              size: 12.5,
-            ),
-          ),
-        ],
-      ),
-    );
-    final edge = BorderSide(color: p.border);
-    return _ground(
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            width: 112,
-            decoration: BoxDecoration(border: Border(right: edge)),
-            child: _on(
-              Surface.sidebar,
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Column(
-                  children: [
-                    item(Icons.check_circle_outline_rounded, s.tasks, on: true),
-                    item(Icons.calendar_month_outlined, s.calendar),
-                    item(Icons.smart_toy_outlined, s.agents),
-                    item(Icons.settings_outlined, s.settings),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [for (final card in _cards(context, p).take(2)) card],
-              ),
-            ),
-          ),
-          Container(
-            width: 104,
-            decoration: BoxDecoration(border: Border(left: edge)),
-            child: _on(
-              Surface.sidebar,
-              colour:
-                  Look.current.colourSet(
-                    Surface.sidebar,
-                    Theme.of(context).brightness,
-                  )
-                  ? null
-                  : p.bg,
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 12, 10, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _word(
-                      p,
-                      s.lookSampleNext,
-                      Surface.text,
-                      size: 13,
-                      weight: FontWeight.w600,
-                    ),
-                    const SizedBox(height: 10),
-                    for (final (icon, words) in [
-                      (Icons.event_outlined, s.today),
-                      (Icons.schedule_rounded, '09:00'),
-                    ])
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Row(
-                          children: [
-                            Icon(icon, size: 15, color: p.muted),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: _word(p, words, Surface.muted, size: 12),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// A sheet risen from the foot and a dialog over the cards, the dim
-  /// between.
-  Widget _popups(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    Widget action(String words, {Color? colour}) => Padding(
-      padding: const EdgeInsets.only(left: 12),
-      child: _word(
-        p,
-        words,
-        Surface.text,
-        size: 13,
-        weight: FontWeight.w600,
-        colour: colour,
-      ),
-    );
-    return Stack(
-      children: [
-        Positioned.fill(child: _underCards(context, p)),
-        Positioned.fill(
-          child: _on(
-            Surface.dim,
-            colour: Colors.black.withValues(alpha: 0.5),
-            const SizedBox.expand(),
-          ),
-        ),
-        // A dialog, built in the panel's grey.
-        Positioned(
-          right: 14,
-          top: 12,
-          width: 190,
-          child: _on(
-            Surface.popups,
-            radius: 14,
-            colour: p.panel,
-            effects: const [],
-            rim: BorderSide(color: p.border),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _word(
-                    p,
-                    '${s.delete}?',
-                    Surface.text,
-                    size: 14,
-                    weight: FontWeight.w700,
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      Flexible(child: action(s.cancel)),
-                      Flexible(
-                        child: action(s.delete, colour: AppColors.danger),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: 74,
-          child: _on(
-            Surface.popups,
-            corners: const BorderRadius.vertical(top: Radius.circular(18)),
-            Column(
-              children: [
-                Container(
-                  width: 34,
-                  height: 4,
-                  margin: const EdgeInsets.only(top: 8, bottom: 10),
-                  decoration: BoxDecoration(
-                    color: p.border,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _word(
-                          p,
-                          s.lookSampleTask,
-                          Surface.text,
-                          size: 15,
-                          weight: FontWeight.w600,
-                        ),
-                      ),
-                      Flexible(child: action(s.cancel)),
-                      Flexible(child: action(s.save)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// A card's menu open over the cards, and a snack bar at the foot.
-  Widget _menus(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    final accent = AppTheme.accentOf(context).color;
-    Widget item(IconData icon, String name, {bool danger = false}) => SizedBox(
-      height: 28,
-      child: Row(
-        children: [
-          const SizedBox(width: 12),
-          Icon(icon, size: 16, color: danger ? AppColors.danger : p.muted),
-          const SizedBox(width: 10),
-          _word(
-            p,
-            name,
-            Surface.text,
-            size: 13.5,
-            weight: FontWeight.w400,
-            colour: danger ? AppColors.danger : null,
-          ),
-          const SizedBox(width: 14),
-        ],
-      ),
-    );
-    final shadow = [
-      BoxShadow(
-        color: Colors.black.withValues(alpha: 0.35),
-        blurRadius: 14,
-        offset: const Offset(0, 4),
-      ),
-    ];
-    return Stack(
-      children: [
-        Positioned.fill(child: _underCards(context, p)),
-        Positioned(
-          right: 22,
-          top: 8,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: shadow,
-            ),
-            child: _on(
-              Surface.menus,
-              radius: 12,
-              rim: BorderSide(color: p.border),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    item(Icons.event_outlined, s.moveToDay),
-                    item(Icons.check_rounded, s.markDone),
-                    item(Icons.delete_outline_rounded, s.delete, danger: true),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          left: 10,
-          right: 10,
-          bottom: 8,
-          height: 38,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              boxShadow: shadow,
-            ),
-            child: _on(
-              Surface.menus,
-              radius: 10,
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _word(
-                        p,
-                        s.lookSampleDone,
-                        Surface.text,
-                        size: 13.5,
-                        weight: FontWeight.w400,
-                      ),
-                    ),
-                    _word(
-                      p,
-                      s.undo,
-                      Surface.text,
-                      size: 13.5,
-                      weight: FontWeight.w600,
-                      colour: accent,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// The groups' island in a head over the cards, and the projects' floating
-  /// over them, as on Agents: the real tracks, so what is set is what they
-  /// show.
-  Widget _islands(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    Widget track(List<(String, Color?)> tabs, {bool onGround = false}) =>
-        Island(
-          onGround: onGround,
-          child: IslandRow(
-            children: [
-              for (final (i, (name, dot)) in tabs.indexed)
-                IslandTab(
-                  label: name,
-                  color: dot,
-                  selected: i == 0,
-                  onTap: () {},
-                ),
-            ],
-          ),
-        );
-    return Stack(
-      children: [
-        Positioned.fill(child: _underCards(context, p, top: 58)),
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 0,
-          child: _on(
-            Surface.head,
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: track([
-                (s.allGroups, null),
-                (s.tasks, _open),
-                (s.calendar, _work),
-              ]),
-            ),
-          ),
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 10,
-          child: track([
-            (s.allProjects, null),
-            ('Caldo', _work),
-          ], onGround: true),
-        ),
-      ],
-    );
-  }
-
-  /// A text field over the cards, the add field, and the chat's field
-  /// frosted over them, as each was built.
-  Widget _fields(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    Widget words(String text, {IconData? icon, IconData? end}) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Row(
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 17, color: p.muted),
-            const SizedBox(width: 8),
-          ],
-          Expanded(child: _word(p, text, Surface.muted, size: 14)),
-          if (end != null) Icon(end, size: 18, color: p.muted),
-        ],
-      ),
-    );
-    return Stack(
-      children: [
-        Positioned.fill(child: _underCards(context, p, top: 54)),
-        Positioned(
-          left: 14,
-          right: 14,
-          top: 10,
-          height: 36,
-          child: _on(
-            Surface.field,
-            radius: 10,
-            words(s.searchHint, icon: Icons.search_rounded),
-          ),
-        ),
-        Positioned(
-          left: 10,
-          bottom: 10,
-          width: 150,
-          height: 44,
-          child: _on(
-            Surface.field,
-            radius: 22,
-            words(s.addTask, end: Icons.arrow_upward_rounded),
-          ),
-        ),
-        Positioned(
-          left: 168,
-          right: 10,
-          bottom: 10,
-          height: 44,
-          child: _on(
-            Surface.field,
-            radius: 22,
-            colour: p.field.withValues(alpha: 0.72),
-            effects: [
-              Effect(EffectKind.blur, const {'radius': 12.0}),
-            ],
-            rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
-            words(s.lookSampleNext, end: Icons.send_rounded),
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// The group chips, a message's files waiting to go, and what is to be
-  /// sent later.
-  Widget _chips(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    Widget chip(String? name, {Color? dot, bool on = false}) => Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: SizedBox(
-        height: 28,
-        child: on
-            ? _on(Surface.chips, radius: 14, _chipWords(p, name, dot, on))
-            : DecoratedBox(
-                decoration: ShapeDecoration(
-                  shape: StadiumBorder(side: BorderSide(color: p.border)),
-                ),
-                child: _chipWords(p, name, dot, on),
-              ),
-      ),
-    );
-    Widget file(IconData icon, String name) => Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: SizedBox(
-        height: 34,
-        child: _on(
-          Surface.chips,
-          radius: 10,
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 16, color: p.muted),
-                const SizedBox(width: 6),
-                _word(p, name, Surface.text, size: 12.5),
-                const SizedBox(width: 6),
-                Icon(Icons.close_rounded, size: 14, color: p.faint),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    return _ground(
-      Padding(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const NeverScrollableScrollPhysics(),
-              child: Row(
-                children: [
-                  chip(s.allGroups, on: true),
-                  chip(s.tasks, dot: _open),
-                  chip(s.calendar, dot: _work),
-                  chip(null),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const NeverScrollableScrollPhysics(),
-              child: Row(
-                children: [
-                  file(Icons.image_outlined, 'plants.jpg'),
-                  file(Icons.description_outlined, 'notes.md'),
-                ],
-              ),
-            ),
-            const Spacer(),
-            SizedBox(
-              height: 40,
-              child: _on(
-                Surface.chips,
-                radius: 12,
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.schedule_send_outlined,
-                        size: 17,
-                        color: p.muted,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(child: _word(p, s.lookSampleTask, Surface.text)),
-                      _word(p, '18:00', Surface.muted, size: 12.5),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _chipWords(AppPalette p, String? name, Color? dot, bool on) => Padding(
-    padding: EdgeInsets.symmetric(horizontal: name == null ? 7 : 12),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (dot != null) ...[
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 6),
-        ],
-        name == null
-            ? Icon(Icons.add, size: 16, color: p.muted)
-            : _word(p, name, on ? Surface.text : Surface.muted, size: 13),
-      ],
-    ),
-  );
-
-  /// The pills and buttons, each in the grey it was built in: Today, a
-  /// count, a button, a chat's Start, its day and its way down, the views'
-  /// switch and the projects' tabs.
-  Widget _pills(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    final rim = BorderSide(color: p.border);
-    Widget pill(
-      Widget child, {
-      Color? colour,
-      double height = 30,
-      bool round = false,
-      BorderSide? edge,
-    }) => SizedBox(
-      height: height,
-      width: round ? height : null,
-      child: _on(
-        Surface.pills,
-        radius: height / 2,
-        oval: round,
-        colour: colour,
-        rim: edge,
-        round
-            ? Center(child: child)
-            : Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Center(widthFactor: 1, child: child),
-              ),
-      ),
-    );
-    Widget icon(IconData icon) => Icon(icon, size: 17, color: p.text);
-    return _ground(
-      Padding(
-        padding: const EdgeInsets.all(12),
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 10,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            pill(_word(p, s.today, Surface.text, size: 13), edge: rim),
-            pill(
-              _word(p, '2', Surface.text, size: 13),
-              round: true,
-              height: 26,
-              edge: rim,
-            ),
-            pill(
-              _word(
-                p,
-                s.save,
-                Surface.text,
-                size: 13,
-                weight: FontWeight.w600,
-                colour: p.bg,
-              ),
-              colour: p.text,
-              height: 34,
-            ),
-            pill(icon(Icons.play_arrow_rounded), colour: p.field, round: true),
-            pill(
-              _word(p, s.today, Surface.muted, size: 12),
-              colour: p.panelHi,
-              height: 24,
-            ),
-            pill(
-              icon(Icons.arrow_downward_rounded),
-              colour: p.panelHi,
-              round: true,
-              height: 34,
-              edge: rim,
-            ),
-            pill(
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _word(p, s.dayAsList, Surface.text, size: 12.5),
-                  const SizedBox(width: 14),
-                  _word(p, s.dayAsHours, Surface.muted, size: 12.5),
-                ],
-              ),
-              colour: p.field,
-            ),
-            pill(
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _word(p, s.allGroups, Surface.text, size: 12.5),
-                  const SizedBox(width: 14),
-                  _word(p, 'Caldo', Surface.muted, size: 12.5),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// The bars that stand in for the add field: Undo, what is picked out,
-  /// a card being put off, and a message being edited.
-  Widget _actionBars(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    final accent = AppTheme.accentOf(context).color;
-    Widget bar(Widget child, {double radius = 22}) => SizedBox(
-      height: 32,
-      child: _on(
-        Surface.actionBars,
-        radius: radius,
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          child: child,
-        ),
-      ),
-    );
-    return _ground(
-      Padding(
-        padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            bar(
-              Row(
-                children: [
-                  Expanded(
-                    child: _word(p, s.lookSampleDone, Surface.text, size: 13),
-                  ),
-                  _word(
-                    p,
-                    s.undo,
-                    Surface.text,
-                    size: 13,
-                    weight: FontWeight.w600,
-                    colour: accent,
-                  ),
-                ],
-              ),
-            ),
-            bar(
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  for (final icon in [
-                    Icons.event_outlined,
-                    Icons.folder_outlined,
-                    Icons.check_rounded,
-                    Icons.smart_toy_outlined,
-                  ])
-                    Icon(icon, size: 18, color: p.text),
-                  Icon(
-                    Icons.delete_outline_rounded,
-                    size: 18,
-                    color: AppColors.danger,
-                  ),
-                ],
-              ),
-            ),
-            SizedBox(
-              height: 36,
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: _on(
-                      Surface.actionBars,
-                      radius: TaskCard.radius,
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          _word(p, s.today, Surface.text, size: 12.5),
-                          const SizedBox(width: 14),
-                          Icon(Icons.event_outlined, size: 17, color: p.text),
-                          const SizedBox(width: 14),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    left: 0,
-                    top: 0,
-                    bottom: 0,
-                    right: 130,
-                    child: _card(
-                      context,
-                      p,
-                      s.lookSampleTask,
-                      _open,
-                      margin: EdgeInsets.zero,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            bar(
-              radius: 12,
-              Row(
-                children: [
-                  Icon(Icons.edit_outlined, size: 16, color: p.muted),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _word(p, s.lookSampleNext, Surface.muted, size: 13),
-                  ),
-                  Icon(Icons.close_rounded, size: 16, color: p.muted),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// A group of settings' rows on the panel.
-  Widget _group(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    Widget row(IconData icon, String title, String value) => SizedBox(
-      height: 36,
-      child: Row(
-        children: [
-          const SizedBox(width: 12),
-          Icon(icon, size: 18, color: p.muted),
-          const SizedBox(width: 12),
-          Expanded(child: _word(p, title, Surface.text)),
-          const SizedBox(width: 8),
-          Flexible(child: _word(p, value, Surface.muted, size: 12.5)),
-          const SizedBox(width: 4),
-          Icon(Icons.chevron_right_rounded, size: 18, color: p.faint),
-          const SizedBox(width: 6),
-        ],
-      ),
-    );
-    final hairline = Divider(
-      height: 1,
-      thickness: 1,
-      indent: 42,
-      color: p.border,
-    );
-    return _on(
-      Surface.panel,
-      radius: 12,
-      colour: p.panel,
-      Column(
-        children: [
-          row(Icons.calendar_month_outlined, s.calendar, s.today),
-          hairline,
-          row(Icons.check_circle_outline_rounded, s.tasks, s.allGroups),
-          hairline,
-          row(Icons.smart_toy_outlined, s.agents, s.lookSampleNext),
-        ],
-      ),
-    );
-  }
-
-  /// Settings' rows, and a day's panel with a card on it.
-  Widget _panel(BuildContext context, AppPalette p) => _ground(
-    Padding(
-      padding: const EdgeInsets.all(12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(flex: 3, child: _group(context, p)),
-          const SizedBox(width: 10),
-          Expanded(
-            flex: 2,
-            child: SizedBox(
-              height: 144,
-              child: _on(
-                Surface.panel,
-                radius: 12,
-                colour: p.panel,
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(left: 10, bottom: 8),
-                        child: _word(
-                          p,
-                          S.of(context).today,
-                          Surface.text,
-                          size: 13,
-                          weight: FontWeight.w700,
-                        ),
-                      ),
-                      _card(
-                        context,
-                        p,
-                        S.of(context).lookSampleTask,
-                        _open,
-                        margin: const EdgeInsets.symmetric(horizontal: 8),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-
-  /// A month's weeks on the calendar's own ground, and the day's cards on
-  /// the panel under it.
-  Widget _calendar(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    final accent = AppTheme.accentOf(context).color;
-    const today = 18;
-    // Lines under a day, as the month draws its tasks.
-    const lines = {
-      17: [_open],
-      18: [_open, _work],
-      20: [_done],
-      24: [_work],
-      27: [_open, _done],
-    };
-    Widget day(int n, int column) {
-      final weekend = column == 6;
-      final number = Text(
-        '$n',
-        style: TextStyle(
-          color: n == today
-              ? p.bg
-              : weekend
-              ? AppColors.weekend
-              : p.text,
-          fontSize: 12.5,
-          fontWeight: FontWeight.w600,
-        ),
-      );
-      return Expanded(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            n == today
-                ? Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    decoration: BoxDecoration(
-                      color: p.text,
-                      borderRadius: BorderRadius.circular(5),
-                    ),
-                    child: number,
-                  )
-                : number,
-            const SizedBox(height: 3),
-            for (final colour in lines[n] ?? const <Color>[])
-              Container(
-                width: 22,
-                height: 2.5,
-                margin: const EdgeInsets.only(bottom: 2),
-                decoration: BoxDecoration(
-                  color: colour,
-                  borderRadius: BorderRadius.circular(1),
-                ),
-              ),
-          ],
-        ),
-      );
-    }
-
-    return _ground(
-      Padding(
-        padding: const EdgeInsets.all(6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _on(
-              Surface.calendar,
-              radius: 10,
-              colour: p.calendar,
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 6, 4, 2),
-                child: Column(
-                  children: [
-                    _word(
-                      p,
-                      Dates.monthTitle(DateTime.now()),
-                      Surface.text,
-                      size: 13,
-                      weight: FontWeight.w700,
-                    ),
-                    const SizedBox(height: 6),
-                    for (final week in [16, 23])
-                      SizedBox(
-                        height: 30,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (var i = 0; i < 7; i++) day(week + i, i),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Expanded(
-              child: _on(
-                Surface.panel,
-                radius: 12,
-                colour: p.panel,
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: _card(
-                    context,
-                    p,
-                    s.lookSampleTask,
-                    accent,
-                    margin: const EdgeInsets.symmetric(horizontal: 8),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// A chat: the user's own message, and what an agent shows beside its
-  /// words — a tool at work, and a block of code.
-  Widget _chat(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    final rim = BorderSide(color: p.border);
-    return _ground(
-      Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: _on(
-                Surface.bubble,
-                radius: 18,
-                colour: p.panelHi,
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 9),
-                  child: _word(p, s.lookSampleTask, Surface.text),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            _on(
-              Surface.chatCards,
-              radius: 12,
-              colour: p.panel,
-              rim: rim,
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 9,
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.terminal_rounded, size: 16, color: p.muted),
-                    const SizedBox(width: 8),
-                    _word(p, 'Read', Surface.text, size: 13),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _word(
-                        p,
-                        'lib/main.dart',
-                        Surface.muted,
-                        size: 12.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: _on(
-                Surface.chatCards,
-                radius: 10,
-                colour: p.panel,
-                Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Text(
-                    "final words = 'Water the plants';\nprint(words);",
-                    style: TextStyle(
-                      color: p.text,
-                      fontFamily: 'monospace',
-                      fontSize: 12,
-                      height: 1.4,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// The words in their three shades and the lines between them: a group
-  /// of rows, its footnote, and a line.
-  Widget _words(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    return _ground(
-      Padding(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _group(context, p),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
-              child: _word(p, s.searchHint, Surface.faint, size: 12),
-            ),
-            if (surface == Surface.lines)
-              Container(
-                height: 1,
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                color: p.border,
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Each signal where it is seen: Overdue over a card, a Sunday, a
-  /// holiday's card, In progress, the priorities' flags, a limit and
-  /// Delete.
-  Widget _signals(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    Widget label(String words, Color colour) => _word(
-      p,
-      words,
-      Surface.text,
-      size: 13,
-      weight: FontWeight.w700,
-      colour: colour,
-    );
-    return _ground(
-      Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                label(s.overdue, AppColors.overdue),
-                const Spacer(),
-                for (final (n, colour) in [
-                  ('17', p.text),
-                  ('18', p.text),
-                  ('19', AppColors.weekend),
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(left: 12),
-                    child: label(n, colour),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
-              decoration: TaskCard.paneOf(AppColors.holiday),
-              foregroundDecoration: TaskCard.rimDecoration(AppColors.holiday),
-              child: _word(p, s.lookSampleDone, Surface.text),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                const InProgressBadge(),
-                const SizedBox(width: 12),
-                for (final colour in [
-                  AppColors.priorityHigh,
-                  AppColors.priorityMedium,
-                  AppColors.priorityLow,
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 4),
-                    child: Icon(Icons.flag, size: 16, color: colour),
-                  ),
-              ],
-            ),
-            const Spacer(),
-            Row(
-              children: [
-                Icon(
-                  Icons.hourglass_bottom_rounded,
-                  size: 16,
-                  color: AppColors.limit,
-                ),
-                const SizedBox(width: 6),
-                label(s.fx('signal_limit'), AppColors.limit),
-                const Spacer(),
-                label(s.delete, AppColors.danger),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// The chat's field as it stands: the send button with nothing written,
-  /// in the surface's colour; with something written, in the accent over
-  /// it; and Stop and Start, which stand where it does.
-  Widget _sendButtons(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    final colors = Theme.of(context).colorScheme;
-    Widget button(IconData icon, {bool written = false}) => SizedBox.square(
-      dimension: 40,
-      child: _on(
-        Surface.sendButton,
-        oval: true,
-        DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: written ? colors.primary : null,
-          ),
-          child: Icon(
-            icon,
-            size: 20,
-            color: written
-                ? colors.onPrimary
-                : icon == Icons.arrow_upward_rounded
-                ? p.muted
-                : p.text,
-          ),
-        ),
-      ),
-    );
-    Widget field(String text, Surface role, Widget end) => SizedBox(
-      height: 48,
-      child: _on(
-        Surface.field,
-        radius: 24,
-        colour: p.field.withValues(alpha: 0.72),
-        effects: [
-          Effect(EffectKind.blur, const {'radius': 12.0}),
-        ],
-        rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-          child: Row(
-            children: [
-              Expanded(child: _word(p, text, role, size: 14)),
-              end,
-            ],
-          ),
-        ),
-      ),
-    );
-    return Stack(
-      children: [
-        Positioned.fill(child: _underCards(context, p)),
-        Positioned(
-          left: 10,
-          right: 10,
-          bottom: 10,
-          child: Column(
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  button(Icons.play_arrow_rounded),
-                  const SizedBox(width: 8),
-                  button(Icons.stop_rounded),
-                ],
-              ),
-              const SizedBox(height: 6),
-              field(
-                s.lookSampleNext,
-                Surface.text,
-                button(Icons.arrow_upward_rounded, written: true),
-              ),
-              const SizedBox(height: 6),
-              field(
-                s.chatMessage,
-                Surface.muted,
-                button(Icons.arrow_upward_rounded),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 const _surfaceIcons = {
   Surface.ground: Icons.texture_rounded,
   Surface.head: Icons.web_asset_rounded,
   Surface.bar: Icons.space_bar_rounded,
   Surface.selection: Icons.radio_button_checked_rounded,
+  Surface.selectedTabIcons: Icons.star_outline_rounded,
   Surface.sidebar: Icons.view_sidebar_outlined,
   Surface.popups: Icons.web_stories_outlined,
   Surface.menus: Icons.layers_outlined,
@@ -1836,12 +274,16 @@ const _surfaceIcons = {
   Surface.islands: Icons.panorama_wide_angle_outlined,
   Surface.pills: Icons.smart_button_outlined,
   Surface.actionBars: Icons.undo_rounded,
+  Surface.messageBar: Icons.chat_bubble_outline_rounded,
   Surface.sendButton: Icons.arrow_circle_up_rounded,
+  Surface.usageLimit: Icons.timelapse_rounded,
   Surface.cards: Icons.view_agenda_outlined,
   Surface.panel: Icons.view_day_outlined,
   Surface.calendar: Icons.calendar_month_outlined,
   Surface.bubble: Icons.chat_bubble_outline_rounded,
   Surface.chatCards: Icons.build_circle_outlined,
+  Surface.subchatLines: Icons.subdirectory_arrow_right_rounded,
+  Surface.galleryPlaceholders: Icons.image_outlined,
   Surface.text: Icons.text_fields_rounded,
   Surface.muted: Icons.short_text_rounded,
   Surface.faint: Icons.notes_rounded,
@@ -1878,6 +320,8 @@ class _SurfacePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
+    final colourFirst =
+        surface.group == SurfaceGroup.chat || surface == Surface.pills;
     return ListenableBuilder(
       // A look being tried is drawn here alone (`tryLook`).
       listenable: settings.tried,
@@ -1885,16 +329,62 @@ class _SurfacePage extends StatelessWidget {
         body: SafeArea(
           child: _AppearanceControls(
             title: surface.label(S.of(context)),
-            preview: _SurfacesPreview(surface: surface),
+            preview: surface == Surface.subchatLines
+                ? null
+                : SurfacesPreview(surface: surface),
             children: [
-              if (surface.effects) ..._pipeline(context, settings),
+              if (surface == Surface.selectedTabIcons)
+                _tabIconStyle(context, settings),
+              if (surface.effects && !colourFirst)
+                ..._pipeline(context, settings),
               if (surface.coloured) ..._colour(context, settings),
               if (surface == Surface.signals) ..._signals(context, settings),
+              if (surface.effects && colourFirst)
+                ..._pipeline(context, settings),
               if (surface.effects) ..._effects(context, settings),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _tabIconStyle(BuildContext context, SettingsProvider settings) {
+    final s = S.of(context);
+    final filled = settings.shownLook.fillSelectedTabIcons;
+    final base = settings.baseLook.fillSelectedTabIcons;
+    final title = s.fx('tabIconStyle');
+    String label(bool fill) => s.fx(fill ? 'tabIconFilled' : 'tabIconOutline');
+    Future<void> keep(bool fill) => settings.update(
+      look: settings.shownLook.copyWith(fillSelectedTabIcons: fill),
+    );
+    return _Group(
+      children: [
+        SettingsRow(
+          icon: filled ? Icons.star_rounded : Icons.star_outline_rounded,
+          title: title,
+          value: label(filled),
+          trailing: filled == base
+              ? null
+              : IconButton(
+                  tooltip: _backTo(settings, s),
+                  icon: const Icon(Icons.restart_alt_rounded, size: 20),
+                  onPressed: () => keep(base),
+                ),
+          onTap: () async {
+            final picked = await choose<bool>(
+              context,
+              title: title,
+              selected: filled,
+              options: [
+                Option(true, label(true), icon: Icons.star_rounded),
+                Option(false, label(false), icon: Icons.star_outline_rounded),
+              ],
+            );
+            if (picked != null) await keep(picked);
+          },
+        ),
+      ],
     );
   }
 
@@ -1919,7 +409,7 @@ class _SurfacePage extends StatelessWidget {
                       '${others.map((u) => u.label(s)).join(', ')}.',
               ].join(' '),
         children: [
-          _Row(
+          SettingsRow(
             icon: _pipelineIcon,
             title: s.fx('pipeline'),
             value: pipeline?.name ?? s.fx('pipeOwn'),
@@ -1961,7 +451,7 @@ class _SurfacePage extends StatelessWidget {
             },
           ),
           if (pipeline == null)
-            _Row(
+            SettingsRow(
               icon: Icons.save_alt_rounded,
               title: s.fx('pipeSave'),
               onTap: () async {
@@ -2000,15 +490,22 @@ class _SurfacePage extends StatelessWidget {
     final colour = look.colourIn(surface, p, brightness);
     final stock = look.stockIn(surface, p, brightness);
     final base = settings.baseLook;
+    final projectDefault = surface == Surface.subchatLines;
+    String label(Look from, Color drawn) =>
+        projectDefault && from.colourOf(surface, brightness) == null
+        ? s.fx('subchatProjectColour')
+        : ListStyle.idOf(drawn);
     // Where the way back goes: the preset's colour, else as built.
     final back = base.colourOf(surface, brightness) ?? stock;
     final set = !look.colourAs(base, surface, brightness);
     Look lookWith(Color c) => settings.shownLook.withColour(
       surface,
       brightness,
-      // A pipeline's base is kept as picked: none would leave each
-      // surface on it its own.
-      pipeline == null && c.toARGB32() == stock.toARGB32() ? null : c,
+      // Pipelines keep the chosen base. Connectors keep even a colour
+      // matching the picker default, as null follows the project.
+      !projectDefault && pipeline == null && c.toARGB32() == stock.toARGB32()
+          ? null
+          : c,
     );
     return [
       _Group(
@@ -2017,7 +514,7 @@ class _SurfacePage extends StatelessWidget {
           brightness == Brightness.dark ? 'colourDark' : 'colourLight',
         ),
         children: [
-          _Row(
+          SettingsRow(
             leading: Container(
               width: 22,
               height: 22,
@@ -2028,7 +525,7 @@ class _SurfacePage extends StatelessWidget {
               ),
             ),
             title: s.fx('colour'),
-            value: ListStyle.idOf(colour),
+            value: label(look, colour),
             onTap: () async {
               final id = await showCustomColourSheet(
                 context,
@@ -2045,7 +542,9 @@ class _SurfacePage extends StatelessWidget {
             },
           ),
           // Let through at it, blurred or not: the dim is black at half.
-          if (surface.effects || surface == Surface.outlines)
+          if (surface.effects ||
+              surface == Surface.outlines ||
+              surface == Surface.galleryPlaceholders)
             _LookSlider(
               icon: Icons.opacity_rounded,
               title: s.fx('p_opacity'),
@@ -2060,10 +559,10 @@ class _SurfacePage extends StatelessWidget {
                   settings.update(look: lookWith(colour.withValues(alpha: v))),
             ),
           if (pipeline == null)
-            _Row(
+            SettingsRow(
               icon: Icons.restart_alt_rounded,
               title: _backTo(settings, s),
-              value: ListStyle.idOf(back),
+              value: label(base, back),
               onTap: set
                   ? () => settings.update(
                       look: settings.shownLook.withColourOf(
@@ -2075,7 +574,7 @@ class _SurfacePage extends StatelessWidget {
                   : null,
             )
           else
-            _Row(
+            SettingsRow(
               icon: Icons.restart_alt_rounded,
               title: s.fx('pipeOwnColour'),
               onTap: pipeline.baseOf(brightness) == null
@@ -2103,7 +602,7 @@ class _SurfacePage extends StatelessWidget {
         footnote: s.fx('signalsHint'),
         children: [
           for (final signal in Signal.values)
-            _Row(
+            SettingsRow(
               leading: _SurfaceSwatch(AppColors.signal(signal)),
               title: signal.label(s),
               value: ListStyle.idOf(AppColors.signal(signal)),
@@ -2129,7 +628,7 @@ class _SurfacePage extends StatelessWidget {
       ),
       _Group(
         children: [
-          _Row(
+          SettingsRow(
             icon: Icons.restart_alt_rounded,
             title: _backTo(settings, s),
             onTap: look.signalsAs(base)
@@ -2181,7 +680,7 @@ class _SurfacePage extends StatelessWidget {
             // painting, not over what is under: copied there, they
             // would change what it is.
             if (glass)
-              _Row(
+              SettingsRow(
                 icon: Icons.copy_all_rounded,
                 title: s.fx('everywhere'),
                 onTap:
@@ -2200,7 +699,7 @@ class _SurfacePage extends StatelessWidget {
                         settings.update(look: look);
                       },
               ),
-            _Row(
+            SettingsRow(
               icon: Icons.restart_alt_rounded,
               title: _backTo(settings, s),
               value: _effectsLine(s, base.effectsOf(surface)),
@@ -2246,14 +745,14 @@ class _PipelinePage extends StatelessWidget {
           body: SafeArea(
             child: _AppearanceControls(
               title: pipeline.name,
-              preview: _SurfacesPreview(
+              preview: SurfacesPreview(
                 surface: users.firstOrNull,
                 unusedPipeline: users.isEmpty ? pipeline : null,
               ),
               children: [
                 _Group(
                   children: [
-                    _Row(
+                    SettingsRow(
                       icon: Icons.edit_outlined,
                       title: s.fx('pipeRename'),
                       value: pipeline.name,
@@ -2309,7 +808,7 @@ class _PipelinePage extends StatelessWidget {
                 _Group(
                   footnote: s.fx('pipeDeleteHint'),
                   children: [
-                    _Row(
+                    SettingsRow(
                       icon: Icons.delete_outline,
                       title: s.fx('pipeDelete'),
                       onTap: () {
@@ -2353,7 +852,7 @@ class _PipelinePage extends StatelessWidget {
           s.fx('pipeOpacity'),
         ].join(' '),
         children: [
-          _Row(
+          SettingsRow(
             leading: Container(
               width: 22,
               height: 22,
@@ -2389,14 +888,14 @@ class _PipelinePage extends StatelessWidget {
             onTry: (v) => tryIt(withOpacity(v)),
             onKeep: (v) => keep(withOpacity(v)),
           ),
-          _Row(
+          SettingsRow(
             icon: Icons.restart_alt_rounded,
             title: s.fx('pipeOwnOpacity'),
             onTap: pipeline.opacity == null
                 ? null
                 : () => keep(withOpacity(null)),
           ),
-          _Row(
+          SettingsRow(
             icon: Icons.restart_alt_rounded,
             title: s.fx('pipeOwnColour'),
             onTap: base == null
@@ -2463,7 +962,7 @@ class _EffectRunState extends State<_EffectRun> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (effects.isEmpty)
-          _Row(icon: Icons.layers_clear_outlined, title: s.fx('none')),
+          SettingsRow(icon: Icons.layers_clear_outlined, title: s.fx('none')),
         if (effects.isNotEmpty)
           ReorderableListView(
             shrinkWrap: true,
@@ -2510,8 +1009,7 @@ class _EffectRunState extends State<_EffectRun> {
                 ),
             ],
           ),
-        const _Hairline(),
-        _Row(
+        SettingsRow(
           icon: Icons.add_rounded,
           title: s.fx('add'),
           onTap: () async {
@@ -2538,7 +1036,7 @@ Future<EffectKind?> _pickEffect(BuildContext context) {
       for (final kind in EffectKind.values)
         Option(
           kind,
-          kind.drawn
+          Effects.supports(kind)
               ? '${kind.label(s)} — ${kind.hint(s)}'
               : '${kind.label(s)} — ${s.fx('notDrawn')}',
           icon: _effectIcons[kind.icon],
@@ -2580,32 +1078,34 @@ class _EffectTile extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (index > 0) const _Hairline(),
           ReorderableDelayedDragStartListener(
             index: index,
             child: Semantics(
               expanded: params.isEmpty ? null : open,
-              child: _Row(
+              child: SettingsRow(
                 leading: Icon(
                   _effectIcons[kind.icon],
                   size: 21,
-                  color: kind.drawn ? p.muted : p.faint,
+                  color: Effects.supports(kind) ? p.muted : p.faint,
                 ),
                 title: '${index + 1}. ${kind.label(s)}',
-                value: kind.drawn ? kind.hint(s) : s.fx('notDrawn'),
-                warn: !kind.drawn,
+                value: Effects.supports(kind) ? kind.hint(s) : s.fx('notDrawn'),
+                warn: !Effects.supports(kind),
                 selected: open,
                 onTap: params.isEmpty ? null : onToggle,
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (params.isNotEmpty)
-                      Icon(
-                        open
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded,
-                        size: 20,
-                        color: p.muted,
+                      AnimatedRotation(
+                        turns: open ? .5 : 0,
+                        duration: controlMotionOf(context),
+                        curve: Curves.easeOutCubic,
+                        child: Icon(
+                          Icons.expand_more_rounded,
+                          size: 20,
+                          color: p.muted,
+                        ),
                       ),
                     IconButton(
                       tooltip: s.remove,
@@ -2617,14 +1117,20 @@ class _EffectTile extends StatelessWidget {
               ),
             ),
           ),
-          if (open && params.isNotEmpty) ...[
-            const _Hairline(),
-            KeyedSubtree(
-              key: firstControlKey,
-              child: _param(context, params.first),
+          if (params.isNotEmpty)
+            ControlReveal(
+              open: open,
+              enter: true,
+              child: Column(
+                children: [
+                  KeyedSubtree(
+                    key: firstControlKey,
+                    child: _param(context, params.first),
+                  ),
+                  for (final param in params.skip(1)) _param(context, param),
+                ],
+              ),
             ),
-            for (final param in params.skip(1)) _param(context, param),
-          ],
         ],
       ),
     );
@@ -2656,7 +1162,7 @@ class _EffectTile extends StatelessWidget {
         );
       case ParamType.choice:
         final at = value as int;
-        return _Row(
+        return SettingsRow(
           icon: Icons.list_rounded,
           title: title,
           value: param.choiceLabel(s, at),
@@ -2687,7 +1193,7 @@ class _EffectTile extends StatelessWidget {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _Row(
+            SettingsRow(
               leading: Container(
                 width: 22,
                 height: 22,
@@ -2732,7 +1238,7 @@ class _EffectTile extends StatelessWidget {
         );
       case ParamType.file:
         final file = value as String;
-        return _Row(
+        return SettingsRow(
           icon: Icons.image_outlined,
           title: s.fx('pickImage'),
           value: file.isEmpty ? s.fx('noImage') : path.basename(file),
@@ -2850,7 +1356,9 @@ class _LookSlider extends StatelessWidget {
             ],
           ),
           Padding(
-            padding: const EdgeInsets.only(left: _Row.textStart - 16 - 16),
+            padding: const EdgeInsets.only(
+              left: SettingsRow.textStart - 16 - 16,
+            ),
             child: Semantics(
               label: title,
               child: Slider(

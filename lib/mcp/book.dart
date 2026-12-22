@@ -1,51 +1,12 @@
 import 'dart:math';
 
+import '../models/sync_row_wire.dart';
 import '../models/task.dart';
 
-/// One row as the server keeps it (`supabase/migrations/…_sync.sql`): a
-/// device's row without its local id, ids pointing at other rows turned
-/// into uuids. The same JSON as the app's `SyncRow`, which sits beside
-/// sqflite and so cannot be used here.
-class ServerRow {
-  final String table;
-  final String uuid;
+export '../utils/uuid.dart' show newUuid;
 
-  /// Null for a deletion.
-  final Map<String, Object?>? data;
-
-  /// When whoever wrote it last changed it, in epoch millis.
-  final int updatedAt;
-  final bool deleted;
-
-  /// The server's count when it was written; 0 on the way up.
-  final int seq;
-
-  const ServerRow({
-    required this.table,
-    required this.uuid,
-    this.data,
-    required this.updatedAt,
-    this.deleted = false,
-    this.seq = 0,
-  });
-
-  Map<String, Object?> toJson() => {
-    'tbl': table,
-    'uuid': uuid,
-    if (!deleted) 'data': data,
-    'updated_at': updatedAt,
-    'deleted': deleted,
-  };
-
-  factory ServerRow.fromJson(Map<String, Object?> json) => ServerRow(
-    table: json['tbl'] as String,
-    uuid: json['uuid'] as String,
-    data: (json['data'] as Map?)?.cast<String, Object?>(),
-    updatedAt: (json['updated_at'] as num).toInt(),
-    deleted: json['deleted'] as bool? ?? false,
-    seq: (json['seq'] as num?)?.toInt() ?? 0,
-  );
-}
+/// An MCP sync row, using UUIDs for links to other rows.
+typedef ServerRow = SyncRowWire;
 
 /// A group, as the sync carries it.
 class Group {
@@ -185,15 +146,24 @@ class Book {
 
   Group? group(String uuid) => groups.where((g) => g.uuid == uuid).firstOrNull;
 
-  List<Held> get tasks => [
-    for (final r in _live('tasks'))
-      Held(
-        r.uuid,
-        _groupOf(r.data!),
-        taskOf(r.data!),
-        parent: r.data!['parent_uuid'] as String?,
-      ),
-  ];
+  List<Held> get tasks => _live('tasks').map(_held).toList();
+
+  Held? taskByUuid(String uuid) {
+    final task = row('tasks', uuid);
+    return task == null || task.deleted || task.data == null
+        ? null
+        : _held(task);
+  }
+
+  Held _held(ServerRow row) {
+    final data = row.data!;
+    return Held(
+      row.uuid,
+      _groupOf(data),
+      taskOf(data),
+      parent: data['parent_uuid'] as String?,
+    );
+  }
 
   /// The tasks [held] sits under, the outermost first; a parent deleted
   /// ends the line there.
@@ -298,15 +268,4 @@ class Book {
       value is double && value == value.roundToDouble() ? value.toInt() : value;
 
   static int? _int(Object? value) => value is num ? value.toInt() : null;
-}
-
-/// A random (version 4) uuid, as the app's triggers make them.
-String newUuid([Random? random]) {
-  final r = random ?? Random.secure();
-  final b = [for (var i = 0; i < 16; i++) r.nextInt(256)];
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  final h = [for (final x in b) x.toRadixString(16).padLeft(2, '0')].join();
-  return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-'
-      '${h.substring(16, 20)}-${h.substring(20)}';
 }

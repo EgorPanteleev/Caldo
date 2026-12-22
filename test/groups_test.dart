@@ -152,6 +152,8 @@ void main() {
 
     testWidgets('a chip held and carried moves along the row', (tester) async {
       final provider = await pumpChips(tester);
+      await tester.tap(find.text('Friends'));
+      await tester.pumpAndSettle();
       final from = tester.getCenter(find.text('Friends'));
       final to = tester.getCenter(find.text('Personal'));
       final gesture = await tester.startGesture(from);
@@ -162,6 +164,9 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 16));
       }
+      final pill = find.byType(PillSurface);
+      expect(pill, findsOneWidget);
+      expect(tester.getCenter(pill).dx, lessThan(from.dx));
       await gesture.up();
       await tester.pumpAndSettle();
       expect(provider.lists.map((l) => l.name), [
@@ -169,6 +174,13 @@ void main() {
         'Personal',
         'University',
       ]);
+      expect(provider.group, provider.lists.first.id);
+      expect(pill, findsOneWidget);
+      final selected = find.ancestor(
+        of: find.text('Friends'),
+        matching: find.byType(IslandTab),
+      );
+      expect(tester.getCenter(pill).dx, tester.getCenter(selected).dx);
       expect(find.byKey(groupNameFieldKey), findsNothing);
     });
 
@@ -178,20 +190,24 @@ void main() {
       expect(find.byType(Island), findsOneWidget);
       // All, the three groups and the plus, and the plus has no words.
       expect(find.byType(IslandTab), findsNWidgets(5));
-      Finder pillOf(String name) => find.ancestor(
-        of: find.text(name),
-        matching: find.byType(PillSurface),
-      );
-      expect(pillOf('All'), findsOneWidget);
-      expect(pillOf('University'), findsNothing);
-      expect(find.byType(PillSurface), findsOneWidget);
+      final pill = find.byType(PillSurface);
+      Finder tab(String name) =>
+          find.ancestor(of: find.text(name), matching: find.byType(IslandTab));
+      final start = tester.getCenter(tab('All')).dx;
+      expect(pill, findsOneWidget);
+      expect(tester.getCenter(pill).dx, start);
 
       await tester.tap(find.text('University'));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      final end = tester.getCenter(tab('University')).dx;
+      expect(pill, findsOneWidget);
+      expect(tester.getCenter(pill).dx, inExclusiveRange(start, end));
       await tester.pumpAndSettle();
       expect(provider.group, provider.lists[1].id);
-      expect(pillOf('University'), findsOneWidget);
-      expect(pillOf('All'), findsNothing);
-      expect(find.byType(PillSurface), findsOneWidget);
+      expect(pill, findsOneWidget);
+      expect(tester.getCenter(pill).dx, end);
     });
 
     testWidgets('a chip held and let go where it was opens it', (tester) async {

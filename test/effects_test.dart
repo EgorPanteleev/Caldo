@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter, TileMode;
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/l10n/words_en.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effect_composition.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
@@ -128,7 +129,7 @@ void main() {
       EffectKind.noise,
     ]);
     expect(blendModes[indigo.effects[1]['blend'] as int], isNot('normal'));
-    expect(Effects.blurFirst(indigo.effects), indigo.effects);
+    expect(EffectComposition.blurFirst(indigo.effects), indigo.effects);
   });
 
   test('presets keep theme, accent and look, and skip what is unreadable', () {
@@ -167,7 +168,13 @@ void main() {
       name: 'Day',
       themeMode: ThemeMode.light,
       accent: AppAccent.byId('amber'),
-      look: Look.defaults.copyWith(corners: 20),
+      look: Look.defaults
+          .copyWith(corners: 20, fillSelectedTabIcons: false)
+          .withColour(
+            Surface.selectedTabIcons,
+            Brightness.light,
+            const Color(0xFF336699),
+          ),
     );
     final text = LookPreset.toText([indigo, day]);
     // The look spelled out, so it reads where it is pasted.
@@ -201,7 +208,7 @@ void main() {
     for (final surface in Surface.values) {
       expect(Look.defaults.effectsOf(surface), surface.stock);
     }
-    expect(Look.defaults.toStorage(), '{"v":7}');
+    expect(Look.defaults.toStorage(), '{"v":8}');
     final look = Look.defaults.withEffects(Surface.head, [
       Effect(EffectKind.luminosity),
       Effect(EffectKind.blur, {'radius': 30.0}),
@@ -215,7 +222,7 @@ void main() {
     ]);
     expect(back.effectsOf(Surface.bar), Surface.bar.stock);
     // Reset, it is not kept at all.
-    expect(look.withEffects(Surface.head, null).toStorage(), '{"v":7}');
+    expect(look.withEffects(Surface.head, null).toStorage(), '{"v":8}');
     // Picked at its stock, it stays picked: a place built apart follows.
     final none = Look.defaults.withEffects(Surface.field, const []);
     expect(none.effectsSet(Surface.field), isTrue);
@@ -266,7 +273,7 @@ void main() {
     // Back to its stock, nothing is kept.
     expect(
       look.withColour(Surface.panel, Brightness.dark, null).toStorage(),
-      '{"v":7}',
+      '{"v":8}',
     );
     // Only those that are coloured are read.
     expect(
@@ -520,8 +527,8 @@ void main() {
     expect(glass.glassOf(Surface.panel), isTrue);
     expect(glass.stockIn(Surface.panel, AppPalette.dark, Brightness.dark).a, 1);
     // So does the liquid glass; other effects alone do not.
-    expect(Effects.glassy([Effect(EffectKind.refraction)]), isTrue);
-    expect(Effects.glassy([Effect(EffectKind.noise)]), isFalse);
+    expect(EffectComposition.glassy([Effect(EffectKind.refraction)]), isTrue);
+    expect(EffectComposition.glassy([Effect(EffectKind.noise)]), isFalse);
     // The head, a glass with a blur, is built at 65% over it; without
     // one, whole, or what passes under shows through its words.
     final frosted = Look.defaults.withEffects(Surface.head, [
@@ -611,7 +618,7 @@ void main() {
       Effect(EffectKind.blur, {'radius': 12.0}),
     ]);
     // Still a blur, drawn as a frost now ([Surface.frosts]).
-    expect(Effects.glassy(old.effectsOf(Surface.field)), isTrue);
+    expect(EffectComposition.glassy(old.effectsOf(Surface.field)), isTrue);
     expect(old.glassOf(Surface.field), isFalse);
   });
 
@@ -736,7 +743,7 @@ void main() {
     );
     expect(old.effectsOf(Surface.field).first.number('radius'), 24);
     // The chat field's blur is the fields', so it stays frosted.
-    expect(Effects.glassy(old.effectsOf(Surface.field)), isTrue);
+    expect(EffectComposition.glassy(old.effectsOf(Surface.field)), isTrue);
     expect(old.effectsOf(Surface.bar), [
       Effect(EffectKind.blur, {'radius': 0.0}),
       Effect(EffectKind.noise),
@@ -802,7 +809,7 @@ void main() {
       ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.mirror),
     ]);
     final clearLens = Effect(EffectKind.refraction).atStrength(0);
-    expect(Effects.placed([clearLens]), isFalse);
+    expect(EffectComposition.placed([clearLens]), isFalse);
     expect(
       Effects.stages(
         [clearLens],
@@ -867,7 +874,9 @@ void main() {
       ]),
       [Effect(EffectKind.blur)],
     );
-    for (final surface in Surface.values) {
+    for (final surface in Surface.values.where(
+      (s) => s != Surface.messageBar,
+    )) {
       expect(surface.stock, isEmpty);
     }
   });
@@ -897,30 +906,30 @@ void main() {
 
   test('the head fades a plain blur, and grades the rest', () {
     expect(
-      Effects.plainBlur([
+      EffectComposition.plainBlur([
         Effect(EffectKind.blur, const {'radius': Surface.blur}),
       ]),
       isTrue,
     );
     expect(
-      Effects.plainBlur([
+      EffectComposition.plainBlur([
         Effect(EffectKind.blur, {'brightness': 0.5}),
       ]),
       isFalse,
     );
     expect(
-      Effects.mostBlur([
+      EffectComposition.mostBlur([
         Effect(EffectKind.blur, {'radius': 5.0}),
         Effect(EffectKind.luminosity),
         Effect(EffectKind.blur, {'radius': 9.0}),
       ]),
       9,
     );
-    expect(Effects.placed([Effect(EffectKind.refraction)]), isTrue);
+    expect(EffectComposition.placed([Effect(EffectKind.refraction)]), isTrue);
   });
 
   test('luminosity at its stock changes nothing', () {
-    final m = Effects.luminosity();
+    final m = EffectComposition.luminosity();
     const identity = [
       1, 0, 0, 0, 0, //
       0, 1, 0, 0, 0,
@@ -931,7 +940,7 @@ void main() {
       expect(m[i], closeTo(identity[i].toDouble(), 1e-9), reason: 'at $i');
     }
     // Brightness shifted by a half is half of 255 on every colour.
-    final up = Effects.luminosity(shift: 0.5);
+    final up = EffectComposition.luminosity(shift: 0.5);
     expect(up[4], closeTo(127.5, 1e-9));
     expect(up[9], closeTo(127.5, 1e-9));
   });
@@ -1012,8 +1021,93 @@ void main() {
     expect(piped.pipelineOf(Surface.islands)!.id, 1);
   });
 
+  test('older looks carry field and card settings to their chat surfaces', () {
+    final old = Look.fromStorage(
+      '{"v":7,"effects":{"field":[],"chatCards":[{"kind":"noise"}]},'
+      '"colours":{"dark.field":4280693829,"light.chatCards":4293850623},'
+      '"pipelines":[{"id":1,"name":"Frost","effects":[{"kind":"blur"}]}],'
+      '"uses":{"chatCards":1}}',
+    );
+    expect(old.effectsSet(Surface.messageBar), isTrue);
+    expect(old.effectsOf(Surface.messageBar), isEmpty);
+    expect(
+      old.colourOf(Surface.messageBar, Brightness.dark),
+      old.colourOf(Surface.field, Brightness.dark),
+    );
+    expect(
+      old.colourOf(Surface.usageLimit, Brightness.light),
+      old.colourOf(Surface.chatCards, Brightness.light),
+    );
+    expect(old.pipelineOf(Surface.usageLimit)?.id, 1);
+    expect(old.using(Surface.usageLimit, null).effectsOf(Surface.usageLimit), [
+      Effect(EffectKind.noise),
+    ]);
+    final edited = old.withColour(Surface.messageBar, Brightness.dark, null);
+    final saved = Look.fromStorage(edited.toStorage());
+    expect(saved, edited);
+    expect(saved.colourOf(Surface.field, Brightness.dark), isNotNull);
+    expect(saved.colourOf(Surface.messageBar, Brightness.dark), isNull);
+  });
+
+  test('the message bar keeps the Fields pipeline opacity from v7', () {
+    const darkBase = Color(0xFF263445);
+    const lightBase = Color(0xFFE6E6EB);
+    const localLight = Color(0xA0FFFFFF);
+    const localChips = Color(0x60FFFFFF);
+    final old = Look.fromStorage(
+      jsonEncode({
+        'v': 7,
+        'colours': {
+          'light.field': localLight.toARGB32(),
+          'dark.chips': localChips.toARGB32(),
+        },
+        'pipelines': [
+          {
+            'id': 12,
+            'name': 'Fields',
+            'colours': {
+              'dark': darkBase.toARGB32(),
+              'light': lightBase.toARGB32(),
+            },
+            'effects': [],
+          },
+        ],
+        'uses': {'field': 12, 'chips': 12},
+      }),
+    );
+    final pipeline = old.pipelines.single;
+    expect(pipeline.id, 12);
+    expect(pipeline.opacity, isNull);
+    expect(old.usersOf(pipeline), [
+      Surface.field,
+      Surface.chips,
+      Surface.messageBar,
+    ]);
+    expect(old.pipelineOf(Surface.messageBar)?.id, 12);
+    expect(old.effectsOf(Surface.messageBar), isEmpty);
+    final migrated = old.colourOf(Surface.messageBar, Brightness.dark)!;
+    expect(migrated.a, 1);
+    expect(migrated, darkBase);
+    expect(old.colourOf(Surface.field, Brightness.dark), darkBase);
+    expect(
+      old.colourOf(Surface.messageBar, Brightness.light),
+      lightBase.withValues(alpha: localLight.a),
+    );
+    expect(
+      old.colourOf(Surface.chips, Brightness.dark),
+      darkBase.withValues(alpha: localChips.a),
+    );
+    expect(Look.fromStorage(old.toStorage()), old);
+    const newBase = Color(0xFF3366CC);
+    final edited = old.withPipeline(
+      pipeline.withBase(Brightness.dark, newBase),
+    );
+    expect(edited.colourOf(Surface.messageBar, Brightness.dark), newBase);
+  });
+
   test('every effect, setting and choice has its words', () {
     final keys = <String>{
+      for (final group in SurfaceGroup.values) 'fx_group_${group.name}',
       for (final surface in Surface.values) 'fx_surface_${surface.name}',
       for (final kind in EffectKind.values) ...[
         'fx_e_${kind.name}',

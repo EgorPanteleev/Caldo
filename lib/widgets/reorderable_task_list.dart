@@ -6,6 +6,8 @@ import 'package:flutter/rendering.dart';
 
 import '../data/holidays.dart';
 import '../models/task.dart';
+import '../models/task_list_projection.dart';
+import '../models/task_move.dart';
 import '../models/task_list.dart';
 import '../providers/task_provider.dart' show dayOf;
 import '../services/device_calendars.dart';
@@ -197,6 +199,8 @@ Widget liftedCard(
   Color ground,
   Widget child,
   Animation<double> animation, {
+  EdgeInsets margin = TaskCard.margin,
+  Widget? background,
   GlobalKey? under,
   GlobalKey? over,
   Carry<Object>? carry,
@@ -212,13 +216,15 @@ Widget liftedCard(
           children: [
             Positioned.fill(
               child: Padding(
-                padding: TaskCard.margin,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: ground,
-                    borderRadius: BorderRadius.circular(TaskCard.radius),
-                  ),
-                ),
+                padding: margin,
+                child:
+                    background ??
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: ground,
+                        borderRadius: BorderRadius.circular(TaskCard.radius),
+                      ),
+                    ),
               ),
             ),
             inner!,
@@ -618,15 +624,8 @@ class _ReorderableTaskListState extends State<ReorderableTaskList> {
       w.swipes ? PutOff(task: task, leftOnly: true, child: card) : card;
 
   void _reorder(int oldIndex, int newIndex) {
-    // Flutter reports the slot the card would go into before the gap it left
-    // behind is closed up. No clamping: each reorderable sliver holds the
-    // day's open or done tasks and nothing else, so there is nowhere else to
-    // land.
-    final to = newIndex > oldIndex ? newIndex - 1 : newIndex;
-    if (to == oldIndex) return;
-    final ordered = [...w.tasks];
-    ordered.insert(to, ordered.removeAt(oldIndex));
-    w.onReorder(ordered);
+    final ordered = reorderTaskRun(w.tasks, oldIndex, newIndex);
+    if (ordered != null) w.onReorder(ordered);
   }
 
   @override
@@ -655,8 +654,7 @@ class _ReorderableTaskListState extends State<ReorderableTaskList> {
     // line of their own where there are open ones to tell them from. Read
     // from the list as given, not as shown: a card being ticked stays above
     // the line until its tick is over and it slides down.
-    final firstDone = w.tasks.indexWhere((t) => t.done);
-    final open = firstDone < 0 ? w.tasks.length : firstDone;
+    final open = openTaskCount(w.tasks);
     return CustomScrollView(
       controller: w.controller,
       shrinkWrap: w.shrinkWrap,

@@ -25,6 +25,7 @@ class PageSlide extends PageTransitionsBuilder {
   ) => _Slide(
     animation: animation,
     secondaryAnimation: secondaryAnimation,
+    linear: route.navigator?.userGestureInProgress ?? false,
     child: child,
   );
 
@@ -42,11 +43,13 @@ class PageSlide extends PageTransitionsBuilder {
 class _Slide extends StatefulWidget {
   final Animation<double> animation;
   final Animation<double> secondaryAnimation;
+  final bool linear;
   final Widget child;
 
   const _Slide({
     required this.animation,
     required this.secondaryAnimation,
+    required this.linear,
     required this.child,
   });
 
@@ -98,9 +101,11 @@ class _SlideState extends State<_Slide> {
 
   @override
   Widget build(BuildContext context) => SlideTransition(
-    position: _in.animate(_coming),
+    position: _in.animate(widget.linear ? widget.animation : _coming),
     child: SlideTransition(
-      position: _aside.animate(_covered),
+      position: _aside.animate(
+        widget.linear ? widget.secondaryAnimation : _covered,
+      ),
       child: widget.child,
     ),
   );

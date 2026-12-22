@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/mcp/accounts.dart';
 import 'package:caldo/mcp/agents.dart';
+import 'package:caldo/mcp/codex_rpc.dart';
 import 'package:caldo/mcp/context_files.dart';
 import 'package:caldo/mcp/kept.dart';
 import 'package:caldo/mcp/project_files.dart';
@@ -13,10 +14,11 @@ import 'package:caldo/mcp/talk.dart';
 import 'package:caldo/mcp/terminal.dart';
 import 'package:caldo/mcp/usage.dart';
 import 'package:caldo/mcp/workspace.dart';
-import 'package:caldo/mcp/wire.dart';
 import 'package:caldo/mcp/worker.dart' show answerOf, editOf, withoutNul;
+import 'package:caldo/models/chat_context.dart';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
+import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/services/agents.dart';
@@ -27,15 +29,19 @@ import 'package:caldo/theme/effects.dart' show Effect, EffectKind, Surface;
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/surface_places.dart';
 import 'package:caldo/widgets/chat_usage.dart';
+import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/glass.dart';
 import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/limit_ring.dart';
+import 'package:caldo/widgets/markdown_text.dart' show MarkdownText;
 import 'package:caldo/widgets/quick_add_bar.dart' show BarFoot, BarRoom;
 import 'package:caldo/widgets/selection.dart';
+import 'package:caldo/widgets/settings_glyph.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/task_card.dart' show ClaudeMark;
 import 'package:caldo/utils/dates.dart';
 import 'package:caldo/widgets/talk_view.dart';
+import 'package:caldo_chat/caldo_chat.dart' show Wire;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ClipRRectLayer;
@@ -49,6 +55,8 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase/supabase.dart';
 import 'package:xterm/xterm.dart';
+
+import 'support/text_runs.dart';
 
 /// What a talk said, as the worker would have sent it on.
 class _Heard implements TalkSink {
@@ -177,6 +185,44 @@ void main() {
       label: 'Claude',
       command: ['claude'],
     );
+
+    test('selects the provider adapter at the worker boundary', () {
+      final sink = _Heard();
+      final chosen = talkFor(
+        claude,
+        ask,
+        sink,
+        '/workspace',
+        given: '/attachments',
+        promptFile: '/prompt',
+      );
+      expect(
+        chosen,
+        isA<ClaudeTalk>()
+            .having((talk) => talk.dir, 'dir', '/workspace')
+            .having((talk) => talk.given, 'given', '/attachments')
+            .having((talk) => talk.promptFile, 'promptFile', '/prompt')
+            .having((talk) => talk.sink, 'sink', same(sink)),
+      );
+      expect(
+        talkFor(
+          const AgentSpec(id: 'codex', label: 'Codex', command: ['codex']),
+          const ChatAsk(id: 'c', agent: 'codex'),
+          sink,
+          '/workspace',
+        ),
+        isA<CodexTalk>().having((talk) => talk.sink, 'sink', same(sink)),
+      );
+      expect(
+        talkFor(
+          const AgentSpec(id: 'shell', label: 'Shell', command: ['sh']),
+          const ChatAsk(id: 'c', agent: 'shell'),
+          sink,
+          '/workspace',
+        ),
+        isNull,
+      );
+    });
 
     test(
       'Claude hides the status line and sends the outcome to the worker',
@@ -537,6 +583,46 @@ IFS= read -r unused
         },
       );
     }
+
+    test(
+      'Codex exit settles pending input without changing the turn state',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('codex_exit');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final heard = _Heard();
+        final talk =
+            CodexTalk(
+                const ChatAsk(id: 'chat', agent: 'codex', permission: 'full'),
+                heard,
+                dir: dir.path,
+              )
+              ..env = [
+                'sh',
+                '-c',
+                r'''
+IFS= read -r initialize
+printf '%s\n' '{"id":0,"result":{}}'
+IFS= read -r initialized
+IFS= read -r thread
+printf '%s\n' '{"id":1,"result":{"thread":{"id":"session"}}}'
+IFS= read -r start
+case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
+''',
+              ];
+        addTearDown(talk.close);
+        await talk.start(files: '${dir.path}/talk');
+        await expectLater(
+          talk
+              .say('Run this turn', id: 'user', confirm: true)
+              .timeout(const Duration(seconds: 5)),
+          throwsA(isA<CodexRpcClosed>()),
+        );
+        expect(heard.code, 7);
+        expect(heard.states, ['running']);
+        expect(heard.turnEvents, ['input']);
+        expect(talk.hasPendingInput, isFalse);
+      },
+    );
 
     test('answers Codex with the decisions its question offers', () {
       // As codex-cli 0.172 asks: no decision for the session, no decline.
@@ -1488,8 +1574,9 @@ IFS= read -r unused
         seq: 2,
         kind: 'text',
         at: at,
+        reaction: (emoji: null, version: 0),
         body: const {
-          'text': 'Here it is',
+          'text': 'Here it **is**',
           'files': [
             {'name': 'reply.png', 'mime': 'image/png', 'key': 'chat/reply'},
           ],
@@ -1518,13 +1605,14 @@ IFS= read -r unused
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
-        ),
-      ),
+    final messageActions = <String>[];
+    final view = TalkView(
+      feed: feed,
+      working: false,
+      onAnswer: (_, _, _) {},
+      onMessage: (item, _, _) => messageActions.add(item.id),
     );
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: view)));
     await tester.runAsync(() async {
       for (
         var i = 0;
@@ -1550,8 +1638,8 @@ IFS= read -r unused
     );
     final incoming = tester.getRect(photo('reply.png'));
     final outgoing = tester.getRect(photo('upload.png'));
-    expect(incoming.width / incoming.height, closeTo(2, 0.01));
-    expect(outgoing.width / outgoing.height, closeTo(0.5, 0.01));
+    expect(incoming.width / incoming.height, closeTo(1.91, 0.01));
+    expect(outgoing.width / outgoing.height, closeTo(0.75, 0.01));
     expect(incoming.left, lessThan(outgoing.left));
     final caption = find.text('Here it is', findRichText: true);
     expect(tester.getTopLeft(caption).dy, closeTo(incoming.bottom + 7, 0.1));
@@ -1567,8 +1655,12 @@ IFS= read -r unused
       ),
       isTrue,
     );
+    await tester.longPress(photo('reply.png'));
+    expect(messageActions, ['reply']);
     await tester.tap(photo('reply.png'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(messageActions, ['reply']);
     expect(find.byType(InteractiveViewer), findsOneWidget);
     expect(find.text('reply.png'), findsOneWidget);
     final viewerCaption = find.descendant(
@@ -1576,26 +1668,26 @@ IFS= read -r unused
       matching: find.text('Here it is'),
     );
     expect(viewerCaption, findsOneWidget);
+    final captionSpan =
+        tester.widget<Text>(viewerCaption).textSpan! as TextSpan;
+    expect(
+      (captionSpan.children!.last as TextSpan).style!.fontWeight,
+      FontWeight.w700,
+    );
     await tester.tap(find.byType(InteractiveViewer));
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(find.text('reply.png'), findsNothing);
     expect(viewerCaption, findsNothing);
     expect(find.byType(InteractiveViewer), findsOneWidget);
     await tester.tap(find.byType(InteractiveViewer));
-    await tester.pumpAndSettle();
+    await tester.pump();
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(find.byType(InteractiveViewer), findsNothing);
     // Built again, as when scrolled out and back, a photo already read is
     // drawn at its own size at once: nothing fetched, nothing shoved.
     await tester.pumpWidget(const SizedBox());
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
-        ),
-      ),
-    );
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: view)));
     expect(tester.getRect(photo('reply.png')), incoming);
     expect(tester.getRect(photo('upload.png')), outgoing);
     expect(requested, hasLength(2));
@@ -1726,15 +1818,32 @@ IFS= read -r unused
         at: before.add(const Duration(minutes: 1)),
       ),
       ChatItem(
-        id: 'u2',
+        id: 'event',
         seq: 4,
+        kind: 'user',
+        body: const {
+          'text': 'Project event',
+          'sender': {'title': 'Build', 'event': 'finished'},
+        },
+        at: before.add(const Duration(minutes: 2)),
+      ),
+      ChatItem(
+        id: 'carry',
+        seq: 5,
+        kind: 'user',
+        body: {'text': CarryOn.words},
+        at: before.add(const Duration(minutes: 3)),
+      ),
+      ChatItem(
+        id: 'u2',
+        seq: 6,
         kind: 'user',
         body: const {'text': 'Thanks'},
         at: today,
       ),
       ChatItem(
         id: 'm3',
-        seq: 5,
+        seq: 7,
         kind: 'text',
         body: const {'text': 'On it'},
         at: today,
@@ -1764,6 +1873,8 @@ IFS= read -r unused
     // one between its tools; the turn still going has none yet.
     expect(find.text('14:30'), findsOneWidget);
     expect(find.text('14:31'), findsOneWidget);
+    expect(find.text('14:32'), findsOneWidget);
+    expect(find.text('14:33'), findsNothing);
     expect(find.text('09:05'), findsOneWidget);
     // In the user's own bubble, with two ticks once the agent answered.
     expect(
@@ -1790,7 +1901,12 @@ IFS= read -r unused
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    const messages = ['Hi', 'First line here\nShort', 'Full last line!'];
+    const messages = [
+      'Hi',
+      'First line here\n**Short**',
+      'Full last line!',
+      '# Heading\n\n- A bullet',
+    ];
     final now = DateTime.now();
     final feed = TalkFeed.held('c', [
       for (final (i, message) in messages.indexed)
@@ -1813,7 +1929,8 @@ IFS= read -r unused
         ),
       ),
     );
-    Rect words(int i) => tester.getRect(find.text(messages[i]));
+    Rect words(int i) =>
+        tester.getRect(find.text(messages[i].replaceAll('**', '')));
     Rect time(int i) => tester.getRect(find.text('14:0$i'));
     expect(time(0).left, greaterThan(words(0).right));
     expect(time(0).center.dy, inInclusiveRange(words(0).top, words(0).bottom));
@@ -1825,6 +1942,12 @@ IFS= read -r unused
     expect(time(2).top, greaterThanOrEqualTo(words(2).bottom));
     expect(time(2).right, greaterThan(words(2).center.dx));
     expect(words(2).height, words(0).height);
+    expect(find.text('Heading'), findsOneWidget);
+    expect(find.text('•'), findsOneWidget);
+    expect(
+      time(3).top,
+      greaterThan(tester.getBottomLeft(find.text('A bullet')).dy),
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -1872,25 +1995,200 @@ IFS= read -r unused
       await tester.pump();
     }
     // Three tools done: one line, folded, saying which.
-    expect(find.text('Ran 3 tools'), findsOneWidget);
+    final header = find.text('Ran 3 tools');
+    final headerTop = tester.getTopLeft(header).dy;
     expect(find.text('Read ×2 · Edit'), findsOneWidget);
     expect(find.text('r1.dart'), findsNothing);
-    await tester.tap(find.text('Ran 3 tools'));
+    await tester.tap(header);
     await tester.pump();
+    expect(tester.getTopLeft(header).dy, closeTo(headerTop, 0.01));
+    await tester.pump(const Duration(milliseconds: 180));
+    expect(tester.getTopLeft(header).dy, closeTo(headerTop, 0.01));
     expect(find.text('r1.dart'), findsOneWidget);
     expect(find.text('e1.dart'), findsOneWidget);
     // The run under way is open while it goes.
     expect(find.text('Running 2 tools'), findsOneWidget);
-    expect(find.text('b1.dart'), findsOneWidget);
     // A code block names its language.
     expect(find.text('dart'), findsOneWidget);
     // Read up to the first answer when last left: one answer came since.
     expect(find.text('1 new since you left'), findsOneWidget);
+    // The expanded run can push later rows below the viewport.
+    final scroll = tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!;
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pump();
+    expect(find.text('b1.dart').hitTestable(), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getInt('chatSeen.c'), 8);
   });
+
+  testWidgets('a long tool run keeps its header in place when toggled', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final feed = TalkFeed.held('c', [
+      for (var i = 0; i < 10; i++)
+        ChatItem(id: 'u$i', seq: i, kind: 'user', body: {'text': 'Prompt $i'}),
+      for (var i = 0; i < 80; i++)
+        ChatItem(
+          id: 'tool$i',
+          seq: 10 + i,
+          kind: 'tool',
+          body: {
+            'name': 'Shell',
+            'line': 'Command $i',
+            'output': 'Output $i',
+            'done': true,
+          },
+        ),
+      const ChatItem(
+        id: 'reply',
+        seq: 90,
+        kind: 'text',
+        body: {'text': 'Finished.'},
+      ),
+    ]);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
+        ),
+      ),
+    );
+
+    final header = find.text('Ran 80 tools');
+    final top = tester.getTopLeft(header).dy;
+    final prompt = find.text('Prompt 9');
+    final promptTop = tester.getTopLeft(prompt).dy;
+    final reply = find.text('Finished.');
+    final foldedReplyTop = tester.getTopLeft(reply).dy;
+    await tester.tap(header);
+    await tester.pump();
+
+    expect(tester.getTopLeft(header).dy, closeTo(top, 0.01));
+    expect(tester.getTopLeft(prompt).dy, closeTo(promptTop, 0.01));
+    expect(tester.getTopLeft(reply).dy, closeTo(foldedReplyTop, 0.01));
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(tester.getTopLeft(header).dy, closeTo(top, 0.01));
+    expect(find.text('Command 79'), findsNothing);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(header).dy, closeTo(top, 0.01));
+    final command = find.text('Command 0').hitTestable();
+    expect(tester.getTopLeft(command).dy, greaterThan(top));
+    expect(find.text('Command 79').hitTestable(), findsNothing);
+
+    final commandTop = tester.getTopLeft(command).dy;
+    await tester.tap(command);
+    await tester.pump();
+    expect(tester.getTopLeft(command).dy, closeTo(commandTop, 0.01));
+    expect(
+      tester.getTopLeft(find.text('Output 0')).dy,
+      greaterThan(commandTop),
+    );
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -180));
+    await tester.pumpAndSettle();
+    final scrolledTop = tester.getTopLeft(header.hitTestable()).dy;
+    expect(scrolledTop, lessThan(top - 100));
+    await tester.tap(header);
+    await tester.pump();
+    expect(tester.getTopLeft(header).dy, closeTo(scrolledTop, 0.01));
+    expect(find.text('Command 0'), findsOneWidget);
+    expect(find.text('Command 0').hitTestable(), findsNothing);
+
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(header).dy, closeTo(scrolledTop, 0.01));
+    expect(find.text('Command 0'), findsNothing);
+    final scroll = tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!;
+    final heldFoot = scroll.position.maxScrollExtent;
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 220));
+    await tester.pumpAndSettle();
+    expect(scroll.position.maxScrollExtent, lessThan(heldFoot));
+  });
+
+  for (final reducedMotion in [false, true]) {
+    testWidgets(
+      'a short tool run toggles with reduced motion ${reducedMotion ? 'on' : 'off'}',
+      (tester) async {
+        final feed = TalkFeed.held('c', [
+          for (var i = 0; i < 3; i++)
+            ChatItem(
+              id: 'tool$i',
+              seq: i,
+              kind: 'tool',
+              body: {'name': 'Shell', 'line': 'Command $i', 'done': true},
+            ),
+          const ChatItem(
+            id: 'reply',
+            seq: 3,
+            kind: 'text',
+            body: {'text': 'Finished.'},
+          ),
+          for (var i = 4; i < 10; i++)
+            ChatItem(
+              id: 'm$i',
+              seq: i,
+              kind: 'text',
+              body: {'text': 'Next $i'},
+            ),
+        ]);
+        addTearDown(feed.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(disableAnimations: reducedMotion),
+              child: Scaffold(
+                body: TalkView(
+                  feed: feed,
+                  working: false,
+                  onAnswer: (_, _, _) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        final header = find.text('Ran 3 tools');
+        final headerTop = tester.getTopLeft(header).dy;
+        final reply = find.text('Finished.');
+        double replyTop() => tester.getTopLeft(reply).dy;
+        final folded = replyTop();
+        await tester.tap(header);
+        await tester.pump();
+        if (!reducedMotion) {
+          expect(replyTop(), closeTo(folded, 0.01));
+          await tester.pump(const Duration(milliseconds: 40));
+          expect(replyTop(), greaterThan(folded));
+          final opening = replyTop();
+          await tester.tap(header);
+          await tester.pump();
+          expect(replyTop(), closeTo(opening, 0.01));
+          await tester.pump(const Duration(milliseconds: 40));
+          expect(replyTop(), inExclusiveRange(folded, opening));
+          await tester.pumpAndSettle();
+          expect(replyTop(), closeTo(folded, 0.01));
+          await tester.tap(header);
+          await tester.pumpAndSettle();
+        }
+        expect(tester.getTopLeft(header).dy, closeTo(headerTop, 0.01));
+        expect(find.text('Command 2').hitTestable(), findsOneWidget);
+        expect(replyTop(), greaterThan(folded));
+        await tester.tap(header);
+        await tester.pump();
+        if (!reducedMotion) await tester.pumpAndSettle();
+        expect(replyTop(), closeTo(folded, 0.01));
+        expect(tester.getTopLeft(header).dy, closeTo(headerTop, 0.01));
+      },
+    );
+  }
 
   group('unread', () {
     ChatItem said(int seq, {String kind = 'text'}) => ChatItem(
@@ -2008,10 +2306,14 @@ IFS= read -r unused
       final position = tester
           .state<ScrollableState>(find.byType(Scrollable).first)
           .position;
-      // Near the foot, the last message still unread: the button stays,
-      // with its count.
-      position.jumpTo(position.maxScrollExtent - 250);
+      // Lay out the messages near the foot before using the sliver's
+      // measured extent. Its initial estimate includes the unread header.
+      position.jumpTo(position.maxScrollExtent - 800);
       await tester.pumpAndSettle();
+      // Near the foot, the last message is still unread.
+      position.jumpTo(position.maxScrollExtent - 290);
+      await tester.pumpAndSettle();
+      expect(find.text('Message 39').hitTestable(), findsNothing);
       expect(down, findsOneWidget);
       // At the foot, everything read: no button.
       position.jumpTo(position.maxScrollExtent);
@@ -2201,7 +2503,7 @@ IFS= read -r unused
     expect(top('begun late'), greaterThan(top('Found it.')));
     // Opened, the run shows it between the tools it came between.
     await tester.tap(find.text('Ran 3 tools'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(top('t2.dart'), lessThan(top('begun mid')));
     expect(top('begun mid'), lessThan(top('t3.dart')));
   });
@@ -2244,7 +2546,7 @@ IFS= read -r unused
             feed: feed,
             working: false,
             onAnswer: (_, _, _) {},
-            onSaid: (item, _, _) => tapped.add(item.id),
+            onMessage: (item, _, _) => tapped.add(item.id),
           ),
         ),
       ),
@@ -2535,6 +2837,7 @@ IFS= read -r unused
           mime: 'image/jpeg',
           size: 2202010,
           key: 'x/1',
+          shape: (width: 3024, height: 4032),
         ),
         Given(path: null, name: 'notes.txt', mime: 'text/plain'),
       ];
@@ -2544,7 +2847,6 @@ IFS= read -r unused
       expect(told, contains('- notes.txt: could not be fetched'));
       expect(withFiles('Just words', const []), 'Just words');
       expect(withFiles('  ', files), startsWith('[The user attached files'));
-
       final heard = _Heard();
       ClaudeTalk(
         claude,
@@ -2563,6 +2865,8 @@ IFS= read -r unused
           'mime': 'image/jpeg',
           'size': 2202010,
           'key': 'x/1',
+          'width': 3024,
+          'height': 4032,
         },
         {'name': 'notes.txt', 'mime': 'text/plain', 'size': 0},
       ]);
@@ -4848,9 +5152,12 @@ IFS= read -r unused
       String code,
       Widget home, {
       ThemeData? theme,
+      bool wide = false,
     }) async {
-      tester.view.physicalSize = const Size(960, 1920);
-      tester.view.devicePixelRatio = 3;
+      tester.view.physicalSize = wide
+          ? const Size(1240, 780)
+          : const Size(960, 1920);
+      tester.view.devicePixelRatio = wide ? 1 : 3;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         MaterialApp(
@@ -4863,11 +5170,497 @@ IFS= read -r unused
             GlobalCupertinoLocalizations.delegate,
           ],
           theme: theme ?? AppTheme.dark(AppAccent.presets.first),
-          home: home,
+          home: wide ? Desk(wide: true, child: home) : home,
         ),
       );
       await tester.pump(const Duration(milliseconds: 300));
     }
+
+    testWidgets('renames a chat from its header menu', (tester) async {
+      const id = 'rename-chat';
+      final row = <String, dynamic>{
+        'id': id,
+        'title': '',
+        'prompt': '',
+        'first_message_excerpt':
+            'First message from the chat composer\nMore details',
+        'agent': 'codex',
+        'mode': 'chat',
+        'state': 'ended',
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      };
+      final writes = <Map<String, dynamic>>[];
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+            disconnectOnEmptyChannelsAfter: Duration.zero,
+          ),
+          httpClient: MockClient((request) async {
+            Object result = const [];
+            if (request.url.pathSegments.last == 'chats') {
+              if (request.method == 'PATCH') {
+                expect(request.url.queryParameters['id'], 'eq.$id');
+                final fields = jsonDecode(request.body) as Map<String, dynamic>;
+                writes.add(fields);
+                row.addAll(fields);
+                result = row;
+              } else {
+                result = [row];
+              }
+            }
+            return http.Response(
+              jsonEncode(result),
+              200,
+              headers: {'content-type': 'application/json'},
+              request: request,
+            );
+          }),
+        ),
+      ))!;
+      final agents = Agents.instance
+        ..clientForTest = client
+        ..chats = [Chat.fromJson(row)];
+      addTearDown(() async {
+        agents
+          ..clientForTest = null
+          ..chats = const [];
+        await client.dispose();
+      });
+
+      final s = S.forCode('en');
+      final dialog = find.byType(Dialog);
+      final field = find.descendant(
+        of: dialog,
+        matching: find.byType(TextField),
+      );
+      Future<void> openRename() async {
+        await tester.tap(find.byTooltip(s.chatMore));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(s.chatRename));
+        await tester.pumpAndSettle();
+      }
+
+      await pump(tester, 'en', const ChatScreen(chat: id));
+      expect(find.text('First message from the chat composer'), findsOneWidget);
+      await openRename();
+      expect(
+        tester.widget<TextField>(field).decoration!.hintText,
+        'First message from the chat composer',
+      );
+      await tester.enterText(field, '  A shorter title  ');
+      await tester.tap(find.text(s.save));
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(find.byType(ChatScreen), findsOneWidget);
+      expect(find.text('A shorter title'), findsOneWidget);
+      expect(writes, [
+        {'title': 'A shorter title'},
+      ]);
+
+      await openRename();
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'A shorter title',
+      );
+      await tester.enterText(field, 'Discard this');
+      await tester.tap(find.text(s.cancel));
+      await tester.pumpAndSettle();
+      expect(find.text('A shorter title'), findsOneWidget);
+      expect(writes, hasLength(1));
+
+      await openRename();
+      await tester.enterText(field, ' ');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(find.text('First message from the chat composer'), findsOneWidget);
+      expect(writes.last, {'title': ''});
+      expect(writes, hasLength(2));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a right swipe reveals the stationary list or previous chat', (
+      tester,
+    ) async {
+      final now = DateTime.now();
+      Chat chat(String id, String title, {String? parent}) => Chat(
+        id: id,
+        title: title,
+        parentId: parent,
+        agent: 'claude',
+        workerId: 'desk',
+        state: ChatState.idle,
+        inChat: true,
+        updatedAt: now,
+      );
+      final agents = Agents.instance
+        ..signedInForTest = true
+        ..workers = [
+          AgentWorker(
+            id: 'desk',
+            name: 'Desk',
+            seenAt: now,
+            dirs: const [],
+            agents: const [AgentKind(id: 'claude', label: 'Claude')],
+          ),
+        ]
+        ..chats = [chat('p', 'Parent'), chat('c', 'Child', parent: 'p')]
+        ..talksForTest = ((id) => TalkFeed.held(id, [
+          for (var i = 1; i <= 20; i++)
+            ChatItem(
+              id: '$i',
+              seq: i,
+              kind: 'text',
+              body: {
+                'text': i == 20 ? '```\n${'long line ' * 20}\n```' : 'Reply $i',
+              },
+              at: now,
+            ),
+        ]));
+      addTearDown(() {
+        agents
+          ..signedInForTest = null
+          ..talksForTest = null
+          ..chats = const [];
+      });
+      await pump(tester, 'en', const AgentsScreen());
+
+      Future<void> open(String title) async {
+        await tester.tap(find.text(title));
+        await tester.pumpAndSettle();
+      }
+
+      String shownChat() =>
+          tester.widget<ChatScreen>(find.byType(ChatScreen)).chat;
+
+      double chatLeft() => tester.getTopLeft(find.byType(ChatScreen).last).dx;
+      final list = find.byType(AgentsScreen);
+
+      Future<void> swipeRight(Finder previousPage) async {
+        expect(
+          tester.widget<TalkView>(find.byType(TalkView).last).replyAction,
+          isNotNull,
+        );
+        final message = find
+            .textContaining(RegExp(r'^Reply \d+$'))
+            .hitTestable()
+            .first;
+        final finger = await tester.startGesture(tester.getCenter(message));
+        await finger.moveBy(const Offset(40, 0));
+        await tester.pump();
+        expect(chatLeft(), closeTo(40 - kTouchSlop, 0.1));
+        expect(tester.getTopLeft(previousPage).dx, 0);
+        await finger.moveBy(const Offset(100, 0));
+        await tester.pump();
+        const releasedAt = 140 - kTouchSlop;
+        expect(chatLeft(), closeTo(releasedAt, 0.1));
+        expect(tester.getTopLeft(previousPage).dx, 0);
+        await finger.up();
+        await tester.pump();
+        expect(chatLeft(), closeTo(releasedAt, 0.1));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(chatLeft(), inExclusiveRange(releasedAt, releasedAt + 8));
+        expect(tester.getTopLeft(previousPage).dx, 0);
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(chatLeft(), inExclusiveRange(releasedAt + 8, 320));
+        expect(tester.getTopLeft(previousPage).dx, 0);
+        await tester.pumpAndSettle();
+      }
+
+      await open('Child');
+      expect(shownChat(), 'c');
+      final code = find.byWidgetPredicate(
+        (widget) =>
+            widget is SingleChildScrollView &&
+            widget.scrollDirection == Axis.horizontal,
+      );
+      final codeScroll = tester.state<ScrollableState>(
+        find.descendant(of: code, matching: find.byType(Scrollable)),
+      );
+      final codeEnd = codeScroll.position.maxScrollExtent;
+      codeScroll.position.jumpTo(codeEnd);
+      await tester.pumpAndSettle();
+      await tester.dragFrom(tester.getCenter(code), const Offset(100, 0));
+      await tester.pumpAndSettle();
+      expect(codeScroll.position.pixels, lessThan(codeEnd));
+      expect(shownChat(), 'c');
+
+      final transcript = find.descendant(
+        of: find.byType(TalkView),
+        matching: find.byType(CustomScrollView),
+      );
+      final scroll = tester.widget<CustomScrollView>(transcript).controller!;
+      final initialOffset = scroll.offset;
+      await tester.dragFrom(const Offset(65, 320), const Offset(0, 170));
+      await tester.pumpAndSettle();
+      expect(scroll.offset, lessThan(initialOffset));
+
+      final short = await tester.startGesture(const Offset(65, 320));
+      await short.moveBy(const Offset(kTouchSlop - 1, 0));
+      await tester.pump();
+      expect(chatLeft(), 0);
+      await short.moveBy(const Offset(3, 0));
+      await tester.pump();
+      expect(chatLeft(), closeTo(2, 0.1));
+      await short.moveBy(const Offset(35 - kTouchSlop - 2, 0));
+      await tester.pump();
+      const shortRelease = 35 - kTouchSlop;
+      expect(chatLeft(), closeTo(shortRelease, 0.1));
+      await short.up();
+      await tester.pump();
+      expect(chatLeft(), closeTo(shortRelease, 0.1));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(chatLeft(), inExclusiveRange(0, shortRelease));
+      expect(tester.getTopLeft(list).dx, 0);
+      await tester.pumpAndSettle();
+      expect(chatLeft(), 0);
+      await tester.dragFrom(const Offset(220, 320), const Offset(-140, 0));
+      final returned = await tester.startGesture(const Offset(65, 320));
+      await returned.moveBy(const Offset(140, 0));
+      await tester.pump();
+      expect(chatLeft(), closeTo(140 - kTouchSlop, 0.1));
+      await returned.moveBy(const Offset(-130, 0));
+      await tester.pump();
+      expect(chatLeft(), 0);
+      await returned.up();
+      await tester.pumpAndSettle();
+      expect(chatLeft(), 0);
+
+      final cancelled = await tester.startGesture(const Offset(65, 320));
+      await cancelled.moveBy(const Offset(140, 0));
+      await tester.pump();
+      expect(chatLeft(), closeTo(140 - kTouchSlop, 0.1));
+      await cancelled.cancel();
+      await tester.pumpAndSettle();
+      expect(shownChat(), 'c');
+      expect(chatLeft(), 0);
+      await swipeRight(list);
+      expect(find.byType(AgentsScreen), findsOneWidget);
+
+      await open('Parent');
+      await open('Child');
+      expect(shownChat(), 'c');
+      await swipeRight(
+        find.byWidgetPredicate((w) => w is ChatScreen && w.chat == 'p'),
+      );
+      expect(shownChat(), 'p');
+      await swipeRight(list);
+      expect(find.byType(AgentsScreen), findsOneWidget);
+
+      final dispatcher = tester.platformDispatcher;
+      dispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+      await open('Child');
+      final reduced = await tester.startGesture(const Offset(65, 320));
+      await reduced.moveBy(const Offset(140, 0));
+      await tester.pump();
+      expect(chatLeft(), 0);
+      await reduced.up();
+      await tester.pumpAndSettle();
+      expect(list, findsOneWidget);
+    });
+
+    testWidgets('reactions can be set, replaced and removed from messages', (
+      tester,
+    ) async {
+      const id = 'chat-reactions';
+      final now = DateTime.now().toIso8601String();
+      final chat = {
+        'id': id,
+        'title': 'Reactions chat',
+        'agent': 'codex',
+        'mode': 'chat',
+        'state': 'finished',
+        'updated_at': now,
+      };
+      final rows = [
+        {
+          'id': 'reply',
+          'seq': 2,
+          'kind': 'text',
+          'body': {'text': 'Agent reply'},
+          'at': now,
+          'reaction': null,
+          'reaction_version': 0,
+        },
+        {
+          'id': 'u1',
+          'seq': 1,
+          'kind': 'user',
+          'body': {'text': 'Sent message'},
+          'at': now,
+          'reaction': null,
+          'reaction_version': 0,
+        },
+        {
+          'id': 'legacy',
+          'seq': 0,
+          'kind': 'text',
+          'body': {'text': 'Legacy reply'},
+          'at': now,
+        },
+      ];
+      final writes = <(String, String?)>[];
+      var fail = false;
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+            disconnectOnEmptyChannelsAfter: Duration.zero,
+          ),
+          httpClient: MockClient((request) async {
+            final table = request.url.pathSegments.last;
+            if (table == 'chat_items' && request.method == 'PATCH') {
+              final query = request.url.queryParameters;
+              expect(query['chat_id'], 'eq.$id');
+              final row = rows.singleWhere(
+                (row) => 'eq.${row['id']}' == query['id'],
+              );
+              final body = jsonDecode(request.body) as Map;
+              expect(body.keys, ['reaction']);
+              final emoji = body['reaction'] as String?;
+              if (fail) {
+                return http.Response(
+                  '{"message":"Unavailable"}',
+                  503,
+                  request: request,
+                );
+              }
+              writes.add((row['id'] as String, emoji));
+              row['reaction'] = emoji;
+              row['reaction_version'] = (row['reaction_version'] as int) + 1;
+              return http.Response(
+                jsonEncode({
+                  'reaction': emoji,
+                  'reaction_version': row['reaction_version'],
+                }),
+                200,
+                headers: {'content-type': 'application/json; charset=utf-8'},
+                request: request,
+              );
+            }
+            return http.Response(
+              jsonEncode(switch (table) {
+                'chat_items' => rows,
+                'chats' => [chat],
+                _ => [],
+              }),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+              request: request,
+            );
+          }),
+        ),
+      ))!;
+      final agents = Agents.instance
+        ..chats = [Chat.fromJson(chat)]
+        ..signedInForTest = true
+        ..clientForTest = client;
+      addTearDown(() async {
+        agents
+          ..chats = const []
+          ..signedInForTest = null
+          ..clientForTest = null;
+        await client.dispose();
+      });
+
+      final s = S.forCode('en');
+      final chip = find.byTooltip(s.chatReaction);
+      Future<void> tap(Finder finder) async {
+        await tester.tap(finder);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+
+      Future<void> pick(String emoji) => tap(
+        find.ancestor(
+          of: find.text(emoji),
+          matching: find.byWidgetPredicate(
+            (w) => w is IconButton && w.isSelected != null,
+          ),
+        ),
+      );
+
+      Future<void> open() async {
+        await pump(tester, 'en', const ChatScreen(chat: id));
+        await tester.runAsync(() async {
+          for (
+            var i = 0;
+            i < 10 && find.text('Agent reply').evaluate().isEmpty;
+            i++
+          ) {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+            await tester.pump();
+          }
+        });
+        expect(find.byType(TalkView), findsOneWidget);
+        expect(
+          tester.widget<TalkView>(find.byType(TalkView)).feed.items,
+          hasLength(3),
+        );
+      }
+
+      await open();
+      await tap(find.text('Legacy reply'));
+      expect(find.text('👍'), findsNothing);
+      expect(find.text(s.chatCopy), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      await tap(find.text('Agent reply'));
+      await pick('👍');
+      expect(chip, findsOneWidget);
+      await tap(chip);
+      await pick('❤️');
+      expect(
+        find.descendant(of: chip, matching: find.text('❤️')),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await open();
+      expect(
+        find.descendant(of: chip, matching: find.text('❤️')),
+        findsOneWidget,
+      );
+      await tap(chip);
+      await pick('❤️');
+      expect(chip, findsNothing);
+
+      await tester.tap(
+        find.text('Sent message'),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(s.chatCopy), findsOneWidget);
+      await pick('🎉');
+      expect(chip, findsOneWidget);
+      expect(writes, [
+        ('reply', '👍'),
+        ('reply', '❤️'),
+        ('reply', null),
+        ('u1', '🎉'),
+      ]);
+
+      fail = true;
+      await tap(chip);
+      await pick('👎');
+      expect(find.text(s.chatReactionFailed), findsOneWidget);
+      expect(
+        find.descendant(of: chip, matching: find.text('🎉')),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets('a saved Codex duplicate shows one weekly limit', (
       tester,
@@ -4941,6 +5734,85 @@ IFS= read -r unused
 
       await tester.pumpWidget(const SizedBox());
       foot.dispose();
+    });
+
+    testWidgets('subchat lines repaint when their colour changes', (
+      tester,
+    ) async {
+      final now = DateTime.now();
+      final agents = Agents.instance;
+      agents
+        ..signedInForTest = true
+        ..workers = [
+          AgentWorker(
+            id: 'w',
+            name: 'desk',
+            seenAt: now,
+            dirs: const [],
+            agents: const [AgentKind(id: 'claude', label: 'Claude')],
+          ),
+        ]
+        ..chats = [
+          Chat(
+            id: 'parent',
+            workerId: 'w',
+            agent: 'claude',
+            title: 'Parent chat',
+            state: ChatState.finished,
+            updatedAt: now,
+            projectColour: 'orange',
+          ),
+          Chat(
+            id: 'child',
+            workerId: 'w',
+            agent: 'claude',
+            title: 'Child chat',
+            state: ChatState.finished,
+            updatedAt: now,
+            parentId: 'parent',
+          ),
+        ];
+      final settings = SettingsProvider();
+      addTearDown(() {
+        settings.dispose();
+        Look.current = Look.defaults;
+        agents
+          ..signedInForTest = null
+          ..workers = const []
+          ..chats = const [];
+      });
+      await pump(
+        tester,
+        'en',
+        ChangeNotifierProvider.value(
+          value: settings,
+          child: const AgentsScreen(),
+        ),
+      );
+      final line = find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics &&
+            widget.properties.label == S.forCode('en').subchats &&
+            widget.child is CustomPaint,
+      );
+      expect(line, findsOneWidget);
+      final project = ListStyle.byId('orange').color.withValues(alpha: 0.7);
+      expect(line, paints..path(color: project));
+
+      const custom = Color(0xFF3366CC);
+      final look = Look.defaults.withColour(
+        Surface.subchatLines,
+        Brightness.dark,
+        custom,
+      );
+      await tester.runAsync(() => settings.update(look: look));
+      await tester.pump();
+      expect(line, paints..path(color: custom));
+
+      await tester.runAsync(() => settings.update(look: Look.defaults));
+      await tester.pump();
+      expect(line, paints..path(color: project));
+      await tester.pumpWidget(const SizedBox.shrink());
     });
 
     testWidgets('chat rows keep their height when usage appears', (
@@ -5050,6 +5922,12 @@ IFS= read -r unused
         matching: find.byType(InkWell),
       );
       expect(find.descendant(of: beta, matching: find.text('0')), findsNothing);
+      final otherRow = tester.widget(beta);
+      Agents.instance.unread.set('a', 7);
+      await tester.pumpAndSettle();
+      expect(find.text('7'), findsOneWidget);
+      expect(tester.widget(beta), same(otherRow));
+
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -5376,10 +6254,23 @@ IFS= read -r unused
                   'kind': 'text',
                   'body': {'text': 'Fetched reply'},
                 },
+                {
+                  'id': 'edited-reply',
+                  'seq': 0,
+                  'kind': 'text',
+                  'body': {'text': 'Earlier reply'},
+                  'reaction': '👍',
+                  'reaction_version': 1,
+                },
               ],
               _ => const [],
             };
-            return http.Response(jsonEncode(rows), 200, request: request);
+            return http.Response(
+              jsonEncode(rows),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+              request: request,
+            );
           }),
         ),
       ))!;
@@ -5416,13 +6307,28 @@ IFS= read -r unused
           'seq': 2,
           'kind': 'tool',
           'body': {'name': 'Shell', 'done': true, 'output': 'Finished'},
+        })
+        ..hearItem({
+          'id': 'edited-reply',
+          'seq': 0,
+          'kind': 'text',
+          'body': {'text': 'New version of the reply'},
         });
       await tester.pump();
       expect(find.text('Local message'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pump();
+      expect(
+        talk.feed.items.map((item) => item.text),
+        contains('Fetched reply'),
+      );
       expect(find.text('Fetched reply'), findsOneWidget);
       final tool = talk.feed.items.singleWhere((item) => item.id == 'tool');
+      final reply = talk.feed.items.singleWhere(
+        (item) => item.id == 'edited-reply',
+      );
+      expect(reply.text, 'New version of the reply');
+      expect(reply.reaction?.emoji, '👍');
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(client.realtime.disconnect);
       expect(tool.body, {'name': 'Shell', 'done': true, 'output': 'Finished'});
@@ -5434,6 +6340,21 @@ IFS= read -r unused
       const insets = FakeViewPadding(top: 90, bottom: 72);
       tester.view.viewPadding = insets;
       tester.view.padding = insets;
+      const ground = Color(0xFF1B2433);
+      const islandBase = Color(0x33111112);
+      const islandEffect = Color(0xCC233F60);
+      const messageBar = Color(0xFF542871);
+      final previousLook = Look.current;
+      Look.current = Look.defaults
+          .withColour(Surface.ground, Brightness.dark, ground)
+          .withColour(Surface.islands, Brightness.dark, islandBase)
+          .withColour(Surface.messageBar, Brightness.dark, messageBar)
+          .withEffects(Surface.islands, [
+            Effect(EffectKind.blur, const {'radius': 12.0}),
+            Effect(EffectKind.color, {'colour': islandEffect.toARGB32()}),
+            Effect(EffectKind.noise, const {'noise': 0.12}),
+          ]);
+      addTearDown(() => Look.current = previousLook);
       final now = DateTime.now();
       final agents = Agents.instance
         ..signedInForTest = true
@@ -5510,9 +6431,13 @@ IFS= read -r unused
       expect(topBounds.bottom, greaterThan(head.bottom));
       expect(bottomBounds.top, lessThan(fieldBounds.top));
       expect(bottomBounds.bottom, bottom);
-      for (final (fade, inner, edge) in [
-        (topFade, Alignment.bottomCenter, Alignment.topCenter),
-        (bottomFade, Alignment.topCenter, Alignment.bottomCenter),
+      final islands = Color.alphaBlend(
+        islandBase,
+        Color.alphaBlend(islandEffect, ground),
+      );
+      for (final (fade, inner, edge, colour) in [
+        (topFade, Alignment.bottomCenter, Alignment.topCenter, islands),
+        (bottomFade, Alignment.topCenter, Alignment.bottomCenter, messageBar),
       ]) {
         final paint = find.descendant(
           of: fade,
@@ -5522,12 +6447,11 @@ IFS= read -r unused
         final box =
             tester.widget<DecoratedBox>(paint).decoration as BoxDecoration;
         final gradient = box.gradient! as LinearGradient;
-        final grey = AppTheme.of(tester.element(paint)).panelHi;
         expect(gradient.begin, inner);
         expect(gradient.end, edge);
         expect(gradient.colors, [
-          grey.withValues(alpha: 0),
-          grey.withValues(alpha: 0.8),
+          colour.withValues(alpha: 0),
+          colour.withValues(alpha: 0.8),
         ]);
       }
 
@@ -5565,20 +6489,26 @@ IFS= read -r unused
       );
     });
 
-    Future<void> sendWhileAway(
+    Future<TalkFeed> sendWhileAway(
       WidgetTester tester, {
       int status = 201,
       Future<int>? answer,
+      bool workerOnline = false,
+      ChatState initialState = ChatState.running,
+      Map<String, Object?> Function()? readChat,
     }) async {
       final now = DateTime.now();
+      final feed = TalkFeed.held('away-talk', const []);
       final agents = Agents.instance
         ..signedInForTest = true
-        ..talksForTest = ((chat) => TalkFeed.held(chat, const []))
+        ..talksForTest = ((_) => feed)
         ..workers = [
           AgentWorker(
             id: 'worker',
             name: 'Desk',
-            seenAt: now.subtract(const Duration(minutes: 5)),
+            seenAt: workerOnline
+                ? now
+                : now.subtract(const Duration(minutes: 5)),
             dirs: const [],
             agents: const [AgentKind(id: 'claude', label: 'Claude')],
           ),
@@ -5591,7 +6521,7 @@ IFS= read -r unused
             workerId: 'worker',
             inChat: true,
             // Its worker went mid-turn: the row still says so.
-            state: ChatState.running,
+            state: initialState,
             updatedAt: now,
           ),
         ];
@@ -5613,6 +6543,15 @@ IFS= read -r unused
           'anon',
           authOptions: const AuthClientOptions(autoRefreshToken: false),
           httpClient: MockClient((request) async {
+            if (request.method == 'GET' && readChat != null) {
+              return http.Response(
+                jsonEncode([
+                  if (request.url.path == '/rest/v1/chats') readChat(),
+                ]),
+                200,
+                request: request,
+              );
+            }
             if (request.url.path == '/rest/v1/chat_in') {
               final row = jsonDecode(request.body) as Map<String, dynamic>;
               if (row['kind'] == 'line') sent.add(row);
@@ -5642,6 +6581,81 @@ IFS= read -r unused
       });
       await tester.pump();
       if (answer == null) expect(sent.map((r) => r['data']), ['Still there?']);
+      return feed;
+    }
+
+    for (final accepted in [true, false]) {
+      testWidgets(
+        'Send replaces Finished immediately and handles ${accepted ? 'a missed final broadcast' : 'a failed insert'}',
+        (tester) async {
+          final response = Completer<int>();
+          final row = <String, Object?>{
+            'id': 'away-talk',
+            'agent': 'claude',
+            'title': 'Left working',
+            'worker_id': 'worker',
+            'mode': 'chat',
+            'state': 'finished',
+          };
+          final feed = await sendWhileAway(
+            tester,
+            answer: response.future,
+            workerOnline: true,
+            initialState: ChatState.finished,
+            readChat: () => row,
+          );
+          final s = S.forCode('en');
+          Finder status(String label) =>
+              find.textContaining(label, findRichText: true);
+          expect(status(s.chatFinished), findsNothing);
+          expect(status(s.chatSending), findsOneWidget);
+          expect(find.byTooltip(s.chatSending), findsOneWidget);
+
+          await tester.runAsync(() async {
+            response.complete(accepted ? 201 : 400);
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          });
+          await tester.pump();
+          expect(status(s.chatSending), findsNothing);
+          if (accepted) {
+            expect(status(s.chatFinished), findsNothing);
+            expect(status(s.chatMessageQueued), findsOneWidget);
+            expect(find.byTooltip(s.chatMessageQueued), findsOneWidget);
+            // The live worker state arrives before the persistent chat row.
+            feed.state.value = 'running';
+            await tester.pump();
+            expect(status('${s.chatRunning} · '), findsOneWidget);
+            expect(status(s.chatMessageQueued), findsNothing);
+            expect(find.byTooltip(s.chatInterrupt), findsOneWidget);
+
+            final agents = Agents.instance;
+            final before = agents.chat('away-talk')!.updatedAt;
+            Future<void> refreshAt(DateTime at) async {
+              row['updated_at'] = at.toUtc().toIso8601String();
+              await tester.runAsync(agents.load);
+              await tester.pump();
+            }
+
+            // A read of the same row must leave the live state in place.
+            await refreshAt(before);
+            expect(status('${s.chatRunning} · '), findsOneWidget);
+            expect(find.byTooltip(s.chatInterrupt), findsOneWidget);
+
+            // Both the persisted Running row and Finished broadcast were
+            // missed. The newer row reports the same state as at the tap.
+            await refreshAt(before.add(const Duration(seconds: 1)));
+            expect(status('${s.chatRunning} · '), findsNothing);
+            expect(status(s.chatFinished), findsOneWidget);
+            expect(find.byTooltip(s.chatInterrupt), findsNothing);
+            expect(find.byTooltip(s.chatSendNow), findsOneWidget);
+          } else {
+            expect(status(s.chatFinished), findsOneWidget);
+            expect(status(s.chatSendFailed), findsOneWidget);
+            expect(find.text('Still there?'), findsOneWidget);
+          }
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
     }
 
     testWidgets('sends to a chat whose worker is away, and says it waits', (
@@ -6091,11 +7105,19 @@ IFS= read -r unused
       expect(find.byTooltip(s.chatSendNow), findsOneWidget);
 
       await tester.tap(find.text(photo.name));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
 
       final viewer = find.byType(InteractiveViewer);
-      final image = find.descendant(of: viewer, matching: find.byType(Image));
-      expect(tester.widget<Image>(image).image, FileImage(copy));
+      final image = find.descendant(
+        of: viewer,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Image && widget.semanticLabel == photo.name,
+        ),
+      );
+      final fitted = tester.widget<Image>(image).image as ResizeImage;
+      expect(fitted.imageProvider, FileImage(copy));
+      expect(fitted.policy, ResizeImagePolicy.fit);
       expect(
         find.descendant(
           of: find.byType(Dialog),
@@ -6173,7 +7195,7 @@ IFS= read -r unused
       await tester.tap(find.text(s.cancel));
       await tester.pumpAndSettle();
 
-      // Claimed by its worker: still editable, no longer to be started.
+      // Queued for its worker: still editable, no longer to be started.
       agents.chats = [chat(ChatState.asked)];
       await agents.load();
       await tester.pump();
@@ -6203,6 +7225,7 @@ IFS= read -r unused
       // What reached the server, in order: input left for the worker and
       // changes to the chat's row.
       final sent = <String>[];
+      final startSaved = Completer<void>();
       final client = (await tester.runAsync(
         () async => SupabaseClient(
           'https://example.invalid',
@@ -6227,6 +7250,7 @@ IFS= read -r unused
               if (fields.containsKey('state')) {
                 expect(request.url.queryParameters['state'], 'eq.waiting');
                 sent.add('state ${fields['state']}');
+                await startSaved.future;
               } else {
                 expect(
                   request.url.queryParameters['state'],
@@ -6336,19 +7360,155 @@ IFS= read -r unused
       expect(said('And go'), findsOneWidget);
       expect(find.byTooltip(s.chatSendNow), findsNothing);
       await tester.tap(find.byKey(const ValueKey('heldStart')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('heldStart')), findsNothing);
+      expect(find.byTooltip(s.chatAsked), findsOneWidget);
+      expect(agents.chat(id)?.state, ChatState.waiting);
+      startSaved.complete();
       await settle();
       expect(sent, ['line One more', 'line And go', 'state new']);
       expect(agents.chat(id)?.state, ChatState.asked);
-      // Asked of its worker: nothing left to start, still to be written to.
       expect(find.byKey(const ValueKey('heldStart')), findsNothing);
-      expect(find.byTooltip(s.chatSendNow), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      final status = find.textContaining(
+        s.chatStartRequested,
+        findRichText: true,
+      );
+      expect(status, findsOneWidget);
+      final queued = find.byTooltip(s.chatStartRequested);
+      expect(queued, findsOneWidget);
+
+      // The queued state remains visible while the worker has yet to claim it.
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pumpAndSettle();
+      expect(status, findsOneWidget);
+      expect(queued, findsOneWidget);
+      expect(find.byKey(const ValueKey('heldStart')), findsNothing);
+      await tester.tap(queued, warnIfMissed: false);
+      expect(sent, ['line One more', 'line And go', 'state new']);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pump(tester, 'en', const ChatScreen(chat: id));
+      expect(queued, findsOneWidget);
+      await tester.enterText(field, 'While queued');
+      await tester.pump();
+      expect(status, findsOneWidget);
+      await tester.tap(find.byTooltip(s.chatSendNow));
+      await settle();
+      expect(sent, [
+        'line One more',
+        'line And go',
+        'state new',
+        'line While queued',
+      ]);
+      expect(queued, findsOneWidget);
+
+      row['state'] = 'running';
+      await tester.runAsync(agents.load);
+      await tester.pump();
+      expect(agents.chat(id)?.state, ChatState.running);
+      expect(queued, findsNothing);
+      expect(status, findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    for (final outcome in ['finished', 'waiting', 'rejected']) {
+      testWidgets(
+        'Stop acknowledges the tap when the request outcome is $outcome',
+        (tester) async {
+          const id = 'stop-feedback';
+          final accepted = outcome != 'rejected';
+          final s = S.forCode('en');
+          final feed = TalkFeed.held(id, const []);
+          final agents = Agents.instance
+            ..talksForTest = ((_) => feed)
+            ..chats = [
+              Chat(
+                id: id,
+                agent: 'codex',
+                inChat: true,
+                state: ChatState.running,
+                updatedAt: DateTime.now(),
+              ),
+            ];
+          await pump(tester, 'en', const ChatScreen(chat: id));
+          final saved = Completer<void>();
+          final commands = <String>[];
+          final client = (await tester.runAsync(
+            () async => SupabaseClient(
+              'https://example.invalid',
+              'anon',
+              authOptions: const AuthClientOptions(autoRefreshToken: false),
+              httpClient: MockClient((request) async {
+                expect(request.url.path, '/rest/v1/chat_in');
+                commands.add(jsonDecode(request.body)['kind'] as String);
+                await saved.future;
+                return http.Response(
+                  '',
+                  accepted ? 201 : 400,
+                  request: request,
+                );
+              }),
+            ),
+          ))!;
+          agents.clientForTest = client;
+          addTearDown(() async {
+            agents
+              ..talksForTest = null
+              ..clientForTest = null
+              ..chats = const [];
+            await client.dispose();
+          });
+
+          final stop = find.byTooltip(s.chatInterrupt);
+          await tester.tap(stop);
+          await tester.pump();
+          final pending = find.byTooltip(s.chatStopping);
+          expect(stop, findsNothing);
+          expect(pending, findsOneWidget);
+          await tester.tap(pending, warnIfMissed: false);
+          expect(commands, ['interrupt']);
+
+          saved.complete();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          if (accepted) {
+            expect(find.byTooltip(s.chatStopRequested), findsOneWidget);
+            expect(find.text(s.chatStopRequested), findsOneWidget);
+            expect(stop, findsNothing);
+            await tester.enterText(find.byType(TextField), 'Next message');
+            await tester.pump();
+            expect(find.byTooltip(s.chatSendNow), findsOneWidget);
+            await tester.enterText(find.byType(TextField), '');
+            if (outcome == 'finished') {
+              feed.state.value = 'your_turn';
+              await tester.pump();
+              expect(find.byTooltip(s.chatStopRequested), findsNothing);
+              expect(find.byTooltip(s.chatSendNow), findsOneWidget);
+            } else {
+              await tester.pump(const Duration(seconds: 10));
+              expect(find.byTooltip(s.chatStopRequested), findsNothing);
+              expect(stop, findsOneWidget);
+            }
+          } else {
+            expect(find.text(s.chatStopRequestFailed), findsOneWidget);
+            expect(stop, findsOneWidget);
+          }
+          expect(commands, ['interrupt']);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
 
     Future<void> openBegun(
       WidgetTester tester, {
       List<Map<String, dynamic>> items = const [],
       String id = 'begun-chat',
+      List<String>? sent,
+      FutureOr<bool> Function()? refuseSend,
+      List<Attachment> files = const [],
+      FutureOr<http.Response?> Function(http.Request)? respond,
+      bool wide = false,
     }) async {
       final agents = Agents.instance;
       final row = {
@@ -6362,8 +7522,8 @@ IFS= read -r unused
         'created_at': DateTime.now().toIso8601String(),
         'updated_at': DateTime.now().toIso8601String(),
       };
-      final client = (await tester.runAsync(
-        () async => SupabaseClient(
+      final client = (await tester.runAsync(() async {
+        final client = SupabaseClient(
           'https://example.invalid',
           'anon',
           authOptions: const AuthClientOptions(autoRefreshToken: false),
@@ -6372,7 +7532,21 @@ IFS= read -r unused
             disconnectOnEmptyChannelsAfter: Duration.zero,
           ),
           httpClient: MockClient((request) async {
+            if (respond != null) {
+              final response = await respond(request);
+              if (response != null) return response;
+            }
             final table = request.url.pathSegments.last;
+            if (table == 'chat_in' && request.method == 'POST') {
+              sent?.add(jsonDecode(request.body)['data'] as String);
+              if (await refuseSend?.call() == true) {
+                return http.Response(
+                  '{"message":"Unavailable"}',
+                  503,
+                  request: request,
+                );
+              }
+            }
             return http.Response(
               jsonEncode(switch (table) {
                 'chats' => [row],
@@ -6383,8 +7557,18 @@ IFS= read -r unused
               request: request,
             );
           }),
-        ),
-      ))!;
+        );
+        if (files.isNotEmpty) {
+          await client.auth.recoverSession(
+            jsonEncode({
+              'access_token': 'token',
+              'token_type': 'bearer',
+              'user': {'id': 'me'},
+            }),
+          );
+        }
+        return client;
+      }))!;
       agents
         ..clientForTest = client
         ..chats = [Chat.fromJson(row)];
@@ -6394,7 +7578,12 @@ IFS= read -r unused
           ..chats = const [];
         await client.dispose();
       });
-      await pump(tester, 'en', ChatScreen(chat: id));
+      await pump(
+        tester,
+        'en',
+        ChatScreen(chat: id, files: files),
+        wide: wide,
+      );
       // Running, it shows a spinner that never settles.
       for (var i = 0; i < 3; i++) {
         await tester.runAsync(
@@ -6407,8 +7596,723 @@ IFS= read -r unused
     Finder saidInTalk(String text) =>
         find.descendant(of: find.byType(TalkView), matching: find.text(text));
 
-    testWidgets('draws the send button on its own surface, the accent over it '
-        'once written', (tester) async {
+    final draftField = find.byType(TextField);
+
+    TextEditingController draftOf(WidgetTester tester) =>
+        tester.widget<TextField>(draftField).controller!;
+
+    Future<void> formatSelection(
+      WidgetTester tester,
+      String words,
+      String action,
+    ) async {
+      final draft = draftOf(tester);
+      final start = draft.text.indexOf(words);
+      draft.selection = TextSelection(
+        baseOffset: start,
+        extentOffset: start + words.length,
+      );
+      final editable = tester.state<EditableTextState>(
+        find.byType(EditableText),
+      );
+      editable.showToolbar();
+      await tester.pump();
+      final toolbar = tester.widget<AdaptiveTextSelectionToolbar>(
+        find.byType(AdaptiveTextSelectionToolbar),
+      );
+      toolbar.buttonItems!
+          .singleWhere((item) => item.label == action)
+          .onPressed!();
+      await tester.pump();
+    }
+
+    Future<void> sendDraft(WidgetTester tester) async {
+      await tester.tap(find.byTooltip(S.forCode('en').chatSendNow));
+      for (var i = 0; i < 3; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    testWidgets('a left swipe quotes the message and keeps the draft', (
+      tester,
+    ) async {
+      const id = 'swipe-to-reply';
+      const incoming = 'Which option should I use?';
+      const outgoing = 'Show me the options';
+      const draft = 'Use the second option.';
+      final sent = <String>[];
+      await openBegun(
+        tester,
+        id: id,
+        sent: sent,
+        items: [
+          {
+            'id': 'u1',
+            'seq': 1,
+            'kind': 'user',
+            'body': {'text': outgoing},
+          },
+          {
+            'id': 'a1',
+            'seq': 2,
+            'kind': 'text',
+            'body': {'text': incoming},
+          },
+          {
+            'id': 'a2',
+            'seq': 3,
+            'kind': 'text',
+            'body': {'text': '```\n${'long line ' * 20}\n```'},
+          },
+        ],
+      );
+      final quote = Agents.instance.replyDraftOf(id);
+      final agent = saidInTalk(incoming);
+      final center = tester.getCenter(agent);
+      final code = find.byWidgetPredicate(
+        (widget) =>
+            widget is SingleChildScrollView &&
+            widget.scrollDirection == Axis.horizontal,
+      );
+      final codeScroll = tester.state<ScrollableState>(
+        find.descendant(of: code, matching: find.byType(Scrollable)),
+      );
+      await tester.drag(code, const Offset(-100, 0));
+      await tester.pump();
+      expect(codeScroll.position.pixels, greaterThan(0));
+      expect(quote.value, isNull);
+
+      await tester.drag(agent, const Offset(-32, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(quote.value, isNull);
+
+      final cancelled = await tester.startGesture(center);
+      await cancelled.moveBy(const Offset(-80, 0));
+      await tester.pump();
+      expect(tester.getCenter(agent).dx, lessThan(center.dx));
+      expect(quote.value, isNull);
+      await cancelled.cancel();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(quote.value, isNull);
+      expect(tester.getCenter(agent).dx, center.dx);
+
+      await tester.enterText(draftField, draft);
+      await tester.drag(saidInTalk(outgoing), const Offset(-80, 0));
+      await tester.pump();
+      expect(quote.value, outgoing);
+      expect(draftOf(tester).text, draft);
+
+      tester.widget<TextField>(draftField).focusNode!.unfocus();
+      await tester.pump();
+      await tester.drag(agent, const Offset(-80, 0));
+      await tester.pump();
+      expect(quote.value, incoming);
+      expect(draftOf(tester).text, draft);
+      expect(tester.widget<TextField>(draftField).focusNode!.hasFocus, isTrue);
+      await sendDraft(tester);
+      expect(sent, ['> $incoming\n\n$draft']);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets(
+      'a legacy agent bubble can be quoted, canceled and sent again',
+      (tester) async {
+        final s = S.forCode('en');
+        final sent = <String>[];
+        var refuseSend = true;
+        final at = DateTime.now().toIso8601String();
+        const question = 'Which option should I use?';
+        const response = 'Use the second option.';
+        await openBegun(
+          tester,
+          id: 'reply-to-agent',
+          sent: sent,
+          refuseSend: () => refuseSend,
+          items: [
+            {
+              'id': 'u1',
+              'seq': 1,
+              'kind': 'user',
+              'at': at,
+              'body': {'text': 'Show me the options'},
+            },
+            {
+              'id': 'a1',
+              'seq': 2,
+              'kind': 'text',
+              'at': at,
+              'body': {'text': '$question\nI found three.'},
+            },
+          ],
+        );
+        final agent = saidInTalk('$question\nI found three.');
+        final outgoing = saidInTalk('Show me the options');
+        final incomingBubble = find.ancestor(
+          of: agent,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is SurfaceBox && widget.surface == Surface.chatCards,
+          ),
+        );
+        final outgoingBubble = find.ancestor(
+          of: outgoing,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is SurfaceBox && widget.surface == Surface.bubble,
+          ),
+        );
+        expect(incomingBubble, findsOneWidget);
+        expect(outgoingBubble, findsOneWidget);
+        expect(
+          tester.getRect(incomingBubble).left,
+          lessThan(tester.getRect(outgoingBubble).left),
+        );
+
+        Future<void> reply() async {
+          await tester.tap(agent);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(find.text(s.chatCopy), findsOneWidget);
+          await tester.tap(find.text(s.chatReply));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(find.text(question), findsOneWidget);
+          expect(
+            tester.widget<TextField>(draftField).focusNode!.hasFocus,
+            isTrue,
+          );
+        }
+
+        await tester.enterText(draftField, response);
+        await reply();
+        expect(draftOf(tester).text, response);
+        final cancel = MaterialLocalizations.of(
+          tester.element(draftField),
+        ).cancelButtonLabel;
+        await tester.tap(find.byTooltip(cancel));
+        await tester.pump();
+        expect(find.text(question), findsNothing);
+        expect(draftOf(tester).text, response);
+
+        await reply();
+        const delivery = '> $question\n> I found three.\n\n$response';
+        await sendDraft(tester);
+        expect(sent, [delivery]);
+        expect(find.text(s.chatSendFailed), findsOneWidget);
+        expect(find.text(question), findsOneWidget);
+        expect(draftOf(tester).text, response);
+        ScaffoldMessenger.of(tester.element(draftField)).hideCurrentSnackBar();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        refuseSend = false;
+        await sendDraft(tester);
+        expect(sent, [delivery, delivery]);
+        expect(draftOf(tester).text, isEmpty);
+        expect(find.text(s.chatReply), findsNothing);
+        expect(saidInTalk(response), findsOneWidget);
+        expect(saidInTalk('$question\nI found three.'), findsNWidgets(2));
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets('a delayed reply failure keeps the newer quote and draft', (
+      tester,
+    ) async {
+      final s = S.forCode('en');
+      final failure = Completer<bool>();
+      final sent = <String>[];
+      var firstSend = true;
+      const a = 'Question about the first file';
+      const b = 'Question about the second file';
+      const answerA = 'Use the old version.';
+      const answerB = 'Use the new version.';
+      await openBegun(
+        tester,
+        id: 'delayed-reply-failure',
+        sent: sent,
+        refuseSend: () {
+          if (!firstSend) return false;
+          firstSend = false;
+          return failure.future;
+        },
+        items: [
+          for (final (i, question) in [a, b].indexed)
+            {
+              'id': 'question-$i',
+              'seq': i + 1,
+              'kind': 'text',
+              'body': {'text': question},
+            },
+        ],
+      );
+
+      Future<void> replyTo(String question, String answer) async {
+        await tester.tap(saidInTalk(question));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.text(s.chatReply));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.enterText(draftField, answer);
+        await tester.pump();
+      }
+
+      await replyTo(a, answerA);
+      await sendDraft(tester);
+      const first = '> $a\n\n$answerA';
+      const second = '> $b\n\n$answerB';
+      expect(sent, [first]);
+
+      await replyTo(b, answerB);
+      await tester.runAsync(() async {
+        failure.complete(true);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump();
+      expect(draftOf(tester).text, answerB);
+      expect(Agents.instance.replyDraftOf('delayed-reply-failure').value, b);
+      expect(find.text(answerA), findsOneWidget);
+      expect(find.text(s.chatSendFailed), findsOneWidget);
+
+      ScaffoldMessenger.of(tester.element(draftField)).hideCurrentSnackBar();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byTooltip(s.chatRetrySend));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      expect(sent, [first, first]);
+      expect(find.byTooltip(s.chatRetrySend), findsNothing);
+      expect(draftOf(tester).text, answerB);
+      expect(Agents.instance.replyDraftOf('delayed-reply-failure').value, b);
+
+      await sendDraft(tester);
+      expect(sent, [first, first, second]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a delayed attachment upload keeps the quote through retry', (
+      tester,
+    ) async {
+      final s = S.forCode('en');
+      const id = 'delayed-attachment-reply';
+      const a = 'Attach the first file';
+      const b = 'Attach the second file';
+      const caption = 'Here is the first file.';
+      const next = 'A follow-up for the first file.';
+      const attachment = Attachment(
+        file: 'picked/example.txt',
+        name: 'example.txt',
+        mime: 'text/plain',
+        size: 7,
+      );
+      final files = Attachments.instance;
+      final originalDir = files.dir;
+      final temp = Directory.systemTemp.createTempSync('caldo_reply_upload');
+      files.dir = temp.path;
+      final copy = files.fileOf(attachment)!
+        ..createSync(recursive: true)
+        ..writeAsStringSync('example');
+      addTearDown(() {
+        files.dir = originalDir;
+        if (copy.existsSync()) copy.deleteSync();
+        if (copy.parent.existsSync()) copy.parent.deleteSync();
+        temp.deleteSync();
+      });
+
+      final uploads = [Completer<http.Response>(), Completer<http.Response>()];
+      final started = [Completer<void>(), Completer<void>()];
+      final deliveries = <Map<String, dynamic>>[];
+      var attempts = 0;
+      const storagePath = '/storage/v1/object/chat-files/me/$id/picked';
+      await openBegun(
+        tester,
+        id: id,
+        files: const [attachment],
+        items: [
+          for (final (i, question) in [a, b].indexed)
+            {
+              'id': 'message-$i',
+              'seq': i + 1,
+              'kind': 'text',
+              'body': {'text': question},
+            },
+        ],
+        respond: (request) {
+          if (request.method == 'POST' && request.url.path == storagePath) {
+            final i = attempts++;
+            started[i].complete();
+            return uploads[i].future;
+          }
+          if (request.method == 'POST' &&
+              request.url.path == '/rest/v1/chat_in') {
+            deliveries.add(jsonDecode(request.body) as Map<String, dynamic>);
+          }
+          return null;
+        },
+      );
+
+      Future<void> openMenu(String message) async {
+        await tester.tap(saidInTalk(message));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+
+      await openMenu(a);
+      await tester.tap(find.text(s.chatReply));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.enterText(draftField, caption);
+      await tester.pump();
+      final cancel = find.byTooltip(
+        MaterialLocalizations.of(tester.element(draftField)).cancelButtonLabel,
+      );
+      final cancelButton = find.ancestor(
+        of: cancel,
+        matching: find.byType(IconButton),
+      );
+
+      await sendDraft(tester);
+      await tester.runAsync(
+        () => started[0].future.timeout(const Duration(seconds: 5)),
+      );
+      expect(deliveries, isEmpty);
+      expect(tester.widget<IconButton>(cancelButton).onPressed, isNull);
+      await openMenu(b);
+      expect(find.text(s.chatCopy), findsOneWidget);
+      // The reply preview still says Reply. The menu offers no Reply action.
+      expect(find.widgetWithText(ListTile, s.chatReply), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.drag(saidInTalk(b), const Offset(-80, 0));
+      await tester.pump();
+      expect(Agents.instance.replyDraftOf(id).value, a);
+
+      await tester.runAsync(() async {
+        uploads[0].complete(http.Response('{"message":"Unavailable"}', 500));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump();
+      expect(find.text(s.chatFilesFailed), findsOneWidget);
+      expect(deliveries, isEmpty);
+      expect(copy.existsSync(), isTrue);
+      expect(find.text(attachment.name), findsOneWidget);
+      expect(draftOf(tester).text, caption);
+      expect(Agents.instance.replyDraftOf(id).value, a);
+      expect(tester.widget<IconButton>(cancelButton).onPressed, isNotNull);
+      ScaffoldMessenger.of(tester.element(draftField)).hideCurrentSnackBar();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      await sendDraft(tester);
+      await tester.runAsync(
+        () => started[1].future.timeout(const Duration(seconds: 5)),
+      );
+      await tester.enterText(draftField, next);
+      await tester.runAsync(() async {
+        uploads[1].complete(http.Response('{"Key":"me/$id/picked"}', 200));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump();
+      expect(deliveries.single['data'], '> $a\n\n$caption');
+      expect(deliveries.single['files'], [
+        {
+          'key': '$id/picked',
+          'name': attachment.name,
+          'mime': attachment.mime,
+          'size': attachment.size,
+        },
+      ]);
+      expect(find.byTooltip(s.delete), findsNothing);
+      expect(draftOf(tester).text, next);
+      expect(Agents.instance.replyDraftOf(id).value, a);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    for (final reducedMotion in [false, true]) {
+      testWidgets(
+        'sending moves the draft into its bubble with reduced motion $reducedMotion',
+        (tester) async {
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              FakeAccessibilityFeatures(disableAnimations: reducedMotion);
+          addTearDown(
+            tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+          );
+          await openBegun(tester, id: 'lift-message-$reducedMotion');
+          tester.view.viewInsets = FakeViewPadding(
+            bottom: 180 * tester.view.devicePixelRatio,
+          );
+          const words = 'Lift this draft';
+          await tester.enterText(draftField, words);
+          await tester.pump();
+          final draft = tester.getTopLeft(draftField);
+          await tester.tap(find.byTooltip(S.forCode('en').chatSendNow));
+          await tester.pump();
+
+          final message = saidInTalk(words);
+          expect(message, findsOneWidget);
+          expect(draftOf(tester).text, isEmpty);
+          final start = tester.getTopLeft(message);
+          await tester.pump(const Duration(milliseconds: 60));
+          final midway = tester.getTopLeft(message);
+          await tester.pump(const Duration(milliseconds: 150));
+          final rest = tester.getTopLeft(message);
+          if (reducedMotion) {
+            expect(start, rest);
+            expect(midway, rest);
+          } else {
+            expect(start.dx, closeTo(draft.dx + 16, 1));
+            expect(start.dy, closeTo(draft.dy + 14, 1));
+            expect(midway.dx, greaterThan(start.dx));
+            expect(midway.dx, lessThan(rest.dx));
+            expect(midway.dy, lessThan(start.dy));
+            expect(midway.dy, greaterThan(rest.dy));
+          }
+          expect(rest.dy, lessThan(tester.getTopLeft(draftField).dy));
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
+
+    testWidgets(
+      'wide Linux chat floats its composer and Enter sends',
+      (tester) async {
+        const ground = Color(0xFF1B2433);
+        const messageBar = Color(0x80542871);
+        final previousLook = Look.current;
+        Look.current = Look.defaults
+            .withColour(Surface.ground, Brightness.dark, ground)
+            .withColour(Surface.messageBar, Brightness.dark, messageBar)
+            .withEffects(Surface.messageBar, const []);
+        addTearDown(() => Look.current = previousLook);
+        final sent = <String>[];
+        await openBegun(tester, id: 'linux-composer', sent: sent, wide: true);
+
+        final talk = find.byType(TalkView);
+        final view = find.descendant(
+          of: talk,
+          matching: find.byType(CustomScrollView),
+        );
+        final screen = tester.getRect(find.byType(ChatScreen));
+        final fade = find.byWidgetPredicate(
+          (w) => w is EdgeFade && w.surface == Surface.messageBar,
+        );
+        expect(tester.widget<TalkView>(talk).bottomOverlap, greaterThan(0));
+        expect(tester.getRect(view).bottom, closeTo(screen.bottom, 1));
+        expect(tester.getRect(fade).bottom, screen.bottom);
+        expect(
+          tester.getRect(fade).top,
+          lessThan(tester.getRect(draftField).top),
+        );
+        final paint = find.descendant(
+          of: fade,
+          matching: find.byType(DecoratedBox),
+        );
+        final decoration =
+            tester.widget<DecoratedBox>(paint).decoration as BoxDecoration;
+        final tint = Color.alphaBlend(messageBar, ground);
+        expect((decoration.gradient! as LinearGradient).colors, [
+          tint.withValues(alpha: 0),
+          tint.withValues(alpha: 0.8),
+        ]);
+        expect(paint.hitTestable(), findsNothing);
+        expect(find.byType(Island), findsNWidgets(3));
+        expect(
+          tester
+              .widgetList<Island>(find.byType(Island))
+              .every((i) => i.onGround),
+          isTrue,
+        );
+
+        await tester.enterText(draftField, 'From Linux');
+        await tester.runAsync(() async {
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        });
+        await tester.pump();
+        expect(sent, ['From Linux']);
+        expect(draftOf(tester).text, isEmpty);
+        expect(saidInTalk('From Linux'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+
+    testWidgets('formats a selected chat draft and sends its Markdown', (
+      tester,
+    ) async {
+      final sent = <String>[];
+      await openBegun(tester, id: 'formatted-draft', sent: sent);
+      await tester.enterText(draftField, 'Please review this');
+      await formatSelection(tester, 'review', S.forCode('en').chatBold);
+      final controller = draftOf(tester);
+      expect(controller.text, 'Please **review** this');
+      expect(controller.selection.textInside(controller.text), 'review');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyI);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(controller.text, 'Please ***review*** this');
+
+      await sendDraft(tester);
+      expect(sent, ['Please ***review*** this']);
+      expect(controller.text, isEmpty);
+      final words = tester.widget<Text>(saidInTalk('Please review this'));
+      final emphasis = textRuns(
+        words.textSpan,
+      ).singleWhere((run) => run.$1 == 'review').$2;
+      expect(emphasis.fontWeight, FontWeight.w700);
+      expect(emphasis.fontStyle, FontStyle.italic);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    for (final (label, original, source) in [
+      ('an interior backtick', 'a`b', '``a`b``'),
+      ('backticks at the edges', '`a``', '``` `a`` ```'),
+      ('backticks across lines', 'a`b\n``c', '``a`b``\n``` ``c ```'),
+    ]) {
+      testWidgets('renders code with $label after composing and sending', (
+        tester,
+      ) async {
+        final sent = <String>[];
+        await openBegun(tester, id: 'code-$label', sent: sent);
+        await tester.enterText(draftField, original);
+        await formatSelection(tester, original, S.forCode('en').chatCode);
+        expect(draftOf(tester).text, source);
+        await sendDraft(tester);
+        expect(sent, [source]);
+        final bubble = tester.widget<Text>(saidInTalk(original));
+        expect([
+          for (final (text, style) in textRuns(bubble.textSpan))
+            if (style.fontFamily == MarkdownText.mono) text,
+        ], original.split('\n'));
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    for (final (label, bold, selected, following, source, styled) in [
+      (
+        'a leading tilde',
+        false,
+        '~5 minutes',
+        '\nStill here',
+        '~~\\~5 minutes~~\nStill here',
+        '~5 minutes',
+      ),
+      ('an asterisk on its own line', true, '*', '', r'**\***', '*'),
+      (
+        'tildes across lines',
+        false,
+        '~first\nlast~',
+        '',
+        '~~\\~first~~\n~~last\\~~~',
+        '~first\nlast~',
+      ),
+      (
+        'an escaped asterisk',
+        true,
+        r'already \*',
+        '',
+        r'**already \***',
+        'already *',
+      ),
+      ('a trailing backslash', true, r'path\', '', r'**path\\**', r'path\'),
+    ]) {
+      testWidgets('formats $label without hiding it', (tester) async {
+        final sent = <String>[];
+        final s = S.forCode('en');
+        final original = '$selected$following';
+        await openBegun(tester, id: 'literal-delimiter', sent: sent);
+        await tester.enterText(draftField, original);
+        await formatSelection(
+          tester,
+          selected,
+          bold ? s.chatBold : s.chatStrike,
+        );
+        await sendDraft(tester);
+
+        final visible = '$styled$following';
+        final bubble = tester.widget<Text>(saidInTalk(visible));
+        final runs = textRuns(bubble.textSpan).toList();
+        expect([
+          for (final (words, style) in runs)
+            if (bold
+                ? style.fontWeight == FontWeight.w700
+                : style.decoration == TextDecoration.lineThrough)
+              words,
+        ], styled.split('\n'));
+        expect(sent, [source]);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    testWidgets('formatting toggles keep nested styles and literal escapes', (
+      tester,
+    ) async {
+      final s = S.forCode('en');
+      await openBegun(tester, id: 'formatting-toggles');
+      await tester.enterText(draftField, '*one*');
+      await formatSelection(tester, '*one*', s.chatBold);
+      expect(draftOf(tester).text, '***one***');
+      await formatSelection(tester, 'one', s.chatBold);
+      expect(draftOf(tester).text, '*one*');
+      await formatSelection(tester, '*one*', s.chatItalic);
+      expect(draftOf(tester).text, 'one');
+
+      await tester.enterText(draftField, '~5 minutes');
+      await formatSelection(tester, '~5 minutes', s.chatStrike);
+      final draft = draftOf(tester);
+      expect(draft.selection.textInside(draft.text), r'\~5 minutes');
+      await formatSelection(tester, r'\~5 minutes', s.chatStrike);
+      expect(draft.text, r'\~5 minutes');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    for (final outerBold in [true, false]) {
+      final (outer, inner) = outerBold
+          ? ('bold', 'italic')
+          : ('italic', 'bold');
+      testWidgets('renders $inner inside $outer after composing and sending', (
+        tester,
+      ) async {
+        final sent = <String>[];
+        final s = S.forCode('en');
+        await openBegun(tester, id: 'nested-$outer', sent: sent);
+        await tester.enterText(draftField, 'one two');
+        await formatSelection(
+          tester,
+          'one two',
+          outerBold ? s.chatBold : s.chatItalic,
+        );
+        await formatSelection(
+          tester,
+          'two',
+          outerBold ? s.chatItalic : s.chatBold,
+        );
+        final source = outerBold ? '**one *two***' : '*one **two***';
+        expect(draftOf(tester).text, source);
+        await sendDraft(tester);
+        expect(sent, [source]);
+        final bubble = tester.widget<Text>(saidInTalk('one two'));
+        final runs = textRuns(bubble.textSpan).toList();
+        expect(runs.map((run) => run.$1), ['one ', 'two']);
+        expect(runs.first.$2.fontWeight, outerBold ? FontWeight.w700 : null);
+        expect(runs.first.$2.fontStyle, outerBold ? null : FontStyle.italic);
+        expect(runs.last.$2.fontWeight, FontWeight.w700);
+        expect(runs.last.$2.fontStyle, FontStyle.italic);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    testWidgets('uses the custom send colour with or without a draft', (
+      tester,
+    ) async {
       Finder button() => find.byWidgetPredicate(
         (w) => w is SurfaceBox && w.surface == Surface.sendButton,
       );
@@ -6426,34 +8330,40 @@ IFS= read -r unused
         SurfaceBox.drawnOf(context, Surface.sendButton).colour,
         AppTheme.of(context).panelHi,
       );
+      final field = find.byType(TextField).last;
+      await tester.enterText(field, 'Go on');
+      await tester.pump();
+      expect(accentOf(), Theme.of(context).colorScheme.primary);
       await tester.pumpWidget(const SizedBox.shrink());
 
       // Its own colour and effects, set apart from the menus'.
-      const navy = Color(0xFF1E2A44);
+      const colour = Color(0xFFFFFFC0);
       final noise = Effect(EffectKind.noise);
       Look.current = Look.defaults
-          .withColour(Surface.sendButton, Brightness.dark, navy)
+          .withColour(Surface.sendButton, Brightness.dark, colour)
           .withEffects(Surface.sendButton, [noise]);
       addTearDown(() => Look.current = Look.defaults);
       await openBegun(tester, id: 'send-button');
-      final drawn = SurfaceBox.drawnOf(
-        tester.element(button()),
-        Surface.sendButton,
-      );
-      expect(drawn.colour, navy);
-      expect(drawn.effects, [noise]);
+      SurfaceDrawn drawn() =>
+          SurfaceBox.drawnOf(tester.element(button()), Surface.sendButton);
+      expect(drawn().colour, colour);
+      expect(drawn().effects, [noise]);
       expect(
         SurfaceBox.drawnOf(tester.element(button()), Surface.menus).colour,
-        isNot(navy),
+        isNot(colour),
       );
       expect(accentOf(), Colors.transparent);
 
-      // Written, the accent says it is ready, whatever colour is set.
-      await tester.enterText(find.byType(TextField).last, 'Go on');
+      await tester.enterText(field, 'Go on');
       await tester.pump();
+      expect(accentOf(), Colors.transparent);
+      expect(drawn().colour, colour);
+      expect(drawn().effects, [noise]);
       expect(
-        accentOf(),
-        Theme.of(tester.element(button())).colorScheme.primary,
+        IconTheme.of(
+          tester.element(find.byIcon(Icons.arrow_upward_rounded)),
+        ).color,
+        const Color(0xFF111112),
       );
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -6676,9 +8586,7 @@ IFS= read -r unused
       await leave();
     });
 
-    testWidgets('the composer goes solid when the fields are picked solid', (
-      tester,
-    ) async {
+    testWidgets('the message bar has its own colour and frost', (tester) async {
       final agents = Agents.instance;
       final previous = agents.chats;
       const id = 'solid-composer';
@@ -6700,39 +8608,36 @@ IFS= read -r unused
         matching: find.byType(BackdropFilter),
       );
 
-      // Untouched, it is frosted as it was built: a frost over the
-      // screen's colour, made whole, never a glass reading the chat.
-      Look.current = Look.defaults;
+      const fieldColour = Color(0xFF556015);
+      const messageColour = Color(0xFF25405C);
+      final fields = Look.defaults
+          .withColour(Surface.field, Brightness.dark, fieldColour)
+          .withEffects(Surface.field, const []);
+      Look.current = fields;
       await pump(tester, 'en', const ChatScreen(chat: id));
       expect(frosted, findsNothing);
       final composer = find
           .ancestor(
             of: find.byType(TextField),
             matching: find.byWidgetPredicate(
-              (w) => w is SurfaceBox && w.surface == Surface.field,
+              (w) => w is SurfaceBox && w.surface == Surface.messageBar,
             ),
           )
           .first;
-      final box = tester.widget<SurfaceBox>(composer);
-      final drawn = SurfaceBox.drawnOf(
-        tester.element(composer),
-        Surface.field,
-        colour: box.colour,
-        effects: box.effects,
-      );
-      expect(drawn.glass, isFalse);
-      expect(drawn.colour.a, 1);
+      SurfaceDrawn drawn() =>
+          SurfaceBox.drawnOf(tester.element(composer), Surface.messageBar);
+      expect(drawn().glass, isFalse);
+      expect(drawn().effects, Surface.messageBar.stock);
+      expect(drawn().colour, isNot(fieldColour));
       await tester.pumpWidget(const SizedBox.shrink());
 
-      // A blur, then none again, as on the Fields page: none is the
-      // fields' stock, but picked, and kept through save and reload.
-      final picked = Look.defaults
-          .withEffects(Surface.field, [Effect(EffectKind.blur)])
-          .withEffects(Surface.field, const []);
+      final picked = fields
+          .withColour(Surface.messageBar, Brightness.dark, messageColour)
+          .withEffects(Surface.messageBar, const []);
       Look.current = Look.fromStorage(picked.toStorage());
-      expect(Look.current.effectsSet(Surface.field), isTrue);
       await pump(tester, 'en', const ChatScreen(chat: id));
-      expect(frosted, findsNothing);
+      expect(drawn().colour, messageColour);
+      expect(drawn().effects, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
 
       // Kept before a glass was one by its blur: Solid picked, or the
@@ -6744,6 +8649,7 @@ IFS= read -r unused
         Look.current = Look.fromStorage(kept);
         await pump(tester, 'en', const ChatScreen(chat: id));
         expect(frosted, findsNothing, reason: kept);
+        expect(drawn().effects, isEmpty, reason: kept);
         await tester.pumpWidget(const SizedBox.shrink());
       }
 
@@ -6841,7 +8747,12 @@ IFS= read -r unused
       controller.selection = const TextSelection.collapsed(offset: 5);
       final compactHeight = tester.getSize(field).height;
       await tester.tap(expand);
+      await tester.pump();
+      final startX = tester.getTopLeft(field).dx;
+      await tester.pump(const Duration(milliseconds: 60));
+      final midX = tester.getTopLeft(field).dx;
       await tester.pumpAndSettle();
+      expect(midX, inExclusiveRange(tester.getTopLeft(field).dx, startX));
 
       expect(find.text(title), findsNothing);
       expect(input().expands, isTrue);
@@ -6882,8 +8793,20 @@ IFS= read -r unused
 
       await tester.tap(expand);
       await tester.pumpAndSettle();
+      final origin = tester.getTopLeft(field);
       await tester.tap(send);
+      await tester.pump();
+      final bubble = find.descendant(
+        of: find.byType(TalkView),
+        matching: find.byWidgetPredicate(
+          (w) => w is SurfaceBox && w.surface == Surface.bubble,
+        ),
+      );
+      final start = tester.getTopLeft(bubble);
+      expect(start.dx, closeTo(origin.dx + 2, 1));
+      expect(start.dy, closeTo(origin.dy + 5, 1));
       await tester.pumpAndSettle();
+      expect(tester.getTopLeft(bubble).dy, greaterThan(start.dy));
       expect(input().expands, isFalse);
       expect(controller.text, isEmpty);
       expect(sent.single['data'], editedDraft);
@@ -6990,15 +8913,6 @@ IFS= read -r unused
       addTearDown(() => Look.current = Look.defaults);
       final s = S.forCode('en');
       await pump(tester, 'en', const NewChatScreen());
-      for (final label in [s.chatTitle, s.chatWhatToDo]) {
-        expect(
-          find.ancestor(
-            of: find.widgetWithText(TextField, label),
-            matching: find.byType(FieldSurface),
-          ),
-          findsOneWidget,
-        );
-      }
       await tester.tap(find.text(s.chatModel));
       await tester.pumpAndSettle();
       // The search over the models is one of the fields.
@@ -7035,46 +8949,573 @@ IFS= read -r unused
       ]);
       addTearDown(() => Look.current = Look.defaults);
       final s = S.forCode('en');
-      await pump(tester, 'en', const NewChatScreen());
-      final title = find.widgetWithText(TextField, s.chatTitle);
+      final provider = TaskProvider();
+      addTearDown(provider.dispose);
+      await pump(
+        tester,
+        'en',
+        ChangeNotifierProvider.value(
+          value: provider,
+          child: const NewChatScreen(
+            tasks: [Task(id: 1, listId: 1, title: 'Review', createdAt: 0)],
+          ),
+        ),
+      );
+      final instructions = find.widgetWithText(TextField, s.chatForEach);
+      expect(instructions, findsOneWidget);
       expect(
-        find.ancestor(of: title, matching: find.byType(BackdropFilter)),
+        find.ancestor(of: instructions, matching: find.byType(BackdropFilter)),
         findsNothing,
       );
       expect(
-        find.ancestor(of: title, matching: find.byType(ClipRRect)),
+        find.ancestor(of: instructions, matching: find.byType(ClipRRect)),
         findsNothing,
       );
       expect(
         find.descendant(
-          of: find.ancestor(of: title, matching: find.byType(FieldSurface)),
+          of: find.ancestor(
+            of: instructions,
+            matching: find.byType(FieldSurface),
+          ),
           matching: find.byType(BackdropFilter),
         ),
         findsNothing,
       );
     });
 
-    testWidgets('offers files with the first message where they are taken', (
-      tester,
-    ) async {
-      AgentWorker worker(bool files) => AgentWorker(
-        id: 'worker',
-        name: 'Worker',
-        seenAt: DateTime.now(),
-        dirs: const [],
-        agents: [
-          AgentKind(id: 'claude', label: 'Claude', files: files, held: true),
-        ],
-      );
-      Agents.instance.workers = [worker(true)];
-      await pump(tester, 'en', const NewChatScreen());
-      expect(find.byKey(const ValueKey('firstFilesAttach')), findsOneWidget);
+    for (final hasDraft in [false, true]) {
+      testWidgets(
+        hasDraft
+            ? 'Save preserves a recording and its draft alongside a role opening'
+            : 'Save opens an untitled chat with an empty composer',
+        (tester) async {
+          final agents = Agents.instance;
+          final now = DateTime.now().toUtc().toIso8601String();
+          final worker = {
+            'id': 'w',
+            'name': 'Desk',
+            'seen_at': now,
+            'agents': [
+              {
+                'id': 'claude',
+                'label': 'Claude',
+                'held': true,
+                'talks': true,
+                'rules': true,
+                'files': true,
+              },
+              {
+                'id': 'shell',
+                'label': 'Shell',
+                'prompt': 'type',
+                'held': true,
+                'files': true,
+              },
+              {'id': 'legacy', 'label': 'Legacy'},
+              {
+                'id': 'viewer',
+                'label': 'Viewer',
+                'prompt': 'none',
+                'files': true,
+              },
+            ],
+          };
+          const opening = 'Follow the review checklist.';
+          if (hasDraft) {
+            SharedPreferences.setMockInitialValues({
+              'agents_last': jsonEncode({
+                'worker': 'w',
+                'agent': 'shell',
+                'roles': ['review'],
+              }),
+            });
+          }
+          final rows = <Map<String, dynamic>>[];
+          final messages = <Map<String, dynamic>>[];
+          final client = (await tester.runAsync(
+            () async => SupabaseClient(
+              'https://example.invalid',
+              'anon',
+              authOptions: const AuthClientOptions(autoRefreshToken: false),
+              realtimeClientOptions: RealtimeClientOptions(
+                transport: (_, _) => throw StateError('Realtime unavailable'),
+                disconnectOnEmptyChannelsAfter: Duration.zero,
+              ),
+              httpClient: MockClient((request) async {
+                http.Response reply(Object data, [int status = 200]) =>
+                    http.Response(jsonEncode(data), status, request: request);
+                switch (request.url.pathSegments.last) {
+                  case 'workers':
+                    return reply([worker]);
+                  case 'chats':
+                    if (request.method == 'POST') {
+                      final row =
+                          jsonDecode(request.body) as Map<String, dynamic>;
+                      rows.add({...row, 'updated_at': now});
+                      return reply(rows.last, 201);
+                    }
+                    return reply(rows);
+                  case 'chat_in' when request.method == 'POST':
+                    messages.add(
+                      jsonDecode(request.body) as Map<String, dynamic>,
+                    );
+                    return reply({}, 201);
+                  case 'agent_rules':
+                    return reply([
+                      {'id': 'check', 'name': 'Checklist', 'opening': opening},
+                    ]);
+                  case 'agent_roles':
+                    return reply([
+                      {
+                        'id': 'review',
+                        'name': 'Review',
+                        'rules': ['check'],
+                      },
+                    ]);
+                  default:
+                    return reply([]);
+                }
+              }),
+            ),
+          ))!;
+          agents
+            ..clientForTest = client
+            ..workers = [AgentWorker.fromJson(worker)]
+            ..chats = const [];
+          addTearDown(() async {
+            agents
+              ..clientForTest = null
+              ..chats = const [];
+            await client.dispose();
+          });
+          const file = Attachment(
+            file: 'recording/video.mp4',
+            name: 'video.mp4',
+            mime: 'video/mp4',
+          );
+          File? copy;
+          if (hasDraft) {
+            final directory = Directory.systemTemp.createTempSync(
+              'caldo-recording-setup',
+            );
+            final attachments = Attachments.instance;
+            final previousDir = attachments.dir;
+            attachments.dir = directory.path;
+            final savedFile = attachments.fileOf(file)!
+              ..createSync(recursive: true)
+              ..writeAsStringSync('Recording contents');
+            copy = savedFile;
+            addTearDown(() {
+              attachments.dir = previousDir;
+              if (savedFile.existsSync()) savedFile.deleteSync();
+              if (savedFile.parent.existsSync()) savedFile.parent.deleteSync();
+              directory.deleteSync();
+            });
+          }
+          final draft = hasDraft ? 'Review this recording.' : '';
+          final s = S.forCode('en');
+          await pump(
+            tester,
+            'en',
+            NewChatScreen(draft: draft, files: [if (hasDraft) file]),
+          );
+          expect(find.byType(TextField), findsNothing);
+          expect(find.byKey(const ValueKey('firstFilesAttach')), findsNothing);
+          final save = find.text(s.save);
+          if (copy != null) {
+            final agent = find.text(s.chatAgent);
+            Future<void> chooseAgent(String label) async {
+              await tester.tap(agent);
+              await tester.pumpAndSettle();
+              await tester.tap(find.text(label).last);
+              await tester.pumpAndSettle();
+            }
 
-      // A worker from before would say the words and leave the files.
-      Agents.instance.workers = [worker(false)];
-      await pump(tester, 'en', const NewChatScreen());
-      expect(find.byKey(const ValueKey('firstFilesAttach')), findsNothing);
-    });
+            expect(find.text('Shell'), findsOneWidget);
+            for (final label in ['Shell', 'Legacy', 'Viewer']) {
+              if (label != 'Shell') await chooseAgent(label);
+              expect(find.text(s.chatFileDestination), findsOneWidget);
+              await tester.tap(save);
+              await tester.pumpAndSettle();
+              expect(find.byType(NewChatScreen), findsOneWidget);
+              expect(rows, isEmpty);
+              expect(copy.readAsStringSync(), 'Recording contents');
+            }
+            await chooseAgent('Claude');
+            expect(find.text(s.chatFileDestination), findsNothing);
+          }
+          await tester.tap(save);
+          await tester.pumpAndSettle();
+          expect(rows.single['title'], '');
+          expect(rows.single['prompt'], hasDraft ? opening : '');
+          expect(rows.single['state'], 'waiting');
+          expect(rows.single, isNot(contains('files')));
+          expect(messages, isEmpty);
+
+          final chat = find.byType(ChatScreen);
+          final composer = find.descendant(
+            of: chat,
+            matching: find.byType(TextField),
+          );
+          expect(tester.widget<TextField>(composer).controller!.text, draft);
+          expect(tester.widget<ChatScreen>(chat).files, [if (hasDraft) file]);
+          if (hasDraft) {
+            expect(
+              find.descendant(
+                of: find.byType(TalkView),
+                matching: find.text(opening),
+              ),
+              findsOneWidget,
+            );
+            expect(find.text(file.name), findsOneWidget);
+            expect(copy!.readAsStringSync(), 'Recording contents');
+          } else {
+            await tester.enterText(composer, 'My first message');
+            await tester.pump();
+            await tester.tap(find.byTooltip(s.chatSendNow));
+            await tester.pumpAndSettle();
+            expect(messages.single['data'], 'My first message');
+          }
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
+
+    for (final subchat in [true, false]) {
+      testWidgets(
+        subchat
+            ? 'Save waits for a subchat’s inherited policy'
+            : 'Save retries a failed catalog before using a remembered role',
+        (tester) async {
+          final agents = Agents.instance;
+          final now = DateTime.now().toUtc().toIso8601String();
+          final worker = {
+            'id': 'w',
+            'name': 'Desk',
+            'seen_at': now,
+            'agents': [
+              {
+                'id': 'claude',
+                'label': 'Claude',
+                'held': true,
+                'rules': true,
+                'subchats': true,
+              },
+            ],
+          };
+          final parent = {
+            'id': 'p',
+            'worker_id': 'w',
+            'agent': 'claude',
+            'state': 'finished',
+            'title': 'Parent',
+            'updated_at': now,
+            'roles': ['review'],
+            'allow_sets': ['safe'],
+            'rules': [
+              {'name': 'Manual rule', 'body': 'Old text'},
+            ],
+          };
+          final catalogs = Completer<void>();
+          final inserted = <Map<String, dynamic>>[];
+          var failRoleRead = !subchat;
+          final client = (await tester.runAsync(
+            () async => SupabaseClient(
+              'https://example.invalid',
+              'anon',
+              authOptions: const AuthClientOptions(autoRefreshToken: false),
+              realtimeClientOptions: RealtimeClientOptions(
+                transport: (_, _) => throw StateError('Realtime unavailable'),
+                disconnectOnEmptyChannelsAfter: Duration.zero,
+              ),
+              httpClient: MockClient((request) async {
+                http.Response reply(Object data, [int status = 200]) =>
+                    http.Response(jsonEncode(data), status, request: request);
+                switch (request.url.pathSegments.last) {
+                  case 'workers':
+                    return reply([worker]);
+                  case 'chats':
+                    if (request.method == 'POST') {
+                      final row =
+                          jsonDecode(request.body) as Map<String, dynamic>;
+                      inserted.add(row);
+                      return reply({...row, 'updated_at': now}, 201);
+                    }
+                    return reply([if (subchat) parent]);
+                  case 'agent_rules':
+                    await catalogs.future;
+                    return reply([
+                      {
+                        'id': 'manual',
+                        'name': 'Manual rule',
+                        'body': 'Current text',
+                      },
+                      {
+                        'id': 'opening',
+                        'name': 'Role rule',
+                        'opening': 'Review the work.',
+                      },
+                    ]);
+                  case 'agent_allow_sets':
+                    await catalogs.future;
+                    return reply([
+                      {'id': 'safe', 'name': 'Safe commands'},
+                    ]);
+                  case 'agent_roles':
+                    await catalogs.future;
+                    if (failRoleRead) {
+                      failRoleRead = false;
+                      return reply({
+                        'message': 'Role catalog unavailable',
+                      }, 400);
+                    }
+                    return reply([
+                      {
+                        'id': 'review',
+                        'name': 'Review',
+                        'rules': ['opening'],
+                      },
+                    ]);
+                  default:
+                    return reply([]);
+                }
+              }),
+            ),
+          ))!;
+          agents
+            ..clientForTest = client
+            ..workers = [AgentWorker.fromJson(worker)]
+            ..chats = [if (subchat) Chat.fromJson(parent)]
+            ..rules = const []
+            ..allowSets = const []
+            ..roles = const [];
+          addTearDown(() async {
+            if (!catalogs.isCompleted) catalogs.complete();
+            agents
+              ..clientForTest = null
+              ..chats = const []
+              ..allowSets = const []
+              ..roles = const [];
+            await client.dispose();
+          });
+          if (!subchat) {
+            SharedPreferences.setMockInitialValues({
+              'agents_last': jsonEncode({
+                'worker': 'w',
+                'agent': 'claude',
+                'roles': ['review'],
+              }),
+            });
+          }
+          final strings = S.forCode('en');
+          await pump(tester, 'en', NewChatScreen(parent: subchat ? 'p' : null));
+          await tester.tap(find.text(strings.save));
+          await tester.pumpAndSettle();
+
+          expect(inserted, isEmpty);
+          expect(agents.chats.map((chat) => chat.id), [if (subchat) 'p']);
+          catalogs.complete();
+          await tester.pumpAndSettle();
+          if (!subchat) {
+            expect(inserted, isEmpty);
+            expect(find.text(strings.chatSendFailed), findsOneWidget);
+            await tester.pump(const Duration(seconds: 5));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(strings.save));
+            await tester.pumpAndSettle();
+          }
+
+          final sent = inserted.single;
+          expect(sent['title'], '');
+          expect(sent['roles'], ['review']);
+          expect(sent['prompt'], 'Review the work.');
+          if (subchat) {
+            expect(sent['parent_id'], 'p');
+            expect(sent['allow_sets'], ['safe']);
+            expect(sent['rules'], [
+              {'name': 'Manual rule', 'body': 'Current text'},
+            ]);
+          }
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+    }
+
+    for (final (label, remembered, useDefault) in [
+      ('a cold-loaded subchat saves with its inherited account', false, false),
+      (
+        'a remembered account survives a failed discovery and retry',
+        true,
+        false,
+      ),
+      (
+        'a late account reply respects an explicit default account',
+        false,
+        true,
+      ),
+    ]) {
+      testWidgets(label, (tester) async {
+        final agents = Agents.instance;
+        final wasLoaded = agents.loaded;
+        final now = DateTime.now().toUtc().toIso8601String();
+        final parent = {
+          'id': 'account-parent',
+          'title': 'Account parent',
+          'worker_id': 'w',
+          'agent': 'claude',
+          'account': 'extra',
+          'state': 'finished',
+          'updated_at': now,
+        };
+        Map<String, Object> account(
+          String id,
+          String name, {
+          bool main = false,
+        }) => {
+          'id': id,
+          'worker_id': 'w',
+          'agent': 'claude',
+          'state': 'ready',
+          'name': name,
+          'main': main,
+        };
+        final main = account('main', 'Worker account', main: true);
+        final extra = account('extra', 'Inherited account');
+        final accountsHeld = Completer<void>();
+        final inserted = <Map<String, dynamic>>[];
+        var accountRequests = 0;
+        var failOnce = remembered;
+        final client = (await tester.runAsync(
+          () async => SupabaseClient(
+            'https://example.invalid',
+            'anon',
+            authOptions: const AuthClientOptions(autoRefreshToken: false),
+            realtimeClientOptions: RealtimeClientOptions(
+              transport: (_, _) => throw StateError('Realtime unavailable'),
+              disconnectOnEmptyChannelsAfter: Duration.zero,
+            ),
+            httpClient: MockClient((request) async {
+              http.Response reply(Object data, [int status = 200]) =>
+                  http.Response(jsonEncode(data), status, request: request);
+              switch (request.url.pathSegments.last) {
+                case 'workers':
+                  return reply([
+                    {
+                      'id': 'w',
+                      'name': 'Desk',
+                      'seen_at': now,
+                      'agents': [
+                        {
+                          'id': 'claude',
+                          'label': 'Claude',
+                          'accounts': true,
+                          'held': true,
+                          'subchats': true,
+                        },
+                      ],
+                    },
+                  ]);
+                case 'chats':
+                  if (request.method == 'POST') {
+                    final row =
+                        jsonDecode(request.body) as Map<String, dynamic>;
+                    inserted.add(row);
+                    return reply({...row, 'updated_at': now}, 201);
+                  }
+                  return reply([parent]);
+                case 'agent_accounts':
+                  accountRequests++;
+                  await accountsHeld.future;
+                  if (failOnce) {
+                    failOnce = false;
+                    return reply({'message': 'Accounts unavailable'}, 400);
+                  }
+                  return reply([main, extra]);
+                default:
+                  return reply([]);
+              }
+            }),
+          ),
+        ))!;
+        agents
+          ..clientForTest = client
+          ..loaded = false
+          ..chats = const []
+          ..workers = const []
+          ..accounts = [if (useDefault) AgentAccount.fromJson(main)];
+        addTearDown(() async {
+          if (!accountsHeld.isCompleted) accountsHeld.complete();
+          agents
+            ..clientForTest = null
+            ..loaded = wasLoaded
+            ..chats = const []
+            ..accounts = const [];
+          await client.dispose();
+        });
+        if (remembered) {
+          SharedPreferences.setMockInitialValues({
+            'agents_last': jsonEncode({
+              'worker': 'w',
+              'agent': 'claude',
+              'account': 'extra',
+            }),
+          });
+        }
+
+        final strings = S.forCode('en');
+        await pump(tester, 'en', const AgentsScreen());
+        await tester.pumpAndSettle();
+        expect(find.text('Account parent'), findsOneWidget);
+        expect(agents.account('extra'), isNull);
+        expect(accountRequests, 1);
+
+        final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+        unawaited(
+          navigator.push<void>(
+            MaterialPageRoute(
+              builder: (_) =>
+                  NewChatScreen(parent: remembered ? null : 'account-parent'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (useDefault) {
+          await tester.ensureVisible(find.text(strings.chatAccount));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(strings.chatAccount));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Worker account').last);
+          await tester.pumpAndSettle();
+          accountsHeld.complete();
+          await tester.pumpAndSettle();
+        }
+
+        await tester.tap(find.text(strings.save));
+        await tester.pumpAndSettle();
+        if (!useDefault) {
+          expect(inserted, isEmpty);
+          expect(accountRequests, 1, reason: 'Save joins the in-flight read');
+          accountsHeld.complete();
+          await tester.pumpAndSettle();
+        }
+        if (remembered) {
+          expect(inserted, isEmpty);
+          expect(find.text(strings.chatSendFailed), findsOneWidget);
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(strings.save));
+          await tester.pumpAndSettle();
+          expect(accountRequests, 2);
+        }
+
+        expect(
+          inserted.single['parent_id'],
+          remembered ? null : 'account-parent',
+        );
+        expect(inserted.single['account'], useDefault ? null : 'extra');
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
 
     testWidgets('keeps each agent\'s own permission across chats', (
       tester,
@@ -7168,6 +9609,7 @@ IFS= read -r unused
       final s = S.forCode('en');
       expect(find.text(s.reachWorktree), findsOneWidget);
       expect(find.text('auto'), findsNothing);
+      expect(find.byType(Divider), findsNothing);
 
       await tester.tap(find.text(s.chatPermission));
       await tester.pumpAndSettle();
@@ -7576,9 +10018,7 @@ IFS= read -r unused
         );
         Agents.instance.projects = const [caldo, sync];
         await pump(tester, code, const NewChatScreen());
-        // Written as a task is: its title and what to do, then saved.
-        expect(find.byType(TextField), findsNWidgets(2));
-        expect(find.text(s.chatWhatToDo), findsOneWidget);
+        expect(find.byType(TextField), findsNothing);
         expect(find.text(s.save), findsOneWidget);
         await tester.tap(find.text(s.chatModel));
         await tester.pumpAndSettle();
@@ -7916,8 +10356,8 @@ IFS= read -r unused
         expect(find.byType(NewChatScreen), findsOneWidget);
         final form = tester.widget<NewChatScreen>(find.byType(NewChatScreen));
         expect(form.project, 'p');
-        expect(form.prompt, briefMessage(long));
-        expect(form.prompt, contains('300 lines'));
+        expect(form.draft, briefMessage(long));
+        expect(form.draft, contains('300 lines'));
       });
 
       testWidgets('sends tasks on in ${S.names[code]}', (tester) async {
@@ -8049,7 +10489,7 @@ IFS= read -r unused
         // Never begun from the form: started from its own screen.
         expect(find.text(s.save), findsOneWidget);
         expect(find.text(s.chatStartNow), findsNothing);
-        expect(find.text(s.chatWhatToDoHint), findsOneWidget);
+        expect(find.byType(TextField), findsNothing);
       });
 
       testWidgets('tells a chat left for later in ${S.names[code]}', (
@@ -8969,6 +11409,14 @@ IFS= read -r unused
       testWidgets(
         'offers to carry on after the usage limit in ${S.names[code]}',
         (tester) async {
+          const colour = Color(0xFF5C4024);
+          final previous = Look.current;
+          Look.current = previous.withColour(
+            Surface.usageLimit,
+            Brightness.dark,
+            colour,
+          );
+          addTearDown(() => Look.current = previous);
           final resets = DateTime.now().add(const Duration(hours: 2));
           final said = [
             const ChatItem(
@@ -9022,6 +11470,16 @@ IFS= read -r unused
           // Which limit, and when it resets.
           expect(find.text(s.chatLimitTitle), findsOneWidget);
           expect(find.textContaining(s.usageFiveHours), findsOneWidget);
+          final card = find.ancestor(
+            of: find.text(s.chatLimitTitle),
+            matching: find.byWidgetPredicate(
+              (w) => w is SurfaceBox && w.surface == Surface.usageLimit,
+            ),
+          );
+          expect(
+            SurfaceBox.drawnOf(tester.element(card), Surface.usageLimit).colour,
+            colour,
+          );
           // Not asked for until switched on.
           final row = find.text(s.chatCarryOnReset);
           expect(row, findsOneWidget);
@@ -9406,7 +11864,7 @@ IFS= read -r unused
         expect(find.text(s.newSubchat), findsOneWidget);
         expect(find.text('Build the release'), findsOneWidget);
         expect(find.text(s.subchatHint), findsOneWidget);
-        expect(find.byType(TextField), findsNWidgets(2));
+        expect(find.byType(TextField), findsNothing);
         // On its parent's computer and in its folder: neither is chosen.
         expect(find.text(s.chatWorker), findsNothing);
         expect(find.text(s.chatProject), findsNothing);
@@ -9468,6 +11926,7 @@ IFS= read -r unused
             chat('a', 'Alpha', ago: 5),
             chat('b', 'Bravo', ago: 1),
             chat('a1', 'Alpha one', parent: 'a', ago: 3),
+            chat('a11', 'Alpha grandchild', parent: 'a1', ago: 2),
           ]);
         addTearDown(() {
           Agents.instance
@@ -9480,6 +11939,7 @@ IFS= read -r unused
         double left(String text) => tester.getTopLeft(find.text(text)).dx;
         expect(top('Alpha one'), greaterThan(top('Alpha')));
         expect(left('Alpha one'), greaterThan(left('Alpha')));
+        expect(left('Alpha grandchild'), greaterThan(left('Alpha one')));
         // Tied to its chat by a line, not an arrow.
         expect(
           find.byIcon(Icons.subdirectory_arrow_right_rounded),
@@ -9491,17 +11951,19 @@ IFS= read -r unused
                 w is CustomPaint &&
                 w.painter.runtimeType.toString() == '_FamilyPainter',
           ),
-          // Down from its parent's logo, and into its own.
-          findsNWidgets(2),
+          // The parent, its child and its grandchild share the connector.
+          findsNWidgets(3),
         );
 
         // Folded under its parent's logo, and unfolded again by the count.
-        await tester.tap(find.byIcon(Icons.expand_less_rounded));
+        await tester.tap(find.byIcon(Icons.expand_less_rounded).first);
         await tester.pump();
         expect(find.text('Alpha one'), findsNothing);
-        await tester.tap(find.text('+1'));
+        expect(find.text('Alpha grandchild'), findsNothing);
+        await tester.tap(find.text('+2'));
         await tester.pump();
         expect(find.text('Alpha one'), findsOneWidget);
+        expect(find.text('Alpha grandchild'), findsOneWidget);
 
         // Opened, a subchat names the chat it is part of, and that chat
         // its subchats.
@@ -9512,11 +11974,16 @@ IFS= read -r unused
         // Another begun beside them, not from the menu.
         expect(find.text(s.newSubchat), findsOneWidget);
         // Its head three islands: back, its name, its settings and ⋮.
+        final settings = find.byTooltip(s.chatSettings);
+        final gear = find.descendant(
+          of: settings,
+          matching: find.byType(SettingsGlyph),
+        );
+        expect(gear, findsOneWidget);
+        expect(tester.widget<SettingsGlyph>(gear).selected, isFalse);
+        expect(tester.getSize(gear), const Size.square(24));
         expect(
-          find.ancestor(
-            of: find.byTooltip(s.chatSettings),
-            matching: find.byType(Island),
-          ),
+          find.ancestor(of: settings, matching: find.byType(Island)),
           findsOneWidget,
         );
         expect(
@@ -9575,7 +12042,6 @@ IFS= read -r unused
         final phoneSize = tester.view.physicalSize;
         tester.view.physicalSize = Size(2880, phoneSize.height);
         await tester.pumpAndSettle();
-        final settings = find.byTooltip(s.chatSettings);
         final settingsIsland = find.ancestor(
           of: settings,
           matching: find.byType(Island),

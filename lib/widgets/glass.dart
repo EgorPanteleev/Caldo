@@ -7,27 +7,46 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../theme/app_theme.dart';
+import '../theme/effect_composition.dart';
 import '../theme/effects.dart';
 import '../theme/look.dart';
 import 'desk.dart';
 import 'surface_box.dart';
 
-/// The tab bar's grey fading in from clear to 80% at the screen edge.
+/// A floating control's surface colour, fading in from clear to 80% at
+/// the screen edge.
 class EdgeFade extends StatelessWidget {
+  final Surface surface;
+  final Color? colour;
   final bool atTop;
 
-  const EdgeFade({super.key, this.atTop = false});
+  const EdgeFade({
+    super.key,
+    required this.surface,
+    this.colour,
+    this.atTop = false,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final grey = AppTheme.of(context).panelHi;
+    final drawn = SurfaceBox.drawnOf(context, surface, colour: colour);
+    final ground = SurfaceBox.groundColourOf(context);
+    // Sample the surface over the screen colour. Blur leaves a flat colour
+    // uniform, and spatial effects have no single colour for the fade.
+    final fill = Effects.fillOf([
+      for (final effect in drawn.effects)
+        if (effect.kind.shader == null) effect,
+    ], drawn.glass ? ground : drawn.colour)!;
+    final tint = drawn.glass
+        ? Color.alphaBlend(drawn.colour, fill)
+        : Color.alphaBlend(fill, ground);
     return IgnorePointer(
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: atTop ? Alignment.bottomCenter : Alignment.topCenter,
             end: atTop ? Alignment.topCenter : Alignment.bottomCenter,
-            colors: [grey.withValues(alpha: 0), grey.withValues(alpha: 0.8)],
+            colors: [tint.withValues(alpha: 0), tint.withValues(alpha: 0.8)],
           ),
         ),
       ),
@@ -279,12 +298,9 @@ class HeadRoom extends InheritedWidget {
   bool updateShouldNotify(HeadRoom old) => height != old.height;
 }
 
-/// A screen whose top — the phone's status bar, the header, a row of groups
-/// under it — is clear at rest and picks up its surface as content scrolls
-/// beneath it. What passes under is blurred and dimmed
-/// into the ground, the blur thinning out towards the head's foot so there
-/// is no edge where the glass ends. A list cut off square at the header's
-/// foot, and running sharp under the groups, was asked to be blurred.
+/// A screen whose top is clear at rest and picks up its surface as content
+/// scrolls beneath it. The surface can blur and dim what passes underneath,
+/// with the blur thinning out towards the head's foot.
 ///
 /// The body is laid out the full height and given the head's height as
 /// [HeadRoom] in the same frame. A desktop's wide window has no status bar
@@ -298,16 +314,12 @@ class GlassTop extends StatefulWidget {
   /// A backdrop spanning the status inset and floating controls.
   final Widget? underlay;
 
-  /// What stands right under the head, over the body, but not on the
-  /// glass: Agents' projects were asked to float over the chats with no
-  /// blur behind them, as Telegram's folders do. The body is kept clear of
-  /// it at rest as of the head.
+  /// What floats over the body below the head's surface, such as Schedule's
+  /// groups and Agents' projects. The body leaves room for both at rest.
   final Widget? below;
 
-  /// How long the blur takes to fade out, ending at the head's foot; else
-  /// [leadOf]. The groups under Schedule's title were asked to stand on the
-  /// full blur, as the title does, and a strip fading out below them was
-  /// asked off, so there it is 0 and the glass ends square.
+  /// How long the blur takes to fade out, ending at the head's foot. Defaults
+  /// to [leadOf]. Zero gives the surface a sharp lower edge.
   final double? fade;
 
   const GlassTop({
@@ -632,7 +644,7 @@ class _Glass extends StatelessWidget {
   /// Made solid: its colour with its effects over it, faded out at its
   /// foot as the glass is ([_FadingSolid]); a colour alone, as built, as
   /// a gradient of it; effects that can't be drawn from a tile
-  /// ([Effects.tiled]), by a mask.
+  /// ([EffectComposition.tiled]), by a mask.
   Widget _solid(BuildContext context) {
     final drawn = SurfaceBox.drawnOf(context, Surface.head);
     if (drawn.effects.isEmpty) {
@@ -659,7 +671,7 @@ class _Glass extends StatelessWidget {
         ),
       );
     }
-    if (!Effects.tiled(drawn.effects)) return _masked();
+    if (!EffectComposition.tiled(drawn.effects)) return _masked();
     final ratio = MediaQuery.devicePixelRatioOf(context);
     return IgnorePointer(
       child: EffectPlace(
@@ -725,7 +737,7 @@ class _Glass extends StatelessWidget {
       effects = [for (final effect in effects) effect.atStrength(strength)];
     }
     final ratio = MediaQuery.devicePixelRatioOf(context);
-    final most = Effects.mostBlur(effects);
+    final most = EffectComposition.mostBlur(effects);
     final all = Effects.stages(effects, ratio: ratio, at: at);
     if (all.isEmpty) return const [];
     // Nothing to fade by: the effects over the whole glass, square.
@@ -744,8 +756,10 @@ class _Glass extends StatelessWidget {
     // noise a copy of the screen a band. Colours laid over in the normal
     // blend at the end are only painted over. With more blurs than one,
     // each band has the whole run.
-    final graded = Effects.gradedBlur(effects);
-    final after = graded == null ? null : Effects.laidOver(graded.after);
+    final graded = EffectComposition.gradedBlur(effects);
+    final after = graded == null
+        ? null
+        : EffectComposition.laidOver(graded.after);
     final first = after?.run.firstOrNull;
     // On the opaque tab backdrop, multiply just scales each destination
     // channel. Paint that scale over the blur without taking a copy.
@@ -765,8 +779,8 @@ class _Glass extends StatelessWidget {
             at: at,
           );
     final plain = graded == null
-        ? Effects.plainBlur(effects)
-        : Effects.plainBlur([graded.blur]);
+        ? EffectComposition.plainBlur(effects)
+        : EffectComposition.plainBlur([graded.blur]);
     List<ImageFilter> band(double sigma) => Effects.stages(
       graded == null ? effects : [graded.blur],
       ratio: ratio,
@@ -978,7 +992,8 @@ class _EffectPlaceState extends State<EffectPlace> {
   @override
   void didUpdateWidget(EffectPlace old) {
     super.didUpdateWidget(old);
-    if (Effects.placed(old.effects) != Effects.placed(widget.effects)) {
+    if (EffectComposition.placed(old.effects) !=
+        EffectComposition.placed(widget.effects)) {
       _listenForMoves();
     }
   }
@@ -986,7 +1001,7 @@ class _EffectPlaceState extends State<EffectPlace> {
   void _listenForMoves() {
     // In a scroll the glass moves with no layout or paint of its own: the
     // scroll is listened to only when the shader needs screen coordinates.
-    final scroll = Effects.shaders && Effects.placed(widget.effects)
+    final scroll = Effects.shaders && EffectComposition.placed(widget.effects)
         ? Scrollable.maybeOf(context)?.position
         : null;
     if (scroll != _scroll) {
@@ -1000,13 +1015,13 @@ class _EffectPlaceState extends State<EffectPlace> {
   }
 
   void _moved() {
-    if (Effects.placed(widget.effects)) _place(Duration.zero);
+    if (EffectComposition.placed(widget.effects)) _place(Duration.zero);
   }
 
   /// Where the glass is, in pixels, read after each frame that drew it or
   /// moved it.
   void _place(Duration _) {
-    if (!mounted || !Effects.placed(widget.effects)) return;
+    if (!mounted || !EffectComposition.placed(widget.effects)) return;
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize || box.size.isEmpty || !box.attached) {
       return;
@@ -1039,7 +1054,7 @@ class _EffectPlaceState extends State<EffectPlace> {
 
   @override
   Widget build(BuildContext context) {
-    final placed = Effects.shaders && Effects.placed(widget.effects);
+    final placed = Effects.shaders && EffectComposition.placed(widget.effects);
     final built = widget.builder(context, placed ? _placing : null);
     if (!placed) return built;
     return _Painted(

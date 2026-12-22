@@ -1,16 +1,15 @@
-part of 'agents_screen.dart';
+part of 'agent_catalog_screens.dart';
 
 Future<void> openChatContext(BuildContext context, Chat chat) => Navigator.of(
   context,
 ).push(MaterialPageRoute<void>(builder: (_) => ChatContextScreen(chat: chat)));
 
-/// A new chat in [project], its first message asking its agent to brief
-/// the project's info, the form left to look over before it starts.
+/// A new chat in [project] with a draft asking for a shorter project summary.
 Future<void> briefProject(BuildContext context, AgentProject project) {
   final now = Agents.instance.project(project.id) ?? project;
   return Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) => NewChatScreen(project: now.id, prompt: briefMessage(now)),
+      builder: (_) => NewChatScreen(project: now.id, draft: briefMessage(now)),
     ),
   );
 }
@@ -171,7 +170,7 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
               f.path.startsWith('${f.source}/') &&
               (f.body?.trim().isNotEmpty ?? false) &&
               // Caldo's own copy of the info, not words to take in.
-              !ProjectSync.written(f.body))
+              !isCaldoProjectInfo(f.body))
             f.body!.trim(),
       ];
       if (!mounted) return;
@@ -262,12 +261,12 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
                                   _shorten(tokens, inProject: project != null),
                       ),
                     if (parents.isNotEmpty) ...[
-                      _Section(s.contextParents),
+                      AgentFormSection(s.contextParents),
                       hint(s.contextParentHint),
                       for (final parent in parents)
                         _ContextTile(
                           title: parent.name.isEmpty
-                              ? _lineOf(parent)
+                              ? unnamedChatLabel(parent)
                               : parent.name,
                           icon: Icons.subdirectory_arrow_right,
                           trailing: Icons.chevron_right,
@@ -280,7 +279,7 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
                           onTap: () => openChatContext(context, parent),
                         ),
                     ],
-                    _Section(s.chatProject),
+                    AgentFormSection(s.chatProject),
                     if (project == null)
                       hint(s.contextNoProject)
                     else ...[
@@ -307,7 +306,7 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
                         title:
                             '${s.contextProject} · '
                             '${_projectName(s, project)}',
-                        dot: _projectColour(project),
+                        dot: agentProjectColour(project),
                         body: project.context,
                         tokens: sizeOf(project.context),
                         empty: s.contextNothing,
@@ -346,7 +345,7 @@ class _ChatContextScreenState extends State<ChatContextScreen> {
                         ],
                       ),
                     ],
-                    _Section(s.contextOwn),
+                    AgentFormSection(s.contextOwn),
                     hint(s.contextOwnHint),
                     _ContextTile(
                       title: s.contextInstructions,
@@ -544,7 +543,7 @@ String _versionBy(S s, ProjectVersion v) {
     final name = chat == null
         ? id.substring(0, id.length < 8 ? id.length : 8)
         : chat.name.isEmpty
-        ? _lineOf(chat)
+        ? unnamedChatLabel(chat)
         : chat.name;
     return s.historyByChat(name);
   }
