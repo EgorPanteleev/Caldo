@@ -996,6 +996,8 @@ const Map<String, Object> be = {
   'fx_pipesHint':
       "Колер і ланцужок эфектаў пад адной назвай — для любых паверхняў: змена даходзіць да ўсіх, хто яго выкарыстоўвае.",
   'fx_pipeNew': "Новы канвеер",
+  'fx_pipeDuplicate': "Дубляваць канвеер",
+  'fx_pipeCopyName': "{name} (копія)",
   'fx_pipeRename': "Перайменаваць канвеер",
   'fx_pipeOwn': "Свой",
   'fx_pipeSave': "Захаваць як канвеер",

@@ -941,6 +941,8 @@ const Map<String, Object> tr = {
   'fx_pipesHint':
       "Bir adla saklanan bir renk ve efekt dizisi, her yüzey paylaşabilir: bir değişiklik onu kullanan her yüzeye ulaşır.",
   'fx_pipeNew': "Yeni hat",
+  'fx_pipeDuplicate': "Hattı çoğalt",
+  'fx_pipeCopyName': "{name} (kopya)",
   'fx_pipeRename': "Hattı yeniden adlandır",
   'fx_pipeOwn': "Kendi",
   'fx_pipeSave': "Hat olarak kaydet",

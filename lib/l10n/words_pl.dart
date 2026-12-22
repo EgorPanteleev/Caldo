@@ -1011,6 +1011,8 @@ const Map<String, Object> pl = {
   'fx_pipesHint':
       "Kolor i ciąg efektów zapisane pod nazwą, do współdzielenia przez dowolne powierzchnie: zmiana dociera do każdej, która go używa.",
   'fx_pipeNew': "Nowy potok",
+  'fx_pipeDuplicate': "Duplikuj potok",
+  'fx_pipeCopyName': "{name} (kopia)",
   'fx_pipeRename': "Zmień nazwę potoku",
   'fx_pipeOwn': "Własny",
   'fx_pipeSave': "Zapisz jako potok",

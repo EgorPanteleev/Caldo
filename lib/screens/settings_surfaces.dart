@@ -184,14 +184,18 @@ void _openPipeline(BuildContext context, Pipeline pipeline) => Navigator.of(
 
 /// Asks for a pipeline's name — a new one's, or with [name] a new name for
 /// it — or null if put away. Names may repeat: a pipeline is held by its id.
-Future<String?> _namePipeline(BuildContext context, {String? name}) {
+Future<String?> _namePipeline(
+  BuildContext context, {
+  String? name,
+  String? title,
+}) {
   final s = S.of(context);
   return showAppSheet<String>(
     context,
     child: _PresetNameSheet(
       taken: const {},
       name: name,
-      title: s.fx(name == null ? 'pipeNew' : 'pipeRename'),
+      title: title ?? s.fx(name == null ? 'pipeNew' : 'pipeRename'),
     ),
   );
 }
@@ -787,6 +791,29 @@ class _PipelinePage extends StatelessWidget {
                           name: pipeline.name,
                         );
                         if (name != null) keep(pipeline.copyWith(name: name));
+                      },
+                    ),
+                    SettingsRow(
+                      icon: Icons.copy_rounded,
+                      title: s.fx('pipeDuplicate'),
+                      onTap: () async {
+                        final name = await _namePipeline(
+                          context,
+                          name: s.pipelineCopyName(pipeline.name),
+                          title: s.fx('pipeDuplicate'),
+                        );
+                        if (name == null || !context.mounted) return;
+                        final saved = settings.look;
+                        final source = saved.pipelines
+                            .where((p) => p.id == id)
+                            .firstOrNull;
+                        if (source == null) return;
+                        final copy = source.copyAs(
+                          id: saved.nextPipelineId,
+                          name: name,
+                        );
+                        await settings.update(look: saved.withPipeline(copy));
+                        if (context.mounted) _openPipeline(context, copy);
                       },
                     ),
                   ],

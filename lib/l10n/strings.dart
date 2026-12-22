@@ -799,6 +799,8 @@ class S {
   /// A word of the glass's effects (`theme/effects.dart`): a surface, an
   /// effect, one of its settings or choices.
   String fx(String key) => _word('fx_$key');
+  String pipelineCopyName(String name) =>
+      _fill('fx_pipeCopyName', {'name': name});
   String get lookSampleTask => _word('lookSampleTask');
   String get lookSampleNext => _word('lookSampleNext');
   String get lookSampleDone => _word('lookSampleDone');

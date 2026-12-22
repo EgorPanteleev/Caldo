@@ -936,6 +936,8 @@ const Map<String, Object> en = {
   'fx_pipesHint':
       "A colour and a run of effects kept under a name, for any surfaces to share: a change to one reaches every surface using it.",
   'fx_pipeNew': "New pipeline",
+  'fx_pipeDuplicate': "Duplicate pipeline",
+  'fx_pipeCopyName': "{name} (copy)",
   'fx_pipeRename': "Rename pipeline",
   'fx_pipeOwn': "Its own",
   'fx_pipeSave': "Save as a pipeline",

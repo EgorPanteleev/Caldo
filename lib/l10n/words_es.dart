@@ -962,6 +962,8 @@ const Map<String, Object> es = {
   'fx_pipesHint':
       "Un color y una serie de efectos guardados con un nombre, para que cualquier superficie los comparta: un cambio llega a todas las que la usan.",
   'fx_pipeNew': "Nueva cadena",
+  'fx_pipeDuplicate': "Duplicar cadena",
+  'fx_pipeCopyName': "{name} (copia)",
   'fx_pipeRename': "Renombrar cadena",
   'fx_pipeOwn': "Propia",
   'fx_pipeSave': "Guardar como cadena",
