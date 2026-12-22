@@ -211,7 +211,7 @@ class Worker {
     this.scoped,
     void Function(String line)? log,
     GitHub? github,
-    TalkFactory makeTalk = Talk.of,
+    TalkFactory makeTalk = talkFor,
   }) : log = log ?? print,
        _makeTalk = makeTalk,
        github = github ?? GitHub();
