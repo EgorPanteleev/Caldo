@@ -965,14 +965,15 @@ const Map<String, Object> es = {
   'fx_pipeDuplicate': "Duplicar cadena",
   'fx_pipeCopyName': "{name} (copia)",
   'fx_pipeRename': "Renombrar cadena",
-  'fx_pipeOwn': "Propia",
+  'fx_pipeNone': "Sin cadena",
   'fx_pipeSave': "Guardar como cadena",
   'fx_pipeEdit': "Editar cadena",
   'fx_pipeShared':
       "El color y los efectos de abajo son de la cadena: un cambio aquí llega a todas las superficies que la usan.",
   'fx_pipeAlso': "También en ella",
-  'fx_pipeOwnColour': "Color propio de cada superficie",
-  'fx_pipeOwnOpacity': "Opacidad propia de cada superficie",
+  'fx_pipeBaseColour': "Color base",
+  'fx_pipeSurfaceColour': "Colores de las superficies",
+  'fx_pipeSurfaceOpacity': "Opacidad de las superficies",
   'fx_pipeOrder':
       "Se dibujan del primero al último: en el cristal sobre lo que pasa por debajo, en pantallas y paneles sobre su propio relleno; mantén pulsado un efecto y arrástralo para cambiar el orden.",
   'fx_pipeUsedBy': "La usan",

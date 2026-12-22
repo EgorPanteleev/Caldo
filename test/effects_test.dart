@@ -26,19 +26,15 @@ void main() {
         .withSignal(Signal.values.first, red)
         .copyWith(corners: 22)
         .withPipeline(Pipeline(id: 1, name: 'Frost', effects: run));
-    // Changed since: other colours and effects, and pipelines of its own —
-    // one of an id the preset gives another name.
+    // The existing pipeline was renamed and a new one was added.
     final changed = preset
         .withColour(Surface.panel, Brightness.dark, red)
         .withColour(Surface.head, Brightness.dark, red)
         .withEffects(Surface.cards, const [])
         .withSignal(Signal.values.first, null)
         .copyWith(corners: 8)
-        .withPipeline(Pipeline(id: 1, name: 'Frost', effects: const []))
+        .withPipeline(Pipeline(id: 1, name: 'Haze'))
         .withPipeline(Pipeline(id: 2, name: 'Mist', effects: run));
-    final other = Look.defaults.withPipeline(
-      Pipeline(id: 1, name: 'Haze', effects: run),
-    );
 
     final back = changed.resetTo(preset);
     expect(back.colourOf(Surface.panel, Brightness.dark), blue);
@@ -53,25 +49,6 @@ void main() {
     // The preset's pipeline as it has it, edits since undone.
     expect(back.pipelines.first.effects, run);
     expect(back.resetTo(preset), back);
-    // One made here under an id the preset gives another is kept apart.
-    expect(other.resetTo(preset).pipelines.map((p) => (p.id, p.name)), [
-      (1, 'Frost'),
-      (2, 'Haze'),
-    ]);
-
-    // Two of one name, both past the preset's id, are both kept, each
-    // with its own settings.
-    final twins = Look.defaults
-        .withPipeline(Pipeline(id: 1, name: 'Custom', opacity: 0.25))
-        .withPipeline(Pipeline(id: 2, name: 'Custom', opacity: 0.75));
-    final kept = twins.resetTo(
-      Look.defaults.withPipeline(Pipeline(id: 1, name: 'Preset')),
-    );
-    expect(kept.pipelines.map((p) => (p.id, p.name, p.opacity)), [
-      (1, 'Preset', null),
-      (3, 'Custom', 0.25),
-      (2, 'Custom', 0.75),
-    ]);
 
     // One part at a time.
     expect(changed.colourAs(preset, Surface.panel, Brightness.dark), isFalse);
@@ -96,6 +73,59 @@ void main() {
     expect(changed.withSignalsOf(preset).signalOf(Signal.values.first), red);
     expect(changed.withSignalsOf(preset).signalsAs(preset), isTrue);
   });
+
+  test(
+    'pipeline restores use preset identity and preserve unrelated edits',
+    () {
+      final frost = Pipeline(
+        id: 1,
+        name: 'Frost',
+        effects: [
+          Effect(EffectKind.blur, {'radius': 24.0}),
+        ],
+      );
+      final panels = Pipeline(id: 2, name: 'Panels');
+      final saved = Look.defaults
+          .withPipeline(frost)
+          .withPipeline(panels)
+          .using(Surface.head, frost)
+          .using(Surface.panel, panels);
+      final changedFrost = frost
+          .withBase(Brightness.dark, const Color(0xFF112233))
+          .withBase(Brightness.light, const Color(0xFF445566))
+          .copyWith(name: 'Renamed', opacity: () => .35, effects: []);
+      final changed = saved
+          .withoutPipeline(panels)
+          .withPipeline(changedFrost)
+          .using(Surface.head, null)
+          .using(Surface.panel, changedFrost)
+          .using(Surface.bar, changedFrost)
+          .copyWith(corners: 10);
+
+      final colour = changed.withColourOf(saved, Surface.bar, Brightness.dark);
+      final pipeline = colour.pipelineOf(Surface.bar)!;
+      expect(pipeline.baseOf(Brightness.dark), isNull);
+      expect(pipeline.opacity, isNull);
+      expect(
+        pipeline.baseOf(Brightness.light),
+        changedFrost.baseOf(Brightness.light),
+      );
+      expect(pipeline.effects, isEmpty);
+      expect(
+        changed.withEffectsOf(saved, Surface.bar).effectsOf(Surface.bar),
+        frost.effects,
+      );
+
+      final assignment = changed.withAssignmentOf(saved, Surface.head);
+      expect(assignment.pipelineOf(Surface.head), changedFrost);
+      final whole = changed.withPipelineOf(saved, frost.id);
+      expect(whole, saved.copyWith(corners: 10));
+      expect(whole.pipelineOf(Surface.panel), panels);
+      expect(whole.withPipelineOf(saved, frost.id), whole);
+      expect(changed.nextPipelineId(base: saved), 3);
+      expect(changed.withPipelineOf(Look.defaults, frost.id), changed);
+    },
+  );
 
   test('the built-in presets keep and draw what floats as glass', () {
     expect(LookPreset.builtIn.map((p) => (p.name, p.themeMode, p.accent.id)), [
@@ -470,7 +500,7 @@ void main() {
         uses: const {Surface.head: 1},
       ),
     );
-    expect(look.nextPipelineId, 2);
+    expect(look.nextPipelineId(), 2);
   });
 
   test('a look of before the like surfaces were one is read into them', () {

@@ -968,14 +968,15 @@ const Map<String, Object> it = {
   'fx_pipeDuplicate': "Duplica pipeline",
   'fx_pipeCopyName': "{name} (copia)",
   'fx_pipeRename': "Rinomina pipeline",
-  'fx_pipeOwn': "Propria",
+  'fx_pipeNone': "Nessuna pipeline",
   'fx_pipeSave': "Salva come pipeline",
   'fx_pipeEdit': "Modifica pipeline",
   'fx_pipeShared':
       "Il colore e gli effetti qui sotto sono della pipeline: una modifica qui raggiunge ogni superficie che la usa.",
   'fx_pipeAlso': "Anche su di essa",
-  'fx_pipeOwnColour': "Colore proprio di ogni superficie",
-  'fx_pipeOwnOpacity': "Opacità propria di ogni superficie",
+  'fx_pipeBaseColour': "Colore di base",
+  'fx_pipeSurfaceColour': "Colori delle superfici",
+  'fx_pipeSurfaceOpacity': "Opacità delle superfici",
   'fx_pipeOrder':
       "Disegnati dal primo all’ultimo: sul vetro sopra ciò che passa sotto, su schermi e pannelli sopra il loro fondo; tieni premuto un effetto e trascinalo per cambiare l’ordine.",
   'fx_pipeUsedBy': "Usata da",
