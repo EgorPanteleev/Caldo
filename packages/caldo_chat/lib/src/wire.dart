@@ -58,4 +58,11 @@ abstract final class Wire {
   static const startupStop = 'startup';
 
   static String stopStartupOf(String startKey) => '$startupStop/$startKey';
+
+  static String? startupStopTarget(Object? data) {
+    const prefix = '$startupStop/';
+    return data is String && data.startsWith(prefix)
+        ? data.substring(prefix.length)
+        : null;
+  }
 }

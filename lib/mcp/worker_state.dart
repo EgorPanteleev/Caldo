@@ -24,6 +24,10 @@ class WorkerState {
   /// been handed on, for a worker started again to read on from.
   final Map<String, int> talks = {};
 
+  /// The Start command that owns a chat's current run, if it had one.
+  /// A targeted Stop can arrive after this worker has been restarted.
+  final startKeys = <String, String>{};
+
   /// A clear or compact accepted while a turn is still running.
   final deferred = <String, String>{};
 
@@ -59,6 +63,9 @@ class WorkerState {
     }
     marks.addAll(_fields<int>(json['marks'], 'marks', ignored));
     talks.addAll(_fields<int>(json['talks'], 'talks', ignored));
+    startKeys.addAll(
+      _fields<String>(json['start_keys'], 'start_keys', ignored),
+    );
     deferred.addAll(_fields<String>(json['deferred'], 'deferred', ignored));
 
     final reports = json['task_reports'];
@@ -134,6 +141,7 @@ class WorkerState {
       'chats': chats,
       'marks': marks,
       'talks': talks,
+      'start_keys': startKeys,
       'deferred': deferred,
       'task_reports': [for (final report in taskReports) report.toJson()],
       'project_dirs': projectDirs.toList(),

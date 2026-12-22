@@ -39,6 +39,7 @@ void main() {
         },
         'marks': {'switched': 42},
         'talks': {'chat': 51},
+        'start_keys': {'chat': 'restart-chat', 'terminal': 'restart-terminal'},
         'deferred': {'chat': 'compact'},
         'task_reports': [
           report,
@@ -57,6 +58,10 @@ void main() {
     });
     expect(loaded.marks, {'switched': 42});
     expect(loaded.talks, {'chat': 51});
+    expect(loaded.startKeys, {
+      'chat': 'restart-chat',
+      'terminal': 'restart-terminal',
+    });
     expect(loaded.deferred, {'chat': 'compact'});
     expect(loaded.taskReports.map((item) => item.id), ['first', 'second']);
     expect(loaded.projectDirs, {'/tmp/example'});
@@ -72,6 +77,7 @@ void main() {
     expect(restarted.chats, loaded.chats);
     expect(restarted.marks, loaded.marks);
     expect(restarted.talks, loaded.talks);
+    expect(restarted.startKeys, loaded.startKeys);
     expect(restarted.deferred, loaded.deferred);
     expect(restarted.projectDirs, loaded.projectDirs);
     expect(
@@ -123,6 +129,7 @@ void main() {
       'terminal': {'off': 37, 'next': 12},
     });
     expect(loaded.taskReports, isEmpty);
+    expect(loaded.startKeys, isEmpty);
     expect(loaded.deferred, isEmpty);
     expect(diagnostics, isEmpty);
   });
