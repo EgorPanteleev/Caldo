@@ -169,7 +169,7 @@ List<Widget> _pipelines(BuildContext context, SettingsProvider settings, S s) {
             final name = await _namePipeline(context);
             if (name == null || !context.mounted) return;
             final look = settings.shownLook;
-            final pipeline = Pipeline(
+            final pipeline = Pipeline.create(
               id: look.nextPipelineId(base: settings.baseLook),
               name: name,
             );
@@ -488,7 +488,7 @@ class _SurfacePage extends StatelessWidget {
               );
             },
           ),
-          if (pipeline?.id != savedPipeline?.id)
+          if (!look.assignmentAs(base, surface))
             SettingsRow(
               icon: Icons.restart_alt_rounded,
               title: _backTo(settings, s),
@@ -538,7 +538,7 @@ class _SurfacePage extends StatelessWidget {
     final base = settings.baseLook;
     final savedPipeline = pipeline == null
         ? null
-        : base.pipelineById(pipeline.id);
+        : base.presetPipelineFor(pipeline);
     final canRestore = pipeline == null || savedPipeline != null;
     final projectDefault = surface == Surface.subchatLines;
     String label(Look from, Color drawn) =>
@@ -712,7 +712,7 @@ class _SurfacePage extends StatelessWidget {
     final base = settings.baseLook;
     final savedEffects = pipeline == null
         ? base.effectsOf(surface)
-        : base.pipelineById(pipeline.id)?.effects;
+        : base.presetPipelineFor(pipeline)?.effects;
     final glasses = [
       for (final other in Surface.withEffects)
         if (look.glassOf(other)) other,
@@ -801,7 +801,7 @@ class _PipelinePage extends StatelessWidget {
         // Deleted, while the page goes.
         if (pipeline == null) return const AppScaffold(body: SizedBox());
         final base = settings.baseLook;
-        final savedPipeline = base.pipelineById(id);
+        final savedPipeline = base.presetPipelineFor(pipeline);
         final resetLabel = _backTo(settings, s);
         final users = look.usersOf(pipeline);
         void tryIt(Pipeline p) =>
