@@ -1281,7 +1281,11 @@ class _ChatScreenState extends State<ChatScreen> {
     final start = _backSwipeStart;
     if (start == null) return;
     final travel = details.globalPosition - start;
-    _finishBackSwipe(commit: travel.dx >= 64 && travel.dx > travel.dy.abs());
+    // A flick can run out of room before reaching the drag's full distance.
+    final flick = travel.dx >= 20 && (details.primaryVelocity ?? 0) >= 400;
+    _finishBackSwipe(
+      commit: travel.dx > travel.dy.abs() && (travel.dx >= 64 || flick),
+    );
   }
 
   Widget _withBackSwipe(Widget child) => Listener(
