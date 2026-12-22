@@ -276,7 +276,6 @@ class _ChatScreenState extends State<ChatScreen> {
       _agents.signedIn,
       _agents.loaded,
       _agents.canStartAgain(widget.chat),
-      _agents.startQueued(widget.chat),
       _agents.workers.length > 1 ? worker?.name : null,
       (
         chat != null && _agents.away(chat) != null,
@@ -819,11 +818,14 @@ class _ChatScreenState extends State<ChatScreen> {
 
   _ChatRequest? _request;
   bool _requestQueued = false;
+  Future<bool>? _startWrite;
   Timer? _requestFeedback;
 
-  String _requestLabel(S s) => _request!.startsChat
-      ? (_requestQueued ? s.chatStartRequested : s.chatAsked)
-      : (_requestQueued ? s.chatStopRequested : s.chatStopping);
+  bool get _startingChat =>
+      _request?.startsChat == true || _chat?.state == ChatState.asked;
+
+  String _stopLabel(S s) =>
+      _requestQueued ? s.chatStopRequested : s.chatStopping;
 
   bool _canRequest(_ChatRequest request) {
     final chat = _chat;
@@ -834,7 +836,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _ChatRequest.interrupt => _turnActive(
         _talk?.state.value ?? chat.state.name,
       ),
-      _ChatRequest.stop => chat.live,
+      _ChatRequest.stop => chat.live || _startingChat,
     };
   }
 
@@ -843,6 +845,7 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {
       _request = null;
       _requestQueued = false;
+      _startWrite = null;
     });
   }
 
@@ -851,29 +854,47 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _requestChat(_ChatRequest request) async {
-    if (_request != null || !_canRequest(request)) return;
+    final stopStarting = request == _ChatRequest.stop && _startingChat;
+    final previous = _request;
+    if ((previous != null && !(stopStarting && previous.startsChat)) ||
+        !_canRequest(request)) {
+      return;
+    }
     final messenger = ScaffoldMessenger.of(context);
     final s = S.of(context);
-    setState(() => _request = request);
+    _requestFeedback?.cancel();
+    setState(() {
+      _request = request;
+      _requestQueued = false;
+    });
     HapticFeedback.selectionClick();
     var queued = true;
+    var stoppedBeforeClaim = false;
     try {
       switch (request) {
         case _ChatRequest.start:
-          queued = await _agents.startNow(widget.chat);
+          queued = await (_startWrite = _agents.startNow(widget.chat));
         case _ChatRequest.restart:
-          await _agents.again(widget.chat);
+          await (_startWrite = _agents.again(widget.chat).then((_) => true));
         case _ChatRequest.interrupt:
           await _agents.interrupt(widget.chat);
         case _ChatRequest.stop:
-          await _agents.stop(widget.chat);
+          if (stopStarting) {
+            stoppedBeforeClaim = !await _agents.stopStarting(
+              widget.chat,
+              startWrite: _startWrite,
+              restarting: previous == _ChatRequest.restart,
+            );
+          } else {
+            await _agents.stop(widget.chat);
+          }
       }
     } catch (_) {
       queued = false;
     }
-    if (!mounted) return;
+    if (!mounted || _request != request) return;
     final canRetry = _canRequest(request);
-    if (queued && !request.startsChat) {
+    if (queued && !request.startsChat && !stoppedBeforeClaim) {
       messenger.showSnackBar(SnackBar(content: Text(s.chatStopRequested)));
     } else if (!queued && (canRetry || request != _ChatRequest.start)) {
       final failed = request.startsChat
@@ -883,7 +904,10 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     // A held Start is kept on the chat row until claimed. Its queued
     // status comes from that row, including when the chat is reopened.
-    if (queued && canRetry && request != _ChatRequest.start) {
+    if (queued &&
+        !stoppedBeforeClaim &&
+        (canRetry || previous == _ChatRequest.restart) &&
+        request != _ChatRequest.start) {
       setState(() => _requestQueued = true);
       // A worker can take a request without reporting a new state. Let
       // the user retry if the state still hasn't changed after ten seconds.
@@ -1480,7 +1504,8 @@ class _ChatScreenState extends State<ChatScreen> {
     final talk = _talk;
     final statusChanges = Listenable.merge([_agents.sendChanges, talk?.state]);
     final waits = chat?.state == ChatState.waiting;
-    final startQueued = chat != null && _agents.startQueued(chat.id);
+    final starting = _startingChat;
+    final stopping = _request?.startsChat == false;
     final away = chat == null ? null : _agents.away(chat);
     final checkingWorker = chat != null && _agents.checkingWorker(chat);
     final later = _later.where((line) => !line.carriesOn).toList();
@@ -1504,22 +1529,25 @@ class _ChatScreenState extends State<ChatScreen> {
     final again =
         chat != null &&
             !live &&
-            chat.state != ChatState.asked &&
-            _agents.canStartAgain(widget.chat)
+            (starting || stopping || _agents.canStartAgain(widget.chat))
         ? Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: SizedBox(
               width: double.infinity,
               height: 44,
               child: FilledButton.tonal(
-                onPressed: _request == null
-                    ? () => _requestChat(
+                onPressed: stopping
+                    ? null
+                    : starting
+                    ? () => _requestChat(_ChatRequest.stop)
+                    : () => _requestChat(
                         waits ? _ChatRequest.start : _ChatRequest.restart,
-                      )
-                    : null,
+                      ),
                 child: Text(
-                  _request != null
-                      ? _requestLabel(s)
+                  stopping
+                      ? _stopLabel(s)
+                      : starting
+                      ? s.chatStop
                       : (waits ? s.chatStartNow : s.chatAgain),
                 ),
               ),
@@ -1587,24 +1615,21 @@ class _ChatScreenState extends State<ChatScreen> {
           onLater: _canLater && _files.isEmpty && _editing == null && !heldTalk
               ? _sendLater
               : null,
-          // A saved Start waits for the worker while the composer takes drafts.
-          onStart: heldTalk && waits
+          onStart: heldTalk && waits && _request == null
               ? () => _requestChat(_ChatRequest.start)
               : null,
-          requestLabel: _request != null
-              ? _requestLabel(s)
-              : (startQueued
-                    ? s.chatStartRequested
-                    : (send == null ? null : chatSendLabel(s, send))),
-          requestQueued:
-              _requestQueued ||
-              (_request == null &&
-                  (startQueued || send == ChatSendStatus.queued)),
-          // A worker that is away hears no Stop: the button stays Send, for
-          // what waits for it to run again.
-          onStop: away == null && _turnActive(state)
+          requestLabel: stopping
+              ? _stopLabel(s)
+              : (send == null ? null : chatSendLabel(s, send)),
+          requestQueued: send == ChatSendStatus.queued,
+          stopping: stopping,
+          // A pending opening can be stopped even when its worker is away.
+          onStop: starting
+              ? () => _requestChat(_ChatRequest.stop)
+              : away == null && _turnActive(state)
               ? () => _requestChat(_ChatRequest.interrupt)
               : null,
+          stopLabel: starting ? s.chatStop : null,
           onAttach: _canAttach && _editing == null ? _attach : null,
           files: _files,
           imageFor: _attachmentImage,
@@ -1669,11 +1694,9 @@ class _ChatScreenState extends State<ChatScreen> {
                                   (state) => state.name == talk?.state.value,
                                 )
                                 .firstOrNull,
-                            status: startQueued
-                                ? s.chatStartRequested
-                                : (_request == _ChatRequest.stop
-                                      ? _requestLabel(s)
-                                      : null),
+                            status: _request == _ChatRequest.stop
+                                ? _stopLabel(s)
+                                : (starting ? s.chatStartRequested : null),
                             onSettings: _settings,
                             onActions: (button) =>
                                 _actions(button, talks, asChat),
@@ -1831,24 +1854,31 @@ class _ChatScreenState extends State<ChatScreen> {
               compactComposer()
             // A tap on the card above edits it until the worker claims it.
             else if (canEditFirst) ...[
-              if (waits)
+              if (waits || starting)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                   child: Center(
                     child: FilledButton.icon(
-                      onPressed: _request == null
-                          ? () => _requestChat(_ChatRequest.start)
-                          : null,
+                      onPressed: stopping
+                          ? null
+                          : () => _requestChat(
+                              starting ? _ChatRequest.stop : _ChatRequest.start,
+                            ),
                       style: FilledButton.styleFrom(
                         shape: const StadiumBorder(),
                         minimumSize: const Size(0, 44),
                         padding: const EdgeInsets.fromLTRB(18, 0, 24, 0),
                       ),
-                      icon: _request == null
-                          ? const Icon(Icons.play_arrow_rounded, size: 22)
-                          : ChatRequestMark(queued: _requestQueued),
+                      icon: Icon(
+                        starting || stopping
+                            ? Icons.stop_rounded
+                            : Icons.play_arrow_rounded,
+                        size: 22,
+                      ),
                       label: Text(
-                        _request == null ? s.chatStartNow : _requestLabel(s),
+                        stopping
+                            ? _stopLabel(s)
+                            : (starting ? s.chatStop : s.chatStartNow),
                       ),
                     ),
                   ),
@@ -1934,9 +1964,9 @@ class _ChatScreenState extends State<ChatScreen> {
                   () => setState(() => _asChat = true),
                 ),
         if (chat != null) item(Icons.edit_outlined, s.chatRename, _rename),
-        if (_request != null)
-          item(Icons.schedule_rounded, _requestLabel(s), null)
-        else if (chat != null && chat.live)
+        if (_request?.startsChat == false)
+          item(Icons.stop_rounded, _stopLabel(s), null)
+        else if (_startingChat || chat?.live == true)
           item(
             Icons.stop_rounded,
             s.chatStop,
