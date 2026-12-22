@@ -554,21 +554,33 @@ class _TalkViewState extends State<TalkView>
     final feed = widget.feed;
     final items = feed.visibleItems;
     final ready = feed.loaded && !feed.loadingLatest && _placed;
-    if (!ready && items.isEmpty) {
-      return const _HistoryProgress();
-    }
+    if (items.isNotEmpty) return _buildTranscript(items, ready: ready);
+    return ValueListenableBuilder(
+      valueListenable: feed.pieces,
+      builder: (context, pieces, _) {
+        if (pieces.isNotEmpty || (ready && widget.working)) {
+          return _buildTranscript(items, ready: ready, pieces: pieces);
+        }
+        if (!ready) return const _HistoryProgress();
+        return Center(
+          child: Text(
+            S.of(context).chatEmpty,
+            style: TextStyle(color: AppTheme.of(context).faint, fontSize: 14),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildTranscript(
+    List<ChatItem> items, {
+    required bool ready,
+    Map<String, String>? pieces,
+  }) {
+    final feed = widget.feed;
     final end = ready
         ? _historyEnd ??= feed.latestConfirmedSeq
         : feed.latestConfirmedSeq;
-    if (items.isEmpty && !widget.working) {
-      final p = AppTheme.of(context);
-      return Center(
-        child: Text(
-          S.of(context).chatEmpty,
-          style: TextStyle(color: p.faint, fontSize: 14),
-        ),
-      );
-    }
     _layout = TranscriptLayout<TalkMark>.of(
       items,
       working: widget.working,
@@ -668,29 +680,12 @@ class _TalkViewState extends State<TalkView>
           },
         ),
         SliverToBoxAdapter(
-          child: ValueListenableBuilder(
-            valueListenable: feed.pieces,
-            builder: (context, pieces, _) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final mark in _layout.footMarks)
-                  KeyedSubtree(key: ValueKey('m${mark.id}'), child: mark.line),
-                for (final MapEntry(key: id, value: text) in pieces.entries)
-                  _Spaced(
-                    key: ValueKey('w$id'),
-                    top: 14,
-                    child: IncomingChatBubble(
-                      media: _bubbleMedia,
-                      text: '$text ▍',
-                    ),
-                  ),
-                if (feed.loadingLatest)
-                  const _Spaced(top: 14, child: _HistoryProgress())
-                else if (widget.working && pieces.isEmpty)
-                  const _Spaced(top: 14, child: _Working()),
-              ],
-            ),
-          ),
+          child: pieces != null
+              ? _foot(pieces)
+              : ValueListenableBuilder(
+                  valueListenable: feed.pieces,
+                  builder: (context, pieces, _) => _foot(pieces),
+                ),
         ),
         SliverPadding(
           padding: EdgeInsets.only(
@@ -730,6 +725,24 @@ class _TalkViewState extends State<TalkView>
       },
     );
   }
+
+  Widget _foot(Map<String, String> pieces) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final mark in _layout.footMarks)
+        KeyedSubtree(key: ValueKey('m${mark.id}'), child: mark.line),
+      for (final MapEntry(key: id, value: text) in pieces.entries)
+        _Spaced(
+          key: ValueKey('w$id'),
+          top: 14,
+          child: IncomingChatBubble(media: _bubbleMedia, text: '$text ▍'),
+        ),
+      if (widget.feed.loadingLatest)
+        const _Spaced(top: 14, child: _HistoryProgress())
+      else if (widget.working && pieces.isEmpty)
+        const _Spaced(top: 14, child: _Working()),
+    ],
+  );
 
   /// [list]'s item [i], spaced from the one above it: tools in a run sit
   /// close, as one block of work.

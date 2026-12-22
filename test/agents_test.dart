@@ -2320,6 +2320,120 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       return counts;
     }
 
+    testWidgets(
+      'a cached chat streams while loading and opens on a continuous page',
+      (tester) async {
+        const chat = 'cached-stream';
+        SharedPreferences.setMockInitialValues({ChatUnread.seenKey(chat): 70});
+        final newest = Completer<void>();
+        var reopening = false;
+        late TalkFeed feed;
+        await tester.runAsync(() async {
+          final client = SupabaseClient(
+            'https://cache.invalid',
+            'anon',
+            authOptions: const AuthClientOptions(autoRefreshToken: false),
+            realtimeClientOptions: RealtimeClientOptions(
+              transport: (_, _) => throw StateError('Realtime unavailable'),
+            ),
+            httpClient: MockClient((request) async {
+              final query = request.url.queryParameters;
+              final cursor = query['seq'];
+              final last = cursor == null
+                  ? (reopening ? 90 : 50)
+                  : int.parse(cursor.substring(3)) - 1;
+              if (request.url.path.endsWith('/chat_items') &&
+                  reopening &&
+                  cursor == null) {
+                await newest.future;
+              }
+              return http.Response(
+                jsonEncode([
+                  if (request.url.path.endsWith('/chat_items'))
+                    for (
+                      var seq = last;
+                      seq > max(0, last - int.parse(query['limit']!));
+                      seq--
+                    )
+                      {
+                        'id': 'm$seq',
+                        'seq': seq,
+                        'kind': 'text',
+                        'body': seq == 90
+                            ? {'text': 'Streaming reply finished'}
+                            : said(seq).body,
+                        'at': said(seq).at!.toIso8601String(),
+                      },
+                ]),
+                200,
+                headers: {'content-type': 'application/json'},
+                request: request,
+              );
+            }),
+          );
+          addTearDown(client.dispose);
+          await client.auth.recoverSession(
+            jsonEncode({
+              'access_token': 'token',
+              'token_type': 'bearer',
+              'user': {'id': 'me'},
+            }),
+          );
+          TalkFeed start() => TalkFeed(
+            client,
+            chat,
+            client.channel('chat:$chat'),
+            () {},
+            photoReady: () async {},
+          );
+          final first = start();
+          try {
+            await first.readBack(pages: 0);
+            expect(first.items.last.seq, 50);
+          } finally {
+            first.dispose();
+          }
+          reopening = true;
+          feed = start();
+          addTearDown(() {
+            feed.dispose();
+            if (!newest.isCompleted) newest.complete();
+          });
+        });
+
+        await open(tester, feed, unread: 20);
+        expect(feed.openedFromCache, isTrue);
+        expect(feed.visibleItems, isEmpty);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        feed.hear({'id': 'm90', 'at': 0, 'text': 'Streaming reply'});
+        await tester.pump();
+        expect(feed.visibleItems, isEmpty);
+        expect(
+          find.textContaining('Streaming reply').hitTestable(),
+          findsOneWidget,
+        );
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+        newest.complete();
+        for (var i = 0; i < 100 && feed.loadingLatest; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+        expect(feed.reaches(seq: 70), isTrue);
+        expect(
+          feed.visibleItems.map((item) => item.seq),
+          List.generate(30, (i) => 61 + i),
+        );
+        expect(feed.pieces.value, isEmpty);
+        expect(find.text('20 new since you left'), findsOneWidget);
+        expect(find.textContaining('Message 71').hitTestable(), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
     for (final scenario in [
       (
         name: 'uses the saved marker',
