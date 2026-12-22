@@ -2208,24 +2208,35 @@ class Agents extends ChangeNotifier {
       // Keep this cancellation out of ordinary inbox order so it cannot
       // be consumed ahead of the start it targets.
       final cancellationKey = _key();
-      await client.from('chat_in').insert({
-        ...ChatInput(
-          chat: chat,
-          kind: 'stop',
-          key: cancellationKey,
-          data: stopData,
-        ).toJson(),
-        'delivery_issue': Wire.startupStop,
-      });
+      var cancellationSaved = false;
+      try {
+        await client.from('chat_in').insert({
+          ...ChatInput(
+            chat: chat,
+            kind: 'stop',
+            key: cancellationKey,
+            data: stopData,
+          ).toJson(),
+          'delivery_issue': Wire.startupStop,
+        });
+        cancellationSaved = true;
+      } on PostgrestException catch (error) {
+        if ((error.code != 'PGRST204' && error.code != '42703') ||
+            !error.message.contains('delivery_issue')) {
+          rethrow;
+        }
+        // The legacy inbox only supports a Stop ordered after Start.
+      }
       try {
         await startWrite;
       } catch (_) {
-        // A lost response can conceal a committed start. Keep its stop.
-        return false;
+        // A lost response can conceal a committed start. Keep its saved
+        // cancellation, or send an ordinary Stop on the legacy inbox.
+        if (cancellationSaved) return false;
       }
       await requestStop();
       // The ordinary Stop now carries the same cancellation.
-      if (active()) {
+      if (cancellationSaved && active()) {
         await client
             .from('chat_in')
             .delete()

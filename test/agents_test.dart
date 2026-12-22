@@ -7574,77 +7574,107 @@ IFS= read -r unused
       );
     }
 
-    testWidgets('Stop targets the restart while its response is delayed', (
-      tester,
-    ) async {
-      const id = 'cancel-delayed-restart';
-      final s = S.forCode('en');
-      final feed = TalkFeed.held(id, const []);
-      final agents = Agents.instance
-        ..talksForTest = ((_) => feed)
-        ..chats = [
-          Chat(
-            id: id,
-            agent: 'codex',
-            inChat: true,
-            state: ChatState.ended,
-            updatedAt: DateTime.now(),
+    for (final (caseName, errorCode, column) in [
+      ('current schema', null, null),
+      ('legacy schema cache', 'PGRST204', 'delivery_issue'),
+      ('legacy database schema', '42703', 'delivery_issue'),
+      ('another missing column', 'PGRST204', 'key'),
+    ]) {
+      testWidgets('Stop targets a delayed restart on $caseName', (
+        tester,
+      ) async {
+        final id = 'cancel-delayed-restart-$caseName';
+        final s = S.forCode('en');
+        final feed = TalkFeed.held(id, const []);
+        final agents = Agents.instance
+          ..talksForTest = ((_) => feed)
+          ..chats = [
+            Chat(
+              id: id,
+              agent: 'codex',
+              inChat: true,
+              state: ChatState.ended,
+              updatedAt: DateTime.now(),
+            ),
+          ];
+        await pump(tester, 'en', ChatScreen(chat: id));
+        final startSaved = Completer<void>();
+        final commands = <Map<String, dynamic>>[];
+        final retired = <String>[];
+        final client = (await tester.runAsync(
+          () async => SupabaseClient(
+            'https://example.invalid',
+            'anon',
+            authOptions: const AuthClientOptions(autoRefreshToken: false),
+            httpClient: MockClient((request) async {
+              expect(request.url.path, '/rest/v1/chat_in');
+              if (request.method == 'DELETE') {
+                retired.add(request.url.queryParameters['key']!);
+                return http.Response('', 204, request: request);
+              }
+              final body = jsonDecode(request.body) as Map<String, dynamic>;
+              commands.add(body);
+              if (body['kind'] == 'start') await startSaved.future;
+              if (body.containsKey('delivery_issue') && errorCode != null) {
+                return http.Response(
+                  jsonEncode({
+                    'code': errorCode,
+                    'message': "Column '$column' of 'chat_in' does not exist",
+                  }),
+                  400,
+                  request: request,
+                );
+              }
+              return http.Response('', 201, request: request);
+            }),
           ),
-        ];
-      await pump(tester, 'en', const ChatScreen(chat: id));
-      final startSaved = Completer<void>();
-      final commands = <Map<String, dynamic>>[];
-      final retired = <String>[];
-      final client = (await tester.runAsync(
-        () async => SupabaseClient(
-          'https://example.invalid',
-          'anon',
-          authOptions: const AuthClientOptions(autoRefreshToken: false),
-          httpClient: MockClient((request) async {
-            expect(request.url.path, '/rest/v1/chat_in');
-            if (request.method == 'DELETE') {
-              retired.add(request.url.queryParameters['key']!);
-              return http.Response('', 204, request: request);
-            }
-            final body = jsonDecode(request.body) as Map<String, dynamic>;
-            commands.add(body);
-            if (body['kind'] == 'start') await startSaved.future;
-            return http.Response('', 201, request: request);
-          }),
-        ),
-      ))!;
-      agents.clientForTest = client;
-      addTearDown(() async {
-        agents
-          ..talksForTest = null
-          ..clientForTest = null
-          ..chats = const [];
-        await client.dispose();
+        ))!;
+        agents.clientForTest = client;
+        addTearDown(() async {
+          agents
+            ..talksForTest = null
+            ..clientForTest = null
+            ..chats = const [];
+          await client.dispose();
+        });
+
+        expect(find.byType(TextField), findsOneWidget);
+        await tester.tap(find.byTooltip(s.chatStartNow));
+        await tester.pump();
+        expect(commands.single['kind'], 'start');
+        await tester.tap(find.byTooltip(s.chatStop));
+        await tester.pump();
+        final unsupported = column == 'delivery_issue';
+        final failed = errorCode != null && !unsupported;
+        expect(
+          find.byTooltip(s.chatStopping),
+          failed ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.text(s.chatStopRequestFailed),
+          failed ? findsOneWidget : findsNothing,
+        );
+        expect(commands, hasLength(2));
+        final opening = commands.first['key'];
+        final cancellation = commands.last;
+        expect(cancellation['kind'], 'stop');
+        expect(cancellation['data'], 'startup/$opening');
+        expect(cancellation['delivery_issue'], 'startup');
+
+        startSaved.complete();
+        await tester.pumpAndSettle();
+        if (failed) {
+          expect(commands, hasLength(2));
+        } else {
+          expect(commands, hasLength(3));
+          expect(commands.last['kind'], 'stop');
+          expect(commands.last['data'], cancellation['data']);
+          expect(commands.last, isNot(contains('delivery_issue')));
+        }
+        expect(retired, [if (errorCode == null) 'eq.${cancellation['key']}']);
+        await tester.pumpWidget(const SizedBox.shrink());
       });
-
-      expect(find.byType(TextField), findsOneWidget);
-      await tester.tap(find.byTooltip(s.chatStartNow));
-      await tester.pump();
-      expect(commands.single['kind'], 'start');
-      await tester.tap(find.byTooltip(s.chatStop));
-      await tester.pump();
-      expect(find.byTooltip(s.chatStopping), findsOneWidget);
-      expect(commands, hasLength(2));
-      final opening = commands.first['key'];
-      final cancellation = commands.last;
-      expect(cancellation['kind'], 'stop');
-      expect(cancellation['data'], 'startup/$opening');
-      expect(cancellation['delivery_issue'], 'startup');
-
-      startSaved.complete();
-      await tester.pumpAndSettle();
-      expect(commands, hasLength(3));
-      expect(commands.last['kind'], 'stop');
-      expect(commands.last['data'], cancellation['data']);
-      expect(commands.last, isNot(contains('delivery_issue')));
-      expect(retired, ['eq.${cancellation['key']}']);
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
+    }
 
     for (final outcome in ['finished', 'waiting', 'rejected']) {
       testWidgets(
