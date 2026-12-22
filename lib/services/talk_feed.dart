@@ -20,7 +20,10 @@ class TalkFeed extends ChangeNotifier {
   final String chat;
 
   static const _recentCount = 50;
-  static const _firstPageSize = 30;
+  static const _latestPageSize = 16;
+  static const _recentPageSize = 30;
+  static const _olderPageSize = 200;
+  final int _firstPageSize;
   static final _recent =
       Expando<({String user, Map<String, _Snapshot> chats})>();
   Map<String, _Snapshot>? _cache;
@@ -87,9 +90,8 @@ class TalkFeed extends ChangeNotifier {
   Future<void>? _showHistoryAfter;
   Set<String>? _liveDuringHistory;
 
-  /// Whether the reader has come near the earliest item read, and the page
-  /// before it is wanted ([wantOlder]).
-  bool _wantOlder = false;
+  int? _nextPageSize;
+  bool _hasReadOlderPage = false;
 
   /// Whether everything the chat has said has been read.
   bool get historyComplete => _historyComplete;
@@ -99,8 +101,12 @@ class TalkFeed extends ChangeNotifier {
   /// opened, five hundred items a page however long it ran — a long
   /// chat's every tool and its output, most of it never scrolled to.
   void wantOlder() {
-    if (_historyComplete || _wantOlder || _before == null) return;
-    _wantOlder = true;
+    if (_historyComplete || _nextPageSize != null || _before == null) return;
+    // A short opening page can put the viewport near the top immediately.
+    // Keep that automatic prefetch small even on a tall screen.
+    _nextPageSize = !_hasReadOlderPage && _firstPageSize == _latestPageSize
+        ? _recentPageSize
+        : _olderPageSize;
     unawaited(_readHistory());
   }
 
@@ -110,6 +116,7 @@ class TalkFeed extends ChangeNotifier {
     : _client = client,
       _photoUser = client?.auth.currentUser?.id,
       _photoReady = _readyForTest,
+      _firstPageSize = _latestPageSize,
       _release = null,
       _writtenBack = null,
       _disk = null,
@@ -147,12 +154,15 @@ class TalkFeed extends ChangeNotifier {
     RealtimeChannel line,
     VoidCallback release, {
     required Future<void> Function() photoReady,
+    bool hasUnread = false,
     Future<void>? showHistoryAfter,
     void Function(String key)? writtenBack,
     ChatHistoryCache? disk,
   }) : _client = client,
        _photoUser = client.auth.currentUser?.id,
        _photoReady = photoReady,
+       // Give the unread marker more room to fit in the first round trip.
+       _firstPageSize = hasUnread ? _recentPageSize : _latestPageSize,
        _release = release,
        _showHistoryAfter = showHistoryAfter,
        _writtenBack = writtenBack,
@@ -338,7 +348,7 @@ class TalkFeed extends ChangeNotifier {
     if (_client == null) return;
     if (_before == null) await _readHistory();
     while (!_closed && pages-- > 0 && !reaches(seq: seq, since: since)) {
-      _wantOlder = true;
+      _nextPageSize = _olderPageSize;
       await _readHistory();
     }
   }
@@ -348,13 +358,15 @@ class TalkFeed extends ChangeNotifier {
       while (!_closed && !_historyComplete) {
         final before = _before;
         // The latest page at once; one before it only when wanted.
-        if (before != null && !_wantOlder) break;
-        final limit = before == null ? _firstPageSize : 200;
+        final limit = before == null ? _firstPageSize : _nextPageSize;
+        if (limit == null) break;
         final query = _rowsForChat();
         final entrance = _showHistoryAfter;
         final live = _liveDuringHistory = <String>{};
+        // seq is required. Match a backward scan of chat_items_in_order
+        // so Postgres can stop at the limit without sorting the transcript.
         final rows = await (before == null ? query : query.lt('seq', before))
-            .order('seq', ascending: false)
+            .order('seq', ascending: false, nullsFirst: true)
             .limit(limit);
         // Fetch during the slide, but merge and lay out the fetched history
         // once it ends. Live messages can still show immediately.
@@ -366,7 +378,10 @@ class TalkFeed extends ChangeNotifier {
         if (rows.isNotEmpty) _before = rows.last['seq'] as int;
         _historyComplete = rows.length < limit;
         loaded = true;
-        if (before != null) _wantOlder = false;
+        if (before != null) {
+          _nextPageSize = null;
+          _hasReadOlderPage = true;
+        }
         final fetched = rows.map((row) => row['id'] as String).toSet();
         _unconfirmedBroadcasts.removeAll(fetched);
         if (before == null) _retireSnapshot(fetched, live);
@@ -395,7 +410,7 @@ class TalkFeed extends ChangeNotifier {
       }
     } catch (_) {
       // Resume at the same page on the next poll, or the next scroll.
-      _wantOlder = false;
+      _nextPageSize = null;
       if (_loadingLatest && !_closed) {
         _loadingLatest = false;
         notifyListeners();

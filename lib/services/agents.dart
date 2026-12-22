@@ -2833,6 +2833,7 @@ class Agents extends ChangeNotifier {
         _release(chat);
       },
       photoReady: () => _madeFirst(chat),
+      hasUnread: unread.unreadOf(chat) > 0,
       showHistoryAfter: showHistoryAfter,
       writtenBack: (key) => _sendQueue.acknowledge(chat, key),
     );

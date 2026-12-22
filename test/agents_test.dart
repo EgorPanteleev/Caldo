@@ -1393,9 +1393,13 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
   testWidgets('opens at the latest page and holds it steady as history loads', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(390, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final agents = Agents.instance;
     final recent = Completer<void>.sync();
     final older = Completer<void>.sync();
+    final rest = Completer<void>.sync();
     final reopen = Completer<void>.sync();
     final unavailable = Completer<void>.sync();
     final insert = Completer<void>.sync();
@@ -1424,9 +1428,11 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           final cursor = query['seq'];
           final backfill = cursor != null;
           final first = requested.length == 1;
-          final offline = requested.length >= 4;
+          final offline = requested.length >= 5;
           await (backfill
-              ? older.future
+              ? cursor == 'lt.84'
+                    ? older.future
+                    : rest.future
               : first
               ? recent.future
               : offline
@@ -1465,6 +1471,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       return client;
     }))!;
     addTearDown(() async {
+      agents.unread.set('history', 0);
       agents.clientForTest = null;
       await client.dispose();
     });
@@ -1526,34 +1533,44 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     await tester.pump();
     expect(find.text('Sent while opening'), findsNothing);
 
-    await deliver(recent, () => feed.items.length == 30);
+    await deliver(recent, () => feed.items.length == 16);
     await tester.pump();
-    expect(requested.first['order'], startsWith('seq.desc'));
-    expect(requested.first['limit'], '30');
-    expect(feed.items.first.seq, 70);
+    expect(requested.first['order'], 'seq.desc.nullsfirst');
+    expect(requested.first['limit'], '16');
+    expect(feed.items.first.seq, 84);
     final latest = find.text('Message 99').hitTestable();
     expect(latest, findsOneWidget);
     final openingPosition = tester.getTopLeft(latest);
     expect(find.text('Message 0'), findsNothing);
 
-    // Older pages wait for the reader to scroll up towards them.
-    expect(requested, hasLength(1));
+    // The short first page can already put the reader near the top. The
+    // latest message is visible while that small prefetch is still pending.
+    expect(requested, hasLength(2));
+    expect(requested[1]['seq'], 'lt.84');
+    expect(requested[1]['limit'], '30');
+    expect(requested[1]['order'], 'seq.desc.nullsfirst');
     final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
     scroll.position.jumpTo(scroll.position.minScrollExtent);
     await tester.pump();
     expect(requested, hasLength(2));
-    final earliest = find.text('Message 70').hitTestable();
+    final earliest = find.text('Message 84').hitTestable();
     expect(earliest, findsOneWidget);
     final earliestPosition = tester.getTopLeft(earliest);
-    await deliver(older, () => feed.items.length == 100);
+    await deliver(older, () => feed.items.length == 46);
     await tester.pump();
-    expect(requested[1]['seq'], 'lt.70');
-    expect(feed.items.first.seq, 0);
+    expect(feed.items.first.seq, 54);
     // What was read grows above what the reader is looking at.
     expect(tester.getTopLeft(earliest), earliestPosition);
     scroll.position.jumpTo(scroll.position.maxScrollExtent);
     await tester.pump();
     expect(tester.getTopLeft(latest), openingPosition);
+
+    scroll.position.jumpTo(scroll.position.minScrollExtent);
+    await tester.pump();
+    expect(requested[2]['seq'], 'lt.54');
+    expect(requested[2]['limit'], '200');
+    await deliver(rest, () => feed.items.length == 100);
+    expect(feed.items.first.seq, 0);
 
     scroll.position.jumpTo(-300);
     await tester.pump();
@@ -1573,6 +1590,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     await tester.pumpWidget(const SizedBox.shrink());
     feed.dispose();
     firstClosed = true;
+    agents.unread.set('history', 1);
     final cached = await open();
     var cachedClosed = false;
     addTearDown(() {
@@ -1590,6 +1608,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     ]);
     await deliver(reopen, () => !cached.loadingLatest);
     await tester.pump();
+    expect(requested[3]['limit'], '30');
     expect(find.text('Message 100').hitTestable(), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -2385,6 +2404,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
             client.channel('chat:$chat'),
             () {},
             photoReady: () async {},
+            hasUnread: reopening,
           );
           final first = start();
           try {
