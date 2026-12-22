@@ -10,6 +10,8 @@ import 'database.dart';
 import 'sync_columns.dart';
 
 part 'task_revisions.dart';
+part 'sync_pull.dart';
+part 'sync_links.dart';
 
 /// A sync envelope with the device's pending completion rows.
 class SyncRow extends SyncRowWire {
@@ -36,6 +38,8 @@ class SyncAccountMismatch implements Exception {
   final bool legacyOwner;
   const SyncAccountMismatch({required this.legacyOwner});
 }
+
+typedef SyncSendCursor = (int, String);
 
 /// The local side of a sync: what has changed here since the server last
 /// heard, and what the server has that this device has not.
@@ -89,95 +93,165 @@ class SyncStore {
       }
       // Replay when moving from an unscoped cursor, including rows an old
       // version may have skipped. Preserve dirty flags and tombstones.
-      await txn.update('sync_state', {'account': account, 'cursor': 0});
+      await txn.update('sync_state', {
+        'account': account,
+        'cursor': 0,
+        'pull_cursor': null,
+        'pull_head': null,
+        'pull_newer': 0,
+        'pull_ready': 0,
+      });
     });
   }
 
-  /// Freeze task snapshots and their log effects in the same read. A tick
-  /// made while a batch is being sent belongs to the next task snapshot.
-  Future<List<SyncRow>> outgoing() async {
-    final d = await db.database;
-    return d.transaction((txn) async {
+  /// Freeze at most [limit] independent writes and their Done effects in
+  /// one read. A task and its log changes are a single indivisible write.
+  Future<({List<SyncRow> rows, SyncSendCursor? next})> outgoingPage(
+    int limit, {
+    SyncSendCursor? after,
+  }) async {
+    assert(limit > 0);
+    final db = await this.db.database;
+    return db.transaction((txn) async {
       final rows = <SyncRow>[];
-      final owners = {
-        for (final r in await txn.query(AppDatabase.taskTickOutbox))
-          r['log_uuid'] as String: r['task_uuid'] as String,
-      };
-      final ticks = <String, List<SyncRow>>{};
-
-      void add(SyncRow row) {
-        final task = row.table == 'completions' ? owners[row.uuid] : null;
-        if (task == null) {
-          rows.add(row);
-        } else {
-          (ticks[task] ??= []).add(
-            SyncRow(
-              table: row.table,
-              uuid: row.uuid,
-              data: row.deleted ? null : {...?row.data, 'task_uuid': task},
-              updatedAt: row.updatedAt,
-              deleted: row.deleted,
-            ),
-          );
+      var (phase, key) = after ?? (0, '');
+      while (phase <= 2 * _tables.length) {
+        final room = limit - rows.length;
+        final page = await _outgoingRows(txn, phase, key, room);
+        for (final row in page) {
+          rows.add(row.table == 'tasks' ? await _withTicks(txn, row) : row);
         }
-      }
-
-      for (final table in _tables) {
-        final pendingTicks = table == 'tasks'
-            ? ' OR r.uuid IN (SELECT task_uuid FROM ${AppDatabase.taskTickOutbox})'
-            : '';
-        for (final row in await SyncColumns.rows(
-          txn,
-          table,
-          'r.dirty = 1$pendingTicks',
-        )) {
-          add(_wireRow(table, row));
+        if (page.length == room) {
+          return (rows: rows, next: (phase, page.last.uuid));
         }
+        phase++;
+        key = '';
       }
-      for (final row in await txn.query('tombstones')) {
-        add(
-          SyncRow(
-            table: row['table_name'] as String,
-            uuid: row['uuid'] as String,
-            updatedAt: row['deleted_at'] as int,
-            deleted: true,
-          ),
-        );
-      }
-      final bundled = <SyncRow>[];
-      for (final row in rows) {
-        final events = row.table == 'tasks' ? ticks.remove(row.uuid) : null;
-        bundled.add(
-          events == null
-              ? row
-              : SyncRow(
-                  table: row.table,
-                  uuid: row.uuid,
-                  data: row.data,
-                  updatedAt: row.updatedAt,
-                  deleted: row.deleted,
-                  ticks: events,
-                ),
-        );
-      }
-      for (final MapEntry(key: uuid, value: events) in ticks.entries) {
-        // A remote deletion can overtake a new local tick while another
-        // request is in flight. Its tombstone can settle the remaining log.
-        final known = await _TaskRevision.read(txn, uuid);
-        if (known != null && known.snapshot == null) {
-          bundled.add(
-            SyncRow(
-              table: 'tasks',
-              uuid: uuid,
-              updatedAt: 0,
-              deleted: true,
-              ticks: events,
-            ),
-          );
-        }
-      }
-      return bundled;
+      return (rows: rows, next: null);
     });
+  }
+
+  static Future<List<SyncRow>> _outgoingRows(
+    Transaction txn,
+    int phase,
+    String key,
+    int limit,
+  ) async {
+    const outbox = AppDatabase.taskTickOutbox;
+    if (phase < _tables.length) {
+      final table = _tables[phase];
+      final bundled = table == 'completions'
+          ? ' AND NOT EXISTS (SELECT 1 FROM $outbox WHERE log_uuid = r.uuid)'
+          : '';
+      // Keep dirty tasks and outstanding tick effects independently
+      // indexable. Either source can fill the page by itself.
+      final where = table == 'tasks'
+          ? '''
+          r.uuid IN (
+            SELECT uuid FROM (
+              SELECT uuid FROM tasks WHERE uuid > ? AND dirty = 1
+              ORDER BY uuid LIMIT ?
+            )
+            UNION
+            SELECT task_uuid FROM (
+              SELECT DISTINCT tick.task_uuid
+              FROM $outbox tick JOIN tasks t ON t.uuid = tick.task_uuid
+              WHERE tick.task_uuid > ? AND t.dirty = 0
+              ORDER BY tick.task_uuid LIMIT ?
+            )
+          )
+        '''
+          : 'r.uuid > ? AND r.dirty = 1$bundled';
+      final rows = await SyncColumns.rows(
+        txn,
+        table,
+        where,
+        args: [
+          key,
+          if (table == 'tasks') ...[limit, key, limit],
+        ],
+        limit: limit,
+        pendingLinks: true,
+      );
+      return [for (final row in rows) _wireRow(table, row)];
+    }
+    if (phase < 2 * _tables.length) {
+      final table = _tables[phase - _tables.length];
+      final bundled = table == 'completions'
+          ? ' AND NOT EXISTS (SELECT 1 FROM $outbox WHERE log_uuid = uuid)'
+          : '';
+      final rows = await txn.query(
+        'tombstones',
+        where: 'table_name = ? AND uuid > ?$bundled',
+        whereArgs: [table, key],
+        orderBy: 'uuid',
+        limit: limit,
+      );
+      return [for (final row in rows) _tombstone(row)];
+    }
+    // A remote deletion can overtake a new local tick. Its revision can
+    // settle the remaining log even without a task or local tombstone.
+    final gone = await txn.rawQuery(
+      '''
+      SELECT DISTINCT r.uuid FROM $outbox tick
+      JOIN task_revisions r ON r.uuid = tick.task_uuid
+      WHERE tick.task_uuid > ? AND r.snapshot IS NULL
+        AND NOT EXISTS (SELECT 1 FROM tasks WHERE uuid = tick.task_uuid)
+        AND NOT EXISTS (
+          SELECT 1 FROM tombstones
+          WHERE table_name = 'tasks' AND uuid = tick.task_uuid
+        )
+      ORDER BY r.uuid LIMIT ?
+    ''',
+      [key, limit],
+    );
+    return [
+      for (final row in gone)
+        SyncRow(
+          table: 'tasks',
+          uuid: row['uuid'] as String,
+          updatedAt: 0,
+          deleted: true,
+        ),
+    ];
+  }
+
+  static SyncRow _tombstone(Map<String, Object?> row) => SyncRow(
+    table: row['table_name'] as String,
+    uuid: row['uuid'] as String,
+    updatedAt: row['deleted_at'] as int,
+    deleted: true,
+  );
+
+  static Future<SyncRow> _withTicks(Transaction txn, SyncRow task) async {
+    const owned =
+        'SELECT log_uuid FROM ${AppDatabase.taskTickOutbox}'
+        ' WHERE task_uuid = ?';
+    final live = await SyncColumns.rows(
+      txn,
+      'completions',
+      'r.dirty = 1 AND r.uuid IN ($owned)',
+      args: [task.uuid],
+      pendingLinks: true,
+    );
+    final gone = await txn.query(
+      'tombstones',
+      where: "table_name = 'completions' AND uuid IN ($owned)",
+      whereArgs: [task.uuid],
+    );
+    if (live.isEmpty && gone.isEmpty) return task;
+    return SyncRow(
+      table: task.table,
+      uuid: task.uuid,
+      data: task.data,
+      updatedAt: task.updatedAt,
+      deleted: task.deleted,
+      ticks: [
+        for (final row in live)
+          _wireRow('completions', {...row, 'task_uuid': task.uuid}),
+        for (final row in gone) _tombstone(row),
+      ],
+    );
   }
 
   static SyncRow _wireRow(String table, Map<String, Object?> row) => SyncRow(
@@ -190,8 +264,13 @@ class SyncStore {
   static Future<Map<String, Object?>?> _taskRow(
     DatabaseExecutor db,
     String uuid,
-  ) async =>
-      (await SyncColumns.rows(db, 'tasks', 'r.uuid = ?', [uuid])).firstOrNull;
+  ) async => (await SyncColumns.rows(
+    db,
+    'tasks',
+    'r.uuid = ?',
+    args: [uuid],
+    pendingLinks: true,
+  )).firstOrNull;
 
   /// Freeze known task edits and first writes that carry Done changes.
   /// Keep the exact command through later edits, restarts and lost replies.
@@ -368,7 +447,9 @@ class SyncStore {
       whereArgs: [row.uuid],
     )).firstOrNull;
     if (!row.deleted) {
-      return here != null && here['updated_at'] == row.updatedAt;
+      return here != null &&
+          here['updated_at'] == row.updatedAt &&
+          (row.table != 'completions' || await _sameDoneLinks(d, row));
     }
     if (here != null) return false;
     // A tombstone can settle a rejected row or a pending parent reference
@@ -378,8 +459,11 @@ class SyncStore {
       'AND table_name = ? AND uuid = ? AND seq < ? '
       'UNION ALL SELECT 1 FROM sync_task_parents '
       "WHERE ? = 'tasks' AND account = (SELECT account FROM sync_state) "
-      'AND parent_uuid = ? LIMIT 1',
-      [row.table, row.uuid, row.seq, row.table, row.uuid],
+      'AND parent_uuid = ? '
+      'UNION ALL SELECT 1 FROM $_deferredLinks '
+      'WHERE account = (SELECT account FROM sync_state) '
+      'AND target_table = ? AND target_uuid = ? LIMIT 1',
+      [row.table, row.uuid, row.seq, row.table, row.uuid, row.table, row.uuid],
     )).isEmpty;
   }
 
@@ -454,178 +538,128 @@ class SyncStore {
     }
   }
 
-  /// Applies compatible rows and keeps the others beside the new cursor.
-  /// A later server version of the same row supersedes the retained one.
-  /// An unchanged rejection is tried after a schema upgrade or on request.
-  Future<({bool changed, int rejected})> apply(
+  /// Applies one already ordered batch. The caller publishes its checkpoint
+  /// in this same transaction.
+  Future<bool> _applyRows(
+    Transaction txn,
+    String account,
+    int replay,
     List<SyncRow> rows,
-    int cursor, {
-    required String account,
-    bool retryRejected = false,
-  }) async {
-    final d = await db.database;
-    final touched = <int>{};
-    final result = await d.transaction((txn) async {
-      final state = (await txn.query('sync_state')).single;
-      if (state['account'] != account) {
-        throw StateError('The sync account changed during a pull.');
-      }
-      final columns = {
-        for (final t in _tables)
-          t: {
-            for (final c in await txn.rawQuery('PRAGMA table_info($t)'))
-              c['name'] as String: c['type'] as String,
-          },
-      };
-      final settled = {
-        for (final row in await txn.query(
-          _TaskRevision.table,
-          columns: ['uuid', 'receipt'],
-          where: 'receipt IS NOT NULL',
-        ))
-          row['uuid'] as String: _readReceipt(row['receipt'] as String),
-      };
-      final retained = await txn.rawQuery(
-        'SELECT table_name, uuid, seq, '
-        'CASE WHEN ? OR attempted_schema < ? THEN payload END AS replay '
-        'FROM sync_rejected WHERE account = ?',
-        [retryRejected ? 1 : 0, AppDatabase.schema, account],
-      );
-      final seen = {
-        for (final row in retained)
-          (row['table_name'] as String, row['uuid'] as String):
-              row['seq'] as int,
-      };
-      final todo = {
-        for (final row in retained)
-          if (row['replay'] case final String payload)
-            (
-              row['table_name'] as String,
-              row['uuid'] as String,
-            ): SyncRow.fromJson(
-              (jsonDecode(payload) as Map<String, dynamic>)
-                  .cast<String, Object?>(),
-            ),
-      };
-      for (final row in [
-        ...rows,
-        for (final done in settled.values) done.receipt.row,
-      ]) {
-        final key = (row.table, row.uuid);
-        final known = seen[key];
-        if (known != null && known >= row.seq) continue;
-        final queued = todo[key];
-        if (queued == null || queued.seq <= row.seq) todo[key] = row;
-      }
-
-      // Groups come before tasks, and tasks before their Done log entries.
-      final ordered = [
-        for (final t in _tables) ...todo.values.where((r) => r.table == t),
-        ...todo.values.where((r) => !_tables.contains(r.table)),
-      ];
-      final deletedTasks = <String>{};
-      final versions = <_TaskPull>[];
-      var changed = false;
-      await _quiet(txn, () async {
-        for (final r in ordered) {
-          final key = (r.table, r.uuid);
-          try {
-            final fields = columns[r.table];
-            if (fields == null) throw _Rejection.unknownTable;
-            final revisioned = r.table == 'tasks' && r.seq > 0;
-            final task = revisioned
-                ? await _taskPull(txn, r, settled[r.uuid])
-                : null;
-            if (revisioned && task == null) continue;
-            final write = revisioned ? task!.write : r;
-            // Keep the canonical payload recoverable if a newer local
-            // field would hide a bad server value in the merged row.
-            if (!r.deleted && !identical(write, r)) _readValues(r, fields);
-            if (write != null) {
-              changed =
-                  await _applyOne(
-                    txn,
-                    write,
-                    fields,
-                    account,
-                    deletedTasks,
-                    touched,
-                    revisioned: revisioned,
-                    keepDirty: task?.local.isNotEmpty ?? false,
-                  ) ||
-                  changed;
-            } else if (r.deleted) {
-              deletedTasks.add(r.uuid);
-            }
-            if (task != null) {
-              if (task.discardedUndo case final String tick) {
-                await txn.delete(
-                  'tombstones',
-                  where: 'table_name = ? AND uuid = ?',
-                  whereArgs: ['completions', tick],
-                );
-                await txn.delete(
-                  AppDatabase.taskTickOutbox,
-                  where: 'log_uuid = ?',
-                  whereArgs: [tick],
-                );
-              }
-              versions.add(task);
-            }
-            if (seen.remove(key) != null) {
+    Map<String, SettledTask> settled,
+    Set<int> touched,
+  ) async {
+    final columns = {
+      for (final t in rows.map((r) => r.table).toSet().where(_tables.contains))
+        t: {
+          for (final c in await txn.rawQuery('PRAGMA table_info($t)'))
+            c['name'] as String: c['type'] as String,
+        },
+    };
+    final deletedTasks = <String>{};
+    final versions = <_TaskPull>[];
+    var changed = false;
+    await _quiet(txn, () async {
+      for (final r in rows) {
+        try {
+          final fields = columns[r.table];
+          if (fields == null) throw _Rejection.unknownTable;
+          final revisioned = r.table == 'tasks' && r.seq > 0;
+          final task = revisioned
+              ? await _taskPull(txn, r, settled[r.uuid])
+              : null;
+          if (revisioned && task == null) {
+            // A dirty row can defer a rejected candidate. Leave it for a
+            // newer server row or replay, without picking it every batch.
+            await txn.update(
+              'sync_rejected',
+              {
+                'attempted_schema': AppDatabase.schema,
+                'attempted_replay': replay,
+              },
+              where: 'account = ? AND table_name = ? AND uuid = ?',
+              whereArgs: [account, r.table, r.uuid],
+            );
+            continue;
+          }
+          final write = revisioned ? task!.write : r;
+          // Keep the canonical payload recoverable if a newer local
+          // field would hide a bad server value in the merged row.
+          if (!r.deleted && !identical(write, r)) _readValues(r, fields);
+          if (write != null) {
+            changed =
+                await _applyOne(
+                  txn,
+                  write,
+                  fields,
+                  account,
+                  deletedTasks,
+                  touched,
+                  revisioned: revisioned,
+                  keepDirty: task?.local.isNotEmpty ?? false,
+                ) ||
+                changed;
+          } else if (r.deleted) {
+            deletedTasks.add(r.uuid);
+            await _recordLinkTarget(txn, account, r);
+          }
+          if (task != null) {
+            if (task.discardedUndo case final String tick) {
               await txn.delete(
-                'sync_rejected',
-                where: 'account = ? AND table_name = ? AND uuid = ?',
-                whereArgs: [account, r.table, r.uuid],
+                'tombstones',
+                where: 'table_name = ? AND uuid = ?',
+                whereArgs: ['completions', tick],
+              );
+              await txn.delete(
+                AppDatabase.taskTickOutbox,
+                where: 'log_uuid = ?',
+                whereArgs: [tick],
               );
             }
-          } on _Rejection catch (reason) {
-            await txn.insert('sync_rejected', {
-              'account': account,
-              'table_name': r.table,
-              'uuid': r.uuid,
-              'seq': r.seq,
-              'payload': jsonEncode({...r.toJson(), 'seq': r.seq}),
-              'reason': reason.name,
-              'attempted_schema': AppDatabase.schema,
-            }, conflictAlgorithm: ConflictAlgorithm.replace);
-            seen[key] = r.seq;
+            versions.add(task);
           }
-        }
-        // A server deletion settles references to an absent parent as well.
-        for (final uuid in deletedTasks) {
           await txn.delete(
-            'sync_task_parents',
-            where: 'account = ? AND parent_uuid = ?',
-            whereArgs: [account, uuid],
+            'sync_rejected',
+            where: 'account = ? AND table_name = ? AND uuid = ?',
+            whereArgs: [account, r.table, r.uuid],
           );
+        } on _Rejection catch (reason) {
+          await txn.insert('sync_rejected', {
+            'account': account,
+            'table_name': r.table,
+            'uuid': r.uuid,
+            'seq': r.seq,
+            'payload': jsonEncode({...r.toJson(), 'seq': r.seq}),
+            'reason': reason.name,
+            'attempted_schema': AppDatabase.schema,
+            'attempted_replay': replay,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
         }
-        changed = await _linkParents(txn, account, touched) || changed;
-        for (final task in versions) {
-          await _keepTaskRevision(txn, task);
-        }
-        await txn.update('sync_state', {
-          'cursor': cursor > (state['cursor'] as int)
-              ? cursor
-              : state['cursor'],
-        });
-      });
-      // A group deleted elsewhere while this device still had tasks in it:
-      // they go into the default group, as a deletion here would put them,
-      // and that is a change of this device's to send.
-      final home = await _defaultList(txn);
-      if (home != null) {
-        final moved = await txn.rawUpdate(
-          'UPDATE tasks SET list_id = ? '
-          'WHERE list_id NOT IN (SELECT id FROM lists)',
-          [home],
-        );
-        if (moved > 0) changed = true;
       }
-      return (changed: changed, rejected: seen.length);
+      // A server deletion settles references to an absent parent as well.
+      for (final uuid in deletedTasks) {
+        await txn.delete(
+          'sync_task_parents',
+          where: 'account = ? AND parent_uuid = ?',
+          whereArgs: [account, uuid],
+        );
+      }
+      for (final task in versions) {
+        await _keepTaskRevision(txn, task);
+      }
     });
-    touchedTasks.addAll(touched);
-    return result;
+    return changed;
+  }
+
+  /// A task in a deleted group moves home and becomes a local edit to send.
+  static Future<int> _repairGroups(Transaction txn, int limit) async {
+    final home = await _defaultList(txn);
+    if (home == null) return 0;
+    return txn.rawUpdate(
+      'UPDATE tasks SET list_id = ? WHERE id IN ('
+      'SELECT id FROM tasks WHERE list_id NOT IN (SELECT id FROM lists) '
+      'ORDER BY id LIMIT ?)',
+      [home, limit],
+    );
   }
 
   Future<bool> _applyOne(
@@ -688,7 +722,9 @@ class SyncStore {
                 _wireRow('tasks', (await _taskRow(txn, r.uuid))!).data!,
                 r.data,
               )
-            : here['dirty'] == 0 && here['updated_at'] == r.updatedAt);
+            : here['dirty'] == 0 &&
+                  here['updated_at'] == r.updatedAt &&
+                  (r.table != 'completions' || await _sameDoneLinks(txn, r)));
     var changed = false;
     if (r.deleted && here != null) {
       final id = here['id'] as int;
@@ -720,14 +756,25 @@ class SyncStore {
         'dirty': keepDirty ? 1 : 0,
       };
       String? pendingParent;
+      final missing = <String, String>{};
       for (final MapEntry(key: column, value: (target, name))
           in (SyncColumns.links[r.table] ?? const {}).entries) {
         final linked = r.data![name] as String?;
-        var id = linked == null ? null : await _idOf(txn, target, linked);
+        final id = linked == null ? null : await _idOf(txn, target, linked);
+        if (id == null && linked != null) {
+          if (column == 'parent_id') {
+            // A parent's tombstone can already have been applied in an
+            // earlier batch of the same download.
+            final gone =
+                r.seq > 0 && await _TaskRevision.deletedInWindow(txn, linked);
+            if (!gone) pendingParent = linked;
+          } else if (!await _linkTargetDeleted(txn, account, target, linked)) {
+            missing[column] = linked;
+          }
+        }
         // A task needs a group; a tick may outlive its task.
-        if (id == null && target == 'lists') id = await _defaultList(txn);
-        if (column == 'parent_id' && id == null) pendingParent = linked;
-        values[column] = id;
+        values[column] =
+            id ?? (target == 'lists' ? await _defaultList(txn) : null);
       }
       final int written;
       if (here == null) {
@@ -743,6 +790,7 @@ class SyncStore {
           ),
         );
       }
+      await _rememberLinkedRow(txn, account, r, missing);
       if (r.table == 'tasks') {
         await _rememberParent(txn, account, r.uuid, pendingParent);
         touched.add(written);
@@ -750,6 +798,7 @@ class SyncStore {
       changed = true;
     }
     if (r.deleted && r.table == 'tasks') deletedTasks.add(r.uuid);
+    await _recordLinkTarget(txn, account, r);
     // A row that failed to write must leave its local deletion intact.
     if (buried != null) {
       await txn.delete(
@@ -817,10 +866,11 @@ class SyncStore {
 
   /// Materializes links once both tasks are present, including parents
   /// recovered many pulls later. The update clears the pending reference.
-  static Future<bool> _linkParents(
+  static Future<int> _linkParents(
     Transaction txn,
     String account,
     Set<int> touched,
+    int limit,
   ) async {
     final links = await txn.rawQuery(
       '''
@@ -829,8 +879,9 @@ class SyncStore {
       JOIN tasks child ON child.uuid = pending.child_uuid
       JOIN tasks parent ON parent.uuid = pending.parent_uuid
       WHERE pending.account = ? AND child.parent_id IS NULL
+      LIMIT ?
     ''',
-      [account],
+      [account, limit],
     );
     for (final row in links) {
       final child = row['child_id'] as int;
@@ -842,7 +893,7 @@ class SyncStore {
       );
       touched.add(child);
     }
-    return links.isNotEmpty;
+    return links.length;
   }
 
   /// SQLite's statement rolls back a constraint failure. Storage errors,

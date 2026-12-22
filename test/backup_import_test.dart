@@ -174,7 +174,7 @@ void main() {
       await bindDestination();
       await db.insert(const Task(listId: 1, title: 'My task', createdAt: 10));
       final existing = await db.dump();
-      final initial = await store.outgoing();
+      final initial = (await store.outgoingPage(200)).rows;
       final onDevice = File(p.join(files.path, _included.file));
       await onDevice.parent.create();
       await onDevice.writeAsBytes([9, 8, 7]);
@@ -232,9 +232,9 @@ void main() {
         existing['tasks']!.single,
       );
       final oldIds = initial.map((row) => row.uuid).toSet();
-      final added = (await store.outgoing()).where(
-        (row) => !oldIds.contains(row.uuid),
-      );
+      final added = ((await store.outgoingPage(
+        200,
+      )).rows).where((row) => !oldIds.contains(row.uuid));
       expect(
         added.map((row) => row.table),
         unorderedEquals(['lists', 'tasks', 'tasks']),
@@ -245,7 +245,7 @@ void main() {
       );
 
       await Sync(store, server: destination).run();
-      expect(await store.outgoing(), isEmpty);
+      expect((await store.outgoingPage(200)).rows, isEmpty);
       final storage = FakeFiles();
       final oldKey = _included.storageKey!;
       storage.kept[oldKey] = (Uint8List.fromList([9, 8, 7]), DateTime.now());
@@ -390,7 +390,7 @@ void main() {
       await bindDestination();
       final sync = Sync(store, server: destination);
       await sync.run();
-      expect(await store.outgoing(), isEmpty);
+      expect((await store.outgoingPage(200)).rows, isEmpty);
       destination.sent.clear();
       destination.offline = true;
       final copy = Backup.decode(_source().encode()).prepareImport();
@@ -400,7 +400,7 @@ void main() {
       expect(await sync.run(), isFalse);
       expect(sync.error.value, isA<SocketException>());
       expect(destination.sent, isEmpty);
-      expect(await store.outgoing(), hasLength(3));
+      expect((await store.outgoingPage(200)).rows, hasLength(3));
 
       await db.close();
       expect(
@@ -418,7 +418,7 @@ void main() {
         destination.sent.map((row) => row.uuid),
         isNot(contains(anyOf(_sourceTask, _sourceChild, _sourceGroup))),
       );
-      expect(await store.outgoing(), isEmpty);
+      expect((await store.outgoingPage(200)).rows, isEmpty);
     },
   );
 }

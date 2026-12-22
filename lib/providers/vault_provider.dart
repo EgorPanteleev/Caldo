@@ -22,7 +22,7 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
       now: DateTime.now,
       onChanged: notifyListeners,
       hasAccount: () => Sync.instance.server?.account != null,
-      syncNow: () => Sync.instance.run(),
+      syncNow: Sync.instance.waitForRows,
       syncSoon: () => Sync.instance.soon(),
       promptWords: () => {
         'title': S.current.vaultPromptTitle,

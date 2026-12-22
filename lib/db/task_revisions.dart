@@ -141,6 +141,17 @@ class _TaskRevision {
     return rows.isEmpty ? null : _TaskRevision(rows.single);
   }
 
+  static Future<bool> deletedInWindow(
+    DatabaseExecutor db,
+    String uuid,
+  ) async => (await db.query(
+    table,
+    columns: ['uuid'],
+    where:
+        'uuid = ? AND revision > (SELECT cursor FROM sync_state) AND snapshot IS NULL',
+    whereArgs: [uuid],
+  )).isNotEmpty;
+
   static Future<void> keep(
     Transaction db,
     SyncRow row,

@@ -185,6 +185,7 @@ void main() {
           [originalDay.millisecondsSinceEpoch, uuid],
         );
         await old.update('sync_state', {'applying': 0});
+        await dropSyncWindows(old);
         await dropCivilDateColumn(old);
         await old.execute('DROP TABLE task_revisions');
         await old.execute('ALTER TABLE tasks DROP COLUMN tick_mark');
@@ -522,6 +523,7 @@ void main() {
             whereArgs: [water],
           );
           await raw.update('sync_state', {'applying': 0});
+          await dropSyncWindows(raw);
           await dropCivilDateColumn(raw);
           await raw.execute('PRAGMA user_version = 21');
         }
@@ -957,6 +959,7 @@ void main() {
     'a v17 database replays clean task baselines without sending them',
     () async {
       final raw = await a.raw;
+      await dropSyncWindows(raw);
       await dropCivilDateColumn(raw);
       await raw.execute('DROP TABLE task_revisions');
       await raw.execute('ALTER TABLE tasks DROP COLUMN tick_mark');
@@ -1063,6 +1066,7 @@ void main() {
         'parent_uuid': parentUuid,
       });
       await raw.update('sync_rejected', {'attempted_schema': 18});
+      await dropSyncWindows(raw);
       await dropCivilDateColumn(raw);
       await raw.execute('DROP TABLE task_revisions');
       await raw.execute('ALTER TABLE tasks DROP COLUMN tick_mark');

@@ -95,6 +95,9 @@ class TaskDispatchDelivery {
       if (opening != scope || !engine.reachedServer) {
         throw engine.error.value ?? StateError('Task sync was interrupted.');
       }
+      // A server can be reachable while the selected task is still waiting
+      // in the bounded outbox. Leave the dispatch queued for the next retry.
+      if (engine.hasMore) throw StateError('Task sync is still in progress.');
     },
     publish: (request) async {
       if (opening != scope) {

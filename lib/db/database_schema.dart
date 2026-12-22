@@ -8,7 +8,7 @@ import 'sync_columns.dart';
 /// The on-disk schema shared by fresh installs and upgrades. Sqflite runs
 /// both callbacks in its database-opening transaction.
 abstract final class DatabaseSchema {
-  static const version = 23;
+  static const version = 24;
   static const lists = 'lists';
   static const tasks = 'tasks';
   static const completions = 'completions';
@@ -75,6 +75,7 @@ abstract final class DatabaseSchema {
     await _addTaskTickOutbox(db);
     await _addCivilDates(db);
     await _addTaskDispatches(db);
+    await _addSyncWindows(db);
     await db.insert(lists, {
       'name': 'Personal',
       'style_id': 'violet',
@@ -195,6 +196,106 @@ abstract final class DatabaseSchema {
       await _freezeLegacyDates(db);
     }
     if (oldVersion < 23) await _addTaskDispatches(db);
+    if (oldVersion < 24) await _addSyncWindows(db);
+  }
+
+  /// Checkpoint downloads separately from the cursor that acknowledges a
+  /// fully applied window. None of this bookkeeping is portable.
+  static Future<void> _addSyncWindows(DatabaseExecutor db) async {
+    await db.execute('ALTER TABLE sync_state ADD COLUMN pull_cursor INTEGER');
+    await db.execute('ALTER TABLE sync_state ADD COLUMN pull_head INTEGER');
+    await db.execute(
+      'ALTER TABLE sync_state ADD COLUMN pull_newer INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute(
+      'ALTER TABLE sync_state ADD COLUMN pull_ready INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute(
+      'ALTER TABLE sync_state ADD COLUMN replay INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute(
+      'ALTER TABLE sync_rejected ADD COLUMN attempted_replay INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute('''
+      CREATE TABLE sync_pull_rows (
+        account TEXT NOT NULL,
+        table_name TEXT NOT NULL,
+        uuid TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        PRIMARY KEY (account, table_name, uuid)
+      )
+    ''');
+    await _addDeferredLinks(db);
+    for (final table in [
+      lists,
+      tasks,
+      completions,
+      vaultKeys,
+      secrets,
+      specialDays,
+    ]) {
+      await db.execute(
+        'CREATE INDEX idx_${table}_dirty ON $table (uuid) WHERE dirty = 1',
+      );
+    }
+    for (final attempt in ['attempted_schema', 'attempted_replay']) {
+      await db.execute(
+        'CREATE INDEX idx_rejected_$attempt ON sync_rejected (account, table_name, $attempt, uuid)',
+      );
+    }
+    await db.execute(
+      'CREATE INDEX idx_pending_parent ON sync_task_parents (account, parent_uuid)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_tick_owner ON $taskTickOutbox (task_uuid, log_uuid)',
+    );
+  }
+
+  static Future<void> _addDeferredLinks(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE sync_row_links (
+        account TEXT NOT NULL,
+        source_table TEXT NOT NULL,
+        source_uuid TEXT NOT NULL,
+        source_column TEXT NOT NULL,
+        target_table TEXT NOT NULL,
+        target_uuid TEXT NOT NULL,
+        PRIMARY KEY (account, source_table, source_uuid, source_column)
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX idx_sync_row_link_target
+      ON sync_row_links (account, target_table, target_uuid)
+    ''');
+    await db.execute('''
+      CREATE TABLE sync_link_tombstones (
+        account TEXT NOT NULL,
+        table_name TEXT NOT NULL,
+        uuid TEXT NOT NULL,
+        PRIMARY KEY (account, table_name, uuid)
+      )
+    ''');
+    for (final MapEntry(key: table, value: columns)
+        in SyncColumns.deferred.entries) {
+      for (final column in columns) {
+        await db.execute('''
+          CREATE TRIGGER sync_link_${table}_$column AFTER UPDATE OF $column ON $table
+            WHEN NEW.$column IS NOT OLD.$column
+          BEGIN
+            DELETE FROM sync_row_links WHERE source_table = '$table'
+              AND source_column = '$column' AND source_uuid = OLD.uuid
+              AND account = (SELECT account FROM sync_state);
+          END
+        ''');
+      }
+      await db.execute('''
+        CREATE TRIGGER sync_link_${table}_deleted AFTER DELETE ON $table
+        BEGIN
+          DELETE FROM sync_row_links WHERE source_table = '$table'
+            AND source_uuid = OLD.uuid AND account = (SELECT account FROM sync_state);
+        END
+      ''');
+    }
   }
 
   static Future<void> _addTaskDispatches(DatabaseExecutor db) => db.execute('''

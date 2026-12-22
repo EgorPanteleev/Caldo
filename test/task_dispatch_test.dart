@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:caldo/db/database.dart';
+import 'package:caldo/db/sync_store.dart';
 import 'package:caldo/db/task_dispatch.dart';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/services/agents.dart';
@@ -10,6 +11,7 @@ import 'package:caldo/services/task_dispatch.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase/supabase.dart';
 
 import 'support/fake_server.dart';
@@ -41,9 +43,20 @@ void main() {
         chat: {'id': chat, 'preface': 'Please report back', 'state': 'waiting'},
       );
 
+  test('fresh v24 creates dispatch and pull bookkeeping', () async {
+    final selected = await task();
+    expect((await queue(selected, 'fresh')).id, 'fresh');
+    final raw = await db.database;
+    expect(await raw.getVersion(), 24);
+    expect(await raw.query('sync_pull_rows'), isEmpty);
+    expect(await raw.query('sync_row_links'), isEmpty);
+    expect(AppDatabase.backupSchema, 22);
+  });
+
   test('upgrading v22 keeps the outbox outside portable backups', () async {
     final selected = await task();
     final previous = await db.database;
+    await dropSyncWindows(previous);
     await previous.execute('DROP TABLE task_agent_outbox');
     await previous.execute('PRAGMA user_version = 22');
     await db.close();
@@ -52,12 +65,89 @@ void main() {
       (await (await db.database).rawQuery(
         'PRAGMA user_version',
       )).single['user_version'],
-      23,
+      AppDatabase.schema,
     );
+    expect(await (await db.database).query('sync_pull_rows'), isEmpty);
     final backup = await db.dump();
     expect(backup.keys, isNot(contains('task_agent_outbox')));
+    expect(backup.keys, isNot(contains('sync_pull_rows')));
     expect(backup['tasks']!.single['title'], 'Send this');
   });
+
+  test(
+    'upgrading v23 preserves queued dispatches and the applied cursor',
+    () async {
+      final selected = await task();
+      final pending = await queue(selected, 'pending-v23');
+      final previous = await db.database;
+      await dropSyncWindows(previous);
+      await previous.update('sync_state', {'account': _owner, 'cursor': 47});
+      await previous.setVersion(23);
+      await db.close();
+
+      final raw = await db.database;
+      expect(await raw.getVersion(), 24);
+      expect((await db.taskDispatches(_owner)).single.toRow(), pending.toRow());
+      expect(await SyncStore(db).state(), (_owner, 47));
+      expect(await raw.query('sync_pull_rows'), isEmpty);
+      expect(await raw.query('sync_row_links'), isEmpty);
+      expect((await queue(selected, 'replacement')).id, pending.id);
+    },
+  );
+
+  test(
+    'an unfinished row pass leaves the task dispatch available for retry',
+    () async {
+      final selected = await task();
+      final pending = await queue(selected, 'send-after-sync');
+      final cloud = FakeServer(address: 'http://localhost:54321');
+      final sync = Sync(
+        SyncStore(db),
+        server: cloud,
+        pushSize: 1,
+        pagesPerRun: 1,
+      );
+      addTearDown(sync.drain);
+      var requests = 0;
+      final client = SupabaseClient(
+        cloud.address,
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) async {
+          expect(request.url.pathSegments.last, 'dispatch_task_chat');
+          expect(cloud.dataOf('tasks', pending.task), isNotNull);
+          requests++;
+          return http.Response(
+            jsonEncode(pending.chat),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      await _recoverSession(client);
+      final delivery = TaskDispatchDelivery(
+        db,
+        sync: sync,
+        client: () => client,
+      );
+      final scope = delivery.scope!;
+
+      await expectLater(delivery.deliver(pending, scope), throwsStateError);
+      expect(sync.hasMore, isTrue);
+      expect(requests, 0);
+      expect((await db.taskDispatches(_owner)).single.id, pending.id);
+
+      for (var i = 0; i < 10 && sync.hasMore; i++) {
+        await sync.run();
+      }
+      expect(sync.hasMore, isFalse);
+      expect(await delivery.deliver(pending, scope), pending.chat);
+      expect(requests, 1);
+      expect(await db.taskDispatches(_owner), isEmpty);
+    },
+  );
 
   test(
     'duplicate submission and a lost reply keep the same chat after restart',
@@ -280,27 +370,7 @@ void main() {
             );
           }),
         );
-        String encode(Object value) => base64Url
-            .encode(utf8.encode(jsonEncode(value)))
-            .replaceAll('=', '');
-        final user = {
-          'id': 'me',
-          'aud': 'authenticated',
-          'app_metadata': <String, dynamic>{},
-          'user_metadata': <String, dynamic>{},
-          'created_at': '2026-12-19T12:00:00Z',
-        };
-        final token =
-            '${encode({'alg': 'HS256'})}.${encode({'exp': DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000, 'sub': 'me'})}.c2ln';
-        await client.auth.recoverSession(
-          jsonEncode({
-            'access_token': token,
-            'token_type': 'bearer',
-            'refresh_token': 'token',
-            'expires_in': 3600,
-            'user': user,
-          }),
-        );
+        await _recoverSession(client);
         final server = FakeServer();
         Sync.instance.bind(server);
         final agents = Agents.instance..clientForTest = client;
@@ -365,4 +435,27 @@ void main() {
       },
     );
   }
+}
+
+Future<void> _recoverSession(SupabaseClient client) async {
+  String encode(Object value) =>
+      base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
+  final user = {
+    'id': 'me',
+    'aud': 'authenticated',
+    'app_metadata': <String, dynamic>{},
+    'user_metadata': <String, dynamic>{},
+    'created_at': '2026-12-19T12:00:00Z',
+  };
+  final token =
+      '${encode({'alg': 'HS256'})}.${encode({'exp': DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000, 'sub': 'me'})}.c2ln';
+  await client.auth.recoverSession(
+    jsonEncode({
+      'access_token': token,
+      'token_type': 'bearer',
+      'refresh_token': 'token',
+      'expires_in': 3600,
+      'user': user,
+    }),
+  );
 }

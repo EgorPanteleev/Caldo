@@ -29,6 +29,10 @@ abstract class SyncServer {
     Map<String, TaskMutation> edits,
   ) async => null;
 
+  /// Latest committed sequence, so new writes cannot indefinitely extend
+  /// a download. Null leaves window completion to a short page.
+  Future<int?> pullHead() async => null;
+
   /// The account's rows written after [since], oldest first, at most [page].
   Future<List<SyncRow>> pull(int since, int page);
 
@@ -52,7 +56,11 @@ class SyncPartial implements Exception {
 /// one is running is run once that one ends, rather than alongside it.
 class Sync {
   /// The app's own, on its database; [Account] hands it a server.
-  static final instance = Sync(SyncStore(), continueFiles: true);
+  static final instance = Sync(
+    SyncStore(),
+    continueWindows: true,
+    continueFiles: true,
+  );
 
   final SyncStore store;
   final FileSync files;
@@ -66,12 +74,24 @@ class Sync {
     this.store, {
     SyncServer? server,
     FileSync? files,
+    this.continueWindows = false,
     this.continueFiles = false,
-  }) : _server = server,
+    this.pushSize = 200,
+    this.pullSize = 500,
+    this.pagesPerRun = 4,
+  }) : assert(pushSize > 0 && pullSize > 0 && pagesPerRun > 0),
+       _server = server,
        files = files ?? FileSync(store.db);
 
+  final bool continueWindows;
   final bool continueFiles;
   bool attachmentWorkPending = false;
+  final int pushSize;
+  final int pullSize;
+  final int pagesPerRun;
+
+  /// Another bounded run is needed even if the server is reachable.
+  bool hasMore = false;
 
   void bind(SyncServer server) {
     assert(_server == null && _round == null && _carrying == null);
@@ -82,6 +102,7 @@ class Sync {
   /// session before its client can be signed out or disposed.
   Future<void> drain() async {
     _server = null;
+    _finishRowWait();
     _again = false;
     _retryRejected = false;
     _carryAgain = false;
@@ -95,10 +116,8 @@ class Sync {
     attachmentWorkPending = false;
     lastSynced.value = null;
     error.value = null;
+    hasMore = false;
   }
-
-  static const _batch = 200;
-  static const _page = 500;
 
   /// When the last complete round finished, and how the latest one ended.
   final ValueNotifier<DateTime?> lastSynced = ValueNotifier(null);
@@ -110,6 +129,7 @@ class Sync {
   bool get reachedServer => error.value == null || error.value is SyncPartial;
 
   Future<bool>? _round;
+  Completer<void>? _rowsWaiting;
   bool _again = false;
   bool _retryRejected = false;
   Timer? _soon;
@@ -174,20 +194,48 @@ class Sync {
     return _round = _rounds().whenComplete(() => _round = null);
   }
 
+  /// Some callers need to know whether a record exists only after the
+  /// backlog has been read. Let the usual foreground continuation do the
+  /// remaining work, and release the caller on failure or session drain.
+  Future<void> waitForRows() async {
+    final server = _server;
+    await run();
+    if (continueWindows &&
+        identical(server, _server) &&
+        hasMore &&
+        reachedServer) {
+      await (_rowsWaiting ??= Completer<void>()).future;
+    }
+  }
+
+  void _finishRowWait() {
+    _rowsWaiting?.complete();
+    _rowsWaiting = null;
+  }
+
   Future<bool> _rounds() async {
+    store.touchedTasks.clear();
     var changed = false;
-    do {
+    // Coalesce a request already waiting with this one. More work gets a
+    // fresh turn so realtime events cannot extend a run without a bound.
+    for (var pass = 0; pass < 2; pass++) {
       _again = false;
       final retryRejected = _retryRejected;
       _retryRejected = false;
       changed = await _once(retryRejected: retryRejected) || changed;
-    } while (_again);
+      if (!_again || hasMore) break;
+    }
+    if (continueWindows && (_again || hasMore && reachedServer)) soon();
+    if (!hasMore || !reachedServer) _finishRowWait();
+    if (changed) onChanged?.call();
     return changed;
   }
 
   Future<bool> _once({required bool retryRejected}) async {
     final server = this.server;
     if (server == null) return false;
+    var changed = false;
+    hasMore = false;
     try {
       await server.ready();
       final account = server.account;
@@ -196,83 +244,124 @@ class Sync {
       final fileStore = server.files;
       final owner = server.keyFor(account);
       await store.adopt(owner, user: account);
-      final out = await store.outgoing();
-      var canPatch = true;
-      for (var i = 0; i < out.length; i += _batch) {
-        final batch = out.sublist(i, (i + _batch).clamp(0, out.length));
-        final edits = canPatch
-            ? await store.taskMutations(batch)
-            : const <String, TaskMutation>{};
-        if (batch.any(
-          (row) => row.ticks.isNotEmpty && !edits.containsKey(row.uuid),
+      final window = await store.pullWindow(
+        owner,
+        retryRejected: retryRejected,
+      );
+      // Finish the interrupted download before sending another set of
+      // edits. Its receipts and dependency order belong to that window.
+      if (!window.active) await _push(server, owner);
+      if (!identical(server, _server)) return changed;
+      final head = window.active ? window.head : await server.pullHead();
+      if (!window.active && head != null) {
+        await store.beginPullWindow(owner, window.cursor, head);
+      }
+      var cursor = window.cursor;
+      var ready = window.ready;
+      for (var i = 0; !ready && i < pagesPerRun; i++) {
+        if (!identical(server, _server)) return changed;
+        final page = await server.pull(cursor, pullSize);
+        if (page.length > pullSize) {
+          throw StateError('Sync page exceeds its limit.');
+        }
+        final within = head == null
+            ? page
+            : page.takeWhile((row) => row.seq <= head).toList();
+        ready =
+            page.length < pullSize ||
+            within.length < page.length ||
+            within.lastOrNull?.seq == head && head != null;
+        cursor = await store.savePullPage(
+          owner,
+          cursor,
+          within,
+          last: ready,
+          newer: within.length < page.length,
+        );
+      }
+      hasMore = true;
+      for (var i = 0; ready && i < pagesPerRun; i++) {
+        if (!identical(server, _server)) return changed;
+        final applied = await store.applyPullWindow(owner, pushSize);
+        changed |= applied.changed;
+        final rejected = applied.rejected;
+        if (rejected == null) continue;
+        hasMore = applied.newer || await store.hasOutgoing();
+        if (rejected == 0 && !hasMore) lastSynced.value = DateTime.now();
+        error.value = rejected == 0 ? null : SyncPartial(rejected);
+        if (fileStore != null && !hasMore && identical(server, _server)) {
+          _carry(fileStore, server, account);
+        }
+        return changed;
+      }
+      // Budget exhaustion is progress, including when a previous run
+      // could not reach the server.
+      error.value = null;
+      return changed;
+    } catch (e) {
+      // Unsent rows and downloaded pages stay available for the next run.
+      if (identical(this.server, server)) error.value = e;
+      return changed;
+    } finally {
+      running.value = false;
+    }
+  }
+
+  Future<void> _push(SyncServer server, String owner) async {
+    var canPatch = true;
+    SyncSendCursor? cursor;
+    for (var i = 0; i < pagesPerRun; i++) {
+      if (!identical(server, _server)) return;
+      final page = await store.outgoingPage(pushSize, after: cursor);
+      final batch = page.rows;
+      if (batch.isEmpty) return;
+      cursor = page.next;
+      final edits = canPatch
+          ? await store.taskMutations(batch)
+          : const <String, TaskMutation>{};
+      if (batch.any(
+        (row) => row.ticks.isNotEmpty && !edits.containsKey(row.uuid),
+      )) {
+        throw StateError(
+          'The sync server needs its task completion migration.',
+        );
+      }
+      final receipts = edits.isEmpty
+          ? null
+          : await server.pushTaskEdits(batch, edits);
+      if (receipts == null) {
+        if (edits.values.any(
+          (edit) => edit.tickGuard != null || edit.ticks.isNotEmpty,
         )) {
           throw StateError(
             'The sync server needs its task completion migration.',
           );
         }
-        final receipts = edits.isEmpty
-            ? null
-            : await server.pushTaskEdits(batch, edits);
-        if (receipts == null) {
-          if (edits.values.any(
-            (edit) => edit.tickGuard != null || edit.ticks.isNotEmpty,
-          )) {
-            throw StateError(
-              'The sync server needs its task completion migration.',
-            );
-          }
-          if (edits.isNotEmpty) canPatch = false;
-          await server.push(batch);
-          await store.sent(batch);
-          continue;
-        }
-        final byId = {for (final receipt in receipts) receipt.id: receipt};
-        final settled = <SettledTask>[];
-        for (final MapEntry(key: uuid, value: mutation) in edits.entries) {
-          final receipt = byId[mutation.id];
-          if (receipt == null ||
-              receipt.row.uuid != uuid ||
-              receipt.row.table != 'tasks' ||
-              receipt.revision < mutation.base ||
-              receipt.row.seq < receipt.revision) {
-            throw StateError('Missing or invalid task sync receipt');
-          }
-          settled.add((mutation: mutation, receipt: receipt));
-        }
-        await store.acknowledgeTasks(owner, settled);
-        await store.sent([
-          for (final row in batch)
-            if (row.table != 'tasks' || !edits.containsKey(row.uuid)) row,
-        ]);
+        if (edits.isNotEmpty) canPatch = false;
+        await server.push(batch);
+        await store.sent(batch);
+        if (cursor == null) return;
+        continue;
       }
-      final (_, since) = await store.state();
-      final down = <SyncRow>[];
-      var cursor = since;
-      while (true) {
-        final page = await server.pull(cursor, _page);
-        down.addAll(page);
-        if (page.isNotEmpty) cursor = page.last.seq;
-        if (page.length < _page) break;
+      final byId = {for (final receipt in receipts) receipt.id: receipt};
+      final settled = <SettledTask>[];
+      for (final MapEntry(key: uuid, value: mutation) in edits.entries) {
+        final receipt = byId[mutation.id];
+        if (receipt == null ||
+            receipt.row.uuid != uuid ||
+            receipt.row.table != 'tasks' ||
+            receipt.revision < mutation.base ||
+            receipt.row.seq < receipt.revision) {
+          throw StateError('Missing or invalid task sync receipt');
+        }
+        settled.add((mutation: mutation, receipt: receipt));
       }
-      final applied = await store.apply(
-        down,
-        cursor,
-        account: owner,
-        retryRejected: retryRejected,
-      );
-      if (applied.rejected == 0) lastSynced.value = DateTime.now();
-      error.value = applied.rejected == 0
-          ? null
-          : SyncPartial(applied.rejected);
-      if (applied.changed) onChanged?.call();
-      if (fileStore != null) _carry(fileStore, server, account);
-      return applied.changed;
-    } catch (e) {
-      // Unsent rows stay marked, and the pull cursor commits with its rows.
-      if (identical(this.server, server)) error.value = e;
-      return false;
-    } finally {
-      running.value = false;
+      await store.acknowledgeTasks(owner, settled);
+      await store.sent([
+        for (final row in batch)
+          if (row.table != 'tasks' || !edits.containsKey(row.uuid)) row,
+      ]);
+      if (cursor == null) return;
     }
   }
 

@@ -203,7 +203,7 @@ class Account {
   // will be scheduled again when the user explicitly changes their session.
   bool get _reachedServer =>
       Sync.instance.server?.account != null &&
-      (Sync.instance.reachedServer ||
+      (Sync.instance.reachedServer && !Sync.instance.hasMore ||
           Sync.instance.error.value is SyncAccountMismatch);
 
   /// Books Android's daily round, or calls it off.

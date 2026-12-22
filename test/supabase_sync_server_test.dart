@@ -80,6 +80,27 @@ void main() {
     expect(requests, ['sync_push', 'sync_push', 'sync_pull', 'sync_pull']);
   });
 
+  test('the app reads one latest sequence from the active account', () async {
+    var hasRows = true;
+    final client = _client((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path, '/rest/v1/sync_rows');
+      expect(request.url.queryParameters, {
+        'select': 'seq',
+        'user_id': 'eq.me',
+        'order': 'seq.desc.nullslast',
+        'limit': '1',
+      });
+      return _json([
+        if (hasRows) {'seq': 32},
+      ]);
+    });
+    final server = _SignedInServer(client);
+    expect(await server.pullHead(), 32);
+    hasRows = false;
+    expect(await server.pullHead(), 0);
+  });
+
   test('only an absent edit RPC permits the app legacy fallback', () async {
     var code = 'PGRST202';
     final client = _client((request) async {
@@ -153,4 +174,11 @@ void main() {
     await files.removeAll(deletionToken: proof);
     expect(methods, ['POST', 'POST', 'DELETE']);
   });
+}
+
+class _SignedInServer extends SupabaseSyncServer {
+  _SignedInServer(SupabaseClient client) : super(client, _address, () async {});
+
+  @override
+  String? get account => 'me';
 }

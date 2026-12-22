@@ -61,6 +61,20 @@ class SupabaseSyncServer extends SyncServer {
   }
 
   @override
+  Future<int?> pullHead() async {
+    final owner = account;
+    if (owner == null) return null;
+    final row = await _client
+        .from('sync_rows')
+        .select('seq')
+        .eq('user_id', owner)
+        .order('seq', ascending: false)
+        .limit(1)
+        .maybeSingle();
+    return row?['seq'] as int? ?? 0;
+  }
+
+  @override
   Future<List<SyncRow>> pull(int since, int page) =>
       _rpc.pull(since, page, SyncRow.fromJson);
 }
