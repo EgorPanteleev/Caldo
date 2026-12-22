@@ -5981,9 +5981,8 @@ IFS= read -r unused
         final brightness = dark ? Brightness.dark : Brightness.light;
         final previousLook = Look.current;
         Look.current = Look.defaults
-            .withColour(Surface.chatListIslands, brightness, trackColour)
-            .withColour(Surface.chatIslands, brightness, Colors.orange)
-            .withColour(Surface.islands, brightness, Colors.green);
+            .withColour(Surface.islands, brightness, trackColour)
+            .withColour(Surface.chatIslands, brightness, Colors.orange);
         addTearDown(() => Look.current = previousLook);
         agents
           ..signedInForTest = true
@@ -6057,13 +6056,10 @@ IFS= read -r unused
         // A tab for each project under the title, the chats listed lit.
         expect(find.text('All projects'), findsOneWidget);
         final track = find.byWidgetPredicate(
-          (w) => w is SurfaceBox && w.surface == Surface.chatListIslands,
+          (w) => w is SurfaceBox && w.surface == Surface.islands,
         );
         expect(
-          SurfaceBox.drawnOf(
-            tester.element(track),
-            Surface.chatListIslands,
-          ).colour,
+          SurfaceBox.drawnOf(tester.element(track), Surface.islands).colour,
           trackColour,
         );
 
@@ -6405,7 +6401,6 @@ IFS= read -r unused
       Look.current = Look.defaults
           .withColour(Surface.ground, Brightness.dark, ground)
           .withColour(Surface.islands, Brightness.dark, Colors.green)
-          .withColour(Surface.chatListIslands, Brightness.dark, Colors.orange)
           .withColour(Surface.chatIslands, Brightness.dark, islandBase)
           .withColour(Surface.messageBar, Brightness.dark, messageBar)
           .withEffects(Surface.chatIslands, [

@@ -1023,8 +1023,8 @@ const Map<String, Object> it = {
   'fx_surface_dim': "Oscuramento dietro le finestre",
   'fx_surface_field': "Campi",
   'fx_surface_chips': "Chip",
-  'fx_surface_islands': "Isole",
-  'fx_surface_chatListIslands': "Isole nell’elenco delle chat",
+  'fx_islands': "Isole",
+  'fx_surface_islands': "Isole comuni",
   'fx_surface_chatIslands': "Isole all’interno della chat",
   'fx_frost':
       "Qui una sfocatura non legge ciò che sta sotto il campo: è disegnata come un vetro smerigliato sul colore dello schermo e non costa nulla.",

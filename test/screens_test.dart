@@ -46,6 +46,7 @@ import 'package:caldo/widgets/task_card.dart';
 import 'package:caldo/widgets/tick_off.dart';
 import 'package:caldo/widgets/month_grid.dart';
 import 'package:caldo/widgets/screen_header.dart';
+import 'package:caldo/widgets/settings_panel.dart';
 import 'package:caldo/widgets/sliver_surface.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:flutter/gestures.dart';
@@ -1505,8 +1506,8 @@ void main() {
 
   for (final (surface, sampleCount) in [
     (Surface.buttons, 2),
+    (Surface.islands, 1),
     (Surface.islandSelection, 1),
-    (Surface.chatListIslands, 1),
     (Surface.chatIslands, 3),
   ]) {
     testWidgets('Appearance previews, saves and resets ${surface.name}', (
@@ -1523,10 +1524,9 @@ void main() {
       }
       final buttons = surface == Surface.buttons;
       final selection = surface == Surface.islandSelection;
-      final label = (selection ? Surface.islands : surface).label(
-        S.forCode('en'),
-      );
-      final row = find.text(label);
+      final islands = !buttons;
+      final s = S.forCode('en');
+      final row = find.text(islands ? 'Islands' : surface.label(s));
       await tester.scrollUntilVisible(
         row,
         160,
@@ -1536,6 +1536,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(row);
       await tester.pumpAndSettle();
+      if (islands) {
+        expect(
+          tester
+              .widgetList<SettingsRow>(find.byType(SettingsRow))
+              .map((r) => r.title),
+          ['Common islands', 'In-chat islands'],
+        );
+        await tester.tap(
+          find.text((selection ? Surface.islands : surface).label(s)),
+        );
+        await tester.pumpAndSettle();
+      }
       if (selection) {
         await tester.tap(find.text('Selected pill'));
         await tester.pumpAndSettle();
@@ -1594,7 +1606,7 @@ void main() {
         Surface.pills,
         Surface.chips,
         Surface.islands,
-        Surface.chatListIslands,
+        Surface.islandSelection,
         Surface.chatIslands,
       ]) {
         if (other != surface) {
@@ -1660,6 +1672,9 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
+      expect(find.text('Common islands'), findsNothing);
+      expect(find.text('In-chat islands'), findsNothing);
+      expect(find.text('Chat list islands'), findsNothing);
     }
     final s = S.forCode('en');
     // What each page draws besides its own, on a small phone so an
@@ -1672,8 +1687,6 @@ void main() {
       Surface.menus: s.moveToDay,
       Surface.field: s.addTask,
       Surface.islands: s.allGroups,
-      Surface.chatListIslands: s.allProjects,
-      Surface.chatIslands: 'Caldo',
       Surface.chips: 'plants.jpg',
       Surface.buttons: s.save,
       Surface.pills: s.today,
@@ -1696,9 +1709,10 @@ void main() {
     await tester.pumpAndSettle();
     // In the order they are listed, so each is found scrolling down.
     for (final surface in Surface.values.where(
-      (s) => s != Surface.islandSelection,
+      (s) => s != Surface.islandSelection && s != Surface.chatIslands,
     )) {
-      final row = find.text(surface.label(s));
+      final islands = surface == Surface.islands;
+      final row = find.text(islands ? 'Islands' : surface.label(s));
       await tester.scrollUntilVisible(
         row,
         200,
@@ -1706,6 +1720,10 @@ void main() {
       );
       await tester.tap(row);
       await tester.pumpAndSettle();
+      if (islands) {
+        await tester.tap(find.text('Common islands'));
+        await tester.pumpAndSettle();
+      }
       if (shows[surface] case final words?) {
         expect(find.text(words), findsWidgets, reason: surface.name);
       }
@@ -1719,6 +1737,10 @@ void main() {
       }
       tester.state<NavigatorState>(find.byType(Navigator).last).pop();
       await tester.pumpAndSettle();
+      if (islands) {
+        tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+        await tester.pumpAndSettle();
+      }
     }
   });
 

@@ -994,8 +994,8 @@ const Map<String, Object> en = {
   'fx_surface_dim': "Dim behind pop-ups",
   'fx_surface_field': "Fields",
   'fx_surface_chips': "Chips",
-  'fx_surface_islands': "Islands",
-  'fx_surface_chatListIslands': "Chat list islands",
+  'fx_islands': "Islands",
+  'fx_surface_islands': "Common islands",
   'fx_surface_chatIslands': "In-chat islands",
   'fx_frost':
       "A blur here doesn't read what's under a field: it is drawn as a frost over the screen's colour, which costs nothing.",

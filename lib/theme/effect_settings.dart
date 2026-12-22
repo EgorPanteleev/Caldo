@@ -80,7 +80,7 @@ enum Surface {
   /// later.
   chips(SurfaceGroup.controls, palette: 'field'),
 
-  /// The group and view tracks over Schedule, Calendar and Board.
+  /// The common tab tracks, including task groups and Agents projects.
   /// Stored as `folders` before v7.
   islands(SurfaceGroup.controls, palette: 'field', fill: 0.45),
 
@@ -107,9 +107,6 @@ enum Surface {
 
   /// The month's grid.
   calendar(SurfaceGroup.content, palette: 'calendar', owns: true),
-
-  /// The project track over the chat list.
-  chatListIslands(SurfaceGroup.chat, palette: 'field', fill: 0.45),
 
   /// The header, usage and family islands inside a chat.
   chatIslands(SurfaceGroup.chat, palette: 'field', fill: 0.45),

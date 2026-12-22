@@ -93,7 +93,6 @@ class SurfacesPreview extends StatelessWidget {
     Surface.field => _fields(context, p),
     Surface.chips => _chips(context, p),
     Surface.islands || Surface.islandSelection => _islands(context, p),
-    Surface.chatListIslands => _chatListIslands(context, p),
     Surface.chatIslands => _chatIslands(context, p),
     Surface.buttons => _buttons(context),
     Surface.pills => _pills(context, p),
@@ -716,63 +715,28 @@ class SurfacesPreview extends StatelessWidget {
           left: 0,
           right: 0,
           top: 8,
-          child: _islandTabs(Surface.islands, [
-            (s.allGroups, null),
-            (s.tasks, _open),
-            (s.calendar, _work),
-          ]),
-        ),
-      ],
-    );
-  }
-
-  Widget _islandTabs(Surface surface, List<(String, Color?)> tabs) => Island(
-    surface: surface,
-    onGround: true,
-    child: IslandRow(
-      children: [
-        for (final (i, (name, dot)) in tabs.indexed)
-          IslandTab(label: name, color: dot, selected: i == 0, onTap: () {}),
-      ],
-    ),
-  );
-
-  Widget _chatListIslands(BuildContext context, AppPalette p) {
-    final s = S.of(context);
-    return _ground(
-      Stack(
-        children: [
-          Positioned(
-            top: 38,
-            left: 18,
-            right: 18,
-            child: Column(
+          child: Island(
+            onGround: true,
+            child: IslandRow(
               children: [
-                for (final title in [s.lookSampleTask, s.lookSampleNext])
-                  SizedBox(
-                    height: 48,
-                    child: Row(
-                      children: [
-                        Icon(Icons.terminal_rounded, color: p.muted),
-                        const SizedBox(width: 10),
-                        Expanded(child: _word(p, title, Surface.text)),
-                      ],
-                    ),
-                  ),
+                IslandTab(label: s.allGroups, selected: true, onTap: () {}),
+                IslandTab(
+                  label: s.tasks,
+                  color: _open,
+                  selected: false,
+                  onTap: () {},
+                ),
+                IslandTab(
+                  label: s.calendar,
+                  color: _work,
+                  selected: false,
+                  onTap: () {},
+                ),
               ],
             ),
           ),
-          Positioned(
-            top: 8,
-            left: 0,
-            right: 0,
-            child: _islandTabs(Surface.chatListIslands, [
-              (s.allProjects, null),
-              ('Caldo', _work),
-            ]),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 

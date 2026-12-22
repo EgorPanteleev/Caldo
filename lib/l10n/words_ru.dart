@@ -1052,8 +1052,8 @@ const Map<String, Object> ru = {
   'fx_surface_dim': "Затемнение под окнами",
   'fx_surface_field': "Поля",
   'fx_surface_chips': "Метки",
-  'fx_surface_islands': "Островки",
-  'fx_surface_chatListIslands': "Островки списка чатов",
+  'fx_islands': "Островки",
+  'fx_surface_islands': "Общие островки",
   'fx_surface_chatIslands': "Островки внутри чата",
   'fx_frost':
       "Размытие здесь не читает то, что под полем: оно рисуется как матовое стекло поверх цвета экрана и ничего не стоит.",

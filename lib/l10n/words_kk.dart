@@ -1003,8 +1003,8 @@ const Map<String, Object> kk = {
   'fx_surface_dim': "Терезелер астындағы күңгірттеу",
   'fx_surface_field': "Өрістер",
   'fx_surface_chips': "Белгілер",
-  'fx_surface_islands': "Аралшықтар",
-  'fx_surface_chatListIslands': "Чаттар тізіміндегі аралшалар",
+  'fx_islands': "Аралшықтар",
+  'fx_surface_islands': "Ортақ аралшықтар",
   'fx_surface_chatIslands': "Чат ішіндегі аралшалар",
   'fx_frost':
       "Мұнда бұлыңғырлық өрістің астындағыны оқымайды: ол экран түсінің үстіне күңгірт әйнек ретінде салынады және ештеңе тұрмайды.",
