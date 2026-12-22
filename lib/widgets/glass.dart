@@ -249,8 +249,9 @@ class _FadingBlurState extends State<FadingBlur> {
   }
 }
 
-/// The one copy of the screen the shell's own glass reads: a screen's
-/// head, the tab bar and the plus, which never overlap ([sharingCopy]).
+/// The backdrop the shell's own glass reads ([sharingCopy]). At rest the
+/// head, tab bar and plus share it. Sliding pages give their heads their
+/// own copies so the bar reads the scene after all the pages have painted.
 /// Each copy is the screen drawn so far set aside and drawn back, and on
 /// a phone's GPU each was a quarter of what a frame cost.
 ///

@@ -104,8 +104,9 @@ class _HomeScreenState extends State<HomeScreen>
 
   BarFoot? get _foot => _feet[_index];
 
-  /// The copy of the screen the heads, the bar and the plus share.
+  /// The bar and plus share a backdrop with the head while the page is still.
   final _shellCopy = BackdropKey();
+  late final _slidingPageCopies = [for (final _ in _pages) BackdropKey()];
 
   /// A page told the room the bar takes at its foot ([BarRoom]). Every
   /// page runs on under the bar, so what scrolls is seen through its
@@ -188,17 +189,32 @@ class _HomeScreenState extends State<HomeScreen>
 
   Widget _tabPane(List<Widget> pages) => AnimatedBuilder(
     animation: _tabMotion,
-    builder: (context, _) => ClipRect(
-      clipBehavior: _slideStarts.isEmpty ? Clip.none : Clip.hardEdge,
-      child: Stack(
-        fit: StackFit.expand,
-        clipBehavior: Clip.none,
-        children: [
-          for (var i = 0; i < pages.length; i++)
-            _tabPage(i, pages[i], _tabPosition(i)),
-        ],
-      ),
-    ),
+    builder: (context, _) {
+      final shellCopy = ShellCopy.of(context);
+      // A header takes its copy before later pages have painted. Let each
+      // header read its page and the bar read the finished scene during a slide.
+      final sliding = _slideStarts.isNotEmpty;
+      return ClipRect(
+        clipBehavior: sliding ? Clip.hardEdge : Clip.none,
+        child: Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: [
+            for (var i = 0; i < pages.length; i++)
+              _tabPage(
+                i,
+                shellCopy == null
+                    ? pages[i]
+                    : ShellCopy(
+                        copy: sliding ? _slidingPageCopies[i] : shellCopy,
+                        child: pages[i],
+                      ),
+                _tabPosition(i),
+              ),
+          ],
+        ),
+      );
+    },
   );
 
   Widget _tabPage(int i, Widget page, double? x) => Offstage(
@@ -656,9 +672,8 @@ class _HomeScreenState extends State<HomeScreen>
       // at once rather than as it slides in, so the screen under it doesn't
       // jump up first.
       top: false,
-      // The shell's own glass — a screen's head, the tab bar, the plus —
-      // reads the one copy of the screen: two copies a frame were most of
-      // what a phone's GPU did on Schedule.
+      // At rest the screen's head, the tab bar and the plus read the same
+      // copy. Two copies a frame were most of the GPU work on Schedule.
       child: ShellCopy(
         copy: _shellCopy,
         child: Stack(

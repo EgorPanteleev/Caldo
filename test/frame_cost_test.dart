@@ -2,7 +2,10 @@ import 'package:caldo/db/database.dart';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
+import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/screens/home_screen.dart';
+import 'package:caldo/screens/settings_screen.dart';
+import 'package:caldo/services/agents.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
@@ -222,6 +225,89 @@ void main() {
     expect(insideFade(bar), isFalse);
     expect(insideFade(plus), isTrue);
     await tester.pump(const Duration(seconds: 1));
+    await drain(tester);
+  });
+
+  testWidgets('the glass tab bar samples both pages during a tab slide', (
+    tester,
+  ) async {
+    Look.current = Look.defaults
+        .withEffects(Surface.head, [Effect(EffectKind.blur)])
+        .withEffects(Surface.bar, [Effect(EffectKind.blur)]);
+    final now = DateTime.now();
+    final agents = Agents.instance
+      ..signedInForTest = true
+      ..loaded = true
+      ..workers = [
+        AgentWorker(
+          id: 'desk',
+          name: 'Desk',
+          seenAt: now,
+          dirs: const [],
+          agents: const [AgentKind(id: 'claude', label: 'Claude')],
+        ),
+      ]
+      ..chats = [
+        for (var i = 0; i < 20; i++)
+          Chat(
+            id: 'chat-$i',
+            title: 'Chat $i',
+            agent: 'claude',
+            workerId: 'desk',
+            inChat: true,
+            state: ChatState.finished,
+            updatedAt: now.subtract(Duration(minutes: i)),
+          ),
+      ];
+    addTearDown(() {
+      agents
+        ..signedInForTest = null
+        ..loaded = false
+        ..workers = const []
+        ..chats = const [];
+    });
+
+    await pumpHome(tester);
+    final bar = find.byKey(tabBarKey);
+    final agentsPage = find.byType(AgentsScreen);
+    final settingsPage = find.byType(SettingsScreen);
+    Set<BackdropKey> copiesIn(Finder of) => tester
+        .widgetList<BackdropFilter>(
+          find.descendant(of: of, matching: find.byType(BackdropFilter)),
+        )
+        .map((filter) => filter.backdropGroupKey)
+        .whereType<BackdropKey>()
+        .toSet();
+    Future<void> scroll(Finder page, double pixels) async {
+      final list = find.descendant(of: page, matching: find.byType(Scrollable));
+      tester.state<ScrollableState>(list).position.jumpTo(pixels);
+      await tester.pumpAndSettle();
+    }
+
+    await open(tester, 'Settings');
+    await scroll(settingsPage, 32);
+    await open(tester, 'Agents');
+    await scroll(agentsPage, 250);
+    final shellCopy = copiesIn(bar).single;
+    expect(copiesIn(agentsPage), {shellCopy});
+
+    await tester.tap(find.descendant(of: bar, matching: find.text('Settings')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final agentsCopy = copiesIn(agentsPage).single;
+    final settingsCopy = copiesIn(settingsPage).single;
+    expect({shellCopy, agentsCopy, settingsCopy}, hasLength(3));
+    expect(copiesIn(bar), {shellCopy});
+    final paintedCopies = _costOf(tester).backdrops.map((b) => b.backdropKey);
+    expect(
+      paintedCopies,
+      containsAllInOrder([agentsCopy, settingsCopy, shellCopy]),
+    );
+
+    await tester.pumpAndSettle();
+    expect(copiesIn(settingsPage), {shellCopy});
+    expect(copiesIn(bar), {shellCopy});
     await drain(tester);
   });
 
