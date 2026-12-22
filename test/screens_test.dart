@@ -21,6 +21,7 @@ import 'package:caldo/services/account.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/sealing.dart';
 import 'package:caldo/services/sync.dart';
+import 'package:caldo/settings/settings_preferences.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
@@ -934,6 +935,81 @@ void main() {
     expect(find.text('New pipeline'), findsOneWidget);
   });
 
+  testWidgets('a pipeline can be duplicated and edited independently', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    final settings = tester
+        .element(find.byType(SettingsScreen))
+        .read<SettingsProvider>();
+    final source = Pipeline(
+      id: 4,
+      name: 'Frost',
+      colours: {'dark': 0x234567, 'light': 0xABCDEF},
+      opacity: 0.4,
+      effects: [
+        Effect(EffectKind.blur, {'radius': 12.0}),
+        Effect(EffectKind.color, {'colour': 0xFF194E64}),
+      ],
+    );
+    final original = Look.defaults
+        .withPipeline(source)
+        .using(Surface.head, source)
+        .using(Surface.bar, source);
+    await tester.runAsync(() => settings.update(look: original));
+    await tester.pump();
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Surfaces'));
+    await tester.pumpAndSettle();
+    final row = find.text('Frost');
+    await tester.scrollUntilVisible(row, 200);
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+
+    final duplicate = find.text('Duplicate pipeline');
+    await tester.ensureVisible(duplicate);
+    await tester.pumpAndSettle();
+    await tester.tap(duplicate);
+    await tester.pumpAndSettle();
+    final name = find.byKey(presetNameFieldKey);
+    expect(tester.widget<TextField>(name).controller!.text, 'Frost (copy)');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(settings.look, original);
+
+    await tester.tap(duplicate);
+    await tester.pumpAndSettle();
+    await tester.enterText(name, 'Morning frost');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    final copy = settings.look.pipelines.last;
+    expect(settings.look.pipelines, hasLength(2));
+    expect(copy.toJson(), {
+      ...source.toJson(),
+      'id': 5,
+      'name': 'Morning frost',
+    });
+    expect(settings.look.usersOf(source), [Surface.head, Surface.bar]);
+    expect(settings.look.usersOf(copy), isEmpty);
+    expect(find.text('Morning frost'), findsWidgets);
+
+    await tester.tap(find.text('Rename pipeline'));
+    await tester.pumpAndSettle();
+    await tester.enterText(name, 'Evening frost');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(settings.look.pipelines, [
+      source,
+      copy.copyWith(name: 'Evening frost'),
+    ]);
+    final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
+    expect(SettingsPreferences.appearance(prefs).look, settings.look);
+  });
+
   testWidgets('an unused pipeline previews its last slider while dragging', (
     tester,
   ) async {
@@ -1000,6 +1076,8 @@ void main() {
     final effect = find.text('1. Liquid glass');
     final controls = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(effect, 200, scrollable: controls);
+    await tester.ensureVisible(effect);
+    await tester.pumpAndSettle();
     await tester.tap(effect);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(

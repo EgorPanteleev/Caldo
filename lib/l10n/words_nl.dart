@@ -962,6 +962,8 @@ const Map<String, Object> nl = {
   'fx_pipesHint':
       "Een kleur en een reeks effecten onder een naam, voor alle vlakken om te delen: een wijziging bereikt elk vlak dat hem gebruikt.",
   'fx_pipeNew': "Nieuwe pijplijn",
+  'fx_pipeDuplicate': "Pijplijn dupliceren",
+  'fx_pipeCopyName': "{name} (kopie)",
   'fx_pipeRename': "Pijplijn hernoemen",
   'fx_pipeOwn': "Eigen",
   'fx_pipeSave': "Opslaan als pijplijn",

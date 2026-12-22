@@ -966,6 +966,8 @@ const Map<String, Object> de = {
   'fx_pipesHint':
       "Eine Farbe und eine Reihe von Effekten unter einem Namen, für beliebige Flächen: Eine Änderung erreicht jede Fläche, die sie nutzt.",
   'fx_pipeNew': "Neue Pipeline",
+  'fx_pipeDuplicate': "Pipeline duplizieren",
+  'fx_pipeCopyName': "{name} (Kopie)",
   'fx_pipeRename': "Pipeline umbenennen",
   'fx_pipeOwn': "Eigene",
   'fx_pipeSave': "Als Pipeline speichern",
