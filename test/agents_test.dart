@@ -7362,7 +7362,9 @@ IFS= read -r unused
       await tester.tap(find.byKey(const ValueKey('heldStart')));
       await tester.pump();
       expect(find.byKey(const ValueKey('heldStart')), findsNothing);
-      expect(find.byTooltip(s.chatAsked), findsOneWidget);
+      final stopStart = find.byTooltip(s.chatStop);
+      expect(stopStart, findsOneWidget);
+      expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
       expect(agents.chat(id)?.state, ChatState.waiting);
       startSaved.complete();
       await settle();
@@ -7370,26 +7372,21 @@ IFS= read -r unused
       expect(agents.chat(id)?.state, ChatState.asked);
       expect(find.byKey(const ValueKey('heldStart')), findsNothing);
       expect(find.byType(SnackBar), findsNothing);
-      final status = find.textContaining(
-        s.chatStartRequested,
-        findRichText: true,
-      );
+      final status = find.textContaining('Starting…', findRichText: true);
       expect(status, findsOneWidget);
-      final queued = find.byTooltip(s.chatStartRequested);
-      expect(queued, findsOneWidget);
+      expect(stopStart, findsOneWidget);
 
-      // The queued state remains visible while the worker has yet to claim it.
+      // The opening can still be stopped while the worker has yet to claim it.
       await tester.pump(const Duration(seconds: 11));
       await tester.pumpAndSettle();
       expect(status, findsOneWidget);
-      expect(queued, findsOneWidget);
+      expect(stopStart, findsOneWidget);
       expect(find.byKey(const ValueKey('heldStart')), findsNothing);
-      await tester.tap(queued, warnIfMissed: false);
       expect(sent, ['line One more', 'line And go', 'state new']);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await pump(tester, 'en', const ChatScreen(chat: id));
-      expect(queued, findsOneWidget);
+      expect(stopStart, findsOneWidget);
       await tester.enterText(field, 'While queued');
       await tester.pump();
       expect(status, findsOneWidget);
@@ -7401,16 +7398,121 @@ IFS= read -r unused
         'state new',
         'line While queued',
       ]);
-      expect(queued, findsOneWidget);
+      expect(stopStart, findsOneWidget);
 
       row['state'] = 'running';
       await tester.runAsync(agents.load);
       await tester.pump();
       expect(agents.chat(id)?.state, ChatState.running);
-      expect(queued, findsNothing);
+      expect(stopStart, findsNothing);
       expect(status, findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    for (final claimed in [false, true]) {
+      testWidgets(
+        'Stop during Start ${claimed ? 'stops the worker after a claim' : 'cancels the pending opening'}',
+        (tester) async {
+          final id = 'stop-starting-$claimed';
+          final s = S.forCode('en');
+          final agents = Agents.instance;
+          final row = {
+            'id': id,
+            'agent': 'codex',
+            'mode': 'chat',
+            'state': 'waiting',
+            'prompt': 'Held chat',
+            'updated_at': DateTime.now().toIso8601String(),
+          };
+          final startSaved = Completer<void>();
+          final writes = <String>[];
+          final client = (await tester.runAsync(
+            () async => SupabaseClient(
+              'https://example.invalid',
+              'anon',
+              authOptions: const AuthClientOptions(autoRefreshToken: false),
+              realtimeClientOptions: RealtimeClientOptions(
+                transport: (_, _) => throw StateError('Realtime unavailable'),
+                disconnectOnEmptyChannelsAfter: Duration.zero,
+              ),
+              httpClient: MockClient((request) async {
+                final table = request.url.pathSegments.last;
+                if (request.method == 'PATCH' && table == 'chats') {
+                  final state = jsonDecode(request.body)['state'] as String;
+                  writes.add(state);
+                  expect(request.url.queryParameters['id'], 'eq.$id');
+                  if (state == 'new') {
+                    expect(request.url.queryParameters['state'], 'eq.waiting');
+                    await startSaved.future;
+                    row['state'] = 'new';
+                    return http.Response(
+                      jsonEncode([row]),
+                      200,
+                      request: request,
+                    );
+                  }
+                  expect(state, 'ended');
+                  expect(request.url.queryParameters['state'], 'eq.new');
+                  if (claimed) {
+                    row['state'] = 'running';
+                    return http.Response('[]', 200, request: request);
+                  }
+                  row['state'] = 'ended';
+                  return http.Response(
+                    jsonEncode([row]),
+                    200,
+                    request: request,
+                  );
+                }
+                if (request.method == 'POST' && table == 'chat_in') {
+                  final body = jsonDecode(request.body) as Map;
+                  expect(body['chat_id'], id);
+                  writes.add(body['kind'] as String);
+                  return http.Response('', 201, request: request);
+                }
+                return http.Response(
+                  jsonEncode(table == 'chats' ? [row] : []),
+                  200,
+                  request: request,
+                );
+              }),
+            ),
+          ))!;
+          agents
+            ..clientForTest = client
+            ..chats = [Chat.fromJson(row)];
+          addTearDown(() async {
+            agents
+              ..clientForTest = null
+              ..chats = const [];
+            await client.dispose();
+          });
+
+          await pump(tester, 'en', ChatScreen(chat: id));
+          await tester.tap(find.byTooltip(s.chatStartNow));
+          await tester.pump();
+          await tester.tap(find.byTooltip(s.chatStop));
+          await tester.pump();
+          expect(writes, ['new']);
+          expect(find.byTooltip(s.chatStopping), findsOneWidget);
+
+          startSaved.complete();
+          await tester.pumpAndSettle();
+          expect(writes, ['new', 'ended', if (claimed) 'stop']);
+          if (claimed) {
+            expect(find.byTooltip(s.chatStopRequested), findsOneWidget);
+          } else {
+            expect(agents.chat(id)?.state, ChatState.ended);
+            expect(find.text(s.chatAgain), findsOneWidget);
+            expect(
+              find.textContaining('Starting…', findRichText: true),
+              findsNothing,
+            );
+          }
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
 
     for (final outcome in ['finished', 'waiting', 'rejected']) {
       testWidgets(
@@ -7473,8 +7575,10 @@ IFS= read -r unused
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 300));
           if (accepted) {
-            expect(find.byTooltip(s.chatStopRequested), findsOneWidget);
-            expect(find.text(s.chatStopRequested), findsOneWidget);
+            expect(find.byTooltip('Stopping…'), findsOneWidget);
+            expect(find.text('Stopping…'), findsOneWidget);
+            expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
+            expect(find.byIcon(Icons.schedule_rounded), findsNothing);
             expect(stop, findsNothing);
             await tester.enterText(find.byType(TextField), 'Next message');
             await tester.pump();

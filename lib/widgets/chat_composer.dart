@@ -29,6 +29,7 @@ class ChatComposer extends StatelessWidget {
 
   /// While a turn is under way: the button, with nothing written, stops it.
   final VoidCallback? onStop;
+  final String? stopLabel;
 
   /// The button held (or right-clicked) with something written: it is
   /// left to be said later.
@@ -41,6 +42,7 @@ class ChatComposer extends StatelessWidget {
   final VoidCallback? onStart;
   final String? requestLabel;
   final bool requestQueued;
+  final bool stopping;
 
   /// What goes with the next message, over the field; [sending] while it
   /// goes up.
@@ -63,11 +65,13 @@ class ChatComposer extends StatelessWidget {
     required this.onCollapse,
     required this.onSend,
     this.onStop,
+    this.stopLabel,
     this.onLater,
     this.onAttach,
     this.onStart,
     this.requestLabel,
     this.requestQueued = false,
+    this.stopping = false,
     this.files = const [],
     this.imageFor,
     this.sending = false,
@@ -203,7 +207,9 @@ class ChatComposer extends StatelessWidget {
                 liveRegion: true,
                 child: SizedBox.square(
                   dimension: _buttonSize,
-                  child: Center(child: ChatRequestMark(queued: requestQueued)),
+                  child: stopping
+                      ? const Icon(Icons.stop_rounded)
+                      : Center(child: _SendProgress(queued: requestQueued)),
                 ),
               ),
             ),
@@ -251,7 +257,7 @@ class ChatComposer extends StatelessWidget {
             onLongPress: later,
             onSecondaryTap: later,
             child: Tooltip(
-              message: stop ? s.chatInterrupt : s.chatSendNow,
+              message: stop ? (stopLabel ?? s.chatInterrupt) : s.chatSendNow,
               // Leave the long press to the scheduling action.
               triggerMode: later == null
                   ? TooltipTriggerMode.longPress
@@ -259,7 +265,7 @@ class ChatComposer extends StatelessWidget {
               child: SizedBox.square(
                 dimension: _buttonSize,
                 child: sending
-                    ? const Center(child: ChatRequestMark(queued: false))
+                    ? const Center(child: _SendProgress(queued: false))
                     : Icon(
                         stop ? Icons.stop_rounded : Icons.arrow_upward_rounded,
                       ),
@@ -413,10 +419,10 @@ class ChatComposer extends StatelessWidget {
   }
 }
 
-class ChatRequestMark extends StatelessWidget {
+class _SendProgress extends StatelessWidget {
   final bool queued;
 
-  const ChatRequestMark({super.key, required this.queued});
+  const _SendProgress({required this.queued});
 
   @override
   Widget build(BuildContext context) => queued

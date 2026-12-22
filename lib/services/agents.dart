@@ -263,7 +263,9 @@ class Chat {
   bool get talks => agent == 'claude' || agent == 'codex';
 
   /// Its program is running: it takes keys.
-  bool get live =>
+  bool get live => _isLive(state);
+
+  static bool _isLive(ChatState state) =>
       state == ChatState.running ||
       state == ChatState.asking ||
       state == ChatState.idle ||
@@ -2159,11 +2161,49 @@ class Agents extends ChangeNotifier {
 
   Future<void> stop(String chat) => _in(chat, 'stop');
 
-  bool canStartAgain(String chat) => _taskRequests[chat]?.failure == null;
+  /// Stops a pending opening at its row, or stops the program if the worker
+  /// claimed it first. An accepted restart is already in the worker's inbox.
+  /// Returns whether a Stop command was sent to the worker.
+  Future<bool> stopStarting(
+    String chat, {
+    Future<bool>? startWrite,
+    required bool restarting,
+  }) async {
+    final client = _client!;
+    final owner = client.auth.currentUser?.id;
+    bool active() =>
+        identical(client, _client) && client.auth.currentUser?.id == owner;
 
-  /// The worker picks up a saved `new` row when it next scans for chats.
-  bool startQueued(String chat) =>
-      _chatRows[chat]?['state'] == 'new' && !_unmade.containsKey(chat);
+    await startWrite?.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    await _madeFirst(chat);
+    if (!active()) throw StateError('The account changed.');
+    final rows = await client
+        .from('chats')
+        .update({'state': 'ended'})
+        .eq('id', chat)
+        .eq('state', 'new')
+        .select();
+    if (rows.firstOrNull case final cancelled?) {
+      if (active() && _chatRows[chat]?['state'] == 'new') {
+        _shown(chat, cancelled);
+      }
+      return false;
+    }
+
+    if (!restarting) {
+      final row = await client
+          .from('chats')
+          .select('state')
+          .eq('id', chat)
+          .maybeSingle();
+      if (!Chat._isLive(Chat._stateOf(row?['state'] as String?))) return false;
+    }
+    if (!active()) throw StateError('The account changed.');
+    await stop(chat);
+    return true;
+  }
+
+  bool canStartAgain(String chat) => _taskRequests[chat]?.failure == null;
 
   /// Started again; begun here and never sent, sent again ([_make]).
   Future<void> again(String chat) async {

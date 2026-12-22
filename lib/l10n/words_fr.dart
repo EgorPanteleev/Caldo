@@ -665,11 +665,11 @@ const Map<String, Object> fr = {
   'chatStartNow': "Démarrer maintenant",
   'chatSending': "Envoi en cours…",
   'chatMessageQueued': "Message en attente",
-  'chatStartRequested': "Démarrage mis en file d’attente",
+  'chatStartRequested': "Démarrage…",
   'chatStartRequestFailed':
       "Impossible de mettre le démarrage en file d’attente",
   'chatStopping': "Demande d’arrêt en cours…",
-  'chatStopRequested': "Arrêt mis en file d’attente",
+  'chatStopRequested': "Arrêt en cours…",
   'chatStopRequestFailed': "Impossible de mettre l’arrêt en file d’attente",
   'agentWaiting': "En attente",
   'agentWorking': "Au travail",

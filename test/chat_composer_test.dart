@@ -26,8 +26,7 @@ void main() {
     List<Attachment> files = const [],
     bool sending = false,
     VoidCallback? onStart,
-    String? requestLabel,
-    bool requestQueued = false,
+    VoidCallback? onStop,
     required VoidCallback onSend,
     ValueChanged<Attachment>? onUnattach,
   }) => MaterialApp(
@@ -48,8 +47,8 @@ void main() {
           files: files,
           sending: sending,
           onStart: onStart,
-          requestLabel: requestLabel,
-          requestQueued: requestQueued,
+          onStop: onStop,
+          stopLabel: s.chatStop,
           onSend: onSend,
           onUnattach: onUnattach,
         ),
@@ -57,10 +56,11 @@ void main() {
     ),
   );
 
-  testWidgets('a held composer starts, shows the request, and sends a draft', (
+  testWidgets('a held composer can start, stop, and send a draft', (
     tester,
   ) async {
     var starts = 0;
+    var stops = 0;
     var sends = 0;
     await tester.pumpWidget(
       host(onStart: () => starts++, onSend: () => sends++),
@@ -70,20 +70,15 @@ void main() {
     expect(starts, 1);
     expect(sends, 0);
 
-    await tester.pumpWidget(
-      host(
-        onStart: () => starts++,
-        requestLabel: s.chatStartRequested,
-        requestQueued: true,
-        onSend: () => sends++,
-      ),
-    );
-    expect(find.byTooltip(s.chatStartRequested), findsOneWidget);
-    expect(find.byIcon(Icons.schedule_rounded), findsOneWidget);
+    await tester.pumpWidget(host(onStop: () => stops++, onSend: () => sends++));
+    expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.schedule_rounded), findsNothing);
+    await tester.tap(find.byTooltip(s.chatStop));
+    expect(stops, 1);
 
     await tester.enterText(find.byKey(inputKey), 'Keep this draft');
     await tester.pump();
-    expect(find.byIcon(Icons.schedule_rounded), findsNothing);
+    expect(find.byIcon(Icons.stop_rounded), findsNothing);
     await tester.tap(find.byTooltip(s.chatSendNow));
     expect(starts, 1);
     expect(sends, 1);
