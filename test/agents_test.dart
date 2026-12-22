@@ -2192,14 +2192,19 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
   }
 
   group('unread', () {
-    ChatItem said(int seq, {String kind = 'text'}) => ChatItem(
-      id: 'm$seq',
-      seq: seq,
-      kind: kind,
-      // Tall enough that a few fill the screen.
-      body: {'text': 'Message $seq\n\nline\n\nline\n\nline'},
-      at: DateTime(2026, 12, 8, 9),
-    );
+    ChatItem said(int seq, {String kind = 'text', bool oversized = false}) =>
+        ChatItem(
+          id: 'm$seq',
+          seq: seq,
+          kind: kind,
+          // Tall enough that a few fill the screen.
+          body: {
+            'text': oversized
+                ? 'x' * (512 * 1024)
+                : 'Message $seq\n\nline\n\nline\n\nline',
+          },
+          at: DateTime(2026, 12, 8, 9),
+        );
 
     Future<ChatUnread> open(
       WidgetTester tester,
@@ -2235,24 +2240,41 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     }
 
     for (final scenario in [
-      (name: 'uses the saved marker', start: 0, fail: false, retry: false),
+      (
+        name: 'uses the saved marker',
+        start: 0,
+        fail: false,
+        retry: false,
+        omitted: null,
+      ),
+      (
+        name:
+            'keeps the saved marker on exit when an oversized unread message was omitted',
+        start: 0,
+        fail: false,
+        retry: false,
+        omitted: 11,
+      ),
       (
         name: 'reconciles an incomplete cache',
         start: 20,
         fail: false,
         retry: false,
+        omitted: null,
       ),
       (
         name: 'keeps the saved marker on exit after older history fails',
         start: 20,
         fail: true,
         retry: false,
+        omitted: null,
       ),
       (
         name: 'places again when a later page reaches the saved marker',
         start: 20,
         fail: true,
         retry: true,
+        omitted: null,
       ),
     ]) {
       testWidgets(
@@ -2339,7 +2361,8 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
             );
             final owner = chatCacheOwner(client)!;
             await disk.rememberItems(owner, chat, [
-              for (var i = scenario.start; i < 40; i++) said(i),
+              for (var i = scenario.start; i < 40; i++)
+                said(i, oversized: i == scenario.omitted),
             ]);
             counting = counts.update(client, [
               Chat(
@@ -2371,24 +2394,31 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           });
 
           expect(counts.unreadOf(chat), 0);
-          expect(feed.hasCachedHistory, isTrue);
+          expect(feed.openedFromCache, isTrue);
           await open(tester, feed, unread: 0, counts: counts);
           final first = scenario.start == 0 ? 10 : 20;
-          final marker = find.text('${40 - first} new since you left');
+          final localUnread = 40 - first - (scenario.omitted == null ? 0 : 1);
+          final marker = find.text('$localUnread new since you left');
           expect(marker, findsOneWidget);
           expect(tester.getTopLeft(marker).dy, lessThan(60));
           expect(find.textContaining('Message $first'), findsOneWidget);
           expect(find.textContaining('Message 39').hitTestable(), findsNothing);
+          if (scenario.omitted case final omitted?) {
+            expect(
+              feed.items.map((item) => item.seq),
+              isNot(contains(omitted)),
+            );
+            expect(
+              find.textContaining('Message ${omitted + 1}').hitTestable(),
+              findsOneWidget,
+            );
+          }
           await tester.pumpWidget(const SizedBox());
           await tester.pump();
           final prefs = await SharedPreferences.getInstance();
-          if (scenario.start == 0) {
-            expect(prefs.getInt(seenKey), inInclusiveRange(10, 20));
-            return;
-          }
-
-          // The cached window is missing the earliest unread items.
           expect(prefs.getInt(seenKey), 9);
+          if (scenario.omitted != null) return;
+
           await open(tester, feed, unread: 0, counts: counts);
           await tester.runAsync(() async {
             historyReply.complete();
