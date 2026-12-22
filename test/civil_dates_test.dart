@@ -26,8 +26,8 @@ import 'support/test_db.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(() {
-    initTestDatabase();
+  setUpAll(() async {
+    await initTestDatabase();
     tzdata.initializeTimeZones();
   });
 

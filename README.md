@@ -15,7 +15,7 @@ flutter run -d DEVICE_ID  # Use the Android device ID from flutter devices.
 
 Android debug builds run without Firebase configuration or a release signing key. Debug builds without Firebase omit push support. A Linux release bundle can be built with `flutter build linux --release` and started with `build/linux/x64/release/bundle/caldo`. The bundle's `install.sh` installs under the user's home directory. Linux reminders require Caldo to be running.
 
-On the shared Caldo development machine, run builds through `caldo-room 4`, test suites and local databases through `caldo-room 3`, and analysis through `caldo-room 1`.
+On the shared Caldo development machine, run builds through `caldo-room 4`, test suites and local databases through `caldo-room 3`, and analysis through `caldo-room 1`. The wrapper defaults `TMPDIR` to disk-backed `/var/tmp` so scratch files from interrupted commands stay off RAM-backed `/tmp`.
 
 ## Architecture
 

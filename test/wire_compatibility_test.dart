@@ -72,9 +72,8 @@ void main() {
   });
 
   test('a prior sync row reads the same in SQLite and the MCP book', () async {
-    initTestDatabase();
+    await initTestDatabase();
     final db = AppDatabase.instance;
-    addTearDown(db.close);
     final appRow = SyncRow.fromJson(_task);
     final workerRow = ServerRow.fromJson(_task);
     final book = Book()..take([workerRow]);

@@ -57,6 +57,9 @@ done
 [ -n "$told" ] && echo "caldo-room: $((have / 1024)) GB free after $(($(date +%s) - start))s." >&2
 
 [ $# -eq 0 ] && exit 0
+# Interrupted tools can leave large scratch files behind. On the worker,
+# /tmp is RAM-backed and /var/tmp is on disk.
+export TMPDIR="${TMPDIR:-/var/tmp}"
 "$@" 9>&- &
 child=$!
 # Stopped (a tool call's time ran out), it takes the command with it.
