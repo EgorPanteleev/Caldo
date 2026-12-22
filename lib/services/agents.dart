@@ -2422,8 +2422,17 @@ class Agents extends ChangeNotifier {
   /// now: asked of its worker as a new one is. Returns whether the server
   /// accepted the transition from waiting.
   Future<bool> startNow(String chat) async {
+    final client = _client!;
+    final owner = client.auth.currentUser?.id;
+    bool active() =>
+        identical(client, _client) && client.auth.currentUser?.id == owner;
+
+    // Let the worker find the messages already sent when it claims the chat.
+    final pending = _sendQueue.pending(chat);
     await _madeFirst(chat);
-    final rows = await _client!
+    if (pending != null) await pending;
+    if (!active()) throw StateError('The account changed.');
+    final rows = await client
         .from('chats')
         .update({'state': 'new'})
         .eq('id', chat)
@@ -2432,7 +2441,7 @@ class Agents extends ChangeNotifier {
     final row = rows.firstOrNull;
     if (row == null) return false;
     // Realtime may have already shown the worker claiming the chat.
-    if (this.chat(chat)?.state != ChatState.waiting) return true;
+    if (!active() || this.chat(chat)?.state != ChatState.waiting) return true;
     _chatRows[chat] = row;
     final started = _chatFromRow(row);
     chats = Chat.listOrder([

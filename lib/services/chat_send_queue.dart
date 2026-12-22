@@ -123,6 +123,9 @@ class ChatSendQueue {
     _unheard.removeWhere((_, lines) => lines.isEmpty);
   }
 
+  /// Waits for the submissions already made in this chat to settle.
+  Future<void>? pending(String chat) => _sends[chat];
+
   Future<void> send(
     ChatInput input, {
     SendStatusMark? before,
