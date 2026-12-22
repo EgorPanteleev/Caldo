@@ -18,6 +18,7 @@ class NavigationIcon extends StatelessWidget {
     this.size = 22,
     this.animate = false,
     this.previewLook,
+    this.builder,
   });
 
   final ScreenItem item;
@@ -25,6 +26,9 @@ class NavigationIcon extends StatelessWidget {
   final double size;
   final bool animate;
   final Look? previewLook;
+
+  /// Builds the surrounding tab with the glyph's current colour.
+  final Widget Function(Widget icon, Color colour)? builder;
 
   static const _fillDuration = Duration(milliseconds: 150);
 
@@ -47,39 +51,49 @@ class NavigationIcon extends StatelessWidget {
         item.glyph?.call(filled, color) ??
         Icon(filled ? item.activeIcon : item.icon, color: color, size: size);
 
-    return SizedBox.square(
-      dimension: size,
-      child: animate && !MediaQuery.disableAnimationsOf(context)
-          ? TweenAnimationBuilder<double>(
-              tween: Tween(end: selected ? 1 : 0),
-              duration: _fillDuration,
-              curve: navigationMotionCurve,
-              builder: (context, fill, _) {
-                if (fill == 0) return glyph(false, palette.muted);
-                if (fill == 1) return glyph(fills, activeInk);
-                final ink = Color.lerp(palette.muted, activeInk, fill)!;
-                if (!fills) return glyph(false, ink);
+    Widget filledGlyph(double fill, Color ink) {
+      if (!fills || fill == 0) return glyph(false, ink);
+      if (fill == 1) return glyph(true, ink);
 
-                // Paint each silhouette on its own side of the fill edge
-                // so the cutouts continue to show the tab's surface.
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ClipPath(
-                      clipper: _TabFillClipper(fill, filled: false),
-                      clipBehavior: Clip.hardEdge,
-                      child: glyph(false, ink),
-                    ),
-                    ClipPath(
-                      clipper: _TabFillClipper(fill, filled: true),
-                      clipBehavior: Clip.hardEdge,
-                      child: glyph(true, ink),
-                    ),
-                  ],
-                );
-              },
-            )
-          : glyph(selected && fills, selected ? activeInk : palette.muted),
+      // Paint each silhouette on its own side of the fill edge
+      // so the cutouts continue to show the tab's surface.
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          ClipPath(
+            clipper: _TabFillClipper(fill, filled: false),
+            clipBehavior: Clip.hardEdge,
+            child: glyph(false, ink),
+          ),
+          ClipPath(
+            clipper: _TabFillClipper(fill, filled: true),
+            clipBehavior: Clip.hardEdge,
+            child: glyph(true, ink),
+          ),
+        ],
+      );
+    }
+
+    Widget tab(double fill) {
+      final ink = switch (fill) {
+        0 => palette.muted,
+        1 => activeInk,
+        _ => Color.lerp(palette.muted, activeInk, fill)!,
+      };
+      final icon = SizedBox.square(
+        dimension: size,
+        child: filledGlyph(fill, ink),
+      );
+      return builder?.call(icon, ink) ?? icon;
+    }
+
+    final fill = selected ? 1.0 : 0.0;
+    if (!animate || MediaQuery.disableAnimationsOf(context)) return tab(fill);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: fill),
+      duration: _fillDuration,
+      curve: navigationMotionCurve,
+      builder: (context, fill, _) => tab(fill),
     );
   }
 }
