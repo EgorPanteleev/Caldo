@@ -39,6 +39,7 @@ void main() {
         Future<List<Map<String, dynamic>>> Function() history, {
         String server = 'https://cache.invalid',
         String user = 'me',
+        bool closeAtTeardown = true,
       }) async {
         final client = SupabaseClient(
           server,
@@ -74,7 +75,7 @@ void main() {
           photoReady: () async {},
           disk: cache,
         );
-        addTearDown(feed.dispose);
+        if (closeAtTeardown) addTearDown(feed.dispose);
         return feed;
       }
 
@@ -84,9 +85,11 @@ void main() {
           row('message', 2, 'Read before restart'),
           row('deleted', 1, 'Removed on another device'),
         ],
+        closeAtTeardown: false,
       );
       first.said('Unconfirmed', 'local');
       await first.readBack(pages: 0);
+      first.dispose();
       // Drain the first cache write before creating a new store and client.
       final owner = chatCacheKey(['https://cache.invalid/storage/v1', 'me']);
       expect(await firstCache.readItems(owner, 'viewed'), hasLength(2));
@@ -120,11 +123,13 @@ void main() {
       expect(reopened.loadedShared.single.id, 'message');
       expect(anotherAccount.items, isEmpty);
       expect(anotherServer.items, isEmpty);
+      expect(reopened.visibleItems, isEmpty);
 
       reopened.hearItem(row('live', 3, 'Arrived while refreshing'));
+      expect(reopened.visibleItems.single.text, 'Arrived while refreshing');
       remote.complete([row('message', 2, 'Updated elsewhere')]);
       await reopened.readBack(pages: 0);
-      expect(reopened.items.map((item) => item.text), [
+      expect(reopened.visibleItems.map((item) => item.text), [
         'Updated elsewhere',
         'Arrived while refreshing',
       ]);
