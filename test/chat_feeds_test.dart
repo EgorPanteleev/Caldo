@@ -129,11 +129,11 @@ void main() {
       expect(anotherServer.items, isEmpty);
       expect(reopened.visibleItems, isEmpty);
 
-      reopened.hearItem(row('message', 2, 'Read before restart'));
-      expect(reopened.visibleItems.single.text, 'Read before restart');
+      reopened.hearItem(row('deleted', 1, 'Removed on another device'));
+      expect(reopened.visibleItems.single.text, 'Removed on another device');
       reopened.hearItem(row('live', 3, 'Arrived while refreshing'));
       expect(reopened.visibleItems.map((item) => item.text), [
-        'Read before restart',
+        'Removed on another device',
         'Arrived while refreshing',
       ]);
       remote.complete([row('message', 2, 'Updated elsewhere')]);
