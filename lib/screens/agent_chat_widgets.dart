@@ -47,11 +47,6 @@ Color _stateColour(AppPalette p, ChatState state) => switch (state) {
   ChatState.failed => AppColors.danger,
 };
 
-String chatSendLabel(S s, ChatSendStatus status) => switch (status) {
-  ChatSendStatus.sending => s.chatSending,
-  ChatSendStatus.queued => s.chatMessageQueued,
-};
-
 ChatSendStatus? _sendStatus(Chat chat, ChatState? heard) =>
     heard == ChatState.running || heard == ChatState.asking
     ? null
@@ -83,7 +78,7 @@ class ChatStateMark extends StatelessWidget {
     final p = AppTheme.of(context);
     final agents = Agents.instance;
     final sending = _sendStatus(chat, heard);
-    final state = heard ?? chat.state;
+    final state = sending == null ? heard ?? chat.state : ChatState.running;
     final away = agents.away(chat) != null;
     final colour = away ? p.faint : _stateColour(p, state);
     // The marks below are drawn larger than the dot, to be read at all;
@@ -96,10 +91,7 @@ class ChatStateMark extends StatelessWidget {
         child: child,
       ),
     );
-    if (sending == ChatSendStatus.queued) {
-      return larger(1.7, Icon(Icons.schedule_rounded, size: size * 1.7));
-    }
-    if (sending == ChatSendStatus.sending || agents.checkingWorker(chat)) {
+    if (agents.checkingWorker(chat) && sending == null) {
       return SizedBox.square(
         dimension: size,
         child: CircularProgressIndicator(strokeWidth: 1.5, color: p.muted),
@@ -654,8 +646,7 @@ TextSpan chatInfoLine(
   final checking = Agents.instance.checkingWorker(chat);
   final state = heard ?? chat.state;
   final sending = _sendStatus(chat, heard);
-  final pending =
-      status ?? (sending == null ? null : chatSendLabel(s, sending));
+  final pending = status ?? (sending == null ? null : s.chatRunning);
   final loud = !away && _loud.contains(state);
   return TextSpan(
     children: [

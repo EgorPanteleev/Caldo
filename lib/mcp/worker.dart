@@ -656,11 +656,43 @@ class Worker {
       await db.from('chats').update({'prompt': told}).eq('id', ask.id);
       ask = ChatAsk.fromJson({...row, 'prompt': told});
     }
-    await _guard(
-      () async => ask.mode == 'chat'
-          ? await _startTalk(ask, checkedStatus: checked)
-          : await _start(ask),
-    );
+    await _guard(() async {
+      Future<void> checkStop() => _checkStartupStop(ask.id);
+      try {
+        if (ask.mode == 'chat') {
+          await _startTalk(ask, checkedStatus: checked, checkStop: checkStop);
+        } else {
+          await _start(ask, checkStop: checkStop);
+        }
+      } on _StartupStopped {
+        await _set(ask.id, 'ended', null);
+      }
+    });
+  }
+
+  /// The ordered inbox cannot process another command while it is starting
+  /// a chat. Read the persisted startup Stop at the launch boundary.
+  Future<void> _checkStartupStop(
+    String chat, {
+    String? startKey,
+    int? after,
+  }) async {
+    final db = await _db;
+    final stops = db
+        .from('chat_in')
+        .select('id')
+        .eq('chat_id', chat)
+        .eq('kind', 'stop')
+        .eq(
+          'data',
+          startKey == null ? Wire.startupStop : Wire.stopStartupOf(startKey),
+        );
+    final pending =
+        await (after == null || startKey != null
+                ? stops
+                : stops.gt('id', after))
+            .limit(1);
+    if (pending.isNotEmpty) throw const _StartupStopped();
   }
 
   Future<Map<String, dynamic>?> _claim(
@@ -1036,7 +1068,12 @@ class Worker {
         await handOff();
         await _retune(chat, from: row['data'] as String?);
       case 'start' when live == null && talker == null:
-        await _restart(chat, begin: begin);
+        await _restart(
+          chat,
+          startKey: row['key'] as String?,
+          command: row['id'] as int?,
+          begin: begin,
+        );
       case 'start' when talker != null && talker.talk == null:
         await talker.wake(begin: begin);
       case 'stop' when live != null:
@@ -1633,7 +1670,12 @@ class Worker {
 
   /// Starts [ask] in a terminal: fresh, or with Claude's [resume] taken up
   /// and [prompt] in place of the chat's own first message.
-  Future<_Live?> _start(ChatAsk ask, {String? resume, String? prompt}) async {
+  Future<_Live?> _start(
+    ChatAsk ask, {
+    String? resume,
+    String? prompt,
+    Future<void> Function()? checkStop,
+  }) async {
     _reports.rememberTask(ask.id, ask.taskUuid);
     final place = await _placeOf(ask);
     if (place == null) return null;
@@ -1682,6 +1724,12 @@ class Worker {
       // new program's first screen is not drawn over its last.
       live.pending.write('\x1b[0m\r\n\x1b[2m── started again ──\x1b[0m\r\n');
     }
+    try {
+      await checkStop?.call();
+    } catch (_) {
+      await remote.client.removeChannel(live.line);
+      rethrow;
+    }
     _live[ask.id] = live;
     _brisk();
     state.chats[ask.id] = live.kept;
@@ -1692,6 +1740,16 @@ class Worker {
       _live.remove(ask.id);
       await remote.client.removeChannel(live.line);
       await _set(ask.id, 'failed', '$e');
+      return null;
+    }
+    try {
+      await checkStop?.call();
+    } catch (error) {
+      _live.remove(ask.id);
+      await tmux.kill(ask.id);
+      await remote.client.removeChannel(live.line);
+      if (error is _StartupStopped) rethrow;
+      await _set(ask.id, 'failed', '$error');
       return null;
     }
     // Claude taken up with nothing to say waits for the user from the
@@ -1710,7 +1768,12 @@ class Worker {
 
   /// An ended chat of this worker's started again: Claude takes up its own
   /// session; any other agent starts afresh in the same chat.
-  Future<void> _restart(String chat, {BeginDelivery? begin}) async {
+  Future<void> _restart(
+    String chat, {
+    String? startKey,
+    int? command,
+    BeginDelivery? begin,
+  }) async {
     final status = await _statusForCommand(chat);
     final db = await _db;
     final row = await db
@@ -1733,17 +1796,29 @@ class Worker {
         'The chat changed mode before starting.',
       );
     }
-    if (ask.mode == 'chat') {
-      if (status == null) await begin?.call();
-      await _startTalk(
-        ask,
-        resume: ask.session,
-        begin: status == null ? null : begin,
-      );
-      return;
+    Future<void> checkStop() =>
+        _checkStartupStop(chat, startKey: startKey, after: command);
+    try {
+      await checkStop();
+      if (ask.mode == 'chat') {
+        if (status == null) await begin?.call();
+        await _startTalk(
+          ask,
+          resume: ask.session,
+          begin: status == null ? null : begin,
+          checkStop: checkStop,
+        );
+      } else {
+        await begin?.call();
+        await _start(
+          ask,
+          resume: ask.agent == 'claude' ? ask.session : null,
+          checkStop: checkStop,
+        );
+      }
+    } on _StartupStopped {
+      await _set(chat, 'ended', null);
     }
-    await begin?.call();
-    await _start(ask, resume: ask.agent == 'claude' ? ask.session : null);
   }
 
   Future<ScopedChatStatus?> _statusForCommand(String chat) async {
@@ -2160,6 +2235,7 @@ class Worker {
     String? prompt,
     BeginDelivery? begin,
     ScopedChatStatus? checkedStatus,
+    Future<void> Function()? checkStop,
   }) async {
     _reports.rememberTask(ask.id, ask.taskUuid);
     final place = await _placeOf(ask);
@@ -2183,11 +2259,16 @@ class Worker {
       parent = row;
     }
     try {
-      await talker.wake(begin: begin, checkedStatus: checkedStatus);
+      await talker.wake(
+        begin: begin,
+        checkedStatus: checkedStatus,
+        checkStop: checkStop,
+      );
+      await checkStop?.call();
     } catch (e) {
       _talks.remove(ask.id);
       await talker.close();
-      if (begin != null) rethrow;
+      if (begin != null || e is _StartupStopped) rethrow;
       await _set(
         ask.id,
         'failed',
@@ -2213,6 +2294,15 @@ class Worker {
     final files = _saysFirst(ask, prompt, resume)
         ? await _fetch(ask.id, ask.files, retainPictures: true)
         : const <Given>[];
+    if (files.isNotEmpty || parent != null) {
+      try {
+        await checkStop?.call();
+      } on _StartupStopped {
+        _talks.remove(ask.id);
+        await talker.close();
+        rethrow;
+      }
+    }
     log('[${_short(ask.id)}] ${spec.label} in $dir (chat)');
     if (first.isNotEmpty || files.isNotEmpty) {
       if (!_keepsFirstMessage(ask)) _name(ask, first);
@@ -2998,6 +3088,10 @@ class Worker {
 /// `chat_items`, said again as it changes; an answer's words as they are
 /// written as a broadcast on the chat's private channel, a few times a
 /// second, which a row would be too slow and too heavy for.
+class _StartupStopped implements Exception {
+  const _StartupStopped();
+}
+
 class _Talker implements TalkSink {
   final Worker worker;
 
@@ -3135,12 +3229,16 @@ class _Talker implements TalkSink {
   /// Its program started, if it is not up: carrying on its session. Asked
   /// twice at once — two messages heard together — it starts once, and
   /// neither is said before it is up.
-  Future<void> wake({BeginDelivery? begin, ScopedChatStatus? checkedStatus}) =>
-      talk != null && _waking == null
+  Future<void> wake({
+    BeginDelivery? begin,
+    ScopedChatStatus? checkedStatus,
+    Future<void> Function()? checkStop,
+  }) => talk != null && _waking == null
       ? Future.value()
       : _waking ??= _wake(
           begin,
           checkedStatus,
+          checkStop,
         ).whenComplete(() => _waking = null);
 
   Future<void>? _waking;
@@ -3176,6 +3274,7 @@ class _Talker implements TalkSink {
   Future<void> _wake(
     BeginDelivery? begin,
     ScopedChatStatus? checkedStatus,
+    Future<void> Function()? checkStop,
   ) async {
     // Wait for the old process to finish before opening the same session.
     await _forgetting;
@@ -3206,6 +3305,7 @@ class _Talker implements TalkSink {
     if (made == null) {
       throw StateError('${spec.label} has no chat, only a terminal.');
     }
+    await checkStop?.call();
     await begin?.call();
     if (made is CodexTalk) made.since = _since;
     made.env = worker._envOf(ask);
@@ -3214,6 +3314,7 @@ class _Talker implements TalkSink {
     final own = resumable(spec, worker.home, dir, session);
     final from = own == null ? fork : null;
     try {
+      made.beforeProgramStart = checkStop;
       await made.start(files: _files, resume: own ?? from, fork: from != null);
       if (from != null) {
         forked = made.forked;
@@ -3223,6 +3324,8 @@ class _Talker implements TalkSink {
       talk = null;
       await made.close();
       rethrow;
+    } finally {
+      made.beforeProgramStart = null;
     }
   }
 

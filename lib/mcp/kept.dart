@@ -67,6 +67,7 @@ fi
     String base,
     List<String> argv, {
     required String cwd,
+    Future<void> Function()? beforeLaunch,
     Map<String, String>? environment,
   }) async {
     clear(base);
@@ -109,6 +110,7 @@ fi
           ? null
           : await ready.future.timeout(startWithin, onTimeout: () => null);
       if (record != null) {
+        await beforeLaunch?.call();
         File('$base.pid').writeAsStringSync('$record\n');
         final kept = _read(base, 0);
         if (kept != null) {
@@ -116,8 +118,10 @@ fi
           return kept;
         }
       }
-      clear(base);
       throw StateError('${argv.first} did not start. $errors'.trim());
+    } catch (_) {
+      clear(base);
+      rethrow;
     } finally {
       try {
         await launcher.stdin.close();

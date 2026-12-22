@@ -60,6 +60,7 @@ class _InboxServer {
   bool lacksExcerpt = false;
   String? issue;
   bool pending = true;
+  int? startupStop;
   bool loseAcknowledgement = false;
   Map<String, Object?>? chatRow;
   String? chatNote;
@@ -133,6 +134,12 @@ class _InboxServer {
             });
           pending = true;
           return http.Response('', 201, request: request);
+        case 'chat_in' when request.url.queryParameters['kind'] == 'eq.stop':
+          final data = request.url.queryParameters['data'];
+          return answer([
+            if (startupStop != null && data == 'eq.startup/${row['key']}')
+              {'id': startupStop},
+          ]);
         case 'chat_in' when legacy && request.method == 'GET':
           return answer([if (pending) row]);
         case 'chat_in' when legacy && request.method == 'DELETE':
@@ -411,6 +418,7 @@ void main() {
                   request: request,
                 );
               case 'agent_allows':
+              case 'chat_in':
               case 'chat_items':
                 return answer([]);
               case 'chat_inbox_open':
@@ -640,7 +648,11 @@ void main() {
             final table = request.url.pathSegments.last;
             http.Response answer(Object? value) =>
                 http.Response(jsonEncode(value), 200, request: request);
-            if (table == 'chat_items' || table == 'agent_allows') {
+            if (const {
+              'chat_items',
+              'agent_allows',
+              'chat_in',
+            }.contains(table)) {
               return answer([]);
             }
             expect(table, 'chats');
@@ -808,6 +820,38 @@ void main() {
       expect(server.issue, isNull);
     });
   }
+
+  test(
+    'a Stop received before a saved restart prevents process handoff',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('caldo_stop_start');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final server = _InboxServer()
+        ..row['kind'] = 'start'
+        ..startupStop = 41
+        ..chatRow = {
+          'id': _chat,
+          'worker_id': _worker,
+          'agent': 'shell',
+          'mode': 'chat',
+          'state': 'ended',
+        };
+      addTearDown(server.client.dispose);
+      final worker = Worker(
+        remote: _Remote(server.client),
+        tmux: Tmux(dir: dir.path),
+        book: AgentBook(home: dir.path, config: dir.path),
+        state: WorkerState(File('${dir.path}/worker.json'))..id = _worker,
+        home: dir.path,
+        log: (_) {},
+        makeTalk: (_, _, _, _, {given, promptFile}) =>
+            fail('A stopped restart must not launch its program'),
+      );
+      expect(await worker.readInboxForTest(), isTrue);
+      expect(server.events, ['open', 'schedule', 'claim', 'finish']);
+      expect(server.issue, isNull);
+    },
+  );
 
   test('an error before handoff retries the same command', () async {
     final server = _InboxServer();

@@ -138,7 +138,7 @@ class OutgoingChatBubble extends StatelessWidget {
   /// Whether the agent has answered it since: two ticks, not one.
   final bool read;
 
-  /// Whether it is still on its way: a clock, not a tick.
+  /// Whether the worker has yet to confirm the message.
   final bool pending;
 
   /// Whether the user has edited it since it was sent.
@@ -846,9 +846,7 @@ class IncomingChatBubble extends StatelessWidget {
 
 /// In the user's bubble: when the words were said, and a
 /// tick once they are with the agent — two once it has answered, as a
-/// messenger marks a message read; a clock while it has not reached the
-/// worker yet (one that is away takes it when it runs again). Kept out of
-/// a selection.
+/// messenger marks a message read. Kept out of a selection.
 class _Sent extends StatelessWidget {
   final DateTime? at;
   final bool read;
@@ -880,15 +878,14 @@ class _Sent extends StatelessWidget {
           if (at != null) ...[
             Flexible(child: Text(_time(context, at), style: style)),
             const SizedBox(width: 3),
-            Icon(
-              pending
-                  ? Icons.schedule_rounded
-                  : read
-                  ? Icons.done_all_rounded
-                  : Icons.done_rounded,
-              size: 14,
-              color: p.faint,
-            ),
+            if (pending)
+              const SizedBox(width: 14)
+            else
+              Icon(
+                read ? Icons.done_all_rounded : Icons.done_rounded,
+                size: 14,
+                color: p.faint,
+              ),
           ],
         ],
       ),

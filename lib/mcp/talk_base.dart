@@ -202,12 +202,15 @@ abstract class Talk {
   // The chat's id is in its program's environment, and so in that of
   // every MCP server it starts: Caldo's tells another chat who a message
   // is from (`ChatTools`).
+  Future<void> Function()? beforeProgramStart;
+
   @protected
   Future<void> startProgram(String files, List<String> argv) async => _follow(
     await Kept.start(
       files,
       boxedFor(ask, [...env, ...argv]),
       cwd: dir,
+      beforeLaunch: beforeProgramStart,
       environment: {chatEnv: ask.id, ...quietEnv},
     ),
   );

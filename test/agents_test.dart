@@ -28,6 +28,7 @@ import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart' show Effect, EffectKind, Surface;
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/surface_places.dart';
+import 'package:caldo/widgets/chat_composer.dart';
 import 'package:caldo/widgets/chat_usage.dart';
 import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/glass.dart';
@@ -3005,6 +3006,29 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       expect('${left.stdout}'.trim(), isEmpty);
       expect(File('$base.pid').existsSync(), isFalse);
     });
+
+    test(
+      'Stop at the startup handshake keeps the agent from executing',
+      () async {
+        final launched = File('$base.launched');
+        var checked = false;
+        await expectLater(
+          Kept.start(
+            base,
+            ['touch', launched.path],
+            cwd: dir.path,
+            beforeLaunch: () async {
+              checked = true;
+              throw StateError('Stopped during startup.');
+            },
+          ),
+          throwsStateError,
+        );
+        expect(checked, isTrue);
+        expect(launched.existsSync(), isFalse);
+        expect(Kept.find(base, 0), isNull);
+      },
+    );
 
     test('a late launcher cannot touch a retry after timing out', () async {
       final entered = File('$base.entered');
@@ -6595,6 +6619,7 @@ IFS= read -r unused
             title: 'Left working',
             agent: 'claude',
             workerId: 'worker',
+            session: 'opened-session',
             inChat: true,
             // Its worker went mid-turn: the row still says so.
             state: initialState,
@@ -6671,6 +6696,7 @@ IFS= read -r unused
             'title': 'Left working',
             'worker_id': 'worker',
             'mode': 'chat',
+            'session': 'opened-session',
             'state': 'finished',
           };
           final feed = await sendWhileAway(
@@ -6684,8 +6710,13 @@ IFS= read -r unused
           Finder status(String label) =>
               find.textContaining(label, findRichText: true);
           expect(status(s.chatFinished), findsNothing);
-          expect(status(s.chatSending), findsOneWidget);
-          expect(find.byTooltip(s.chatSending), findsOneWidget);
+          expect(status('${s.chatRunning} · '), findsOneWidget);
+          expect(find.byTooltip(s.chatInterrupt), findsOneWidget);
+          expect(find.byIcon(Icons.schedule_rounded), findsNothing);
+          expect(
+            tester.widget<TextField>(find.byType(TextField)).controller!.text,
+            isEmpty,
+          );
 
           await tester.runAsync(() async {
             response.complete(accepted ? 201 : 400);
@@ -6695,8 +6726,9 @@ IFS= read -r unused
           expect(status(s.chatSending), findsNothing);
           if (accepted) {
             expect(status(s.chatFinished), findsNothing);
-            expect(status(s.chatMessageQueued), findsOneWidget);
-            expect(find.byTooltip(s.chatMessageQueued), findsOneWidget);
+            expect(status(s.chatMessageQueued), findsNothing);
+            expect(status('${s.chatRunning} · '), findsOneWidget);
+            expect(find.byTooltip(s.chatInterrupt), findsOneWidget);
             // The live worker state arrives before the persistent chat row.
             feed.state.value = 'running';
             await tester.pump();
@@ -6734,23 +6766,16 @@ IFS= read -r unused
       );
     }
 
-    testWidgets('sends to a chat whose worker is away, and says it waits', (
-      tester,
-    ) async {
+    testWidgets('sends to a chat whose worker is away', (tester) async {
       await sendWhileAway(tester);
       expect(
-        find.text(
-          'Desk is offline. Your message will go to the agent when its '
-          'worker runs again.',
-        ),
+        find.textContaining('Desk has been offline since'),
         findsOneWidget,
       );
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
         isEmpty,
       );
-      // The note's own timer runs out.
-      await tester.pump(const Duration(seconds: 10));
     });
 
     testWidgets('puts a message that could not be sent back in the field', (
@@ -7092,7 +7117,7 @@ IFS= read -r unused
         attachments.dir = previousDir;
         dir.deleteSync(recursive: true);
       });
-      final copy = attachments.fileOf(photo)!
+      attachments.fileOf(photo)!
         ..createSync(recursive: true)
         ..writeAsBytesSync(
           base64Decode(
@@ -7180,52 +7205,22 @@ IFS= read -r unused
       expect(tester.widget<TextField>(field).expands, expanded);
       expect(find.byTooltip(s.chatSendNow), findsOneWidget);
 
-      await tester.tap(find.text(photo.name));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text(photo.name), findsAtLeastNWidgets(1));
+      expect(find.byType(Image), findsNothing);
+      expect(find.byType(InteractiveViewer), findsNothing);
 
-      final viewer = find.byType(InteractiveViewer);
-      final image = find.descendant(
-        of: viewer,
-        matching: find.byWidgetPredicate(
-          (widget) => widget is Image && widget.semanticLabel == photo.name,
-        ),
-      );
-      final fitted = tester.widget<Image>(image).image as ResizeImage;
-      expect(fitted.imageProvider, FileImage(copy));
-      expect(fitted.policy, ResizeImagePolicy.fit);
-      expect(
-        find.descendant(
-          of: find.byType(Dialog),
-          matching: find.text(photo.name),
-        ),
-        findsOneWidget,
-      );
-
-      await tester.tap(
-        find.descendant(
-          of: find.byType(Dialog),
-          matching: find.byType(BackButton),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(viewer, findsNothing);
-      expect(find.text(photo.name), findsOneWidget);
-      expect(find.text(draft), findsOneWidget);
-      expect(tester.widget<TextField>(field).expands, expanded);
-
-      await tester.tap(find.byTooltip(s.delete));
+      await tester.tap(find.byTooltip(s.delete).last);
       await tester.pumpAndSettle();
       expect(find.text(photo.name), findsNothing);
       expect(find.text(draft), findsOneWidget);
       expect(find.byTooltip(s.chatSendNow), findsOneWidget);
-      expect(viewer, findsNothing);
+      expect(find.byType(InteractiveViewer), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     }
 
     for (final expanded in [false, true]) {
       testWidgets(
-        'previews and removes a draft photo in the ${expanded ? 'expanded' : 'compact'} composer',
+        'shows a draft photo as a removable filename in the ${expanded ? 'expanded' : 'compact'} composer',
         (tester) => checkDraftPhoto(tester, expanded: expanded),
       );
     }
@@ -7412,44 +7407,35 @@ IFS= read -r unused
       await tester.pumpAndSettle();
       row['state'] = 'waiting';
 
-      // One more message: left for its worker, shown after the first.
+      // Send starts the chat and clears the composer before Start settles.
       final field = find.byType(TextField);
       await tester.enterText(field, 'One more');
       await tester.pump();
+      expect(find.byKey(const ValueKey('heldStart')), findsNothing);
       await tester.tap(find.byTooltip(s.chatSendNow));
-      await settle();
-      expect(sent, ['line One more']);
+      await tester.pump();
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
       expect(said('One more'), findsOneWidget);
       expect(
         tester.getTopLeft(said('Held chat')).dy,
         lessThan(tester.getTopLeft(said('One more')).dy),
       );
-      expect(row['state'], 'waiting');
-
-      // One button: Send while something is written, Start once empty.
-      await tester.enterText(field, 'And go');
-      await tester.pump();
-      expect(find.byKey(const ValueKey('heldStart')), findsNothing);
-      await tester.tap(find.byTooltip(s.chatSendNow));
-      await settle();
-      expect(sent, ['line One more', 'line And go']);
-      expect(said('And go'), findsOneWidget);
-      expect(find.byTooltip(s.chatSendNow), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('heldStart')));
-      await tester.pump();
-      expect(find.byKey(const ValueKey('heldStart')), findsNothing);
       final stopStart = find.byTooltip(s.chatStop);
       expect(stopStart, findsOneWidget);
       expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
       expect(agents.chat(id)?.state, ChatState.waiting);
       startSaved.complete();
       await settle();
-      expect(sent, ['line One more', 'line And go', 'state new']);
+      expect(sent, containsAll(['line One more', 'state new']));
       expect(agents.chat(id)?.state, ChatState.asked);
       expect(find.byKey(const ValueKey('heldStart')), findsNothing);
       expect(find.byType(SnackBar), findsNothing);
-      final status = find.textContaining('Starting…', findRichText: true);
+      final status = find.textContaining('Starting… ·', findRichText: true);
       expect(status, findsOneWidget);
+      expect(
+        tester.widget<TextField>(field).decoration!.hintText,
+        s.chatStartRequested,
+      );
       expect(stopStart, findsOneWidget);
 
       // The opening can still be stopped while the worker has yet to claim it.
@@ -7458,7 +7444,7 @@ IFS= read -r unused
       expect(status, findsOneWidget);
       expect(stopStart, findsOneWidget);
       expect(find.byKey(const ValueKey('heldStart')), findsNothing);
-      expect(sent, ['line One more', 'line And go', 'state new']);
+      expect(sent, hasLength(2));
 
       await tester.pumpWidget(const SizedBox.shrink());
       await pump(tester, 'en', const ChatScreen(chat: id));
@@ -7468,15 +7454,12 @@ IFS= read -r unused
       expect(status, findsOneWidget);
       await tester.tap(find.byTooltip(s.chatSendNow));
       await settle();
-      expect(sent, [
-        'line One more',
-        'line And go',
-        'state new',
-        'line While queued',
-      ]);
+      expect(sent, hasLength(3));
+      expect(sent.last, 'line While queued');
       expect(stopStart, findsOneWidget);
 
       row['state'] = 'running';
+      row['session'] = 'opened-session';
       await tester.runAsync(agents.load);
       await tester.pump();
       expect(agents.chat(id)?.state, ChatState.running);
@@ -7487,7 +7470,7 @@ IFS= read -r unused
 
     for (final claimed in [false, true]) {
       testWidgets(
-        'Stop during Start ${claimed ? 'stops the worker after a claim' : 'cancels the pending opening'}',
+        'Stop during Start reaches the worker before the start response (claimed: $claimed)',
         (tester) async {
           final id = 'stop-starting-$claimed';
           final s = S.forCode('en');
@@ -7543,6 +7526,7 @@ IFS= read -r unused
                 if (request.method == 'POST' && table == 'chat_in') {
                   final body = jsonDecode(request.body) as Map;
                   expect(body['chat_id'], id);
+                  expect(body['data'], 'startup');
                   writes.add(body['kind'] as String);
                   return http.Response('', 201, request: request);
                 }
@@ -7569,17 +7553,17 @@ IFS= read -r unused
           await tester.pump();
           await tester.tap(find.byTooltip(s.chatStop));
           await tester.pump();
-          expect(writes, ['new']);
+          expect(writes, ['new', 'stop']);
           expect(find.byTooltip(s.chatStopping), findsOneWidget);
 
           startSaved.complete();
           await tester.pumpAndSettle();
-          expect(writes, ['new', 'ended', if (claimed) 'stop']);
+          expect(writes, ['new', 'stop', 'ended']);
           if (claimed) {
-            expect(find.byTooltip(s.chatStopRequested), findsOneWidget);
+            expect(find.byTooltip(s.chatStopping), findsOneWidget);
           } else {
             expect(agents.chat(id)?.state, ChatState.ended);
-            expect(find.text(s.chatAgain), findsOneWidget);
+            expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
             expect(
               find.textContaining('Starting…', findRichText: true),
               findsNothing,
@@ -7589,6 +7573,78 @@ IFS= read -r unused
         },
       );
     }
+
+    testWidgets('Stop targets the restart while its response is delayed', (
+      tester,
+    ) async {
+      const id = 'cancel-delayed-restart';
+      final s = S.forCode('en');
+      final feed = TalkFeed.held(id, const []);
+      final agents = Agents.instance
+        ..talksForTest = ((_) => feed)
+        ..chats = [
+          Chat(
+            id: id,
+            agent: 'codex',
+            inChat: true,
+            state: ChatState.ended,
+            updatedAt: DateTime.now(),
+          ),
+        ];
+      await pump(tester, 'en', const ChatScreen(chat: id));
+      final startSaved = Completer<void>();
+      final commands = <Map<String, dynamic>>[];
+      final retired = <String>[];
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          httpClient: MockClient((request) async {
+            expect(request.url.path, '/rest/v1/chat_in');
+            if (request.method == 'DELETE') {
+              retired.add(request.url.queryParameters['key']!);
+              return http.Response('', 204, request: request);
+            }
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            commands.add(body);
+            if (body['kind'] == 'start') await startSaved.future;
+            return http.Response('', 201, request: request);
+          }),
+        ),
+      ))!;
+      agents.clientForTest = client;
+      addTearDown(() async {
+        agents
+          ..talksForTest = null
+          ..clientForTest = null
+          ..chats = const [];
+        await client.dispose();
+      });
+
+      expect(find.byType(TextField), findsOneWidget);
+      await tester.tap(find.byTooltip(s.chatStartNow));
+      await tester.pump();
+      expect(commands.single['kind'], 'start');
+      await tester.tap(find.byTooltip(s.chatStop));
+      await tester.pump();
+      expect(find.byTooltip(s.chatStopping), findsOneWidget);
+      expect(commands, hasLength(2));
+      final opening = commands.first['key'];
+      final cancellation = commands.last;
+      expect(cancellation['kind'], 'stop');
+      expect(cancellation['data'], 'startup/$opening');
+      expect(cancellation['delivery_issue'], 'startup');
+
+      startSaved.complete();
+      await tester.pumpAndSettle();
+      expect(commands, hasLength(3));
+      expect(commands.last['kind'], 'stop');
+      expect(commands.last['data'], cancellation['data']);
+      expect(commands.last, isNot(contains('delivery_issue')));
+      expect(retired, ['eq.${cancellation['key']}']);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     for (final outcome in ['finished', 'waiting', 'rejected']) {
       testWidgets(
@@ -7605,6 +7661,7 @@ IFS= read -r unused
                 id: id,
                 agent: 'codex',
                 inChat: true,
+                session: 'opened-session',
                 state: ChatState.running,
                 updatedAt: DateTime.now(),
               ),
@@ -7651,8 +7708,8 @@ IFS= read -r unused
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 300));
           if (accepted) {
-            expect(find.byTooltip('Stopping…'), findsOneWidget);
-            expect(find.text('Stopping…'), findsOneWidget);
+            expect(pending, findsOneWidget);
+            expect(find.byType(SnackBar), findsOneWidget);
             expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
             expect(find.byIcon(Icons.schedule_rounded), findsNothing);
             expect(stop, findsNothing);
@@ -7663,11 +7720,11 @@ IFS= read -r unused
             if (outcome == 'finished') {
               feed.state.value = 'your_turn';
               await tester.pump();
-              expect(find.byTooltip(s.chatStopRequested), findsNothing);
+              expect(find.byTooltip(s.chatStopping), findsNothing);
               expect(find.byTooltip(s.chatSendNow), findsOneWidget);
             } else {
               await tester.pump(const Duration(seconds: 10));
-              expect(find.byTooltip(s.chatStopRequested), findsNothing);
+              expect(find.byTooltip(s.chatStopping), findsNothing);
               expect(stop, findsOneWidget);
             }
           } else {
@@ -8078,7 +8135,7 @@ IFS= read -r unused
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('a delayed attachment upload keeps the quote through retry', (
+    testWidgets('Send clears attachments and restores a failed draft', (
       tester,
     ) async {
       final s = S.forCode('en');
@@ -8086,7 +8143,6 @@ IFS= read -r unused
       const a = 'Attach the first file';
       const b = 'Attach the second file';
       const caption = 'Here is the first file.';
-      const next = 'A follow-up for the first file.';
       const attachment = Attachment(
         file: 'picked/example.txt',
         name: 'example.txt',
@@ -8164,17 +8220,27 @@ IFS= read -r unused
         () => started[0].future.timeout(const Duration(seconds: 5)),
       );
       expect(deliveries, isEmpty);
-      expect(tester.widget<IconButton>(cancelButton).onPressed, isNull);
+      expect(cancelButton, findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(ChatComposer),
+          matching: find.text(attachment.name),
+        ),
+        findsNothing,
+      );
+      expect(draftOf(tester).text, isEmpty);
+      expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.schedule_rounded), findsNothing);
       await openMenu(b);
       expect(find.text(s.chatCopy), findsOneWidget);
-      // The reply preview still says Reply. The menu offers no Reply action.
+      // A new quote cannot replace the one being sent.
       expect(find.widgetWithText(ListTile, s.chatReply), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       await tester.drag(saidInTalk(b), const Offset(-80, 0));
       await tester.pump();
-      expect(Agents.instance.replyDraftOf(id).value, a);
+      expect(Agents.instance.replyDraftOf(id).value, isNull);
 
       await tester.runAsync(() async {
         uploads[0].complete(http.Response('{"message":"Unavailable"}', 500));
@@ -8196,7 +8262,6 @@ IFS= read -r unused
       await tester.runAsync(
         () => started[1].future.timeout(const Duration(seconds: 5)),
       );
-      await tester.enterText(draftField, next);
       await tester.runAsync(() async {
         uploads[1].complete(http.Response('{"Key":"me/$id/picked"}', 200));
         await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -8212,8 +8277,8 @@ IFS= read -r unused
         },
       ]);
       expect(find.byTooltip(s.delete), findsNothing);
-      expect(draftOf(tester).text, next);
-      expect(Agents.instance.replyDraftOf(id).value, a);
+      expect(draftOf(tester).text, isEmpty);
+      expect(Agents.instance.replyDraftOf(id).value, isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 

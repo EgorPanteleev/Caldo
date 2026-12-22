@@ -10,7 +10,6 @@ import '../utils/platform.dart';
 import 'bar_room.dart';
 import 'chat_formatting.dart';
 import 'chat_send_surface.dart';
-import 'control_motion.dart';
 import 'photo_viewer.dart';
 import 'surface_box.dart';
 
@@ -40,16 +39,13 @@ class ChatComposer extends StatelessWidget {
   /// A chat not begun yet: Send is a play button that starts it while
   /// nothing is written.
   final VoidCallback? onStart;
-  final String? requestLabel;
-  final bool requestQueued;
+  final String? status;
   final bool stopping;
+  final bool starting;
 
-  /// What goes with the next message, over the field; [sending] while it
-  /// goes up.
+  /// What goes with the next message, over the field.
   final List<Attachment> files;
 
-  /// Supplies a local preview when the host still has the original.
-  final ImageProvider? Function(Attachment)? imageFor;
   final bool sending;
   final ValueChanged<Attachment>? onUnattach;
 
@@ -69,11 +65,10 @@ class ChatComposer extends StatelessWidget {
     this.onLater,
     this.onAttach,
     this.onStart,
-    this.requestLabel,
-    this.requestQueued = false,
+    this.status,
+    this.starting = false,
     this.stopping = false,
     this.files = const [],
-    this.imageFor,
     this.sending = false,
     this.onUnattach,
   });
@@ -118,8 +113,9 @@ class ChatComposer extends StatelessWidget {
     final field = CallbackShortcuts(
       // Enter sends on a desktop; Shift+Enter is a new line.
       bindings: {
-        if (onDesktop) const SingleActivator(LogicalKeyboardKey.enter): onSend,
-        if (richText)
+        if (onDesktop && !sending)
+          const SingleActivator(LogicalKeyboardKey.enter): onSend,
+        if (richText && !sending)
           for (final format in ChatFormat.values)
             if (format.key case final key?) ...{
               SingleActivator(key, control: true): () =>
@@ -130,6 +126,7 @@ class ChatComposer extends StatelessWidget {
       child: TextField(
         key: inputKey,
         controller: controller,
+        readOnly: sending,
         focusNode: focus,
         undoController: undo,
         contextMenuBuilder: (context, field) {
@@ -165,7 +162,7 @@ class ChatComposer extends StatelessWidget {
         keyboardAppearance: Brightness.dark,
         style: style,
         decoration: InputDecoration(
-          hintText: s.chatMessage,
+          hintText: status ?? s.chatMessage,
           hintStyle: TextStyle(color: p.muted),
           isDense: true,
           filled: false,
@@ -196,28 +193,11 @@ class ChatComposer extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final written = controller.text.trim().isNotEmpty;
-        final ready = written || files.isNotEmpty;
-        if (requestLabel case final label? when !ready) {
-          return ChatSendSurface(
-            child: Tooltip(
-              message: label,
-              excludeFromSemantics: true,
-              child: Semantics(
-                label: label,
-                liveRegion: true,
-                child: SizedBox.square(
-                  dimension: _buttonSize,
-                  child: stopping
-                      ? const Icon(Icons.stop_rounded)
-                      : Center(child: _SendProgress(queued: requestQueued)),
-                ),
-              ),
-            ),
-          );
-        }
+        final ready = !sending && (written || files.isNotEmpty);
         // A chat not begun has one button: Start while the field is
         // empty, Send once something is in it.
-        if (onStart case final onStart? when !ready) {
+        if (onStart case final onStart?
+            when !ready && !starting && !stopping && !sending) {
           return ChatSendSurface(
             child: InkWell(
               key: const ValueKey('heldStart'),
@@ -233,9 +213,10 @@ class ChatComposer extends StatelessWidget {
             ),
           );
         }
-        final stop = onStop != null && !ready;
-        final emphasized = ready && !sending;
-        final later = onLater != null && written && !sending
+        final stop =
+            (onStop != null || stopping || starting || sending) && !ready;
+        final emphasized = ready && !stop;
+        final later = onLater != null && emphasized && written
             ? () {
                 HapticFeedback.mediumImpact();
                 onLater!();
@@ -246,10 +227,8 @@ class ChatComposer extends StatelessWidget {
           quiet: !emphasized && !stop,
           child: InkWell(
             customBorder: const CircleBorder(),
-            onTap: sending
-                ? null
-                : stop
-                ? onStop
+            onTap: stop
+                ? (stopping ? null : onStop)
                 : () {
                     HapticFeedback.selectionClick();
                     onSend();
@@ -257,47 +236,45 @@ class ChatComposer extends StatelessWidget {
             onLongPress: later,
             onSecondaryTap: later,
             child: Tooltip(
-              message: stop ? (stopLabel ?? s.chatInterrupt) : s.chatSendNow,
+              message: stop
+                  ? (stopping ? s.chatStopping : stopLabel ?? s.chatInterrupt)
+                  : s.chatSendNow,
               // Leave the long press to the scheduling action.
               triggerMode: later == null
                   ? TooltipTriggerMode.longPress
                   : TooltipTriggerMode.manual,
               child: SizedBox.square(
                 dimension: _buttonSize,
-                child: sending
-                    ? const Center(child: _SendProgress(queued: false))
-                    : Icon(
-                        stop ? Icons.stop_rounded : Icons.arrow_upward_rounded,
-                      ),
+                child: Icon(
+                  stop ? Icons.stop_rounded : Icons.arrow_upward_rounded,
+                ),
               ),
             ),
           ),
         );
       },
     );
-    final previews = ControlReveal(
-      open: files.isNotEmpty,
-      child: SizedBox(
-        height: ChatAttachmentChip.stripHeight(context),
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-          children: [
-            for (final a in files)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: ChatAttachmentChip(
-                  file: a,
-                  image: imageFor?.call(a),
-                  onRemove: sending || onUnattach == null
-                      ? null
-                      : () => onUnattach!(a),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
+    final attachments = files.isEmpty || sending
+        ? null
+        : SizedBox(
+            height: ChatAttachmentChip.stripHeight(context),
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+              children: [
+                for (final file in files)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChatAttachmentChip(
+                      file: file,
+                      onRemove: onUnattach == null
+                          ? null
+                          : () => onUnattach!(file),
+                    ),
+                  ),
+              ],
+            ),
+          );
 
     if (expanded) {
       return TextFieldTapRegion(
@@ -335,7 +312,7 @@ class ChatComposer extends StatelessWidget {
             ),
             ?contextBar,
             Expanded(child: field),
-            previews,
+            ?attachments,
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
               child: Row(children: [?attach, const Spacer(), send]),
@@ -391,7 +368,7 @@ class ChatComposer extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           ?contextBar,
-          previews,
+          ?attachments,
           Padding(
             padding: const EdgeInsets.fromLTRB(10, _top, 10, 8),
             child: SurfaceBox(
@@ -417,23 +394,6 @@ class ChatComposer extends StatelessWidget {
       ),
     );
   }
-}
-
-class _SendProgress extends StatelessWidget {
-  final bool queued;
-
-  const _SendProgress({required this.queued});
-
-  @override
-  Widget build(BuildContext context) => queued
-      ? const Icon(Icons.schedule_rounded, size: 20)
-      : SizedBox.square(
-          dimension: 18,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            color: AppTheme.of(context).muted,
-          ),
-        );
 }
 
 /// A photo or file waiting to go with the message: a photo's own picture,
