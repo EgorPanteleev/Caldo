@@ -18,11 +18,8 @@ import 'surface_places.dart';
 /// the projects over Agents, so they look one — or, made [Island.around],
 /// a piece of a chat's head.
 ///
-/// The island is a surface of its own (`Surface.islands`), drawn as
-/// Settings › Appearance › Islands shows it — its colour, its opacity, its
-/// effects: a colour mixed here from the palette left the effects and the
-/// opacity out. It was the fields' until they were set apart (asked
-/// 2026-12-09): a glass is worth its blur over the chats, not in a field.
+/// The track or chat control draws the colour, opacity and effects of its
+/// [surface] from Settings › Appearance › Surfaces.
 class Island extends StatelessWidget {
   /// How far the picked pill stands in from the track's edge.
   static const inset = 4.0;
@@ -30,6 +27,8 @@ class Island extends StatelessWidget {
   /// The row of [IslandTab]s, scrolling sideways; or, [Island.around],
   /// what it holds.
   final Widget child;
+
+  final Surface surface;
 
   /// Whether the track floats over a list rather than standing in a head,
   /// and so is laid on the ground, made whole: what passes under it is not
@@ -43,13 +42,21 @@ class Island extends StatelessWidget {
   /// in from the screen's sides. Else as big as [child], from end to end.
   final bool _track;
 
-  const Island({super.key, required this.child, this.onGround = false})
-    : _track = true;
+  const Island({
+    super.key,
+    required this.child,
+    this.surface = Surface.islands,
+    this.onGround = false,
+  }) : _track = true;
 
   /// An island as big as [child], round at its ends: a circle around a
   /// square, else a pill.
-  const Island.around({super.key, required this.child, this.onGround = false})
-    : _track = false;
+  const Island.around({
+    super.key,
+    required this.child,
+    this.surface = Surface.chatIslands,
+    this.onGround = false,
+  }) : _track = false;
 
   /// A tab's height: its words' at the text size in force, so a larger
   /// font is not cut off.
@@ -64,8 +71,12 @@ class Island extends StatelessWidget {
   /// The one colour the track comes to over [ground], for what has to stand
   /// in for it — a group carried over its neighbours hides them with it.
   /// Near enough where its effects are a noise or a glass.
-  static Color colourOver(BuildContext context, Color ground) {
-    final drawn = SurfaceBox.drawnOf(context, Surface.islands);
+  static Color colourOver(
+    BuildContext context,
+    Color ground, {
+    Surface surface = Surface.islands,
+  }) {
+    final drawn = SurfaceBox.drawnOf(context, surface);
     final colour = drawn.glass
         ? drawn.colour
         : Effects.fillOf(drawn.effects, drawn.colour) ?? drawn.colour;
@@ -92,12 +103,12 @@ class Island extends StatelessWidget {
 
   Widget _shaped(BuildContext context, BorderRadius shape, Widget contents) {
     Widget track = SurfaceBox(
-      surface: Surface.islands,
+      surface: surface,
       radius: shape,
       // Tabs run out under the round ends rather than past them.
       child: ClipRRect(borderRadius: shape, child: contents),
     );
-    if (onGround && !SurfaceBox.drawnOf(context, Surface.islands).glass) {
+    if (onGround && !SurfaceBox.drawnOf(context, surface).glass) {
       track = _OnGround(shape: shape, child: track);
     }
     return track;

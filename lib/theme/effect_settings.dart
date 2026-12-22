@@ -80,12 +80,8 @@ enum Surface {
   /// later.
   chips(SurfaceGroup.controls, palette: 'field'),
 
-  /// The islands: the tracks tabs run in (the groups over Schedule, the
-  /// calendar and the board, the projects over Agents) and the pieces of a
-  /// chat's head (asked 2026-12-09, as Telegram's). The fields' grey let
-  /// half through, as built. Drawn as the fields until set apart (asked
-  /// 2026-12-09): a track floating over the chats is a glass worth its
-  /// blur, a field is not. Stored as `folders` before v7.
+  /// The group and view tracks over Schedule, Calendar and Board.
+  /// Stored as `folders` before v7.
   islands(SurfaceGroup.controls, palette: 'field', fill: 0.45),
 
   /// The pill that follows the selected tab inside an island.
@@ -111,6 +107,12 @@ enum Surface {
 
   /// The month's grid.
   calendar(SurfaceGroup.content, palette: 'calendar', owns: true),
+
+  /// The project track over the chat list.
+  chatListIslands(SurfaceGroup.chat, palette: 'field', fill: 0.45),
+
+  /// The header, usage and family islands inside a chat.
+  chatIslands(SurfaceGroup.chat, palette: 'field', fill: 0.45),
 
   /// The compact field for writing a message, with its own frost.
   messageBar(SurfaceGroup.chat, palette: 'field', fill: 0.72, frosts: false),

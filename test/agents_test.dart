@@ -5977,6 +5977,14 @@ IFS= read -r unused
         final agents = Agents.instance;
         final now = DateTime.now();
         const colour = 'teal';
+        const trackColour = Color(0xCC233F60);
+        final brightness = dark ? Brightness.dark : Brightness.light;
+        final previousLook = Look.current;
+        Look.current = Look.defaults
+            .withColour(Surface.chatListIslands, brightness, trackColour)
+            .withColour(Surface.chatIslands, brightness, Colors.orange)
+            .withColour(Surface.islands, brightness, Colors.green);
+        addTearDown(() => Look.current = previousLook);
         agents
           ..signedInForTest = true
           ..workers = [
@@ -6048,6 +6056,16 @@ IFS= read -r unused
         expect(find.byKey(const ValueKey('projectBar')), findsNothing);
         // A tab for each project under the title, the chats listed lit.
         expect(find.text('All projects'), findsOneWidget);
+        final track = find.byWidgetPredicate(
+          (w) => w is SurfaceBox && w.surface == Surface.chatListIslands,
+        );
+        expect(
+          SurfaceBox.drawnOf(
+            tester.element(track),
+            Surface.chatListIslands,
+          ).colour,
+          trackColour,
+        );
 
         double timeRight(Finder title) => tester
             .getTopRight(
@@ -6386,9 +6404,11 @@ IFS= read -r unused
       final previousLook = Look.current;
       Look.current = Look.defaults
           .withColour(Surface.ground, Brightness.dark, ground)
-          .withColour(Surface.islands, Brightness.dark, islandBase)
+          .withColour(Surface.islands, Brightness.dark, Colors.green)
+          .withColour(Surface.chatListIslands, Brightness.dark, Colors.orange)
+          .withColour(Surface.chatIslands, Brightness.dark, islandBase)
           .withColour(Surface.messageBar, Brightness.dark, messageBar)
-          .withEffects(Surface.islands, [
+          .withEffects(Surface.chatIslands, [
             Effect(EffectKind.blur, const {'radius': 12.0}),
             Effect(EffectKind.color, {'colour': islandEffect.toARGB32()}),
             Effect(EffectKind.noise, const {'noise': 0.12}),
@@ -6443,10 +6463,27 @@ IFS= read -r unused
         tester.widget<TalkView>(find.byType(TalkView)).padding.top,
         greaterThanOrEqualTo(head.bottom - talk.top),
       );
-      // Each laid on the ground whole, not see-through over what is said.
+      // Each uses the in-chat surface for its own fill and effects.
       for (final island in tester.widgetList<Island>(find.byType(Island))) {
+        expect(island.surface, Surface.chatIslands);
         expect(island.onGround, isTrue);
       }
+      final headSurface = find.descendant(
+        of: find.ancestor(
+          of: find.text('Floating'),
+          matching: find.byType(Island),
+        ),
+        matching: find.byWidgetPredicate(
+          (w) => w is SurfaceBox && w.surface == Surface.chatIslands,
+        ),
+      );
+      expect(
+        SurfaceBox.drawnOf(
+          tester.element(headSurface),
+          Surface.chatIslands,
+        ).colour,
+        islandBase,
+      );
       final viewport = find.descendant(
         of: find.byType(TalkView),
         matching: find.byType(CustomScrollView),

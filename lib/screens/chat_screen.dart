@@ -1680,7 +1680,10 @@ class _ChatScreenState extends State<ChatScreen> {
                       : 0.0;
                   return GlassTop(
                     underlay: (asChat || heldTalk) && talk != null
-                        ? const EdgeFade(surface: Surface.islands, atTop: true)
+                        ? const EdgeFade(
+                            surface: Surface.chatIslands,
+                            atTop: true,
+                          )
                         : null,
                     below: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -2403,7 +2406,11 @@ class _HeadName extends StatelessWidget {
                     chat: chat,
                     size: 36,
                     heard: heard,
-                    ground: Island.colourOver(context, p.bg),
+                    ground: Island.colourOver(
+                      context,
+                      p.bg,
+                      surface: Surface.chatIslands,
+                    ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(

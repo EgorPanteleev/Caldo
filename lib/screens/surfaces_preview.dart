@@ -93,6 +93,8 @@ class SurfacesPreview extends StatelessWidget {
     Surface.field => _fields(context, p),
     Surface.chips => _chips(context, p),
     Surface.islands || Surface.islandSelection => _islands(context, p),
+    Surface.chatListIslands => _chatListIslands(context, p),
+    Surface.chatIslands => _chatIslands(context, p),
     Surface.buttons => _buttons(context),
     Surface.pills => _pills(context, p),
     Surface.actionBars => _actionBars(context, p),
@@ -704,18 +706,9 @@ class SurfacesPreview extends StatelessWidget {
     );
   }
 
-  /// The group and project islands floating over cards.
+  /// The group island floating over cards.
   Widget _islands(BuildContext context, AppPalette p) {
     final s = S.of(context);
-    Widget track(List<(String, Color?)> tabs) => Island(
-      onGround: true,
-      child: IslandRow(
-        children: [
-          for (final (i, (name, dot)) in tabs.indexed)
-            IslandTab(label: name, color: dot, selected: i == 0, onTap: () {}),
-        ],
-      ),
-    );
     return Stack(
       children: [
         Positioned.fill(child: _underCards(context, p, top: 58)),
@@ -723,17 +716,99 @@ class SurfacesPreview extends StatelessWidget {
           left: 0,
           right: 0,
           top: 8,
-          child: track([
+          child: _islandTabs(Surface.islands, [
             (s.allGroups, null),
             (s.tasks, _open),
             (s.calendar, _work),
           ]),
         ),
+      ],
+    );
+  }
+
+  Widget _islandTabs(Surface surface, List<(String, Color?)> tabs) => Island(
+    surface: surface,
+    onGround: true,
+    child: IslandRow(
+      children: [
+        for (final (i, (name, dot)) in tabs.indexed)
+          IslandTab(label: name, color: dot, selected: i == 0, onTap: () {}),
+      ],
+    ),
+  );
+
+  Widget _chatListIslands(BuildContext context, AppPalette p) {
+    final s = S.of(context);
+    return _ground(
+      Stack(
+        children: [
+          Positioned(
+            top: 38,
+            left: 18,
+            right: 18,
+            child: Column(
+              children: [
+                for (final title in [s.lookSampleTask, s.lookSampleNext])
+                  SizedBox(
+                    height: 48,
+                    child: Row(
+                      children: [
+                        Icon(Icons.terminal_rounded, color: p.muted),
+                        const SizedBox(width: 10),
+                        Expanded(child: _word(p, title, Surface.text)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Positioned(
+            top: 8,
+            left: 0,
+            right: 0,
+            child: _islandTabs(Surface.chatListIslands, [
+              (s.allProjects, null),
+              ('Caldo', _work),
+            ]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _chatIslands(BuildContext context, AppPalette p) {
+    Widget control(IconData icon) => SizedBox.square(
+      dimension: 40,
+      child: Island.around(
+        onGround: true,
+        child: Icon(icon, size: 20, color: p.text),
+      ),
+    );
+    return Stack(
+      children: [
+        Positioned.fill(child: _chat(context, p)),
         Positioned(
-          left: 0,
-          right: 0,
-          bottom: 10,
-          child: track([(s.allProjects, null), ('Caldo', _work)]),
+          top: 8,
+          left: 8,
+          right: 8,
+          child: SizedBox(
+            height: 40,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                control(Icons.arrow_back_rounded),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Island.around(
+                    onGround: true,
+                    child: Center(child: _word(p, 'Caldo', Surface.text)),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                control(Icons.more_vert_rounded),
+              ],
+            ),
+          ),
         ),
       ],
     );

@@ -1064,7 +1064,11 @@ class _FamilyPill extends StatelessWidget {
                     child: ChatLogo(
                       chat: chat,
                       size: 18,
-                      ground: Island.colourOver(context, p.bg),
+                      ground: Island.colourOver(
+                        context,
+                        p.bg,
+                        surface: Surface.chatIslands,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),

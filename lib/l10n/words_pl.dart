@@ -1070,6 +1070,8 @@ const Map<String, Object> pl = {
   'fx_surface_field': "Pola",
   'fx_surface_chips': "Etykiety",
   'fx_surface_islands': "Wyspy",
+  'fx_surface_chatListIslands': "Wyspy na liście czatów",
+  'fx_surface_chatIslands': "Wyspy w czacie",
   'fx_frost':
       "Rozmycie nie czyta tu tego, co pod polem: jest rysowane jak matowe szkło na kolorze ekranu i nic nie kosztuje.",
   'fx_surface_islandSelection': "Wskaźnik wyboru",

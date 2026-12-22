@@ -208,7 +208,7 @@ void main() {
     for (final surface in Surface.values) {
       expect(Look.defaults.effectsOf(surface), surface.stock);
     }
-    expect(Look.defaults.toStorage(), '{"v":9}');
+    expect(Look.defaults.toStorage(), '{"v":10}');
     final look = Look.defaults.withEffects(Surface.head, [
       Effect(EffectKind.luminosity),
       Effect(EffectKind.blur, {'radius': 30.0}),
@@ -222,7 +222,7 @@ void main() {
     ]);
     expect(back.effectsOf(Surface.bar), Surface.bar.stock);
     // Reset, it is not kept at all.
-    expect(look.withEffects(Surface.head, null).toStorage(), '{"v":9}');
+    expect(look.withEffects(Surface.head, null).toStorage(), '{"v":10}');
     // Picked at its stock, it stays picked: a place built apart follows.
     final none = Look.defaults.withEffects(Surface.field, const []);
     expect(none.effectsSet(Surface.field), isTrue);
@@ -273,7 +273,7 @@ void main() {
     // Back to its stock, nothing is kept.
     expect(
       look.withColour(Surface.panel, Brightness.dark, null).toStorage(),
-      '{"v":9}',
+      '{"v":10}',
     );
     // Only those that are coloured are read.
     expect(
@@ -1138,6 +1138,57 @@ void main() {
     expect(reloaded.pipelineOf(Surface.islandSelection), isNull);
     expect(reloaded.pipelineOf(Surface.chips)?.id, 1);
   });
+
+  test(
+    'v9 chat islands carry over both themes, effects and pipeline links',
+    () {
+      final old = Look.fromStorage('''
+      {"v":9,
+       "colours":{"dark.islands":2351705137,"light.islands":2582046443},
+       "effects":{"islands":[{"kind":"noise"}]},
+       "pipelines":[{"id":1,"name":"Frost","effects":[{"kind":"blur"}]}],
+       "uses":{"islands":1}}
+      ''');
+      final own = old.withoutPipeline(old.pipelines.single);
+      for (final look in [old, own]) {
+        for (final surface in [Surface.chatListIslands, Surface.chatIslands]) {
+          for (final brightness in Brightness.values) {
+            expect(
+              look.colourOf(surface, brightness),
+              look.colourOf(Surface.islands, brightness),
+            );
+          }
+          expect(look.effectsOf(surface), look.effectsOf(Surface.islands));
+          expect(look.pipelineOf(surface), look.pipelineOf(Surface.islands));
+        }
+      }
+
+      final listColour = const Color(0xCC233F60);
+      final chatColour = const Color(0xCC542871);
+      final saved = old
+          .using(Surface.chatListIslands, null)
+          .withColour(Surface.chatListIslands, Brightness.dark, listColour)
+          .using(Surface.chatIslands, null)
+          .withColour(Surface.chatIslands, Brightness.dark, chatColour)
+          .withEffects(Surface.chatIslands, const []);
+      final reloaded = Look.fromStorage(saved.toStorage());
+      expect(reloaded, saved);
+      expect(
+        reloaded.colourOf(Surface.chatListIslands, Brightness.dark),
+        listColour,
+      );
+      expect(
+        reloaded.colourOf(Surface.chatIslands, Brightness.dark),
+        chatColour,
+      );
+      expect(
+        reloaded.effectsOf(Surface.chatListIslands),
+        own.effectsOf(Surface.islands),
+      );
+      expect(reloaded.effectsOf(Surface.chatIslands), isEmpty);
+      expect(reloaded.pipelineOf(Surface.islands), old.pipelines.single);
+    },
+  );
 
   test('every effect, setting and choice has its words', () {
     final keys = <String>{

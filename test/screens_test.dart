@@ -1503,7 +1503,12 @@ void main() {
     );
   });
 
-  for (final surface in [Surface.buttons, Surface.islandSelection]) {
+  for (final (surface, sampleCount) in [
+    (Surface.buttons, 2),
+    (Surface.islandSelection, 1),
+    (Surface.chatListIslands, 1),
+    (Surface.chatIslands, 3),
+  ]) {
     testWidgets('Appearance previews, saves and resets ${surface.name}', (
       tester,
     ) async {
@@ -1517,7 +1522,11 @@ void main() {
         await tester.pumpAndSettle();
       }
       final buttons = surface == Surface.buttons;
-      final row = find.text(buttons ? 'Buttons' : 'Islands');
+      final selection = surface == Surface.islandSelection;
+      final label = (selection ? Surface.islands : surface).label(
+        S.forCode('en'),
+      );
+      final row = find.text(label);
       await tester.scrollUntilVisible(
         row,
         160,
@@ -1527,7 +1536,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(row);
       await tester.pumpAndSettle();
-      if (!buttons) {
+      if (selection) {
         await tester.tap(find.text('Selected pill'));
         await tester.pumpAndSettle();
       }
@@ -1539,7 +1548,7 @@ void main() {
         expect(find.byType(OutlinedButton), findsOneWidget);
         expect(samples, findsNothing);
       } else {
-        expect(samples, findsNWidgets(2));
+        expect(samples, findsNWidgets(sampleCount));
       }
 
       await tester.tap(find.text('Colour'));
@@ -1549,12 +1558,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save').hitTestable());
       await tester.pumpAndSettle();
-      expect(samples, findsNWidgets(2));
+      expect(samples, findsNWidgets(sampleCount));
+      final savedColour = settings.look.colourOf(surface, Brightness.dark)!;
+      expect(savedColour.withValues(alpha: 1), const Color(0xFF000000));
       for (final element in tester.elementList(samples)) {
-        expect(
-          SurfaceBox.drawnOf(element, surface).colour,
-          const Color(0xFF000000),
-        );
+        expect(SurfaceBox.drawnOf(element, surface).colour, savedColour);
       }
       if (buttons) {
         final theme = Theme.of(tester.element(find.text('Save')));
@@ -1571,7 +1579,7 @@ void main() {
       );
       await gesture.moveTo(centre);
       await tester.pump();
-      expect(settings.look.colourOf(surface, Brightness.dark)?.a, 1);
+      expect(settings.look.colourOf(surface, Brightness.dark), savedColour);
       final sample = tester.element(samples.first);
       expect(SurfaceBox.drawnOf(sample, surface).colour.a, closeTo(0.5, 0.05));
       await gesture.up();
@@ -1582,8 +1590,16 @@ void main() {
       expect(ListStyle.idOf(colour), '#000000');
       expect(colour.a, closeTo(0.5, 0.05));
       expect(reloaded.colourOf(surface, Brightness.light), isNull);
-      for (final other in [Surface.pills, Surface.chips, Surface.islands]) {
-        expect(reloaded.colourOf(other, Brightness.dark), isNull);
+      for (final other in [
+        Surface.pills,
+        Surface.chips,
+        Surface.islands,
+        Surface.chatListIslands,
+        Surface.chatIslands,
+      ]) {
+        if (other != surface) {
+          expect(reloaded.colourOf(other, Brightness.dark), isNull);
+        }
       }
       await tester.tap(find.text('Back to default'));
       await tester.pumpAndSettle();
@@ -1655,7 +1671,9 @@ void main() {
       Surface.dim: s.cancel,
       Surface.menus: s.moveToDay,
       Surface.field: s.addTask,
-      Surface.islands: s.allProjects,
+      Surface.islands: s.allGroups,
+      Surface.chatListIslands: s.allProjects,
+      Surface.chatIslands: 'Caldo',
       Surface.chips: 'plants.jpg',
       Surface.buttons: s.save,
       Surface.pills: s.today,
