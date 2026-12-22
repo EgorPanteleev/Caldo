@@ -10,6 +10,8 @@ import 'effect_settings.dart';
 import 'look.dart';
 import 'pipeline.dart';
 
+part 'built_in_looks.dart';
+
 /// An appearance kept under a name (Settings › Appearance › Presets): the
 /// theme, the accent and the whole [Look]. The theme goes with it because a
 /// surface's colour is set for dark and light apart, so the same look under
@@ -28,14 +30,8 @@ class LookPreset {
     required this.look,
   });
 
-  /// The presets the app comes with, listed apart from those kept and never
-  /// renamed or deleted: Dark and Light, the app's own greys, and Indigo,
-  /// Telegram's night blue. Each draws what floats over the screen — the
-  /// head, the tab bar and its plus, the islands, the bars in the
-  /// add field's place, menus and popups — as a glass, on one pipeline, so
-  /// one edit to it reaches them all. Only looks, nothing drawn apart for
-  /// them: what one sets can be set by hand on the Surfaces pages.
-  static final builtIn = [
+  /// The presets the app comes with, listed apart from saved ones.
+  static final builtIn = List<LookPreset>.unmodifiable([
     LookPreset(
       name: 'Dark',
       themeMode: ThemeMode.dark,
@@ -54,7 +50,8 @@ class LookPreset {
       accent: AppAccent.byId('blue'),
       look: _indigo,
     ),
-  ];
+    ..._builtInCollection,
+  ]);
 
   /// Whether it is one the app comes with ([builtIn]).
   bool get isBuiltIn => builtIn.contains(this);

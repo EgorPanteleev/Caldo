@@ -43,9 +43,8 @@ class SettingsProvider extends ChangeNotifier {
   /// The appearances kept under a name, in the order they were saved.
   List<LookPreset> _presets = const [];
 
-  /// The name of the preset last put in force or saved, changed since or
-  /// not.
-  String? _baseName;
+  /// The preset last put in force or saved, including which list it came from.
+  PresetBase? _base;
 
   /// Whether calendar weeks start on Monday (false = Sunday).
   bool _weekStartsMonday = true;
@@ -209,10 +208,14 @@ class SettingsProvider extends ChangeNotifier {
       _presets.followedBy(LookPreset.builtIn);
 
   LookPreset? get _namedBase {
-    final name = _baseName;
-    return name == null
-        ? null
-        : _allPresets.where((preset) => preset.name == name).firstOrNull;
+    final base = _base;
+    if (base == null) return null;
+    final presets = switch (base.builtIn) {
+      true => LookPreset.builtIn,
+      false => _presets,
+      null => _allPresets,
+    };
+    return presets.where((preset) => preset.name == base.name).firstOrNull;
   }
 
   /// Older settings may match a preset without recording its name.
@@ -245,7 +248,7 @@ class SettingsProvider extends ChangeNotifier {
       look: _look,
     );
     final at = _presets.indexWhere((p) => p.name == preset.name);
-    await _keepBase(preset.name);
+    await _keepBase(preset);
     await _keepPresets(
       at < 0 ? [..._presets, preset] : ([..._presets]..[at] = preset),
     );
@@ -268,7 +271,7 @@ class SettingsProvider extends ChangeNotifier {
 
   /// Puts [preset]'s theme, accent and look in force.
   Future<void> applyPreset(LookPreset preset) async {
-    await _keepBase(preset.name);
+    await _keepBase(preset);
     await update(
       themeMode: preset.themeMode,
       accent: preset.accent,
@@ -280,11 +283,14 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> renamePreset(LookPreset preset, String name) async {
     name = name.trim();
     if (name.isEmpty || name == preset.name) return;
-    if (_baseName == preset.name) {
-      await _keepBase(name);
-    } else if (_baseName == name) {
-      // The one of that name gives way, and with it the way back to it.
-      await _keepBase(null);
+    final base = _namedBase;
+    if (base != null && !base.isBuiltIn) {
+      if (base.name == preset.name) {
+        await _keepBase(preset.named(name));
+      } else if (base.name == name) {
+        // The one of that name gives way, and with it the way back to it.
+        await _keepBase(null);
+      }
     }
     await _keepPresets([
       for (final p in _presets)
@@ -293,24 +299,28 @@ class SettingsProvider extends ChangeNotifier {
   }
 
   Future<void> deletePreset(LookPreset preset) async {
-    if (_baseName == preset.name) await _keepBase(null);
+    final base = _namedBase;
+    if (base != null && !base.isBuiltIn && base.name == preset.name) {
+      await _keepBase(null);
+    }
     await _keepPresets([..._presets.where((p) => p.name != preset.name)]);
   }
 
-  /// Takes the preset the app is drawn as for the one to go back to,
-  /// before anything changes it: one put in force before this was kept
-  /// is known only while it still matches.
+  /// Resolves older selections before anything changes the appearance.
   Future<void> _holdBase() async {
-    if (_namedBase != null) return;
-    if (_matchingPreset case final preset?) {
-      await _keepBase(preset.name);
+    final named = _namedBase;
+    if (named != null && _base?.builtIn != null) return;
+    if ((named ?? _matchingPreset) case final preset?) {
+      await _keepBase(preset);
     }
   }
 
-  Future<void> _keepBase(String? name) async {
-    _baseName = name;
+  Future<void> _keepBase(LookPreset? preset) async {
+    _base = preset == null
+        ? null
+        : (name: preset.name, builtIn: preset.isBuiltIn);
     final prefs = await SharedPreferences.getInstance();
-    await SettingsPreferences.lookBase.write(prefs, name);
+    await SettingsPreferences.savePresetBase(prefs, preset);
   }
 
   Future<void> _keepPresets(List<LookPreset> presets) async {
@@ -412,7 +422,7 @@ class SettingsProvider extends ChangeNotifier {
     _accent = appearance.accent;
     _look = Look.current = appearance.look;
     _presets = appearance.presets;
-    _baseName = appearance.baseName;
+    _base = appearance.base;
     _weekStartsMonday =
         SettingsPreferences.weekStart.read(prefs) ?? _weekStartsMonday;
     _showCompleted =

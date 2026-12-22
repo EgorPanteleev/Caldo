@@ -407,14 +407,14 @@ Future<void> _pastePresets(
   }
 }
 
-/// [preset]'s name as shown: one the app comes with in the words of the
-/// language in force, one kept as it was named.
+/// The original built-in names have localized labels.
 String _presetName(LookPreset preset, S s) => !preset.isBuiltIn
     ? preset.name
     : switch (preset.name) {
         'Dark' => s.themeDark,
         'Light' => s.themeLight,
-        _ => s.presetIndigo,
+        'Indigo' => s.presetIndigo,
+        _ => preset.name,
       };
 
 /// The preset's accent in a little round, where a row has its icon.

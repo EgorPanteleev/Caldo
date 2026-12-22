@@ -1,0 +1,148 @@
+{
+  "caldo": "presets",
+  "presets": [
+    {
+      "name": "Auahjaajja",
+      "theme": "dark",
+      "accent": "blue",
+      "look": {
+        "v": 11,
+        "effects": {
+          "ground": [
+            {"kind": "color", "colour": 340421585},
+            {"kind": "noise", "noise": 0.12}
+          ],
+          "selection": [{"kind": "blur", "radius": 0.0}],
+          "field": [],
+          "cards": [],
+          "panel": [
+            {"kind": "color", "colour": 222984401},
+            {"kind": "noise", "noise": 0.12}
+          ],
+          "messageBar": []
+        },
+        "colours": {
+          "dark.bubble": 3039515256,
+          "dark.buttons": 2871935829,
+          "dark.calendar": 4279705899,
+          "dark.chatCards": 2353288807,
+          "dark.chips": 390099404,
+          "dark.faint": 4283852665,
+          "dark.field": 390099404,
+          "dark.ground": 3289850155,
+          "dark.islandSelection": 859861452,
+          "dark.lines": 4280627778,
+          "dark.messageBar": 390756561,
+          "dark.muted": 4286550436,
+          "dark.outlines": 3758480,
+          "dark.panel": 3508546615,
+          "dark.pills": 3559801685,
+          "dark.selectedTabIcons": 4292269782,
+          "dark.selection": 726893991,
+          "dark.sendButton": 4280970139,
+          "dark.sidebar": 4280100659,
+          "dark.subchatLines": 4279843677,
+          "dark.text": 4294309882,
+          "dark.usageLimit": 2353288807
+        },
+        "pipelines": [
+          {
+            "id": 1,
+            "name": "Blur",
+            "colours": {"dark": 1052688},
+            "opacity": 0.1,
+            "effects": [
+              {"kind": "color", "colour": 1078163636},
+              {"kind": "blur", "radius": 16.0, "brightness": 0.95}
+            ]
+          },
+          {
+            "id": 2,
+            "name": "Blur top",
+            "colours": {"dark": 1052688},
+            "opacity": 0.1,
+            "effects": [
+              {"kind": "color", "colour": 860059828},
+              {"kind": "blur", "radius": 25.0, "brightness": 0.78}
+            ]
+          },
+          {
+            "id": 3,
+            "name": "Selection",
+            "colours": {"dark": 7511011},
+            "opacity": 0.12156862745098039,
+            "effects": [{"kind": "blur", "radius": 0.0}]
+          },
+          {
+            "id": 4,
+            "name": "Panels",
+            "colours": {"dark": 2108471},
+            "opacity": 0.8196078431372549,
+            "effects": [
+              {"kind": "color", "colour": 222984401},
+              {"kind": "noise", "noise": 0.12}
+            ]
+          },
+          {
+            "id": 5,
+            "name": "Buttons",
+            "colours": {"dark": 2108471},
+            "opacity": 1.0,
+            "effects": [
+              {"kind": "color", "colour": 1078622417},
+              {"kind": "noise", "noise": 0.12}
+            ]
+          },
+          {
+            "id": 6,
+            "name": "Lighter Blur",
+            "restoreKey": "863f549d-ad30-4659-96e1-648e0346c15e",
+            "colours": {"dark": 5406453},
+            "opacity": 0.1,
+            "effects": [
+              {"kind": "color", "colour": 994277556},
+              {"kind": "blur", "radius": 20.0, "brightness": 0.95}
+            ]
+          },
+          {
+            "id": 7,
+            "name": "Liquid glass",
+            "restoreKey": "aea8f8a7-5ced-4c89-9c2b-9a5e127599f9",
+            "colours": {"dark": 1052688},
+            "opacity": 0.2,
+            "effects": [
+              {"kind": "color", "colour": 1078163636},
+              {
+                "kind": "refraction",
+                "blurRadius": 16.0,
+                "bezel": 1.0,
+                "thickness": 2.12,
+                "zoom": 1.01,
+                "glare": 0.3,
+                "glareAngle": -47,
+                "glow": 0.4,
+                "border": 0.29
+              }
+            ]
+          }
+        ],
+        "uses": {
+          "head": 2,
+          "bar": 1,
+          "selection": 3,
+          "popups": 1,
+          "menus": 1,
+          "islands": 1,
+          "islandSelection": 3,
+          "buttons": 5,
+          "pills": 5,
+          "actionBars": 1,
+          "panel": 4,
+          "chatIslands": 7,
+          "messageBar": 1,
+          "sendButton": 3
+        }
+      }
+    }
+  ]
+}

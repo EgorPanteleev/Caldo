@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:caldo/db/database.dart';
 import 'package:caldo/l10n/strings.dart';
+import 'package:caldo/models/special_day.dart';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/models/task_move.dart';
@@ -273,6 +274,67 @@ void main() {
     }
     await drainDatabase(tester);
   });
+
+  testWidgets(
+    'Schedule gives a special day its own full-width task-like card',
+    (tester) async {
+      final provider = await pumpScreen(
+        tester,
+        const TasksScreen(),
+        size: narrow,
+      );
+      final today = DateTime.now();
+      await tester.runAsync(
+        () => provider.addSpecialDay(
+          SpecialDay(
+            name: 'Anna’s birthday',
+            month: today.month,
+            day: today.day,
+            createdAt: 0,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final holidayTitle = find.text('Anna’s birthday');
+      final taskTitle = find.text('Ship');
+      final holiday = find.ancestor(
+        of: holidayTitle,
+        matching: find.byType(HolidayCard),
+      );
+      final holidayFace = find.descendant(
+        of: holiday,
+        matching: find.byType(CardGlass),
+      );
+      final taskRow = find.ancestor(
+        of: taskTitle,
+        matching: find.byType(TaskCard),
+      );
+      final holidayRect = tester.getRect(holidayFace);
+      final taskRect = tester.getRect(taskRow);
+      expect(holidayRect.left, 8);
+      expect(holidayRect.right, narrow.width / 3 - 8);
+      expect(holidayRect.left, taskRect.left);
+      expect(holidayRect.right, taskRect.right);
+      expect(holidayRect.bottom, lessThan(taskRect.top));
+      expect(
+        tester.getTopLeft(holidayTitle).dx,
+        tester.getTopLeft(taskTitle).dx,
+      );
+      expect(
+        find.descendant(
+          of: holiday,
+          matching: find.byIcon(Icons.cake_outlined),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: holiday, matching: find.byKey(taskCardTickKey)),
+        findsNothing,
+      );
+      await drainDatabase(tester);
+    },
+  );
 
   testWidgets(
     'Schedule paints Panels with the configured opacity and effects',
@@ -1390,7 +1452,9 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     await tester.pumpAndSettle();
-    final indigo = LookPreset.builtIn.last;
+    final indigo = LookPreset.builtIn.singleWhere(
+      (preset) => preset.name == 'Indigo',
+    );
     expect(settings.look, indigo.look);
     expect(settings.accent.id, 'blue');
     expect(settings.themeMode, ThemeMode.dark);
@@ -1405,6 +1469,37 @@ void main() {
     expect(settings.presetInForce, isNull);
     expect(settings.basePreset, indigo);
     expect(settings.baseLook, indigo.look);
+  });
+
+  testWidgets('phone Presets shows the new built-ins by name and applies one', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Presets'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Indigo'), findsOneWidget);
+    expect(find.text('Midnight Glass'), findsOneWidget);
+    expect(find.text('Daylight Glass'), findsOneWidget);
+    final rose = find.text('Rose Paper');
+    await tester.ensureVisible(rose);
+    await tester.pumpAndSettle();
+    expect(rose.hitTestable(), findsOneWidget);
+    await tester.tap(rose);
+    await tester.pumpAndSettle();
+
+    final settings = Provider.of<SettingsProvider>(
+      tester.element(rose),
+      listen: false,
+    );
+    expect(settings.presetInForce?.name, 'Rose Paper');
+    expect(settings.themeMode, ThemeMode.light);
+    expect(settings.accent.id, 'pink');
+    expect(settings.presets, isEmpty);
+    expect(find.byIcon(Icons.more_horiz_rounded), findsNothing);
   });
 
   testWidgets('a way back in Appearance goes back to the preset in force', (
@@ -4347,7 +4442,9 @@ void main() {
   testWidgets('Calendar quick add fades like the tab bar with blue Fields', (
     tester,
   ) async {
-    final indigo = LookPreset.builtIn.last;
+    final indigo = LookPreset.builtIn.singleWhere(
+      (preset) => preset.name == 'Indigo',
+    );
     final look = indigo.look.withColour(
       Surface.field,
       Brightness.dark,

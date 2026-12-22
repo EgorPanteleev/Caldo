@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:caldo/db/database.dart';
-import 'package:caldo/models/app_screen.dart';
 import 'package:caldo/models/task_list.dart';
+import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/settings/settings_migrations.dart';
 import 'package:caldo/settings/settings_preferences.dart';
 import 'package:caldo/settings/settings_restore_journal.dart';
@@ -26,7 +26,9 @@ void main() {
   test(
     'navigation and appearance decode legacy preferences independently',
     () async {
-      final preset = LookPreset.builtIn.last.named('Saved');
+      final preset = LookPreset.builtIn
+          .singleWhere((preset) => preset.name == 'Indigo')
+          .named('Saved');
       SharedPreferences.setMockInitialValues({
         'start_screen': 'unknown',
         'hidden_screens': ['calendar', 'unknown', 'calendar'],
@@ -47,13 +49,95 @@ void main() {
       expect(appearance.accent.id, preset.accent.id);
       expect(appearance.look, preset.look);
       expect(appearance.presets.single.name, preset.name);
-      expect(appearance.baseName, preset.name);
+      expect(appearance.base, (name: preset.name, builtIn: null));
       expect(Look.current, same(before));
 
       await SettingsPreferences.saveLook(prefs, Look.defaults);
       await SettingsPreferences.savePresets(prefs, []);
       expect(prefs.containsKey('app_look'), isFalse);
       expect(prefs.containsKey('look_presets'), isFalse);
+    },
+  );
+
+  test(
+    'saved and built-in presets with the same name keep separate bases',
+    () async {
+      addTearDown(() => Look.current = Look.defaults);
+      final forest = LookPreset.builtIn.singleWhere((p) => p.name == 'Forest');
+      final saved = LookPreset.builtIn
+          .singleWhere((p) => p.name == 'Indigo')
+          .named(forest.name);
+      SharedPreferences.setMockInitialValues({
+        'look_presets': LookPreset.toStorage([saved]),
+        'look_preset_base': saved.name,
+        'theme_mode': saved.themeMode.name,
+        'accent_id': saved.accent.id,
+        'app_look': saved.look.toStorage(),
+      });
+
+      Future<SettingsProvider> reopen() async {
+        await (await SharedPreferences.getInstance()).reload();
+        final settings = SettingsProvider();
+        addTearDown(settings.dispose);
+        await settings.load();
+        return settings;
+      }
+
+      final settings = await reopen();
+      expect(settings.presetInForce, same(settings.presets.single));
+      expect(settings.baseLook, saved.look);
+
+      await settings.applyPreset(forest);
+      expect(settings.presetInForce, same(forest));
+      expect(settings.baseLook, forest.look);
+      await settings.update(look: forest.look.copyWith(corners: 21));
+
+      final reopened = await reopen();
+      expect(reopened.basePreset, same(forest));
+      expect(reopened.presetInForce, isNull);
+      expect(reopened.presets.single.look, saved.look);
+      final backup = await SettingsProvider.exported();
+
+      await reopened.renamePreset(reopened.presets.single, 'My Forest');
+      expect(reopened.basePreset, same(forest));
+      await reopened.deletePreset(reopened.presets.single);
+      expect(reopened.basePreset, same(forest));
+
+      SharedPreferences.setMockInitialValues({});
+      final restored = await reopen();
+      await restored.restore(SettingsProvider.checkBackupSettings(backup));
+      expect(restored.basePreset, same(forest));
+      await restored.update(look: restored.look.resetTo(restored.baseLook));
+      expect(restored.presetInForce, same(forest));
+
+      await restored.applyPreset(restored.presets.single);
+      final reopenedSaved = await reopen();
+      expect(reopenedSaved.presetInForce, same(reopenedSaved.presets.single));
+      expect(reopenedSaved.baseLook, saved.look);
+      await reopenedSaved.update(look: saved.look.copyWith(corners: 27));
+      await reopenedSaved.deletePreset(reopenedSaved.presets.single);
+      expect((await reopen()).basePreset, isNull);
+    },
+  );
+
+  test(
+    'legacy built-in base stays selected when a saved name is imported',
+    () async {
+      addTearDown(() => Look.current = Look.defaults);
+      final dark = LookPreset.builtIn.singleWhere((p) => p.name == 'Dark');
+      final shadow = dark.named('Dark');
+      SharedPreferences.setMockInitialValues({
+        'look_preset_base': dark.name,
+        'theme_mode': dark.themeMode.name,
+        'accent_id': dark.accent.id,
+        'app_look': dark.look.copyWith(corners: 23).toStorage(),
+      });
+      final settings = SettingsProvider();
+      addTearDown(settings.dispose);
+      await settings.load();
+      expect(settings.basePreset, same(dark));
+      await settings.addPresets([shadow]);
+      expect(settings.basePreset, same(dark));
     },
   );
 

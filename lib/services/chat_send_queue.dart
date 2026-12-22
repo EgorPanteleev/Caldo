@@ -13,21 +13,31 @@ typedef SendStatusMark = (Object, DateTime);
 typedef _Owner = (SupabaseClient, String?, String);
 typedef _Files = List<Map<String, Object?>>;
 
+class _FirstMessageTitle {
+  final pending = <String, String>{};
+  String? sent;
+
+  String? get text => sent ?? pending.values.firstOrNull;
+}
+
 /// Owns ordered submission, optimistic echoes and send status. A UI feed
 /// can disappear while a send is pending, then replay an unacknowledged line.
 class ChatSendQueue {
   final SupabaseClient? Function() currentClient;
   final Future<void> Function(String) ready;
   final Iterable<TalkFeed> Function(String) openFeeds;
+  final void Function(String) firstTitleChanged;
 
   ChatSendQueue({
     required this.currentClient,
     required this.ready,
     required this.openFeeds,
+    required this.firstTitleChanged,
   });
 
   final _sends = <String, Future<void>>{};
   final _saving = <_Owner, int>{};
+  final _firstTitles = <_Owner, _FirstMessageTitle>{};
   final _changes = ValueNotifier(0);
   final _unheard =
       <
@@ -45,6 +55,20 @@ class ChatSendQueue {
       >{};
 
   Listenable get changes => _changes;
+
+  String? firstTitle(String chat) {
+    final client = currentClient();
+    return client == null
+        ? null
+        : _firstTitles[(client, client.auth.currentUser?.id, chat)]?.text;
+  }
+
+  void confirmFirstTitle(String chat) {
+    final client = currentClient();
+    if (client != null) {
+      _firstTitles.remove((client, client.auth.currentUser?.id, chat));
+    }
+  }
 
   ChatSendStatus? status(String chat, SendStatusMark previous) {
     final client = currentClient();
@@ -80,11 +104,17 @@ class ChatSendQueue {
     }
   }
 
-  void forget(String chat) => _unheard.remove(chat);
+  void forget(String chat) {
+    _unheard.remove(chat);
+    _firstTitles.removeWhere((owner, _) => owner.$3 == chat);
+  }
 
   void retireOtherAccounts() {
     final client = currentClient();
     final user = client?.auth.currentUser?.id;
+    _firstTitles.removeWhere(
+      (owner, _) => owner.$1 != client || owner.$2 != user,
+    );
     for (final lines in _unheard.values) {
       lines.removeWhere(
         (_, line) => line.owner.$1 != client || line.owner.$2 != user,
@@ -99,6 +129,7 @@ class ChatSendQueue {
   Future<void> send(
     ChatInput input, {
     SendStatusMark? before,
+    String? firstTitle,
     TalkFeed? over,
     void Function(String)? onLocalMessage,
     Future<List<Map<String, Object?>>> Function()? prepare,
@@ -125,6 +156,15 @@ class ChatSendQueue {
       over.said(data ?? '', key, files: files);
       onLocalMessage?.call('u$key');
     }
+    var titleChanged = false;
+    if (firstTitle != null) {
+      final title = _firstTitles.putIfAbsent(owner, _FirstMessageTitle.new);
+      if (title.sent == null) {
+        final previous = title.text;
+        title.pending[key] = firstTitle;
+        titleChanged = previous != title.text;
+      }
+    }
 
     final saved = (_sends[chat] ?? Future<void>.value()).then((_) async {
       _Files sentFiles;
@@ -146,11 +186,25 @@ class ChatSendQueue {
         );
       } catch (_) {
         if (kept) over?.unsaid(key);
+        if (_firstTitles[owner] case final title?) {
+          final previous = title.text;
+          title.pending.remove(key);
+          if (title.text == null) _firstTitles.remove(owner);
+          if (previous != title.text && active()) firstTitleChanged(chat);
+        }
         rethrow;
       }
       // A committed message should not be retried if the account changed
       // while the reply was in flight. Its echoes belong to the old client.
       if (!active()) return;
+      // Retain the first saved title through inbox delivery, until the
+      // chat row carries the worker's recorded first message.
+      if (_firstTitles[owner] case final title?) {
+        if (title.pending[key] case final excerpt?) {
+          title.sent = excerpt;
+          title.pending.clear();
+        }
+      }
       if (kept) {
         final feeds = {?over, ...openFeeds(chat)};
         // The worker can echo before the insert response returns.
@@ -193,6 +247,7 @@ class ChatSendQueue {
         if (identical(_sends[chat], settled)) _sends.remove(chat);
       }),
     );
+    if (titleChanged) firstTitleChanged(chat);
     return sent;
   }
 }
