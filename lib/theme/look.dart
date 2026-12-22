@@ -118,9 +118,12 @@ class Look {
 
   /// The pipeline [surface] uses, if any.
   Pipeline? pipelineOf(Surface surface) => switch (_uses[surface]) {
-    final int id => pipelines.where((p) => p.id == id).firstOrNull,
+    final int id => pipelineById(id),
     null => null,
   };
+
+  Pipeline? pipelineById(int id) =>
+      pipelines.where((p) => p.id == id).firstOrNull;
 
   /// The surfaces using [pipeline], in their order.
   List<Surface> usersOf(Pipeline pipeline) => [
@@ -188,10 +191,14 @@ class Look {
     uses: {..._uses}..removeWhere((_, id) => id == pipeline.id),
   );
 
-  /// The id a pipeline saved now is given: one past the highest, so an id
-  /// once deleted is not given again while one past it is kept.
-  int get nextPipelineId =>
-      pipelines.fold(0, (most, p) => p.id > most ? p.id : most) + 1;
+  /// Reserve IDs held by the preset so deleting a pipeline and making
+  /// another cannot give the new pipeline the deleted one's restore target.
+  int nextPipelineId({Look? base}) =>
+      [
+        ...pipelines,
+        ...?base?.pipelines,
+      ].fold(0, (most, p) => p.id > most ? p.id : most) +
+      1;
 
   /// A new pipeline named [name], made of [surface]'s colour and effects as
   /// they are drawn — its colour for each theme it has one set for, and
@@ -202,9 +209,10 @@ class Look {
     required Surface surface,
     required Brightness brightness,
     required Color colour,
+    Look? base,
   }) {
     var pipeline = Pipeline(
-      id: nextPipelineId,
+      id: nextPipelineId(base: base),
       name: name,
       opacity: colour.a,
       effects: effectsOf(surface),
@@ -220,51 +228,69 @@ class Look {
     return withPipeline(pipeline).using(surface, pipeline);
   }
 
-  /// [base] — the preset last put in force, or the look as built — with
-  /// the pipelines made here still kept, as they are things made, not
-  /// settings: [base]'s own in their place, and one of an id [base] gives
-  /// another name to under a fresh id, past every id of both looks so it
-  /// takes the place of none.
-  Look resetTo(Look base) {
-    var out = base;
-    var fresh = [
+  /// [base] with pipelines created since it was saved still available.
+  Look resetTo(Look base) => base.copyWith(
+    pipelines: [
       ...base.pipelines,
-      ...pipelines,
-    ].fold(0, (most, p) => p.id > most ? p.id : most);
-    for (final pipeline in pipelines) {
-      final theirs = base.pipelines
-          .where((p) => p.id == pipeline.id)
-          .firstOrNull;
-      if (theirs == null) {
-        out = out.withPipeline(pipeline);
-      } else if (theirs.name != pipeline.name) {
-        out = out.withPipeline(pipeline.copyWith(id: ++fresh));
-      }
-    }
-    return out;
-  }
-
-  /// [surface]'s colour for [brightness] as [base] draws it — kept as its
-  /// own, so it reads the same here off [base]'s pipeline.
-  Look withColourOf(Look base, Surface surface, Brightness brightness) =>
-      withColour(surface, brightness, base.colourOf(surface, brightness));
-
-  /// Whether [surface]'s colour for [brightness] is drawn as in [base].
-  bool colourAs(Look base, Surface surface, Brightness brightness) =>
-      colourOf(surface, brightness)?.toARGB32() ==
-      base.colourOf(surface, brightness)?.toARGB32();
-
-  /// [surface]'s effects as [base] has them: set if set there, else as
-  /// built.
-  Look withEffectsOf(Look base, Surface surface) => withEffects(
-    surface,
-    base.effectsSet(surface) ? base.effectsOf(surface) : null,
+      for (final pipeline in pipelines)
+        if (base.pipelineById(pipeline.id) == null) pipeline,
+    ],
   );
 
-  /// Whether [surface]'s effects are as in [base], set or as built alike.
+  /// Restores the assignment, bringing back its pipeline if it was deleted.
+  Look withAssignmentOf(Look base, Surface surface) {
+    final saved = base.pipelineOf(surface);
+    if (pipelineOf(surface)?.id == saved?.id) return this;
+    final restored = saved != null && pipelineById(saved.id) == null
+        ? withPipeline(saved)
+        : this;
+    return restored.using(surface, saved);
+  }
+
+  /// Restores one pipeline and the assignments that involved it.
+  Look withPipelineOf(Look base, int id) {
+    final saved = base.pipelineById(id);
+    if (saved == null) return this;
+    var restored = withPipeline(saved);
+    for (final surface in Surface.withEffects) {
+      if (_uses[surface] == id || base._uses[surface] == id) {
+        restored = restored.withAssignmentOf(base, surface);
+      }
+    }
+    return restored;
+  }
+
+  /// Restores the active colour controls, including inherited pipeline values.
+  Look withColourOf(Look base, Surface surface, Brightness brightness) {
+    if (pipelineOf(surface) case final pipeline?) {
+      final saved = base.pipelineById(pipeline.id);
+      if (saved == null) return this;
+      return withPipeline(
+        pipeline
+            .withBase(brightness, saved.baseOf(brightness))
+            .copyWith(opacity: () => saved.opacity),
+      );
+    }
+    return withColour(surface, brightness, base.colourOf(surface, brightness));
+  }
+
+  bool colourAs(Look base, Surface surface, Brightness brightness) =>
+      this == withColourOf(base, surface, brightness);
+
+  /// Restores the run being edited, including a shared pipeline's run.
+  Look withEffectsOf(Look base, Surface surface) {
+    if (pipelineOf(surface) case final pipeline?) {
+      final saved = base.pipelineById(pipeline.id);
+      return saved == null ? this : withEffects(surface, saved.effects);
+    }
+    return withEffects(
+      surface,
+      base.effectsSet(surface) ? base.effectsOf(surface) : null,
+    );
+  }
+
   bool effectsAs(Look base, Surface surface) =>
-      effectsSet(surface) == base.effectsSet(surface) &&
-      listEquals(effectsOf(surface), base.effectsOf(surface));
+      this == withEffectsOf(base, surface);
 
   /// Every signal's colour as [base] has it.
   Look withSignalsOf(Look base) => copyWith(signals: base._signals);

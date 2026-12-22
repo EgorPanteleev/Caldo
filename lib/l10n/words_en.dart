@@ -939,14 +939,15 @@ const Map<String, Object> en = {
   'fx_pipeDuplicate': "Duplicate pipeline",
   'fx_pipeCopyName': "{name} (copy)",
   'fx_pipeRename': "Rename pipeline",
-  'fx_pipeOwn': "Its own",
+  'fx_pipeNone': "No pipeline",
   'fx_pipeSave': "Save as a pipeline",
   'fx_pipeEdit': "Edit pipeline",
   'fx_pipeShared':
       "The colour and effects below are the pipeline's: a change here reaches every surface using it.",
   'fx_pipeAlso': "Also on it",
-  'fx_pipeOwnColour': "Each surface's own colour",
-  'fx_pipeOwnOpacity': "Each surface's own opacity",
+  'fx_pipeBaseColour': "Base colour",
+  'fx_pipeSurfaceColour': "Surface colours",
+  'fx_pipeSurfaceOpacity': "Surface opacity",
   'fx_pipeOrder':
       "Drawn first to last, over what passes under a glass and over a screen's or panel's own painting; touch and hold an effect, then drag it to change the order.",
   'fx_pipeUsedBy': "Used by",

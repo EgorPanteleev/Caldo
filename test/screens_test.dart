@@ -46,6 +46,7 @@ import 'package:caldo/widgets/task_card.dart';
 import 'package:caldo/widgets/tick_off.dart';
 import 'package:caldo/widgets/month_grid.dart';
 import 'package:caldo/widgets/screen_header.dart';
+import 'package:caldo/widgets/settings_panel.dart';
 import 'package:caldo/widgets/sliver_surface.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:flutter/gestures.dart';
@@ -785,7 +786,7 @@ void main() {
 
     // The tab bar picks it.
     await open('Tab bar and plus');
-    await tester.tap(find.text('Its own'));
+    await tester.tap(find.text('No pipeline'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Frost').last);
     await tester.pumpAndSettle();
@@ -892,32 +893,26 @@ void main() {
       Surface.panel,
     ]);
 
-    // Its opacity, saved from the head at 65%, is the panel's too, though
-    // it has no blur; put back, the panel is whole again, as its own.
+    // Its opacity, saved from the head at 65%, is the panel's too.
     Color panel() =>
         settings.look.colourIn(Surface.panel, AppPalette.dark, Brightness.dark);
     expect(settings.look.pipelines.single.opacity, 0.65);
     expect(panel().a, closeTo(0.65, 0.001));
+    final opacity = find.byWidgetPredicate(
+      (w) => w is Slider && w.value == 0.65,
+    );
     await tester.scrollUntilVisible(
-      find.text("Each surface's own opacity"),
+      opacity,
       -200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.ensureVisible(find.text("Each surface's own opacity"));
+    await tester.ensureVisible(opacity);
     await tester.pumpAndSettle();
-    await tester.tap(find.text("Each surface's own opacity"));
+    expect(find.byTooltip('Back to default'), findsNothing);
+    tester.widget<Slider>(opacity).onChangeEnd!(1);
     await tester.pumpAndSettle();
-    expect(settings.look.pipelines.single.opacity, isNull);
+    expect(settings.look.pipelines.single.opacity, 1);
     expect(panel().a, 1);
-    // 65% picked again is the pipeline's, not each one's own.
-    await tester.pumpAndSettle();
-    final slider = tester.widget<Slider>(
-      find.byWidgetPredicate((w) => w is Slider && w.value == 0.65),
-    );
-    slider.onChangeEnd!(0.65);
-    await tester.pumpAndSettle();
-    expect(settings.look.pipelines.single.opacity, 0.65);
-    expect(panel().a, closeTo(0.65, 0.001));
 
     // Deleted, each goes back to its own.
     await tester.scrollUntilVisible(
@@ -933,6 +928,128 @@ void main() {
     expect(settings.look.pipelines, isEmpty);
     expect(settings.look.effectsOf(Surface.panel), Surface.panel.stock);
     expect(find.text('New pipeline'), findsOneWidget);
+  });
+
+  testWidgets('pipeline controls restore the selected preset at each scope', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    final settings = tester
+        .element(find.byType(SettingsScreen))
+        .read<SettingsProvider>();
+    final pipeline = Pipeline(
+      id: 1,
+      name: 'Frost',
+      colours: {'dark': 0x224466, 'light': 0xAACCEE},
+      opacity: .46,
+      effects: [
+        Effect(EffectKind.blur, {'radius': 24.0}),
+      ],
+    );
+    final saved = Look.defaults
+        .withPipeline(pipeline)
+        .using(Surface.head, pipeline);
+    final edited = saved
+        .withPipeline(
+          pipeline.copyWith(
+            name: 'Edited frost',
+            colours: {'dark': 0x993311, 'light': 0xBB7733},
+            opacity: () => .8,
+            effects: [
+              Effect(EffectKind.blur, {'radius': 12.0}),
+              Effect(EffectKind.noise),
+            ],
+          ),
+        )
+        .using(Surface.head, null)
+        .using(Surface.bar, pipeline)
+        .copyWith(corners: 8);
+    await tester.runAsync(() async {
+      await settings.update(look: saved);
+      await settings.savePreset('Studio');
+      await settings.addPresets([
+        LookPreset(
+          name: 'Different preset',
+          themeMode: settings.themeMode,
+          accent: settings.accent,
+          look: edited,
+        ),
+      ]);
+      await settings.update(look: edited);
+    });
+    expect(settings.basePreset?.name, 'Studio');
+    expect(settings.presetInForce, isNull);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Surfaces'));
+    await tester.pumpAndSettle();
+
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    final editedRow = find.text('Edited frost');
+    await tester.scrollUntilVisible(editedRow, 200);
+    await tap(editedRow);
+    Finder back(String? value) => find.byWidgetPredicate(
+      (w) =>
+          w is SettingsRow && w.title == 'Back to Studio' && w.value == value,
+    );
+    Finder sliderReset(String label) => find.descendant(
+      of: find.ancestor(of: find.text(label), matching: find.byType(Row)).first,
+      matching: find.byTooltip('Back to Studio'),
+    );
+    Pipeline current() => settings.look.pipelines.single;
+
+    final baseColour = ListStyle.idOf(pipeline.baseOf(Brightness.dark)!);
+    await tap(back(baseColour));
+    expect(current().baseOf(Brightness.dark), pipeline.baseOf(Brightness.dark));
+    expect(current().baseOf(Brightness.light), const Color(0xFFBB7733));
+    expect(current().opacity, .8);
+    await tap(sliderReset('Opacity'));
+    expect(current().opacity, .46);
+    expect(settings.look.usersOf(current()), [Surface.bar]);
+
+    final controls = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(
+      find.text('1. Blur'),
+      160,
+      scrollable: controls,
+    );
+    await tap(find.text('1. Blur'));
+    await tap(sliderReset('Radius'));
+    expect(current().effects.first.number('radius'), 24);
+    expect(current().effects, hasLength(2));
+    expect(find.byTooltip('Back to default'), findsNothing);
+
+    await tester.scrollUntilVisible(back('Blur'), 160, scrollable: controls);
+    await tap(back('Blur'));
+    expect(current().effects, pipeline.effects);
+    expect(current().name, 'Edited frost');
+
+    await tester.scrollUntilVisible(back(null), -200, scrollable: controls);
+    await tap(back(null));
+    expect(settings.look, saved.copyWith(corners: 8));
+
+    await tester.runAsync(
+      () => settings.update(look: settings.look.using(Surface.head, null)),
+    );
+    tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+    await tester.pumpAndSettle();
+    final head = find.text('Top of screens');
+    await tester.scrollUntilVisible(head, -200);
+    await tap(head);
+    expect(find.text('No pipeline'), findsOneWidget);
+    await tap(back('Frost'));
+    expect(settings.look.pipelineOf(Surface.head), pipeline);
+
+    final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
+    expect(SettingsPreferences.appearance(prefs).look, settings.look);
   });
 
   testWidgets('a pipeline can be duplicated and edited independently', (

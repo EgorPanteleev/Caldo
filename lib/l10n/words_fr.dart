@@ -968,14 +968,15 @@ const Map<String, Object> fr = {
   'fx_pipeDuplicate': "Dupliquer la chaîne",
   'fx_pipeCopyName': "{name} (copie)",
   'fx_pipeRename': "Renommer la chaîne",
-  'fx_pipeOwn': "La sienne",
+  'fx_pipeNone': "Sans chaîne",
   'fx_pipeSave': "Enregistrer comme chaîne",
   'fx_pipeEdit': "Modifier la chaîne",
   'fx_pipeShared':
       "La couleur et les effets ci-dessous sont ceux de la chaîne : un changement ici atteint chaque surface qui l’utilise.",
   'fx_pipeAlso': "Aussi dessus",
-  'fx_pipeOwnColour': "Couleur propre à chaque surface",
-  'fx_pipeOwnOpacity': "Opacité propre à chaque surface",
+  'fx_pipeBaseColour': "Couleur de base",
+  'fx_pipeSurfaceColour': "Couleurs des surfaces",
+  'fx_pipeSurfaceOpacity': "Opacité des surfaces",
   'fx_pipeOrder':
       "Dessinés du premier au dernier : sur le verre par-dessus ce qui passe dessous, sur les écrans et panneaux par-dessus leur propre fond ; appuyez longuement sur un effet, puis faites-le glisser pour changer l’ordre.",
   'fx_pipeUsedBy': "Utilisée par",

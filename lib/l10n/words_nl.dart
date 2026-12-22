@@ -965,14 +965,15 @@ const Map<String, Object> nl = {
   'fx_pipeDuplicate': "Pijplijn dupliceren",
   'fx_pipeCopyName': "{name} (kopie)",
   'fx_pipeRename': "Pijplijn hernoemen",
-  'fx_pipeOwn': "Eigen",
+  'fx_pipeNone': "Geen pijplijn",
   'fx_pipeSave': "Opslaan als pijplijn",
   'fx_pipeEdit': "Pijplijn bewerken",
   'fx_pipeShared':
       "De kleur en effecten hieronder zijn van de pijplijn: een wijziging hier bereikt elk vlak dat hem gebruikt.",
   'fx_pipeAlso': "Ook erop",
-  'fx_pipeOwnColour': "Eigen kleur van elk vlak",
-  'fx_pipeOwnOpacity': "Eigen dekking van elk oppervlak",
+  'fx_pipeBaseColour': "Basiskleur",
+  'fx_pipeSurfaceColour': "Kleuren van de vlakken",
+  'fx_pipeSurfaceOpacity': "Dekking van de vlakken",
   'fx_pipeOrder':
       "Van eerste tot laatste getekend: op glas over wat eronder doorgaat, op schermen en panelen over hun eigen vulling; houd een effect ingedrukt en sleep het om de volgorde te wijzigen.",
   'fx_pipeUsedBy': "Gebruikt door",

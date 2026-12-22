@@ -944,14 +944,15 @@ const Map<String, Object> tr = {
   'fx_pipeDuplicate': "Hattı çoğalt",
   'fx_pipeCopyName': "{name} (kopya)",
   'fx_pipeRename': "Hattı yeniden adlandır",
-  'fx_pipeOwn': "Kendi",
+  'fx_pipeNone': "Hat yok",
   'fx_pipeSave': "Hat olarak kaydet",
   'fx_pipeEdit': "Hattı düzenle",
   'fx_pipeShared':
       "Aşağıdaki renk ve efektler hattındır: burada bir değişiklik onu kullanan her yüzeye ulaşır.",
   'fx_pipeAlso': "Onu da kullanan",
-  'fx_pipeOwnColour': "Her yüzeyin kendi rengi",
-  'fx_pipeOwnOpacity': "Her yüzeyin kendi opaklığı",
+  'fx_pipeBaseColour': "Temel renk",
+  'fx_pipeSurfaceColour': "Yüzey renkleri",
+  'fx_pipeSurfaceOpacity': "Yüzey opaklığı",
   'fx_pipeOrder':
       "Baştan sona çizilir: camda altından geçenin üstüne, ekran ve panellerde kendi dolgularının üstüne; sıralamayı değiştirmek için bir efekte basılı tutup sürükleyin.",
   'fx_pipeUsedBy': "Kullananlar",

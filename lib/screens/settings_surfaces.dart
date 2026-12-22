@@ -24,7 +24,10 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
     icon: icon,
     title: title,
     value: read(look),
-    stock: read(base),
+    resetLabel: _backTo(settings, s),
+    onReset: read(look) == read(base)
+        ? null
+        : () => settings.update(look: write(settings.shownLook, read(base))),
     least: least,
     most: most,
     divisions: divisions,
@@ -166,7 +169,10 @@ List<Widget> _pipelines(BuildContext context, SettingsProvider settings, S s) {
             final name = await _namePipeline(context);
             if (name == null || !context.mounted) return;
             final look = settings.shownLook;
-            final pipeline = Pipeline(id: look.nextPipelineId, name: name);
+            final pipeline = Pipeline(
+              id: look.nextPipelineId(base: settings.baseLook),
+              name: name,
+            );
             await settings.update(look: look.withPipeline(pipeline));
             if (context.mounted) _openPipeline(context, pipeline);
           },
@@ -322,6 +328,9 @@ String _effectsLine(S s, List<Effect> effects) => effects.isEmpty
     ? s.fx('none')
     : effects.map((e) => e.kind.label(s)).join(' → ');
 
+String _pipelineColourLabel(S s, Color? colour) =>
+    colour == null ? s.fx('pipeSurfaceColour') : ListStyle.idOf(colour);
+
 /// One surface: the pipeline it uses, if any, its colour for the theme in
 /// force, picked and at an opacity, then its effects — a blur among them
 /// makes it a glass — as Blur my Shell's pipelines are: a run
@@ -424,6 +433,8 @@ class _SurfacePage extends StatelessWidget {
     final s = S.of(context);
     final look = settings.shownLook;
     final pipeline = look.pipelineOf(surface);
+    final base = settings.baseLook;
+    final savedPipeline = base.pipelineOf(surface);
     final others = pipeline == null
         ? const <Surface>[]
         : [...look.usersOf(pipeline).where((u) => u != surface)];
@@ -442,7 +453,7 @@ class _SurfacePage extends StatelessWidget {
           SettingsRow(
             icon: _pipelineIcon,
             title: s.fx('pipeline'),
-            value: pipeline?.name ?? s.fx('pipeOwn'),
+            value: pipeline?.name ?? s.fx('pipeNone'),
             trailing: pipeline == null
                 ? null
                 : IconButton(
@@ -460,7 +471,7 @@ class _SurfacePage extends StatelessWidget {
                 title: s.fx('pipeline'),
                 selected: pipeline?.id ?? 0,
                 options: [
-                  Option(0, s.fx('pipeOwn'), icon: _surfaceIcons[surface]),
+                  Option(0, s.fx('pipeNone'), icon: _surfaceIcons[surface]),
                   for (final p in look.pipelines)
                     Option(
                       p.id,
@@ -473,13 +484,19 @@ class _SurfacePage extends StatelessWidget {
               if (picked == null) return;
               final now = settings.shownLook;
               settings.update(
-                look: now.using(
-                  surface,
-                  now.pipelines.where((p) => p.id == picked).firstOrNull,
-                ),
+                look: now.using(surface, now.pipelineById(picked)),
               );
             },
           ),
+          if (pipeline?.id != savedPipeline?.id)
+            SettingsRow(
+              icon: Icons.restart_alt_rounded,
+              title: _backTo(settings, s),
+              value: savedPipeline?.name ?? s.fx('pipeNone'),
+              onTap: () => settings.update(
+                look: settings.shownLook.withAssignmentOf(base, surface),
+              ),
+            ),
           if (pipeline == null)
             SettingsRow(
               icon: Icons.save_alt_rounded,
@@ -499,6 +516,7 @@ class _SurfacePage extends StatelessWidget {
                       AppTheme.of(context),
                       brightness,
                     ),
+                    base: settings.baseLook,
                   ),
                 );
               },
@@ -508,9 +526,7 @@ class _SurfacePage extends StatelessWidget {
     ];
   }
 
-  /// Its colour: picked, at an opacity, and back to as built —
-  /// or, on a pipeline with a base, back to its own. Set for the theme in
-  /// force, as the palette has one of each.
+  /// The colour and opacity controls edit the surface or its shared pipeline.
   List<Widget> _colour(BuildContext context, SettingsProvider settings) {
     final s = S.of(context);
     final p = AppTheme.of(context);
@@ -520,13 +536,20 @@ class _SurfacePage extends StatelessWidget {
     final colour = look.colourIn(surface, p, brightness);
     final stock = look.stockIn(surface, p, brightness);
     final base = settings.baseLook;
+    final savedPipeline = pipeline == null
+        ? null
+        : base.pipelineById(pipeline.id);
+    final canRestore = pipeline == null || savedPipeline != null;
     final projectDefault = surface == Surface.subchatLines;
     String label(Look from, Color drawn) =>
         projectDefault && from.colourOf(surface, brightness) == null
         ? s.fx('subchatProjectColour')
         : ListStyle.idOf(drawn);
-    // Where the way back goes: the preset's colour, else as built.
-    final back = base.colourOf(surface, brightness) ?? stock;
+    final back = base.colourIn(
+      surface,
+      AppTheme.paletteFor(brightness, base),
+      brightness,
+    );
     final set = !look.colourAs(base, surface, brightness);
     Look lookWith(Color c) => settings.shownLook.withColour(
       surface,
@@ -540,6 +563,24 @@ class _SurfacePage extends StatelessWidget {
           ? null
           : c,
     );
+    VoidCallback? restoreOpacity() {
+      if (pipeline == null) {
+        return colour.a == back.a
+            ? null
+            : () => settings.update(
+                look: lookWith(colour.withValues(alpha: back.a)),
+              );
+      }
+      if (savedPipeline == null || pipeline.opacity == savedPipeline.opacity) {
+        return null;
+      }
+      return () => settings.update(
+        look: settings.shownLook.withPipeline(
+          pipeline.copyWith(opacity: () => savedPipeline.opacity),
+        ),
+      );
+    }
+
     return [
       _Group(
         label: s.fx('colour').toUpperCase(),
@@ -581,7 +622,8 @@ class _SurfacePage extends StatelessWidget {
               icon: Icons.opacity_rounded,
               title: s.fx('p_opacity'),
               value: colour.a,
-              stock: back.a,
+              resetLabel: _backTo(settings, s),
+              onReset: restoreOpacity(),
               most: 1,
               divisions: 100,
               reads: (v) => '${(v * 100).round()}%',
@@ -590,11 +632,13 @@ class _SurfacePage extends StatelessWidget {
               onKeep: (v) =>
                   settings.update(look: lookWith(colour.withValues(alpha: v))),
             ),
-          if (pipeline == null)
+          if (canRestore)
             SettingsRow(
               icon: Icons.restart_alt_rounded,
               title: _backTo(settings, s),
-              value: label(base, back),
+              value: savedPipeline == null
+                  ? label(base, back)
+                  : _pipelineColourLabel(s, savedPipeline.baseOf(brightness)),
               onTap: set
                   ? () => settings.update(
                       look: settings.shownLook.withColourOf(
@@ -604,20 +648,6 @@ class _SurfacePage extends StatelessWidget {
                       ),
                     )
                   : null,
-            )
-          else
-            SettingsRow(
-              icon: Icons.restart_alt_rounded,
-              title: s.fx('pipeOwnColour'),
-              onTap: pipeline.baseOf(brightness) == null
-                  ? null
-                  : () => settings.update(
-                      look: settings.shownLook.withColour(
-                        surface,
-                        brightness,
-                        null,
-                      ),
-                    ),
             ),
         ],
       ),
@@ -677,9 +707,12 @@ class _SurfacePage extends StatelessWidget {
     final s = S.of(context);
     final look = settings.shownLook;
     final effects = look.effectsOf(surface);
-    final onPipeline = look.pipelineOf(surface) != null;
+    final pipeline = look.pipelineOf(surface);
     final glass = look.glassOf(surface);
     final base = settings.baseLook;
+    final savedEffects = pipeline == null
+        ? base.effectsOf(surface)
+        : base.pipelineById(pipeline.id)?.effects;
     final glasses = [
       for (final other in Surface.withEffects)
         if (look.glassOf(other)) other,
@@ -697,20 +730,20 @@ class _SurfacePage extends StatelessWidget {
         children: [
           _EffectRun(
             effects: effects,
+            savedEffects: savedEffects,
+            resetLabel: _backTo(settings, s),
             onTry: (list) => settings.tryLook(lookWith(list)),
             onKeep: (list) => settings.update(look: lookWith(list)),
           ),
         ],
       ),
-      // On a pipeline there is nothing of its own to go back to, and the
-      // rest are put on it from the pipeline's page.
-      if (!onPipeline)
+      if (savedEffects != null)
         _Group(
           children: [
             // One without a blur has its effects drawn over its own
             // painting, not over what is under: copied there, they
             // would change what it is.
-            if (glass)
+            if (pipeline == null && glass)
               SettingsRow(
                 icon: Icons.copy_all_rounded,
                 title: s.fx('everywhere'),
@@ -733,7 +766,7 @@ class _SurfacePage extends StatelessWidget {
             SettingsRow(
               icon: Icons.restart_alt_rounded,
               title: _backTo(settings, s),
-              value: _effectsLine(s, base.effectsOf(surface)),
+              value: _effectsLine(s, savedEffects),
               onTap: look.effectsAs(base, surface)
                   ? null
                   : () => settings.update(
@@ -764,9 +797,12 @@ class _PipelinePage extends StatelessWidget {
       builder: (context, _) {
         final s = S.of(context);
         final look = settings.shownLook;
-        final pipeline = look.pipelines.where((p) => p.id == id).firstOrNull;
+        final pipeline = look.pipelineById(id);
         // Deleted, while the page goes.
         if (pipeline == null) return const AppScaffold(body: SizedBox());
+        final base = settings.baseLook;
+        final savedPipeline = base.pipelineById(id);
+        final resetLabel = _backTo(settings, s);
         final users = look.usersOf(pipeline);
         void tryIt(Pipeline p) =>
             settings.tryLook(settings.shownLook.withPipeline(p));
@@ -783,6 +819,19 @@ class _PipelinePage extends StatelessWidget {
               children: [
                 _Group(
                   children: [
+                    if (savedPipeline != null)
+                      SettingsRow(
+                        icon: Icons.restart_alt_rounded,
+                        title: resetLabel,
+                        onTap: look == look.withPipelineOf(base, id)
+                            ? null
+                            : () => settings.update(
+                                look: settings.shownLook.withPipelineOf(
+                                  base,
+                                  id,
+                                ),
+                              ),
+                      ),
                     SettingsRow(
                       icon: Icons.edit_outlined,
                       title: s.fx('pipeRename'),
@@ -806,12 +855,10 @@ class _PipelinePage extends StatelessWidget {
                         );
                         if (name == null || !context.mounted) return;
                         final saved = settings.look;
-                        final source = saved.pipelines
-                            .where((p) => p.id == id)
-                            .firstOrNull;
+                        final source = saved.pipelineById(id);
                         if (source == null) return;
                         final copy = source.copyAs(
-                          id: saved.nextPipelineId,
+                          id: saved.nextPipelineId(base: settings.baseLook),
                           name: name,
                         );
                         await settings.update(look: saved.withPipeline(copy));
@@ -820,7 +867,14 @@ class _PipelinePage extends StatelessWidget {
                     ),
                   ],
                 ),
-                ..._colour(context, pipeline, tryIt, keep),
+                _colour(
+                  context,
+                  pipeline,
+                  savedPipeline,
+                  resetLabel,
+                  tryIt,
+                  keep,
+                ),
                 _Group(
                   label: s.fx('effects').toUpperCase(),
                   footnote: [
@@ -830,9 +884,25 @@ class _PipelinePage extends StatelessWidget {
                   children: [
                     _EffectRun(
                       effects: pipeline.effects,
+                      savedEffects: savedPipeline?.effects,
+                      resetLabel: resetLabel,
                       onTry: (list) => tryIt(pipeline.copyWith(effects: list)),
                       onKeep: (list) => keep(pipeline.copyWith(effects: list)),
                     ),
+                    if (savedPipeline != null)
+                      SettingsRow(
+                        icon: Icons.restart_alt_rounded,
+                        title: resetLabel,
+                        value: _effectsLine(s, savedPipeline.effects),
+                        onTap:
+                            listEquals(pipeline.effects, savedPipeline.effects)
+                            ? null
+                            : () => keep(
+                                pipeline.copyWith(
+                                  effects: savedPipeline.effects,
+                                ),
+                              ),
+                      ),
                   ],
                 ),
                 _Group(
@@ -882,11 +952,11 @@ class _PipelinePage extends StatelessWidget {
     );
   }
 
-  /// Its base colour for the theme in force, or none, and the opacity it
-  /// is laid at, or each surface's own.
-  List<Widget> _colour(
+  Widget _colour(
     BuildContext context,
     Pipeline pipeline,
+    Pipeline? saved,
+    String resetLabel,
     ValueChanged<Pipeline> tryIt,
     ValueChanged<Pipeline> keep,
   ) {
@@ -894,70 +964,67 @@ class _PipelinePage extends StatelessWidget {
     final p = AppTheme.of(context);
     final brightness = Theme.of(context).brightness;
     final base = pipeline.baseOf(brightness);
-    // Shown, while each surface keeps its own, where the head's colour is
-    // laid as built. Any value picked is the pipeline's, 65% too.
+    final savedColour = saved?.baseOf(brightness);
     final fill = Surface.head.fill;
     Pipeline withOpacity(double? v) => pipeline.copyWith(opacity: () => v);
-    return [
-      _Group(
-        label: s.fx('colour').toUpperCase(),
-        footnote: [
-          s.fx(brightness == Brightness.dark ? 'colourDark' : 'colourLight'),
-          s.fx('pipeOpacity'),
-        ].join(' '),
-        children: [
-          SettingsRow(
-            leading: Container(
-              width: 22,
-              height: 22,
-              decoration: BoxDecoration(
-                color: base,
-                shape: BoxShape.circle,
-                border: Border.all(color: p.border),
-              ),
+    return _Group(
+      label: s.fx('colour').toUpperCase(),
+      footnote: [
+        s.fx(brightness == Brightness.dark ? 'colourDark' : 'colourLight'),
+        s.fx('pipeOpacity'),
+      ].join(' '),
+      children: [
+        SettingsRow(
+          leading: Container(
+            width: 22,
+            height: 22,
+            decoration: BoxDecoration(
+              color: base,
+              shape: BoxShape.circle,
+              border: Border.all(color: p.border),
             ),
-            title: s.fx('colour'),
-            value: base == null ? s.fx('pipeOwnColour') : ListStyle.idOf(base),
-            onTap: () async {
-              final id = await showCustomColourSheet(
-                context,
-                start: base ?? p.panel,
-              );
-              final rgb = id == null
-                  ? null
-                  : int.tryParse(id.substring(1), radix: 16);
-              if (rgb == null) return;
-              keep(pipeline.withBase(brightness, Color(0xFF000000 | rgb)));
-            },
           ),
-          _LookSlider(
-            icon: Icons.opacity_rounded,
-            title: s.fx('p_opacity'),
-            value: pipeline.opacity ?? fill,
-            stock: fill,
-            most: 1,
-            divisions: 100,
-            reads: (v) => '${(v * 100).round()}%',
-            onTry: (v) => tryIt(withOpacity(v)),
-            onKeep: (v) => keep(withOpacity(v)),
-          ),
+          title: s.fx('pipeBaseColour'),
+          value: _pipelineColourLabel(s, base),
+          onTap: () async {
+            final id = await showCustomColourSheet(
+              context,
+              start: base ?? p.panel,
+            );
+            final rgb = id == null
+                ? null
+                : int.tryParse(id.substring(1), radix: 16);
+            if (rgb == null) return;
+            keep(pipeline.withBase(brightness, Color(0xFF000000 | rgb)));
+          },
+        ),
+        if (saved != null)
           SettingsRow(
             icon: Icons.restart_alt_rounded,
-            title: s.fx('pipeOwnOpacity'),
-            onTap: pipeline.opacity == null
+            title: resetLabel,
+            value: _pipelineColourLabel(s, savedColour),
+            onTap: base == savedColour
                 ? null
-                : () => keep(withOpacity(null)),
+                : () => keep(pipeline.withBase(brightness, savedColour)),
           ),
-          SettingsRow(
-            icon: Icons.restart_alt_rounded,
-            title: s.fx('pipeOwnColour'),
-            onTap: base == null
-                ? null
-                : () => keep(pipeline.withBase(brightness, null)),
-          ),
-        ],
-      ),
-    ];
+        _LookSlider(
+          icon: Icons.opacity_rounded,
+          title: s.fx('p_opacity'),
+          value: pipeline.opacity ?? fill,
+          resetLabel: resetLabel,
+          onReset: saved == null || pipeline.opacity == saved.opacity
+              ? null
+              : () => keep(withOpacity(saved.opacity)),
+          most: 1,
+          divisions: 100,
+          reads: (v) => pipeline.opacity == null
+              ? s.fx('pipeSurfaceOpacity')
+              : '${(v * 100).round()}%',
+          onTry: (v) => tryIt(withOpacity(v)),
+          onKeep: (v) => keep(withOpacity(v)),
+        ),
+      ],
+    );
   }
 }
 
@@ -966,12 +1033,16 @@ class _PipelinePage extends StatelessWidget {
 /// for its settings or taken out — a surface's own, or a pipeline's.
 class _EffectRun extends StatefulWidget {
   final List<Effect> effects;
+  final List<Effect>? savedEffects;
+  final String resetLabel;
 
   /// The run while a slider moves, and as kept.
   final ValueChanged<List<Effect>> onTry, onKeep;
 
   const _EffectRun({
     required this.effects,
+    required this.savedEffects,
+    required this.resetLabel,
     required this.onTry,
     required this.onKeep,
   });
@@ -997,6 +1068,18 @@ class _EffectRunState extends State<_EffectRun> {
   Widget build(BuildContext context) {
     final s = S.of(context);
     final effects = widget.effects;
+    // Effects have no saved ID. Match repeated kinds in their run order.
+    final savedByKind = <EffectKind, List<Effect>>{};
+    for (final effect in widget.savedEffects ?? const <Effect>[]) {
+      (savedByKind[effect.kind] ??= []).add(effect);
+    }
+    final matches = [
+      for (final effect in effects)
+        switch (savedByKind[effect.kind]) {
+          final saved? when saved.isNotEmpty => saved.removeAt(0),
+          _ => null,
+        },
+    ];
     void keep(List<Effect> list) => widget.onKeep(list);
     if (_reveal && _open! < effects.length) {
       _reveal = false;
@@ -1045,6 +1128,8 @@ class _EffectRunState extends State<_EffectRun> {
                   key: ValueKey((i, effects[i].kind)),
                   index: i,
                   effect: effects[i],
+                  saved: matches[i],
+                  resetLabel: widget.resetLabel,
                   open: _open == i,
                   firstControlKey: _open == i ? _firstControl : null,
                   onToggle: () => _show(_open == i ? null : i),
@@ -1102,6 +1187,8 @@ Future<EffectKind?> _pickEffect(BuildContext context) {
 class _EffectTile extends StatelessWidget {
   final int index;
   final Effect effect;
+  final Effect? saved;
+  final String resetLabel;
   final bool open;
   final Key? firstControlKey;
   final VoidCallback onToggle;
@@ -1112,6 +1199,8 @@ class _EffectTile extends StatelessWidget {
     super.key,
     required this.index,
     required this.effect,
+    required this.saved,
+    required this.resetLabel,
     required this.open,
     required this.firstControlKey,
     required this.onToggle,
@@ -1160,6 +1249,16 @@ class _EffectTile extends StatelessWidget {
                           color: p.muted,
                         ),
                       ),
+                    if (saved case final baseline? when baseline != effect)
+                      IconButton(
+                        tooltip: resetLabel,
+                        icon: Icon(
+                          Icons.undo_rounded,
+                          size: 20,
+                          color: p.muted,
+                        ),
+                        onPressed: () => onKeep(baseline),
+                      ),
                     IconButton(
                       tooltip: s.remove,
                       icon: Icon(Icons.close_rounded, size: 20, color: p.muted),
@@ -1194,6 +1293,7 @@ class _EffectTile extends StatelessWidget {
     final p = AppTheme.of(context);
     final title = param.label(s);
     final value = effect[param.key];
+    final baseline = saved?[param.key];
     String reads(double v) => param.type == ParamType.whole
         ? '${v.round()}${param.unit}'
         : param.most - param.least > 4
@@ -1205,7 +1305,10 @@ class _EffectTile extends StatelessWidget {
           icon: Icons.tune_rounded,
           title: title,
           value: (value as num).toDouble(),
-          stock: (param.stock as num).toDouble(),
+          resetLabel: resetLabel,
+          onReset: baseline == null || baseline == value
+              ? null
+              : () => onKeep(effect.withValue(param.key, baseline)),
           least: param.least,
           most: param.most,
           divisions: param.divisions,
@@ -1279,7 +1382,14 @@ class _EffectTile extends StatelessWidget {
               icon: Icons.opacity_rounded,
               title: s.fx('p_opacity'),
               value: colour.a,
-              stock: Color(param.stock as int).a,
+              resetLabel: resetLabel,
+              onReset: switch (baseline) {
+                final int argb when (argb >>> 24) != (value >>> 24) =>
+                  () => onKeep(
+                    effect.withValue(param.key, withAlpha(Color(argb).a)),
+                  ),
+                _ => null,
+              },
               most: 1,
               divisions: 100,
               reads: (v) => '${(v * 100).round()}%',
@@ -1334,11 +1444,13 @@ Future<String?> _pickPicture() async {
 }
 
 /// One number of the look on a slider: put in force as it moves
-/// ([onTry]), kept when let go ([onKeep]), with a way back to as built.
+/// ([onTry]), kept when let go ([onKeep]), with a preset restore.
 class _LookSlider extends StatelessWidget {
   final IconData icon;
   final String title;
-  final double value, stock, least, most;
+  final double value, least, most;
+  final String resetLabel;
+  final VoidCallback? onReset;
   final int? divisions;
   final String Function(double) reads;
   final ValueChanged<double> onTry;
@@ -1348,7 +1460,8 @@ class _LookSlider extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.value,
-    required this.stock,
+    required this.resetLabel,
+    required this.onReset,
     this.least = 0,
     required this.most,
     this.divisions,
@@ -1360,52 +1473,59 @@ class _LookSlider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    final moved = value != stock;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 8, 2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              SizedBox(width: 24, child: Icon(icon, size: 21, color: p.muted)),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    color: p.text,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
+          LayoutBuilder(
+            builder: (context, box) => Row(
+              children: [
+                SizedBox(
+                  width: 24,
+                  child: Icon(icon, size: 21, color: p.muted),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      color: p.text,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
-              ),
-              Text(
-                reads(value),
-                style: TextStyle(
-                  color: moved ? p.text : p.muted,
-                  fontSize: 13,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: box.maxWidth * .4),
+                  child: Text(
+                    reads(value),
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                      color: onReset != null ? p.text : p.muted,
+                      fontSize: 13,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 ),
-              ),
-              // Its room kept while there is nothing to undo, so the
-              // reading does not jump.
-              SizedBox(
-                width: 44,
-                height: 44,
-                child: moved
-                    ? IconButton(
-                        icon: Icon(
-                          Icons.undo_rounded,
-                          size: 20,
-                          color: p.muted,
-                        ),
-                        tooltip: S.of(context).lookReset,
-                        onPressed: () => onKeep(stock),
-                      )
-                    : null,
-              ),
-            ],
+                // Reserve the button's room so the reading does not jump.
+                SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: onReset != null
+                      ? IconButton(
+                          icon: Icon(
+                            Icons.undo_rounded,
+                            size: 20,
+                            color: p.muted,
+                          ),
+                          tooltip: resetLabel,
+                          onPressed: onReset,
+                        )
+                      : null,
+                ),
+              ],
+            ),
           ),
           Padding(
             padding: const EdgeInsets.only(

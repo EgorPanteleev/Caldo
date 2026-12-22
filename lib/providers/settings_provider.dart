@@ -208,17 +208,28 @@ class SettingsProvider extends ChangeNotifier {
   Iterable<LookPreset> get _allPresets =>
       _presets.followedBy(LookPreset.builtIn);
 
-  /// The preset the app is drawn as, if any.
-  LookPreset? get presetInForce => _allPresets
-      .where((p) => p.matches(_themeMode, _accent, _look))
-      .firstOrNull;
+  LookPreset? get _namedBase {
+    final name = _baseName;
+    return name == null
+        ? null
+        : _allPresets.where((preset) => preset.name == name).firstOrNull;
+  }
 
-  /// The preset Appearance's ways back go back to: the one the app is
-  /// drawn as, else the one last put in force or saved, however changed
-  /// since. None goes back to as built.
-  LookPreset? get basePreset =>
-      presetInForce ??
-      _allPresets.where((p) => p.name == _baseName).firstOrNull;
+  /// Older settings may match a preset without recording its name.
+  LookPreset? get _matchingPreset =>
+      _allPresets.where(_matchesAppearance).firstOrNull;
+
+  bool _matchesAppearance(LookPreset preset) =>
+      preset.matches(_themeMode, _accent, _look);
+
+  LookPreset? get presetInForce => switch (basePreset) {
+    final preset? when _matchesAppearance(preset) => preset,
+    _ => null,
+  };
+
+  /// Edits can happen to match another preset. Only choosing or saving it
+  /// changes the restore target.
+  LookPreset? get basePreset => _namedBase ?? _matchingPreset;
 
   /// The look a way back in Appearance puts back: [basePreset]'s, else as
   /// built.
@@ -257,13 +268,12 @@ class SettingsProvider extends ChangeNotifier {
 
   /// Puts [preset]'s theme, accent and look in force.
   Future<void> applyPreset(LookPreset preset) async {
-    // After: [update] holds the one in force before it.
+    await _keepBase(preset.name);
     await update(
       themeMode: preset.themeMode,
       accent: preset.accent,
       look: preset.look,
     );
-    await _keepBase(preset.name);
   }
 
   /// Names [preset] [name]; one already of that name gives way to it.
@@ -291,7 +301,8 @@ class SettingsProvider extends ChangeNotifier {
   /// before anything changes it: one put in force before this was kept
   /// is known only while it still matches.
   Future<void> _holdBase() async {
-    if (presetInForce case final preset? when preset.name != _baseName) {
+    if (_namedBase != null) return;
+    if (_matchingPreset case final preset?) {
       await _keepBase(preset.name);
     }
   }

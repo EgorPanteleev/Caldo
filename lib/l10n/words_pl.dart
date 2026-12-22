@@ -1014,14 +1014,15 @@ const Map<String, Object> pl = {
   'fx_pipeDuplicate': "Duplikuj potok",
   'fx_pipeCopyName': "{name} (kopia)",
   'fx_pipeRename': "Zmień nazwę potoku",
-  'fx_pipeOwn': "Własny",
+  'fx_pipeNone': "Bez potoku",
   'fx_pipeSave': "Zapisz jako potok",
   'fx_pipeEdit': "Edytuj potok",
   'fx_pipeShared':
       "Kolor i efekty poniżej należą do potoku: zmiana tutaj dociera do każdej powierzchni, która go używa.",
   'fx_pipeAlso': "Też na nim",
-  'fx_pipeOwnColour': "Własny kolor każdej powierzchni",
-  'fx_pipeOwnOpacity': "Własne krycie każdej powierzchni",
+  'fx_pipeBaseColour': "Kolor bazowy",
+  'fx_pipeSurfaceColour': "Kolory powierzchni",
+  'fx_pipeSurfaceOpacity': "Krycie powierzchni",
   'fx_pipeOrder':
       "Rysowane od pierwszego do ostatniego: na szkle na tym, co pod nim, na ekranach i panelach na ich własnym wypełnieniu; naciśnij i przytrzymaj efekt, a następnie przeciągnij go, aby zmienić kolejność.",
   'fx_pipeUsedBy': "Używają",
