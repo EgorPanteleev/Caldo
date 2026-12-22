@@ -332,15 +332,12 @@ class TalkFeed extends ChangeNotifier {
         if (_closed) return;
         if (rows.isNotEmpty) _before = rows.last['seq'] as int;
         _historyComplete = rows.length < limit;
-        final first = !loaded;
         loaded = true;
         if (before != null) _wantOlder = false;
-        var discarded = false;
         if (before == null && _cachedIds.isNotEmpty) {
           final fetched = rows.map((row) => row['id']).toSet();
           _cachedIds.removeWhere(fetched.contains);
-          discarded = _cachedIds.isNotEmpty;
-          if (discarded) _transcript.discardHistory(_cachedIds);
+          if (_cachedIds.isNotEmpty) _transcript.discardHistory(_cachedIds);
           _cachedIds.clear();
         }
         // The saved page can contain an older version of an item heard
@@ -362,10 +359,11 @@ class TalkFeed extends ChangeNotifier {
         _take(
           apply,
           history: true,
-          announce: !first && !reactionsChanged && !discarded,
+          announce: before != null && !reactionsChanged,
         );
         if (before == null) _writeCache();
-        if (first || reactionsChanged || discarded) notifyListeners();
+        // The first page can confirm a cached window without changing a row.
+        if (before == null || reactionsChanged) notifyListeners();
       }
     } catch (_) {
       // Resume at the same page on the next poll, or the next scroll.

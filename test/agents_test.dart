@@ -23,6 +23,7 @@ import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/attachments.dart';
+import 'package:caldo/services/chat_cache.dart';
 import 'package:caldo/services/chat_unread.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart' show Effect, EffectKind, Surface;
@@ -2204,11 +2205,12 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       WidgetTester tester,
       TalkFeed feed, {
       required int unread,
+      ChatUnread? counts,
     }) async {
       tester.view.physicalSize = const Size(390, 700);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final counts = ChatUnread(() {})..set(feed.chat, unread);
+      counts ??= ChatUnread(() {})..set(feed.chat, unread);
       await tester.pumpWidget(
         MaterialApp(
           locale: const Locale('en'),
@@ -2230,6 +2232,138 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       );
       await tester.pumpAndSettle();
       return counts;
+    }
+
+    for (final cacheStartsAt in [0, 20]) {
+      testWidgets(
+        'disk history starting at $cacheStartsAt uses the saved marker while the count is pending',
+        (tester) async {
+          const chat = 'cold';
+          final seenKey = ChatUnread.seenKey(chat);
+          SharedPreferences.setMockInitialValues({seenKey: 9});
+          final countRequested = Completer<void>.sync();
+          final countReply = Completer<void>.sync();
+          final historyReply = Completer<void>.sync();
+          final counts = ChatUnread();
+          late Future<void> counting;
+          late TalkFeed feed;
+          await tester.runAsync(() async {
+            final root = await Directory.systemTemp.createTemp(
+              'caldo-cold-unread',
+            );
+            final disk = ChatHistoryCache(root: Future.value(root.path));
+            final client = SupabaseClient(
+              'https://cache.invalid',
+              'anon',
+              authOptions: const AuthClientOptions(autoRefreshToken: false),
+              realtimeClientOptions: RealtimeClientOptions(
+                transport: (_, _) => throw StateError('Realtime unavailable'),
+              ),
+              httpClient: MockClient((request) async {
+                final List<Object> rows;
+                switch (request.url.pathSegments.last) {
+                  case 'chat_unread_counts':
+                    countRequested.complete();
+                    await countReply.future;
+                    rows = [
+                      {'chat_id': chat, 'unread': 35},
+                    ];
+                  case 'chat_items':
+                    await historyReply.future;
+                    rows = [
+                      for (var i = 44; i >= 0; i--)
+                        {
+                          'id': 'm$i',
+                          'seq': i,
+                          'kind': 'text',
+                          'body': said(i).body,
+                          'at': said(i).at!.toIso8601String(),
+                        },
+                    ];
+                  default:
+                    rows = [];
+                }
+                return http.Response(
+                  jsonEncode(rows),
+                  200,
+                  headers: {'content-type': 'application/json'},
+                  request: request,
+                );
+              }),
+            );
+            await client.auth.recoverSession(
+              jsonEncode({
+                'access_token': 'token',
+                'token_type': 'bearer',
+                'user': {'id': 'me'},
+              }),
+            );
+            final owner = chatCacheOwner(client)!;
+            await disk.rememberItems(owner, chat, [
+              for (var i = cacheStartsAt; i < 40; i++) said(i),
+            ]);
+            counting = counts.update(client, [
+              Chat(
+                id: chat,
+                agent: 'claude',
+                state: ChatState.idle,
+                updatedAt: DateTime.utc(2026, 12, 8, 9),
+              ),
+            ]);
+            await countRequested.future.timeout(const Duration(seconds: 5));
+            feed = TalkFeed(
+              client,
+              chat,
+              client.channel('chat:$chat'),
+              () {},
+              photoReady: () async {},
+              disk: disk,
+            );
+            addTearDown(() async {
+              feed.dispose();
+              if (!historyReply.isCompleted) historyReply.complete();
+              countReply.complete();
+              await counting;
+              await client.dispose();
+              await disk.readItems(owner, chat);
+              await root.delete(recursive: true);
+            });
+            await feed.cacheReady;
+          });
+
+          expect(counts.unreadOf(chat), 0);
+          expect(feed.hasCachedHistory, isTrue);
+          await open(tester, feed, unread: 0, counts: counts);
+          final first = cacheStartsAt == 0 ? 10 : 20;
+          final marker = find.text('${40 - first} new since you left');
+          expect(marker, findsOneWidget);
+          expect(tester.getTopLeft(marker).dy, lessThan(60));
+          expect(find.textContaining('Message $first'), findsOneWidget);
+          expect(find.textContaining('Message 39').hitTestable(), findsNothing);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump();
+          final prefs = await SharedPreferences.getInstance();
+          if (cacheStartsAt == 0) {
+            expect(prefs.getInt(seenKey), inInclusiveRange(10, 20));
+            return;
+          }
+
+          // The cached window is missing the earliest unread items.
+          expect(prefs.getInt(seenKey), 9);
+          await open(tester, feed, unread: 0, counts: counts);
+          await tester.runAsync(() async {
+            historyReply.complete();
+            await feed.readBack(pages: 0);
+          });
+          await tester.pumpAndSettle();
+          expect(find.text('35 new since you left'), findsOneWidget);
+          expect(find.textContaining('Message 10'), findsOneWidget);
+          expect(find.textContaining('Message 44').hitTestable(), findsNothing);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump();
+          expect(prefs.getInt(seenKey), inInclusiveRange(10, 20));
+        },
+      );
     }
 
     testWidgets('a chat opens at its first unread message', (tester) async {
