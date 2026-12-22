@@ -23,7 +23,7 @@ void main() {
   final linux = TargetPlatformVariant.only(TargetPlatform.linux);
 
   setUpAll(() async {
-    initTestDatabase();
+    await initTestDatabase();
     await initializeDateFormatting();
   });
 

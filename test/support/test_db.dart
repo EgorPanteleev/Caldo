@@ -5,16 +5,23 @@ import 'package:caldo/db/sync_store.dart';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/task_provider.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// Points sqflite at the host's sqlite and at a directory of this suite's
 /// own, so test files running in parallel never share a database file.
-void initTestDatabase() {
+Future<void> initTestDatabase() async {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
-  databaseFactory.setDatabasesPath(
-    Directory.systemTemp.createTempSync('caldo_test').path,
-  );
+  final directory = await Directory.systemTemp.createTemp('caldo_test');
+  addTearDown(() async {
+    await AppDatabase.instance.close();
+    await for (final entry in directory.list(followLinks: false)) {
+      await entry.delete();
+    }
+    await directory.delete();
+  });
+  await databaseFactory.setDatabasesPath(directory.path);
 }
 
 /// Deletes the on-disk test database so each test starts from the schema the

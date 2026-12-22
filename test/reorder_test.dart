@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/test_db.dart';
 
 void main() {
-  initTestDatabase();
+  setUpAll(initTestDatabase);
 
   final day = dayOf(DateTime.now().add(const Duration(days: 3)));
 

@@ -67,6 +67,8 @@ void main() {
       expect(cloud.downloads, isEmpty);
       expect(cloud.objects, hasLength(2001));
     },
+    // The full inventory checkpoints thousands of references on disk.
+    timeout: const Timeout(Duration(minutes: 2)),
   );
 
   test(

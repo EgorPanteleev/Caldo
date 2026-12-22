@@ -31,7 +31,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
-    initTestDatabase();
+    await initTestDatabase();
     await initializeDateFormatting();
   });
 
