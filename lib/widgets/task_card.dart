@@ -31,6 +31,7 @@ class TaskCard extends StatelessWidget {
   /// Out here because a card being carried is backed in its own shape, and
   /// two places guessing at the same rectangle would drift.
   static const margin = EdgeInsets.fromLTRB(16, 0, 16, 8);
+  static const scheduleMargin = EdgeInsets.fromLTRB(8, 0, 8, 8);
 
   /// As Settings › Appearance › Surfaces cuts them; 14 as built.
   static double get radius => Look.current.corners;
@@ -113,6 +114,8 @@ class TaskCard extends StatelessWidget {
   /// The padding inside a card, and a dense one's.
   static const _inside = EdgeInsets.fromLTRB(14, 12, 14, 12);
   static const _insideDense = EdgeInsets.fromLTRB(14, 9, 14, 9);
+  static const _scheduleInside = EdgeInsets.fromLTRB(6, 6, 8, 6);
+  static const _scheduleTitleGap = 4.0;
 
   /// Schedule shows only the details beyond its day heading.
   String _subtitle(S s, bool h24, String? parent) {
@@ -231,7 +234,7 @@ class TaskCard extends StatelessWidget {
       return Row(
         children: [
           tick,
-          SizedBox(width: schedule ? 4 : 14),
+          SizedBox(width: schedule ? _scheduleTitleGap : 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -353,7 +356,7 @@ class TaskCard extends StatelessWidget {
         ? AnimatedContainer(
             duration: _settle,
             curve: Curves.easeOut,
-            padding: const EdgeInsets.fromLTRB(6, 6, 8, 6),
+            padding: _scheduleInside,
             decoration: BoxDecoration(
               color: picked ? p.panelHi : Colors.transparent,
               borderRadius: BorderRadius.circular(radius),
@@ -988,7 +991,15 @@ class HolidayCard extends StatelessWidget {
   /// On one line, as [TaskCard.dense] is.
   final bool dense;
 
-  const HolidayCard({super.key, required this.holiday, this.dense = false});
+  /// Aligns the card with Schedule's task rows.
+  final bool schedule;
+
+  const HolidayCard({
+    super.key,
+    required this.holiday,
+    this.dense = false,
+    this.schedule = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -999,16 +1010,19 @@ class HolidayCard extends StatelessWidget {
     final line = special == null
         ? s.publicHoliday
         : s.specialLine(special.kind, special.yearsIn(holiday.date.year));
+    final mark = Icon(
+      special?.icon ?? Icons.celebration_outlined,
+      color: color,
+      size: dense ? 20 : 22,
+    );
     final body = Padding(
-      padding: dense ? TaskCard._insideDense : TaskCard._inside,
+      padding: schedule
+          ? TaskCard._scheduleInside
+          : (dense ? TaskCard._insideDense : TaskCard._inside),
       child: Row(
         children: [
-          Icon(
-            special?.icon ?? Icons.celebration_outlined,
-            color: color,
-            size: dense ? 20 : 22,
-          ),
-          const SizedBox(width: 14),
+          if (schedule) SizedBox.square(dimension: 44, child: mark) else mark,
+          SizedBox(width: schedule ? TaskCard._scheduleTitleGap : 14),
           Expanded(
             child: dense
                 // The mark says what it is; the words saying so are left to
@@ -1030,7 +1044,7 @@ class HolidayCard extends StatelessWidget {
                         holiday.name,
                         style: TextStyle(
                           color: p.text,
-                          fontSize: 15.5,
+                          fontSize: schedule ? 16 : 15.5,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -1046,7 +1060,7 @@ class HolidayCard extends StatelessWidget {
       ),
     );
     return Padding(
-      padding: TaskCard.margin,
+      padding: schedule ? TaskCard.scheduleMargin : TaskCard.margin,
       child: CardGlass(
         child: Container(
           foregroundDecoration: TaskCard.rimDecoration(color),
@@ -1199,8 +1213,10 @@ List<Widget> fixedCards(
   List<Holiday> holidays,
   List<CalendarEvent> events, {
   bool dense = false,
+  bool schedule = false,
 }) => [
-  for (final holiday in holidays) HolidayCard(holiday: holiday, dense: dense),
+  for (final holiday in holidays)
+    HolidayCard(holiday: holiday, dense: dense, schedule: schedule),
   for (final event in events) EventCard(event: event, day: day, dense: dense),
 ];
 

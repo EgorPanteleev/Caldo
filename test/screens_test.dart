@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:caldo/db/database.dart';
 import 'package:caldo/l10n/strings.dart';
+import 'package:caldo/models/special_day.dart';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/models/task_move.dart';
@@ -273,6 +274,67 @@ void main() {
     }
     await drainDatabase(tester);
   });
+
+  testWidgets(
+    'Schedule gives a special day its own full-width task-like card',
+    (tester) async {
+      final provider = await pumpScreen(
+        tester,
+        const TasksScreen(),
+        size: narrow,
+      );
+      final today = DateTime.now();
+      await tester.runAsync(
+        () => provider.addSpecialDay(
+          SpecialDay(
+            name: 'Anna’s birthday',
+            month: today.month,
+            day: today.day,
+            createdAt: 0,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final holidayTitle = find.text('Anna’s birthday');
+      final taskTitle = find.text('Ship');
+      final holiday = find.ancestor(
+        of: holidayTitle,
+        matching: find.byType(HolidayCard),
+      );
+      final holidayFace = find.descendant(
+        of: holiday,
+        matching: find.byType(CardGlass),
+      );
+      final taskRow = find.ancestor(
+        of: taskTitle,
+        matching: find.byType(TaskCard),
+      );
+      final holidayRect = tester.getRect(holidayFace);
+      final taskRect = tester.getRect(taskRow);
+      expect(holidayRect.left, 8);
+      expect(holidayRect.right, narrow.width / 3 - 8);
+      expect(holidayRect.left, taskRect.left);
+      expect(holidayRect.right, taskRect.right);
+      expect(holidayRect.bottom, lessThan(taskRect.top));
+      expect(
+        tester.getTopLeft(holidayTitle).dx,
+        tester.getTopLeft(taskTitle).dx,
+      );
+      expect(
+        find.descendant(
+          of: holiday,
+          matching: find.byIcon(Icons.cake_outlined),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: holiday, matching: find.byKey(taskCardTickKey)),
+        findsNothing,
+      );
+      await drainDatabase(tester);
+    },
+  );
 
   testWidgets(
     'Schedule paints Panels with the configured opacity and effects',

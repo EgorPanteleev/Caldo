@@ -141,6 +141,18 @@ void main() {
     await drain(tester);
   }, variant: linux);
 
+  testWidgets('Schedule task panels use a wider centered desktop column', (
+    tester,
+  ) async {
+    await pumpApp(tester, wide);
+
+    final row = tester.getRect(cardOf('Ship'));
+    final sidebar = tester.getRect(find.byKey(deskSidebarKey));
+    expect(row.width, 884);
+    expect(row.center.dx, (sidebar.right + wide.width) / 2);
+    await drain(tester);
+  }, variant: linux);
+
   testWidgets('custom selected icons follow navigation across layouts', (
     tester,
   ) async {
