@@ -92,7 +92,8 @@ class SurfacesPreview extends StatelessWidget {
     Surface.menus => _menus(context, p),
     Surface.field => _fields(context, p),
     Surface.chips => _chips(context, p),
-    Surface.islands => _islands(context, p),
+    Surface.islands || Surface.islandSelection => _islands(context, p),
+    Surface.buttons => _buttons(context),
     Surface.pills => _pills(context, p),
     Surface.actionBars => _actionBars(context, p),
     Surface.messageBar || Surface.sendButton => _messageBar(context, p),
@@ -919,9 +920,36 @@ class SurfacesPreview extends StatelessWidget {
     ),
   );
 
-  /// The pills and buttons, each in the grey it was built in: Today, a
-  /// count, a button, a chat's day and its way down, the views'
-  /// switch and the projects' tabs.
+  Widget _buttons(BuildContext context) {
+    final settings = context.read<SettingsProvider>();
+    final s = S.of(context);
+    final theme = Theme.of(context).brightness == Brightness.dark
+        ? AppTheme.dark(settings.accent, look: settings.shownLook)
+        : AppTheme.light(settings.accent, look: settings.shownLook);
+    return _ground(
+      Theme(
+        data: theme,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: ExcludeFocus(
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton(onPressed: () {}, child: Text(s.cancel)),
+                  FilledButton(onPressed: () {}, child: Text(s.save)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Today, a count, a chat's day and its way down, and the day view switch.
   Widget _pills(BuildContext context, AppPalette p) {
     final s = S.of(context);
     final rim = BorderSide(color: p.border);
@@ -965,18 +993,6 @@ class SurfacesPreview extends StatelessWidget {
               edge: rim,
             ),
             pill(
-              _word(
-                p,
-                s.save,
-                Surface.text,
-                size: 13,
-                weight: FontWeight.w600,
-                colour: p.bg,
-              ),
-              colour: p.text,
-              height: 34,
-            ),
-            pill(
               _word(p, s.today, Surface.muted, size: 12),
               colour: p.panelHi,
               height: 24,
@@ -998,16 +1014,6 @@ class SurfacesPreview extends StatelessWidget {
                 ],
               ),
               colour: p.field,
-            ),
-            pill(
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _word(p, s.allGroups, Surface.text, size: 12.5),
-                  const SizedBox(width: 14),
-                  _word(p, 'Caldo', Surface.muted, size: 12.5),
-                ],
-              ),
             ),
           ],
         ),

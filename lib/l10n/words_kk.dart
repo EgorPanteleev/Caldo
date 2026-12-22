@@ -1004,7 +1004,9 @@ const Map<String, Object> kk = {
   'fx_surface_islands': "Аралшықтар",
   'fx_frost':
       "Мұнда бұлыңғырлық өрістің астындағыны оқымайды: ол экран түсінің үстіне күңгірт әйнек ретінде салынады және ештеңе тұрмайды.",
-  'fx_surface_pills': "Түймелер",
+  'fx_surface_islandSelection': "Таңдау белгісі",
+  'fx_surface_buttons': "Түймелер",
+  'fx_surface_pills': "Белгілер",
   'fx_surface_actionBars': "Әрекет жолақтары",
   'fx_surface_messageBar': "Хабар жолағы",
   'fx_surface_usageLimit': "Пайдалану лимитінің карточкасы",

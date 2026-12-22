@@ -1025,7 +1025,9 @@ const Map<String, Object> de = {
   'fx_surface_islands': "Inseln",
   'fx_frost':
       "Eine Unschärfe liest hier nicht, was unter dem Feld liegt: Sie wird als Milchglas über der Farbe des Bildschirms gezeichnet und kostet nichts.",
-  'fx_surface_pills': "Pillen und Knöpfe",
+  'fx_surface_islandSelection': "Auswahlmarkierung",
+  'fx_surface_buttons': "Schaltflächen",
+  'fx_surface_pills': "Pillen",
   'fx_surface_actionBars': "Aktionsleisten",
   'fx_surface_messageBar': "Nachrichtenleiste",
   'fx_surface_usageLimit': "Karte zum Nutzungslimit",

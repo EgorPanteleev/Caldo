@@ -1024,7 +1024,9 @@ const Map<String, Object> it = {
   'fx_surface_islands': "Isole",
   'fx_frost':
       "Qui una sfocatura non legge ciò che sta sotto il campo: è disegnata come un vetro smerigliato sul colore dello schermo e non costa nulla.",
-  'fx_surface_pills': "Pillole e pulsanti",
+  'fx_surface_islandSelection': "Indicatore di selezione",
+  'fx_surface_buttons': "Pulsanti",
+  'fx_surface_pills': "Pillole",
   'fx_surface_actionBars': "Barre delle azioni",
   'fx_surface_messageBar': "Barra dei messaggi",
   'fx_surface_usageLimit': "Scheda del limite di utilizzo",

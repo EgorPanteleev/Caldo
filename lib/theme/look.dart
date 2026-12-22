@@ -78,8 +78,9 @@ class Look {
   /// The look in force. Set by `SettingsProvider`, never elsewhere.
   static Look current = defaults;
 
-  /// What [toStorage] writes as `v`: 8 since the message bar and usage
-  /// limit card took their settings from the surfaces they belonged to.
+  /// What [toStorage] writes as `v`: 9 since buttons and the island
+  /// selection took their settings from pills and chips. At 8 the
+  /// message bar and usage limit card took theirs from Fields and Chat cards.
   /// At 7 the folders' tracks became islands, read in from `folders`.
   /// At 6 they became a surface of their
   /// own, not the fields'. At 5 a surface became a glass
@@ -90,7 +91,7 @@ class Look {
   /// colour was laid by a tint effect; before, the glass's fill and grain,
   /// the cards' frost and the grain's size were sliders of their own. All
   /// are read in ([Look.fromStorage]).
-  static const _version = 8;
+  static const _version = 9;
 
   static String _keyOf(Surface surface, Brightness brightness) =>
       '${brightness.name}.${surface.name}';
@@ -513,6 +514,10 @@ class Look {
         }
       }
       _copySurface('chatCards', 'usageLimit', effects, colours, uses);
+    }
+    if (version < 9) {
+      _copySurface('pills', 'buttons', effects, colours, uses);
+      _copySurface('chips', 'islandSelection', effects, colours, uses);
     }
     final ids = {for (final p in pipelines) p.id};
     final look = Look(

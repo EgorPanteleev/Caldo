@@ -1053,7 +1053,9 @@ const Map<String, Object> ru = {
   'fx_surface_islands': "Островки",
   'fx_frost':
       "Размытие здесь не читает то, что под полем: оно рисуется как матовое стекло поверх цвета экрана и ничего не стоит.",
-  'fx_surface_pills': "Кнопки и пилюли",
+  'fx_surface_islandSelection': "Плашка выбора",
+  'fx_surface_buttons': "Кнопки",
+  'fx_surface_pills': "Плашки",
   'fx_surface_actionBars': "Панели действий",
   'fx_surface_messageBar': "Строка сообщения",
   'fx_surface_usageLimit': "Карточка лимита использования",

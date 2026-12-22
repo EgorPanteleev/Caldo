@@ -1061,7 +1061,9 @@ const Map<String, Object> uk = {
   'fx_surface_islands': "Острівці",
   'fx_frost':
       "Розмиття тут не читає те, що під полем: воно малюється як матове скло над кольором екрана й нічого не коштує.",
-  'fx_surface_pills': "Кнопки й пігулки",
+  'fx_surface_islandSelection': "Плашка вибору",
+  'fx_surface_buttons': "Кнопки",
+  'fx_surface_pills': "Плашки",
   'fx_surface_actionBars': "Панелі дій",
   'fx_surface_messageBar': "Рядок повідомлення",
   'fx_surface_usageLimit': "Картка ліміту використання",

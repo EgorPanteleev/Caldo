@@ -9,8 +9,6 @@ part of 'settings_screen.dart';
 List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
   final look = settings.shownLook;
   final base = settings.baseLook;
-  final brightness = Theme.of(context).brightness;
-  final p = AppTheme.of(context);
   String share(double v) => '${(v * 100).round()}%';
   String plain(double v) => v.round().toString();
   _LookSlider slider({
@@ -34,28 +32,6 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
     onTry: (v) => settings.tryLook(write(settings.shownLook, v)),
     onKeep: (v) => settings.update(look: write(settings.shownLook, v)),
   );
-  SettingsRow row(Surface surface) => SettingsRow(
-    icon: _surfaceIcons[surface],
-    title: surface.label(s),
-    value: [
-      ?look.pipelineOf(surface)?.name,
-      if (surface == Surface.subchatLines &&
-          look.colourOf(surface, brightness) == null)
-        s.fx('subchatProjectColour')
-      else if (surface.coloured)
-        ListStyle.idOf(look.colourIn(surface, p, brightness)),
-      if (surface.effects) _effectsLine(s, look.effectsOf(surface)),
-    ].join(' · '),
-    trailing:
-        surface.coloured &&
-            (surface != Surface.subchatLines ||
-                look.colourOf(surface, brightness) != null)
-        ? _SurfaceSwatch(look.colourIn(surface, p, brightness))
-        : null,
-    onTap: () => Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => _SurfacePage(surface: surface)),
-    ),
-  );
   return [
     // Apart by where they are, so like stands with like: what is
     // everywhere, what pops up, what is touched, what is read, and the
@@ -63,7 +39,11 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
     for (final group in SurfaceGroup.values)
       _Group(
         label: s.fx('group_${group.name}').toUpperCase(),
-        children: [for (final surface in Surface.of(group)) row(surface)],
+        children: [
+          for (final surface in Surface.of(group))
+            if (surface != Surface.islandSelection)
+              _surfaceRow(context, look, surface),
+        ],
       ),
     _Group(
       label: s.lookCards.toUpperCase(),
@@ -116,6 +96,34 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
       ],
     ),
   ];
+}
+
+SettingsRow _surfaceRow(BuildContext context, Look look, Surface surface) {
+  final s = S.of(context);
+  final p = AppTheme.of(context);
+  final brightness = Theme.of(context).brightness;
+  final projectColour =
+      surface == Surface.subchatLines &&
+      look.colourOf(surface, brightness) == null;
+  final colour = look.colourIn(surface, p, brightness);
+  return SettingsRow(
+    icon: _surfaceIcons[surface],
+    title: surface.label(s),
+    value: [
+      ?look.pipelineOf(surface)?.name,
+      if (projectColour)
+        s.fx('subchatProjectColour')
+      else if (surface.coloured)
+        ListStyle.idOf(colour),
+      if (surface.effects) _effectsLine(s, look.effectsOf(surface)),
+    ].join(' · '),
+    trailing: surface.coloured && !projectColour
+        ? _SurfaceSwatch(colour)
+        : null,
+    onTap: () => Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => _SurfacePage(surface: surface)),
+    ),
+  );
 }
 
 /// What a way back in Appearance is called: back to the preset it puts
@@ -272,7 +280,9 @@ const _surfaceIcons = {
   Surface.field: Icons.input_rounded,
   Surface.chips: Icons.label_outline_rounded,
   Surface.islands: Icons.panorama_wide_angle_outlined,
-  Surface.pills: Icons.smart_button_outlined,
+  Surface.islandSelection: Icons.radio_button_checked_rounded,
+  Surface.buttons: Icons.smart_button_outlined,
+  Surface.pills: Icons.label_outline_rounded,
   Surface.actionBars: Icons.undo_rounded,
   Surface.messageBar: Icons.chat_bubble_outline_rounded,
   Surface.sendButton: Icons.arrow_circle_up_rounded,
@@ -321,7 +331,11 @@ class _SurfacePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final colourFirst =
-        surface.group == SurfaceGroup.chat || surface == Surface.pills;
+        surface.group == SurfaceGroup.chat ||
+        surface == Surface.buttons ||
+        surface == Surface.pills ||
+        surface == Surface.islands ||
+        surface == Surface.islandSelection;
     return ListenableBuilder(
       // A look being tried is drawn here alone (`tryLook`).
       listenable: settings.tried,
@@ -335,6 +349,16 @@ class _SurfacePage extends StatelessWidget {
             children: [
               if (surface == Surface.selectedTabIcons)
                 _tabIconStyle(context, settings),
+              if (surface == Surface.islands)
+                _Group(
+                  children: [
+                    _surfaceRow(
+                      context,
+                      settings.shownLook,
+                      Surface.islandSelection,
+                    ),
+                  ],
+                ),
               if (surface.effects && !colourFirst)
                 ..._pipeline(context, settings),
               if (surface.coloured) ..._colour(context, settings),
@@ -501,9 +525,12 @@ class _SurfacePage extends StatelessWidget {
     Look lookWith(Color c) => settings.shownLook.withColour(
       surface,
       brightness,
-      // Pipelines keep the chosen base. Connectors keep even a colour
-      // matching the picker default, as null follows the project.
-      !projectDefault && pipeline == null && c.toARGB32() == stock.toARGB32()
+      // The outlined button is clear at stock. Connectors follow the
+      // project at stock. Both can also use the picker's starting colour.
+      !projectDefault &&
+              surface != Surface.buttons &&
+              pipeline == null &&
+              c.toARGB32() == stock.toARGB32()
           ? null
           : c,
     );

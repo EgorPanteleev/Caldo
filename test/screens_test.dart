@@ -1425,6 +1425,94 @@ void main() {
     );
   });
 
+  for (final surface in [Surface.buttons, Surface.islandSelection]) {
+    testWidgets('Appearance previews, saves and resets ${surface.name}', (
+      tester,
+    ) async {
+      addTearDown(() => Look.current = Look.defaults);
+      await pumpScreen(tester, const SettingsScreen(), size: narrow);
+      final settings = tester
+          .element(find.byType(SettingsScreen))
+          .read<SettingsProvider>();
+      for (final name in ['Appearance', 'Surfaces']) {
+        await tester.tap(find.text(name));
+        await tester.pumpAndSettle();
+      }
+      final buttons = surface == Surface.buttons;
+      final row = find.text(buttons ? 'Buttons' : 'Islands');
+      await tester.scrollUntilVisible(
+        row,
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      if (!buttons) {
+        await tester.tap(find.text('Selected pill'));
+        await tester.pumpAndSettle();
+      }
+      final samples = find.byWidgetPredicate(
+        (w) => w is SurfaceBox && w.surface == surface,
+      );
+      if (buttons) {
+        expect(find.byType(FilledButton), findsOneWidget);
+        expect(find.byType(OutlinedButton), findsOneWidget);
+        expect(samples, findsNothing);
+      } else {
+        expect(samples, findsNWidgets(2));
+      }
+
+      await tester.tap(find.text('Colour'));
+      await tester.pumpAndSettle();
+      final shade = find.byKey(shadeSquareKey);
+      await tester.tapAt(tester.getBottomLeft(shade) + const Offset(5, -5));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save').hitTestable());
+      await tester.pumpAndSettle();
+      expect(samples, findsNWidgets(2));
+      for (final element in tester.elementList(samples)) {
+        expect(
+          SurfaceBox.drawnOf(element, surface).colour,
+          const Color(0xFF000000),
+        );
+      }
+      if (buttons) {
+        final theme = Theme.of(tester.element(find.text('Save')));
+        expect(
+          theme.filledButtonTheme.style!.foregroundColor!.resolve({}),
+          Colors.white,
+        );
+      }
+
+      final opacity = find.byType(Slider);
+      final centre = tester.getCenter(opacity);
+      final gesture = await tester.startGesture(
+        Offset(tester.getTopRight(opacity).dx - 20, centre.dy),
+      );
+      await gesture.moveTo(centre);
+      await tester.pump();
+      expect(settings.look.colourOf(surface, Brightness.dark)?.a, 1);
+      final sample = tester.element(samples.first);
+      expect(SurfaceBox.drawnOf(sample, surface).colour.a, closeTo(0.5, 0.05));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      final saved = (await tester.runAsync(SettingsProvider.exported))!;
+      final reloaded = Look.fromStorage(saved['app_look']);
+      final colour = reloaded.colourOf(surface, Brightness.dark)!;
+      expect(ListStyle.idOf(colour), '#000000');
+      expect(colour.a, closeTo(0.5, 0.05));
+      expect(reloaded.colourOf(surface, Brightness.light), isNull);
+      for (final other in [Surface.pills, Surface.chips, Surface.islands]) {
+        expect(reloaded.colourOf(other, Brightness.dark), isNull);
+      }
+      await tester.tap(find.text('Back to default'));
+      await tester.pumpAndSettle();
+      expect(settings.look.colourOf(surface, Brightness.dark), isNull);
+    });
+  }
+
   testWidgets('outline opacity can be set to zero from Appearance', (
     tester,
   ) async {
@@ -1491,6 +1579,7 @@ void main() {
       Surface.field: s.addTask,
       Surface.islands: s.allProjects,
       Surface.chips: 'plants.jpg',
+      Surface.buttons: s.save,
       Surface.pills: s.today,
       Surface.actionBars: s.undo,
       Surface.messageBar: s.chatMessage,
@@ -1510,7 +1599,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     // In the order they are listed, so each is found scrolling down.
-    for (final surface in Surface.values) {
+    for (final surface in Surface.values.where(
+      (s) => s != Surface.islandSelection,
+    )) {
       final row = find.text(surface.label(s));
       await tester.scrollUntilVisible(
         row,
@@ -1525,7 +1616,9 @@ void main() {
       if (surface == Surface.panel) {
         expect(find.byType(Divider), findsNothing);
       }
-      if (surface.group == SurfaceGroup.chat || surface == Surface.pills) {
+      if (surface.group == SurfaceGroup.chat ||
+          surface == Surface.buttons ||
+          surface == Surface.pills) {
         expect(find.text('Colour').hitTestable(), findsOneWidget);
       }
       tester.state<NavigatorState>(find.byType(Navigator).last).pop();
