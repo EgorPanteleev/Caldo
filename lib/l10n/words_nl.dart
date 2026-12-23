@@ -1023,6 +1023,7 @@ const Map<String, Object> nl = {
   'fx_islands': "Eilandjes",
   'fx_surface_islands': "Gedeelde eilandjes",
   'fx_surface_chatIslands': "Eilanden in de chat",
+  'fx_surface_chatSelection': "Markering van het geopende gesprek",
   'fx_frost':
       "Een vervaging leest hier niet wat onder een veld ligt: ze wordt als matglas over de kleur van het scherm getekend en kost niets.",
   'fx_surface_islandSelection': "Selectiemarkering",

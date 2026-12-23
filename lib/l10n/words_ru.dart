@@ -1055,6 +1055,7 @@ const Map<String, Object> ru = {
   'fx_islands': "Островки",
   'fx_surface_islands': "Общие островки",
   'fx_surface_chatIslands': "Островки внутри чата",
+  'fx_surface_chatSelection': "Подсветка открытого чата",
   'fx_frost':
       "Размытие здесь не читает то, что под полем: оно рисуется как матовое стекло поверх цвета экрана и ничего не стоит.",
   'fx_surface_islandSelection': "Плашка выбора",

@@ -7,6 +7,7 @@ import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/gallery_placeholder.dart';
+import 'package:caldo/widgets/surface_box.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -110,6 +111,49 @@ void main() {
     expect(Theme.of(tester.element(light)).brightness, Brightness.light);
     expect(find.text('Appearance'), findsNWidgets(2));
     expect(find.text('Surfaces'), findsOneWidget);
+  }, variant: linux);
+
+  testWidgets('the open chat highlight previews and saves its own opacity', (
+    tester,
+  ) async {
+    final settings = await openAppearance(tester);
+    final surfaces = find.text('Surfaces');
+    await tester.ensureVisible(surfaces);
+    await tester.pumpAndSettle();
+    await tester.tap(surfaces);
+    await tester.pumpAndSettle();
+    final title = find.text('Open chat highlight');
+    await tester.scrollUntilVisible(title, 300);
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+
+    final sample = find.byWidgetPredicate(
+      (w) => w is SurfaceBox && w.surface == Surface.chatSelection,
+    );
+    final context = tester.element(sample);
+    final brightness = Theme.of(context).brightness;
+    final p = AppTheme.of(context);
+    double opacityOf(Look look) =>
+        look.colourIn(Surface.chatSelection, p, brightness).a;
+    expect(opacityOf(settings.look), 0.08);
+
+    final slider = find.byType(Slider);
+    await tester.tapAt(tester.getCenter(slider));
+    await tester.pumpAndSettle();
+    expect(opacityOf(settings.look), closeTo(0.5, 0.05));
+    expect(
+      SurfaceBox.drawnOf(context, Surface.chatSelection).colour.a,
+      opacityOf(settings.look),
+    );
+
+    final reopened = SettingsProvider();
+    addTearDown(reopened.dispose);
+    await reopened.load();
+    expect(reopened.look, settings.look);
+    final other = brightness == Brightness.dark
+        ? Brightness.light
+        : Brightness.dark;
+    expect(reopened.look.colourOf(Surface.chatSelection, other), isNull);
   }, variant: linux);
 
   testWidgets('wide Appearance applies Daylight Glass from the gallery', (

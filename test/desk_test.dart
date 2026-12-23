@@ -993,6 +993,43 @@ void main() {
       await tester.pumpAndSettle();
       expect(detail, findsNothing);
 
+      addTearDown(() => Look.current = Look.defaults);
+      final settings = tester.element(sidebar).read<SettingsProvider>();
+      const highlight = Color(0xFF365E78);
+      await tester.runAsync(
+        () => settings.update(
+          look: settings.look.withColour(
+            Surface.chatSelection,
+            Brightness.dark,
+            highlight,
+          ),
+        ),
+      );
+      tester.view.physicalSize = const Size(1700, 560);
+      await tester.pumpAndSettle();
+      await tester.drag(
+        divider,
+        const Offset(530, 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(row('first')).width, greaterThan(Desk.column));
+      await tester.tap(row('first'));
+      await tester.pumpAndSettle();
+      expectSelected('first');
+      Finder rowMaterial(String id) =>
+          find.descendant(of: row(id), matching: find.byType(Material)).first;
+      final active = tester.getRect(rowMaterial('first'));
+      expect(active.left, tester.getRect(sidebar).right);
+      expect(active.right, tester.getRect(divider).left);
+      expect(tester.widget<Material>(rowMaterial('first')).color, highlight);
+      expect(
+        tester.widget<Material>(rowMaterial('second')).color,
+        Colors.transparent,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
       tester.view.physicalSize = const Size(740, 560);
       await tester.pumpAndSettle();
       expect(sidebar, findsNothing);

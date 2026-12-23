@@ -1027,6 +1027,7 @@ const Map<String, Object> de = {
   'fx_islands': "Inseln",
   'fx_surface_islands': "Gemeinsame Inseln",
   'fx_surface_chatIslands': "Inseln im Chat",
+  'fx_surface_chatSelection': "Hervorhebung des geöffneten Chats",
   'fx_frost':
       "Eine Unschärfe liest hier nicht, was unter dem Feld liegt: Sie wird als Milchglas über der Farbe des Bildschirms gezeichnet und kostet nichts.",
   'fx_surface_islandSelection': "Auswahlmarkierung",

@@ -13,6 +13,7 @@ import '../providers/task_provider.dart';
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import '../theme/look.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/chat_usage.dart';
@@ -348,6 +349,9 @@ class ChatListRow extends StatelessWidget {
   final bool picking;
   final bool picked;
   final bool open;
+
+  /// Insets the content in a wide pane while the row fills the list.
+  final double gutter;
   final VoidCallback onPick;
   final VoidCallback onOpen;
   final ValueChanged<Offset>? onMenu;
@@ -367,6 +371,7 @@ class ChatListRow extends StatelessWidget {
     required this.onOpen,
     this.onMenu,
     this.open = false,
+    this.gutter = 0,
     this.depth = 0,
     this.fold,
     this.project,
@@ -395,7 +400,13 @@ class ChatListRow extends StatelessWidget {
     final logo = ChatRowShape.logoOf(depth);
     final menu = onMenu;
     final row = Material(
-      color: open ? p.text.withValues(alpha: 0.08) : Colors.transparent,
+      color: open
+          ? Look.current.colourIn(
+              Surface.chatSelection,
+              p,
+              Theme.of(context).brightness,
+            )
+          : Colors.transparent,
       // A press lights a plain rectangle across the screen, as a
       // messenger's list does (asked 2026-12-08: "It must be rectangular").
       child: InkWell(
@@ -407,8 +418,11 @@ class ChatListRow extends StatelessWidget {
             : (details) => menu(details.globalPosition),
         child: Padding(
           padding: EdgeInsetsDirectional.only(
-            start: ChatRowShape.side + ChatRowShape.step * depth.clamp(0, 3),
-            end: ChatRowShape.side,
+            start:
+                gutter +
+                ChatRowShape.side +
+                ChatRowShape.step * depth.clamp(0, 3),
+            end: gutter + ChatRowShape.side,
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
