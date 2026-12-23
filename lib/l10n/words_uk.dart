@@ -549,7 +549,7 @@ const Map<String, Object> uk = {
       "Агенти працюють на ваших комп'ютерах і зв'язуються із застосунком через ваш обліковий запис. Увійдіть у Налаштування › Синхронізація.",
   'agentsNoWorker': "Комп'ютерів поки немає",
   'agentsNoWorkerHint':
-      "Запустіть tool/mcp/watch.sh на комп'ютері, і він запускатиме агентів звідси.",
+      "Запустіть Caldo-Worker/tool/mcp/watch.sh на комп'ютері, і він запускатиме агентів звідси.",
   'noChats': "Чатів поки немає",
   'noChatsHint':
       "Почніть із плюса: Claude, Codex, власна модель чи оболонка — на будь-якому з ваших комп'ютерів.",
@@ -837,7 +837,7 @@ const Map<String, Object> uk = {
   'chatSettingsHint':
       "{agent} продовжить ту саму розмову з ними: після поточного ходу, з вашого наступного повідомлення.",
   'chatSettingsOld':
-      "Обробник на {name} старіший і не може їх змінити: перевстановіть його там (tool/mcp/install.sh, потім watch.sh).",
+      "Обробник на {name} старіший і не може їх змінити: перевстановіть його там (Caldo-Worker/tool/mcp/install.sh, потім watch.sh).",
   'usageTitle': "Витрати",
   'usageContext': "Контекст",
   'usageContextShort': "Контекст {n}",
@@ -868,7 +868,7 @@ const Map<String, Object> uk = {
   'agentAccounts': "Акаунти",
   'addAccount': "Додати акаунт",
   'accountsReinstall':
-      "Перевстановіть caldo-mcp на комп'ютері (tool/mcp/install.sh і watch.sh), щоб додавати там акаунти.",
+      "Перевстановіть caldo-mcp на комп'ютері (Caldo-Worker/tool/mcp/install.sh і watch.sh), щоб додавати там акаунти.",
   'accountStarting': "Запуск…",
   'accountSigningIn': "Вхід…",
   'accountReady': "Вхід виконано",

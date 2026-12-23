@@ -548,7 +548,7 @@ const Map<String, Object> pl = {
       "Agenci działają na twoich komputerach i łączą się z aplikacją przez twoje konto. Zaloguj się w Ustawienia › Synchronizacja.",
   'agentsNoWorker': "Jeszcze nie ma komputera",
   'agentsNoWorkerHint':
-      "Uruchom tool/mcp/watch.sh na komputerze, a będzie uruchamiał tu dla ciebie agentów.",
+      "Uruchom Caldo-Worker/tool/mcp/watch.sh na komputerze, a będzie uruchamiał tu dla ciebie agentów.",
   'noChats': "Jeszcze nie ma czatów",
   'noChatsHint':
       "Zacznij plusem: Claude, Codex, własny model lub powłoka, na dowolnym z twoich komputerów.",
@@ -845,7 +845,7 @@ const Map<String, Object> pl = {
   'chatSettingsHint':
       "{agent} przejmie je w tej samej rozmowie: po bieżącej turze, od twojej następnej wiadomości.",
   'chatSettingsOld':
-      "Worker na {name} jest starszy i nie może ich zmienić: zainstaluj go tam ponownie (tool/mcp/install.sh, potem watch.sh).",
+      "Worker na {name} jest starszy i nie może ich zmienić: zainstaluj go tam ponownie (Caldo-Worker/tool/mcp/install.sh, potem watch.sh).",
   'usageTitle': "Zużycie",
   'usageContext': "Kontekst",
   'usageContextShort': "Kontekst {n}",
@@ -876,7 +876,7 @@ const Map<String, Object> pl = {
   'agentAccounts': "Konta",
   'addAccount': "Dodaj konto",
   'accountsReinstall':
-      "Zainstaluj ponownie caldo-mcp na komputerze (tool/mcp/install.sh i watch.sh), by dodawać tam konta.",
+      "Zainstaluj ponownie caldo-mcp na komputerze (Caldo-Worker/tool/mcp/install.sh i watch.sh), by dodawać tam konta.",
   'accountStarting': "Uruchamianie…",
   'accountSigningIn': "Logowanie…",
   'accountReady': "Zalogowano",
