@@ -144,12 +144,13 @@ void main() {
   testWidgets('Schedule task panels use a wider centered desktop column', (
     tester,
   ) async {
-    await pumpApp(tester, wide);
+    const window = Size(1360, 780);
+    await pumpApp(tester, window);
 
     final row = tester.getRect(cardOf('Ship'));
     final sidebar = tester.getRect(find.byKey(deskSidebarKey));
-    expect(row.width, 884);
-    expect(row.center.dx, (sidebar.right + wide.width) / 2);
+    expect(row.width, 992);
+    expect(row.center.dx, (sidebar.right + window.width) / 2);
     await drain(tester);
   }, variant: linux);
 

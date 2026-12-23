@@ -31,7 +31,6 @@ class TaskCard extends StatelessWidget {
   /// Out here because a card being carried is backed in its own shape, and
   /// two places guessing at the same rectangle would drift.
   static const margin = EdgeInsets.fromLTRB(16, 0, 16, 8);
-  static const scheduleMargin = EdgeInsets.fromLTRB(8, 0, 8, 8);
 
   /// As Settings › Appearance › Surfaces cuts them; 14 as built.
   static double get radius => Look.current.corners;
@@ -115,7 +114,6 @@ class TaskCard extends StatelessWidget {
   static const _inside = EdgeInsets.fromLTRB(14, 12, 14, 12);
   static const _insideDense = EdgeInsets.fromLTRB(14, 9, 14, 9);
   static const _scheduleInside = EdgeInsets.fromLTRB(6, 6, 8, 6);
-  static const _scheduleTitleGap = 4.0;
 
   /// Schedule shows only the details beyond its day heading.
   String _subtitle(S s, bool h24, String? parent) {
@@ -178,7 +176,7 @@ class TaskCard extends StatelessWidget {
       curve: Curves.easeOut,
       style: TextStyle(
         color: faded ? p.faint : p.text,
-        fontSize: schedule ? 16 : (dense ? 15 : 15.5),
+        fontSize: schedule ? _ScheduleRow.titleSize : (dense ? 15 : 15.5),
         fontWeight: FontWeight.w500,
         decoration: faded ? TextDecoration.lineThrough : null,
         decorationColor: p.faint,
@@ -231,10 +229,19 @@ class TaskCard extends StatelessWidget {
               ),
             );
       final details = [?started, ?time, ?attachment, ?agent, ?count];
+      if (schedule) {
+        return _ScheduleRow(
+          leading: tick,
+          title: title,
+          details: details,
+          flag: flag,
+          stripe: color.withValues(alpha: faded ? 0.4 : 1),
+        );
+      }
       return Row(
         children: [
           tick,
-          SizedBox(width: schedule ? _scheduleTitleGap : 14),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -242,51 +249,26 @@ class TaskCard extends StatelessWidget {
                 title,
                 if (details.isNotEmpty) ...[
                   const SizedBox(height: 3),
-                  if (schedule)
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: details,
-                    )
-                  else
-                    Row(
-                      children: [
-                        if (started != null) ...[
-                          started,
-                          const SizedBox(width: 8),
-                        ],
-                        if (time != null) Flexible(child: time),
-                        if (attachment != null) ...[
-                          const SizedBox(width: 8),
-                          attachment,
-                        ],
-                        if (agent != null) ...[const SizedBox(width: 8), agent],
-                        if (count != null) ...[
-                          const SizedBox(width: 10),
-                          count,
-                        ],
+                  Row(
+                    children: [
+                      if (started != null) ...[
+                        started,
+                        const SizedBox(width: 8),
                       ],
-                    ),
+                      if (time != null) Flexible(child: time),
+                      if (attachment != null) ...[
+                        const SizedBox(width: 8),
+                        attachment,
+                      ],
+                      if (agent != null) ...[const SizedBox(width: 8), agent],
+                      if (count != null) ...[const SizedBox(width: 10), count],
+                    ],
+                  ),
                 ],
               ],
             ),
           ),
           if (flag != null) ...[const SizedBox(width: 10), flag],
-          if (schedule) ...[
-            const SizedBox(width: 10),
-            AnimatedContainer(
-              key: taskCardStripeKey,
-              duration: _settle,
-              curve: Curves.easeOut,
-              width: 4,
-              height: 32,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: faded ? 0.4 : 1),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ],
         ],
       );
     }
@@ -447,6 +429,63 @@ class TaskCard extends StatelessWidget {
     Priority.low => AppColors.priorityLow,
     Priority.none => const Color(0xFF9394A1),
   };
+}
+
+/// The content shared by tasks and holidays on a Schedule day panel.
+class _ScheduleRow extends StatelessWidget {
+  static const titleSize = 16.0;
+
+  final Widget leading;
+  final Widget title;
+  final List<Widget> details;
+  final Widget? flag;
+  final Color stripe;
+
+  const _ScheduleRow({
+    required this.leading,
+    required this.title,
+    required this.details,
+    this.flag,
+    required this.stripe,
+  });
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      leading,
+      const SizedBox(width: 4),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            title,
+            if (details.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: details,
+              ),
+            ],
+          ],
+        ),
+      ),
+      if (flag != null) ...[const SizedBox(width: 10), flag!],
+      const SizedBox(width: 10),
+      AnimatedContainer(
+        key: taskCardStripeKey,
+        duration: _settle,
+        curve: Curves.easeOut,
+        width: 4,
+        height: 32,
+        decoration: BoxDecoration(
+          color: stripe,
+          borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+    ],
+  );
 }
 
 /// A card's checklist, when its task has one: how far through it is
@@ -991,7 +1030,7 @@ class HolidayCard extends StatelessWidget {
   /// On one line, as [TaskCard.dense] is.
   final bool dense;
 
-  /// Aligns the card with Schedule's task rows.
+  /// A row on the Schedule panel, which paints the shared background.
   final bool schedule;
 
   const HolidayCard({
@@ -1015,14 +1054,49 @@ class HolidayCard extends StatelessWidget {
       color: color,
       size: dense ? 20 : 22,
     );
+    if (schedule) {
+      final row = Padding(
+        padding: TaskCard._scheduleInside,
+        child: _ScheduleRow(
+          leading: SizedBox.square(dimension: 44, child: mark),
+          title: Text(
+            holiday.name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: p.text,
+              fontSize: _ScheduleRow.titleSize,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          details: [
+            Text(
+              line,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: p.muted, fontSize: 12.5),
+            ),
+          ],
+          stripe: color,
+        ),
+      );
+      if (special == null) return row;
+      return Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(TaskCard.radius),
+          onTap: () => showSpecialDaySheet(context, day: special),
+          child: row,
+        ),
+      );
+    }
+
     final body = Padding(
-      padding: schedule
-          ? TaskCard._scheduleInside
-          : (dense ? TaskCard._insideDense : TaskCard._inside),
+      padding: dense ? TaskCard._insideDense : TaskCard._inside,
       child: Row(
         children: [
-          if (schedule) SizedBox.square(dimension: 44, child: mark) else mark,
-          SizedBox(width: schedule ? TaskCard._scheduleTitleGap : 14),
+          mark,
+          const SizedBox(width: 14),
           Expanded(
             child: dense
                 // The mark says what it is; the words saying so are left to
@@ -1044,7 +1118,7 @@ class HolidayCard extends StatelessWidget {
                         holiday.name,
                         style: TextStyle(
                           color: p.text,
-                          fontSize: schedule ? 16 : 15.5,
+                          fontSize: 15.5,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -1060,7 +1134,7 @@ class HolidayCard extends StatelessWidget {
       ),
     );
     return Padding(
-      padding: schedule ? TaskCard.scheduleMargin : TaskCard.margin,
+      padding: TaskCard.margin,
       child: CardGlass(
         child: Container(
           foregroundDecoration: TaskCard.rimDecoration(color),
@@ -1213,10 +1287,8 @@ List<Widget> fixedCards(
   List<Holiday> holidays,
   List<CalendarEvent> events, {
   bool dense = false,
-  bool schedule = false,
 }) => [
-  for (final holiday in holidays)
-    HolidayCard(holiday: holiday, dense: dense, schedule: schedule),
+  for (final holiday in holidays) HolidayCard(holiday: holiday, dense: dense),
   for (final event in events) EventCard(event: event, day: day, dense: dense),
 ];
 
