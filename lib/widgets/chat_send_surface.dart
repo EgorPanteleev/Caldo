@@ -27,6 +27,21 @@ class ChatSendSurface extends StatelessWidget {
     const surface = Surface.sendButton;
     final theme = Theme.of(context);
     final p = AppTheme.of(context);
+    if (flush) {
+      return Material(
+        type: MaterialType.transparency,
+        child: IconTheme.merge(
+          data: IconThemeData(
+            color: ready
+                ? theme.colorScheme.primary
+                : quiet
+                ? p.muted
+                : p.text,
+          ),
+          child: child,
+        ),
+      );
+    }
     final look = Look.current;
     final custom = look.colourOf(surface, theme.brightness);
     final accent = ready && custom == null ? theme.colorScheme.primary : null;
@@ -42,13 +57,13 @@ class ChatSendSurface extends StatelessWidget {
         : ListStyle.markOn(Color.alphaBlend(custom, p.bg));
     return SurfaceBox(
       surface: surface,
-      oval: !flush,
+      oval: true,
       colour: tint,
       child: Material(
         animationDuration: controlMotionOf(context),
         animateColor: true,
         color: tint == null ? accent ?? Colors.transparent : Colors.transparent,
-        shape: flush ? const RoundedRectangleBorder() : const CircleBorder(),
+        shape: const CircleBorder(),
         child: IconTheme.merge(
           data: IconThemeData(
             color: mark,

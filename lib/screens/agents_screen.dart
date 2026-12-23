@@ -526,13 +526,29 @@ class AgentsScreenState extends State<AgentsScreen> {
           },
         ),
       );
+      bool usingThumb(Set<WidgetState> states) =>
+          states.contains(WidgetState.hovered) ||
+          states.contains(WidgetState.dragged);
       body = wide
-          ? Scrollbar(
-              controller: _chatListScroll,
-              thumbVisibility: true,
-              interactive: true,
-              scrollbarOrientation: ScrollbarOrientation.right,
-              child: chats,
+          ? ScrollbarTheme(
+              data: ScrollbarTheme.of(context).copyWith(
+                radius: const Radius.circular(3),
+                thickness: WidgetStateProperty.resolveWith(
+                  (states) => usingThumb(states) ? 6.0 : 4.0,
+                ),
+                thumbColor: WidgetStateProperty.resolveWith(
+                  (states) => p.text.withValues(
+                    alpha: usingThumb(states) ? 0.52 : 0.36,
+                  ),
+                ),
+              ),
+              child: Scrollbar(
+                controller: _chatListScroll,
+                thumbVisibility: true,
+                interactive: true,
+                scrollbarOrientation: ScrollbarOrientation.right,
+                child: chats,
+              ),
             )
           : chats;
     }

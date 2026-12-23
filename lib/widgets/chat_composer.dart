@@ -86,7 +86,9 @@ class ChatComposer extends StatelessWidget {
   static const _buttonSize = 48.0;
   static const _inset = 3.0;
   static const _top = 2.0;
-  static const _textPadding = EdgeInsets.fromLTRB(16, 14, 6, 14);
+  EdgeInsets get _textPadding => flush
+      ? EdgeInsets.fromLTRB(onAttach == null ? 16 : 4, 11, 6, 11)
+      : const EdgeInsets.fromLTRB(16, 14, 6, 14);
 
   bool _canExpand(BuildContext context, TextStyle style, double fieldWidth) {
     if (controller.text.isEmpty) return false;
@@ -372,15 +374,18 @@ class ChatComposer extends StatelessWidget {
       );
     }
 
+    final attachButton = attach == null
+        ? null
+        : SizedBox.square(dimension: _buttonSize, child: attach);
     final compact = LayoutBuilder(
       builder: (context, box) => Stack(
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              if (flush) ?attachButton,
               Expanded(child: input),
-              if (attach != null)
-                SizedBox.square(dimension: _buttonSize, child: attach),
+              if (!flush) ?attachButton,
               send,
             ],
           ),
@@ -417,14 +422,7 @@ class ChatComposer extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ?contextBar,
-            ?attachments,
-            Padding(
-              padding: const EdgeInsets.fromLTRB(0, 3, 8, 3),
-              child: compact,
-            ),
-          ],
+          children: [?contextBar, ?attachments, compact],
         ),
       );
     }

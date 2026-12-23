@@ -71,7 +71,11 @@ void main() {
 
   /// The shell under what `CaldoApp` puts over it on a desktop, in a window
   /// of [size], over the seeded tasks.
-  Future<TaskProvider> pumpApp(WidgetTester tester, Size size) async {
+  Future<TaskProvider> pumpApp(
+    WidgetTester tester,
+    Size size, {
+    ThemeData? theme,
+  }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -85,7 +89,7 @@ void main() {
           ChangeNotifierProvider(create: (_) => SettingsProvider()),
         ],
         child: MaterialApp(
-          theme: AppTheme.dark(AppAccent.presets.first),
+          theme: theme ?? AppTheme.dark(AppAccent.presets.first),
           scrollBehavior: onDesktop ? const DesktopScrolling() : null,
           navigatorKey: navigator,
           navigatorObservers: [DeskScope.observer],
@@ -890,12 +894,135 @@ void main() {
       expect(row('second').hitTestable(), findsNothing);
       expect(header, findsNothing);
       expect(composer, findsNothing);
+      expect(
+        find.byKey(const Key('split-chat-transcript-ground')),
+        findsNothing,
+      );
       expect(inChat(find.byTooltip('Back')), findsOneWidget);
       expect(inChat(find.byType(Island)), findsWidgets);
       await drain(tester);
     },
     variant: linux,
   );
+
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'wide chat keeps its compact composer and own ${brightness.name} ground',
+      (tester) async {
+        final now = DateTime.now();
+        final agents = Agents.instance
+          ..signedInForTest = true
+          ..loaded = true
+          ..workers = [
+            AgentWorker(
+              id: 'desk',
+              name: 'Desk',
+              seenAt: now,
+              dirs: const [],
+              agents: const [
+                AgentKind(id: 'codex', label: 'Codex', files: true),
+              ],
+            ),
+          ]
+          ..chats = [
+            Chat(
+              id: 'working-chat-${brightness.name}',
+              title: 'Working chat',
+              agent: 'codex',
+              workerId: 'desk',
+              state: ChatState.idle,
+              inChat: true,
+              updatedAt: now,
+            ),
+          ]
+          ..talksForTest = ((id) => TalkFeed.held(id, const [
+            ChatItem(
+              id: 'm1',
+              seq: 1,
+              kind: 'text',
+              body: {'text': 'Sample reply'},
+            ),
+          ]));
+        addTearDown(() {
+          agents
+            ..signedInForTest = null
+            ..loaded = false
+            ..workers = const []
+            ..chats = const []
+            ..talksForTest = null;
+        });
+
+        final accent = AppAccent.presets.first;
+        await pumpApp(
+          tester,
+          wide,
+          theme: brightness == Brightness.dark
+              ? AppTheme.dark(accent)
+              : AppTheme.light(accent),
+        );
+        await show(tester, 'Agents');
+        final row = find.widgetWithText(ChatListRow, 'Working chat');
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+
+        final ground = find.byKey(const Key('split-chat-transcript-ground'));
+        expect(tester.getRect(ground), tester.getRect(find.byType(TalkView)));
+        final listGround = SurfaceBox.groundColourOf(tester.element(row));
+        final conversationGround = Color.alphaBlend(
+          tester.widget<ColoredBox>(ground).color,
+          SurfaceBox.groundColourOf(tester.element(ground)),
+        );
+        expect(
+          conversationGround.computeLuminance(),
+          lessThan(listGround.computeLuminance()),
+        );
+
+        final composer = find.byKey(const Key('split-chat-composer'));
+        Finder inComposer(Finder child) =>
+            find.descendant(of: composer, matching: child);
+        final attach = inComposer(find.byTooltip('Attach'));
+        final send = inComposer(find.byTooltip('Send now'));
+        final sendIcon = inComposer(find.byIcon(Icons.arrow_upward_rounded));
+        final field = inComposer(find.byType(TextField));
+        final toolbar = tester.getRect(composer);
+        expect(toolbar.height, 48);
+        expect(tester.getRect(attach).left, toolbar.left);
+        expect(tester.getRect(attach).right, tester.getRect(field).left);
+        expect(tester.getRect(send).left, tester.getRect(field).right);
+        expect(tester.getRect(send).right, toolbar.right);
+        expect(tester.getSize(attach), const Size.square(48));
+        expect(tester.getSize(send), const Size.square(48));
+        expect(
+          inComposer(
+            find.byWidgetPredicate(
+              (w) => w is SurfaceBox && w.surface == Surface.sendButton,
+            ),
+          ),
+          findsNothing,
+        );
+        final sendContext = tester.element(sendIcon);
+        expect(IconTheme.of(sendContext).color, AppTheme.of(sendContext).muted);
+
+        await tester.enterText(field, 'One line');
+        await tester.pumpAndSettle();
+        expect(tester.getSize(composer).height, toolbar.height);
+        expect(
+          IconTheme.of(sendContext).color,
+          Theme.of(sendContext).colorScheme.primary,
+        );
+
+        await tester.enterText(field, 'One\nTwo\nThree');
+        await tester.pumpAndSettle();
+        expect(tester.getSize(composer).height, greaterThan(toolbar.height));
+        expect(
+          inComposer(find.byTooltip('Expand message editor')),
+          findsOneWidget,
+        );
+        await drain(tester);
+      },
+      variant: linux,
+    );
+  }
 
   testWidgets(
     'the wide Agents scrollbar drags only an overflowing chat list',
@@ -996,6 +1123,8 @@ void main() {
             painter().thickness / 2,
         painter().mainAxisMargin + painter().minLength / 2,
       );
+      expect(painter().thickness, 4);
+      expect(painter().radius, const Radius.circular(3));
       expect(
         painter().hitTestOnlyThumbInteractive(
           thumbTip(),
@@ -1003,13 +1132,32 @@ void main() {
         ),
         isTrue,
       );
-      final split = tester.getRect(divider);
-      await tester.dragFrom(
-        tester.getTopLeft(paint) + thumbTip(),
-        const Offset(0, 150),
-        kind: PointerDeviceKind.mouse,
-      );
+
+      // Enter just beside the idle thumb. Its slightly wider hovered
+      // state reaches the mouse before a drag starts.
+      final nearThumb = thumbTip().translate(-3, 0);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(list));
+      final dragStart = tester.getTopLeft(paint) + nearThumb;
+      await mouse.moveTo(dragStart);
       await tester.pumpAndSettle();
+      expect(painter().thickness, 6);
+      expect(
+        painter().hitTestOnlyThumbInteractive(
+          nearThumb,
+          PointerDeviceKind.mouse,
+        ),
+        isTrue,
+      );
+      final split = tester.getRect(divider);
+      await mouse.down(dragStart);
+      await mouse.moveBy(const Offset(0, 150));
+      await tester.pumpAndSettle();
+      expect(painter().thickness, 6);
+      await mouse.up();
+      await mouse.removePointer();
+      await tester.pumpAndSettle();
+      expect(painter().thickness, 4);
       expect(controller.offset, greaterThan(400));
       expect(tester.getRect(divider), split);
       expect(transcript.offset, transcriptOffset);

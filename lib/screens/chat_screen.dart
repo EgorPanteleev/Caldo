@@ -1811,7 +1811,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             !(canEditFirst && talk == null) &&
                             (asChat || heldTalk) &&
                             talk != null;
-                        return Padding(
+                        final transcript = Padding(
                           padding: EdgeInsets.only(top: talking ? 0 : room),
                           child:
                               chat == null &&
@@ -1920,6 +1920,20 @@ class _ChatScreenState extends State<ChatScreen> {
                               : asChat
                               ? const SizedBox.shrink()
                               : _terminalView(chat, live, p),
+                        );
+                        if (!flush) return transcript;
+                        // Tint the app's themed ground in place so the list
+                        // and transcript remain distinct with custom looks.
+                        final ground = SurfaceBox.groundColourOf(context);
+                        final dark =
+                            Theme.of(context).brightness == Brightness.dark;
+                        final tint = ground.computeLuminance() < 0.003
+                            ? Colors.white.withValues(alpha: 0.04)
+                            : Colors.black.withValues(alpha: dark ? 0.4 : 0.04);
+                        return ColoredBox(
+                          key: const Key('split-chat-transcript-ground'),
+                          color: tint,
+                          child: transcript,
                         );
                       },
                     ),
