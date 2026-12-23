@@ -3,7 +3,8 @@ import 'dart:ui' as ui;
 import 'package:caldo/main.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
-import 'package:caldo/screens/agent_chat_widgets.dart' show ChatListRow;
+import 'package:caldo/screens/agent_chat_widgets.dart'
+    show ChatFamilyStrip, ChatListRow;
 import 'package:caldo/screens/agents_screen.dart'
     show ChatProfileScreen, ChatScreen, NewChatScreen, agentsDividerKey;
 import 'package:caldo/screens/board_screen.dart';
@@ -807,7 +808,7 @@ void main() {
       expectFlushChrome();
       expect(find.text('Reply from first', findRichText: true), findsOneWidget);
       expect(inChat(find.byType(ChatUsageStrip)), findsOneWidget);
-      expect(inChat(find.byTooltip('New subchat')), findsOneWidget);
+      expect(inChat(find.byTooltip('New subchat')), findsNothing);
       expect(inChat(find.byTooltip('Attach')), findsOneWidget);
       await tester.tap(inChat(find.byTooltip('More')));
       await tester.pumpAndSettle();
@@ -1179,7 +1180,7 @@ void main() {
   }, variant: linux);
 
   for (final fromProfile in [false, true]) {
-    final source = fromProfile ? 'the profile' : 'the conversation';
+    final source = fromProfile ? 'the profile' : 'the chat list menu';
     testWidgets('new subchat from $source keeps its model across a resize', (
       tester,
     ) async {
@@ -1218,6 +1219,17 @@ void main() {
             inChat: true,
             updatedAt: now,
           ),
+          Chat(
+            id: 'child',
+            title: 'Child chat',
+            parentId: 'parent',
+            agent: 'codex',
+            workerId: 'desk',
+            model: 'fast',
+            state: ChatState.ended,
+            inChat: true,
+            updatedAt: now,
+          ),
         ];
       addTearDown(() {
         agents
@@ -1230,14 +1242,39 @@ void main() {
 
       await pumpApp(tester, const Size(Desk.breakpoint, 560));
       await show(tester, 'Agents');
-      await tester.tap(find.widgetWithText(ChatListRow, 'Parent chat'));
+      final parentRow = find.widgetWithText(ChatListRow, 'Parent chat');
+      final childRow = find.widgetWithText(ChatListRow, 'Child chat');
+      final detail = find.byType(ChatScreen);
+      await tester.tap(parentRow);
       await tester.pumpAndSettle();
       if (fromProfile) {
         await tester.tap(find.byTooltip('Settings'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Subchat'));
       } else {
-        await tester.tap(find.byTooltip('New subchat'));
+        expect(childRow.hitTestable(), findsOneWidget);
+        expect(find.byType(ChatFamilyStrip), findsNothing);
+        expect(find.byTooltip('New subchat'), findsNothing);
+        await tester.tap(childRow);
+        await tester.pumpAndSettle();
+        expect(tester.widget<ChatScreen>(detail).chat, 'child');
+        expect(find.byType(ChatFamilyStrip), findsNothing);
+
+        await tester.longPress(parentRow, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        expect(tester.widget<ChatListRow>(parentRow).picked, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          parentRow,
+          buttons: kSecondaryMouseButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        expect(tester.widget<ChatListRow>(parentRow).picking, isFalse);
+        expect(tester.widget<ChatScreen>(detail).chat, 'child');
+        await tester.tap(find.text('New subchat'));
       }
       await tester.pumpAndSettle();
 
@@ -1265,23 +1302,27 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(setup, findsNothing);
-      final detail = find.byType(ChatScreen);
       final created = agents.chat(tester.widget<ChatScreen>(detail).chat);
       expect(created?.parentId, 'parent');
       expect(created?.model, 'deep');
 
+      final back = find.descendant(
+        of: detail,
+        matching: find.byTooltip('Back'),
+      );
+      expect(back, fromProfile ? findsOneWidget : findsNothing);
       expect(
-        find.descendant(of: detail, matching: find.byTooltip('Back')),
-        findsOneWidget,
+        find.byType(ChatFamilyStrip),
+        fromProfile ? findsOneWidget : findsNothing,
       );
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
+      expect(detail, findsNothing);
       if (fromProfile) {
-        expect(detail, findsNothing);
         expect(find.byKey(tabBarKey).hitTestable(), findsOneWidget);
       } else {
-        expect(tester.widget<ChatScreen>(detail).chat, 'parent');
         expect(find.byKey(deskSidebarKey).hitTestable(), findsOneWidget);
+        expect(parentRow.hitTestable(), findsOneWidget);
       }
       await drain(tester);
     }, variant: linux);

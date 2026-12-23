@@ -374,14 +374,45 @@ class AgentsScreenState extends State<AgentsScreen> {
     ),
   );
 
-  void _new() {
+  void _new({String? parent}) {
     if (!_agents.signedIn || _agents.workers.isEmpty) return;
     // The main navigator keeps the desktop layout while a form is open.
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => NewChatScreen(showCreatedChat: _showCreatedChat),
+        builder: (_) =>
+            NewChatScreen(parent: parent, showCreatedChat: _showCreatedChat),
       ),
     );
+  }
+
+  Future<void> _chatMenu(Chat chat, Offset at) async {
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final chosen = await showAppMenu<bool>(
+      context: context,
+      position: RelativeRect.fromRect(
+        overlay.globalToLocal(at) & Size.zero,
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        PopupMenuItem(
+          value: true,
+          enabled: _agents.canStartSubchat(chat),
+          child: Row(
+            children: [
+              const Icon(Icons.add_rounded, size: 18),
+              const SizedBox(width: 10),
+              Text(S.of(context).newSubchat),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (chosen != true || !mounted) return;
+    final parent = _agents.chat(chat.id);
+    if (parent != null && _agents.canStartSubchat(parent)) {
+      _new(parent: parent.id);
+    }
   }
 
   bool _showCreatedChat(String chat, List<Attachment> files) {
@@ -505,6 +536,7 @@ class AgentsScreenState extends State<AgentsScreen> {
               picking: _picked.isNotEmpty,
               picked: _picked.contains(chat.id),
               onPick: () => _pick(chat),
+              onMenu: wide ? (at) => _chatMenu(chat, at) : null,
             );
             return KeyedSubtree(
               key: ValueKey(chat.id),
