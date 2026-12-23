@@ -291,28 +291,69 @@ class PhoneWide extends StatelessWidget {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final width = on ? PhoneWide.width : double.infinity;
-    return SurfaceBox(
-      colour: AppTheme.of(context).bg,
-      child: Center(
-        // The menu slides in from beyond the app's edge, and stays beyond
-        // it until it does.
-        child: ClipRect(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: width),
-            child: MediaQuery(
-              data: media.copyWith(
-                size: Size(
-                  media.size.width < width ? media.size.width : width,
-                  media.size.height,
+    return _WindowGround(
+      colour: SurfaceBox.groundColourOf(context),
+      child: SurfaceBox(
+        colour: AppTheme.of(context).bg,
+        child: Center(
+          // The menu slides in from beyond the app's edge, and stays beyond
+          // it until it does.
+          child: ClipRect(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: width),
+              child: MediaQuery(
+                data: media.copyWith(
+                  size: Size(
+                    media.size.width < width ? media.size.width : width,
+                    media.size.height,
+                  ),
                 ),
+                child: child,
               ),
-              child: child,
             ),
           ),
         ),
       ),
     );
   }
+}
+
+class _WindowGround extends StatefulWidget {
+  const _WindowGround({required this.colour, required this.child});
+
+  final Color colour;
+  final Widget child;
+
+  @override
+  State<_WindowGround> createState() => _WindowGroundState();
+}
+
+class _WindowGroundState extends State<_WindowGround> {
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_WindowGround oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.colour != oldWidget.colour) _sync();
+  }
+
+  void _sync() {
+    final colour = widget.colour;
+    unawaited(
+      Desktop.setWindowGround(
+        rgb: colour.toARGB32() & 0xFFFFFF,
+        lightControls:
+            ThemeData.estimateBrightnessForColor(colour) == Brightness.dark,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// How the app scrolls under a mouse: as it does under a finger.

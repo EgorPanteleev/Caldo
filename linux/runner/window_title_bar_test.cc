@@ -14,6 +14,20 @@ static void find_window_controls(GtkWidget* widget, gpointer data) {
   }
 }
 
+static guint background_pixel(GtkWidget* bar) {
+  cairo_surface_t* surface =
+      cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1, 1);
+  cairo_t* canvas = cairo_create(surface);
+  gtk_render_background(gtk_widget_get_style_context(bar), canvas, 0, 0, 1, 1);
+  cairo_surface_flush(surface);
+  const auto* pixel =
+      reinterpret_cast<const guint32*>(cairo_image_surface_get_data(surface));
+  const guint rgb = *pixel & 0xFFFFFF;
+  cairo_destroy(canvas);
+  cairo_surface_destroy(surface);
+  return rgb;
+}
+
 static void compact_window_title_bar() {
   GtkWidget* window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
   gtk_window_set_default_size(GTK_WINDOW(window), 800, 600);
@@ -47,6 +61,19 @@ static void compact_window_title_bar() {
   }
   const gint close_width = gtk_widget_get_allocated_width(controls[2]);
   g_assert_cmpint(bar_width - previous_x - close_width, <=, 2);
+
+  g_assert_cmphex(background_pixel(bar), ==, 0x111112);
+  set_window_title_bar_ground(GTK_WINDOW(window), 0xE7EFF8, FALSE);
+  g_assert_cmphex(background_pixel(bar), ==, 0xE7EFF8);
+  GtkStyleContext* button_style = gtk_widget_get_style_context(controls[2]);
+  GdkRGBA icon;
+  gtk_style_context_get_color(button_style, GTK_STATE_FLAG_NORMAL, &icon);
+  g_assert_cmpfloat(icon.red, ==, 0);
+
+  set_window_title_bar_ground(GTK_WINDOW(window), 0x203040, TRUE);
+  g_assert_cmphex(background_pixel(bar), ==, 0x203040);
+  gtk_style_context_get_color(button_style, GTK_STATE_FLAG_NORMAL, &icon);
+  g_assert_cmpfloat(icon.red, ==, 1);
 
   // The decoration follows the normal GtkWindow close path.
   const guint close_timeout = g_timeout_add_seconds(

@@ -69,6 +69,53 @@ void main() {
 
   const wide = Size(1240, 780);
 
+  testWidgets('the native title bar follows the resolved window ground', (
+    tester,
+  ) async {
+    const channel = MethodChannel('caldo/window');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    final original = Look.current;
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      Look.current = original;
+    });
+
+    const darkTint = Color(0x80335373);
+    const lightGround = Color(0xFFE7EFF8);
+    final look = Look.defaults
+        .withColour(Surface.ground, Brightness.dark, darkTint)
+        .withColour(Surface.ground, Brightness.light, lightGround);
+    Look.current = look;
+
+    Future<void> pumpGround(ThemeMode mode) => tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(AppAccent.presets.first, look: look),
+        darkTheme: AppTheme.dark(AppAccent.presets.first, look: look),
+        themeMode: mode,
+        themeAnimationDuration: Duration.zero,
+        home: const PhoneWide(child: SizedBox.expand()),
+      ),
+    );
+
+    await pumpGround(ThemeMode.dark);
+    final darkGround = Color.alphaBlend(darkTint, const Color(0xFF111112));
+    expect(calls.single.method, 'setGround');
+    expect(calls.single.arguments, {
+      'rgb': darkGround.toARGB32() & 0xFFFFFF,
+      'lightControls': true,
+    });
+
+    await pumpGround(ThemeMode.light);
+    expect(calls.last.arguments, {'rgb': 0xE7EFF8, 'lightControls': false});
+    await pumpGround(ThemeMode.light);
+    expect(calls, hasLength(2));
+  }, variant: linux);
+
   /// The shell under what `CaldoApp` puts over it on a desktop, in a window
   /// of [size], over the seeded tasks.
   Future<TaskProvider> pumpApp(WidgetTester tester, Size size) async {
