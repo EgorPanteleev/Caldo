@@ -347,6 +347,7 @@ class ChatListRow extends StatelessWidget {
   /// Whether any chat is picked out, so a tap picks rather than opens.
   final bool picking;
   final bool picked;
+  final bool open;
   final VoidCallback onPick;
   final VoidCallback onOpen;
 
@@ -363,6 +364,7 @@ class ChatListRow extends StatelessWidget {
     required this.picked,
     required this.onPick,
     required this.onOpen,
+    this.open = false,
     this.depth = 0,
     this.fold,
     this.project,
@@ -389,8 +391,8 @@ class ChatListRow extends StatelessWidget {
         ? limitBrief(context, chat.usage)
         : chat.note;
     final logo = ChatRowShape.logoOf(depth);
-    return Material(
-      color: Colors.transparent,
+    final row = Material(
+      color: open ? p.text.withValues(alpha: 0.08) : Colors.transparent,
       // A press lights a plain rectangle across the screen, as a
       // messenger's list does (asked 2026-12-08: "It must be rectangular").
       child: InkWell(
@@ -551,6 +553,7 @@ class ChatListRow extends StatelessWidget {
         ),
       ),
     );
+    return open ? Semantics(selected: true, child: row) : row;
   }
 }
 

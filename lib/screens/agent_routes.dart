@@ -12,7 +12,9 @@ Future<void> openChat(BuildContext context, String chat) =>
 
 /// Drives the chat's page slide with the finger until release.
 class AgentChatRoute extends MaterialPageRoute<void> {
-  AgentChatRoute(String chat, {List<Attachment> files = const []})
+  final String chat;
+
+  AgentChatRoute(this.chat, {List<Attachment> files = const []})
     : super(
         builder: (_) => ChatScreen(chat: chat, files: files),
       );

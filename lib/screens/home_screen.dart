@@ -77,6 +77,7 @@ class _HomeScreenState extends State<HomeScreen>
   late int _lastView = taskViews.contains(widget.start)
       ? widget.start.index
       : AppScreen.schedule.index;
+  final _agentsScreen = GlobalKey<AgentsScreenState>();
 
   // Each under a key of its own, so a screen keeps its state — the day
   // picked, how far it is scrolled — when a window dragged wider or narrower
@@ -88,7 +89,7 @@ class _HomeScreenState extends State<HomeScreen>
       BoardScreen(shown: _boardShown),
       DoneScreen(shown: _doneShown),
       VaultScreen(shown: _vaultShown, visible: _vaultVisible),
-      AgentsScreen(shown: _agentsShown),
+      AgentsScreen(key: _agentsScreen, shown: _agentsShown),
       const SettingsScreen(),
     ])
       KeyedSubtree(key: GlobalKey(), child: page),
@@ -412,7 +413,14 @@ class _HomeScreenState extends State<HomeScreen>
       if (!mounted) return;
       Navigator.of(context).popUntil((route) => route.isFirst);
       _show(_agentsPage);
-      openChat(context, chat);
+      if (_agentsScreen.currentState case final agents?
+          when Desk.isWide(context) &&
+              _index == _agentsPage &&
+              Agents.instance.signedIn) {
+        agents.openInPane(chat);
+      } else {
+        openChat(context, chat);
+      }
     });
   }
 
@@ -541,7 +549,7 @@ class _HomeScreenState extends State<HomeScreen>
         canPop: !panel.isOpen,
         onPopInvokedWithResult: (didPop, _) {
           // What is picked out answers to Escape first, on its own.
-          if (!didPop && !Selection.anyActive) _escapeForm();
+          if (!didPop && panel.isOpen && !Selection.anyActive) _escapeForm();
         },
         child: AppScaffold(
           backgroundColor: p.bg,
