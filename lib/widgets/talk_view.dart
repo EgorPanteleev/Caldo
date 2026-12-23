@@ -142,11 +142,15 @@ class _TalkViewState extends State<TalkView>
   /// device; null for a chat opened at its foot, unmarked.
   int? _seen;
 
-  /// Whether where it opens is known: what it was last read through, and
-  /// its pages read back to there.
+  /// Whether the opening read has settled and history can be shown.
   bool _placed = false;
   TalkFeed? _opening;
+  // After a bounded read fails to reach the marker, the available history
+  // can be shown, but it cannot advance the device's read marker yet.
   bool _waitingForUnreadHistory = false;
+
+  bool get _loadingHistory =>
+      widget.feed.loadingLatest || (widget.feed.loaded && !_placed);
 
   /// Opened at the first thing unread, held at the top until laid out.
   bool _placing = false;
@@ -193,6 +197,7 @@ class _TalkViewState extends State<TalkView>
             unread.unreadOf(feed.chat) == 0)) {
       _placed = true;
       _readThrough = feed.latestConfirmedSeq;
+      if (!feed.loadingLatest) feed.finishOpening();
       return;
     }
     unawaited(_openUnread());
@@ -206,28 +211,18 @@ class _TalkViewState extends State<TalkView>
       final seen = await ChatUnread.seenOf(feed.chat);
       if (!feed.loaded) await feed.cacheReady;
       if (!mounted || feed != widget.feed) return;
-      if (!_placed && feed.openedFromCache) {
-        setState(() {
-          // A snapshot can omit messages anywhere in its window.
-          _waitingForUnreadHistory = true;
-          _placeAtSeen(feed, seen);
-        });
-      }
       await feed.readBack(seq: seen.seq, since: seen.since);
       // Not read at all yet: tried again as the first page comes.
-      if (!mounted ||
-          feed != widget.feed ||
-          !feed.loaded ||
-          (_waitingForUnreadHistory &&
-              !feed.reaches(seq: seen.seq, since: seen.since))) {
-        return;
-      }
+      if (!mounted || feed != widget.feed || !feed.loaded) return;
+      final reached = feed.reaches(seq: seen.seq, since: seen.since);
+      if (_placed && !reached) return;
+      feed.finishOpening();
       setState(() {
         if (_waitingForUnreadHistory) {
-          _waitingForUnreadHistory = false;
           _historyEnd = null;
           _splitSeq = null;
         }
+        _waitingForUnreadHistory = !reached;
         _placeAtSeen(feed, seen);
       });
     } finally {
@@ -372,7 +367,12 @@ class _TalkViewState extends State<TalkView>
 
   void _changed() {
     // Its first page come: where it opens can be told now.
-    if (!_placed || _waitingForUnreadHistory) unawaited(_openUnread());
+    final feed = widget.feed;
+    if (!_placed || _waitingForUnreadHistory) {
+      unawaited(_openUnread());
+    } else if (!feed.loadingLatest) {
+      feed.finishOpening();
+    }
     setState(() {});
     // What came or went can bring the foot to the reader, or take it away,
     // with nothing scrolled; and history that does not yet fill the screen
@@ -552,8 +552,9 @@ class _TalkViewState extends State<TalkView>
   @override
   Widget build(BuildContext context) {
     final feed = widget.feed;
-    final items = feed.visibleItems;
-    final ready = feed.loaded && !feed.loadingLatest && _placed;
+    final loading = _loadingHistory;
+    final items = loading ? feed.itemsWhileOpening : feed.items;
+    final ready = feed.loaded && !loading;
     if (items.isNotEmpty) return _buildTranscript(items, ready: ready);
     return ValueListenableBuilder(
       valueListenable: feed.pieces,
@@ -737,7 +738,7 @@ class _TalkViewState extends State<TalkView>
           top: 14,
           child: IncomingChatBubble(media: _bubbleMedia, text: '$text ▍'),
         ),
-      if (widget.feed.loadingLatest)
+      if (_loadingHistory)
         const _Spaced(top: 14, child: _HistoryProgress())
       else if (widget.working && pieces.isEmpty)
         const _Spaced(top: 14, child: _Working()),

@@ -127,18 +127,21 @@ void main() {
       expect(reopened.loadedShared.single.id, 'message');
       expect(anotherAccount.items, isEmpty);
       expect(anotherServer.items, isEmpty);
-      expect(reopened.visibleItems, isEmpty);
+      expect(reopened.itemsWhileOpening, isEmpty);
 
       reopened.hearItem(row('deleted', 1, 'Removed on another device'));
-      expect(reopened.visibleItems.single.text, 'Removed on another device');
+      expect(
+        reopened.itemsWhileOpening.single.text,
+        'Removed on another device',
+      );
       reopened.hearItem(row('live', 3, 'Arrived while refreshing'));
-      expect(reopened.visibleItems.map((item) => item.text), [
+      expect(reopened.itemsWhileOpening.map((item) => item.text), [
         'Removed on another device',
         'Arrived while refreshing',
       ]);
       remote.complete([row('message', 2, 'Updated elsewhere')]);
       await reopened.readBack(pages: 0);
-      expect(reopened.visibleItems.map((item) => item.text), [
+      expect(reopened.items.map((item) => item.text), [
         'Updated elsewhere',
         'Arrived while refreshing',
       ]);

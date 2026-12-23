@@ -30,6 +30,7 @@ class TalkFeed extends ChangeNotifier {
   final ChatHistoryCache? _disk;
   final String? _cacheOwner;
   final _cachedIds = <String>{};
+  Set<String>? _openingLive = <String>{};
   // The worker can broadcast a new item before its first Postgres write.
   final _unconfirmedBroadcasts = <String>{};
   Future<void>? _cacheRead;
@@ -51,12 +52,14 @@ class TalkFeed extends ChangeNotifier {
   bool get loadingLatest => _loadingLatest;
   bool _loadingLatest = false;
 
-  List<ChatItem> get visibleItems => !_loadingLatest || _cachedIds.isEmpty
-      ? items
-      : [
-          for (final item in items)
-            if (!_cachedIds.contains(item.id)) item,
-        ];
+  /// Live replies and outgoing drafts can show while the view finds its
+  /// opening position in the fetched history.
+  List<ChatItem> get itemsWhileOpening => [
+    for (final item in items)
+      if (pending(item) || _openingLive?.contains(item.id) == true) item,
+  ];
+
+  void finishOpening() => _openingLive = null;
 
   /// Answers being written, by item: their words so far. Told apart from
   /// [items] so a word arriving redraws only the answer it is in.
@@ -123,6 +126,7 @@ class TalkFeed extends ChangeNotifier {
       _cacheOwner = null,
       _transcript = ChatTranscript() {
     _transcript.take(items, history: true);
+    _historyComplete = true;
     loaded = true;
   }
 
@@ -140,12 +144,13 @@ class TalkFeed extends ChangeNotifier {
     if (_closed) return;
     final id = row['id'] as String;
     _liveDuringHistory?.add(id);
-    final wasHidden = _cachedIds.remove(id) && _loadingLatest;
+    _cachedIds.remove(id);
+    final becameLive = _openingLive?.add(id) ?? false;
     final firstStore = stored && _unconfirmedBroadcasts.remove(id);
     if (!stored && !_transcript.confirmed(id)) _unconfirmedBroadcasts.add(id);
     final changed = _take([row]);
     if (changed || firstStore) _queueCacheWrite();
-    if (wasHidden && !changed) notifyListeners();
+    if (becameLive && !changed) notifyListeners();
   }
 
   TalkFeed(
@@ -675,6 +680,7 @@ class TalkFeed extends ChangeNotifier {
     final id = p['id'], at = p['at'], text = p['text'];
     if (id is! String || at is! int || text is! String) return;
     _transcript.piece(id, at, text);
+    if (_transcript.pieces.containsKey(id)) _openingLive?.add(id);
     pieces.value = _transcript.pieces;
   }
 
