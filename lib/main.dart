@@ -342,6 +342,7 @@ class _WindowGroundState extends State<_WindowGround> {
   }
 
   void _sync() {
+    if (!onDesktop) return;
     final colour = widget.colour;
     unawaited(
       Desktop.setWindowGround(
