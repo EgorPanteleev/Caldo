@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/strings.dart';
+import '../models/task.dart' show Attachment;
 import '../services/account.dart';
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
@@ -316,14 +317,20 @@ class AgentsScreenState extends State<AgentsScreen> {
             route.isFirst || route is AgentChatRoute && route.chat == chat,
       );
     } else {
-      unawaited(
-        navigator.pushAndRemoveUntil(
-          AgentChatRoute(chat),
-          (route) => route.isFirst,
-        ),
-      );
+      _showInPane(navigator, chat);
     }
   }
+
+  void _showInPane(
+    NavigatorState navigator,
+    String chat, {
+    List<Attachment> files = const [],
+  }) => unawaited(
+    navigator.pushAndRemoveUntil(
+      AgentChatRoute(chat, files: files),
+      (route) => route.isFirst,
+    ),
+  );
 
   void _topChatRoute(Route<dynamic> route) {
     if (route is! AgentChatRoute && !route.isFirst) return;
@@ -358,10 +365,26 @@ class AgentsScreenState extends State<AgentsScreen> {
 
   void _new() {
     if (!_agents.signedIn || _agents.workers.isEmpty) return;
-    final navigator = _chatPane.currentState ?? Navigator.of(context);
-    navigator.push(
-      MaterialPageRoute<void>(builder: (_) => const NewChatScreen()),
+    // The main navigator keeps the desktop layout while a form is open.
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => NewChatScreen(showCreatedChat: _showCreatedChat),
+      ),
     );
+  }
+
+  bool _showCreatedChat(String chat, List<Attachment> files) {
+    if (!mounted || !_watching) return false;
+    final navigator = _chatPane.currentState;
+    // The window can have crossed the breakpoint while the form held the
+    // wide layout. In that case the new chat opens full-page with Back to
+    // the narrow list.
+    if (navigator == null ||
+        MediaQuery.sizeOf(context).width < Desk.breakpoint) {
+      return false;
+    }
+    _showInPane(navigator, chat, files: files);
+    return true;
   }
 
   /// The plus floating above the tab bar starts a new chat, as it brings
