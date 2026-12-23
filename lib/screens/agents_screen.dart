@@ -35,6 +35,8 @@ export 'chat_terminal.dart' show TermCleaner, TermSwipe;
 export 'chat_subscriptions.dart' show SubscriptionScreen;
 export 'new_chat_screen.dart' show NewChatScreen;
 
+const agentsDividerKey = Key('agents-pane-divider');
+
 /// Chats with agents — Claude, Codex, a model of the user's own, a shell —
 /// each run in a terminal on one of the user's computers (a worker,
 /// `caldo-mcp watch`) and watched and typed into here.
@@ -61,6 +63,12 @@ class AgentsScreenState extends State<AgentsScreen> {
   final _chatPane = GlobalKey<NavigatorState>();
   late final _chatRoutes = _ChatPaneRoutes(_topChatRoute);
   String? _openedChat;
+
+  // Keep the user's choice while the chat or the window size changes.
+  double? _chatListWidth;
+  static const _dividerWidth = 8.0;
+  static const _minChatListWidth = 240.0;
+  static const _minConversationWidth = 380.0;
 
   /// The chats picked out to be pinned, stopped or deleted together, in the
   /// order they were picked. A long press picks the first; while any are,
@@ -582,37 +590,57 @@ class AgentsScreenState extends State<AgentsScreen> {
             )
           : selection;
     } else {
-      head = ScreenHeader(
-        title: s.agents,
-        actions: [
-          if (_agents.signedIn)
-            IconButton(
-              icon: Icon(Icons.workspaces_outlined, color: p.muted),
-              tooltip: s.agentProjects,
-              onPressed: () => openProjects(context),
+      final actions = <Widget>[
+        if (_agents.signedIn)
+          IconButton(
+            icon: Icon(Icons.workspaces_outlined, color: p.muted),
+            tooltip: s.agentProjects,
+            onPressed: () => openProjects(context),
+          ),
+        if (_agents.signedIn && _agents.workers.isNotEmpty)
+          IconButton(
+            icon: Icon(Icons.computer_outlined, color: p.muted),
+            tooltip: s.agentAccounts,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const WorkersScreen()),
             ),
-          if (_agents.signedIn && _agents.workers.isNotEmpty)
-            IconButton(
-              icon: Icon(Icons.computer_outlined, color: p.muted),
-              tooltip: s.agentAccounts,
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const WorkersScreen()),
-              ),
-            ),
-          if (_agents.signedIn)
-            IconButton(
-              icon: Icon(Icons.badge_outlined, color: p.muted),
-              tooltip: s.agentRoles,
-              onPressed: () => openRoles(context),
-            ),
-          if (canStart && wide)
-            IconButton(
-              icon: Icon(Icons.add, color: p.muted),
-              tooltip: s.newChat,
-              onPressed: _new,
-            ),
-          const SizedBox(width: 6),
-        ],
+          ),
+        if (_agents.signedIn)
+          IconButton(
+            icon: Icon(Icons.badge_outlined, color: p.muted),
+            tooltip: s.agentRoles,
+            onPressed: () => openRoles(context),
+          ),
+        if (canStart && wide)
+          IconButton(
+            icon: Icon(Icons.add, color: p.muted),
+            tooltip: s.newChat,
+            onPressed: _new,
+          ),
+      ];
+      head = LayoutBuilder(
+        builder: (context, box) {
+          // Leave room for the title when the divider narrows this pane.
+          final stack = wide && box.maxWidth < 102 + 48 * actions.length;
+          final title = ScreenHeader(
+            title: s.agents,
+            actions: stack ? const [] : [...actions, const SizedBox(width: 6)],
+          );
+          return stack
+              ? Column(
+                  children: [
+                    title,
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        children: actions,
+                      ),
+                    ),
+                  ],
+                )
+              : title;
+        },
       );
     }
     final list = AppScaffold(
@@ -638,20 +666,59 @@ class AgentsScreenState extends State<AgentsScreen> {
       },
       child: wide
           ? LayoutBuilder(
-              builder: (context, box) => Row(
-                children: [
-                  SizedBox(
-                    width: math.min(336, box.maxWidth * 0.46),
-                    child: list,
-                  ),
-                  VerticalDivider(width: 1, thickness: 1, color: p.border),
-                  Expanded(
-                    child: _watching && _agents.signedIn
-                        ? _detail()
-                        : const SizedBox.expand(),
-                  ),
-                ],
-              ),
+              builder: (context, box) {
+                final available = math.max(0.0, box.maxWidth - _dividerWidth);
+                final minList = math.min(_minChatListWidth, available * 0.4);
+                final maxList = math.max(
+                  minList,
+                  available - _minConversationWidth,
+                );
+                final defaultWidth = math.min(336.0, box.maxWidth * 0.46);
+                final listWidth = (_chatListWidth ?? defaultWidth).clamp(
+                  minList,
+                  maxList,
+                );
+                final direction = Directionality.of(context);
+                return Row(
+                  children: [
+                    SizedBox(width: listWidth, child: list),
+                    MouseRegion(
+                      cursor: minList < maxList
+                          ? SystemMouseCursors.resizeColumn
+                          : MouseCursor.defer,
+                      child: GestureDetector(
+                        key: agentsDividerKey,
+                        behavior: HitTestBehavior.opaque,
+                        onHorizontalDragUpdate: minList < maxList
+                            ? (event) {
+                                final delta = direction == TextDirection.ltr
+                                    ? event.delta.dx
+                                    : -event.delta.dx;
+                                setState(() {
+                                  final width = (_chatListWidth ?? defaultWidth)
+                                      .clamp(minList, maxList);
+                                  _chatListWidth = (width + delta).clamp(
+                                    minList,
+                                    maxList,
+                                  );
+                                });
+                              }
+                            : null,
+                        child: VerticalDivider(
+                          width: _dividerWidth,
+                          thickness: 1,
+                          color: p.border,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: _watching && _agents.signedIn
+                          ? _detail()
+                          : const SizedBox.expand(),
+                    ),
+                  ],
+                );
+              },
             )
           : list,
     );

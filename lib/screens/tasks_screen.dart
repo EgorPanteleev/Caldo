@@ -114,9 +114,7 @@ class _TasksScreenState extends State<TasksScreen> {
     // of the run; ticked anywhere else it stays where it is, crossed out.
     final overdueIds = {for (final t in provider.overdue) t.id};
     // In a desktop's wide window the run keeps to a column in the middle,
-    // the groups are in the sidebar and search beside them, and a card is
-    // put off from the menu a right click opens rather than by a swipe,
-    // which is a finger's gesture.
+    // and a right click opens the card's Put off menu.
     final wide = Desk.wideOf(context);
     Widget card(Task task) => AsShown(
       task: task,
@@ -189,23 +187,23 @@ class _TasksScreenState extends State<TasksScreen> {
                 title: S.of(context).schedule,
                 view: AppScreen.schedule,
                 actions: [
-                  if (!wide)
-                    IconButton(
-                      icon: Icon(Icons.search, color: p.muted),
-                      tooltip: S.of(context).search,
-                      onPressed: () => openSearch(context),
-                    ),
+                  IconButton(
+                    icon: Icon(Icons.search, color: p.muted),
+                    tooltip: S.of(context).search,
+                    onPressed: () => openSearch(context),
+                  ),
                   TodayButton(onTap: _jumpToToday),
                   const SizedBox(width: 6),
                 ],
               ),
             ),
-            below: wide
-                ? null
-                : const Padding(
-                    padding: EdgeInsets.only(top: 2, bottom: 8),
-                    child: GroupChips(onGround: true),
-                  ),
+            below: const DeskColumn(
+              maxWidth: _columnWidth,
+              child: Padding(
+                padding: EdgeInsets.only(top: 2, bottom: 8),
+                child: GroupChips(onGround: true),
+              ),
+            ),
             // The run of days fades into the ground the add field sits on
             // rather than being cut off square by it, the same way the day's
             // tasks do under the calendar.

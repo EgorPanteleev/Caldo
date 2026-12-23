@@ -21,6 +21,7 @@ import 'chat_bubbles.dart';
 import 'chat_tool_rows.dart';
 import 'chat_usage.dart' show limitBrief, limitLifts, limitSpan;
 import 'control_motion.dart';
+import 'desk.dart';
 import 'limit_ring.dart';
 import 'markdown_text.dart';
 import 'popups.dart';
@@ -1196,8 +1197,10 @@ class _Spaced extends StatelessWidget {
   const _Spaced({super.key, required this.top, required this.child});
 
   @override
-  Widget build(BuildContext context) =>
-      Padding(padding: EdgeInsets.fromLTRB(16, top, 16, 0), child: child);
+  Widget build(BuildContext context) => DeskColumn(
+    maxWidth: 640,
+    child: Padding(padding: EdgeInsets.fromLTRB(16, top, 16, 0), child: child),
+  );
 }
 
 class _SwipeReply extends StatefulWidget {

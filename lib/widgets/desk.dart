@@ -6,7 +6,7 @@ import '../models/task.dart';
 import '../utils/platform.dart';
 
 /// Whether Caldo is laid out as a desktop program rather than as a phone's
-/// app: a sidebar of the screens and the groups down the left, each screen
+/// app: a rail of app tabs down the left, each screen
 /// drawn for the width it has, and a task's form in a panel at the right.
 ///
 /// The first Linux build was the phone's app in a window, held to a phone's
@@ -27,7 +27,7 @@ class Desk extends InheritedWidget {
   static const breakpoint = 900.0;
 
   /// The sidebar's width.
-  static const sidebar = 236.0;
+  static const sidebar = 164.0;
 
   /// The width of what stands down the right: the calendar's day, and a
   /// task's form. One width for both, so the form covers the day exactly

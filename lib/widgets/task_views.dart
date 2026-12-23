@@ -16,9 +16,8 @@ import '../theme/app_theme.dart';
 const taskViews = [AppScreen.schedule, AppScreen.board, AppScreen.done];
 
 /// Hands the views still in the app, and the way to switch between them,
-/// down to the headers of the three screens. No scope — a desktop's wide
-/// window, whose sidebar lists all three, or a screen pumped on its own —
-/// and each header is a plain title.
+/// down to the headers of the three screens. A screen pumped on its own
+/// without the scope draws a plain title.
 class TaskViews extends InheritedWidget {
   final List<AppScreen> shown;
   final ValueChanged<AppScreen> onSelected;
