@@ -295,7 +295,7 @@ class _HomeScreenState extends State<HomeScreen>
       ..onCalendar = _index == AppScreen.calendar.index;
   }
 
-  /// A new task, from the sidebar or the keys: the form the screen on show
+  /// A new task from the keyboard: the form the screen on show
   /// would open — on the calendar's day, on today — or, where the screen has
   /// none of its own, one on today; the board's has no day, as its own plus
   /// gives it none.
@@ -516,6 +516,15 @@ class _HomeScreenState extends State<HomeScreen>
     if (i == AppScreen.calendar.index) provider.loadMonth(provider.month);
   }
 
+  Widget _taskViews(Set<AppScreen> hidden, Widget child) => TaskViews(
+    shown: [
+      for (final view in taskViews)
+        if (!hidden.contains(view)) view,
+    ],
+    onSelected: _selectView,
+    child: child,
+  );
+
   /// The screen back returns to before it leaves the app, as it does in an
   /// app with tabs along the foot: the one the app opened on, or the first
   /// one still in the app if that has since been taken out of it.
@@ -538,7 +547,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// month beside it does not move.
   ///
   /// The two screens with a field still hand over what their plus opens
-  /// ([BarFoot]), for the sidebar's New task; with no bar's room to rest in
+  /// ([BarFoot]), for the New task shortcut; with no bar's room to rest in
   /// (`BarRoom.height` nothing) the field itself stays at the foot of the
   /// screen.
   Widget _wide(AppPalette p, Widget banner, Set<AppScreen> hidden) {
@@ -562,8 +571,6 @@ class _HomeScreenState extends State<HomeScreen>
                   index: _index,
                   tasksTab: _tasksTab(hidden),
                   onSelected: _select,
-                  onNew: _newTask,
-                  onSearch: _search,
                 ),
                 Expanded(
                   child: Column(
@@ -572,37 +579,46 @@ class _HomeScreenState extends State<HomeScreen>
                       Expanded(
                         child: LayoutBuilder(
                           builder: (context, box) {
-                            final beside =
-                                panel.isOpen &&
+                            final fitsBeside =
                                 box.maxWidth - Desk.side >= _leastBeside;
+                            final beside = panel.isOpen && fitsBeside;
                             return ClipRect(
                               child: Stack(
                                 children: [
-                                  CardsCopy(
-                                    child: _tabPane([
-                                      for (var i = 0; i < _pages.length; i++)
-                                        BarRoom(
-                                          height: 0,
-                                          foot: _feet[i],
-                                          child: _behind(
-                                            i,
-                                            i == AppScreen.calendar.index
-                                                ? _pages[i]
-                                                : AnimatedPadding(
-                                                    duration: const Duration(
-                                                      milliseconds: 220,
+                                  _taskViews(
+                                    hidden,
+                                    CardsCopy(
+                                      child: _tabPane([
+                                        for (var i = 0; i < _pages.length; i++)
+                                          BarRoom(
+                                            height: 0,
+                                            foot: _feet[i],
+                                            child: _behind(
+                                              i,
+                                              i == AppScreen.calendar.index
+                                                  ? _pages[i]
+                                                  : AnimatedPadding(
+                                                      // Drop the inset immediately
+                                                      // if a resize leaves no room
+                                                      // for content beside the form.
+                                                      duration: fitsBeside
+                                                          ? const Duration(
+                                                              milliseconds: 220,
+                                                            )
+                                                          : Duration.zero,
+                                                      curve:
+                                                          Curves.easeOutCubic,
+                                                      padding: EdgeInsets.only(
+                                                        right: beside
+                                                            ? Desk.side
+                                                            : 0,
+                                                      ),
+                                                      child: _pages[i],
                                                     ),
-                                                    curve: Curves.easeOutCubic,
-                                                    padding: EdgeInsets.only(
-                                                      right: beside
-                                                          ? Desk.side
-                                                          : 0,
-                                                    ),
-                                                    child: _pages[i],
-                                                  ),
+                                            ),
                                           ),
-                                        ),
-                                    ]),
+                                      ]),
+                                    ),
                                   ),
                                   const Positioned(
                                     top: 0,
@@ -654,13 +670,9 @@ class _HomeScreenState extends State<HomeScreen>
     );
     if (Desk.wideOf(context)) return _wide(p, fullScreenBanner, hidden);
     final below = MediaQuery.viewPaddingOf(context).bottom;
-    final pages = TaskViews(
-      shown: [
-        for (final view in taskViews)
-          if (!hidden.contains(view)) view,
-      ],
-      onSelected: _selectView,
-      child: CardsCopy(
+    final pages = _taskViews(
+      hidden,
+      CardsCopy(
         child: _tabPane([
           for (var i = 0; i < _pages.length; i++) _room(i, below),
         ]),

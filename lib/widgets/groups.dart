@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import 'colour_selector.dart';
 import 'popups.dart';
 import 'date_time_pickers.dart' show SheetAction, showAppSheet;
+import 'desk.dart';
 import 'islands.dart';
 import 'surface_places.dart';
 import '../theme/effects.dart';
@@ -131,6 +132,7 @@ class _GroupChipsState extends State<GroupChips> {
     final shown = context.select<TaskProvider, int?>((t) => t.group);
     final tasks = context.read<TaskProvider>();
     final p = AppTheme.of(context);
+    final wide = Desk.wideOf(context);
     // The track as it looks where it stands, for a group carried over its
     // neighbours to hide them.
     final ground = Island.colourOver(context, widget.ground ?? p.bg);
@@ -194,12 +196,17 @@ class _GroupChipsState extends State<GroupChips> {
                         color: carried == i ? ground : null,
                         shape: const StadiumBorder(),
                       ),
-                      child: IslandTab(
-                        label: groupLabel(context, list),
-                        color: list.style.color,
-                        selected: shown == list.id,
-                        dragging: carried != null,
-                        onTap: () => tasks.showGroup(list.id),
+                      child: GestureDetector(
+                        onSecondaryTap: wide
+                            ? () => showGroupSheet(context, group: list)
+                            : null,
+                        child: IslandTab(
+                          label: groupLabel(context, list),
+                          color: list.style.color,
+                          selected: shown == list.id,
+                          dragging: carried != null,
+                          onTap: () => tasks.showGroup(list.id),
+                        ),
                       ),
                     ),
                   ),

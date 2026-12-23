@@ -99,6 +99,26 @@ class ChatComposer extends StatelessWidget {
     return threeLines;
   }
 
+  KeyEventResult _onEnter(FocusNode _, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (!const SingleActivator(
+          LogicalKeyboardKey.enter,
+        ).accepts(event, keyboard) &&
+        !const SingleActivator(
+          LogicalKeyboardKey.numpadEnter,
+        ).accepts(event, keyboard)) {
+      // Shift+Enter stays with the multiline editor.
+      return KeyEventResult.ignored;
+    }
+    final value = controller.value;
+    if (value.isComposingRangeValid && !value.composing.isCollapsed) {
+      // The IME uses Enter to confirm its current text.
+      return KeyEventResult.skipRemainingHandlers;
+    }
+    if (!sending && event is KeyDownEvent) onSend();
+    return KeyEventResult.handled;
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
@@ -110,11 +130,8 @@ class ChatComposer extends StatelessWidget {
                 : theme.textTheme.titleMedium!)
             .copyWith(color: p.text, fontSize: 15);
     final expanded = onCollapse != null;
-    final field = CallbackShortcuts(
-      // Enter sends on a desktop; Shift+Enter is a new line.
+    final editor = CallbackShortcuts(
       bindings: {
-        if (onDesktop && !sending)
-          const SingleActivator(LogicalKeyboardKey.enter): onSend,
         if (richText && !sending)
           for (final format in ChatFormat.values)
             if (format.key case final key?) ...{
@@ -176,6 +193,14 @@ class ChatComposer extends StatelessWidget {
         ),
       ),
     );
+    final field = onDesktop
+        ? Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: _onEnter,
+            child: editor,
+          )
+        : editor;
     final attach = onAttach == null
         ? null
         : IconButton(

@@ -3,6 +3,7 @@ import 'package:caldo/models/task.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/widgets/chat_composer.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -54,6 +55,65 @@ void main() {
         ),
       ),
     ),
+  );
+
+  testWidgets(
+    'Linux Enter submits without interrupting multiline input or IME',
+    (tester) async {
+      final sent = <String>[];
+      void send() => sent.add(input.text);
+
+      await tester.pumpWidget(host(onSend: send));
+      await tester.enterText(find.byKey(inputKey), 'First line');
+      expect(await tester.sendKeyDownEvent(LogicalKeyboardKey.enter), isTrue);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      expect(sent, ['First line']);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      expect(await tester.sendKeyDownEvent(LogicalKeyboardKey.enter), isFalse);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      // The platform inserts the newline when the modifier leaves Enter to it.
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'First line\nSecond line',
+          selection: TextSelection.collapsed(offset: 22),
+        ),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
+      expect(sent, ['First line', 'First line\nSecond line']);
+
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: ' composing',
+          selection: TextSelection.collapsed(offset: 10),
+          composing: TextRange(start: 1, end: 10),
+        ),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(sent, hasLength(2));
+      expect(input.value.composing, const TextRange(start: 1, end: 10));
+      await tester.pumpWidget(host(onSend: send, sending: true));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(sent, hasLength(2));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  testWidgets(
+    'mobile Enter leaves the composer draft alone',
+    (tester) async {
+      var sends = 0;
+      await tester.pumpWidget(host(onSend: () => sends++));
+      await tester.enterText(find.byKey(inputKey), 'Draft');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(sends, 0);
+      expect(input.text, 'Draft');
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets('a held composer can start, stop, and send a draft', (

@@ -907,6 +907,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                                   onNext: () => _step(months: 1),
                                   onToday: _jumpToToday,
                                 ),
+                                GroupChips(ground: p.calendar),
                                 WeekdayRow(
                                   mondayFirst: mondayFirst,
                                   expansion:

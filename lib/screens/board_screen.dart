@@ -186,8 +186,7 @@ class _BoardScreenState extends State<BoardScreen> {
     final columns = _shownColumns;
     // In a desktop's wide window the three lanes are on show at once, a
     // third of the board each, and only turned between when there is not
-    // the room for that — beside the form's panel in a small window. The
-    // groups are in the sidebar.
+    // the room for that — beside the form's panel in a small window.
     final wide = Desk.wideOf(context);
 
     return AppScaffold(
@@ -212,8 +211,7 @@ class _BoardScreenState extends State<BoardScreen> {
               ],
             ),
             // The same choice of group as Schedule and the calendar make.
-            if (!wide)
-              const SizedBox(width: double.infinity, child: GroupChips()),
+            const SizedBox(width: double.infinity, child: GroupChips()),
             SizedBox(height: wide ? 6 : 14),
             // Wide enough lanes for a card to be a Jira card, so a page each,
             // with the next lane at the side to say there is one and to be

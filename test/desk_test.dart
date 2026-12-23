@@ -5,7 +5,7 @@ import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/agent_chat_widgets.dart' show ChatListRow;
 import 'package:caldo/screens/agents_screen.dart'
-    show ChatScreen, NewChatScreen;
+    show ChatScreen, NewChatScreen, agentsDividerKey;
 import 'package:caldo/screens/board_screen.dart';
 import 'package:caldo/screens/calendar_screen.dart';
 import 'package:caldo/screens/desk_shell.dart';
@@ -24,6 +24,7 @@ import 'package:caldo/widgets/quick_add_bar.dart';
 import 'package:caldo/widgets/selection.dart';
 import 'package:caldo/widgets/settings_glyph.dart';
 import 'package:caldo/widgets/task_card.dart';
+import 'package:caldo/widgets/task_views.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -108,8 +109,20 @@ void main() {
     matching: find.text(text),
   );
 
+  Finder inTaskTitles(String text) => find
+      .descendant(of: find.byType(ViewTitles), matching: find.text(text))
+      .hitTestable();
+
   Future<void> show(WidgetTester tester, String screen) async {
-    await tester.tap(inSidebar(screen));
+    if (['Schedule', 'Board', 'Done'].contains(screen)) {
+      if (inTaskTitles(screen).evaluate().isEmpty) {
+        await tester.tap(inSidebar('Tasks'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(inTaskTitles(screen));
+    } else {
+      await tester.tap(inSidebar(screen));
+    }
     await tester.pumpAndSettle();
     await drain(tester);
   }
@@ -122,12 +135,25 @@ void main() {
   testWidgets('a wide window has the sidebar, and a narrow one the tab bar', (
     tester,
   ) async {
-    await pumpApp(tester, wide);
+    final tasks = await pumpApp(tester, wide);
     expect(find.byKey(deskSidebarKey), findsOneWidget);
     expect(find.byKey(tabBarKey), findsNothing);
-    // The groups are in the sidebar, and the overdue count on Schedule.
-    expect(inSidebar('Work'), findsOneWidget);
-    expect(inSidebar('1'), findsOneWidget);
+    expect(inSidebar('Work'), findsNothing);
+    final work = find.text('Work').hitTestable();
+    expect(work, findsOneWidget);
+    expect(find.byTooltip('Search').hitTestable(), findsOneWidget);
+    await tester.tap(work);
+    await tester.pumpAndSettle();
+    expect(tasks.group, tasks.lists.singleWhere((g) => g.name == 'Work').id);
+    await tester.tap(
+      work,
+      kind: PointerDeviceKind.mouse,
+      buttons: kSecondaryMouseButton,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Edit group').hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
 
     // Dragged narrow, it is the phone's app — on the screen it was on.
     await show(tester, 'Done');
@@ -537,36 +563,30 @@ void main() {
   testWidgets('Tasks returns to the last visible task view', (tester) async {
     await pumpApp(tester, wide);
     final sidebar = find.byKey(deskSidebarKey);
-    bool selected(String label) => tester
+    bool selected(Finder label) => tester
         .widgetList<Semantics>(
-          find.ancestor(of: inSidebar(label), matching: find.byType(Semantics)),
+          find.ancestor(of: label, matching: find.byType(Semantics)),
         )
         .any((widget) => widget.properties.selected == true);
 
-    expect(
-      tester.getTopLeft(inSidebar('Board')).dy,
-      inExclusiveRange(
-        tester.getTopLeft(inSidebar('Tasks')).dy,
-        tester.getTopLeft(inSidebar('Calendar')).dy,
-      ),
-    );
-    expect(selected('Tasks'), isTrue);
-    expect(selected('Schedule'), isTrue);
+    expect(inSidebar('Board'), findsNothing);
+    expect(selected(inSidebar('Tasks')), isTrue);
+    expect(selected(inTaskTitles('Schedule')), isTrue);
 
-    // The visual order matches the phone while Ctrl+3 still opens Board.
+    // Ctrl+3 still opens Board while the rail stays on Tasks.
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
-    expect(selected('Board'), isTrue);
-    expect(selected('Schedule'), isFalse);
+    expect(selected(inTaskTitles('Board')), isTrue);
+    expect(selected(inTaskTitles('Schedule')), isFalse);
 
     await show(tester, 'Calendar');
-    expect(selected('Calendar'), isTrue);
-    expect(selected('Tasks'), isFalse);
+    expect(selected(inSidebar('Calendar')), isTrue);
+    expect(selected(inSidebar('Tasks')), isFalse);
     await show(tester, 'Tasks');
-    expect(selected('Tasks'), isTrue);
-    expect(selected('Board'), isTrue);
+    expect(selected(inSidebar('Tasks')), isTrue);
+    expect(selected(inTaskTitles('Board')), isTrue);
 
     await show(tester, 'Calendar');
     final settings = tester.element(sidebar).read<SettingsProvider>();
@@ -574,9 +594,9 @@ void main() {
       () => settings.update(hiddenScreens: {AppScreen.board}),
     );
     await tester.pumpAndSettle();
-    expect(inSidebar('Board'), findsNothing);
     await show(tester, 'Tasks');
-    expect(selected('Schedule'), isTrue);
+    expect(inTaskTitles('Board'), findsNothing);
+    expect(selected(inTaskTitles('Schedule')), isTrue);
 
     await show(tester, 'Calendar');
     await tester.runAsync(
@@ -586,9 +606,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(inSidebar('Tasks'), findsNothing);
-    expect(inSidebar('Schedule'), findsNothing);
-    expect(inSidebar('Done'), findsNothing);
-    expect(inSidebar('1'), findsOneWidget);
+    expect(find.text('Work').hitTestable(), findsOneWidget);
     await drain(tester);
   }, variant: linux);
 
@@ -657,8 +675,6 @@ void main() {
       for (final label in ['Caldo', 'Search', 'Schedule', 'Board', 'Done']) {
         expect(inSidebar(label), findsNothing);
       }
-      expect(find.byKey(deskNewTaskKey), findsNothing);
-      expect(find.byKey(deskGroupsKey), findsNothing);
 
       Finder row(String id) =>
           find.byWidgetPredicate((w) => w is ChatListRow && w.chat.id == id);
@@ -676,6 +692,27 @@ void main() {
         tester.getRect(row('first')).right,
         lessThan(tester.getRect(detail).left),
       );
+      final rail = tester.getRect(sidebar);
+      final divider = find.byKey(agentsDividerKey);
+      final initialListWidth = tester.getSize(row('first')).width;
+      final initialDetailWidth = tester.getSize(detail).width;
+      await tester.drag(
+        divider,
+        const Offset(-140, 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(row('first')).width, closeTo(240, 1));
+      expect(tester.getSize(detail).width, greaterThan(initialDetailWidth));
+      await tester.drag(
+        divider,
+        const Offset(210, 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(row('first')).width, greaterThan(initialListWidth));
+      expect(tester.getSize(detail).width, closeTo(380, 1));
+      expect(tester.getRect(sidebar), rail);
       final listBounds = tester.getRect(row('first'));
 
       await tester.tap(row('second'));
@@ -692,6 +729,7 @@ void main() {
       expect(detail, findsNothing);
       await show(tester, 'Agents');
       expect(tester.widget<ChatScreen>(detail).chat, 'second');
+      expect(tester.getRect(row('first')), listBounds);
 
       await tester.longPress(row('first'));
       await tester.pumpAndSettle();
@@ -720,6 +758,7 @@ void main() {
       tester.view.physicalSize = const Size(740, 560);
       await tester.pumpAndSettle();
       expect(sidebar, findsNothing);
+      expect(divider, findsNothing);
       expect(find.byKey(tabBarKey).hitTestable(), findsOneWidget);
       await tester.tap(row('first'));
       await tester.pumpAndSettle();
@@ -897,15 +936,14 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester, wide);
-    // New task, Search, Tasks, Schedule, Board.
-    for (var i = 0; i < 5; i++) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    }
-    final boardFocus = FocusManager.instance.primaryFocus;
+    // Tasks, Calendar.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    final calendarFocus = FocusManager.instance.primaryFocus;
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(find.byKey(boardLanesKey).hitTestable(), findsOneWidget);
-    expect(FocusManager.instance.primaryFocus, same(boardFocus));
+    expect(find.byKey(monthTitleKey).hitTestable(), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus, same(calendarFocus));
     await drain(tester);
   }, variant: linux);
 
@@ -949,17 +987,48 @@ void main() {
     // pumped at.
     await pumpApp(tester, const Size(Desk.breakpoint, 560));
     expect(find.byKey(deskSidebarKey), findsOneWidget);
-    for (final screen in ['Calendar', 'Board', 'Done', 'Settings']) {
+    final sidebar = tester.getRect(find.byKey(deskSidebarKey));
+    const tabs = ['Tasks', 'Calendar', 'Vault', 'Agents', 'Settings'];
+    final tabBounds = {
+      for (final tab in tabs) tab: tester.getRect(inSidebar(tab)),
+    };
+    for (final screen in [
+      'Calendar',
+      'Board',
+      'Done',
+      'Vault',
+      'Agents',
+      'Settings',
+    ]) {
       await show(tester, screen);
+      expect(tester.getRect(find.byKey(deskSidebarKey)), sidebar);
+      for (final tab in tabs) {
+        expect(tester.getRect(inSidebar(tab)), tabBounds[tab]);
+      }
     }
     // And with a form open over each.
     await show(tester, 'Schedule');
-    await tester.tap(find.byKey(deskNewTaskKey));
+    await tester.tap(find.byTooltip('New task').hitTestable());
     await tester.pumpAndSettle();
     expect(find.byKey(deskFormKey), findsOneWidget);
-    for (final screen in ['Calendar', 'Board', 'Done', 'Settings']) {
-      await show(tester, screen);
+    await show(tester, 'Calendar');
+    // At the breakpoint the form covers parts of the content. The
+    // task-view shortcuts still work while the form is open.
+    for (final (key, title) in [
+      (LogicalKeyboardKey.digit3, 'Board'),
+      (LogicalKeyboardKey.digit4, 'Done'),
+    ]) {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      final heading = tester.widget<Text>(
+        find.byKey(const Key('screen-title')),
+      );
+      expect(heading.data, title);
+      expect(find.byKey(deskFormKey), findsOneWidget);
     }
+    await show(tester, 'Settings');
     await drain(tester);
   }, variant: linux);
 
