@@ -73,7 +73,7 @@ class Updates with WidgetsBindingObserver {
   Timer? _reconnect;
   var _retrySeconds = 2;
   var _connection = 0;
-  bool _notificationAction = false;
+  String? _requestedVersion;
   bool _hasAnnouncement = false;
   Update? _announced;
 
@@ -185,11 +185,14 @@ class Updates with WidgetsBindingObserver {
     _channel.setMethodCallHandler(null);
   }
 
-  /// A launch from Android's Update button waits for the retained catalog
-  /// from the current connection before starting a download.
+  /// Android push and the live catalog can arrive in either order. The
+  /// notification's version is the minimum the catalog must confirm.
   Future<void> takeNotificationAction() async {
     if (defaultTargetPlatform != TargetPlatform.android) return;
-    if (await _channel.invokeMethod<bool>('takeUpdateAction') != true) return;
+    final request = await _channel.invokeMapMethod<String, String>(
+      'takeUpdateAction',
+    );
+    if (request == null) return;
     if (usesGithub) {
       final update = await look(force: true);
       if (update == null) return;
@@ -197,15 +200,23 @@ class Updates with WidgetsBindingObserver {
       await start(update);
       return;
     }
-    _notificationAction = true;
-    await _takeAnnouncedUpdate();
+    if (request['version'] case final version?) {
+      _requestedVersion = version;
+      await _takeAnnouncedUpdate();
+    }
   }
 
   Future<void> _takeAnnouncedUpdate() async {
-    if (!_notificationAction || !_hasAnnouncement) return;
-    _notificationAction = false;
+    final requested = _requestedVersion;
     final update = _announced;
-    if (update == null || _starting) return;
+    if (requested == null ||
+        !_hasAnnouncement ||
+        update == null ||
+        ReleaseCatalog.isNewer(requested, than: update.version)) {
+      return;
+    }
+    _requestedVersion = null;
+    if (_starting) return;
     offered.value = update;
     await start(update);
   }
