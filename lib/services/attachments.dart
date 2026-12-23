@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show min;
 
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -7,6 +8,8 @@ import 'package:path/path.dart' as p;
 import '../db/database.dart';
 import '../models/task.dart';
 import '../utils/platform.dart';
+import 'attachment_ingestion.dart';
+import 'chat_files.dart';
 import 'desktop.dart';
 import 'local_attachment_files.dart';
 
@@ -121,6 +124,60 @@ class Attachments {
     }
     return Picked.fromPlatform(
       await _ask<Map<Object?, Object?>>('pick', {'from': from.name}),
+    );
+  }
+
+  /// Stages a Linux clipboard image as a chat-owned copy. A null result
+  /// lets the editor paste text through its usual action.
+  Future<Picked?> pasteChatImage() async {
+    final folder = dir;
+    if (!onDesktop || folder == null) return null;
+    final image = await _ask<Map<Object?, Object?>>(
+      'readClipboardImage',
+      ChatFiles.largestFile,
+    );
+    final mime = image?['mime'];
+    if (mime is! String) return null;
+    final extension = switch (mime) {
+      'image/jpeg' => 'jpg',
+      'image/png' ||
+      'image/webp' ||
+      'image/gif' ||
+      'image/bmp' => mime.substring('image/'.length),
+      _ => null,
+    };
+    if (extension == null) return null;
+    final name = 'clipboard.$extension';
+    if (image?['tooBig'] == true) return Picked(const [], [name]);
+    final bytes = image?['bytes'];
+    if (bytes is! Uint8List || bytes.isEmpty) return const Picked([], [], 1);
+    final copied = await ingestAttachments(
+      [
+        (
+          name: name,
+          mime: mime,
+          length: () async => bytes.length,
+          open: () async {
+            var offset = 0;
+            return (
+              read: (int count) async {
+                final end = min(offset + count, bytes.length);
+                final chunk = Uint8List.sublistView(bytes, offset, end);
+                offset = end;
+                return chunk;
+              },
+              close: () async {},
+            );
+          },
+        ),
+      ],
+      into: folder,
+      limit: ChatFiles.largestFile,
+    );
+    return Picked(
+      copied.attached,
+      copied.tooBig,
+      copied.attached.isEmpty && copied.tooBig.isEmpty ? 1 : 0,
     );
   }
 

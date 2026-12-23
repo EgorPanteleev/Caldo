@@ -21,8 +21,7 @@ import 'local_attachment_files.dart';
 /// needs an activity — a picker's result comes back to one, a file is
 /// served to another app through a provider. A desktop has none of that in
 /// the way: a path is a path, so the services ask here instead
-/// (`onDesktop`), and the Linux runner stays the template's but for its
-/// window.
+/// (`onDesktop`).
 class Desktop {
   Desktop._();
 

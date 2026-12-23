@@ -8288,12 +8288,23 @@ IFS= read -r unused
       List<Attachment> files = const [],
       FutureOr<http.Response?> Function(http.Request)? respond,
       bool wide = false,
+      bool acceptsFiles = false,
     }) async {
       final agents = Agents.instance;
+      final now = DateTime.now().toIso8601String();
+      final worker = {
+        'id': 'w',
+        'name': 'Desk',
+        'seen_at': now,
+        'agents': [
+          {'id': 'codex', 'label': 'Codex', 'files': true, 'talks': true},
+        ],
+      };
       final row = {
         'id': id,
         'title': 'Begun chat',
         'agent': 'codex',
+        if (acceptsFiles) 'worker_id': 'w',
         'mode': 'chat',
         // Taken by its worker, which has not said it back yet.
         'state': 'running',
@@ -8330,6 +8341,7 @@ IFS= read -r unused
               jsonEncode(switch (table) {
                 'chats' => [row],
                 'chat_items' => items,
+                'workers' when acceptsFiles => [worker],
                 _ => [],
               }),
               200,
@@ -8337,7 +8349,7 @@ IFS= read -r unused
             );
           }),
         );
-        if (files.isNotEmpty) {
+        if (files.isNotEmpty || acceptsFiles) {
           await client.auth.recoverSession(
             jsonEncode({
               'access_token': 'token',
@@ -8351,6 +8363,7 @@ IFS= read -r unused
       agents
         ..clientForTest = client
         ..chats = [Chat.fromJson(row)];
+      if (acceptsFiles) agents.workers = [AgentWorker.fromJson(worker)];
       addTearDown(() async {
         agents
           ..clientForTest = null
@@ -8823,6 +8836,130 @@ IFS= read -r unused
       expect(Agents.instance.replyDraftOf(id).value, isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    testWidgets(
+      'Linux clipboard images stage for Send and text still pastes normally',
+      (tester) async {
+        const id = 'linux-clipboard-chat';
+        const channel = MethodChannel('caldo/attachments');
+        const name = 'clipboard.png';
+        final png = base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAJElEQVR4nGMICW8YEMQwavGo'
+          'xaMWj1o8avGoxaMWj1o8ciwGAOR0po4n7NN/AAAAAElFTkSuQmCC',
+        );
+        final temp = Directory.systemTemp.createTempSync('caldo_clipboard');
+        final attachments = Attachments.instance;
+        final previousDir = attachments.dir;
+        attachments.dir = temp.path;
+        File? copy;
+        final messenger = tester.binding.defaultBinaryMessenger;
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(channel, null);
+          messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+          attachments.dir = previousDir;
+          if (copy?.existsSync() == true) copy!.deleteSync();
+          if (copy?.parent.existsSync() == true) copy!.parent.deleteSync();
+          temp.deleteSync();
+        });
+
+        Map<String, Object>? clipboard = {'mime': 'image/png', 'bytes': png};
+        var imageReads = 0;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'readClipboardImage');
+          expect(call.arguments, Agents.largestFile);
+          imageReads++;
+          return clipboard;
+        });
+        var textReads = 0;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method != 'Clipboard.getData') return null;
+          textReads++;
+          return {'text': ' plus text'};
+        });
+
+        final inbox = <Map<String, dynamic>>[];
+        await openBegun(
+          tester,
+          id: id,
+          wide: true,
+          acceptsFiles: true,
+          respond: (request) {
+            if (request.method != 'POST') return null;
+            final path = request.url.path;
+            if (path.startsWith('/storage/v1/object/chat-files/me/$id/')) {
+              return http.Response('{"Key":"me/$id/upload"}', 200);
+            }
+            if (path == '/rest/v1/chat_in') {
+              inbox.add(jsonDecode(request.body) as Map<String, dynamic>);
+            }
+            return null;
+          },
+        );
+
+        Future<void> paste() async {
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        }
+
+        final draft = Agents.instance.attachmentDraftOf(id);
+        await tester.enterText(draftField, 'Caption');
+        await tester.pump();
+        await paste();
+        expect(imageReads, 1);
+        // The channel is mocked, while the staged copy uses real file I/O.
+        for (var i = 0; i < 50 && draft.value.files.isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump();
+        }
+        expect(draft.value.files, hasLength(1));
+        copy = attachments.fileOf(draft.value.files.single)!;
+        expect(copy.readAsBytesSync(), png);
+        final preview = find.widgetWithText(ChatAttachmentChip, name);
+        expect(
+          tester.widget<ChatAttachmentChip>(preview).image,
+          isA<FileImage>(),
+        );
+        expect(draftOf(tester).text, 'Caption');
+        expect(textReads, 0);
+        expect(
+          tester.widget<TextField>(draftField).focusNode!.hasFocus,
+          isTrue,
+        );
+        expect(inbox, isEmpty);
+
+        clipboard = null;
+        await paste();
+        await tester.pump();
+        expect(draftOf(tester).text, 'Caption plus text');
+        expect(textReads, 1);
+
+        clipboard = {'mime': 'image/png', 'tooBig': true};
+        await paste();
+        await tester.pump();
+        expect(find.text(S.forCode('en').chatFileTooBig(name)), findsOneWidget);
+        expect(draft.value.files, hasLength(1));
+        expect(textReads, 1);
+
+        await sendDraft(tester);
+        expect(draft.value.files, isEmpty);
+        expect(inbox.single['data'], 'Caption plus text');
+        expect(
+          (inbox.single['files'] as List).single,
+          containsPair('name', name),
+        );
+        expect(
+          (inbox.single['files'] as List).single,
+          containsPair('mime', 'image/png'),
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
 
     for (final reducedMotion in [false, true]) {
       testWidgets(
