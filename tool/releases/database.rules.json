@@ -1,0 +1,10 @@
+{
+  "rules": {
+    "updates": {
+      "v1": {
+        ".read": true,
+        ".write": false
+      }
+    }
+  }
+}

@@ -19,7 +19,6 @@ import 'attachments.dart';
 import 'reminders.dart';
 import 'sync.dart';
 import 'today_widget.dart';
-import 'updates.dart';
 
 /// Changes made to a task from outside the app's screens: a reminder's
 /// buttons, a tick on the home-screen widget, and a sync round run while the
@@ -223,8 +222,7 @@ String? _reminderOccurrence(String? payload) {
   }
 }
 
-/// Where Android's headless engine begins. It answers the widget, syncs,
-/// and checks for releases while the app is closed.
+/// Where Android's headless engine begins. It answers the widget and syncs.
 /// It answers one request at a time, in the order they were made: a second
 /// tap landing while the first is still being written would otherwise
 /// redraw the widget from a read taken before the first was done.
@@ -249,9 +247,6 @@ Future<void> widgetMain() async {
         );
       } else if (call.method == 'refreshDates') {
         answer = await Background.refreshDates();
-      } else if (call.method == 'updateNotice') {
-        await SettingsProvider.prime();
-        answer = await Updates.backgroundNotice(args.cast<String, Object?>());
       }
     });
     queue = answered.catchError((Object error, StackTrace stack) {

@@ -76,7 +76,6 @@ void main() async {
     prepareAttachments: () => Attachments.instance.enable(),
     sweepAttachments: () => Attachments.instance.sweep(),
     refreshAgenda: () => Background.changed.value++,
-    checkUpdates: () => unawaited(Updates.instance.look()),
   );
   await startup.beforeFirstFrame(trial: acceptance != null);
   // Read before the first frame: the app has to open on the right screen,

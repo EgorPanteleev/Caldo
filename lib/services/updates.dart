@@ -5,7 +5,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
+import 'package:flutter/widgets.dart'
+    show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/strings.dart';
@@ -13,6 +14,7 @@ import '../utils/platform.dart';
 import 'android_update_installer.dart';
 import 'desktop.dart';
 import 'linux_update_installer.dart';
+import 'release_announcements.dart';
 import 'release_catalog.dart';
 
 export 'release_catalog.dart' show ReleaseNotes, Update;
@@ -25,70 +27,38 @@ typedef DownloadProgress = double?;
 /// apps yet, the download failed, or Android's installer turned it down.
 enum InstallHitch { allow, failed, refused }
 
-/// What a check requested from Settings could establish.
-enum UpdateCheck { available, current, failed, busy }
-
-/// Finds releases for this device and hands a downloaded update to the
-/// Android or Linux installer.
-///
-/// Releases are the GitHub ones, read from the public API with no account
-/// and no token: the repository is public for exactly this reason, since an
-/// app that can read a private repository carries a key to it that anyone
-/// with the APK can take out. Android selects the processor's APK or a
-/// universal one. Linux selects [ReleaseCatalog.linuxFile] and installs it through
-/// `Desktop.replaceWith`.
-///
-/// The app checks only after `main` calls [enable]. Android's periodic job
-/// calls [backgroundNotice] when there may be no activity.
-class Updates {
-  Updates._();
+/// Receives the publisher's retained release catalog and owns the offer,
+/// while the platform installers own downloads and installation.
+class Updates with WidgetsBindingObserver {
+  Updates._(this._announcements);
 
   @visibleForTesting
-  Updates.forTesting() : this._();
+  Updates.forTesting([Stream<List<dynamic>> Function()? announcements])
+    : this._(announcements);
 
-  static final instance = Updates._();
+  static final instance = Updates._(ReleaseAnnouncements.connect);
 
   static const _channel = MethodChannel('caldo/updates');
-  // Every recent release rather than only the latest, so that notes and an
-  // urgent mark on one in between are not lost on a phone that skipped it.
-  static final _releases = Uri.parse(
-    'https://api.github.com/repos/EgorPanteleev/Caldo/releases?per_page=20',
-  );
-
-  /// The last urgent release found, kept so that the app is barred from
-  /// the first frame of every start until it is installed — offline too.
   static const _urgentKey = 'updateUrgent';
-
-  /// The least time between two looks. Every return to the app looks, and
-  /// some returns come close together — from the file picker, the
-  /// fingerprint prompt — while GitHub answers sixty an hour without a token.
-  static const _lookGap = Duration(minutes: 1);
-
-  /// How often an app left open on screen looks again. Looking only on
-  /// starts and returns left a release unseen for as long as Caldo stayed
-  /// in front, which is most of the day on the desktop. Thirty an hour
-  /// keeps well inside GitHub's sixty.
-  static const _lookEvery = Duration(minutes: 2);
+  final Stream<List<dynamic>> Function()? _announcements;
 
   bool _enabled = false;
-
-  /// The version Later was pressed on since the app started: it isn't
-  /// offered again until the app starts afresh, but a newer one is — put
-  /// off for good, a release out an hour later went unseen all day.
   String? _putOff;
-
-  Timer? _every;
-
-  /// When the last look set out, and whether it is still out.
-  DateTime? _looked;
-  Future<Update?>? _looking;
   bool _starting = false;
   Future<void>? _restoringDownload;
+  Future<SharedPreferences>? _preferences;
+  StreamSubscription<void>? _subscription;
+  Timer? _reconnect;
+  var _retrySeconds = 2;
+  var _connection = 0;
+  bool _notificationAction = false;
+  bool _hasAnnouncement = false;
+  Update? _announced;
 
   /// Where the current download has got to.
   final ValueNotifier<DownloadProgress> progress = ValueNotifier(null);
 
-  /// The newer release, once [look] has found one, whether or not it has
+  /// The announced release, whether or not it has
   /// been put off — Settings offers it either way.
   final ValueNotifier<Update?> available = ValueNotifier(null);
 
@@ -109,15 +79,6 @@ class Updates {
     if (onDesktop && Platform.environment['CALDO_UPDATE_ROLLED_BACK'] == '1') {
       hitch.value = InstallHitch.failed;
     }
-    // Inactive counts as on screen: a desktop window is inactive whenever
-    // another one has the focus, while it is still in plain sight.
-    _every ??= Timer.periodic(_lookEvery, (_) {
-      switch (WidgetsBinding.instance.lifecycleState) {
-        case AppLifecycleState.resumed || AppLifecycleState.inactive:
-          look();
-        default:
-      }
-    });
     // The installer answers the activity long after `install` has returned.
     // Unheard, a refusal (a lower version code, a broken file) left the
     // prompt as if the tap had done nothing at all.
@@ -125,14 +86,87 @@ class Updates {
       if (call.method == 'refused') hitch.value = InstallHitch.refused;
       if (call.method == 'updateRequested') await takeNotificationAction();
     });
+    if (_announcements != null) {
+      _preferences = _restoreUrgent();
+      final binding = WidgetsBinding.instance;
+      binding.addObserver(this);
+      if (binding.lifecycleState case final state?) {
+        didChangeAppLifecycleState(state);
+      }
+    }
   }
 
-  /// Takes the Update action whether it launched the app or brought it back.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed || AppLifecycleState.inactive:
+        _connect();
+      default:
+        _disconnect();
+    }
+  }
+
+  void _connect() {
+    final announcements = _announcements;
+    if (announcements == null || _subscription != null || _reconnect != null) {
+      return;
+    }
+    final connection = ++_connection;
+    _subscription = announcements()
+        .asyncMap((rows) => _receive(rows, connection))
+        .listen(
+          (_) {},
+          cancelOnError: true,
+          onError: (Object error, StackTrace stack) {
+            debugPrint('Release announcement unavailable: $error');
+            _retry(connection);
+          },
+          onDone: () => _retry(connection),
+        );
+  }
+
+  void _retry(int connection) {
+    if (connection != _connection) return;
+    _subscription = null;
+    _hasAnnouncement = false;
+    _reconnect = Timer(Duration(seconds: _retrySeconds), () {
+      _reconnect = null;
+      _connect();
+    });
+    if (_retrySeconds < 64) _retrySeconds *= 2;
+  }
+
+  void _disconnect() {
+    _connection++;
+    _hasAnnouncement = false;
+    _retrySeconds = 2;
+    _reconnect?.cancel();
+    _reconnect = null;
+    unawaited(_subscription?.cancel());
+    _subscription = null;
+  }
+
+  @visibleForTesting
+  void stopListening() {
+    WidgetsBinding.instance.removeObserver(this);
+    _disconnect();
+    _channel.setMethodCallHandler(null);
+  }
+
+  /// A launch from Android's Update button waits for the retained catalog
+  /// from the current connection before starting a download.
   Future<void> takeNotificationAction() async {
     if (defaultTargetPlatform != TargetPlatform.android) return;
     if (await _channel.invokeMethod<bool>('takeUpdateAction') != true) return;
-    final update = await look(force: true);
-    if (update == null) return;
+    _notificationAction = true;
+    await _takeAnnouncedUpdate();
+  }
+
+  Future<void> _takeAnnouncedUpdate() async {
+    if (!_notificationAction || !_hasAnnouncement) return;
+    _notificationAction = false;
+    final update = _announced;
+    if (update == null || _starting) return;
     offered.value = update;
     await start(update);
   }
@@ -159,93 +193,56 @@ class Updates {
     }
   }
 
-  /// Checks for a newer release and offers it — on starting, on every
-  /// return to the app, and every [_lookEvery] while it is on screen, so
-  /// one released is offered within minutes. One Later was pressed on is
-  /// not offered again unless urgent; and nothing is while a download is
-  /// under way, which a fresh offer would only disturb.
-  ///
-  /// Returns the release from this check. On failure, a previously offered
-  /// release can stay on screen without being used by the notification action.
-  Future<Update?> look({bool force = false}) async {
-    if (!_enabled) return null;
-    if (_restoringDownload case final restoring?) await restoring;
-    if (_starting || progress.value != null) return null;
-    final now = DateTime.now();
-    if (_looked case final last?
-        when _looking == null && !force && now.difference(last) < _lookGap) {
-      return null;
-    }
-    try {
-      return await _refresh();
-    } catch (error) {
-      debugPrint('Could not check for a Caldo update: $error');
-      return null;
-    }
-  }
-
-  /// An explicit check skips the automatic interval and shares an active
-  /// lookup with the app or notification action.
-  Future<UpdateCheck> check() async {
-    if (!_enabled) return UpdateCheck.failed;
-    if (_restoringDownload case final restoring?) await restoring;
-    if (_starting || progress.value != null) return UpdateCheck.busy;
-    try {
-      return await _refresh() == null
-          ? UpdateCheck.current
-          : UpdateCheck.available;
-    } catch (error) {
-      debugPrint('Could not check for a Caldo update: $error');
-      return UpdateCheck.failed;
-    }
-  }
-
-  Future<Update?> _refresh() {
-    if (_looking case final ongoing?) return ongoing;
-    _looked = DateTime.now();
-    _looking = _look().whenComplete(() {
-      _looking = null;
-    });
-    return _looking!;
-  }
-
-  Future<Update?> _look() async {
+  Future<SharedPreferences> _restoreUrgent() async {
     final prefs = await SharedPreferences.getInstance();
-    final info = await _info();
-    if (info == null) throw StateError('No installed build information');
-    final installed = ReleaseCatalog.installedVersion(info);
-    // The urgent release found before bars the app before GitHub has
-    // answered, and whether or not it can.
-    if (offered.value == null) {
-      final kept = _unkeep(prefs.getString(_urgentKey));
-      if (kept != null &&
-          ReleaseCatalog.isNewer(kept.version, than: installed)) {
-        available.value = offered.value = kept;
-      }
+    final installed = await this.installed();
+    final kept = _unkeep(prefs.getString(_urgentKey));
+    if (offered.value == null &&
+        installed != null &&
+        kept != null &&
+        ReleaseCatalog.isNewer(kept.version, than: installed)) {
+      available.value = offered.value = kept;
     }
+    return prefs;
+  }
 
-    final update = await _fetch(info, installed: installed, desktop: onDesktop);
-    if (_starting) return update;
-    if (update == null) {
-      // Nothing newer after all — installed, or the release taken down,
-      // which must not leave the app barred behind a file that is gone.
-      await prefs.remove(_urgentKey);
-      available.value = offered.value = null;
-      await _notify(null);
-      return null;
-    }
-    if (update.urgent) {
-      await prefs.setString(_urgentKey, _keep(update));
-    } else {
-      await prefs.remove(_urgentKey);
-    }
-    available.value = update;
-    // Later may have been pressed while the check was running. Settings
-    // can also reopen a regular prompt that had been put off.
-    final promptOpen = offered.value?.urgent == false;
-    offered.value = isPutOff(update) && !promptOpen ? null : update;
+  Future<void> _receive(List<dynamic> rows, int connection) async {
+    final prefs = await _preferences!;
+    if (_restoringDownload case final restoring?) await restoring;
+    final info = await _info();
+    if (connection != _connection || info == null) return;
+    final abi = info['abi'] as String? ?? '';
+    final names = onDesktop
+        ? [if (Abi.current() == Abi.linuxX64) ReleaseCatalog.linuxFile]
+        : [ReleaseCatalog.apkFor(abi), 'Caldo-universal.apk'];
+    final update = ReleaseCatalog.pick(
+      rows,
+      installed: ReleaseCatalog.installedVersion(info),
+      names: names,
+    );
+    // Enqueue the preference write before yielding so an older connection
+    // cannot persist its state after a newer catalog has been received.
+    final saved = update != null && update.urgent
+        ? prefs.setString(_urgentKey, _keep(update))
+        : prefs.remove(_urgentKey);
+    _retrySeconds = 2;
+    _announced = update;
+    _hasAnnouncement = true;
+    // Keep an active download's prompt until its install flow settles.
+    if (!_starting) _offerAnnouncement();
+    await saved;
+    if (connection != _connection) return;
     await _notify(update);
-    return update;
+    if (connection == _connection) unawaited(_takeAnnouncedUpdate());
+  }
+
+  void _offerAnnouncement() {
+    final update = _announced;
+    available.value = update;
+    final promptOpen = offered.value?.urgent == false;
+    offered.value = update != null && isPutOff(update) && !promptOpen
+        ? null
+        : update;
   }
 
   Future<void> _notify(Update? update) async {
@@ -258,28 +255,18 @@ class Updates {
   }
 
   static Map<String, String> _notice(Update? update) => {
+    'titleTemplate': S.current.updateOut('{release}'),
+    'ready': S.current.updateReady,
+    'channel': S.current.updatesChannel,
+    'action': S.current.update,
     if (update != null) ...{
       'version': update.version,
       'title': S.current.updateOut(update.version),
       'text': update.urgent
           ? S.current.updateImportantLine
           : S.current.updateReady,
-      'channel': S.current.updatesChannel,
-      'action': S.current.update,
     },
   };
-
-  /// The same release check for Android's periodic job. A failed look throws
-  /// so Android can retry while leaving the last notification in place.
-  static Future<Map<String, String>> backgroundNotice(
-    Map<String, Object?> info,
-  ) async => _notice(
-    await _fetch(
-      info,
-      installed: ReleaseCatalog.installedVersion(info),
-      desktop: false,
-    ),
-  );
 
   static String _keep(Update update) => jsonEncode({
     'version': update.version,
@@ -322,28 +309,6 @@ class Updates {
     offered.value = null;
   }
 
-  /// The newer release, or null when there is none; throws when that can't
-  /// be found out.
-  static Future<Update?> _fetch(
-    Map<String, Object?> info, {
-    required String installed,
-    required bool desktop,
-  }) async {
-    final abi = info['abi'] as String? ?? '';
-
-    // No falling back on a desktop: the APK for every phone is still
-    // not a program for this one, and nor is one built for another
-    // processor.
-    final names = desktop
-        ? [if (Abi.current() == Abi.linuxX64) ReleaseCatalog.linuxFile]
-        : [ReleaseCatalog.apkFor(abi), 'Caldo-universal.apk'];
-    return ReleaseCatalog.pick(
-      await _getReleases(),
-      installed: installed,
-      names: names,
-    );
-  }
-
   /// Installs [update], noting in [hitch] what stopped it. A tap while a
   /// download is under way does nothing.
   Future<void> start(Update update) async {
@@ -375,6 +340,7 @@ class Updates {
   Future<void> _start(Update update, {int? downloadId}) async {
     if (_starting || progress.value != null) return;
     _starting = true;
+    final before = _announced;
     hitch.value = null;
     try {
       if (onDesktop) {
@@ -398,58 +364,9 @@ class Updates {
     } finally {
       progress.value = null;
       _starting = false;
-    }
-  }
-
-  static Future<List<dynamic>> _getReleases() async {
-    try {
-      return await _readReleases();
-    } catch (error) {
-      final retry = switch (error) {
-        SocketException() || TimeoutException() || HttpException() => true,
-        _ReleaseStatus(:final code) => code == 408 || code >= 500,
-        _ => false,
-      };
-      if (!retry) rethrow;
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    return _readReleases();
-  }
-
-  static Future<List<dynamic>> _readReleases() async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
-    Future<List<dynamic>> read() async {
-      final request = await client.getUrl(_releases);
-      // GitHub turns away requests without one.
-      request.headers
-        ..set(HttpHeaders.userAgentHeader, 'Caldo')
-        ..set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
-      final response = await request.close();
-      if (response.statusCode != 200) throw _ReleaseStatus(response.statusCode);
-      final body = jsonDecode(await response.transform(utf8.decoder).join());
-      if (body is! List ||
-          body.any(
-            (r) =>
-                r is! Map || r['tag_name'] is! String || r['assets'] is! List,
-          )) {
-        throw const FormatException('Invalid GitHub release list');
+      if (_hasAnnouncement && !identical(before, _announced)) {
+        _offerAnnouncement();
       }
-      return body;
-    }
-
-    try {
-      return await read().timeout(const Duration(seconds: 10));
-    } finally {
-      client.close(force: true);
     }
   }
-}
-
-class _ReleaseStatus implements Exception {
-  final int code;
-
-  const _ReleaseStatus(this.code);
-
-  @override
-  String toString() => 'GitHub release request returned HTTP $code';
 }
