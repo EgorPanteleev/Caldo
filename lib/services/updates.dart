@@ -36,7 +36,7 @@ class Updates with WidgetsBindingObserver {
   Updates._(this._announcements, {this.usesGithub = false});
 
   @visibleForTesting
-  Updates.forTesting([Stream<List<dynamic>> Function()? announcements])
+  Updates.forTesting([Stream<ReleasePublication> Function()? announcements])
     : this._(announcements);
 
   @visibleForTesting
@@ -55,7 +55,7 @@ class Updates with WidgetsBindingObserver {
   );
 
   static const _urgentKey = 'updateUrgent';
-  final Stream<List<dynamic>> Function()? _announcements;
+  final Stream<ReleasePublication> Function()? _announcements;
   final bool usesGithub;
 
   static const _lookGap = Duration(minutes: 1);
@@ -74,7 +74,8 @@ class Updates with WidgetsBindingObserver {
   var _retrySeconds = 2;
   var _connection = 0;
   String? _requestedVersion;
-  bool _hasAnnouncement = false;
+  int? _requestedRevision;
+  int? _announcementRevision;
   Update? _announced;
 
   /// Where the current download has got to.
@@ -159,7 +160,7 @@ class Updates with WidgetsBindingObserver {
   void _retry(int connection) {
     if (connection != _connection) return;
     _subscription = null;
-    _hasAnnouncement = false;
+    _announcementRevision = null;
     _reconnect = Timer(Duration(seconds: _retrySeconds), () {
       _reconnect = null;
       _connect();
@@ -169,7 +170,7 @@ class Updates with WidgetsBindingObserver {
 
   void _disconnect() {
     _connection++;
-    _hasAnnouncement = false;
+    _announcementRevision = null;
     _retrySeconds = 2;
     _reconnect?.cancel();
     _reconnect = null;
@@ -202,6 +203,7 @@ class Updates with WidgetsBindingObserver {
     }
     if (request['version'] case final version?) {
       _requestedVersion = version;
+      _requestedRevision = int.tryParse(request['revision'] ?? '');
       await _takeAnnouncedUpdate();
     }
   }
@@ -209,13 +211,16 @@ class Updates with WidgetsBindingObserver {
   Future<void> _takeAnnouncedUpdate() async {
     final requested = _requestedVersion;
     final update = _announced;
+    final revision = _announcementRevision;
     if (requested == null ||
-        !_hasAnnouncement ||
+        revision == null ||
+        revision < (_requestedRevision ?? 0) ||
         update == null ||
         ReleaseCatalog.isNewer(requested, than: update.version)) {
       return;
     }
     _requestedVersion = null;
+    _requestedRevision = null;
     if (_starting) return;
     offered.value = update;
     await start(update);
@@ -319,13 +324,13 @@ class Updates with WidgetsBindingObserver {
     return prefs;
   }
 
-  Future<void> _receive(List<dynamic> rows, int connection) async {
+  Future<void> _receive(ReleasePublication catalog, int connection) async {
     final prefs = await _preferences!;
     if (_restoringDownload case final restoring?) await restoring;
     final info = await _info();
     if (connection != _connection || info == null) return;
     final update = _select(
-      rows,
+      catalog.releases,
       info,
       ReleaseCatalog.installedVersion(info),
       onDesktop,
@@ -335,12 +340,12 @@ class Updates with WidgetsBindingObserver {
     final saved = _saveUrgent(prefs, update);
     _retrySeconds = 2;
     _announced = update;
-    _hasAnnouncement = true;
+    _announcementRevision = catalog.revision;
     // Keep an active download's prompt until its install flow settles.
     if (!_starting) _offer(update);
     await saved;
     if (connection != _connection) return;
-    await _notify(update);
+    await _notify(update, revision: catalog.revision);
     if (connection == _connection) unawaited(_takeAnnouncedUpdate());
   }
 
@@ -370,10 +375,13 @@ class Updates with WidgetsBindingObserver {
         : update;
   }
 
-  Future<void> _notify(Update? update) async {
+  Future<void> _notify(Update? update, {int? revision}) async {
     if (defaultTargetPlatform != TargetPlatform.android) return;
     try {
-      await _channel.invokeMethod<void>('updateNotice', _notice(update));
+      await _channel.invokeMethod<void>('updateNotice', {
+        ..._notice(update),
+        if (revision != null) 'revision': revision.toString(),
+      });
     } on PlatformException catch (error) {
       debugPrint('Could not show the update notification: $error');
     }
@@ -504,7 +512,7 @@ class Updates with WidgetsBindingObserver {
     } finally {
       progress.value = null;
       _starting = false;
-      if (_hasAnnouncement && !identical(before, _announced)) {
+      if (_announcementRevision != null && !identical(before, _announced)) {
         _offer(_announced);
       }
     }

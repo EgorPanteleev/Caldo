@@ -18,6 +18,7 @@ internal object UpdateNotice {
     private const val NAME = "caldo-update-check"
     private const val NOTICE_ID = 1
     private const val LAST_VERSION = "version"
+    private const val LAST_REVISION = "publisherRevision"
     private const val NOTICE_TAG = "caldo-update-available"
     private const val VERSION_MARK = "{release}"
     private val versionPattern = Regex("""[0-9]{1,9}(\.[0-9]{1,9})*(\+[0-9]+)?""")
@@ -29,23 +30,26 @@ internal object UpdateNotice {
     /** Push payloads announce versions. The stream supplies the install metadata. */
     fun receive(context: Context, data: Map<String, String>) {
         if (!streamEnabled(context)) return
+        val revision = data["revision"] ?: return
         val installed = info(context)
         val version = forDevice(
             data,
             installed.getValue("abi").toString(),
             installed.getValue("version").toString(),
-        ) ?: return
-        val prefs = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
-        val last = prefs.getString(LAST_VERSION, null)
-        if (last != null && !newer(version, last)) return
-        val title = prefs.getString("titleTemplate", "Caldo $VERSION_MARK is out").orEmpty()
-        publish(context, mapOf(
-            "version" to version,
-            "title" to title.replace(VERSION_MARK, version),
-            "text" to prefs.getString("ready", "An update is ready."),
-            "channel" to prefs.getString("channel", "Updates"),
-            "action" to prefs.getString("action", "Update"),
-        ))
+        )
+        val notice = mutableMapOf<String, String?>("revision" to revision)
+        if (version != null) {
+            val prefs = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+            val title = prefs.getString("titleTemplate", "Caldo $VERSION_MARK is out").orEmpty()
+            notice.putAll(mapOf(
+                "version" to version,
+                "title" to title.replace(VERSION_MARK, version),
+                "text" to prefs.getString("ready", "An update is ready."),
+                "channel" to prefs.getString("channel", "Updates"),
+                "action" to prefs.getString("action", "Update"),
+            ))
+        }
+        publish(context, notice)
     }
 
     internal fun forDevice(data: Map<String, String>, abi: String, installed: String): String? {
@@ -84,9 +88,33 @@ internal object UpdateNotice {
 
     fun request(intent: Intent): Map<String, String>? {
         if (intent.component?.className != ACTION_ALIAS) return null
-        val version = intent.action?.takeIf { it.startsWith(RELEASE_ACTION) }
-            ?.removePrefix(RELEASE_ACTION)
-        return if (version.isNullOrEmpty()) emptyMap() else mapOf("version" to version)
+        val action = intent.action?.takeIf { it.startsWith(RELEASE_ACTION) }
+            ?.removePrefix(RELEASE_ACTION) ?: return emptyMap()
+        val version = action.substringBefore(':')
+        val revision = action.substringAfter(':', "")
+        return buildMap {
+            put("version", version)
+            if (revision.isNotEmpty()) put("revision", revision)
+        }
+    }
+
+    internal enum class Effect { KEEP, CLEAR, POST }
+
+    internal data class Decision(val effect: Effect, val action: String? = null)
+
+    internal fun decision(
+        lastRevision: Long,
+        lastVersion: String?,
+        revision: Long?,
+        version: String?,
+    ): Decision = when {
+        revision != null && revision < lastRevision -> Decision(Effect.KEEP)
+        version == null -> Decision(Effect.CLEAR)
+        version == lastVersion -> Decision(Effect.KEEP)
+        else -> {
+            val suffix = if (revision == null) "" else ":$revision"
+            Decision(Effect.POST, "$RELEASE_ACTION$version$suffix")
+        }
     }
 
     /** Both delivery paths publish on the main thread so a release only rings once. */
@@ -98,14 +126,26 @@ internal object UpdateNotice {
         }
         settings.apply()
         val version = notice["version"] as? String
-        if (version == null) {
-            clear(context)
-            return
+        val revision = (notice["revision"] as? String)?.toLongOrNull()?.takeIf { it > 0 }
+        val lastRevision = prefs.getLong(LAST_REVISION, 0)
+        if (streamEnabled(context) && revision == null) return
+        val decision = decision(lastRevision, prefs.getString(LAST_VERSION, null), revision, version)
+        if (revision != null && revision > lastRevision) {
+            // Remember publisher order even if notifications are disabled or
+            // this revision did not change the version already posted.
+            prefs.edit().putLong(LAST_REVISION, revision).apply()
+        }
+        when (decision.effect) {
+            Effect.KEEP -> return
+            Effect.CLEAR -> {
+                clear(context)
+                if (revision != null) prefs.edit().remove(LAST_VERSION).apply()
+                return
+            }
+            Effect.POST -> Unit
         }
         val notifications = NotificationManagerCompat.from(context)
-        if (!notifications.areNotificationsEnabled() ||
-            prefs.getString(LAST_VERSION, null) == version
-        ) return
+        if (!notifications.areNotificationsEnabled()) return
         val channel = notice["channel"] as? String ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -122,7 +162,7 @@ internal object UpdateNotice {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         // Give each release its own PendingIntent identity so a replacement
         // notification cannot change the version carried by an earlier tap.
-        val action = Intent("$RELEASE_ACTION$version")
+        val action = Intent(decision.action)
             .setComponent(ComponentName(context, ACTION_ALIAS))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val notification = NotificationCompat.Builder(context, SelfUpdate.CHANNEL_ID)

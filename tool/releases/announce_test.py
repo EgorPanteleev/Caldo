@@ -75,8 +75,8 @@ class AnnouncementsTest(unittest.TestCase):
         firebase = Firebase()
         publish(DATABASE, "google-token", catalog, notice, send=firebase.send)
         self.assertEqual(firebase.writes[0][0], CATALOG)
-        self.assertEqual(json.loads(firebase.writes[0][1]), catalog)
-        self.assertEqual(firebase.pushes[0]["message"]["data"], notice)
+        self.assertEqual(json.loads(firebase.writes[0][1]), {"revision": 1, "releases": catalog})
+        self.assertEqual(firebase.pushes[0]["message"]["data"], {**notice, "revision": "1"})
 
     def test_asset_only_upload_replaces_the_linux_offer_without_another_android_push(self):
         older = release("2.144.0", LINUX)
@@ -88,10 +88,34 @@ class AnnouncementsTest(unittest.TestCase):
             publish(DATABASE, "google-token", catalog, notice, send=firebase.send)
 
         catalogs = [json.loads(body) for url, body in firebase.writes if url == CATALOG]
-        self.assertEqual(len(catalogs), 2)
-        self.assertEqual([a["name"] for a in catalogs[0][0]["assets"]], [APK["arm64"]])
-        self.assertEqual([a["name"] for a in catalogs[1][0]["assets"]], [APK["arm64"], LINUX])
+        self.assertEqual([catalog["revision"] for catalog in catalogs], [1, 2])
+        self.assertEqual([a["name"] for a in catalogs[0]["releases"][0]["assets"]], [APK["arm64"]])
+        self.assertEqual([a["name"] for a in catalogs[1]["releases"][0]["assets"]], [APK["arm64"], LINUX])
         self.assertEqual(len(firebase.pushes), 1)
+
+    def test_withdrawal_and_restoration_advance_the_same_publisher_revision(self):
+        firebase = Firebase()
+        version = release("2.148.0", APK["arm64"])
+        for releases in ([version], [], [version]):
+            catalog, notice = announcements(releases)
+            publish(DATABASE, "google-token", catalog, notice, send=firebase.send)
+
+        catalogs = [json.loads(body) for url, body in firebase.writes if url == CATALOG]
+        self.assertEqual([catalog["revision"] for catalog in catalogs], [1, 2, 3])
+        self.assertEqual(catalogs[1]["releases"], [])
+        self.assertEqual([push["message"]["data"]["revision"] for push in firebase.pushes], ["1", "3"])
+
+    def test_seeding_a_numbered_catalog_replaces_an_old_pilot_receipt(self):
+        firebase = Firebase()
+        catalog, notice = announcements([release("2.148.0", APK["arm64"])])
+        firebase.items[CATALOG] = json.dumps(catalog)
+        firebase.items[RECEIPT] = notice
+
+        publish(DATABASE, "token", catalog, notice, send=firebase.send)
+
+        self.assertEqual(json.loads(firebase.items[CATALOG]), {"revision": 1, "releases": catalog})
+        self.assertEqual(firebase.pushes[0]["message"]["data"]["revision"], "1")
+        self.assertEqual(firebase.items[RECEIPT], {"revision": 1, "notice": notice})
 
     def test_failed_catalog_write_never_sends_push(self):
         firebase = Firebase()
@@ -111,7 +135,7 @@ class AnnouncementsTest(unittest.TestCase):
         firebase.fail = None
         publish(DATABASE, "token", catalog, notice, send=firebase.send)
         self.assertEqual([url for url, _ in firebase.writes], [CATALOG, RECEIPT])
-        self.assertEqual(firebase.pushes[0]["message"]["data"], notice)
+        self.assertEqual(firebase.pushes[0]["message"]["data"], {**notice, "revision": "1"})
 
 
 DATABASE = "https://test.firebaseio.com"

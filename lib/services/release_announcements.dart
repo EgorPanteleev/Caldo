@@ -2,15 +2,22 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+class ReleasePublication {
+  final int revision;
+  final List<dynamic> releases;
+
+  const ReleasePublication(this.revision, this.releases);
+}
+
 /// Firebase sends the retained catalog as a root put on connection, then
 /// another root put each time the publisher replaces it.
 abstract final class ReleaseAnnouncements {
   static const _address = String.fromEnvironment('CALDO_RELEASE_STREAM');
   static const enabled = _address != '';
 
-  static Stream<List<dynamic>> connect() => read(Uri.parse(_address));
+  static Stream<ReleasePublication> connect() => read(Uri.parse(_address));
 
-  static Stream<List<dynamic>> read(Uri endpoint) async* {
+  static Stream<ReleasePublication> read(Uri endpoint) async* {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
       final request = await client.getUrl(endpoint);
@@ -32,7 +39,7 @@ abstract final class ReleaseAnnouncements {
     }
   }
 
-  static Stream<List<dynamic>> decode(Stream<String> bytes) async* {
+  static Stream<ReleasePublication> decode(Stream<String> bytes) async* {
     var event = '';
     final data = StringBuffer();
     await for (final line in bytes.transform(const LineSplitter())) {
@@ -69,9 +76,15 @@ abstract final class ReleaseAnnouncements {
     }
   }
 
-  static List<dynamic> _catalog(String value) {
-    final rows = jsonDecode(value);
-    if (rows is! List) throw const FormatException('Invalid release catalog');
+  static ReleasePublication _catalog(String value) {
+    final catalog = jsonDecode(value);
+    if (catalog is! Map ||
+        catalog['revision'] is! int ||
+        (catalog['revision'] as int) <= 0 ||
+        catalog['releases'] is! List) {
+      throw const FormatException('Invalid release catalog');
+    }
+    final rows = catalog['releases'] as List;
     for (final row in rows) {
       if (row is! Map ||
           row['tag_name'] is! String ||
@@ -104,6 +117,6 @@ abstract final class ReleaseAnnouncements {
         }
       }
     }
-    return rows;
+    return ReleasePublication(catalog['revision'] as int, rows);
   }
 }
