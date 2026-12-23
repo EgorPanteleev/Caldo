@@ -153,7 +153,8 @@ void main() {
       installed: '2.0.0',
       names: const [linux],
     );
-    expect(selected?.file.pathSegments.last, linux);
+    // The catalog must match the name emitted by tool/package_linux.sh.
+    expect(selected?.file.pathSegments.last, 'Caldo-linux-x64.tar.gz');
     expect(selected?.linuxSha256, digest);
   });
 

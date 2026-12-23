@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:caldo_chat/caldo_chat.dart' show ChatInput;
+import 'package:caldo_worker/caldo_chat.dart' show ChatInput;
 import 'package:flutter/foundation.dart';
 import 'package:supabase/supabase.dart';
 
-import 'supabase_chats.dart';
+import 'package:caldo_worker/services/supabase_chats.dart';
 import 'talk_feed.dart';
 
 enum ChatSendStatus { sending, queued }

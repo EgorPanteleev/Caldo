@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:supabase/supabase.dart';
 
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'chat_uploads.dart';
 
 typedef PendingOpening = ({

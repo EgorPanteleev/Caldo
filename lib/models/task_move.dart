@@ -1,5 +1,5 @@
-import '../utils/days.dart';
-import 'task.dart';
+import 'package:caldo_worker/utils/days.dart';
+import 'package:caldo_worker/models/task.dart';
 
 /// The insertion slot is measured before the source row is removed.
 List<Task>? reorderTaskRun(List<Task> tasks, int oldIndex, int slot) {

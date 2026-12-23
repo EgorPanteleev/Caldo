@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
-import '../mcp/subscriptions.dart' show Subscription;
+import 'package:caldo_worker/mcp/subscriptions.dart' show Subscription;
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';

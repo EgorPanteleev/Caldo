@@ -1,7 +1,7 @@
 import 'package:caldo/calendar/calendar_motion.dart';
 import 'package:caldo/calendar/calendar_pages.dart';
 import 'package:caldo/calendar/month_geometry.dart';
-import 'package:caldo/utils/days.dart';
+import 'package:caldo_worker/utils/days.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

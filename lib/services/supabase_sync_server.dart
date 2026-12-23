@@ -1,10 +1,10 @@
 import 'package:supabase/supabase.dart';
 
 import '../db/sync_store.dart';
-import '../models/task_edit.dart';
+import 'package:caldo_worker/models/task_edit.dart';
 import 'attachment_storage.dart';
 import 'attachment_transfer.dart';
-import 'supabase_sync_rpc.dart';
+import 'package:caldo_worker/services/supabase_sync_rpc.dart';
 import 'sync.dart';
 
 /// The app's Supabase adapter. Account supplies the ready check and owns

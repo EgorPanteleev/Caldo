@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/dates.dart';
-import '../utils/days.dart';
+import 'package:caldo_worker/utils/days.dart';
 import 'date_time_pickers.dart';
 import 'screen_header.dart';
 import '../theme/effects.dart';

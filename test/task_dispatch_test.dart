@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:caldo/db/database.dart';
 import 'package:caldo/db/sync_store.dart';
 import 'package:caldo/db/task_dispatch.dart';
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/sync.dart';
 import 'package:caldo/services/task_dispatch.dart';

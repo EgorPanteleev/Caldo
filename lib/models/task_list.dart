@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'task.dart';
+import 'package:caldo_worker/models/task.dart';
 
 /// A colour + icon identity a list can be tagged with, so lists stay
 /// recognisable at a glance in the calendar and in the lists grid.

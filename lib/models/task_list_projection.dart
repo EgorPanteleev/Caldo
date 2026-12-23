@@ -1,6 +1,6 @@
-import '../utils/days.dart';
-import 'task.dart';
-import 'task_agenda_projection.dart';
+import 'package:caldo_worker/utils/days.dart';
+import 'package:caldo_worker/models/task.dart';
+import 'package:caldo_worker/models/task_agenda_projection.dart';
 
 enum TaskRunKind { overdue, dated, undated }
 

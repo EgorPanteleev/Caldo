@@ -1,4 +1,4 @@
-import '../utils/days.dart';
+import 'package:caldo_worker/utils/days.dart';
 
 /// The civil days covered by the month grid, including its leading and
 /// trailing days. The calendar screen and date picker use the same rows.

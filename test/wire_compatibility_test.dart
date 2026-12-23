@@ -1,7 +1,7 @@
 import 'package:caldo/db/database.dart';
 import 'package:caldo/db/sync_store.dart';
-import 'package:caldo/mcp/agents.dart';
-import 'package:caldo/mcp/book.dart';
+import 'package:caldo_worker/mcp/agents.dart';
+import 'package:caldo_worker/mcp/book.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/sync.dart';
 import 'package:flutter_test/flutter_test.dart';

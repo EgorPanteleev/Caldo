@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:caldo/db/database.dart';
 import 'package:caldo/models/special_day.dart';
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/models/task_agenda.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/task_provider.dart';

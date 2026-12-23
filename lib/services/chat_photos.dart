@@ -7,7 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:supabase/supabase.dart';
 
 import 'chat_cache.dart';
-import 'chat_files.dart';
+import 'package:caldo_worker/services/chat_files.dart';
 
 typedef ChatPhoto = ({ImageProvider image, Size size});
 

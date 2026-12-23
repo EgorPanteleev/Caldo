@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/services/backup_manifest.dart';
 import 'package:flutter_test/flutter_test.dart';
 

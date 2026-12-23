@@ -1,6 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 
 /// The row representation shared by the wire mapper and upgrade snapshots.
 abstract final class SyncColumns {

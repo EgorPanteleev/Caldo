@@ -5,17 +5,17 @@ import 'package:flutter/foundation.dart';
 import '../data/holidays.dart';
 import '../db/database.dart';
 import '../models/special_day.dart';
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../models/task_agenda.dart';
-import '../models/task_agenda_projection.dart';
+import 'package:caldo_worker/models/task_agenda_projection.dart';
 import '../models/task_list.dart';
 import '../models/task_move.dart';
 import '../services/background.dart';
 import '../services/task_effects.dart';
-import '../utils/days.dart';
+import 'package:caldo_worker/utils/days.dart';
 import 'settings_provider.dart';
 
-export '../utils/days.dart';
+export 'package:caldo_worker/utils/days.dart';
 
 /// Owns the user's lists and the dated tasks backing the calendar and the
 /// agenda, exposing CRUD to the UI.

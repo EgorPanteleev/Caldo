@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:caldo/db/database.dart';
 import 'package:caldo/l10n/strings.dart';
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';

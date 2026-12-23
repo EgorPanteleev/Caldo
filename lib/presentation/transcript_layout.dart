@@ -1,4 +1,4 @@
-import 'package:caldo_chat/caldo_chat.dart' show ChatItem;
+import 'package:caldo_worker/caldo_chat.dart' show ChatItem;
 
 /// A run of two or more tools used one after another.
 class TranscriptRun {

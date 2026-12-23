@@ -199,14 +199,9 @@ Future<void> until(WidgetTester tester, bool Function() done) async {
   expect(done(), isTrue);
 }
 
-/// Lets the database and the key's isolate finish, which fake time cannot,
-/// and then the sheets' slides. Pumped rather than settled: a spinner
-/// waiting on real time never settles in fake.
+/// Advances the sheet transitions after the caller has awaited the write.
 Future<void> settle(WidgetTester tester) async {
-  for (var i = 0; i < 3; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 60)),
-    );
-    await tester.pump(const Duration(milliseconds: 400));
-  }
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pump();
 }

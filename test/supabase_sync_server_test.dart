@@ -1,9 +1,9 @@
 import 'dart:convert';
 
 import 'package:caldo/db/sync_store.dart';
-import 'package:caldo/models/sync_row_wire.dart';
+import 'package:caldo_worker/models/sync_row_wire.dart';
 import 'package:caldo/services/account_attachment_deletion.dart';
-import 'package:caldo/services/supabase_sync_rpc.dart';
+import 'package:caldo_worker/services/supabase_sync_rpc.dart';
 import 'package:caldo/services/supabase_sync_server.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;

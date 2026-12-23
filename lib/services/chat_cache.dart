@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:caldo_chat/caldo_chat.dart' show ChatItem, ChatTranscript;
+import 'package:caldo_worker/caldo_chat.dart' show ChatItem, ChatTranscript;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:pointycastle/digests/sha256.dart';

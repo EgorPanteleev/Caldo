@@ -2,7 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../utils/platform.dart';
 
 /// Whether Caldo is laid out as a desktop program rather than as a phone's

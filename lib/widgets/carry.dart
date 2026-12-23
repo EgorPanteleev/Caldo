@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../theme/app_theme.dart';
 
 /// A task card picked up in one of the reorderable lists, followed for as long

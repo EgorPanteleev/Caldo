@@ -25,12 +25,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.2"
-  caldo_chat:
+  caldo_worker:
     dependency: "direct main"
     description:
-      path: "packages/caldo_chat"
-      relative: true
-    source: path
+      path: "."
+      ref: f9319d52026ee2ac9d2faa404fd844217db29ecf
+      resolved-ref: f9319d52026ee2ac9d2faa404fd844217db29ecf
+      url: "https://github.com/EgorPanteleev/Caldo-Worker.git"
+    source: git
     version: "0.1.0"
   camera:
     dependency: "direct main"

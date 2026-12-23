@@ -1,5 +1,5 @@
 import 'package:caldo/l10n/strings.dart';
-import 'package:caldo/mcp/subscriptions.dart';
+import 'package:caldo_worker/mcp/subscriptions.dart';
 import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:flutter/material.dart';

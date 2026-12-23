@@ -4,14 +4,14 @@ import 'dart:typed_data';
 
 import 'package:caldo/db/database.dart';
 import 'package:caldo/db/sync_store.dart';
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart' show TaskProvider;
 import 'package:caldo/services/backup.dart';
 import 'package:caldo/services/backup_bundle.dart';
 import 'package:caldo/services/file_sync.dart';
 import 'package:caldo/services/sync.dart';
-import 'package:caldo/utils/days.dart';
+import 'package:caldo_worker/utils/days.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';

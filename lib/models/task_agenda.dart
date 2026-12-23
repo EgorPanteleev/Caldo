@@ -1,4 +1,4 @@
-import 'task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'task_list.dart';
 
 /// The agenda window also used to book reminders.

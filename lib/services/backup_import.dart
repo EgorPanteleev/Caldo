@@ -4,7 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' show DatabaseException;
 
 import '../db/database.dart';
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'backup_attachment_storage.dart';
 import 'backup_bundle.dart';
 import 'backup_import_plan.dart';

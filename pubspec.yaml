@@ -28,8 +28,10 @@ environment:
 # the latest version available on pub.dev. To see which dependencies have newer
 # versions available, run `flutter pub outdated`.
 dependencies:
-  caldo_chat:
-    path: packages/caldo_chat
+  caldo_worker:
+    git:
+      url: https://github.com/EgorPanteleev/Caldo-Worker.git
+      ref: f9319d52026ee2ac9d2faa404fd844217db29ecf
   flutter:
     sdk: flutter
   # Material's own words — tooltips, text selection — in the app's language.

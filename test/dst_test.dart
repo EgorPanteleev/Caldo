@@ -2,9 +2,9 @@
 // only bites in one that changes its clocks; run it as
 // `TZ=Europe/Berlin flutter test test/dst_test.dart` to see it do so.
 import 'package:caldo/data/holidays.dart';
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/services/reminders.dart';
-import 'package:caldo/utils/days.dart';
+import 'package:caldo_worker/utils/days.dart';
 import 'package:caldo/widgets/month_grid.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';

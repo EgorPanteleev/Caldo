@@ -4,13 +4,13 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
-import '../models/completion.dart';
+import 'package:caldo_worker/models/completion.dart';
 import '../models/special_day.dart';
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../models/task_list.dart';
 import '../models/task_move.dart';
 import '../services/vault_storage.dart';
-import '../utils/days.dart';
+import 'package:caldo_worker/utils/days.dart';
 import 'database_schema.dart';
 import 'task_dispatch.dart';
 import 'task_repository.dart';

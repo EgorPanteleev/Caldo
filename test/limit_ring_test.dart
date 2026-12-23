@@ -1,4 +1,4 @@
-import 'package:caldo/mcp/usage.dart';
+import 'package:caldo_worker/mcp/usage.dart';
 import 'package:caldo/widgets/chat_usage.dart';
 import 'package:caldo/widgets/limit_ring.dart';
 import 'package:flutter_test/flutter_test.dart';

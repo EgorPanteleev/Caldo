@@ -5,9 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/strings.dart';
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../models/task_agenda.dart';
-import '../models/task_agenda_projection.dart';
+import 'package:caldo_worker/models/task_agenda_projection.dart';
 import '../models/task_list.dart';
 import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';

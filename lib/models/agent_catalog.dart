@@ -1,4 +1,4 @@
-import 'package:caldo_chat/caldo_chat.dart' show ChatUsage;
+import 'package:caldo_worker/caldo_chat.dart' show ChatUsage;
 import 'package:meta/meta.dart';
 
 /// One kind of agent a worker can run, as it says (`lib/mcp/agents.dart`).

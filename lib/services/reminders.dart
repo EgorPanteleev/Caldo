@@ -14,11 +14,11 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../l10n/strings.dart';
 import '../models/special_day.dart';
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../models/task_list.dart';
 import '../theme/app_theme.dart' show AppColors;
 import '../utils/dates.dart';
-import '../utils/days.dart';
+import 'package:caldo_worker/utils/days.dart';
 import '../utils/platform.dart';
 import 'background.dart';
 import 'desktop.dart';

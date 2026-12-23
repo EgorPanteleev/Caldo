@@ -11,7 +11,7 @@ import '../calendar/calendar_pages.dart';
 import '../calendar/month_geometry.dart';
 import '../l10n/strings.dart';
 import '../data/holidays.dart';
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../models/task_list.dart';
 import '../providers/events_provider.dart';
 import '../providers/settings_provider.dart';

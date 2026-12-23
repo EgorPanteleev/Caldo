@@ -2,11 +2,11 @@ import 'dart:convert';
 
 import 'package:caldo/db/database.dart';
 import 'package:caldo/db/sync_store.dart';
-import 'package:caldo/mcp/book.dart';
-import 'package:caldo/mcp/protocol.dart';
-import 'package:caldo/mcp/tools.dart';
+import 'package:caldo_worker/mcp/book.dart';
+import 'package:caldo_worker/mcp/protocol.dart';
+import 'package:caldo_worker/mcp/tools.dart';
 import 'package:caldo/models/special_day.dart';
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';

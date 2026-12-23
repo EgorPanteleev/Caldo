@@ -1,6 +1,6 @@
 import 'package:caldo/presentation/chat_family_rows.dart';
 import 'package:caldo/presentation/transcript_layout.dart';
-import 'package:caldo_chat/caldo_chat.dart' show ChatItem;
+import 'package:caldo_worker/caldo_chat.dart' show ChatItem;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

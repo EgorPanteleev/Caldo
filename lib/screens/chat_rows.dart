@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
-import '../mcp/reach.dart' show Reach;
+import 'package:caldo_worker/mcp/reach.dart' show Reach;
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
 import '../widgets/chat_usage.dart';

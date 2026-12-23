@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 
 /// The chat request and the completion state the user meant to assign. A
 /// reschedule or an edit may change the opening, but a new completion may

@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
-import '../mcp/agents.dart' show sizeWord;
-import '../models/task.dart';
+import 'package:caldo_worker/mcp/agents.dart' show sizeWord;
+import 'package:caldo_worker/models/task.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
 import '../utils/platform.dart';
