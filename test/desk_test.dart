@@ -70,7 +70,7 @@ void main() {
 
   const wide = Size(1240, 780);
 
-  testWidgets('the native title bar follows the resolved window ground', (
+  testWidgets('the native title bar lifts the resolved window ground', (
     tester,
   ) async {
     const channel = MethodChannel('caldo/window');
@@ -88,7 +88,7 @@ void main() {
 
     const darkTint = Color(0x80335373);
     const lightGround = Color(0xFFE7EFF8);
-    final look = Look.defaults
+    var look = Look.defaults
         .withColour(Surface.ground, Brightness.dark, darkTint)
         .withColour(Surface.ground, Brightness.light, lightGround);
     Look.current = look;
@@ -104,17 +104,33 @@ void main() {
     );
 
     await pumpGround(ThemeMode.dark);
-    final darkGround = Color.alphaBlend(darkTint, const Color(0xFF111112));
     expect(calls.single.method, 'setGround');
-    expect(calls.single.arguments, {
-      'rgb': darkGround.toARGB32() & 0xFFFFFF,
-      'lightControls': true,
-    });
+    expect(calls.single.arguments, {'rgb': 0x283B4F, 'lightControls': true});
+
+    // The background prefers white controls, but the brighter strip prefers
+    // black. The control tone follows the color GTK will paint.
+    look = look.withColour(
+      Surface.ground,
+      Brightness.dark,
+      const Color(0xFF6D6D6D),
+    );
+    Look.current = look;
+    await pumpGround(ThemeMode.dark);
+    expect(calls.last.arguments, {'rgb': 0x767676, 'lightControls': false});
 
     await pumpGround(ThemeMode.light);
-    expect(calls.last.arguments, {'rgb': 0xE7EFF8, 'lightControls': false});
+    expect(calls.last.arguments, {'rgb': 0xF5F8FC, 'lightControls': false});
+
+    look = look.withColour(
+      Surface.ground,
+      Brightness.light,
+      const Color(0xFFFEFEFE),
+    );
+    Look.current = look;
     await pumpGround(ThemeMode.light);
-    expect(calls, hasLength(2));
+    expect(calls.last.arguments, {'rgb': 0xFFFFFF, 'lightControls': false});
+    await pumpGround(ThemeMode.light);
+    expect(calls, hasLength(4));
   }, variant: linux);
 
   /// The shell under what `CaldoApp` puts over it on a desktop, in a window

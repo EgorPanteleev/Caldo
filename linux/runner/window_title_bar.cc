@@ -29,7 +29,7 @@ void set_window_title_bar(GtkWindow* window) {
                    }),
                    css);
   gtk_window_set_titlebar(window, bar);
-  set_window_title_bar_ground(window, 0x111112, TRUE);
+  set_window_title_bar_ground(window, 0x1A1A1B, TRUE);
   gtk_widget_show_all(bar);
 }
 

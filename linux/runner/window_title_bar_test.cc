@@ -62,7 +62,7 @@ static void compact_window_title_bar() {
   const gint close_width = gtk_widget_get_allocated_width(controls[2]);
   g_assert_cmpint(bar_width - previous_x - close_width, <=, 2);
 
-  g_assert_cmphex(background_pixel(bar), ==, 0x111112);
+  g_assert_cmphex(background_pixel(bar), ==, 0x1A1A1B);
   set_window_title_bar_ground(GTK_WINDOW(window), 0xE7EFF8, FALSE);
   g_assert_cmphex(background_pixel(bar), ==, 0xE7EFF8);
   GtkStyleContext* button_style = gtk_widget_get_style_context(controls[2]);
