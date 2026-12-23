@@ -16,6 +16,7 @@ class AppStartup {
     required this.prepareAttachments,
     required this.sweepAttachments,
     required this.refreshAgenda,
+    required this.checkUpdates,
   });
 
   final Future<void> Function() recoverSettings;
@@ -30,6 +31,7 @@ class AppStartup {
   final Future<void> Function() prepareAttachments;
   final Future<void> Function() sweepAttachments;
   final void Function() refreshAgenda;
+  final void Function() checkUpdates;
 
   Future<void> beforeFirstFrame({required bool trial}) async {
     if (!trial) {
@@ -51,6 +53,7 @@ class AppStartup {
     // The shell may already have read the agenda while reminders were off.
     refreshAgenda();
     enableUpdates();
+    checkUpdates();
     await _enableSync();
     await sweepAttachments();
   }

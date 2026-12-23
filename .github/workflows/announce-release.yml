@@ -4,6 +4,9 @@ on:
   release:
     types: [published, edited, unpublished, deleted]
   workflow_dispatch:
+  # Release asset uploads made directly on GitHub have no release event.
+  schedule:
+    - cron: '17,47 * * * *'
 
 permissions:
   contents: read
@@ -14,6 +17,10 @@ concurrency:
 
 jobs:
   publish:
+    if: >-
+      vars.CALDO_RELEASE_DATABASE != '' &&
+      vars.CALDO_RELEASE_IDENTITY_PROVIDER != '' &&
+      vars.CALDO_RELEASE_SERVICE_ACCOUNT != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

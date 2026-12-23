@@ -31,8 +31,12 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         updates.readLaunch(intent)
         super.onCreate(savedInstanceState)
-        UpdateNotice.retireLookup(applicationContext)
-        Push.keepReleaseAnnouncements(applicationContext)
+        if (UpdateNotice.streamEnabled(applicationContext)) {
+            UpdateCheck.retire(applicationContext)
+            Push.keepReleaseAnnouncements(applicationContext)
+        } else {
+            UpdateCheck.keep(applicationContext)
+        }
         carry.attach()
         useFastestRefreshRate()
         wakeFor(intent)

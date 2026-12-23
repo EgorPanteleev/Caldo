@@ -249,6 +249,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     : s.aboutSynced,
                 children: [
                   const _Version(),
+                  if (Updates.instance.usesGithub)
+                    _CheckUpdates(hasUpdate: update != null),
                   if (update != null) _UpdateRow(update: update),
                 ],
               ),
@@ -1622,6 +1624,51 @@ class _CalendarTick extends StatelessWidget {
         border: Border.all(color: color, width: 1.6),
       ),
       child: on ? const CustomPaint(painter: CheckMark(progress: 1)) : null,
+    );
+  }
+}
+
+class _CheckUpdates extends StatefulWidget {
+  final bool hasUpdate;
+
+  const _CheckUpdates({required this.hasUpdate});
+
+  @override
+  State<_CheckUpdates> createState() => _CheckUpdatesState();
+}
+
+class _CheckUpdatesState extends State<_CheckUpdates> {
+  bool _checking = false;
+  UpdateCheck? _result;
+
+  Future<void> _check() async {
+    setState(() => _checking = true);
+    final result = await Updates.instance.check();
+    if (!mounted) return;
+    setState(() {
+      _checking = false;
+      _result = result;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final value = _checking
+        ? s.checkingUpdates
+        : switch (_result) {
+            UpdateCheck.available when widget.hasUpdate => s.updateReady,
+            UpdateCheck.current when !widget.hasUpdate => s.upToDate,
+            UpdateCheck.failed => s.updateCheckFailed,
+            UpdateCheck.busy => s.updateInProgress,
+            _ => null,
+          };
+    return SettingsRow(
+      icon: Icons.refresh_rounded,
+      title: s.checkForUpdates,
+      value: value,
+      warn: !_checking && _result == UpdateCheck.failed,
+      onTap: _checking ? null : _check,
     );
   }
 }

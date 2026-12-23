@@ -14,6 +14,7 @@ import '../services/backup.dart';
 import '../services/reminders.dart';
 import '../services/sync.dart';
 import '../services/today_widget.dart';
+import '../services/updates.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
 import '../theme/look.dart';
@@ -263,6 +264,11 @@ class _HomeScreenState extends State<HomeScreen>
     super.initState();
     _tabMotion = AnimationController(vsync: this, duration: _tabMotionTime)
       ..addStatusListener(_tabMotionStatus);
+    // After the first frame rather than before it: the answer comes off the
+    // network, and nothing on screen should wait for it.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => Updates.instance.look(),
+    );
     TodayWidget.listen(
       _openFromWidget,
       invited: _openInvite,
@@ -373,6 +379,8 @@ class _HomeScreenState extends State<HomeScreen>
     Backup.autoIfDue(context.read<SettingsProvider>());
     // Another device may have changed things while this one was away.
     Sync.instance.run();
+    // And a release may have come out.
+    Updates.instance.look();
   }
 
   /// A reminder tapped with the phone in use opens its task, as a row of
