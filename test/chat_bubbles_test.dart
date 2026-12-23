@@ -10,6 +10,7 @@ import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/talk_view.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -71,7 +72,7 @@ void main() {
   });
 
   testWidgets(
-    'collapsed Linux tool summaries fit their labels and cap long names',
+    'collapsed Linux tool summaries fit short runs and cap long previews',
     (tester) async {
       const longName = 'an_extremely_long_tool_name_that_requires_truncation';
       ChatItem tool(int seq, String name, String detail) => ChatItem(
@@ -81,8 +82,8 @@ void main() {
         body: {'name': name, 'line': detail, 'done': true},
       );
       final feed = TalkFeed.held('tools', [
-        tool(1, 'Read', 'Read first'),
-        tool(2, 'Read', 'Read second'),
+        tool(1, 'ls', 'List first'),
+        tool(2, 'ls', 'List second'),
         const ChatItem(
           id: 'r1',
           seq: 3,
@@ -103,16 +104,22 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       Widget transcript({required bool wide}) => host(
-        Desk(
-          wide: wide,
-          child: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
+        Builder(
+          builder: (context) => MediaQuery(
+            // Ahem's glyphs are wider than the Linux UI font.
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(0.8)),
+            child: Desk(
+              wide: wide,
+              child: TalkView(
+                feed: feed,
+                working: false,
+                onAnswer: (_, _, _) {},
+              ),
+            ),
+          ),
         ),
-      );
-      Finder summary(String name) => find.byWidgetPredicate(
-        (w) =>
-            w is Text &&
-            (w.textSpan?.toPlainText() ?? '').startsWith('Ran 2 tools') &&
-            w.textSpan!.toPlainText().contains(name),
       );
       Finder card(Finder label) => find.ancestor(
         of: label,
@@ -120,41 +127,68 @@ void main() {
           (w) => w is SurfaceBox && w.surface == Surface.chatCards,
         ),
       );
+      RenderParagraph paragraph(Finder text) => tester.renderObject(
+        find.descendant(of: text, matching: find.byType(RichText)),
+      );
 
       await tester.pumpWidget(transcript(wide: true));
       await tester.pumpAndSettle();
-      final short = card(summary('Read ×2'));
-      final long = card(summary(longName));
-      const maxWidth = 1000 / 2 - 32;
+      final shortPreview = find.text('ls ×2');
+      final longPreview = find.text('$longName ×2');
+      final short = card(shortPreview);
+      final long = card(longPreview);
+      final longCount = find.descendant(
+        of: long,
+        matching: find.text('Ran 2 tools'),
+      );
+      const maxWidth = 240.0;
       expect(tester.getRect(short).left, 16);
       expect(tester.getRect(long).left, 16);
       expect(tester.getSize(short).width, lessThan(maxWidth));
       expect(tester.getSize(long).width, closeTo(maxWidth, 0.1));
+      expect(paragraph(shortPreview).didExceedMaxLines, isFalse);
+      expect(paragraph(longPreview).didExceedMaxLines, isTrue);
+      expect(paragraph(longPreview).overflow, TextOverflow.ellipsis);
+      expect(paragraph(longCount).didExceedMaxLines, isFalse);
       expect(
-        tester.widget<Text>(summary(longName)).overflow,
-        TextOverflow.ellipsis,
+        tester.getRect(longCount).right,
+        lessThan(tester.getRect(long).right),
       );
+      expect(
+        find.descendant(
+          of: long,
+          matching: find.byIcon(Icons.keyboard_arrow_right_rounded),
+        ),
+        findsOneWidget,
+      );
+
+      tester.view.physicalSize = const Size(1800, 780);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(long).width, closeTo(maxWidth, 0.1));
 
       tester.view.physicalSize = const Size(380, 780);
       await tester.pumpAndSettle();
       expect(tester.getRect(long).left, 16);
       expect(tester.getSize(long).width, closeTo(158, 0.1));
+      expect(paragraph(longCount).didExceedMaxLines, isFalse);
+      expect(
+        tester.getRect(longCount).right,
+        lessThan(tester.getRect(long).right),
+      );
       expect(tester.takeException(), isNull);
       await tester.tap(long);
       await tester.pumpAndSettle();
       expect(find.text('Long tool first'), findsOneWidget);
       expect(find.text('Long tool second'), findsOneWidget);
-      expect(
-        tester.getSize(card(find.text('Ran 2 tools'))).width,
-        greaterThan(158),
-      );
-      await tester.tap(find.text('Ran 2 tools'));
+      expect(tester.getSize(long).width, 348);
+      await tester.tap(longCount);
       await tester.pumpAndSettle();
+      expect(tester.getSize(long).width, closeTo(158, 0.1));
 
       await tester.pumpWidget(transcript(wide: false));
       await tester.pumpAndSettle();
       expect(find.text('Ran 2 tools'), findsNWidgets(2));
-      expect(tester.getSize(card(find.text('Read ×2'))).width, 348);
+      expect(tester.getSize(card(shortPreview)).width, 348);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
