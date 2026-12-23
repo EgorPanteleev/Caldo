@@ -561,6 +561,9 @@ class AgentsScreenState extends State<AgentsScreen> {
       bool usingThumb(Set<WidgetState> states) =>
           states.contains(WidgetState.hovered) ||
           states.contains(WidgetState.dragged);
+      final brightGround =
+          wide && SurfaceBox.groundColourOf(context).computeLuminance() > 0.179;
+      final thumb = brightGround ? Colors.black : Colors.white;
       body = wide
           ? ScrollbarTheme(
               data: ScrollbarTheme.of(context).copyWith(
@@ -569,9 +572,8 @@ class AgentsScreenState extends State<AgentsScreen> {
                   (states) => usingThumb(states) ? 6.0 : 4.0,
                 ),
                 thumbColor: WidgetStateProperty.resolveWith(
-                  (states) => p.text.withValues(
-                    alpha: usingThumb(states) ? 0.52 : 0.36,
-                  ),
+                  (states) =>
+                      thumb.withValues(alpha: usingThumb(states) ? 0.72 : 0.62),
                 ),
               ),
               child: Scrollbar(
@@ -765,10 +767,9 @@ class AgentsScreenState extends State<AgentsScreen> {
                                 });
                               }
                             : null,
-                        child: VerticalDivider(
+                        child: const SizedBox(
                           width: _dividerWidth,
-                          thickness: 1,
-                          color: p.border,
+                          height: double.infinity,
                         ),
                       ),
                     ),
