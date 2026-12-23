@@ -16,6 +16,7 @@ import 'package:caldo/services/agents.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
+import 'package:caldo/utils/platform.dart';
 import 'package:caldo/widgets/chat_bubbles.dart';
 import 'package:caldo/widgets/chat_composer.dart';
 import 'package:caldo/widgets/chat_usage.dart';
@@ -85,6 +86,7 @@ void main() {
         ],
         child: MaterialApp(
           theme: AppTheme.dark(AppAccent.presets.first),
+          scrollBehavior: onDesktop ? const DesktopScrolling() : null,
           navigatorKey: navigator,
           navigatorObservers: [DeskScope.observer],
           builder: (context, child) => DeskScope(
@@ -890,6 +892,182 @@ void main() {
       expect(composer, findsNothing);
       expect(inChat(find.byTooltip('Back')), findsOneWidget);
       expect(inChat(find.byType(Island)), findsWidgets);
+      await drain(tester);
+    },
+    variant: linux,
+  );
+
+  testWidgets(
+    'the wide Agents scrollbar drags only an overflowing chat list',
+    (tester) async {
+      final now = DateTime.now();
+      const project = AgentProject(id: 'single', name: 'Single project');
+      final agents = Agents.instance
+        ..signedInForTest = true
+        ..loaded = true
+        ..projects = const [project]
+        ..talksForTest = ((id) => TalkFeed.held(id, [
+          for (var i = 0; i < 30; i++)
+            ChatItem(
+              id: 'm$i',
+              seq: i,
+              kind: 'text',
+              body: {'text': 'Sample reply $i from $id'},
+              at: now,
+            ),
+        ]))
+        ..chats = [
+          for (var i = 0; i < 48; i++)
+            Chat(
+              id: 'chat-$i',
+              title: 'Chat $i',
+              agent: 'codex',
+              workerId: 'desk',
+              projectId: i == 0 ? project.id : null,
+              state: ChatState.ended,
+              inChat: true,
+              updatedAt: now.subtract(Duration(minutes: i)),
+            ),
+        ];
+      addTearDown(() {
+        agents
+          ..signedInForTest = null
+          ..loaded = false
+          ..projects = const []
+          ..talksForTest = null
+          ..chats = const [];
+      });
+
+      await pumpApp(tester, wide);
+      await show(tester, 'Agents');
+      final scrollbar = find.byType(Scrollbar);
+      final list = find.descendant(
+        of: scrollbar,
+        matching: find.byType(ListView),
+      );
+      final paint = find.descendant(
+        of: scrollbar,
+        matching: find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.foregroundPainter is ScrollbarPainter,
+        ),
+      );
+      final divider = find.byKey(agentsDividerKey);
+      final controller = tester.widget<Scrollbar>(scrollbar).controller!;
+      expect(tester.widget<ListView>(list).controller, same(controller));
+      expect(controller.positions, hasLength(1));
+      expect(controller.position.maxScrollExtent, greaterThan(0));
+      expect(tester.getRect(paint).right, tester.getRect(divider).left);
+      await tester.tap(find.widgetWithText(ChatListRow, 'Chat 0'));
+      await tester.pumpAndSettle();
+
+      final conversation = find.descendant(
+        of: find.byType(TalkView),
+        matching: find.byType(CustomScrollView),
+      );
+      final transcript = tester
+          .widget<CustomScrollView>(conversation)
+          .controller!;
+      final transcriptOffset = transcript.offset;
+      for (final kind in [
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.trackpad,
+      ]) {
+        final before = controller.offset;
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            kind: kind,
+            position: tester.getCenter(list),
+            scrollDelta: const Offset(0, 100),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(controller.offset, greaterThan(before));
+      }
+      expect(transcript.offset, transcriptOffset);
+      controller.jumpTo(0);
+      await tester.pumpAndSettle();
+
+      ScrollbarPainter painter() =>
+          tester.widget<CustomPaint>(paint).foregroundPainter!
+              as ScrollbarPainter;
+      Offset thumbTip() => Offset(
+        tester.getSize(paint).width -
+            painter().crossAxisMargin -
+            painter().thickness / 2,
+        painter().mainAxisMargin + painter().minLength / 2,
+      );
+      expect(
+        painter().hitTestOnlyThumbInteractive(
+          thumbTip(),
+          PointerDeviceKind.mouse,
+        ),
+        isTrue,
+      );
+      final split = tester.getRect(divider);
+      await tester.dragFrom(
+        tester.getTopLeft(paint) + thumbTip(),
+        const Offset(0, 150),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(controller.offset, greaterThan(400));
+      expect(tester.getRect(divider), split);
+      expect(transcript.offset, transcriptOffset);
+
+      final listOffset = controller.offset;
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: tester.getCenter(conversation),
+          scrollDelta: const Offset(0, -100),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(transcript.offset, lessThan(transcriptOffset));
+      expect(controller.offset, listOffset);
+
+      final next = find.byType(ChatListRow).hitTestable().first;
+      final id = tester.widget<ChatListRow>(next).chat.id;
+      expect(id, isNot('chat-0'));
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChatScreen>(find.byType(ChatScreen)).chat, id);
+      expect(controller.offset, listOffset);
+
+      await tester.drag(
+        divider,
+        const Offset(64, 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getRect(divider).left, greaterThan(split.left));
+      expect(tester.getRect(paint).right, tester.getRect(divider).left);
+
+      await tester.tap(find.widgetWithText(IslandTab, project.name));
+      await tester.pumpAndSettle();
+      expect(controller.position.maxScrollExtent, 0);
+      expect(
+        painter().hitTestOnlyThumbInteractive(
+          thumbTip(),
+          PointerDeviceKind.mouse,
+        ),
+        isFalse,
+      );
+
+      await tester.tap(find.widgetWithText(IslandTab, 'All projects'));
+      await tester.pumpAndSettle();
+      expect(controller.position.maxScrollExtent, greaterThan(0));
+      expect(
+        painter().hitTestOnlyThumbInteractive(
+          thumbTip(),
+          PointerDeviceKind.mouse,
+        ),
+        isTrue,
+      );
+
+      tester.view.physicalSize = const Size(740, 560);
+      await tester.pumpAndSettle();
+      expect(scrollbar, findsNothing);
+      expect(find.byType(ChatListRow), findsWidgets);
       await drain(tester);
     },
     variant: linux,

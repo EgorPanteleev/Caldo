@@ -61,6 +61,7 @@ class AgentsScreenState extends State<AgentsScreen> {
   bool _watching = false;
 
   final _chatPane = GlobalKey<NavigatorState>();
+  final _chatListScroll = ScrollController();
   late final _chatRoutes = _ChatPaneRoutes(_topChatRoute);
   String? _openedChat;
 
@@ -155,6 +156,7 @@ class AgentsScreenState extends State<AgentsScreen> {
     Selection.elsewhere.remove(_picking);
     _foot?.detach(this);
     if (_watching) _agents.unwatch();
+    _chatListScroll.dispose();
     super.dispose();
   }
 
@@ -444,8 +446,9 @@ class AgentsScreenState extends State<AgentsScreen> {
           ? _empty(Icons.workspaces_outlined, s.noChats, s.chatOwnFolderHint)
           : _empty(Icons.terminal_rounded, s.noChats, s.noChatsHint);
     } else {
-      body = DeskGutter(
+      final chats = DeskGutter(
         builder: (context, gutter) => ListView.builder(
+          controller: wide ? _chatListScroll : null,
           // The rows keep their own 8pt sides, so a press lights the
           // row from edge to edge.
           padding: EdgeInsets.fromLTRB(
@@ -523,6 +526,15 @@ class AgentsScreenState extends State<AgentsScreen> {
           },
         ),
       );
+      body = wide
+          ? Scrollbar(
+              controller: _chatListScroll,
+              thumbVisibility: true,
+              interactive: true,
+              scrollbarOrientation: ScrollbarOrientation.right,
+              child: chats,
+            )
+          : chats;
     }
     final picked = _pickedChats;
     final pickedActions = picked.isEmpty
