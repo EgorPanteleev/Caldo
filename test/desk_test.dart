@@ -788,6 +788,111 @@ void main() {
     await drain(tester);
   }, variant: linux);
 
+  for (final fromProfile in [false, true]) {
+    final source = fromProfile ? 'the profile' : 'the conversation';
+    testWidgets('new subchat from $source keeps its model across a resize', (
+      tester,
+    ) async {
+      final now = DateTime.now();
+      final agents = Agents.instance
+        ..signedInForTest = true
+        ..loaded = true
+        ..talksForTest = ((id) => TalkFeed.held(id, const []))
+        ..workers = [
+          AgentWorker(
+            id: 'desk',
+            name: 'Desk',
+            seenAt: now,
+            dirs: const [],
+            agents: const [
+              AgentKind(
+                id: 'codex',
+                label: 'Codex',
+                models: ['fast', 'deep'],
+                modelLabels: {'fast': 'Fast model', 'deep': 'Deep model'},
+                defaultModel: 'fast',
+                talks: true,
+                subchats: true,
+              ),
+            ],
+          ),
+        ]
+        ..chats = [
+          Chat(
+            id: 'parent',
+            title: 'Parent chat',
+            agent: 'codex',
+            workerId: 'desk',
+            model: 'fast',
+            state: ChatState.ended,
+            inChat: true,
+            updatedAt: now,
+          ),
+        ];
+      addTearDown(() {
+        agents
+          ..signedInForTest = null
+          ..loaded = false
+          ..talksForTest = null
+          ..workers = const []
+          ..chats = const [];
+      });
+
+      await pumpApp(tester, const Size(Desk.breakpoint, 560));
+      await show(tester, 'Agents');
+      await tester.tap(find.widgetWithText(ChatListRow, 'Parent chat'));
+      await tester.pumpAndSettle();
+      if (fromProfile) {
+        await tester.tap(find.byTooltip('Settings'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Subchat'));
+      } else {
+        await tester.tap(find.text('New subchat'));
+      }
+      await tester.pumpAndSettle();
+
+      final setup = find.byType(NewChatScreen);
+      expect(tester.widget<NewChatScreen>(setup).parent, 'parent');
+      await tester.tap(find.text('Model'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Deep model'));
+      await tester.pumpAndSettle();
+      final model = find.descendant(
+        of: setup,
+        matching: find.text('Deep model'),
+      );
+      expect(model, findsOneWidget);
+
+      tester.view.physicalSize = const Size(740, 560);
+      await tester.pumpAndSettle();
+      expect(setup, findsOneWidget);
+      expect(model, findsOneWidget);
+
+      if (!fromProfile) {
+        tester.view.physicalSize = const Size(Desk.breakpoint, 560);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(setup, findsNothing);
+      final detail = find.byType(ChatScreen);
+      final created = agents.chat(tester.widget<ChatScreen>(detail).chat);
+      expect(created?.parentId, 'parent');
+      expect(created?.model, 'deep');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      if (fromProfile) {
+        expect(detail, findsNothing);
+        expect(find.byKey(tabBarKey).hitTestable(), findsOneWidget);
+      } else {
+        expect(tester.widget<ChatScreen>(detail).chat, 'parent');
+        expect(find.byKey(deskSidebarKey).hitTestable(), findsOneWidget);
+      }
+      await drain(tester);
+    }, variant: linux);
+  }
+
   testWidgets('sidebar navigation keeps focus when selected by keyboard', (
     tester,
   ) async {
