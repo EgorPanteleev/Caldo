@@ -21,6 +21,7 @@ import 'package:caldo/theme/look.dart';
 import 'package:caldo/utils/platform.dart';
 import 'package:caldo/widgets/chat_bubbles.dart';
 import 'package:caldo/widgets/chat_composer.dart';
+import 'package:caldo/widgets/chat_send_surface.dart';
 import 'package:caldo/widgets/chat_usage.dart';
 import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/navigation_glyphs.dart';
@@ -1103,7 +1104,7 @@ void main() {
             find.descendant(of: composer, matching: child);
         final attach = inComposer(find.byTooltip('Attach'));
         final send = inComposer(find.byTooltip('Send now'));
-        final sendIcon = inComposer(find.byIcon(Icons.arrow_upward_rounded));
+        final sendIcon = inComposer(find.byType(ChatSendGlyph));
         final field = inComposer(find.byType(TextField));
         final toolbar = tester.getRect(composer);
         expect(toolbar.height, 48);
