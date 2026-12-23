@@ -18,6 +18,7 @@ class ChatUsageStrip extends StatelessWidget {
   final VoidCallback onTap;
   final int start;
   final int big;
+  final Color? hoverColor;
 
   const ChatUsageStrip({
     super.key,
@@ -25,6 +26,7 @@ class ChatUsageStrip extends StatelessWidget {
     required this.onTap,
     this.start = 0,
     this.big = 0,
+    this.hoverColor,
   });
 
   @override
@@ -61,6 +63,7 @@ class ChatUsageStrip extends StatelessWidget {
     if (parts.isEmpty) part(s.usageTurns(usage.turns));
     return InkWell(
       onTap: onTap,
+      hoverColor: hoverColor,
       child: Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(14, 9, 12, 9),
         child: Row(

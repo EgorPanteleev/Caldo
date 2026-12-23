@@ -558,32 +558,8 @@ class AgentsScreenState extends State<AgentsScreen> {
           },
         ),
       );
-      bool usingThumb(Set<WidgetState> states) =>
-          states.contains(WidgetState.hovered) ||
-          states.contains(WidgetState.dragged);
-      final brightGround =
-          wide && SurfaceBox.groundColourOf(context).computeLuminance() > 0.179;
-      final thumb = brightGround ? Colors.black : Colors.white;
       body = wide
-          ? ScrollbarTheme(
-              data: ScrollbarTheme.of(context).copyWith(
-                radius: const Radius.circular(3),
-                thickness: WidgetStateProperty.resolveWith(
-                  (states) => usingThumb(states) ? 6.0 : 4.0,
-                ),
-                thumbColor: WidgetStateProperty.resolveWith(
-                  (states) =>
-                      thumb.withValues(alpha: usingThumb(states) ? 0.72 : 0.62),
-                ),
-              ),
-              child: Scrollbar(
-                controller: _chatListScroll,
-                thumbVisibility: true,
-                interactive: true,
-                scrollbarOrientation: ScrollbarOrientation.right,
-                child: chats,
-              ),
-            )
+          ? _ChatListScrollbar(controller: _chatListScroll, child: chats)
           : chats;
     }
     final picked = _pickedChats;
@@ -807,6 +783,99 @@ class _ChatPaneRoutes extends NavigatorObserver {
     Route<dynamic> topRoute,
     Route<dynamic>? previousTopRoute,
   ) => onTop(topRoute);
+}
+
+class _ChatListScrollbar extends StatefulWidget {
+  final ScrollController controller;
+  final Widget child;
+
+  const _ChatListScrollbar({required this.controller, required this.child});
+
+  @override
+  State<_ChatListScrollbar> createState() => _ChatListScrollbarState();
+}
+
+class _ChatListScrollbarState extends State<_ChatListScrollbar>
+    with WidgetsBindingObserver {
+  bool _hovered = false;
+  bool _focused = false;
+  int? _pressedPointer;
+  bool _windowActive = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final binding = WidgetsBinding.instance;
+    final state = binding.lifecycleState;
+    _windowActive = state == null || state == AppLifecycleState.resumed;
+    binding.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    setState(() => _windowActive = state == AppLifecycleState.resumed);
+  }
+
+  void _release(PointerEvent event) {
+    if (_pressedPointer == event.pointer) {
+      setState(() => _pressedPointer = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final show =
+        _windowActive && (_hovered || _focused || _pressedPointer != null);
+    final brightGround =
+        SurfaceBox.groundColourOf(context).computeLuminance() > 0.179;
+    final thumb = brightGround ? Colors.black : Colors.white;
+    bool usingThumb(Set<WidgetState> states) =>
+        states.contains(WidgetState.hovered) ||
+        states.contains(WidgetState.dragged);
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Focus(
+        canRequestFocus: false,
+        onFocusChange: (focused) => setState(() => _focused = focused),
+        child: Listener(
+          // A thumb drag can carry the pointer outside the list before release.
+          onPointerDown: (event) =>
+              setState(() => _pressedPointer = event.pointer),
+          onPointerUp: _release,
+          onPointerCancel: _release,
+          child: ScrollbarTheme(
+            data: ScrollbarTheme.of(context).copyWith(
+              radius: const Radius.circular(3),
+              thickness: WidgetStateProperty.resolveWith(
+                (states) => usingThumb(states) ? 6.0 : 4.0,
+              ),
+              thumbColor: WidgetStateProperty.resolveWith(
+                (states) => show
+                    ? thumb.withValues(alpha: usingThumb(states) ? 0.72 : 0.62)
+                    : Colors.transparent,
+              ),
+            ),
+            child: Scrollbar(
+              controller: widget.controller,
+              // Keep its metrics ready so hover and focus can show it at once.
+              thumbVisibility: true,
+              trackVisibility: false,
+              interactive: show,
+              scrollbarOrientation: ScrollbarOrientation.right,
+              child: widget.child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The projects as folders under the list's title, as a messenger's are

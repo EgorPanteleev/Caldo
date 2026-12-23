@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:caldo/main.dart';
+import 'package:caldo/models/task.dart' show Attachment;
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/agent_chat_widgets.dart'
@@ -847,7 +848,8 @@ void main() {
       expect(find.text('Rename chat'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      await tester.tap(inChat(find.byTooltip('Settings')));
+      expect(inChat(find.byTooltip('Settings')), findsOneWidget);
+      await tester.tap(inChat(find.text('First chat')));
       await tester.pumpAndSettle();
       expect(find.byType(ChatProfileScreen), findsOneWidget);
       await tester.tap(find.byTooltip('Back'));
@@ -1071,16 +1073,32 @@ void main() {
         final composer = find.byKey(const Key('split-chat-composer'));
         for (final bar in [header, composer]) {
           final fill = find
-              .descendant(of: bar, matching: find.byType(DecoratedBox))
+              .descendant(of: bar, matching: find.byType(ColoredBox))
               .first;
-          final decoration = tester.widget<DecoratedBox>(fill).decoration;
-          expect(decoration, isA<BoxDecoration>());
-          expect((decoration as BoxDecoration).color, listGround);
+          expect(tester.widget<ColoredBox>(fill).color, listGround);
         }
-        expect(
-          find.descendant(of: header, matching: find.byType(ChatUsageStrip)),
-          findsOneWidget,
+        void expectFlushEdges() {
+          expect(tester.getRect(header).bottom, tester.getRect(ground).top);
+          expect(tester.getRect(ground).bottom, tester.getRect(composer).top);
+        }
+
+        expectFlushEdges();
+        final identity = find.ancestor(
+          of: find.descendant(of: header, matching: find.text('Working chat')),
+          matching: find.byType(InkWell),
         );
+        final usage = find.descendant(
+          of: find.byType(ChatUsageStrip),
+          matching: find.byType(InkWell),
+        );
+        for (final row in [identity, usage]) {
+          expect(tester.widget<InkWell>(row).hoverColor, Colors.transparent);
+        }
+        await tester.tap(usage);
+        await tester.pumpAndSettle();
+        expect(find.text('Usage'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
         Finder inComposer(Finder child) =>
             find.descendant(of: composer, matching: child);
         final attach = inComposer(find.byTooltip('Attach'));
@@ -1121,6 +1139,27 @@ void main() {
           inComposer(find.byTooltip('Expand message editor')),
           findsOneWidget,
         );
+
+        final draft = agents.attachmentDraftOf(
+          'working-chat-${brightness.name}',
+        );
+        addTearDown(() => draft.value = (files: [], sending: false));
+        draft.value = (
+          files: const [
+            Attachment(
+              file: 'sample/example.txt',
+              name: 'example.txt',
+              mime: 'text/plain',
+            ),
+          ],
+          sending: false,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          inComposer(find.widgetWithText(ChatAttachmentChip, 'example.txt')),
+          findsOneWidget,
+        );
+        expectFlushEdges();
         await drain(tester);
       },
       variant: linux,
@@ -1128,7 +1167,7 @@ void main() {
   }
 
   testWidgets(
-    'the wide Agents scrollbar drags only an overflowing chat list',
+    'the wide Agents scrollbar shows during list interaction and drag',
     (tester) async {
       final now = DateTime.now();
       const project = AgentProject(id: 'single', name: 'Single project');
@@ -1235,9 +1274,36 @@ void main() {
         );
       });
       expect(painter().thickness, 4);
-      expect(await thumbAlpha(), greaterThanOrEqualTo(150));
+      expect(await thumbAlpha(), 0);
+      expect(painter().ignorePointer, isTrue);
       await tester.pump(const Duration(seconds: 3));
+      expect(await thumbAlpha(), 0);
+
+      await mouse.moveTo(tester.getCenter(list));
+      await tester.pumpAndSettle();
+      expect(painter().thickness, 4);
       expect(await thumbAlpha(), greaterThanOrEqualTo(150));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(await thumbAlpha(), 0);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(await thumbAlpha(), greaterThanOrEqualTo(150));
+
+      final rowTitle = find.descendant(
+        of: find.widgetWithText(ChatListRow, 'Chat 0'),
+        matching: find.text('Chat 0'),
+      );
+      Focus.of(tester.element(rowTitle)).requestFocus();
+      await mouse.moveTo(tester.getCenter(field));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isFalse);
+      expect(await thumbAlpha(), greaterThanOrEqualTo(150));
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      expect(await thumbAlpha(), 0);
+      await mouse.moveTo(tester.getCenter(list));
+      await tester.pumpAndSettle();
 
       final conversation = find.descendant(
         of: find.byType(TalkView),
@@ -1293,12 +1359,16 @@ void main() {
       final split = tester.getRect(divider);
       await mouse.down(dragStart);
       await mouse.moveBy(const Offset(0, 150));
+      await mouse.moveBy(const Offset(80, 0));
       await tester.pumpAndSettle();
       expect(painter().thickness, 6);
+      expect(painter().color.a, greaterThan(0));
+      expect(painter().ignorePointer, isFalse);
       await mouse.up();
-      await mouse.removePointer();
       await tester.pumpAndSettle();
       expect(painter().thickness, 4);
+      expect(painter().color.a, 0);
+      expect(painter().ignorePointer, isTrue);
       expect(controller.offset, greaterThan(400));
       expect(tester.getRect(divider), split);
       expect(transcript.offset, transcriptOffset);
@@ -1332,8 +1402,10 @@ void main() {
       expect(tester.getRect(paint).right, tester.getRect(divider).left);
 
       await tester.tap(find.widgetWithText(IslandTab, project.name));
+      await mouse.moveTo(tester.getCenter(list));
       await tester.pumpAndSettle();
       expect(controller.position.maxScrollExtent, 0);
+      expect(painter().ignorePointer, isFalse);
       expect(await thumbAlpha(), 0);
       expect(
         painter().hitTestOnlyThumbInteractive(
@@ -1353,6 +1425,7 @@ void main() {
         ),
         isTrue,
       );
+      await mouse.removePointer();
 
       tester.view.physicalSize = const Size(740, 560);
       await tester.pumpAndSettle();

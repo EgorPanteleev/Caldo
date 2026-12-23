@@ -1792,7 +1792,6 @@ class _ChatScreenState extends State<ChatScreen> {
                     below: flush
                         ? _SplitChatBar(
                             key: const Key('split-chat-header'),
-                            header: true,
                             child: controls,
                           )
                         : controls,
@@ -2103,6 +2102,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     usage: usage,
                     start: start(),
                     big: bigContext,
+                    hoverColor: flush ? Colors.transparent : null,
                     onTap: () {
                       final anchor = _IslandAnchor(
                         island,
@@ -2368,22 +2368,13 @@ class _IslandAnchor {
 
 /// The header and composer continue the list's ground across the split view.
 class _SplitChatBar extends StatelessWidget {
-  final bool header;
   final Widget child;
 
-  const _SplitChatBar({super.key, this.header = false, required this.child});
+  const _SplitChatBar({super.key, required this.child});
 
   @override
-  Widget build(BuildContext context) {
-    final border = BorderSide(color: AppTheme.of(context).border);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: SurfaceBox.groundColourOf(context),
-        border: header ? Border(bottom: border) : Border(top: border),
-      ),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) =>
+      ColoredBox(color: SurfaceBox.groundColourOf(context), child: child);
 }
 
 /// Back, chat identity and settings, and the overflow menu. The split
@@ -2525,6 +2516,7 @@ class _HeadName extends StatelessWidget {
       type: MaterialType.transparency,
       child: InkWell(
         onTap: () => onSettings(context),
+        hoverColor: flush ? Colors.transparent : null,
         child: Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 16, 4),
           child: Row(
