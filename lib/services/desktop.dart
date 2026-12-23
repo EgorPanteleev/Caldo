@@ -5,6 +5,7 @@ import 'dart:math' show max;
 
 import 'package:file_selector_linux/file_selector_linux.dart';
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider_linux/path_provider_linux.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -19,9 +20,8 @@ import 'local_attachment_files.dart';
 ///
 /// On Android each of these is a channel answered in Kotlin, because each
 /// needs an activity — a picker's result comes back to one, a file is
-/// served to another app through a provider. A desktop has none of that in
-/// the way: a path is a path, so the services ask here instead
-/// (`onDesktop`).
+/// served to another app through a provider. A desktop handles those files
+/// directly and talks to the runner for its native window (`onDesktop`).
 class Desktop {
   Desktop._();
 
@@ -32,6 +32,15 @@ class Desktop {
   static String? _cache;
 
   static final _dialogs = FileSelectorLinux();
+  static const _window = OptionalMethodChannel('caldo/window');
+
+  static Future<void> setWindowGround({
+    required int rgb,
+    required bool lightControls,
+  }) => _window.invokeMethod<void>('setGround', {
+    'rgb': rgb,
+    'lightControls': lightControls,
+  });
 
   static bool get _inUpdateTrial =>
       Platform.environment['CALDO_UPDATE_TRIAL'] == '1';

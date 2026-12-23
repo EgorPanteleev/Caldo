@@ -96,6 +96,32 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+static void window_call(FlMethodChannel*, FlMethodCall* call, gpointer data) {
+  if (g_strcmp0(fl_method_call_get_name(call), "setGround") != 0) {
+    fl_method_call_respond_not_implemented(call, nullptr);
+    return;
+  }
+  FlValue* args = fl_method_call_get_args(call);
+  FlValue* rgb = nullptr;
+  FlValue* light_controls = nullptr;
+  if (fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+    rgb = fl_value_lookup_string(args, "rgb");
+    light_controls = fl_value_lookup_string(args, "lightControls");
+  }
+  if (rgb == nullptr || fl_value_get_type(rgb) != FL_VALUE_TYPE_INT ||
+      fl_value_get_int(rgb) < 0 || fl_value_get_int(rgb) > 0xffffff ||
+      light_controls == nullptr ||
+      fl_value_get_type(light_controls) != FL_VALUE_TYPE_BOOL) {
+    fl_method_call_respond_error(call, "invalid-ground",
+                                 "Expected an RGB color and control tone",
+                                 nullptr, nullptr);
+    return;
+  }
+  set_window_title_bar_ground(GTK_WINDOW(data), fl_value_get_int(rgb),
+                              fl_value_get_bool(light_controls));
+  fl_method_call_respond_success(call, nullptr, nullptr);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -109,8 +135,7 @@ static void my_application_activate(GApplication* application) {
     return;
   }
 
-  // The app is dark out of the box, and a pale title bar over true black is
-  // a band of light across the top of it.
+  // Caldo uses dark native dialogs by default.
   g_object_set(gtk_settings_get_default(),
                "gtk-application-prefer-dark-theme", TRUE, nullptr);
 
@@ -157,6 +182,13 @@ static void my_application_activate(GApplication* application) {
   fl_view_set_background_color(view, &background_color);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
+
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  g_autoptr(FlMethodChannel) window_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)), "caldo/window",
+      FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(window_channel, window_call, window,
+                                            nullptr);
 
   // Show the window when Flutter renders.
   // Requires the view to be realized so we can start rendering.
