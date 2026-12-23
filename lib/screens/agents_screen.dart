@@ -335,7 +335,7 @@ class AgentsScreenState extends State<AgentsScreen> {
     List<Attachment> files = const [],
   }) => unawaited(
     navigator.pushAndRemoveUntil(
-      AgentChatRoute(chat, files: files),
+      AgentChatRoute(chat, files: files, paneRoot: true),
       (route) => route.isFirst,
     ),
   );
@@ -364,7 +364,8 @@ class AgentsScreenState extends State<AgentsScreen> {
           onGenerateRoute: (_) => _emptyChatPane(),
           onGenerateInitialRoutes: (_, _) => [
             _emptyChatPane(),
-            if (_openedChat case final chat?) AgentChatRoute(chat),
+            if (_openedChat case final chat?)
+              AgentChatRoute(chat, paneRoot: true),
           ],
         ),
       ),

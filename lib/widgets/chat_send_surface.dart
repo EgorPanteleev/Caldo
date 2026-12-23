@@ -11,12 +11,14 @@ import 'surface_box.dart';
 class ChatSendSurface extends StatelessWidget {
   final bool ready;
   final bool quiet;
+  final bool flush;
   final Widget child;
 
   const ChatSendSurface({
     super.key,
     this.ready = false,
     this.quiet = false,
+    this.flush = false,
     required this.child,
   });
 
@@ -40,13 +42,13 @@ class ChatSendSurface extends StatelessWidget {
         : ListStyle.markOn(Color.alphaBlend(custom, p.bg));
     return SurfaceBox(
       surface: surface,
-      oval: true,
+      oval: !flush,
       colour: tint,
       child: Material(
         animationDuration: controlMotionOf(context),
         animateColor: true,
         color: tint == null ? accent ?? Colors.transparent : Colors.transparent,
-        shape: const CircleBorder(),
+        shape: flush ? const RoundedRectangleBorder() : const CircleBorder(),
         child: IconTheme.merge(
           data: IconThemeData(
             color: mark,

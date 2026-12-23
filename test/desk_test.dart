@@ -5,7 +5,7 @@ import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/agent_chat_widgets.dart' show ChatListRow;
 import 'package:caldo/screens/agents_screen.dart'
-    show ChatScreen, NewChatScreen, agentsDividerKey;
+    show ChatProfileScreen, ChatScreen, NewChatScreen, agentsDividerKey;
 import 'package:caldo/screens/board_screen.dart';
 import 'package:caldo/screens/calendar_screen.dart';
 import 'package:caldo/screens/desk_shell.dart';
@@ -17,6 +17,9 @@ import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/chat_bubbles.dart';
+import 'package:caldo/widgets/chat_composer.dart';
+import 'package:caldo/widgets/chat_usage.dart';
+import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/navigation_glyphs.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/talk_view.dart';
@@ -28,6 +31,7 @@ import 'package:caldo/widgets/selection.dart';
 import 'package:caldo/widgets/settings_glyph.dart';
 import 'package:caldo/widgets/task_card.dart';
 import 'package:caldo/widgets/task_views.dart';
+import 'package:caldo_chat/caldo_chat.dart' show ChatUsage;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -633,10 +637,7 @@ void main() {
               id: 'long',
               seq: 2,
               kind: 'user',
-              body: {
-                'text':
-                    'These words reflow as the conversation divider moves across the same window.',
-              },
+              body: {'text': 'These words reflow as the divider moves.'},
               at: now,
             ),
             ChatItem(
@@ -664,13 +665,21 @@ void main() {
             name: 'Desk',
             seenAt: now,
             dirs: const [],
-            agents: const [AgentKind(id: 'codex', label: 'Codex')],
+            agents: const [
+              AgentKind(
+                id: 'codex',
+                label: 'Codex',
+                files: true,
+                subchats: true,
+              ),
+            ],
           ),
         ]
         ..chats = [
           Chat(
             id: 'first',
             title: 'First chat',
+            usage: const ChatUsage(turns: 2),
             agent: 'codex',
             workerId: 'desk',
             state: ChatState.ended,
@@ -711,10 +720,57 @@ void main() {
       Finder row(String id) =>
           find.byWidgetPredicate((w) => w is ChatListRow && w.chat.id == id);
       final detail = find.byType(ChatScreen);
+      final divider = find.byKey(agentsDividerKey);
+      final header = find.byKey(const Key('split-chat-header'));
+      final composer = find.byKey(const Key('split-chat-composer'));
+      Finder inChat(Finder matching) =>
+          find.descendant(of: detail, matching: matching);
+
+      void expectSelected(String id) {
+        expect(tester.widget<ChatScreen>(detail).chat, id);
+        final route = ModalRoute.of(tester.element(detail))!;
+        expect(route.transitionDuration, Duration.zero);
+        expect(route.animation?.status, AnimationStatus.completed);
+        expect(tester.getRect(detail).left, tester.getRect(divider).right);
+      }
+
+      void expectFlushChrome() {
+        final pane = tester.getRect(detail);
+        final top = tester.getRect(header);
+        final bottom = tester.getRect(composer);
+        final transcript = tester.getRect(find.byType(TalkView));
+        expect(top.topLeft, pane.topLeft);
+        expect(bottom.bottomRight, pane.bottomRight);
+        expect(top.width, pane.width);
+        expect(bottom.width, pane.width);
+        expect(transcript.top, top.bottom);
+        expect(transcript.bottom, bottom.top);
+        expect(inChat(find.byType(Island)), findsNothing);
+        expect(inChat(find.byTooltip('Back')), findsNothing);
+        expect(tester.widget<TalkView>(find.byType(TalkView)).bottomOverlap, 0);
+        expect(inChat(find.byType(ChatComposer)), findsOneWidget);
+      }
+
       expect(detail, findsNothing);
       await tester.tap(row('first'));
+      await tester.pump();
+      expectSelected('first');
+      expectFlushChrome();
+      expect(find.text('Reply from first', findRichText: true), findsOneWidget);
+      expect(inChat(find.byType(ChatUsageStrip)), findsOneWidget);
+      expect(inChat(find.byTooltip('New subchat')), findsOneWidget);
+      expect(inChat(find.byTooltip('Attach')), findsOneWidget);
+      await tester.tap(inChat(find.byTooltip('More')));
       await tester.pumpAndSettle();
-      expect(tester.widget<ChatScreen>(detail).chat, 'first');
+      expect(find.text('Rename chat'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.tap(inChat(find.byTooltip('Settings')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatProfileScreen), findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expectSelected('first');
       expect(find.text('Reply from first', findRichText: true), findsOneWidget);
       expect(tester.widget<ChatListRow>(row('first')).open, isTrue);
       expect(find.byKey(deskSidebarKey).hitTestable(), findsOneWidget);
@@ -725,7 +781,6 @@ void main() {
         lessThan(tester.getRect(detail).left),
       );
       final rail = tester.getRect(sidebar);
-      final divider = find.byKey(agentsDividerKey);
       final initialListWidth = tester.getSize(row('first')).width;
       Finder outgoingSurface(Type widget) => find.descendant(
         of: find.byType(widget),
@@ -774,6 +829,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getSize(row('first')).width, greaterThan(initialListWidth));
       expect(tester.getSize(detail).width, closeTo(380, 1));
+      expectFlushChrome();
       final smallerWidths = messageWidths();
       expect(smallerWidths.text, lessThan(largerWidths.text));
       expect(smallerWidths.photo, closeTo(158, 0.1));
@@ -781,8 +837,9 @@ void main() {
       final listBounds = tester.getRect(row('first'));
 
       await tester.tap(row('second'));
-      await tester.pumpAndSettle();
-      expect(tester.widget<ChatScreen>(detail).chat, 'second');
+      await tester.pump();
+      expectSelected('second');
+      expectFlushChrome();
       expect(
         find.text('Reply from second', findRichText: true),
         findsOneWidget,
@@ -829,6 +886,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<ChatScreen>(detail).chat, 'first');
       expect(row('second').hitTestable(), findsNothing);
+      expect(header, findsNothing);
+      expect(composer, findsNothing);
+      expect(inChat(find.byTooltip('Back')), findsOneWidget);
+      expect(inChat(find.byType(Island)), findsWidgets);
       await drain(tester);
     },
     variant: linux,
@@ -951,7 +1012,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Subchat'));
       } else {
-        await tester.tap(find.text('New subchat'));
+        await tester.tap(find.byTooltip('New subchat'));
       }
       await tester.pumpAndSettle();
 
@@ -984,6 +1045,10 @@ void main() {
       expect(created?.parentId, 'parent');
       expect(created?.model, 'deep');
 
+      expect(
+        find.descendant(of: detail, matching: find.byTooltip('Back')),
+        findsOneWidget,
+      );
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       if (fromProfile) {

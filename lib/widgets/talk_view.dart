@@ -760,10 +760,10 @@ class _TalkViewState extends State<TalkView>
     if (layout.hidden(i) && motion == null) {
       return SizedBox.shrink(key: ValueKey(item.id));
     }
-    final tile = _TranscriptColumn(
-      halfPane: _isMessage(item),
-      child: _itemTile(list, i, live, stamp),
-    );
+    final content = _itemTile(list, i, live, stamp);
+    final tile = run == null
+        ? _TranscriptColumn(halfPane: _isMessage(item), child: content)
+        : content;
     final day = layout.dayAt[i];
     final news = layout.newAt == i ? layout.newCount : 0;
     final marks = layout.marksAt[i] ?? const <TalkMark>[];
@@ -810,40 +810,50 @@ class _TalkViewState extends State<TalkView>
       final open = layout.open(run);
       final shown = _shown(item, i, live);
       final first = run.start == i;
-      return _Spaced(
-        key: ValueKey(item.id),
-        top: first ? (above == null ? 0 : 14) : 4,
-        child: first
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _RunHead(
-                    key: _toolAnchorKey(item, run: true),
-                    items: list.sublist(run.start, run.end + 1),
-                    open: open,
-                    onTap: (row) {
-                      if (!run.mustOpen) {
-                        _toggleTool(row, item, i, runOpen: open);
-                      }
-                    },
-                  ),
-                  _RunReveal(
-                    motion: _runMotion[run.id],
-                    open: open,
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.only(
-                        start: 12,
-                        top: 6,
-                      ),
-                      child: shown,
-                    ),
-                  ),
-                ],
-              )
-            : Padding(
-                padding: const EdgeInsetsDirectional.only(start: 12),
-                child: shown,
+      if (!first) {
+        return _TranscriptColumn(
+          child: _Spaced(
+            top: 4,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 12),
+              child: shown,
+            ),
+          ),
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _TranscriptColumn(
+            halfPane: !open,
+            child: _Spaced(
+              top: above == null ? 0 : 14,
+              child: _RunHead(
+                key: _toolAnchorKey(item, run: true),
+                items: list.sublist(run.start, run.end + 1),
+                open: open,
+                onTap: (row) {
+                  if (!run.mustOpen) {
+                    _toggleTool(row, item, i, runOpen: open);
+                  }
+                },
               ),
+            ),
+          ),
+          _TranscriptColumn(
+            child: _RunReveal(
+              motion: _runMotion[run.id],
+              open: open,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 12),
+                  child: shown,
+                ),
+              ),
+            ),
+          ),
+        ],
       );
     }
     final files = item.body['files'];
@@ -2158,7 +2168,17 @@ class _RunHead extends StatelessWidget {
       for (final MapEntry(key: name, value: n) in counts.entries)
         n > 1 ? '$name ×$n' : name,
     ].join(' · ');
-    return SurfaceBox(
+    final compact = !open && Desk.wideOf(context);
+    final count = going
+        ? s.chatRunningTools(tools.length)
+        : s.chatRanTools(tools.length);
+    final countStyle = TextStyle(
+      color: p.text,
+      fontSize: 13.5,
+      fontWeight: FontWeight.w500,
+    );
+    final toolsStyle = TextStyle(color: p.muted, fontSize: 12.5);
+    final card = SurfaceBox(
       surface: Surface.chatCards,
       radius: BorderRadius.circular(12),
       colour: p.panel,
@@ -2171,6 +2191,7 @@ class _RunHead extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 9, 12, 9),
             child: Row(
+              mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
               children: [
                 Icon(
                   open
@@ -2180,26 +2201,32 @@ class _RunHead extends StatelessWidget {
                   color: p.muted,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  going
-                      ? s.chatRunningTools(tools.length)
-                      : s.chatRanTools(tools.length),
-                  style: TextStyle(
-                    color: p.text,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w500,
+                if (compact)
+                  Flexible(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(text: count, style: countStyle),
+                          TextSpan(text: '  $which', style: toolsStyle),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  )
+                else ...[
+                  Text(count, style: countStyle),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      which,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: toolsStyle,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    which,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: p.muted, fontSize: 12.5),
-                  ),
-                ),
-                const SizedBox(width: 8),
+                ],
+                if (!compact || going || failed) const SizedBox(width: 8),
                 if (going)
                   SizedBox.square(
                     dimension: 12,
@@ -2220,6 +2247,7 @@ class _RunHead extends StatelessWidget {
         ),
       ),
     );
+    return compact ? Align(alignment: Alignment.centerLeft, child: card) : card;
   }
 }
 

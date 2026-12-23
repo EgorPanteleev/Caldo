@@ -14,10 +14,21 @@ Future<void> openChat(BuildContext context, String chat) =>
 class AgentChatRoute extends MaterialPageRoute<void> {
   final String chat;
 
-  AgentChatRoute(this.chat, {List<Attachment> files = const []})
-    : super(
-        builder: (_) => ChatScreen(chat: chat, files: files),
-      );
+  /// A conversation selected directly from the wide Agents list.
+  final bool paneRoot;
+
+  AgentChatRoute(
+    this.chat, {
+    List<Attachment> files = const [],
+    this.paneRoot = false,
+  }) : super(
+         builder: (_) =>
+             ChatScreen(chat: chat, files: files, paneRoot: paneRoot),
+       );
+
+  @override
+  Duration get transitionDuration =>
+      paneRoot ? Duration.zero : super.transitionDuration;
 
   NavigatorState? _swipeNavigator;
 

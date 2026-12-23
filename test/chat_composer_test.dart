@@ -26,6 +26,7 @@ void main() {
     Widget? contextBar,
     List<Attachment> files = const [],
     bool sending = false,
+    bool flush = false,
     VoidCallback? onStart,
     VoidCallback? onStop,
     required VoidCallback onSend,
@@ -42,6 +43,7 @@ void main() {
           focus: focus,
           undo: undo,
           richText: true,
+          flush: flush,
           onExpand: () {},
           onCollapse: null,
           contextBar: contextBar,
@@ -63,7 +65,7 @@ void main() {
       final sent = <String>[];
       void send() => sent.add(input.text);
 
-      await tester.pumpWidget(host(onSend: send));
+      await tester.pumpWidget(host(onSend: send, flush: true));
       await tester.enterText(find.byKey(inputKey), 'First line');
       expect(await tester.sendKeyDownEvent(LogicalKeyboardKey.enter), isTrue);
       await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
@@ -94,7 +96,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       expect(sent, hasLength(2));
       expect(input.value.composing, const TextRange(start: 1, end: 10));
-      await tester.pumpWidget(host(onSend: send, sending: true));
+      await tester.pumpWidget(host(onSend: send, sending: true, flush: true));
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       expect(sent, hasLength(2));
       await tester.pumpWidget(const SizedBox.shrink());
