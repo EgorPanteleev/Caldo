@@ -636,9 +636,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   /// Whether its computer begins subchats, with any of its agents.
   bool get _subchats => _w?.agents.any((a) => a.subchats) ?? false;
 
-  void _newSubchat() => Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => NewChatScreen(parent: widget.chat)),
-  );
+  void _newSubchat() => _openSubchat(context, widget.chat);
 
   /// What it has spent: its context and its account's limits as gauges,
   /// its cost; a tap opens all of it. Nothing before its first turn.

@@ -801,7 +801,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _agents.worker(_chat?.workerId)?.agents.any((a) => a.subchats) ?? false;
 
   void _subchat(BuildContext island) =>
-      _openFromIsland(island, NewChatScreen(parent: widget.chat));
+      _openSubchat(context, widget.chat, island: island);
 
   AgentKind? _kindOf(Chat? chat) => chat == null
       ? null
@@ -1313,40 +1313,10 @@ class _ChatScreenState extends State<ChatScreen> {
   );
 
   void _settings(BuildContext island) => _openFromIsland(
+    Navigator.of(context),
     island,
     ChatProfileScreen(chat: widget.chat, feed: _talk),
   );
-
-  void _openFromIsland(BuildContext island, Widget page) {
-    if (!island.mounted) return;
-    final navigator = Navigator.of(context);
-    final anchor = _IslandAnchor(island, navigator);
-    final openedAt = anchor.bounds();
-    if (openedAt == null) return;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    navigator.push(
-      PageRouteBuilder<void>(
-        transitionDuration: reduceMotion
-            ? Duration.zero
-            : const Duration(milliseconds: 220),
-        reverseTransitionDuration: reduceMotion
-            ? Duration.zero
-            : const Duration(milliseconds: 180),
-        pageBuilder: (context, _, _) => page,
-        transitionsBuilder: (context, animation, _, child) => ClipRRect(
-          clipBehavior: animation.isCompleted ? Clip.none : Clip.antiAlias,
-          clipper: IslandReveal(
-            openedAt,
-            Curves.easeOutCubic.transform(animation.value),
-            closingBounds: animation.status == AnimationStatus.reverse
-                ? anchor.bounds
-                : null,
-          ),
-          child: child,
-        ),
-      ),
-    );
-  }
 
   Future<void> _rename() async {
     final chat = _chat;
@@ -2239,6 +2209,64 @@ class _MoveBar extends StatelessWidget {
       ),
     );
   }
+}
+
+void _openSubchat(BuildContext context, String parent, {BuildContext? island}) {
+  final conversation = Navigator.of(context);
+  // The main navigator keeps the desktop layout while a form is open.
+  final main = Navigator.of(context, rootNavigator: true);
+  final form = NewChatScreen(
+    parent: parent,
+    showCreatedChat: conversation == main
+        ? null
+        : (chat, files) {
+            if (!conversation.mounted ||
+                MediaQuery.sizeOf(main.context).width < Desk.breakpoint) {
+              return false;
+            }
+            unawaited(conversation.push(AgentChatRoute(chat, files: files)));
+            return true;
+          },
+  );
+  if (island != null) {
+    _openFromIsland(main, island, form);
+  } else {
+    main.push(MaterialPageRoute<void>(builder: (_) => form));
+  }
+}
+
+void _openFromIsland(
+  NavigatorState navigator,
+  BuildContext island,
+  Widget page,
+) {
+  if (!island.mounted) return;
+  final anchor = _IslandAnchor(island, navigator);
+  final openedAt = anchor.bounds();
+  if (openedAt == null) return;
+  final reduceMotion = MediaQuery.disableAnimationsOf(island);
+  navigator.push(
+    PageRouteBuilder<void>(
+      transitionDuration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 220),
+      reverseTransitionDuration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
+      pageBuilder: (context, _, _) => page,
+      transitionsBuilder: (context, animation, _, child) => ClipRRect(
+        clipBehavior: animation.isCompleted ? Clip.none : Clip.antiAlias,
+        clipper: IslandReveal(
+          openedAt,
+          Curves.easeOutCubic.transform(animation.value),
+          closingBounds: animation.status == AnimationStatus.reverse
+              ? anchor.bounds
+              : null,
+        ),
+        child: child,
+      ),
+    ),
+  );
 }
 
 /// An island measured in the Navigator overlay's coordinates.
