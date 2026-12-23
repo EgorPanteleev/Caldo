@@ -480,6 +480,8 @@ class TalkFeed extends ChangeNotifier {
     bool announce = true,
   }) {
     if (_closed) return false;
+    // A fetched confirmation replaces its optimistic row by ID.
+    _openingLive?.addAll(items.where(pending).map((item) => item.id));
     if (_transcript.take(rows.map(ChatItem.fromJson), history: history)) {
       _changed(announce: announce);
       return true;

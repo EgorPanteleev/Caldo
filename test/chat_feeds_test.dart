@@ -102,14 +102,19 @@ void main() {
       addTearDown(() {
         if (!remote.isCompleted) remote.complete([]);
       });
-      final reopened = await open(disk(), () => remote.future);
+      final reopenedCache = disk();
+      // Flush writes queued by feed disposal before removing the directory.
+      addTearDown(() async {
+        await reopenedCache.readItems(owner, 'viewed');
+      });
+      final reopened = await open(reopenedCache, () => remote.future);
       final anotherAccount = await open(
-        disk(),
+        reopenedCache,
         () => remote.future,
         user: 'other',
       );
       final anotherServer = await open(
-        disk(),
+        reopenedCache,
         () => remote.future,
         server: 'https://other.invalid',
       );
@@ -139,12 +144,22 @@ void main() {
         'Removed on another device',
         'Arrived while refreshing',
       ]);
-      remote.complete([row('message', 2, 'Updated elsewhere')]);
+      reopened.said('Sent while opening', 'local');
+      remote.complete([
+        row('ulocal', 4, 'Sent while opening')..['kind'] = 'user',
+        row('message', 2, 'Updated elsewhere'),
+      ]);
       await reopened.readBack(pages: 0);
       expect(reopened.items.map((item) => item.text), [
         'Updated elsewhere',
         'Arrived while refreshing',
+        'Sent while opening',
       ]);
+      expect(reopened.itemsWhileOpening.map((item) => item.text), [
+        'Arrived while refreshing',
+        'Sent while opening',
+      ]);
+      expect(TalkFeed.pending(reopened.items.last), isFalse);
     },
   );
 
