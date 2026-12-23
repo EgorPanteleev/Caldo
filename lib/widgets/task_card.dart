@@ -113,7 +113,6 @@ class TaskCard extends StatelessWidget {
   /// The padding inside a card, and a dense one's.
   static const _inside = EdgeInsets.fromLTRB(14, 12, 14, 12);
   static const _insideDense = EdgeInsets.fromLTRB(14, 9, 14, 9);
-  static const _scheduleInside = EdgeInsets.fromLTRB(6, 6, 8, 6);
 
   /// Schedule shows only the details beyond its day heading.
   String _subtitle(S s, bool h24, String? parent) {
@@ -338,7 +337,7 @@ class TaskCard extends StatelessWidget {
         ? AnimatedContainer(
             duration: _settle,
             curve: Curves.easeOut,
-            padding: _scheduleInside,
+            padding: _ScheduleRow.padding,
             decoration: BoxDecoration(
               color: picked ? p.panelHi : Colors.transparent,
               borderRadius: BorderRadius.circular(radius),
@@ -433,6 +432,7 @@ class TaskCard extends StatelessWidget {
 
 /// The content shared by tasks and holidays on a Schedule day panel.
 class _ScheduleRow extends StatelessWidget {
+  static const padding = EdgeInsets.fromLTRB(6, 6, 8, 6);
   static const titleSize = 16.0;
 
   final Widget leading;
@@ -486,6 +486,62 @@ class _ScheduleRow extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// A holiday or phone calendar entry with the task row's spacing and stripe.
+class _ScheduleCalendarRow extends StatelessWidget {
+  final Widget icon;
+  final String title;
+  final String subtitle;
+  final Color color;
+  final VoidCallback? onTap;
+
+  const _ScheduleCalendarRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.color,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    final row = Padding(
+      padding: _ScheduleRow.padding,
+      child: _ScheduleRow(
+        leading: SizedBox.square(dimension: 44, child: icon),
+        title: Text(
+          title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: p.text,
+            fontSize: _ScheduleRow.titleSize,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        details: [
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: p.muted, fontSize: 12.5),
+          ),
+        ],
+        stripe: color,
+      ),
+    );
+    if (onTap == null) return row;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(TaskCard.radius),
+        onTap: onTap,
+        child: row,
+      ),
+    );
+  }
 }
 
 /// A card's checklist, when its task has one: how far through it is
@@ -1055,39 +1111,14 @@ class HolidayCard extends StatelessWidget {
       size: dense ? 20 : 22,
     );
     if (schedule) {
-      final row = Padding(
-        padding: TaskCard._scheduleInside,
-        child: _ScheduleRow(
-          leading: SizedBox.square(dimension: 44, child: mark),
-          title: Text(
-            holiday.name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: p.text,
-              fontSize: _ScheduleRow.titleSize,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          details: [
-            Text(
-              line,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: p.muted, fontSize: 12.5),
-            ),
-          ],
-          stripe: color,
-        ),
-      );
-      if (special == null) return row;
-      return Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(TaskCard.radius),
-          onTap: () => showSpecialDaySheet(context, day: special),
-          child: row,
-        ),
+      return _ScheduleCalendarRow(
+        icon: mark,
+        title: holiday.name,
+        subtitle: line,
+        color: color,
+        onTap: special == null
+            ? null
+            : () => showSpecialDaySheet(context, day: special),
       );
     }
 
@@ -1171,11 +1202,15 @@ class EventCard extends StatelessWidget {
   /// On one line, as [TaskCard.dense] is.
   final bool dense;
 
+  /// A row on the Schedule panel, which paints the shared background.
+  final bool schedule;
+
   const EventCard({
     super.key,
     required this.event,
     required this.day,
     this.dense = false,
+    this.schedule = false,
   });
 
   String _when(S s, bool h24) {
@@ -1197,6 +1232,25 @@ class EventCard extends StatelessWidget {
       S.of(context),
       MediaQuery.alwaysUse24HourFormatOf(context),
     );
+    final subtitle = event.calendarName.isEmpty
+        ? when
+        : '$when · ${event.calendarName}';
+    final mark = Icon(
+      Icons.event_outlined,
+      color: event.color,
+      size: dense ? 20 : 22,
+    );
+    void open() => DeviceCalendars.open(event);
+    if (schedule) {
+      return _ScheduleCalendarRow(
+        icon: mark,
+        title: event.title,
+        subtitle: subtitle,
+        color: event.color,
+        onTap: open,
+      );
+    }
+
     return Padding(
       padding: TaskCard.margin,
       child: CardGlass(
@@ -1208,16 +1262,12 @@ class EventCard extends StatelessWidget {
               decoration: TaskCard.paneOf(event.color),
               child: InkWell(
                 borderRadius: BorderRadius.circular(TaskCard.radius),
-                onTap: () => DeviceCalendars.open(event),
+                onTap: open,
                 child: Padding(
                   padding: dense ? TaskCard._insideDense : TaskCard._inside,
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.event_outlined,
-                        color: event.color,
-                        size: dense ? 20 : 22,
-                      ),
+                      mark,
                       const SizedBox(width: 14),
                       if (dense) ...[
                         Expanded(
@@ -1255,9 +1305,7 @@ class EventCard extends StatelessWidget {
                               ),
                               const SizedBox(height: 3),
                               Text(
-                                event.calendarName.isEmpty
-                                    ? when
-                                    : '$when · ${event.calendarName}',
+                                subtitle,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(

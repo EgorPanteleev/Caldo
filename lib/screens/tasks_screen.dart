@@ -596,22 +596,14 @@ class _RunOfDaysState extends State<_RunOfDays> {
           child: KeyedSubtree(key: _anchorOf(run.id), child: run.heading()),
         ),
       );
-      if (run.events.isNotEmpty) {
-        slivers.add(
-          SliverList.builder(
-            itemCount: run.events.length,
-            itemBuilder: (context, index) =>
-                EventCard(event: run.events[index], day: run.day!),
-          ),
-        );
-      }
+      final fixedCount = run.events.length + run.holidays.length;
       // Done tasks come after the open ones (`TaskProvider._compare`), under
       // a line of their own where there are open ones to tell them from.
       // Read from the run as given, not as shown: a card being ticked stays
       // above the line until its tick is over and it slides down.
       final open = run.data.openCount;
       _openCounts[run.id] = open;
-      if (run.tasks.isEmpty && run.holidays.isEmpty) continue;
+      if (run.tasks.isEmpty && fixedCount == 0) continue;
       slivers.add(
         SliverPadding(
           key: ValueKey(('schedule-panel', run.id)),
@@ -620,18 +612,24 @@ class _RunOfDaysState extends State<_RunOfDays> {
             surface: Surface.panel,
             colour: widget.panel,
             radius: BorderRadius.circular(TaskCard.radius),
-            // Holidays sit above the reorder targets of both task lists.
+            // Holidays and events sit above the reorder targets.
             sliver: SliverPadding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               sliver: SliverMainAxisGroup(
                 slivers: [
-                  if (run.holidays.isNotEmpty)
+                  if (fixedCount > 0)
                     SliverList.builder(
-                      itemCount: run.holidays.length,
-                      itemBuilder: (context, index) => HolidayCard(
-                        holiday: run.holidays[index],
-                        schedule: true,
-                      ),
+                      itemCount: fixedCount,
+                      itemBuilder: (context, index) => index < run.events.length
+                          ? EventCard(
+                              event: run.events[index],
+                              day: run.day!,
+                              schedule: true,
+                            )
+                          : HolidayCard(
+                              holiday: run.holidays[index - run.events.length],
+                              schedule: true,
+                            ),
                     ),
                   if (open > 0) _section(context, run, 0, open, run.id),
                   if (open > 0 && open < run.tasks.length)

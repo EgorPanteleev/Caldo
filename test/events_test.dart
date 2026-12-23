@@ -4,8 +4,11 @@ import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/tasks_screen.dart';
 import 'package:caldo/services/device_calendars.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart';
+import 'package:caldo/widgets/sliver_surface.dart';
 import 'package:caldo/widgets/task_card.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,6 +33,7 @@ CalendarEvent event({
   required int end,
   bool allDay = false,
   String title = 'Dentist',
+  String calendarName = 'Home',
 }) => CalendarEvent.fromMap({
   'id': 1,
   'begin': begin,
@@ -38,13 +42,45 @@ CalendarEvent event({
   'title': title,
   'colour': 0xFF3F7DE0,
   'calendar': '3',
-  'calendarName': 'Home',
+  'calendarName': calendarName,
 });
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initTestDatabase);
-  setUp(resetTestDatabase);
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    await resetTestDatabase();
+  });
+
+  Future<void> pumpSchedule(
+    WidgetTester tester,
+    TaskProvider provider,
+    Map<DateTime, List<CalendarEvent>> events,
+  ) async {
+    tester.view.physicalSize = const Size(960, 1920);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<TaskProvider>.value(value: provider),
+          ChangeNotifierProvider(create: (_) => SettingsProvider()),
+          ChangeNotifierProvider<EventsProvider>(
+            create: (_) => _FakeEvents(events),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark(AppAccent.presets.first),
+          home: const TasksScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
+  Finder panelOf(Finder row) =>
+      find.ancestor(of: row, matching: find.byType(SliverSurface));
 
   group('the days an event is on', () {
     test('an all-day event keeps its dates whatever the zone', () {
@@ -85,11 +121,10 @@ void main() {
     });
   });
 
-  testWidgets('a day with only an event on it still has a run on Schedule', (
+  testWidgets('Schedule draws a day panel for a calendar event by itself', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
-    final tomorrow = dayOf(DateTime.now()).add(const Duration(days: 2));
+    final tomorrow = addDays(dayOf(DateTime.now()), 1);
     final dentist = event(
       begin: tomorrow.add(const Duration(hours: 9)).millisecondsSinceEpoch,
       end: tomorrow.add(const Duration(hours: 10)).millisecondsSinceEpoch,
@@ -100,38 +135,82 @@ void main() {
       await provider.loadLists();
       await provider.loadTasks();
     });
-    tester.view.physicalSize = const Size(960, 1920);
-    tester.view.devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider<TaskProvider>.value(value: provider),
-          ChangeNotifierProvider(create: (_) => SettingsProvider()),
-          ChangeNotifierProvider<EventsProvider>(
-            create: (_) => _FakeEvents({
-              tomorrow: [dentist],
-            }),
-          ),
-        ],
-        child: MaterialApp(
-          theme: AppTheme.dark(AppAccent.presets.first),
-          home: const TasksScreen(),
-        ),
-      ),
-    );
-    await tester.pump();
+    await pumpSchedule(tester, provider, {
+      tomorrow: [dentist],
+    });
 
-    expect(find.byType(EventCard), findsOneWidget);
+    final row = find.byType(EventCard);
+    expect(tester.widget<SliverSurface>(panelOf(row)).surface, Surface.panel);
+    expect(find.byType(CardGlass), findsNothing);
     expect(find.text('Dentist'), findsOneWidget);
     expect(find.textContaining('Home'), findsOneWidget);
-    // It is not a task: there is no tick on it.
     expect(
-      find.descendant(
-        of: find.byType(EventCard),
-        matching: find.byKey(taskCardTickKey),
-      ),
+      find.descendant(of: row, matching: find.byKey(taskCardTickKey)),
       findsNothing,
     );
+  });
+
+  testWidgets('Schedule gives an imported holiday the same panel as tasks', (
+    tester,
+  ) async {
+    final today = dayOf(DateTime.now());
+    final holiday = event(
+      begin: DateTime.utc(
+        today.year,
+        today.month,
+        today.day,
+      ).millisecondsSinceEpoch,
+      end: DateTime.utc(
+        today.year,
+        today.month,
+        today.day + 1,
+      ).millisecondsSinceEpoch,
+      allDay: true,
+      title: 'New Year Holiday',
+      calendarName: 'Holidays in Russia',
+    );
+    final provider = (await tester.runAsync(seedProvider))!;
+    await pumpSchedule(tester, provider, {
+      today: [holiday],
+    });
+
+    final row = find.byType(EventCard);
+    final taskTitle = find.text('Ship');
+    final taskRow = find.ancestor(
+      of: taskTitle,
+      matching: find.byType(TaskCard),
+    );
+    final holidayTitle = find.text(holiday.title);
+    expect(tester.widget(panelOf(row)), same(tester.widget(panelOf(taskRow))));
+    expect(tester.getSize(row).width, tester.getSize(taskRow).width);
+    expect(tester.getTopLeft(holidayTitle).dx, tester.getTopLeft(taskTitle).dx);
+    expect(find.text('All day · Holidays in Russia'), findsOneWidget);
+    expect(
+      find.descendant(of: row, matching: find.byIcon(Icons.event_outlined)),
+      findsOneWidget,
+    );
+    final stripe = tester.widget<AnimatedContainer>(
+      find.descendant(of: row, matching: find.byKey(taskCardStripeKey)),
+    );
+    expect((stripe.decoration as BoxDecoration).color, holiday.color);
+
+    const channel = MethodChannel('caldo/calendars');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    MethodCall? opened;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      opened = call;
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    DeviceCalendars.enable();
+    await tester.tap(holidayTitle);
+    await tester.pumpAndSettle();
+    expect(opened?.method, 'open');
+    expect(opened?.arguments, {
+      'id': holiday.eventId,
+      'begin': holiday.beginMs,
+      'end': holiday.endMs,
+    });
   });
 }
