@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:caldo/services/release_announcements.dart';
 import 'package:caldo/services/release_catalog.dart' show ReleaseCatalog;
 import 'package:caldo/services/updates.dart';
 import 'package:caldo/theme/app_theme.dart';
@@ -258,13 +259,17 @@ void main() {
       await _lifecycle(AppLifecycleState.resumed);
       final dir = Directory.systemTemp.createTempSync('caldo-update-test-');
       final apk = File('${dir.path}/Caldo-$arrivingVersion.apk')..createSync();
-      final announcements = StreamController<List<dynamic>>();
+      final announcements = StreamController<ReleasePublication>();
       final updates = Updates.forTesting(() => announcements.stream);
       final notices = <Map>[];
       final installed = Completer<String>();
       final initialNotice = Completer<void>();
+      final staleNotice = Completer<void>();
       final downloads = <String>[];
-      Map<String, String>? pendingAction = {'version': '2.52.0'};
+      Map<String, String>? pendingAction = {
+        'version': '2.52.0',
+        'revision': '3',
+      };
 
       messenger.setMockMethodCallHandler(_downloadsChannel, (call) async {
         switch (call.method) {
@@ -290,8 +295,10 @@ void main() {
               'dir': dir.path,
             };
           case 'updateNotice':
-            notices.add(call.arguments as Map);
-            if (!initialNotice.isCompleted) initialNotice.complete();
+            final notice = call.arguments as Map;
+            notices.add(notice);
+            if (notice['revision'] == '1') initialNotice.complete();
+            if (notice['revision'] == '2') staleNotice.complete();
             return null;
           case 'takeUpdateAction':
             final requested = pendingAction;
@@ -318,7 +325,7 @@ void main() {
       if (initialCatalog == null) {
         await updates.takeNotificationAction();
       } else {
-        announcements.add(initialCatalog);
+        announcements.add(ReleasePublication(1, initialCatalog));
         await initialNotice.future.timeout(const Duration(seconds: 5));
         expect(
           updates.offered.value?.version,
@@ -336,10 +343,16 @@ void main() {
         await handled.future.timeout(const Duration(seconds: 5));
       }
       expect(downloads, isEmpty);
-      announcements.add([
-        _release('v$arrivingVersion', body: 'Calendrier amélioré'),
-        _release('v2.51.1', body: '<!-- priority: high -->\nA skipped fix'),
-      ]);
+      announcements.add(ReleasePublication(2, [_release('v2.52.0')]));
+      await staleNotice.future.timeout(const Duration(seconds: 5));
+      await Future<void>.delayed(Duration.zero);
+      expect(downloads, isEmpty);
+      announcements.add(
+        ReleasePublication(3, [
+          _release('v$arrivingVersion', body: 'Calendrier amélioré'),
+          _release('v2.51.1', body: '<!-- priority: high -->\nA skipped fix'),
+        ]),
+      );
 
       expect(
         await installed.future.timeout(const Duration(seconds: 5)),
@@ -355,6 +368,7 @@ void main() {
       ]);
       expect(update.urgent, isTrue);
       expect(notices.last['version'], arrivingVersion);
+      expect(notices.last['revision'], '3');
       expect(notices.last['action'], 'Update');
     });
   }
@@ -365,12 +379,12 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      final streams = <StreamController<List<dynamic>>>[];
+      final streams = <StreamController<ReleasePublication>>[];
       final reconnected = Completer<void>();
       final initial = Completer<void>();
       final withdrawn = Completer<void>();
       final updates = Updates.forTesting(() {
-        final stream = StreamController<List<dynamic>>();
+        final stream = StreamController<ReleasePublication>();
         streams.add(stream);
         if (streams.length == 2) reconnected.complete();
         return stream.stream;
@@ -404,7 +418,7 @@ void main() {
 
       await _lifecycle(AppLifecycleState.resumed);
       updates.enable();
-      streams.single.add([_release('v2.52.0')]);
+      streams.single.add(ReleasePublication(1, [_release('v2.52.0')]));
       await initial.future;
       expect(updates.offered.value?.version, '2.52.0');
       final offer = updates.offered.value;
@@ -418,7 +432,7 @@ void main() {
       expect(streams, hasLength(2));
       await _lifecycle(AppLifecycleState.resumed);
       expect(streams, hasLength(3));
-      streams.last.add([]);
+      streams.last.add(const ReleasePublication(2, []));
       await withdrawn.future;
       expect(updates.offered.value, isNull);
       expect(updates.available.value, isNull);

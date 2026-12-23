@@ -83,7 +83,7 @@ Automatic backups continue to write JSON with attachment details. Restore accept
 
 ## Update announcements
 
-Publishing a stable GitHub release runs **Announce release**. The workflow retains the current Android and Linux offers in Firebase Realtime Database and sends Android a push when its available versions change. Caldo listens while visible and receives the latest announcement on reconnect. The publisher keeps the latest release for each asset even when newer releases ship for other platforms. Installers download the APK and Linux archive from GitHub.
+Publishing a stable GitHub release runs **Announce release**. The workflow retains the current Android and Linux offers in Firebase Realtime Database and sends Android a push when its available versions change. Caldo listens while visible and receives the latest announcement on reconnect. The publisher keeps the latest release for each asset even when newer releases ship for other platforms. Each push carries the catalog revision so Android can distinguish a delayed catalog from a later withdrawal. Installers download the APK and Linux archive from GitHub.
 
 For a file added after publication, use `tool/releases/upload_asset.sh vX.Y.Z path/to/Caldo-linux-x64.tar.gz`. It uploads the attachment then dispatches **Announce release**. The same workflow reconciles every 30 minutes once configured, so uploads made directly on GitHub are picked up too. It records Android pushes separately from the catalog so a failed push can be retried without rewriting the catalog.
 

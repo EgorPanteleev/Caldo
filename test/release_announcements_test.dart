@@ -7,6 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 String _event(Object? value) =>
     'event: put\r\ndata: ${jsonEncode({'path': '/', 'data': value})}\r\n\r\n';
 
+String _publication(int revision, List<dynamic> releases) =>
+    _event(jsonEncode({'revision': revision, 'releases': releases}));
+
 void main() {
   test(
     'a connection receives the retained catalog and changes on one stream',
@@ -36,9 +39,9 @@ void main() {
         );
         request.response
           ..headers.contentType = ContentType('text', 'event-stream')
-          ..write(_event(jsonEncode(current)))
+          ..write(_publication(4, current))
           ..write('event: keep-alive\r\ndata: null\r\n\r\n')
-          ..write(_event(jsonEncode([])));
+          ..write(_publication(5, []));
         await request.response.close();
       });
 
@@ -46,8 +49,17 @@ void main() {
         'http://127.0.0.1:${server.port}/updates/v1.json',
       );
       await expectLater(
-        ReleaseAnnouncements.read(endpoint),
-        emitsInOrder([current, [], emitsDone]),
+        ReleaseAnnouncements.read(endpoint).map(
+          (snapshot) => {
+            'revision': snapshot.revision,
+            'releases': snapshot.releases,
+          },
+        ),
+        emitsInOrder([
+          {'revision': 4, 'releases': current},
+          {'revision': 5, 'releases': []},
+          emitsDone,
+        ]),
       );
       expect(connections, 1);
     },
@@ -72,7 +84,7 @@ void main() {
       },
     ];
     final stream = ReleaseAnnouncements.decode(
-      Stream.value(_event(jsonEncode(data))),
+      Stream.value(_publication(1, data)),
     );
     await expectLater(stream, emitsError(isA<FormatException>()));
   });

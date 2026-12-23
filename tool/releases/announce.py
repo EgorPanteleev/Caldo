@@ -114,16 +114,27 @@ def publish(database, google_token, catalog, notice, send=request):
 
     updates = f"{database.rstrip('/')}/updates"
     endpoint = f"{updates}/v1.json"
-    # An atomic root write produces a single stream event. Storing the JSON
-    # as a string also keeps empty asset arrays intact in Realtime Database.
-    serialized = json.dumps(catalog, separators=(",", ":"), ensure_ascii=False)
-    if send(endpoint, google_token) != serialized:
-        send(endpoint, google_token, method="PUT", body=serialized)
+    # Write a numbered catalog before sending its push so Android can order
+    # the two delivery paths, including when a release has been withdrawn.
+    stored = send(endpoint, google_token)
+    publication = json.loads(stored) if stored is not None else None
+    if not isinstance(publication, dict):
+        publication = {"revision": 0}
+    revision = publication["revision"]
+    if publication.get("releases") != catalog:
+        revision += 1
+        publication = {"revision": revision, "releases": catalog}
+        # A string preserves empty arrays and replaces the whole catalog at once.
+        send(
+            endpoint, google_token, method="PUT",
+            body=json.dumps(publication, separators=(",", ":"), ensure_ascii=False),
+        )
 
     # Record the push separately so a successful catalog write followed by
     # a failed FCM send is retried on the next reconciliation.
     receipt = f"{updates}/androidSentV1.json"
-    if send(receipt, google_token) == notice:
+    sent = send(receipt, google_token)
+    if isinstance(sent, dict) and sent.get("notice") == notice:
         return
     if len(notice) > 1:
         send(
@@ -132,7 +143,7 @@ def publish(database, google_token, catalog, notice, send=request):
             method="POST",
             body={"message": {
                 "topic": TOPIC,
-                "data": notice,
+                "data": {**notice, "revision": str(revision)},
                 "android": {
                     "priority": "HIGH",
                     "collapse_key": TOPIC,
@@ -140,7 +151,7 @@ def publish(database, google_token, catalog, notice, send=request):
                 },
             }},
         )
-    send(receipt, google_token, method="PUT", body=notice)
+    send(receipt, google_token, method="PUT", body={"revision": revision, "notice": notice})
 
 
 def main():
