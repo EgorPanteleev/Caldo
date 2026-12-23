@@ -70,6 +70,37 @@ void main() {
 
   const wide = Size(1240, 780);
 
+  testWidgets('only a phone column with gutters paints the window ground', (
+    tester,
+  ) async {
+    tester.view.physicalSize = wide;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final content = GlobalKey();
+    Future<void> pumpWindow({required bool phone}) => tester.pumpWidget(
+      MaterialApp(
+        home: PhoneWide(
+          on: phone,
+          child: SizedBox.expand(key: content),
+        ),
+      ),
+    );
+
+    await pumpWindow(phone: false);
+    expect(find.byType(SurfaceBox), findsNothing);
+    final mountedContent = content.currentContext;
+
+    tester.view.physicalSize = const Size(800, 780);
+    await pumpWindow(phone: true);
+    expect(find.byType(SurfaceBox), findsOneWidget);
+    expect(content.currentContext, same(mountedContent));
+
+    tester.view.physicalSize = const Size(600, 780);
+    await tester.pump();
+    expect(find.byType(SurfaceBox), findsNothing);
+    expect(content.currentContext, same(mountedContent));
+  }, variant: linux);
+
   testWidgets('the native title bar lifts the resolved window ground', (
     tester,
   ) async {
