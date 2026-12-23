@@ -112,14 +112,19 @@ def publish(database, google_token, catalog, notice, send=request):
     ):
         raise ValueError("Expected the HTTPS root URL of Caldo's Firebase database")
 
+    updates = f"{database.rstrip('/')}/updates"
+    endpoint = f"{updates}/v1.json"
     # An atomic root write produces a single stream event. Storing the JSON
     # as a string also keeps empty asset arrays intact in Realtime Database.
-    send(
-        f"{database.rstrip('/')}/updates/v1.json",
-        google_token,
-        method="PUT",
-        body=json.dumps(catalog, separators=(",", ":"), ensure_ascii=False),
-    )
+    serialized = json.dumps(catalog, separators=(",", ":"), ensure_ascii=False)
+    if send(endpoint, google_token) != serialized:
+        send(endpoint, google_token, method="PUT", body=serialized)
+
+    # Record the push separately so a successful catalog write followed by
+    # a failed FCM send is retried on the next reconciliation.
+    receipt = f"{updates}/androidSentV1.json"
+    if send(receipt, google_token) == notice:
+        return
     if len(notice) > 1:
         send(
             f"https://fcm.googleapis.com/v1/projects/{PROJECT}/messages:send",
@@ -135,6 +140,7 @@ def publish(database, google_token, catalog, notice, send=request):
                 },
             }},
         )
+    send(receipt, google_token, method="PUT", body=notice)
 
 
 def main():

@@ -1,4 +1,8 @@
 import json
+import os
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
 import unittest
 
 from announce import APK, LINUX, REPO, announcements, github_releases, publish
@@ -68,23 +72,102 @@ class AnnouncementsTest(unittest.TestCase):
         self.assertTrue(pages[-1].endswith("page=2"))
         self.assertEqual(catalog[-1]["tag_name"], "v1.0")
 
-        calls = []
-        def send(url, token, **options):
-            calls.append((url, token, options))
+        firebase = Firebase()
+        publish(DATABASE, "google-token", catalog, notice, send=firebase.send)
+        self.assertEqual(firebase.writes[0][0], CATALOG)
+        self.assertEqual(json.loads(firebase.writes[0][1]), catalog)
+        self.assertEqual(firebase.pushes[0]["message"]["data"], notice)
 
-        publish("https://test.firebaseio.com", "google-token", catalog, notice, send=send)
-        self.assertEqual(calls[0][0], "https://test.firebaseio.com/updates/v1.json")
-        self.assertEqual(calls[0][2]["method"], "PUT")
-        self.assertEqual(json.loads(calls[0][2]["body"]), catalog)
-        self.assertEqual(calls[1][2]["body"]["message"]["data"], notice)
+    def test_asset_only_upload_replaces_the_linux_offer_without_another_android_push(self):
+        older = release("2.144.0", LINUX)
+        before = release("2.145.0", APK["arm64"])
+        after = release("2.145.0", APK["arm64"], LINUX)
+        firebase = Firebase()
+        for newest in (before, after, after):
+            catalog, notice = announcements([older, newest])
+            publish(DATABASE, "google-token", catalog, notice, send=firebase.send)
+
+        catalogs = [json.loads(body) for url, body in firebase.writes if url == CATALOG]
+        self.assertEqual(len(catalogs), 2)
+        self.assertEqual([a["name"] for a in catalogs[0][0]["assets"]], [APK["arm64"]])
+        self.assertEqual([a["name"] for a in catalogs[1][0]["assets"]], [APK["arm64"], LINUX])
+        self.assertEqual(len(firebase.pushes), 1)
 
     def test_failed_catalog_write_never_sends_push(self):
-        def send(url, token, **options):
-            self.assertEqual(options["method"], "PUT")
-            raise OSError("database unavailable")
-
+        firebase = Firebase()
+        firebase.fail = CATALOG
         with self.assertRaises(OSError):
-            publish("https://test.firebaseio.com", "token", [], {"kind": "release", "arm64": "1.0"}, send=send)
+            publish(DATABASE, "token", [], {"kind": "release", "arm64": "1.0"}, send=firebase.send)
+        self.assertEqual(firebase.pushes, [])
+
+    def test_a_failed_push_is_retried_without_rewriting_the_catalog(self):
+        firebase = Firebase()
+        firebase.fail = "push"
+        catalog, notice = announcements([release("2.0", APK["arm64"])])
+        with self.assertRaises(OSError):
+            publish(DATABASE, "token", catalog, notice, send=firebase.send)
+        self.assertEqual([url for url, _ in firebase.writes], [CATALOG])
+
+        firebase.fail = None
+        publish(DATABASE, "token", catalog, notice, send=firebase.send)
+        self.assertEqual([url for url, _ in firebase.writes], [CATALOG, RECEIPT])
+        self.assertEqual(firebase.pushes[0]["message"]["data"], notice)
+
+
+DATABASE = "https://test.firebaseio.com"
+CATALOG = DATABASE + "/updates/v1.json"
+RECEIPT = DATABASE + "/updates/androidSentV1.json"
+
+
+class Firebase:
+    def __init__(self):
+        self.items = {}
+        self.writes = []
+        self.pushes = []
+        self.fail = None
+
+    def send(self, url, token, *, method="GET", body=None):
+        target = "push" if method == "POST" else url
+        if self.fail == target and method != "GET":
+            raise OSError("Firebase unavailable")
+        if method == "POST":
+            self.pushes.append(body)
+        elif method == "PUT":
+            self.items[url] = body
+            self.writes.append((url, body))
+        else:
+            return self.items.get(url)
+
+
+class UploadAssetTest(unittest.TestCase):
+    def test_dispatches_after_successful_upload_only(self):
+        script = Path(__file__).with_name("upload_asset.sh").resolve()
+        with TemporaryDirectory() as temp:
+            path = Path(temp)
+            fake_gh = path / "gh"
+            fake_gh.write_text(
+                '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n'
+                'if [ "$1" = release ]; then exit "$UPLOAD_STATUS"; fi\n'
+            )
+            fake_gh.chmod(0o755)
+            for status in ("0", "7"):
+                calls = path / f"calls-{status}"
+                result = subprocess.run(
+                    [str(script), "v2.145.0", "Caldo-linux-x64.tar.gz"],
+                    env={
+                        **os.environ,
+                        "PATH": f"{path}:{os.environ['PATH']}",
+                        "CALLS": str(calls),
+                        "UPLOAD_STATUS": status,
+                    },
+                    capture_output=True,
+                    check=False,
+                )
+                expected = [f"release upload --repo {REPO} v2.145.0 Caldo-linux-x64.tar.gz"]
+                if status == "0":
+                    expected.append(f"workflow run announce-release.yml --repo {REPO} --ref master")
+                self.assertEqual(result.returncode, int(status))
+                self.assertEqual(calls.read_text().splitlines(), expected)
 
 
 if __name__ == "__main__":

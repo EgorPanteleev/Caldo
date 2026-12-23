@@ -9,7 +9,6 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.work.WorkManager
 import java.io.File
 
 /** Posts one notification per release, whether pushed or received on the stream. */
@@ -23,12 +22,12 @@ internal object UpdateNotice {
     private val versionPattern = Regex("""[0-9]{1,9}(\.[0-9]{1,9})*(\+[0-9]+)?""")
     private val labels = listOf("titleTemplate", "ready", "channel", "action")
 
-    fun retireLookup(context: Context) {
-        WorkManager.getInstance(context).cancelUniqueWork(NAME)
-    }
+    fun streamEnabled(context: Context): Boolean =
+        context.resources.getBoolean(R.bool.release_announcements_enabled)
 
     /** Push payloads announce versions. The stream supplies the install metadata. */
     fun receive(context: Context, data: Map<String, String>) {
+        if (!streamEnabled(context)) return
         val installed = info(context)
         val version = forDevice(
             data,

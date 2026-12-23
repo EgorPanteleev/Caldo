@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -50,6 +51,18 @@ fun firebaseStrings(file: File): Map<String, String> {
 // someone's tasks and vault. No Firebase: its client is Caldo's alone.
 val benchmark = project.findProperty("caldoBenchmark") == "true"
 
+// The same build flag drives Dart and the native delivery mode, including
+// WorkManager and Firebase callbacks that run before an activity starts.
+val releaseStream = (project.findProperty("dart-defines") as String?)
+    .orEmpty()
+    .split(',')
+    .asSequence()
+    .filter(String::isNotEmpty)
+    .map { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }
+    .lastOrNull { it.startsWith("CALDO_RELEASE_STREAM=") }
+    ?.substringAfter('=')
+    .orEmpty()
+
 android {
     namespace = "com.igor.caldo"
     compileSdk = flutter.compileSdkVersion
@@ -83,6 +96,7 @@ android {
         // build adds 2000 again, which only makes it newer still.
         versionCode = 2000 + flutter.versionCode
         versionName = flutter.versionName
+        resValue("bool", "release_announcements_enabled", releaseStream.isNotEmpty().toString())
         if (firebaseConfig.exists() && !benchmark) {
             firebaseStrings(firebaseConfig).forEach { (name, value) -> resValue("string", name, value) }
         }

@@ -51,6 +51,65 @@ Future<void> _lifecycle(AppLifecycleState state) async {
       );
 }
 
+class _ReleaseClient extends Fake implements HttpClient {
+  _ReleaseClient(this.replies);
+
+  final Map<Uri, Object> replies;
+  final requests = <_ReleaseRequest>[];
+
+  @override
+  Duration? connectionTimeout;
+
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async {
+    final request = _ReleaseRequest(url, replies[url]);
+    requests.add(request);
+    return request;
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _ReleaseRequest extends Fake implements HttpClientRequest {
+  _ReleaseRequest(this.url, this.reply);
+
+  final Uri url;
+  final Object? reply;
+
+  @override
+  final _RequestHeaders headers = _RequestHeaders();
+
+  @override
+  Future<HttpClientResponse> close() async => _ReleaseResponse(reply);
+}
+
+class _RequestHeaders extends Fake implements HttpHeaders {
+  final values = <String, Object>{};
+
+  @override
+  void set(String name, Object value, {bool preserveHeaderCase = false}) {
+    values[name] = value;
+  }
+}
+
+class _ReleaseResponse extends StreamView<List<int>>
+    implements HttpClientResponse {
+  _ReleaseResponse(Object? reply)
+    : statusCode = switch (reply) {
+        int status => status,
+        null => HttpStatus.notFound,
+        _ => HttpStatus.ok,
+      },
+      super(Stream.value(utf8.encode(jsonEncode(reply))));
+
+  @override
+  final int statusCode;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -135,6 +194,57 @@ void main() {
 
     expect(update?.file, Uri.parse('https://example.invalid/fallback.apk'));
   });
+
+  test(
+    'the default rollout keeps GitHub discovery and Android notices',
+    () async {
+      expect(Updates.instance.usesGithub, isTrue);
+      SharedPreferences.setMockInitialValues({});
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const info = {'version': '2.51.0', 'abi': 'arm64-v8a'};
+      final endpoint = Uri.parse(
+        'https://api.github.com/repos/EgorPanteleev/Caldo/releases?per_page=20',
+      );
+      final client = _ReleaseClient({
+        endpoint: [_release('v2.52.0')],
+      });
+      final updates = Updates.githubForTesting();
+      final notices = <Map>[];
+      messenger.setMockMethodCallHandler(_downloadsChannel, (_) async => null);
+      messenger.setMockMethodCallHandler(_updatesChannel, (call) async {
+        switch (call.method) {
+          case 'info':
+            return info;
+          case 'updateNotice':
+            notices.add(call.arguments as Map);
+            return null;
+          default:
+            fail('Unexpected update method ${call.method}');
+        }
+      });
+      addTearDown(() {
+        updates.stopListening();
+        messenger.setMockMethodCallHandler(_updatesChannel, null);
+        messenger.setMockMethodCallHandler(_downloadsChannel, null);
+      });
+
+      await HttpOverrides.runZoned(() async {
+        updates.enable();
+        expect(await updates.check(), UpdateCheck.available);
+        expect(updates.offered.value?.version, '2.52.0');
+        expect((await Updates.backgroundNotice(info))['version'], '2.52.0');
+        expect(notices.single['version'], '2.52.0');
+        client.replies[endpoint] = HttpStatus.notFound;
+        expect(await updates.check(), UpdateCheck.failed);
+        expect(updates.offered.value?.version, '2.52.0');
+        expect(
+          client.requests.map((request) => request.url),
+          List.filled(3, endpoint),
+        );
+      }, createHttpClient: (_) => client);
+    },
+  );
 
   test('the notification action waits for the server announcement', () async {
     SharedPreferences.setMockInitialValues({});

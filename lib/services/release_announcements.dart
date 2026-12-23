@@ -5,11 +5,8 @@ import 'dart:io';
 /// Firebase sends the retained catalog as a root put on connection, then
 /// another root put each time the publisher replaces it.
 abstract final class ReleaseAnnouncements {
-  static const _address = String.fromEnvironment(
-    'CALDO_RELEASE_STREAM',
-    defaultValue:
-        'https://caldo-87b60-default-rtdb.firebaseio.com/updates/v1.json',
-  );
+  static const _address = String.fromEnvironment('CALDO_RELEASE_STREAM');
+  static const enabled = _address != '';
 
   static Stream<List<dynamic>> connect() => read(Uri.parse(_address));
 
