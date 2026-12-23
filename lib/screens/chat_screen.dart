@@ -2366,8 +2366,7 @@ class _IslandAnchor {
   }
 }
 
-/// The header and composer meet the transcript at a straight edge in the
-/// split view. Each uses the look of its corresponding chat surface.
+/// The header and composer continue the list's ground across the split view.
 class _SplitChatBar extends StatelessWidget {
   final bool header;
   final Widget child;
@@ -2377,14 +2376,12 @@ class _SplitChatBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final border = BorderSide(color: AppTheme.of(context).border);
-    return SurfaceBox(
-      surface: header ? Surface.chatIslands : Surface.messageBar,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: header ? Border(bottom: border) : Border(top: border),
-        ),
-        child: child,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: SurfaceBox.groundColourOf(context),
+        border: header ? Border(bottom: border) : Border(top: border),
       ),
+      child: child,
     );
   }
 }
