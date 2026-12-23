@@ -806,8 +806,7 @@ class _ChatScreenState extends State<ChatScreen> {
   bool get _canCompact => _kindOf(_chat)?.compacts ?? false;
 
   /// Whether the chat's computer begins subchats, with any of its agents.
-  bool get _canSubchat =>
-      _agents.worker(_chat?.workerId)?.agents.any((a) => a.subchats) ?? false;
+  bool get _canSubchat => _agents.canStartSubchat(_chat);
 
   AgentKind? _kindOf(Chat? chat) => chat == null
       ? null
@@ -1679,9 +1678,6 @@ class _ChatScreenState extends State<ChatScreen> {
                 : (starting ? s.chatStartRequested : null),
             flush: flush,
             showBack: !flush || !widget.paneRoot,
-            onSubchat: flush && _canSubchat
-                ? () => _openSubchat(context, widget.chat)
-                : null,
             onSettings: (anchor) => _settings(anchor, flush: flush),
             onActions: (button) => _actions(button, talks, asChat),
           ),
@@ -1689,13 +1685,12 @@ class _ChatScreenState extends State<ChatScreen> {
         // On either side, and once it has stopped: what a chat spent
         // is still worth reading in its terminal, or after it ended.
         if (chat != null) _usage(chat, talk, flush: flush),
-        if (chat != null)
+        if (chat != null && !flush)
           ChatFamilyStrip(
             parent: _agents.chat(chat.parentId ?? ''),
             children: Chat.listOrder(_agents.childrenOf(chat.id)),
             onOpen: (id) => openChat(context, id),
-            flush: flush,
-            onSubchat: !flush && _canSubchat
+            onSubchat: _canSubchat
                 ? (anchor) => _openSubchat(context, widget.chat, island: anchor)
                 : null,
           ),
@@ -2403,7 +2398,6 @@ class _Head extends StatelessWidget {
   final ValueChanged<BuildContext> onSettings;
   final bool flush;
   final bool showBack;
-  final VoidCallback? onSubchat;
 
   /// What is done to it, in a menu from its ⋮ (the context of the island
   /// it stands on, whose top right corner the menu grows out of).
@@ -2417,7 +2411,6 @@ class _Head extends StatelessWidget {
     required this.onActions,
     required this.flush,
     required this.showBack,
-    this.onSubchat,
   });
 
   /// The islands' height, the back button's a circle of it.
@@ -2474,12 +2467,6 @@ class _Head extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (onSubchat != null)
-                          IconButton(
-                            icon: Icon(Icons.add_rounded, color: p.text),
-                            tooltip: s.newSubchat,
-                            onPressed: onSubchat,
-                          ),
                         // Its settings a tap away (asked 2026-12-01: "open
                         // settings from one button"); what is done to it in
                         // the menu beside.

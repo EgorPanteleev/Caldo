@@ -634,7 +634,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   }
 
   /// Whether its computer begins subchats, with any of its agents.
-  bool get _subchats => _w?.agents.any((a) => a.subchats) ?? false;
+  bool get _subchats => _agents.canStartSubchat(_was);
 
   void _newSubchat() => _openSubchat(context, widget.chat);
 

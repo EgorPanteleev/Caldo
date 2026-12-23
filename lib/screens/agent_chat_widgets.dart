@@ -350,6 +350,7 @@ class ChatListRow extends StatelessWidget {
   final bool open;
   final VoidCallback onPick;
   final VoidCallback onOpen;
+  final ValueChanged<Offset>? onMenu;
 
   /// Its subchats' fold, under its logo; null for a chat with none.
   final Widget? fold;
@@ -364,6 +365,7 @@ class ChatListRow extends StatelessWidget {
     required this.picked,
     required this.onPick,
     required this.onOpen,
+    this.onMenu,
     this.open = false,
     this.depth = 0,
     this.fold,
@@ -391,6 +393,7 @@ class ChatListRow extends StatelessWidget {
         ? limitBrief(context, chat.usage)
         : chat.note;
     final logo = ChatRowShape.logoOf(depth);
+    final menu = onMenu;
     final row = Material(
       color: open ? p.text.withValues(alpha: 0.08) : Colors.transparent,
       // A press lights a plain rectangle across the screen, as a
@@ -398,7 +401,10 @@ class ChatListRow extends StatelessWidget {
       child: InkWell(
         onTap: picking ? onPick : onOpen,
         onLongPress: onPick,
-        onSecondaryTap: onPick,
+        onSecondaryTap: menu == null ? onPick : null,
+        onSecondaryTapUp: menu == null
+            ? null
+            : (details) => menu(details.globalPosition),
         child: Padding(
           padding: EdgeInsetsDirectional.only(
             start: ChatRowShape.side + ChatRowShape.step * depth.clamp(0, 3),
@@ -931,13 +937,11 @@ class _FamilyPainter extends CustomPainter {
       old.through != through;
 }
 
-/// Under a chat's head: the chat it is a subchat of, and those begun from
-/// it, each with a link to its chat.
+/// Links to the parent and children of a full-page conversation.
 class ChatFamilyStrip extends StatelessWidget {
   final Chat? parent;
   final List<Chat> children;
   final ValueChanged<String> onOpen;
-  final bool flush;
 
   /// A subchat begun from it, the strip's last pill (asked 2026-12-01: in
   /// sight beside its subchats, not in the menu); null where its computer
@@ -950,7 +954,6 @@ class ChatFamilyStrip extends StatelessWidget {
     required this.children,
     required this.onOpen,
     this.onSubchat,
-    this.flush = false,
   });
 
   @override
@@ -972,7 +975,6 @@ class ChatFamilyStrip extends StatelessWidget {
               onOpen: () => onOpen(parent.id),
               icon: Icons.arrow_upward_rounded,
               label: s.subchatOf,
-              flush: flush,
             ),
           for (final sub in children)
             _FamilyPill(
@@ -980,7 +982,6 @@ class ChatFamilyStrip extends StatelessWidget {
               onOpen: () => onOpen(sub.id),
               icon: Icons.subdirectory_arrow_right_rounded,
               label: s.subchats,
-              flush: flush,
             ),
           if (onSubchat case final begin?) _NewSubchatPill(onTap: begin),
         ],
@@ -1027,7 +1028,6 @@ class _FamilyPill extends StatelessWidget {
   final Chat chat;
   final IconData icon;
   final VoidCallback onOpen;
-  final bool flush;
 
   /// What it is to this chat, for a reader that can't see the arrow.
   final String label;
@@ -1037,7 +1037,6 @@ class _FamilyPill extends StatelessWidget {
     required this.icon,
     required this.onOpen,
     required this.label,
-    required this.flush,
   });
 
   @override
@@ -1086,7 +1085,7 @@ class _FamilyPill extends StatelessWidget {
     );
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: 6),
-      child: flush ? content : Island.around(onGround: true, child: content),
+      child: Island.around(onGround: true, child: content),
     );
   }
 }

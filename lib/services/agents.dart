@@ -1844,6 +1844,10 @@ class Agents extends ChangeNotifier {
   AgentWorker? worker(String? id) =>
       workers.where((w) => w.id == id).firstOrNull;
 
+  /// Whether this chat's computer has an agent that can start subchats.
+  bool canStartSubchat(Chat? chat) =>
+      worker(chat?.workerId)?.agents.any((agent) => agent.subchats) ?? false;
+
   /// A cached heartbeat can go stale while the app is out of view.
   bool checkingWorker(Chat chat) =>
       _checkingWorkers &&
