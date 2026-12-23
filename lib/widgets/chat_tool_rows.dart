@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
+import 'desk.dart';
 import 'markdown_text.dart';
 import 'surface_box.dart';
 
@@ -202,47 +203,60 @@ class _Line extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
+    final label = Text(
+      name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: p.muted,
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+    Widget row(Widget label) => Row(
+      children: [
+        Icon(icon, size: 16, color: p.faint),
+        const SizedBox(width: 10),
+        label,
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            line,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: p.faint,
+              fontSize: 12,
+              fontFamily: MarkdownText.mono,
+            ),
+          ),
+        ),
+        if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+        if (onTap != null)
+          Icon(
+            open
+                ? Icons.keyboard_arrow_up_rounded
+                : Icons.keyboard_arrow_down_rounded,
+            size: 18,
+            color: p.faint,
+          ),
+      ],
+    );
     return InkWell(
       borderRadius: BorderRadius.circular(6),
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(
-          children: [
-            Icon(icon, size: 16, color: p.faint),
-            const SizedBox(width: 10),
-            Text(
-              name,
-              style: TextStyle(
-                color: p.muted,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                line,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: p.faint,
-                  fontSize: 12,
-                  fontFamily: MarkdownText.mono,
+        child: Desk.wideOf(context)
+            ? LayoutBuilder(
+                builder: (_, box) => row(
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: box.maxWidth * 0.6),
+                    child: label,
+                  ),
                 ),
-              ),
-            ),
-            if (trailing != null) ...[const SizedBox(width: 8), trailing!],
-            if (onTap != null)
-              Icon(
-                open
-                    ? Icons.keyboard_arrow_up_rounded
-                    : Icons.keyboard_arrow_down_rounded,
-                size: 18,
-                color: p.faint,
-              ),
-          ],
-        ),
+              )
+            : row(label),
       ),
     );
   }

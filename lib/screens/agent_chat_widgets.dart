@@ -932,11 +932,12 @@ class _FamilyPainter extends CustomPainter {
 }
 
 /// Under a chat's head: the chat it is a subchat of, and those begun from
-/// it, a pill each that opens its chat; nothing for a chat with neither.
+/// it, each with a link to its chat.
 class ChatFamilyStrip extends StatelessWidget {
   final Chat? parent;
   final List<Chat> children;
   final ValueChanged<String> onOpen;
+  final bool flush;
 
   /// A subchat begun from it, the strip's last pill (asked 2026-12-01: in
   /// sight beside its subchats, not in the menu); null where its computer
@@ -949,6 +950,7 @@ class ChatFamilyStrip extends StatelessWidget {
     required this.children,
     required this.onOpen,
     this.onSubchat,
+    this.flush = false,
   });
 
   @override
@@ -958,7 +960,6 @@ class ChatFamilyStrip extends StatelessWidget {
     if (parent == null && children.isEmpty && onSubchat == null) {
       return const SizedBox.shrink();
     }
-    // Each on an island, as the head's are (asked 2026-12-09).
     return SizedBox(
       height: 42,
       child: ListView(
@@ -971,6 +972,7 @@ class ChatFamilyStrip extends StatelessWidget {
               onOpen: () => onOpen(parent.id),
               icon: Icons.arrow_upward_rounded,
               label: s.subchatOf,
+              flush: flush,
             ),
           for (final sub in children)
             _FamilyPill(
@@ -978,6 +980,7 @@ class ChatFamilyStrip extends StatelessWidget {
               onOpen: () => onOpen(sub.id),
               icon: Icons.subdirectory_arrow_right_rounded,
               label: s.subchats,
+              flush: flush,
             ),
           if (onSubchat case final begin?) _NewSubchatPill(onTap: begin),
         ],
@@ -1024,6 +1027,7 @@ class _FamilyPill extends StatelessWidget {
   final Chat chat;
   final IconData icon;
   final VoidCallback onOpen;
+  final bool flush;
 
   /// What it is to this chat, for a reader that can't see the arrow.
   final String label;
@@ -1033,57 +1037,56 @@ class _FamilyPill extends StatelessWidget {
     required this.icon,
     required this.onOpen,
     required this.label,
+    required this.flush,
   });
 
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(end: 6),
-      child: Island.around(
-        onGround: true,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: onOpen,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // The way to its parent marked; a subchat is its logo.
-                  if (icon == Icons.arrow_upward_rounded) ...[
-                    Icon(icon, size: 14, color: p.muted, semanticLabel: label),
-                    const SizedBox(width: 4),
-                  ],
-                  Semantics(
-                    label: icon == Icons.arrow_upward_rounded ? null : label,
-                    child: ChatLogo(
-                      chat: chat,
-                      size: 18,
-                      ground: Island.colourOver(
-                        context,
-                        p.bg,
-                        surface: Surface.chatIslands,
-                      ),
-                    ),
+    final content = Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // The way to its parent marked; a subchat is its logo.
+              if (icon == Icons.arrow_upward_rounded) ...[
+                Icon(icon, size: 14, color: p.muted, semanticLabel: label),
+                const SizedBox(width: 4),
+              ],
+              Semantics(
+                label: icon == Icons.arrow_upward_rounded ? null : label,
+                child: ChatLogo(
+                  chat: chat,
+                  size: 18,
+                  ground: Island.colourOver(
+                    context,
+                    p.bg,
+                    surface: Surface.chatIslands,
                   ),
-                  const SizedBox(width: 8),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 180),
-                    child: Text(
-                      chat.name.isEmpty ? unnamedChatLabel(chat) : chat.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: p.text, fontSize: 13),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 180),
+                child: Text(
+                  chat.name.isEmpty ? unnamedChatLabel(chat) : chat.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.text, fontSize: 13),
+                ),
+              ),
+            ],
           ),
         ),
       ),
+    );
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 6),
+      child: flush ? content : Island.around(onGround: true, child: content),
     );
   }
 }

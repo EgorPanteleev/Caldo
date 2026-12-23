@@ -1,9 +1,14 @@
 import 'dart:async';
 
+import 'package:caldo/services/agents.dart' show ChatItem, TalkFeed;
 import 'package:caldo/services/chat_photos.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart';
 import 'package:caldo/widgets/chat_bubbles.dart';
 import 'package:caldo/widgets/chat_tool_rows.dart';
+import 'package:caldo/widgets/desk.dart';
+import 'package:caldo/widgets/surface_box.dart';
+import 'package:caldo/widgets/talk_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -64,6 +69,95 @@ void main() {
     await tester.pumpWidget(photo(media('second')));
     expect(reads, ['first:chat/photo.jpg', 'second:chat/photo.jpg']);
   });
+
+  testWidgets(
+    'collapsed Linux tool summaries fit their labels and cap long names',
+    (tester) async {
+      const longName = 'an_extremely_long_tool_name_that_requires_truncation';
+      ChatItem tool(int seq, String name, String detail) => ChatItem(
+        id: 'tool$seq',
+        seq: seq,
+        kind: 'tool',
+        body: {'name': name, 'line': detail, 'done': true},
+      );
+      final feed = TalkFeed.held('tools', [
+        tool(1, 'Read', 'Read first'),
+        tool(2, 'Read', 'Read second'),
+        const ChatItem(
+          id: 'r1',
+          seq: 3,
+          kind: 'text',
+          body: {'text': 'First answer'},
+        ),
+        tool(4, longName, 'Long tool first'),
+        tool(5, longName, 'Long tool second'),
+        const ChatItem(
+          id: 'r2',
+          seq: 6,
+          kind: 'text',
+          body: {'text': 'Second answer'},
+        ),
+      ]);
+      addTearDown(feed.dispose);
+      tester.view.physicalSize = const Size(1000, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Widget transcript({required bool wide}) => host(
+        Desk(
+          wide: wide,
+          child: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
+        ),
+      );
+      Finder summary(String name) => find.byWidgetPredicate(
+        (w) =>
+            w is Text &&
+            (w.textSpan?.toPlainText() ?? '').startsWith('Ran 2 tools') &&
+            w.textSpan!.toPlainText().contains(name),
+      );
+      Finder card(Finder label) => find.ancestor(
+        of: label,
+        matching: find.byWidgetPredicate(
+          (w) => w is SurfaceBox && w.surface == Surface.chatCards,
+        ),
+      );
+
+      await tester.pumpWidget(transcript(wide: true));
+      await tester.pumpAndSettle();
+      final short = card(summary('Read ×2'));
+      final long = card(summary(longName));
+      const maxWidth = 1000 / 2 - 32;
+      expect(tester.getRect(short).left, 16);
+      expect(tester.getRect(long).left, 16);
+      expect(tester.getSize(short).width, lessThan(maxWidth));
+      expect(tester.getSize(long).width, closeTo(maxWidth, 0.1));
+      expect(
+        tester.widget<Text>(summary(longName)).overflow,
+        TextOverflow.ellipsis,
+      );
+
+      tester.view.physicalSize = const Size(380, 780);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(long).left, 16);
+      expect(tester.getSize(long).width, closeTo(158, 0.1));
+      expect(tester.takeException(), isNull);
+      await tester.tap(long);
+      await tester.pumpAndSettle();
+      expect(find.text('Long tool first'), findsOneWidget);
+      expect(find.text('Long tool second'), findsOneWidget);
+      expect(
+        tester.getSize(card(find.text('Ran 2 tools'))).width,
+        greaterThan(158),
+      );
+      await tester.tap(find.text('Ran 2 tools'));
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(transcript(wide: false));
+      await tester.pumpAndSettle();
+      expect(find.text('Ran 2 tools'), findsNWidgets(2));
+      expect(tester.getSize(card(find.text('Read ×2'))).width, 348);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
 
   testWidgets('a tool row renders details and invokes its host toggle', (
     tester,

@@ -68,11 +68,19 @@ part 'chat_settings.dart';
 class ChatScreen extends StatefulWidget {
   final String chat;
 
+  /// The chat selected in the list, at the root of the conversation pane.
+  final bool paneRoot;
+
   /// Copies made elsewhere in the app, in the field to go with the next
   /// message ([sendToAgent]).
   final List<Attachment> files;
 
-  const ChatScreen({super.key, required this.chat, this.files = const []});
+  const ChatScreen({
+    super.key,
+    required this.chat,
+    this.files = const [],
+    this.paneRoot = false,
+  });
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -581,7 +589,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (!sent) _failedReplies.value = [reply, ..._failedReplies.value];
   }
 
-  Widget _failedReplyBar(S s) => ValueListenableBuilder(
+  Widget _failedReplyBar(S s, {required bool flush}) => ValueListenableBuilder(
     valueListenable: _failedReplies,
     builder: (context, replies, _) {
       if (replies.isEmpty) return const SizedBox.shrink();
@@ -590,6 +598,7 @@ class _ChatScreenState extends State<ChatScreen> {
         text: reply.text,
         label: s.chatFailed,
         icon: Icons.error_outline_rounded,
+        flush: flush,
         details: _withQuote(reply.text, reply.quote),
         action: IconButton(
           tooltip: s.chatRetrySend,
@@ -799,9 +808,6 @@ class _ChatScreenState extends State<ChatScreen> {
   /// Whether the chat's computer begins subchats, with any of its agents.
   bool get _canSubchat =>
       _agents.worker(_chat?.workerId)?.agents.any((a) => a.subchats) ?? false;
-
-  void _subchat(BuildContext island) =>
-      _openSubchat(context, widget.chat, island: island);
 
   AgentKind? _kindOf(Chat? chat) => chat == null
       ? null
@@ -1333,11 +1339,15 @@ class _ChatScreenState extends State<ChatScreen> {
     MaterialPageRoute<void>(builder: (_) => _HeldTaskScreen(chat: chat.id)),
   );
 
-  void _settings(BuildContext island) => _openFromIsland(
-    Navigator.of(context),
-    island,
-    ChatProfileScreen(chat: widget.chat, feed: _talk),
-  );
+  void _settings(BuildContext anchor, {required bool flush}) {
+    final navigator = Navigator.of(context);
+    final profile = ChatProfileScreen(chat: widget.chat, feed: _talk);
+    if (flush) {
+      navigator.push(MaterialPageRoute<void>(builder: (_) => profile));
+    } else {
+      _openFromIsland(navigator, anchor, profile);
+    }
+  }
 
   Future<void> _rename() async {
     final chat = _chat;
@@ -1469,6 +1479,9 @@ class _ChatScreenState extends State<ChatScreen> {
     final talks = chat != null && chat.talks;
     final asChat = talks && (_asChat ?? chat.inChat);
     final talk = _talk;
+    final flush =
+        Desk.wideOf(context) &&
+        Navigator.of(context) != Navigator.of(context, rootNavigator: true);
     final statusChanges = Listenable.merge([_agents.sendChanges, talk?.state]);
     final waits = chat?.state == ChatState.waiting;
     final starting = _startingChat;
@@ -1487,6 +1500,7 @@ class _ChatScreenState extends State<ChatScreen> {
     // Let messages pass behind the glass when the composer meets the list.
     // Standalone notices and attachment previews need their own space.
     final composerFloats =
+        !flush &&
         (heldTalk || asChat && chat.inChat && live) &&
         later.isEmpty &&
         away == null &&
@@ -1552,12 +1566,13 @@ class _ChatScreenState extends State<ChatScreen> {
               ? Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _failedReplyBar(s),
+                    _failedReplyBar(s, flush: flush),
                     if (_editing case final item?)
                       ChatMessageContextBar(
                         text: item.text,
                         label: s.chatEditing,
                         icon: Icons.edit_outlined,
+                        flush: flush,
                         onCancel: _stopEditing,
                       )
                     else
@@ -1569,6 +1584,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                 text: quote,
                                 label: s.chatReply,
                                 icon: Icons.reply_rounded,
+                                flush: flush,
                                 onCancel: _sending
                                     ? null
                                     : () {
@@ -1580,6 +1596,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 )
               : null,
           richText: asChat || heldTalk,
+          flush: flush,
           onExpand: _expandComposer,
           onCollapse: expanded ? _collapseComposer : null,
           onSend: _send,
@@ -1644,6 +1661,112 @@ class _ChatScreenState extends State<ChatScreen> {
       );
     }
 
+    final controls = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: flush
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.center,
+      children: [
+        ListenableBuilder(
+          listenable: statusChanges,
+          builder: (context, _) => _Head(
+            chat: chat,
+            heard: ChatState.values
+                .where((state) => state.name == talk?.state.value)
+                .firstOrNull,
+            status: stopping
+                ? s.chatStopping
+                : (starting ? s.chatStartRequested : null),
+            flush: flush,
+            showBack: !flush || !widget.paneRoot,
+            onSubchat: flush && _canSubchat
+                ? () => _openSubchat(context, widget.chat)
+                : null,
+            onSettings: (anchor) => _settings(anchor, flush: flush),
+            onActions: (button) => _actions(button, talks, asChat),
+          ),
+        ),
+        // On either side, and once it has stopped: what a chat spent
+        // is still worth reading in its terminal, or after it ended.
+        if (chat != null) _usage(chat, talk, flush: flush),
+        if (chat != null)
+          ChatFamilyStrip(
+            parent: _agents.chat(chat.parentId ?? ''),
+            children: Chat.listOrder(_agents.childrenOf(chat.id)),
+            onOpen: (id) => openChat(context, id),
+            flush: flush,
+            onSubchat: !flush && _canSubchat
+                ? (anchor) => _openSubchat(context, widget.chat, island: anchor)
+                : null,
+          ),
+        if (chat?.taskUuid case final task?) ChatTaskBar(uuid: task),
+      ],
+    );
+    final footer = <Widget>[
+      // Carrying on after the limit is the switch on its card, not
+      // a message of the user's left for later.
+      if (later.isNotEmpty)
+        LaterList(
+          lines: later,
+          onTap: _laterTapped,
+          onDelete: _takeBack,
+          flush: flush,
+        ),
+      if (away != null) _Away(worker: away),
+      // Started from the field's own button.
+      if (heldTalk)
+        compactComposer()
+      // A tap on the card above edits it until the worker claims it.
+      else if (canEditFirst) ...[
+        if (waits || starting)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: Center(
+              child: FilledButton.icon(
+                onPressed: stopping
+                    ? null
+                    : () => _requestChat(
+                        starting ? _ChatRequest.stop : _ChatRequest.start,
+                      ),
+                style: FilledButton.styleFrom(
+                  shape: const StadiumBorder(),
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.fromLTRB(18, 0, 24, 0),
+                ),
+                icon: Icon(
+                  starting || stopping
+                      ? Icons.stop_rounded
+                      : Icons.play_arrow_rounded,
+                  size: 22,
+                ),
+                label: Text(
+                  stopping
+                      ? s.chatStopping
+                      : (starting ? s.chatStop : s.chatStartNow),
+                ),
+              ),
+            ),
+          ),
+      ] else if (asChat) ...[
+        if (!chat.inChat)
+          _MoveBar(
+            text: s.chatInTerminalNow,
+            action: s.chatToChat,
+            onTap: _toChat,
+          )
+        else if (canCompose)
+          compactComposer()
+        else
+          ?again,
+      ] else if (!(talks && chat.inChat)) ...[
+        if (canCompose) ...[
+          _KeyRow(onKey: _key),
+          compactComposer(),
+        ] else
+          ?again,
+      ],
+    ];
+
     final body = SafeArea(
       top: false,
       // The gesture bar's strip stays reserved under the keys, as it
@@ -1665,48 +1788,19 @@ class _ChatScreenState extends State<ChatScreen> {
                       ? layout.maxHeight - pane.maxHeight + gestureInset
                       : 0.0;
                   return GlassTop(
-                    underlay: (asChat || heldTalk) && talk != null
+                    underlay: !flush && (asChat || heldTalk) && talk != null
                         ? const EdgeFade(
                             surface: Surface.chatIslands,
                             atTop: true,
                           )
                         : null,
-                    below: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ListenableBuilder(
-                          listenable: statusChanges,
-                          builder: (context, _) => _Head(
-                            chat: chat,
-                            heard: ChatState.values
-                                .where(
-                                  (state) => state.name == talk?.state.value,
-                                )
-                                .firstOrNull,
-                            status: stopping
-                                ? s.chatStopping
-                                : (starting ? s.chatStartRequested : null),
-                            onSettings: _settings,
-                            onActions: (button) =>
-                                _actions(button, talks, asChat),
-                          ),
-                        ),
-                        // On either side, and once it has stopped: what a chat spent
-                        // is still worth reading in its terminal, or after it ended.
-                        if (chat != null) _usage(chat, talk),
-                        if (chat != null)
-                          ChatFamilyStrip(
-                            parent: _agents.chat(chat.parentId ?? ''),
-                            children: Chat.listOrder(
-                              _agents.childrenOf(chat.id),
-                            ),
-                            onOpen: (id) => openChat(context, id),
-                            onSubchat: _canSubchat ? _subchat : null,
-                          ),
-                        if (chat?.taskUuid case final task?)
-                          ChatTaskBar(uuid: task),
-                      ],
-                    ),
+                    below: flush
+                        ? _SplitChatBar(
+                            key: const Key('split-chat-header'),
+                            header: true,
+                            child: controls,
+                          )
+                        : controls,
                     body: Builder(
                       builder: (context) {
                         final room = HeadRoom.of(context);
@@ -1833,63 +1927,17 @@ class _ChatScreenState extends State<ChatScreen> {
                 },
               ),
             ),
-            // Carrying on after the limit is the switch on its card, not
-            // a message of the user's left for later.
-            if (later.isNotEmpty)
-              LaterList(lines: later, onTap: _laterTapped, onDelete: _takeBack),
-            if (away != null) _Away(worker: away),
-            // Started from the field's own button.
-            if (heldTalk)
-              compactComposer()
-            // A tap on the card above edits it until the worker claims it.
-            else if (canEditFirst) ...[
-              if (waits || starting)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: Center(
-                    child: FilledButton.icon(
-                      onPressed: stopping
-                          ? null
-                          : () => _requestChat(
-                              starting ? _ChatRequest.stop : _ChatRequest.start,
-                            ),
-                      style: FilledButton.styleFrom(
-                        shape: const StadiumBorder(),
-                        minimumSize: const Size(0, 44),
-                        padding: const EdgeInsets.fromLTRB(18, 0, 24, 0),
-                      ),
-                      icon: Icon(
-                        starting || stopping
-                            ? Icons.stop_rounded
-                            : Icons.play_arrow_rounded,
-                        size: 22,
-                      ),
-                      label: Text(
-                        stopping
-                            ? s.chatStopping
-                            : (starting ? s.chatStop : s.chatStartNow),
-                      ),
-                    ),
-                  ),
+            if (flush)
+              _SplitChatBar(
+                key: const Key('split-chat-composer'),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: footer,
                 ),
-            ] else if (asChat) ...[
-              if (!chat.inChat)
-                _MoveBar(
-                  text: s.chatInTerminalNow,
-                  action: s.chatToChat,
-                  onTap: _toChat,
-                )
-              else if (canCompose)
-                compactComposer()
-              else
-                ?again,
-            ] else if (!(talks && chat.inChat)) ...[
-              if (canCompose) ...[
-                _KeyRow(onKey: _key),
-                compactComposer(),
-              ] else
-                ?again,
-            ],
+              )
+            else
+              ...footer,
             const KeyboardRoom(),
           ],
         ),
@@ -2015,7 +2063,7 @@ class _ChatScreenState extends State<ChatScreen> {
   /// The chat's figures under its head, with its account's limits as
   /// the worker last read them: the chat's own copy is as old as its last
   /// turn, which for a chat left a while is old indeed.
-  Widget _usage(Chat chat, TalkFeed? talk) {
+  Widget _usage(Chat chat, TalkFeed? talk, {required bool flush}) {
     ChatUsage? withAccount(ChatUsage? own) {
       final current = _chat ?? chat;
       final account = _agents.accountOf(current)?.usage;
@@ -2034,15 +2082,13 @@ class _ChatScreenState extends State<ChatScreen> {
       return told == null ? 0 : roughTokens(told);
     }
 
-    // On an island of its own under the head's (asked 2026-12-09).
     Widget strip(ChatUsage? usage) => usage == null || usage.isEmpty
         ? const SizedBox.shrink()
         : Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
             child: Builder(
-              builder: (island) => Island.around(
-                onGround: true,
-                child: Material(
+              builder: (island) {
+                final content = Material(
                   type: MaterialType.transparency,
                   child: ChatUsageStrip(
                     usage: usage,
@@ -2070,8 +2116,11 @@ class _ChatScreenState extends State<ChatScreen> {
                       );
                     },
                   ),
-                ),
-              ),
+                );
+                return flush
+                    ? content
+                    : Island.around(onGround: true, child: content);
+              },
             ),
           );
     if (talk == null) return strip(withAccount(chat.usage));
@@ -2308,15 +2357,39 @@ class _IslandAnchor {
   }
 }
 
-/// The chat's head as three islands, as Telegram's (asked 2026-12-09):
-/// back; its logo and name, which open its settings, with what it runs
-/// with under them; its settings and a ⋮, whose menu drops from the top
-/// right.
+/// The header and composer meet the transcript at a straight edge in the
+/// split view. Each uses the look of its corresponding chat surface.
+class _SplitChatBar extends StatelessWidget {
+  final bool header;
+  final Widget child;
+
+  const _SplitChatBar({super.key, this.header = false, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final border = BorderSide(color: AppTheme.of(context).border);
+    return SurfaceBox(
+      surface: header ? Surface.chatIslands : Surface.messageBar,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: header ? Border(bottom: border) : Border(top: border),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Back, chat identity and settings, and the overflow menu. The split
+/// pane places them together on its header surface.
 class _Head extends StatelessWidget {
   final Chat? chat;
   final String? status;
   final ChatState? heard;
   final ValueChanged<BuildContext> onSettings;
+  final bool flush;
+  final bool showBack;
+  final VoidCallback? onSubchat;
 
   /// What is done to it, in a menu from its ⋮ (the context of the island
   /// it stands on, whose top right corner the menu grows out of).
@@ -2328,6 +2401,9 @@ class _Head extends StatelessWidget {
     this.heard,
     required this.onSettings,
     required this.onActions,
+    required this.flush,
+    required this.showBack,
+    this.onSubchat,
   });
 
   /// The islands' height, the back button's a circle of it.
@@ -2338,6 +2414,8 @@ class _Head extends StatelessWidget {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final chat = this.chat;
+    Widget surface(Widget child) =>
+        flush ? child : Island.around(onGround: true, child: child);
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
       // As tall as the name and the line under it, at a larger text size.
@@ -2345,24 +2423,28 @@ class _Head extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              width: height,
-              child: Island.around(
-                onGround: true,
-                child: IconButton(
-                  icon: Icon(Icons.arrow_back, color: p.text),
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  onPressed: () => Navigator.of(context).maybePop(),
+            if (showBack) ...[
+              SizedBox(
+                width: height,
+                child: surface(
+                  IconButton(
+                    icon: Icon(Icons.arrow_back, color: p.text),
+                    tooltip: MaterialLocalizations.of(
+                      context,
+                    ).backButtonTooltip,
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 6),
+              const SizedBox(width: 6),
+            ],
             if (chat != null)
               Expanded(
                 child: _HeadName(
                   chat: chat,
                   status: status,
                   heard: heard,
+                  flush: flush,
                   onSettings: onSettings,
                 ),
               )
@@ -2372,13 +2454,18 @@ class _Head extends StatelessWidget {
             Builder(
               builder: (island) => ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: height),
-                child: Island.around(
-                  onGround: true,
-                  child: Padding(
+                child: surface(
+                  Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 2),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (onSubchat != null)
+                          IconButton(
+                            icon: Icon(Icons.add_rounded, color: p.text),
+                            tooltip: s.newSubchat,
+                            onPressed: onSubchat,
+                          ),
                         // Its settings a tap away (asked 2026-12-01: "open
                         // settings from one button"); what is done to it in
                         // the menu beside.
@@ -2423,99 +2510,94 @@ class _HeadName extends StatelessWidget {
   final String? status;
   final ChatState? heard;
   final ValueChanged<BuildContext> onSettings;
+  final bool flush;
 
   const _HeadName({
     required this.chat,
     this.status,
     this.heard,
     required this.onSettings,
+    required this.flush,
   });
 
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: _Head.height),
-      child: Island.around(
-        onGround: true,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: () => onSettings(context),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 16, 4),
-              child: Row(
-                children: [
-                  ChatLogo(
-                    chat: chat,
-                    size: 36,
-                    heard: heard,
-                    ground: Island.colourOver(
-                      context,
-                      p.bg,
-                      surface: Surface.chatIslands,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          chat.name.isEmpty
-                              ? unnamedChatLabel(chat)
-                              : chat.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: p.text,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _quickSettings(
-                            context,
-                            chat.id,
-                            () => onSettings(context),
-                          ),
-                          child: Row(
-                            children: [
-                              Flexible(
-                                child: Text.rich(
-                                  chatInfoLine(
-                                    context,
-                                    chat,
-                                    status: status,
-                                    heard: heard,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: p.muted,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ),
-                              Icon(
-                                Icons.expand_more_rounded,
-                                size: 16,
-                                color: p.faint,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+    final content = Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: () => onSettings(context),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 16, 4),
+          child: Row(
+            children: [
+              ChatLogo(
+                chat: chat,
+                size: 36,
+                heard: heard,
+                ground: Island.colourOver(
+                  context,
+                  p.bg,
+                  surface: Surface.chatIslands,
+                ),
               ),
-            ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      chat.name.isEmpty ? unnamedChatLabel(chat) : chat.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: p.text,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _quickSettings(
+                        context,
+                        chat.id,
+                        () => onSettings(context),
+                      ),
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text.rich(
+                              chatInfoLine(
+                                context,
+                                chat,
+                                status: status,
+                                heard: heard,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: p.muted, fontSize: 12),
+                            ),
+                          ),
+                          Icon(
+                            Icons.expand_more_rounded,
+                            size: 16,
+                            color: p.faint,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
+    );
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: _Head.height),
+      child: flush ? content : Island.around(onGround: true, child: content),
     );
   }
 }
@@ -3284,12 +3366,14 @@ class LaterList extends StatelessWidget {
   final List<LaterLine> lines;
   final ValueChanged<LaterLine> onTap;
   final ValueChanged<LaterLine> onDelete;
+  final bool flush;
 
   const LaterList({
     super.key,
     required this.lines,
     required this.onTap,
     required this.onDelete,
+    this.flush = false,
   });
 
   /// "17:30" today, else "Tomorrow 9:00", "Nov 26 9:00".
@@ -3304,6 +3388,60 @@ class LaterList extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     final h24 = MediaQuery.alwaysUse24HourFormatOf(context);
+    Widget row(LaterLine line) => Material(
+      color: Colors.transparent,
+      shape: flush
+          ? null
+          : RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: InkWell(
+        customBorder: flush
+            ? null
+            : RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        onTap: () => onTap(line),
+        child: SizedBox(
+          height: 36,
+          child: Row(
+            children: [
+              const SizedBox(width: 12),
+              Icon(Icons.schedule_rounded, size: 16, color: p.muted),
+              const SizedBox(width: 6),
+              // The words get the most of the row.
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * 0.4,
+                ),
+                child: Text(
+                  whenOf(line.at, h24: h24),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: p.muted,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  line.text.split('\n').first,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.text, fontSize: 14),
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                iconSize: 18,
+                tooltip: S.of(context).delete,
+                onPressed: () => onDelete(line),
+                icon: Icon(Icons.close_rounded, color: p.muted),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
     return ConstrainedBox(
       // Three show; more scroll.
       constraints: const BoxConstraints(maxHeight: 3 * 40 + 4),
@@ -3314,70 +3452,18 @@ class LaterList extends StatelessWidget {
           for (final line in lines)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
-              child: SurfaceBox(
-                surface: Surface.chips,
-                radius: BorderRadius.circular(14),
-                colour: p.field,
-                rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
-                child: Material(
-                  color: Colors.transparent,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: InkWell(
-                    customBorder: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    onTap: () => onTap(line),
-                    child: SizedBox(
-                      height: 36,
-                      child: Row(
-                        children: [
-                          const SizedBox(width: 12),
-                          Icon(
-                            Icons.schedule_rounded,
-                            size: 16,
-                            color: p.muted,
-                          ),
-                          const SizedBox(width: 6),
-                          // The words get the most of the row.
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: MediaQuery.sizeOf(context).width * 0.4,
-                            ),
-                            child: Text(
-                              whenOf(line.at, h24: h24),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: p.muted,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              line.text.split('\n').first,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: p.text, fontSize: 14),
-                            ),
-                          ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            iconSize: 18,
-                            tooltip: S.of(context).delete,
-                            onPressed: () => onDelete(line),
-                            icon: Icon(Icons.close_rounded, color: p.muted),
-                          ),
-                        ],
+              child: flush
+                  ? row(line)
+                  : SurfaceBox(
+                      surface: Surface.chips,
+                      radius: BorderRadius.circular(14),
+                      colour: p.field,
+                      rim: BorderSide(
+                        color: BarRoom.rim(p),
+                        width: BarRoom.rimWidth,
                       ),
+                      child: row(line),
                     ),
-                  ),
-                ),
-              ),
             ),
         ],
       ),

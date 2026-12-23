@@ -22,6 +22,9 @@ class ChatComposer extends StatelessWidget {
   final UndoHistoryController undo;
   final Widget? contextBar;
   final bool richText;
+
+  /// The split pane supplies the full-width surface behind this editor.
+  final bool flush;
   final VoidCallback onExpand;
   final VoidCallback? onCollapse;
   final VoidCallback onSend;
@@ -61,6 +64,7 @@ class ChatComposer extends StatelessWidget {
     required this.undo,
     this.contextBar,
     required this.richText,
+    this.flush = false,
     required this.onExpand,
     required this.onCollapse,
     required this.onSend,
@@ -220,6 +224,9 @@ class ChatComposer extends StatelessWidget {
                     onAttach!();
                   },
           );
+    final ShapeBorder sendShape = flush
+        ? const RoundedRectangleBorder()
+        : const CircleBorder();
     final send = ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
@@ -230,9 +237,10 @@ class ChatComposer extends StatelessWidget {
         if (onStart case final onStart?
             when !ready && !starting && !stopping && !sending) {
           return ChatSendSurface(
+            flush: flush,
             child: InkWell(
               key: const ValueKey('heldStart'),
-              customBorder: const CircleBorder(),
+              customBorder: sendShape,
               onTap: sending ? null : onStart,
               child: Tooltip(
                 message: s.chatStartNow,
@@ -254,10 +262,11 @@ class ChatComposer extends StatelessWidget {
               }
             : null;
         return ChatSendSurface(
+          flush: flush,
           ready: emphasized,
           quiet: !emphasized && !stop,
           child: InkWell(
-            customBorder: const CircleBorder(),
+            customBorder: sendShape,
             onTap: stop
                 ? (stopping ? null : onStop)
                 : () {
@@ -403,6 +412,22 @@ class ChatComposer extends StatelessWidget {
         ],
       ),
     );
+    if (flush) {
+      return TextFieldTapRegion(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ?contextBar,
+            ?attachments,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(0, 3, 8, 3),
+              child: compact,
+            ),
+          ],
+        ),
+      );
+    }
     final radius = BorderRadius.circular(28);
     return TextFieldTapRegion(
       child: Column(
@@ -600,6 +625,7 @@ class ChatMessageContextBar extends StatelessWidget {
   final String? details;
   final Widget? action;
   final VoidCallback? onCancel;
+  final bool flush;
 
   const ChatMessageContextBar({
     super.key,
@@ -609,6 +635,7 @@ class ChatMessageContextBar extends StatelessWidget {
     required this.onCancel,
     this.details,
     this.action,
+    this.flush = false,
   });
 
   @override
@@ -621,47 +648,46 @@ class ChatMessageContextBar extends StatelessWidget {
       style: TextStyle(color: p.text, fontSize: 14),
     );
     final details = this.details;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-      child: SurfaceBox(
-        surface: Surface.actionBars,
-        radius: BorderRadius.circular(14),
-        colour: p.field,
-        rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
-        child: Container(
-          height: 40,
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(14)),
-          child: Row(
-            children: [
-              const SizedBox(width: 12),
-              Icon(icon, size: 16, color: p.muted),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  color: p.muted,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: details == null
-                    ? preview
-                    : Tooltip(message: details, child: preview),
-              ),
-              ?action,
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                iconSize: 18,
-                tooltip: MaterialLocalizations.of(context).cancelButtonLabel,
-                onPressed: onCancel,
-                icon: Icon(Icons.close_rounded, color: p.muted),
-              ),
-            ],
+    final row = Row(
+      children: [
+        const SizedBox(width: 12),
+        Icon(icon, size: 16, color: p.muted),
+        const SizedBox(width: 8),
+        Text(
+          label,
+          style: TextStyle(
+            color: p.muted,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
           ),
         ),
-      ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: details == null
+              ? preview
+              : Tooltip(message: details, child: preview),
+        ),
+        ?action,
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          iconSize: 18,
+          tooltip: MaterialLocalizations.of(context).cancelButtonLabel,
+          onPressed: onCancel,
+          icon: Icon(Icons.close_rounded, color: p.muted),
+        ),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+      child: flush
+          ? SizedBox(height: 40, child: row)
+          : SurfaceBox(
+              surface: Surface.actionBars,
+              radius: BorderRadius.circular(14),
+              colour: p.field,
+              rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
+              child: SizedBox(height: 40, child: row),
+            ),
     );
   }
 }
