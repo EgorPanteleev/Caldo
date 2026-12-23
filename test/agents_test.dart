@@ -2343,8 +2343,10 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       'a cached chat streams while loading and opens on a continuous page',
       (tester) async {
         const chat = 'cached-stream';
-        SharedPreferences.setMockInitialValues({ChatUnread.seenKey(chat): 70});
-        final newest = Completer<void>();
+        SharedPreferences.setMockInitialValues({ChatUnread.seenKey(chat): 55});
+        final newest = Completer<void>.sync();
+        final older = Completer<void>.sync();
+        var olderRequested = false;
         var reopening = false;
         late TalkFeed feed;
         await tester.runAsync(() async {
@@ -2361,10 +2363,13 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
               final last = cursor == null
                   ? (reopening ? 90 : 50)
                   : int.parse(cursor.substring(3)) - 1;
-              if (request.url.path.endsWith('/chat_items') &&
-                  reopening &&
-                  cursor == null) {
-                await newest.future;
+              if (request.url.path.endsWith('/chat_items') && reopening) {
+                if (cursor == null) {
+                  await newest.future;
+                } else {
+                  olderRequested = true;
+                  await older.future;
+                }
               }
               return http.Response(
                 jsonEncode([
@@ -2418,16 +2423,17 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           addTearDown(() {
             feed.dispose();
             if (!newest.isCompleted) newest.complete();
+            if (!older.isCompleted) older.complete();
           });
         });
 
-        await open(tester, feed, unread: 20);
+        await open(tester, feed, unread: 35);
         expect(feed.openedFromCache, isTrue);
-        expect(feed.visibleItems, isEmpty);
+        expect(feed.itemsWhileOpening, isEmpty);
         expect(find.byType(CircularProgressIndicator), findsOneWidget);
         feed.hear({'id': 'm90', 'at': 0, 'text': 'Streaming reply'});
         await tester.pump();
-        expect(feed.visibleItems, isEmpty);
+        expect(feed.itemsWhileOpening, isEmpty);
         expect(
           find.textContaining('Streaming reply').hitTestable(),
           findsOneWidget,
@@ -2435,21 +2441,44 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
         expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
         newest.complete();
-        for (var i = 0; i < 100 && feed.loadingLatest; i++) {
+        for (var i = 0; i < 100 && !olderRequested; i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 5)),
           );
           await tester.pump();
         }
-        await tester.pumpAndSettle();
-        expect(feed.reaches(seq: 70), isTrue);
+        expect(olderRequested, isTrue);
+        expect(feed.loadingLatest, isFalse);
+        expect(feed.reaches(seq: 55), isFalse);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(find.textContaining('new since you left'), findsNothing);
+        expect(find.textContaining('Message '), findsNothing);
         expect(
-          feed.visibleItems.map((item) => item.seq),
-          List.generate(30, (i) => 61 + i),
+          find.textContaining('Streaming reply finished').hitTestable(),
+          findsOneWidget,
         );
+        feed.said('Sent while finding unread history', 'during-backfill');
+        await tester.pump();
+        expect(
+          find.text('Sent while finding unread history').hitTestable(),
+          findsOneWidget,
+        );
+
+        older.complete();
+        final firstUnread = find.textContaining('Message 56').hitTestable();
+        for (var i = 0; i < 100 && firstUnread.evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+          await tester.pump();
+        }
+        expect(feed.reaches(seq: 55), isTrue);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        final openingPosition = tester.getTopLeft(firstUnread);
+        expect(find.text('35 new since you left'), findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(firstUnread), openingPosition);
         expect(feed.pieces.value, isEmpty);
-        expect(find.text('20 new since you left'), findsOneWidget);
-        expect(find.textContaining('Message 71').hitTestable(), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
