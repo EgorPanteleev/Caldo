@@ -1,6 +1,6 @@
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/models/task_draft.dart';
-import 'package:caldo/utils/days.dart';
+import 'package:caldo_worker/utils/days.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

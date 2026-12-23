@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:caldo/db/database.dart';
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/services/attachments.dart';

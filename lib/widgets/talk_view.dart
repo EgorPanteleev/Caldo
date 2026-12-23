@@ -1,7 +1,7 @@
 import 'dart:async' show unawaited;
 import 'dart:math' show max, min;
 
-import 'package:caldo_chat/caldo_chat.dart' show CarryOn, ChatUsage, CutOff;
+import 'package:caldo_worker/caldo_chat.dart' show CarryOn, ChatUsage, CutOff;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
@@ -9,10 +9,10 @@ import 'package:flutter/rendering.dart'
 import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
-import '../mcp/allows.dart' show refusedByAuto;
+import 'package:caldo_worker/mcp/allows.dart' show refusedByAuto;
 import '../presentation/transcript_layout.dart';
 import '../services/agents.dart';
-import '../services/chat_files.dart';
+import 'package:caldo_worker/services/chat_files.dart';
 import '../services/chat_unread.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;

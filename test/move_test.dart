@@ -1,5 +1,5 @@
 import 'package:caldo/db/database.dart';
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/widgets/month_grid.dart';
 import 'package:flutter/material.dart';

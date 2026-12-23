@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/holidays.dart';
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../models/task_list.dart';
 import '../providers/task_provider.dart' show addDays, dayOf;
 import '../services/device_calendars.dart';

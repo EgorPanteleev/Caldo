@@ -9,7 +9,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart'
 import 'package:intl/date_symbol_data_local.dart';
 
 import '../db/database.dart';
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../utils/platform.dart';

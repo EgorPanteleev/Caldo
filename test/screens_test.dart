@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:caldo/db/database.dart';
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/models/special_day.dart';
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/models/task_move.dart';
 import 'package:caldo/providers/settings_provider.dart';
@@ -2453,6 +2453,11 @@ void main() {
     // Laid out at the height it showed, the day's list was laid out again
     // on every frame of the drag.
     await pumpScreen(tester, const CalendarScreen());
+    final settings = tester
+        .element(find.byType(CalendarScreen))
+        .read<SettingsProvider>();
+    await tester.runAsync(() => settings.update(showHolidays: false));
+    await tester.pump();
     final list = find.ancestor(
       of: find.text('Ship'),
       matching: find.byType(ReorderableTaskList),
@@ -2476,13 +2481,23 @@ void main() {
     expect(tester.getSize(list), first, reason: 'the week\'s height');
 
     // An empty day's words stay centred in what shows of it.
-    // A day beside today in the week, which has nothing on it.
+    // The fixture only schedules tasks for today and yesterday.
     final today = dayOf(DateTime.now());
-    final beside = [
-      for (final d in [1, -1])
-        find.text('${DateTime(today.year, today.month, today.day + d).day}'),
-    ].firstWhere((day) => day.hitTestable().evaluate().isNotEmpty);
-    await tester.tap(beside.hitTestable().first);
+    final edge = today.weekday <= DateTime.thursday
+        ? DateTime.sunday
+        : DateTime.monday;
+    final emptyDay = DateTime(
+      today.year,
+      today.month,
+      today.day + edge - today.weekday,
+    );
+    final tile = find
+        .descendant(
+          of: find.byType(MonthGrid).hitTestable(),
+          matching: find.text('${emptyDay.day}'),
+        )
+        .hitTestable();
+    await tester.tap(tile.first);
     await tester.pumpAndSettle();
     final empty = find.byType(EmptyState);
     final foot = tester.getRect(empty).bottom;

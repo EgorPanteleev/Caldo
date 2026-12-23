@@ -1,7 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:caldo/main.dart';
-import 'package:caldo/models/task.dart' show Attachment;
+import 'package:caldo_worker/models/task.dart' show Attachment;
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/agent_chat_widgets.dart'
@@ -35,7 +35,7 @@ import 'package:caldo/widgets/selection.dart';
 import 'package:caldo/widgets/settings_glyph.dart';
 import 'package:caldo/widgets/task_card.dart';
 import 'package:caldo/widgets/task_views.dart';
-import 'package:caldo_chat/caldo_chat.dart' show ChatUsage;
+import 'package:caldo_worker/caldo_chat.dart' show ChatUsage;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';

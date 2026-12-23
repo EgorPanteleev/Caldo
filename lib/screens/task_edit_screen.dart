@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../models/task_draft.dart';
 import '../models/task_list.dart';
 import '../providers/settings_provider.dart';

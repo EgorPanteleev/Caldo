@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:caldo/db/database.dart';
 import 'package:caldo/db/sync_store.dart';
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:flutter_test/flutter_test.dart';

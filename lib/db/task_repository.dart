@@ -2,11 +2,11 @@ import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
-import '../models/completion.dart';
-import '../models/task.dart';
-import '../models/task_completion.dart';
+import 'package:caldo_worker/models/completion.dart';
+import 'package:caldo_worker/models/task.dart';
+import 'package:caldo_worker/models/task_completion.dart';
 import '../models/task_move.dart';
-import '../utils/days.dart';
+import 'package:caldo_worker/utils/days.dart';
 import 'database_schema.dart';
 import 'task_dispatch.dart';
 

@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' show min;
 
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/attachments.dart';
-import 'package:caldo/services/chat_files.dart';
+import 'package:caldo_worker/services/chat_files.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/widgets/desk.dart';

@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:pointycastle/digests/sha256.dart';
 
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../models/task_list.dart';
 import 'backup_bundle.dart';
 import 'backup_manifest.dart';

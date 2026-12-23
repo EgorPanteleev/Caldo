@@ -1,5 +1,5 @@
 import '../models/special_day.dart';
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../models/task_agenda.dart';
 import '../models/task_list.dart';
 import 'reminders.dart';

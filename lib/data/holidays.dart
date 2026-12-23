@@ -2,7 +2,7 @@ import 'dart:ui' show Color, PlatformDispatcher;
 
 import '../models/special_day.dart';
 import '../theme/app_theme.dart' show AppColors;
-import '../utils/days.dart';
+import 'package:caldo_worker/utils/days.dart';
 
 /// A public holiday on a given day — or one of the user's own special days,
 /// which goes everywhere a holiday does and is drawn the same way, in its

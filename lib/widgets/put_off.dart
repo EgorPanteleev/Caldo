@@ -6,7 +6,7 @@ import 'package:flutter/physics.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../providers/task_provider.dart';
 import '../screens/agents_screen.dart' show sendToAgents;
 import '../services/agents.dart';

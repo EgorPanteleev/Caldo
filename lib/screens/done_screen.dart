@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../db/database.dart';
-import '../models/completion.dart';
+import 'package:caldo_worker/models/completion.dart';
 import '../models/task_list.dart';
 import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';

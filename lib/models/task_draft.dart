@@ -1,5 +1,5 @@
-import '../utils/days.dart';
-import 'task.dart';
+import 'package:caldo_worker/utils/days.dart';
+import 'package:caldo_worker/models/task.dart';
 
 /// The editable fields shared by the task form and quick add. The caller
 /// resolves the destination group and reads the current task before saving.

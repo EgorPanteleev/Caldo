@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../l10n/strings.dart';
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../services/attachments.dart';
 import '../theme/app_theme.dart';
 import '../utils/platform.dart';

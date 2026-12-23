@@ -1,6 +1,6 @@
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/l10n/words_en.dart';
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/utils/dates.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';

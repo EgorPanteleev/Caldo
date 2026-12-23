@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
-import '../utils/days.dart';
+import 'package:caldo_worker/utils/days.dart';
 import 'sync_columns.dart';
 
 /// The on-disk schema shared by fresh installs and upgrades. Sqflite runs

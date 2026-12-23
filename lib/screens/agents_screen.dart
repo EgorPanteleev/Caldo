@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/strings.dart';
-import '../models/task.dart' show Attachment;
+import 'package:caldo_worker/models/task.dart' show Attachment;
 import '../services/account.dart';
 import '../services/agents.dart';
 import '../theme/app_theme.dart';

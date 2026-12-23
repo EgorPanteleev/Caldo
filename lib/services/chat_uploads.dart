@@ -4,9 +4,9 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:supabase/supabase.dart';
 
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'attachments.dart';
-import 'chat_files.dart';
+import 'package:caldo_worker/services/chat_files.dart';
 import 'chat_photos.dart';
 
 /// Stages local previews and uploads the references delivered with a command.

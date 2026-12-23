@@ -1,4 +1,4 @@
-import 'package:caldo_chat/caldo_chat.dart' show ChatUsage, UsageLimit;
+import 'package:caldo_worker/caldo_chat.dart' show ChatUsage, UsageLimit;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 

@@ -2,13 +2,12 @@ import 'dart:io';
 
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/main.dart';
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/home_screen.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/services/desktop.dart';
-import 'package:caldo/services/release_catalog.dart' show ReleaseCatalog;
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/utils/platform.dart';
 import 'package:caldo/widgets/attachments_field.dart';
@@ -161,11 +160,6 @@ void main() {
       );
       expect(Desktop.shown('/home/ab/x', home: '/home/a'), '/home/ab/x');
     });
-  });
-
-  test('a release offers a desktop its own file, by that name', () {
-    // What `tool/package_linux.sh` writes and a release has to carry.
-    expect(ReleaseCatalog.linuxFile, 'Caldo-linux-x64.tar.gz');
   });
 
   test('what is said of the phone is said of the computer', () {

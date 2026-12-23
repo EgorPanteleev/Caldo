@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:caldo_chat/caldo_chat.dart'
+import 'package:caldo_worker/caldo_chat.dart'
     show CarryOn, ChatUsage, UsageLimit, Wire;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -9,21 +9,21 @@ import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 
 import '../l10n/strings.dart';
-import '../mcp/agents.dart' show sizeWord;
-import '../mcp/allows.dart';
-import '../mcp/subscriptions.dart' show Subscription;
-import '../models/chat_context.dart' show bigContext, roughTokens;
+import 'package:caldo_worker/mcp/agents.dart' show sizeWord;
+import 'package:caldo_worker/mcp/allows.dart';
+import 'package:caldo_worker/mcp/subscriptions.dart' show Subscription;
+import 'package:caldo_worker/models/chat_context.dart' show bigContext, roughTokens;
 import '../models/failed_chat_reply.dart' show restoreFailedChatReply;
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../services/agents.dart';
 import '../services/attachments.dart';
-import '../services/chat_files.dart';
+import 'package:caldo_worker/services/chat_files.dart';
 import '../services/push.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
-import '../utils/uuid.dart';
+import 'package:caldo_worker/utils/uuid.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/chat_attachment_picker.dart';
 import '../widgets/chat_composer.dart';

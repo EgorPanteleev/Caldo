@@ -1,5 +1,5 @@
 import 'package:caldo/l10n/strings.dart';
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/services/reminders.dart';
 import 'package:caldo/utils/dates.dart';
 import 'package:flutter_test/flutter_test.dart';

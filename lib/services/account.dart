@@ -14,7 +14,7 @@ import 'account_attachment_deletion.dart';
 import 'account_token.dart';
 import 'attachments.dart';
 import 'backup.dart';
-import 'caldo_server.dart';
+import 'package:caldo_worker/services/caldo_server.dart';
 import 'push.dart';
 import 'supabase_sync_server.dart';
 import 'sync.dart';

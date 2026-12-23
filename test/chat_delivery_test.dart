@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:caldo/models/failed_chat_reply.dart';
-import 'package:caldo/models/task.dart' show Attachment;
+import 'package:caldo_worker/models/task.dart' show Attachment;
 import 'package:caldo/services/chat_openings.dart';
 import 'package:caldo/services/chat_photos.dart';
 import 'package:caldo/services/chat_uploads.dart';
 import 'package:caldo/services/chat_send_queue.dart';
-import 'package:caldo_chat/caldo_chat.dart' show ChatInput;
+import 'package:caldo_worker/caldo_chat.dart' show ChatInput;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';

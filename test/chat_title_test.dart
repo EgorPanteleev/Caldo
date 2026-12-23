@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:caldo/services/agents.dart' show Chat;
-import 'package:caldo/utils/chat_title.dart';
+import 'package:caldo_worker/utils/chat_title.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase/supabase.dart';
 

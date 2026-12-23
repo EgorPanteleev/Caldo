@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../services/agents.dart';
 import 'chat_screen.dart';
 import 'new_chat_screen.dart';

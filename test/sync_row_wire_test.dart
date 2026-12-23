@@ -1,5 +1,5 @@
 import 'package:caldo/db/sync_store.dart';
-import 'package:caldo/mcp/book.dart';
+import 'package:caldo_worker/mcp/book.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

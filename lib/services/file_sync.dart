@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../db/database.dart';
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'attachment_transfer.dart';
 import 'attachments.dart';
 

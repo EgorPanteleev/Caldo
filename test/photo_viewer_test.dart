@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/widgets/attachments_field.dart';
 import 'package:caldo/widgets/photo_viewer.dart';

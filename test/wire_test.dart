@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:caldo/services/agents.dart';
-import 'package:caldo_chat/caldo_chat.dart' show Wire;
+import 'package:caldo_worker/caldo_chat.dart' show Wire;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

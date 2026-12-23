@@ -1,7 +1,7 @@
 import 'package:supabase/supabase.dart';
 
 import 'chat_list_history.dart';
-import 'supabase_chats.dart';
+import 'package:caldo_worker/services/supabase_chats.dart';
 
 class ChatListSource {
   final SupabaseChats _chats;

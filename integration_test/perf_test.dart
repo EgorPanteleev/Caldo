@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:caldo/db/database.dart';
 import 'package:caldo/main.dart' as app;
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/screens/agents_screen.dart';
@@ -11,7 +11,7 @@ import 'package:caldo/screens/home_screen.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
-import 'package:caldo/utils/days.dart';
+import 'package:caldo_worker/utils/days.dart';
 import 'package:caldo/widgets/chat_attachment_picker.dart';
 import 'package:caldo/widgets/talk_view.dart';
 import 'package:flutter/material.dart';

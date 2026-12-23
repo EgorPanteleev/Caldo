@@ -7,8 +7,8 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/strings.dart';
-import '../mcp/reach.dart' show Reach;
-import '../models/task.dart';
+import 'package:caldo_worker/mcp/reach.dart' show Reach;
+import 'package:caldo_worker/models/task.dart';
 import '../models/task_list.dart';
 import '../providers/task_provider.dart';
 import '../services/agents.dart';

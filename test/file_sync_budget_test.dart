@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:caldo/db/database.dart';
 import 'package:caldo/db/sync_store.dart';
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/services/file_sync.dart';
 import 'package:caldo/services/sync.dart';

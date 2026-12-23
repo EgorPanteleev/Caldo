@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../l10n/strings.dart';
-import '../services/chat_files.dart';
+import 'package:caldo_worker/services/chat_files.dart';
 import '../services/chat_photos.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;

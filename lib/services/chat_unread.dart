@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:caldo_chat/caldo_chat.dart' show Wire;
+import 'package:caldo_worker/caldo_chat.dart' show Wire;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase/supabase.dart';

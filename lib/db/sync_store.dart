@@ -2,10 +2,10 @@ import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
-import '../mcp/book.dart' show newUuid;
-import '../models/sync_row_wire.dart';
-import '../models/task.dart';
-import '../models/task_edit.dart';
+import 'package:caldo_worker/utils/uuid.dart' show newUuid;
+import 'package:caldo_worker/models/sync_row_wire.dart';
+import 'package:caldo_worker/models/task.dart';
+import 'package:caldo_worker/models/task_edit.dart';
 import 'database.dart';
 import 'sync_columns.dart';
 

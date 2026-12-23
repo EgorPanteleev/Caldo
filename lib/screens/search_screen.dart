@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../db/database.dart';
 import '../l10n/strings.dart';
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../models/task_list_projection.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';

@@ -3,8 +3,8 @@ import 'package:flutter/widgets.dart' show Characters;
 import 'package:intl/intl.dart';
 
 import '../l10n/strings.dart';
-import '../models/task.dart';
-import 'days.dart';
+import 'package:caldo_worker/models/task.dart';
+import 'package:caldo_worker/utils/days.dart';
 
 /// Date/time formatting shared by the calendar, the agenda and task rows.
 ///

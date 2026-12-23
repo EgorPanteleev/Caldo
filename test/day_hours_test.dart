@@ -1,4 +1,4 @@
-import 'package:caldo/models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/widgets/day_hours.dart';

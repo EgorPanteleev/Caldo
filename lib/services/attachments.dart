@@ -6,10 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import '../db/database.dart';
-import '../models/task.dart';
+import 'package:caldo_worker/models/task.dart';
 import '../utils/platform.dart';
 import 'attachment_ingestion.dart';
-import 'chat_files.dart';
+import 'package:caldo_worker/services/chat_files.dart';
 import 'desktop.dart';
 import 'local_attachment_files.dart';
 

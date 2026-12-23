@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import '../models/task.dart';
-import '../utils/uuid.dart';
+import 'package:caldo_worker/models/task.dart';
+import 'package:caldo_worker/utils/uuid.dart';
 
 const attachmentFileLimit = 100 * 1024 * 1024;
 
