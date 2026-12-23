@@ -16,7 +16,10 @@ import 'package:caldo/services/agents.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
+import 'package:caldo/widgets/chat_bubbles.dart';
 import 'package:caldo/widgets/navigation_glyphs.dart';
+import 'package:caldo/widgets/surface_box.dart';
+import 'package:caldo/widgets/talk_view.dart';
 import 'package:caldo/widgets/date_time_pickers.dart';
 import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/month_grid.dart';
@@ -625,6 +628,35 @@ void main() {
             body: {'text': 'Reply from $id'},
             at: now,
           ),
+          if (id == 'first') ...[
+            ChatItem(
+              id: 'long',
+              seq: 2,
+              kind: 'user',
+              body: {
+                'text':
+                    'These words reflow as the conversation divider moves across the same window.',
+              },
+              at: now,
+            ),
+            ChatItem(
+              id: 'photo',
+              seq: 3,
+              kind: 'user',
+              body: {
+                'files': [
+                  {
+                    'key': '$id/split-photo',
+                    'name': 'split-photo.png',
+                    'mime': 'image/png',
+                    'width': 40,
+                    'height': 20,
+                  },
+                ],
+              },
+              at: now,
+            ),
+          ],
         ]))
         ..workers = [
           AgentWorker(
@@ -695,6 +727,33 @@ void main() {
       final rail = tester.getRect(sidebar);
       final divider = find.byKey(agentsDividerKey);
       final initialListWidth = tester.getSize(row('first')).width;
+      Finder outgoingSurface(Type widget) => find.descendant(
+        of: find.byType(widget),
+        matching: find.byWidgetPredicate(
+          (w) => w is SurfaceBox && w.surface == Surface.bubble,
+        ),
+      );
+
+      final textBubble = outgoingSurface(OutgoingChatBubble);
+      final photoBubble = outgoingSurface(ChatAttachments);
+      ({double text, double photo}) messageWidths() {
+        final pane = tester.getRect(find.byType(TalkView));
+        for (final message in [textBubble, photoBubble]) {
+          final bounds = tester.getRect(message);
+          expect(bounds.left, closeTo(pane.left + 16, 0.1));
+          expect(
+            bounds.right,
+            lessThanOrEqualTo(pane.left + pane.width / 2 - 16 + 0.1),
+          );
+        }
+        expect(tester.getSize(photoBubble).aspectRatio, closeTo(1.91, 0.001));
+        return (
+          text: tester.getSize(textBubble).width,
+          photo: tester.getSize(photoBubble).width,
+        );
+      }
+
+      final initialWidths = messageWidths();
       final initialDetailWidth = tester.getSize(detail).width;
       await tester.drag(
         divider,
@@ -704,6 +763,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getSize(row('first')).width, closeTo(240, 1));
       expect(tester.getSize(detail).width, greaterThan(initialDetailWidth));
+      final largerWidths = messageWidths();
+      expect(largerWidths.text, greaterThan(initialWidths.text));
+      expect(largerWidths.photo, greaterThan(initialWidths.photo));
       await tester.drag(
         divider,
         const Offset(210, 0),
@@ -712,6 +774,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getSize(row('first')).width, greaterThan(initialListWidth));
       expect(tester.getSize(detail).width, closeTo(380, 1));
+      final smallerWidths = messageWidths();
+      expect(smallerWidths.text, lessThan(largerWidths.text));
+      expect(smallerWidths.photo, closeTo(158, 0.1));
       expect(tester.getRect(sidebar), rail);
       final listBounds = tester.getRect(row('first'));
 
