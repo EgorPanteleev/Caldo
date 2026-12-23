@@ -94,6 +94,7 @@ class SurfacesPreview extends StatelessWidget {
     Surface.chips => _chips(context, p),
     Surface.islands || Surface.islandSelection => _islands(context, p),
     Surface.chatIslands => _chatIslands(context, p),
+    Surface.chatSelection => _chatSelection(context, p),
     Surface.buttons => _buttons(context),
     Surface.pills => _pills(context, p),
     Surface.actionBars => _actionBars(context, p),
@@ -1371,6 +1372,38 @@ class SurfacesPreview extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _chatSelection(BuildContext context, AppPalette p) {
+    final s = S.of(context);
+    Widget row(String title, String state) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: Row(
+        children: [
+          Icon(Icons.terminal_rounded, size: 22, color: p.muted),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _word(p, title, Surface.text),
+                _word(p, state, Surface.muted, size: 12),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    return _ground(
+      Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _on(Surface.chatSelection, row(s.lookSampleTask, s.chatRunning)),
+          row(s.lookSampleNext, s.chatIdle),
+        ],
       ),
     );
   }

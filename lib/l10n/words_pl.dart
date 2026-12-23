@@ -1072,6 +1072,7 @@ const Map<String, Object> pl = {
   'fx_islands': "Wyspy",
   'fx_surface_islands': "Wspólne wyspy",
   'fx_surface_chatIslands': "Wyspy w czacie",
+  'fx_surface_chatSelection': "Wyróżnienie otwartego czatu",
   'fx_frost':
       "Rozmycie nie czyta tu tego, co pod polem: jest rysowane jak matowe szkło na kolorze ekranu i nic nie kosztuje.",
   'fx_surface_islandSelection': "Wskaźnik wyboru",

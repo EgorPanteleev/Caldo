@@ -480,13 +480,9 @@ class AgentsScreenState extends State<AgentsScreen> {
       final chats = DeskGutter(
         builder: (context, gutter) => ListView.builder(
           controller: wide ? _chatListScroll : null,
-          // The rows keep their own 8pt sides, so a press lights the
-          // row from edge to edge.
-          padding: EdgeInsets.fromLTRB(
-            gutter,
-            HeadRoom.of(context),
-            gutter,
-            BarRoom.of(context) + 16,
+          padding: EdgeInsets.only(
+            top: HeadRoom.of(context),
+            bottom: BarRoom.of(context) + 16,
           ),
           itemCount: rows.items.length + (hasOlder ? 1 : 0),
           findChildIndexCallback: (key) =>
@@ -521,6 +517,7 @@ class AgentsScreenState extends State<AgentsScreen> {
             final row = ChatListRow(
               chat: chat,
               open: wide && _openedChat == chat.id,
+              gutter: gutter,
               onOpen: wide
                   ? () => openInPane(chat.id)
                   : () => openChat(context, chat.id),
@@ -546,8 +543,8 @@ class AgentsScreenState extends State<AgentsScreen> {
                       children: [
                         row,
                         PositionedDirectional(
-                          start: ChatRowShape.side,
-                          end: ChatRowShape.side,
+                          start: gutter + ChatRowShape.side,
+                          end: gutter + ChatRowShape.side,
                           top: 0,
                           bottom: 0,
                           child: IgnorePointer(child: lines),

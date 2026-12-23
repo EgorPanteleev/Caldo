@@ -111,6 +111,9 @@ enum Surface {
   /// The header, usage and family islands inside a chat.
   chatIslands(SurfaceGroup.chat, palette: 'field', fill: 0.45),
 
+  /// The full-width highlight behind the chat open in the desktop pane.
+  chatSelection(SurfaceGroup.chat, palette: 'text', fill: 0.08, effects: false),
+
   /// The compact field for writing a message, with its own frost.
   messageBar(SurfaceGroup.chat, palette: 'field', fill: 0.72, frosts: false),
 
