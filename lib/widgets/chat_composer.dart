@@ -36,6 +36,10 @@ class ChatComposer extends StatelessWidget {
 
   final VoidCallback? onAttach;
 
+  /// True if the clipboard contained an image and the paste was handled.
+  final Future<bool> Function()? onPasteImage;
+  final ImageProvider? Function(Attachment)? attachmentImage;
+
   /// A chat not begun yet: Send is a play button that starts it while
   /// nothing is written.
   final VoidCallback? onStart;
@@ -64,6 +68,8 @@ class ChatComposer extends StatelessWidget {
     this.stopLabel,
     this.onLater,
     this.onAttach,
+    this.onPasteImage,
+    this.attachmentImage,
     this.onStart,
     this.status,
     this.starting = false,
@@ -292,6 +298,7 @@ class ChatComposer extends StatelessWidget {
                     padding: const EdgeInsets.only(right: 6),
                     child: ChatAttachmentChip(
                       file: file,
+                      image: attachmentImage?.call(file),
                       onRemove: onUnattach == null
                           ? null
                           : () => onUnattach!(file),
@@ -301,6 +308,15 @@ class ChatComposer extends StatelessWidget {
             ),
           );
 
+    final pasteImage = onPasteImage;
+    final input = pasteImage == null || sending || !onDesktop
+        ? field
+        : Actions(
+            actions: {
+              PasteTextIntent: _PasteChatImage(context, focus, pasteImage),
+            },
+            child: field,
+          );
     if (expanded) {
       return TextFieldTapRegion(
         child: Column(
@@ -336,7 +352,7 @@ class ChatComposer extends StatelessWidget {
               ),
             ),
             ?contextBar,
-            Expanded(child: field),
+            Expanded(child: input),
             ?attachments,
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
@@ -353,7 +369,7 @@ class ChatComposer extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Expanded(child: field),
+              Expanded(child: input),
               if (attach != null)
                 SizedBox.square(dimension: _buttonSize, child: attach),
               send,
@@ -418,6 +434,24 @@ class ChatComposer extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Extends the editor's keyboard paste without duplicating text editing.
+class _PasteChatImage extends Action<PasteTextIntent> {
+  final BuildContext context;
+  final FocusNode focus;
+  final Future<bool> Function() pasteImage;
+
+  _PasteChatImage(this.context, this.focus, this.pasteImage);
+
+  @override
+  Future<void> invoke(PasteTextIntent intent) async {
+    // Flutter only exposes the default action during this invocation.
+    final pasteText = callingAction;
+    if (!await pasteImage() && context.mounted && focus.hasFocus) {
+      pasteText?.invoke(intent);
+    }
   }
 }
 

@@ -958,6 +958,27 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _attach() async {
     final fits = await _pickForChat(context);
     if (!mounted) return fits.forEach(Attachments.instance.discardChatCopy);
+    _appendFiles(fits);
+  }
+
+  Future<bool> _pasteImage() async {
+    final attachments = Attachments.instance;
+    final picked = await attachments.pasteChatImage();
+    if (picked == null) return false;
+    if (!mounted ||
+        !_inputFocus.hasFocus ||
+        !_canAttach ||
+        _sending ||
+        _editing != null) {
+      picked.attached.forEach(attachments.discardChatCopy);
+      return true;
+    }
+    _appendFiles(_chatFiles(context, picked));
+    return true;
+  }
+
+  void _appendFiles(List<Attachment> fits) {
+    if (fits.isEmpty) return;
     _attachmentDraft.value = (files: [..._files, ...fits], sending: _sending);
   }
 
@@ -1595,6 +1616,8 @@ class _ChatScreenState extends State<ChatScreen> {
               : null,
           stopLabel: starting ? s.chatStop : null,
           onAttach: _canAttach && _editing == null ? _attach : null,
+          onPasteImage: _canAttach && _editing == null ? _pasteImage : null,
+          attachmentImage: onDesktop ? _attachmentImage : null,
           files: _files,
           sending: _sending,
           onUnattach: _unattach,
@@ -2734,6 +2757,14 @@ Future<List<Attachment>> _pickForChat(BuildContext context) async {
     picked = await showChatAttachmentPicker(context);
   }
   if (picked == null) return const [];
+  if (!context.mounted) {
+    picked.attached.forEach(Attachments.instance.discardChatCopy);
+    return const [];
+  }
+  return _chatFiles(context, picked);
+}
+
+List<Attachment> _chatFiles(BuildContext context, Picked picked) {
   final fits = [
     for (final a in picked.attached)
       if (a.size <= Agents.largestFile) a,
@@ -2746,10 +2777,7 @@ Future<List<Attachment>> _pickForChat(BuildContext context) async {
   for (final a in picked.attached) {
     if (a.size > Agents.largestFile) Attachments.instance.discardChatCopy(a);
   }
-  if (!context.mounted) {
-    fits.forEach(Attachments.instance.discardChatCopy);
-    return const [];
-  }
+  final s = S.of(context);
   final notices = [
     if (tooBig.isNotEmpty) s.chatFileTooBig(tooBig.join(', ')),
     if (picked.unreadable > 0) s.attachmentReadFailed,
