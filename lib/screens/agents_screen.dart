@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -49,12 +50,16 @@ class AgentsScreen extends StatefulWidget {
   const AgentsScreen({super.key, this.shown});
 
   @override
-  State<AgentsScreen> createState() => _AgentsScreenState();
+  AgentsScreenState createState() => AgentsScreenState();
 }
 
-class _AgentsScreenState extends State<AgentsScreen> {
+class AgentsScreenState extends State<AgentsScreen> {
   final _agents = Agents.instance;
   bool _watching = false;
+
+  final _chatPane = GlobalKey<NavigatorState>();
+  late final _chatRoutes = _ChatPaneRoutes(_topChatRoute);
+  String? _openedChat;
 
   /// The chats picked out to be pinned, stopped or deleted together, in the
   /// order they were picked. A long press picks the first; while any are,
@@ -185,7 +190,9 @@ class _AgentsScreenState extends State<AgentsScreen> {
     if (shown == _watching) return;
     _watching = shown;
     // Off the tab, what was picked is put down, as tasks' are.
-    if (!shown && _picked.isNotEmpty) setState(_picked.clear);
+    setState(() {
+      if (!shown) _picked.clear();
+    });
     shown ? _agents.watch() : _agents.unwatch();
   }
 
@@ -290,14 +297,71 @@ class _AgentsScreenState extends State<AgentsScreen> {
   }
 
   void _signedInOrOut() {
+    if (_openedChat != null) {
+      _chatPane.currentState?.popUntil((route) => route.isFirst);
+      setState(() => _openedChat = null);
+    }
     if (!_watching) setState(() {});
   }
 
+  /// Opens a chat in the wide Agents tab, including one from a notification
+  /// that also brings the tab into view.
+  void openInPane(String chat) {
+    final navigator = _chatPane.currentState;
+    if (navigator == null) {
+      setState(() => _openedChat = chat);
+    } else if (_openedChat == chat) {
+      navigator.popUntil(
+        (route) =>
+            route.isFirst || route is AgentChatRoute && route.chat == chat,
+      );
+    } else {
+      unawaited(
+        navigator.pushAndRemoveUntil(
+          AgentChatRoute(chat),
+          (route) => route.isFirst,
+        ),
+      );
+    }
+  }
+
+  void _topChatRoute(Route<dynamic> route) {
+    if (route is! AgentChatRoute && !route.isFirst) return;
+    final chat = route is AgentChatRoute ? route.chat : null;
+    if (chat != _openedChat) setState(() => _openedChat = chat);
+  }
+
+  Route<void> _emptyChatPane() =>
+      MaterialPageRoute<void>(builder: (_) => const SizedBox.expand());
+
+  Widget _detail() => NavigatorPopHandler<void>(
+    onPopWithResult: (_) {
+      if (!_picking() && !TaskPanel.instance.isOpen) {
+        _chatPane.currentState?.maybePop();
+      }
+    },
+    child: LayoutBuilder(
+      builder: (context, box) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(size: box.biggest),
+        child: Navigator(
+          key: _chatPane,
+          observers: [_chatRoutes],
+          onGenerateRoute: (_) => _emptyChatPane(),
+          onGenerateInitialRoutes: (_, _) => [
+            _emptyChatPane(),
+            if (_openedChat case final chat?) AgentChatRoute(chat),
+          ],
+        ),
+      ),
+    ),
+  );
+
   void _new() {
     if (!_agents.signedIn || _agents.workers.isEmpty) return;
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const NewChatScreen()));
+    final navigator = _chatPane.currentState ?? Navigator.of(context);
+    navigator.push(
+      MaterialPageRoute<void>(builder: (_) => const NewChatScreen()),
+    );
   }
 
   /// The plus floating above the tab bar starts a new chat, as it brings
@@ -390,7 +454,10 @@ class _AgentsScreenState extends State<AgentsScreen> {
             final lines = item.lines;
             final row = ChatListRow(
               chat: chat,
-              onOpen: () => openChat(context, chat.id),
+              open: wide && _openedChat == chat.id,
+              onOpen: wide
+                  ? () => openInPane(chat.id)
+                  : () => openChat(context, chat.id),
               depth: lines.depth,
               fold: item.descendants == 0
                   ? null
@@ -426,114 +493,144 @@ class _AgentsScreenState extends State<AgentsScreen> {
       );
     }
     final picked = _pickedChats;
-    final head = picked.isNotEmpty
-        ? ScreenHeader(
-            title: s.selectedCount(picked.length),
-            // Its back arrow is Back's, which puts the picks down.
-            showBack: true,
-            actions: [
-              if (picked.length < _family.length)
-                IconButton(
-                  icon: Icon(Icons.select_all_rounded, color: p.muted),
-                  tooltip: s.chatSelectAll,
-                  onPressed: () => setState(
-                    () => _picked.addAll(_family.map((entry) => entry.$1.id)),
-                  ),
-                ),
-              if (picked.every((c) => c.pinned))
-                IconButton(
-                  icon: Icon(Icons.push_pin, color: p.muted),
-                  tooltip: s.chatUnpin,
-                  onPressed: _pinPicked,
-                )
-              else
-                IconButton(
-                  icon: Icon(Icons.push_pin_outlined, color: p.muted),
-                  tooltip: s.chatPin,
-                  onPressed: _pinPicked,
-                ),
-              if (picked.every((c) => c.muted))
-                IconButton(
-                  icon: Icon(
-                    Icons.notifications_active_outlined,
-                    color: p.muted,
-                  ),
-                  tooltip: s.chatUnmute,
-                  onPressed: _mutePicked,
-                )
-              else
-                IconButton(
-                  icon: Icon(Icons.notifications_off_outlined, color: p.muted),
-                  tooltip: s.chatMute,
-                  onPressed: _mutePicked,
-                ),
-              if (picked.any((c) => c.live))
-                IconButton(
-                  icon: Icon(Icons.stop_circle_outlined, color: p.muted),
-                  tooltip: s.chatStop,
-                  onPressed: _stopPicked,
-                ),
+    final pickedActions = picked.isEmpty
+        ? const <Widget>[]
+        : <Widget>[
+            if (picked.length < _family.length)
               IconButton(
-                icon: Icon(Icons.delete_outline_rounded, color: p.muted),
-                tooltip: s.delete,
-                onPressed: _deletePicked,
+                icon: Icon(Icons.select_all_rounded, color: p.muted),
+                tooltip: s.chatSelectAll,
+                onPressed: () => setState(
+                  () => _picked.addAll(_family.map((entry) => entry.$1.id)),
+                ),
               ),
-              const SizedBox(width: 6),
-            ],
-          )
-        : ScreenHeader(
-            title: s.agents,
-            actions: [
-              if (_agents.signedIn)
-                IconButton(
-                  icon: Icon(Icons.workspaces_outlined, color: p.muted),
-                  tooltip: s.agentProjects,
-                  onPressed: () => openProjects(context),
-                ),
-              if (_agents.signedIn && _agents.workers.isNotEmpty)
-                IconButton(
-                  icon: Icon(Icons.computer_outlined, color: p.muted),
-                  tooltip: s.agentAccounts,
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const WorkersScreen(),
-                    ),
-                  ),
-                ),
-              if (_agents.signedIn)
-                IconButton(
-                  icon: Icon(Icons.badge_outlined, color: p.muted),
-                  tooltip: s.agentRoles,
-                  onPressed: () => openRoles(context),
-                ),
-              if (canStart && wide)
-                IconButton(
-                  icon: Icon(Icons.add, color: p.muted),
-                  tooltip: s.newChat,
-                  onPressed: _new,
-                ),
-              const SizedBox(width: 6),
-            ],
-          );
+            if (picked.every((c) => c.pinned))
+              IconButton(
+                icon: Icon(Icons.push_pin, color: p.muted),
+                tooltip: s.chatUnpin,
+                onPressed: _pinPicked,
+              )
+            else
+              IconButton(
+                icon: Icon(Icons.push_pin_outlined, color: p.muted),
+                tooltip: s.chatPin,
+                onPressed: _pinPicked,
+              ),
+            if (picked.every((c) => c.muted))
+              IconButton(
+                icon: Icon(Icons.notifications_active_outlined, color: p.muted),
+                tooltip: s.chatUnmute,
+                onPressed: _mutePicked,
+              )
+            else
+              IconButton(
+                icon: Icon(Icons.notifications_off_outlined, color: p.muted),
+                tooltip: s.chatMute,
+                onPressed: _mutePicked,
+              ),
+            if (picked.any((c) => c.live))
+              IconButton(
+                icon: Icon(Icons.stop_circle_outlined, color: p.muted),
+                tooltip: s.chatStop,
+                onPressed: _stopPicked,
+              ),
+            IconButton(
+              icon: Icon(Icons.delete_outline_rounded, color: p.muted),
+              tooltip: s.delete,
+              onPressed: _deletePicked,
+            ),
+            const SizedBox(width: 6),
+          ];
+    final Widget head;
+    if (picked.isNotEmpty) {
+      final selection = ScreenHeader(
+        title: s.selectedCount(picked.length),
+        // Its back arrow is Back's, which puts the picks down.
+        showBack: true,
+        actions: wide ? const [] : pickedActions,
+      );
+      head = wide
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                selection,
+                Wrap(alignment: WrapAlignment.end, children: pickedActions),
+              ],
+            )
+          : selection;
+    } else {
+      head = ScreenHeader(
+        title: s.agents,
+        actions: [
+          if (_agents.signedIn)
+            IconButton(
+              icon: Icon(Icons.workspaces_outlined, color: p.muted),
+              tooltip: s.agentProjects,
+              onPressed: () => openProjects(context),
+            ),
+          if (_agents.signedIn && _agents.workers.isNotEmpty)
+            IconButton(
+              icon: Icon(Icons.computer_outlined, color: p.muted),
+              tooltip: s.agentAccounts,
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const WorkersScreen()),
+              ),
+            ),
+          if (_agents.signedIn)
+            IconButton(
+              icon: Icon(Icons.badge_outlined, color: p.muted),
+              tooltip: s.agentRoles,
+              onPressed: () => openRoles(context),
+            ),
+          if (canStart && wide)
+            IconButton(
+              icon: Icon(Icons.add, color: p.muted),
+              tooltip: s.newChat,
+              onPressed: _new,
+            ),
+          const SizedBox(width: 6),
+        ],
+      );
+    }
+    final list = AppScaffold(
+      body: GlassTop(
+        fade: 0,
+        head: DeskColumn(child: head),
+        below: _agents.signedIn && _agents.projects.isNotEmpty
+            ? DeskColumn(
+                child: _ProjectTabs(only: only?.id, onPick: _pickProject),
+              )
+            : null,
+        body: Builder(builder: (context) => body),
+      ),
+    );
     return PopScope(
       canPop: picked.isEmpty,
       onPopInvokedWithResult: (didPop, _) {
         // Put down a moment later: the shell hears this Back too, and
         // must still see something picked, or it goes to the start screen.
-        if (!didPop) scheduleMicrotask(() => mounted ? _drop() : null);
+        if (!didPop && picked.isNotEmpty) {
+          scheduleMicrotask(() => mounted ? _drop() : null);
+        }
       },
-      child: AppScaffold(
-        body: GlassTop(
-          fade: 0,
-          head: DeskColumn(child: head),
-          below: _agents.signedIn && _agents.projects.isNotEmpty
-              ? DeskColumn(
-                  child: _ProjectTabs(only: only?.id, onPick: _pickProject),
-                )
-              : null,
-          body: Builder(builder: (context) => body),
-        ),
-      ),
+      child: wide
+          ? LayoutBuilder(
+              builder: (context, box) => Row(
+                children: [
+                  SizedBox(
+                    width: math.min(336, box.maxWidth * 0.46),
+                    child: list,
+                  ),
+                  VerticalDivider(width: 1, thickness: 1, color: p.border),
+                  Expanded(
+                    child: _watching && _agents.signedIn
+                        ? _detail()
+                        : const SizedBox.expand(),
+                  ),
+                ],
+              ),
+            )
+          : list,
     );
   }
 
@@ -546,6 +643,18 @@ class _AgentsScreenState extends State<AgentsScreen> {
       child: EmptyState(icon: icon, title: title, message: message),
     ),
   );
+}
+
+class _ChatPaneRoutes extends NavigatorObserver {
+  final ValueChanged<Route<dynamic>> onTop;
+
+  _ChatPaneRoutes(this.onTop);
+
+  @override
+  void didChangeTop(
+    Route<dynamic> topRoute,
+    Route<dynamic>? previousTopRoute,
+  ) => onTop(topRoute);
 }
 
 /// The projects as folders under the list's title, as a messenger's are

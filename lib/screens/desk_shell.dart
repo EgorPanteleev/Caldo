@@ -52,20 +52,17 @@ class DeskSidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     final s = S.of(context);
-    final overdue = context.select<TaskProvider, int>(
-      (p) => p.allOverdue.length,
-    );
     final hidden = context.select<SettingsProvider, Set<AppScreen>>(
       (s) => s.hiddenScreens,
     );
-    final showOverdueOnTasks = !hidden.contains(AppScreen.schedule);
-    final badge = overdue > 0 ? overdue : null;
+    final tabsOnly = index == AppScreen.agents.index;
 
     Widget section(int page, ScreenItem item, {bool? selected, int? count}) {
       final active = selected ?? index == page;
       return _SideItem(
         navigationIcon: NavigationIcon(item: item, selected: active),
         label: item.label(s),
+        wrapLabel: tabsOnly,
         selected: active,
         badge: count,
         onTap: () => onSelected(page),
@@ -73,6 +70,32 @@ class DeskSidebar extends StatelessWidget {
     }
 
     final selectedView = taskViews.any((view) => view.index == index);
+    if (tabsOnly) {
+      return _panel(
+        p,
+        width: 164,
+        child: SingleChildScrollView(
+          primary: false,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (tasksTab case final page?) section(page, tasksItem),
+              for (final screen in standaloneTabs)
+                if (!hidden.contains(screen))
+                  section(screen.index, screenItems[screen.index]),
+              section(_settings, screenItems[_settings]),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final overdue = context.select<TaskProvider, int>(
+      (p) => p.allOverdue.length,
+    );
+    final showOverdueOnTasks = !hidden.contains(AppScreen.schedule);
+    final badge = overdue > 0 ? overdue : null;
     final navigation = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -136,64 +159,65 @@ class DeskSidebar extends StatelessWidget {
             ),
       ],
     );
-    return SizedBox(
-      key: deskSidebarKey,
+    return _panel(
+      p,
       width: Desk.sidebar,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 10, 4, 10),
-        child: SurfaceBox(
-          surface: Surface.sidebar,
-          radius: BorderRadius.circular(20),
-          rim: BorderSide(color: p.border),
-          child: FocusTraversalGroup(
-            child: LayoutBuilder(
-              builder: (context, box) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ConstrainedBox(
-                    // Leave room to scroll groups and reach Settings when a
-                    // short window or larger text fills the navigation.
-                    constraints: BoxConstraints(
-                      maxHeight: math.max(0, box.maxHeight - 150),
-                    ),
-                    child: SingleChildScrollView(
-                      primary: false,
-                      child: navigation,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Expanded(
-                    child: _Groups(
-                      // A group picked from a screen that does not go by groups
-                      // goes to one that does: the click was to see its tasks.
-                      onPicked: () {
-                        if (index > AppScreen.board.index) {
-                          onSelected(
-                            AppScreen.values
-                                .firstWhere((s) => !hidden.contains(s))
-                                .index,
-                          );
-                        }
-                      },
-                    ),
-                  ),
-                  Divider(
-                    height: 1,
-                    indent: 18,
-                    endIndent: 18,
-                    color: p.border,
-                  ),
-                  const SizedBox(height: 6),
-                  section(_settings, screenItems[_settings]),
-                  const SizedBox(height: 8),
-                ],
+      child: LayoutBuilder(
+        builder: (context, box) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ConstrainedBox(
+              // Leave room to scroll groups and reach Settings when a
+              // short window or larger text fills the navigation.
+              constraints: BoxConstraints(
+                maxHeight: math.max(0, box.maxHeight - 150),
+              ),
+              child: SingleChildScrollView(primary: false, child: navigation),
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: _Groups(
+                // A group picked from a screen that does not go by groups
+                // goes to one that does: the click was to see its tasks.
+                onPicked: () {
+                  if (index > AppScreen.board.index) {
+                    onSelected(
+                      AppScreen.values
+                          .firstWhere((s) => !hidden.contains(s))
+                          .index,
+                    );
+                  }
+                },
               ),
             ),
-          ),
+            Divider(height: 1, indent: 18, endIndent: 18, color: p.border),
+            const SizedBox(height: 6),
+            section(_settings, screenItems[_settings]),
+            const SizedBox(height: 8),
+          ],
         ),
       ),
     );
   }
+
+  Widget _panel(
+    AppPalette palette, {
+    required double width,
+    required Widget child,
+  }) => SizedBox(
+    key: deskSidebarKey,
+    width: width,
+    height: double.infinity,
+    child: Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(10, 10, 4, 10),
+      child: SurfaceBox(
+        surface: Surface.sidebar,
+        radius: BorderRadius.circular(20),
+        rim: BorderSide(color: palette.border),
+        child: FocusTraversalGroup(child: child),
+      ),
+    ),
+  );
 }
 
 /// Identifies the sidebar's New task button.
@@ -291,6 +315,7 @@ class _SideItem extends StatelessWidget {
   /// A group's colour, drawn as a dot where the icon would be.
   final Color? dot;
   final String label;
+  final bool wrapLabel;
   final bool selected;
   final bool nested;
   final Surface selectionSurface;
@@ -305,6 +330,7 @@ class _SideItem extends StatelessWidget {
     this.navigationIcon,
     this.dot,
     required this.label,
+    this.wrapLabel = false,
     this.selected = false,
     this.nested = false,
     this.selectionSurface = Surface.selection,
@@ -361,7 +387,7 @@ class _SideItem extends StatelessWidget {
                 Expanded(
                   child: Text(
                     label,
-                    maxLines: 1,
+                    maxLines: wrapLabel ? 2 : 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: colour,

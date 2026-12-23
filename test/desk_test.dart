@@ -3,12 +3,16 @@ import 'dart:ui' as ui;
 import 'package:caldo/main.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
+import 'package:caldo/screens/agent_chat_widgets.dart' show ChatListRow;
+import 'package:caldo/screens/agents_screen.dart'
+    show ChatScreen, NewChatScreen;
 import 'package:caldo/screens/board_screen.dart';
 import 'package:caldo/screens/calendar_screen.dart';
 import 'package:caldo/screens/desk_shell.dart';
 import 'package:caldo/screens/home_screen.dart';
 import 'package:caldo/screens/search_screen.dart';
 import 'package:caldo/screens/task_edit_screen.dart';
+import 'package:caldo/services/agents.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
@@ -587,6 +591,139 @@ void main() {
     expect(inSidebar('1'), findsOneWidget);
     await drain(tester);
   }, variant: linux);
+
+  testWidgets(
+    'wide Agents keeps tabs, the chat list and the open chat visible',
+    (tester) async {
+      final now = DateTime.now();
+      final agents = Agents.instance
+        ..signedInForTest = true
+        ..loaded = true
+        ..talksForTest = ((id) => TalkFeed.held(id, [
+          ChatItem(
+            id: 'reply',
+            seq: 1,
+            kind: 'text',
+            body: {'text': 'Reply from $id'},
+            at: now,
+          ),
+        ]))
+        ..workers = [
+          AgentWorker(
+            id: 'desk',
+            name: 'Desk',
+            seenAt: now,
+            dirs: const [],
+            agents: const [AgentKind(id: 'codex', label: 'Codex')],
+          ),
+        ]
+        ..chats = [
+          Chat(
+            id: 'first',
+            title: 'First chat',
+            agent: 'codex',
+            workerId: 'desk',
+            state: ChatState.ended,
+            inChat: true,
+            updatedAt: now,
+          ),
+          Chat(
+            id: 'second',
+            title: 'Second chat',
+            agent: 'codex',
+            workerId: 'desk',
+            state: ChatState.ended,
+            inChat: true,
+            updatedAt: now,
+          ),
+        ];
+      addTearDown(() {
+        agents
+          ..signedInForTest = null
+          ..loaded = false
+          ..talksForTest = null
+          ..workers = const []
+          ..chats = const [];
+      });
+
+      await pumpApp(tester, const Size(Desk.breakpoint, 560));
+      await show(tester, 'Agents');
+      final sidebar = find.byKey(deskSidebarKey);
+      expect(tester.getRect(sidebar).height, 560);
+      expect(tester.getTopLeft(inSidebar('Tasks')).dy, lessThan(40));
+      for (final tab in ['Tasks', 'Calendar', 'Vault', 'Agents', 'Settings']) {
+        expect(inSidebar(tab).hitTestable(), findsOneWidget);
+      }
+      for (final label in ['Caldo', 'Search', 'Schedule', 'Board', 'Done']) {
+        expect(inSidebar(label), findsNothing);
+      }
+      expect(find.byKey(deskNewTaskKey), findsNothing);
+      expect(find.byKey(deskGroupsKey), findsNothing);
+
+      Finder row(String id) =>
+          find.byWidgetPredicate((w) => w is ChatListRow && w.chat.id == id);
+      final detail = find.byType(ChatScreen);
+      expect(detail, findsNothing);
+      await tester.tap(row('first'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChatScreen>(detail).chat, 'first');
+      expect(find.text('Reply from first', findRichText: true), findsOneWidget);
+      expect(tester.widget<ChatListRow>(row('first')).open, isTrue);
+      expect(find.byKey(deskSidebarKey).hitTestable(), findsOneWidget);
+      expect(row('second').hitTestable(), findsOneWidget);
+      expect(tester.getRect(sidebar).right, tester.getRect(row('first')).left);
+      expect(
+        tester.getRect(row('first')).right,
+        lessThan(tester.getRect(detail).left),
+      );
+      final listBounds = tester.getRect(row('first'));
+
+      await tester.tap(row('second'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChatScreen>(detail).chat, 'second');
+      expect(
+        find.text('Reply from second', findRichText: true),
+        findsOneWidget,
+      );
+      expect(tester.widget<ChatListRow>(row('first')).open, isFalse);
+      expect(tester.getRect(row('first')), listBounds);
+
+      await show(tester, 'Calendar');
+      expect(detail, findsNothing);
+      await show(tester, 'Agents');
+      expect(tester.widget<ChatScreen>(detail).chat, 'second');
+
+      await tester.longPress(row('first'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChatListRow>(row('first')).picked, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChatListRow>(row('first')).picked, isFalse);
+      expect(tester.widget<ChatScreen>(detail).chat, 'second');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(detail, findsNothing);
+      expect(row('first').hitTestable(), findsOneWidget);
+
+      await tester.tap(find.byTooltip('New chat'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NewChatScreen), findsOneWidget);
+      expect(row('first').hitTestable(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      tester.view.physicalSize = const Size(740, 560);
+      await tester.pumpAndSettle();
+      expect(sidebar, findsNothing);
+      expect(find.byKey(tabBarKey).hitTestable(), findsOneWidget);
+      await tester.tap(row('first'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChatScreen>(detail).chat, 'first');
+      expect(row('second').hitTestable(), findsNothing);
+      await drain(tester);
+    },
+    variant: linux,
+  );
 
   testWidgets('sidebar navigation keeps focus when selected by keyboard', (
     tester,
