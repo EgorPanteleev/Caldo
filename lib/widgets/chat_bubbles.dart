@@ -132,6 +132,9 @@ class OutgoingChatBubble extends StatelessWidget {
   final Object? sender;
   final ChatSendLift? lift;
 
+  /// Where the user's own bubble sits in the transcript row.
+  final Alignment alignment;
+
   /// When it was said, in the corner of the user's own bubble.
   final DateTime? at;
 
@@ -154,6 +157,7 @@ class OutgoingChatBubble extends StatelessWidget {
     this.files,
     this.sender,
     this.lift,
+    this.alignment = Alignment.centerRight,
     this.at,
     this.read = false,
     this.pending = false,
@@ -181,7 +185,7 @@ class OutgoingChatBubble extends StatelessWidget {
         ),
       );
       return _bubble(
-        right: true,
+        alignment: alignment,
         child: ChatMessageLift(
           lift: lift,
           child: onTap == null
@@ -262,17 +266,17 @@ class OutgoingChatBubble extends StatelessWidget {
     final message = onTap == null
         ? card
         : _MessageActions(onActions: onTap!, child: card);
-    return event ? message : _bubble(right: false, child: message);
+    return event
+        ? message
+        : _bubble(alignment: Alignment.centerLeft, child: message);
   }
 
-  Widget _bubble({required bool right, required Widget child}) {
-    final alignment = right ? Alignment.centerRight : Alignment.centerLeft;
-    return FractionallySizedBox(
-      widthFactor: 0.85,
-      alignment: alignment,
-      child: Align(alignment: alignment, child: child),
-    );
-  }
+  Widget _bubble({required Alignment alignment, required Widget child}) =>
+      FractionallySizedBox(
+        widthFactor: 0.85,
+        alignment: alignment,
+        child: Align(alignment: alignment, child: child),
+      );
 
   Widget _content({required bool right, Widget? stamp}) {
     final words = _MessageWords(text: text, stamp: stamp);
@@ -442,6 +446,9 @@ class ChatAttachments extends StatelessWidget {
   final ChatBubbleMedia media;
   final List files;
   final bool right;
+
+  /// Start the attachment stack at the left of the conversation.
+  final bool alignLeft;
   final String caption;
   final DateTime? at;
   final bool stamp;
@@ -452,6 +459,7 @@ class ChatAttachments extends StatelessWidget {
     required this.media,
     required this.files,
     this.right = false,
+    this.alignLeft = false,
     this.caption = '',
     this.at,
     this.stamp = false,
@@ -460,7 +468,7 @@ class ChatAttachments extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-    crossAxisAlignment: right
+    crossAxisAlignment: right && !alignLeft
         ? CrossAxisAlignment.end
         : CrossAxisAlignment.start,
     children: [

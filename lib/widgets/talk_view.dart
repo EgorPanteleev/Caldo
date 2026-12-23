@@ -32,11 +32,9 @@ import 'surface_places.dart';
 /// from it: [line] shown above the first item said after [at].
 typedef TalkMark = ({String id, DateTime at, Widget line});
 
-/// A chat with an agent as a chat: the user's words on the right, the
-/// agent's messages on the left in Markdown, each tool it used as one
-/// line that opens to what it did, questions of permission with their
-/// buttons — the same for Claude and Codex, whatever their terminals look
-/// like.
+/// A conversation with an agent: the user's and agent's messages in
+/// Markdown, each tool as one line that opens to what it did, and
+/// permission questions with their buttons.
 ///
 /// It stays at the foot while the newest words are being written, unless
 /// the reader has scrolled up: then nothing moves under them, as what
@@ -728,22 +726,24 @@ class _TalkViewState extends State<TalkView>
     );
   }
 
-  Widget _foot(Map<String, String> pieces) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      for (final mark in _layout.footMarks)
-        KeyedSubtree(key: ValueKey('m${mark.id}'), child: mark.line),
-      for (final MapEntry(key: id, value: text) in pieces.entries)
-        _Spaced(
-          key: ValueKey('w$id'),
-          top: 14,
-          child: IncomingChatBubble(media: _bubbleMedia, text: '$text ▍'),
-        ),
-      if (_loadingHistory)
-        const _Spaced(top: 14, child: _HistoryProgress())
-      else if (widget.working && pieces.isEmpty)
-        const _Spaced(top: 14, child: _Working()),
-    ],
+  Widget _foot(Map<String, String> pieces) => _TranscriptColumn(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final mark in _layout.footMarks)
+          KeyedSubtree(key: ValueKey('m${mark.id}'), child: mark.line),
+        for (final MapEntry(key: id, value: text) in pieces.entries)
+          _Spaced(
+            key: ValueKey('w$id'),
+            top: 14,
+            child: IncomingChatBubble(media: _bubbleMedia, text: '$text ▍'),
+          ),
+        if (_loadingHistory)
+          const _Spaced(top: 14, child: _HistoryProgress())
+        else if (widget.working && pieces.isEmpty)
+          const _Spaced(top: 14, child: _Working()),
+      ],
+    ),
   );
 
   /// [list]'s item [i], spaced from the one above it: tools in a run sit
@@ -776,14 +776,12 @@ class _TalkViewState extends State<TalkView>
               KeyedSubtree(key: const ValueKey('item'), child: tile),
             ],
           );
-    return run == null || i == run.start
-        ? row
-        : _RunReveal(
-            key: ValueKey(item.id),
-            motion: motion,
-            open: layout.open(run),
-            child: row,
-          );
+    return _TranscriptColumn(
+      key: ValueKey(item.id),
+      child: run == null || i == run.start
+          ? row
+          : _RunReveal(motion: motion, open: layout.open(run), child: row),
+    );
   }
 
   Widget _itemTile(List<ChatItem> list, int i, int live, bool stamp) {
@@ -846,6 +844,7 @@ class _TalkViewState extends State<TalkView>
         media: _bubbleMedia,
         files: files,
         right: item.kind == 'user',
+        alignLeft: Desk.wideOf(context),
         caption: item.text,
         at: at,
         stamp: stamp,
@@ -859,7 +858,7 @@ class _TalkViewState extends State<TalkView>
           i,
           item.kind == 'user'
               ? Align(
-                  alignment: Alignment.centerRight,
+                  alignment: _outgoingAlignment,
                   child: ChatMessageLift(
                     lift: _liftFor(item.id),
                     child: attachments,
@@ -894,6 +893,9 @@ class _TalkViewState extends State<TalkView>
       ),
     );
   }
+
+  Alignment get _outgoingAlignment =>
+      Desk.wideOf(context) ? Alignment.centerLeft : Alignment.centerRight;
 
   ChatBubbleMedia get _bubbleMedia =>
       (load: widget.feed.photo, known: widget.feed.knownPhoto);
@@ -935,7 +937,7 @@ class _TalkViewState extends State<TalkView>
       children: [
         bubble,
         Align(
-          alignment: right ? Alignment.centerRight : Alignment.centerLeft,
+          alignment: right ? _outgoingAlignment : Alignment.centerLeft,
           child: SelectionContainer.disabled(
             child: Builder(
               builder: (context) => IconButton(
@@ -969,6 +971,7 @@ class _TalkViewState extends State<TalkView>
       icon: Icons.edit_outlined,
     ),
     'user' => OutgoingChatBubble(
+      alignment: _outgoingAlignment,
       text: item.text,
       files: item.body['files'],
       media: _bubbleMedia,
@@ -1190,6 +1193,24 @@ class _Stamped extends StatelessWidget {
   }
 }
 
+/// Keep transcript rows together as the conversation pane grows.
+class _TranscriptColumn extends StatelessWidget {
+  final Widget child;
+
+  const _TranscriptColumn({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Desk.wideOf(context)
+      ? Align(
+          alignment: Alignment.topLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: SizedBox(width: double.infinity, child: child),
+          ),
+        )
+      : child;
+}
+
 class _Spaced extends StatelessWidget {
   final double top;
   final Widget child;
@@ -1197,10 +1218,8 @@ class _Spaced extends StatelessWidget {
   const _Spaced({super.key, required this.top, required this.child});
 
   @override
-  Widget build(BuildContext context) => DeskColumn(
-    maxWidth: 640,
-    child: Padding(padding: EdgeInsets.fromLTRB(16, top, 16, 0), child: child),
-  );
+  Widget build(BuildContext context) =>
+      Padding(padding: EdgeInsets.fromLTRB(16, top, 16, 0), child: child);
 }
 
 class _SwipeReply extends StatefulWidget {
@@ -2051,7 +2070,6 @@ class _RunReveal extends StatelessWidget {
   final Widget child;
 
   const _RunReveal({
-    super.key,
     required this.motion,
     required this.open,
     required this.child,

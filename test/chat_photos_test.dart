@@ -6,6 +6,11 @@ import 'package:caldo/models/task.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/attachments.dart';
 import 'package:caldo/services/chat_files.dart';
+import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart';
+import 'package:caldo/widgets/chat_bubbles.dart';
+import 'package:caldo/widgets/desk.dart';
+import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/talk_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -209,6 +214,97 @@ void main() {
         expect((await otherFeed.photo(key)).size, const Size(20, 40));
       }
     },
+  );
+
+  testWidgets(
+    'wide chat keeps text and photos at the same left inset',
+    (tester) async {
+      const chat = 'left-inset';
+      const key = '$chat/landscape';
+      const name = 'left-inset.png';
+      final words = List.filled(44, 'Readable chat').join(' ');
+      final client = (await tester.runAsync(
+        () => signIn('https://left-inset.invalid', 'me', (request) async {
+          expect(request.url.path, '/storage/v1/object/chat-files/me/$key');
+          return http.Response.bytes(landscape, 200);
+        }),
+      ))!;
+      final feed = TalkFeed.held(chat, [
+        ChatItem(id: 'user', seq: 1, kind: 'user', body: {'text': words}),
+        ChatItem(id: 'reply', seq: 2, kind: 'text', body: {'text': words}),
+        const ChatItem(
+          id: 'photo',
+          seq: 3,
+          kind: 'user',
+          body: {
+            'files': [
+              {
+                'key': key,
+                'name': name,
+                'mime': 'image/png',
+                'width': 40,
+                'height': 20,
+              },
+            ],
+          },
+        ),
+      ], client: client);
+      addTearDown(feed.dispose);
+      await tester.runAsync(() => feed.photo(key));
+
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Widget transcript({required bool wide}) => MaterialApp(
+        theme: AppTheme.dark(AppAccent.presets.first),
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.only(left: 160),
+            child: Desk(
+              wide: wide,
+              child: TalkView(
+                feed: feed,
+                working: false,
+                onAnswer: (_, _, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      Finder bubble(Type type, Surface surface) => find.descendant(
+        of: find.byType(type),
+        matching: find.byWidgetPredicate(
+          (w) => w is SurfaceBox && w.surface == surface,
+        ),
+      );
+
+      final outgoing = bubble(OutgoingChatBubble, Surface.bubble);
+      final incoming = bubble(IncomingChatBubble, Surface.chatCards);
+      final photo = find.byWidgetPredicate(
+        (w) => w is Image && w.semanticLabel == name,
+      );
+      final pane = find.byType(TalkView);
+
+      for (final width in [1060.0, 1560.0]) {
+        tester.view.physicalSize = Size(width, 780);
+        await tester.pumpWidget(transcript(wide: true));
+        await tester.pumpAndSettle();
+        final left = tester.getRect(pane).left + 16;
+        for (final message in [outgoing, incoming, photo]) {
+          expect(tester.getRect(message).left, closeTo(left, 0.1));
+        }
+        expect(tester.getSize(incoming).width, lessThan(575));
+        expect(tester.getSize(outgoing).width, lessThan(520));
+        expect(tester.getSize(photo).aspectRatio, closeTo(1.91, 0.001));
+      }
+
+      tester.view.physicalSize = const Size(660, 780);
+      await tester.pumpWidget(transcript(wide: false));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(incoming).left, inInclusiveRange(176, 204));
+      expect(tester.getRect(outgoing).right, inInclusiveRange(608, 644));
+      expect(tester.getRect(photo).right, closeTo(644, 0.1));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
 
   testWidgets('photo reserves space and can reopen an evicted original', (
