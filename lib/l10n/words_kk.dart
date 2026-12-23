@@ -516,7 +516,7 @@ const Map<String, Object> kk = {
       "Агенттер компьютерлеріңізде жұмыс істейді және қолданбамен аккаунтыңыз арқылы байланысады. Баптаулар › Синхрондау бөлімінде кіріңіз.",
   'agentsNoWorker': "Әзірге компьютер жоқ",
   'agentsNoWorkerHint':
-      "Компьютерде tool/mcp/watch.sh іске қосыңыз, сонда ол осы жерден агенттерді іске қосады.",
+      "Компьютерде Caldo-Worker/tool/mcp/watch.sh іске қосыңыз, сонда ол осы жерден агенттерді іске қосады.",
   'noChats': "Әзірге чат жоқ",
   'noChatsHint':
       "Плюспен бастаңыз: Claude, Codex, өз моделіңіз немесе қабықша — кез келген компьютеріңізде.",
@@ -789,7 +789,7 @@ const Map<String, Object> kk = {
   'chatSettingsHint':
       "{agent} сол әңгімені солармен жалғастырады: ағымдағы жүрістен кейін, келесі хабарламаңыздан бастап.",
   'chatSettingsOld':
-      "{name} ішіндегі өңдеуші ескі, оларды өзгерте алмайды: оны сонда қайта орнатыңыз (tool/mcp/install.sh, содан кейін watch.sh).",
+      "{name} ішіндегі өңдеуші ескі, оларды өзгерте алмайды: оны сонда қайта орнатыңыз (Caldo-Worker/tool/mcp/install.sh, содан кейін watch.sh).",
   'usageTitle': "Шығын",
   'usageContext': "Контекст",
   'usageContextShort': "Контекст {n}",
@@ -820,7 +820,7 @@ const Map<String, Object> kk = {
   'agentAccounts': "Аккаунттар",
   'addAccount': "Аккаунт қосу",
   'accountsReinstall':
-      "Аккаунттарды қосу үшін компьютерде caldo-mcp қайта орнатыңыз (tool/mcp/install.sh және watch.sh).",
+      "Аккаунттарды қосу үшін компьютерде caldo-mcp қайта орнатыңыз (Caldo-Worker/tool/mcp/install.sh және watch.sh).",
   'accountStarting': "Іске қосылуда…",
   'accountSigningIn': "Кіру…",
   'accountReady': "Кірді",

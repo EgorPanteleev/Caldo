@@ -528,7 +528,7 @@ const Map<String, Object> it = {
       "Gli agenti girano sui tuoi computer e raggiungono l'app tramite il tuo account. Accedi in Impostazioni › Sincronizzazione.",
   'agentsNoWorker': "Ancora nessun computer",
   'agentsNoWorkerHint':
-      "Avvia tool/mcp/watch.sh su un computer e avvierà agenti per te da qui.",
+      "Avvia Caldo-Worker/tool/mcp/watch.sh su un computer e avvierà agenti per te da qui.",
   'noChats': "Ancora nessuna chat",
   'noChatsHint':
       "Iniziane una con il più: Claude, Codex, un modello tuo o una shell, su uno qualsiasi dei tuoi computer.",
@@ -803,7 +803,7 @@ const Map<String, Object> it = {
   'chatSettingsHint':
       "{agent} le adotta nella stessa conversazione: dopo il turno in corso, dal tuo prossimo messaggio.",
   'chatSettingsOld':
-      "Il worker su {name} è più vecchio e non può cambiarle: reinstallalo lì (tool/mcp/install.sh, poi watch.sh).",
+      "Il worker su {name} è più vecchio e non può cambiarle: reinstallalo lì (Caldo-Worker/tool/mcp/install.sh, poi watch.sh).",
   'usageTitle': "Consumo",
   'usageContext': "Contesto",
   'usageContextShort': "Contesto {n}",
@@ -834,7 +834,7 @@ const Map<String, Object> it = {
   'agentAccounts': "Account",
   'addAccount': "Aggiungi account",
   'accountsReinstall':
-      "Reinstalla caldo-mcp sul computer (tool/mcp/install.sh e watch.sh) per aggiungervi account.",
+      "Reinstalla caldo-mcp sul computer (Caldo-Worker/tool/mcp/install.sh e watch.sh) per aggiungervi account.",
   'accountStarting': "Avvio…",
   'accountSigningIn': "Accesso…",
   'accountReady': "Accesso eseguito",

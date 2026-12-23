@@ -515,7 +515,7 @@ const Map<String, Object> tr = {
       "Ajanlar bilgisayarlarınızda çalışır ve uygulamaya hesabınız üzerinden ulaşır. Ayarlar › Eşitleme'den giriş yapın.",
   'agentsNoWorker': "Henüz bilgisayar yok",
   'agentsNoWorkerHint':
-      "Bir bilgisayarda tool/mcp/watch.sh çalıştırın, buradan sizin için ajan çalıştırsın.",
+      "Bir bilgisayarda Caldo-Worker/tool/mcp/watch.sh çalıştırın, buradan sizin için ajan çalıştırsın.",
   'noChats': "Henüz sohbet yok",
   'noChatsHint':
       "Artı ile başlayın: Claude, Codex, kendi modeliniz ya da bir kabuk, herhangi bir bilgisayarınızda.",
@@ -783,7 +783,7 @@ const Map<String, Object> tr = {
   'chatSettingsHint':
       "{agent} bunları aynı konuşmada kullanır: süren turdan sonra, bir sonraki mesajınızdan itibaren.",
   'chatSettingsOld':
-      "{name} üzerindeki işçi daha eski ve bunları değiştiremez: orada yeniden kurun (tool/mcp/install.sh, ardından watch.sh).",
+      "{name} üzerindeki işçi daha eski ve bunları değiştiremez: orada yeniden kurun (Caldo-Worker/tool/mcp/install.sh, ardından watch.sh).",
   'usageTitle': "Kullanım",
   'usageContext': "Bağlam",
   'usageContextShort': "Bağlam {n}",
@@ -814,7 +814,7 @@ const Map<String, Object> tr = {
   'agentAccounts': "Hesaplar",
   'addAccount': "Hesap ekle",
   'accountsReinstall':
-      "Oraya hesap eklemek için bilgisayarınızda caldo-mcp'yi yeniden kurun (tool/mcp/install.sh ve watch.sh).",
+      "Oraya hesap eklemek için bilgisayarınızda caldo-mcp'yi yeniden kurun (Caldo-Worker/tool/mcp/install.sh ve watch.sh).",
   'accountStarting': "Başlatılıyor…",
   'accountSigningIn': "Giriş yapılıyor…",
   'accountReady': "Giriş yapıldı",
