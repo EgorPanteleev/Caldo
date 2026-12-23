@@ -726,24 +726,27 @@ class _TalkViewState extends State<TalkView>
     );
   }
 
-  Widget _foot(Map<String, String> pieces) => _TranscriptColumn(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final mark in _layout.footMarks)
-          KeyedSubtree(key: ValueKey('m${mark.id}'), child: mark.line),
-        for (final MapEntry(key: id, value: text) in pieces.entries)
-          _Spaced(
-            key: ValueKey('w$id'),
+  Widget _foot(Map<String, String> pieces) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final mark in _layout.footMarks)
+        _TranscriptColumn(key: ValueKey('m${mark.id}'), child: mark.line),
+      for (final MapEntry(key: id, value: text) in pieces.entries)
+        _TranscriptColumn(
+          key: ValueKey('w$id'),
+          halfPane: true,
+          child: _Spaced(
             top: 14,
             child: IncomingChatBubble(media: _bubbleMedia, text: '$text ▍'),
           ),
-        if (_loadingHistory)
-          const _Spaced(top: 14, child: _HistoryProgress())
-        else if (widget.working && pieces.isEmpty)
-          const _Spaced(top: 14, child: _Working()),
-      ],
-    ),
+        ),
+      if (_loadingHistory)
+        const _TranscriptColumn(
+          child: _Spaced(top: 14, child: _HistoryProgress()),
+        )
+      else if (widget.working && pieces.isEmpty)
+        const _TranscriptColumn(child: _Spaced(top: 14, child: _Working())),
+    ],
   );
 
   /// [list]'s item [i], spaced from the one above it: tools in a run sit
@@ -757,7 +760,10 @@ class _TalkViewState extends State<TalkView>
     if (layout.hidden(i) && motion == null) {
       return SizedBox.shrink(key: ValueKey(item.id));
     }
-    final tile = _itemTile(list, i, live, stamp);
+    final tile = _TranscriptColumn(
+      halfPane: _isMessage(item),
+      child: _itemTile(list, i, live, stamp),
+    );
     final day = layout.dayAt[i];
     final news = layout.newAt == i ? layout.newCount : 0;
     final marks = layout.marksAt[i] ?? const <TalkMark>[];
@@ -766,17 +772,23 @@ class _TalkViewState extends State<TalkView>
     final row = day == null && news == 0 && marks.isEmpty
         ? tile
         : Column(
-            key: ValueKey(item.id),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (day != null) _DayPill(day: day, first: i == 0),
+              if (day != null)
+                _TranscriptColumn(
+                  halfPane: true,
+                  child: _DayPill(day: day, first: i == 0),
+                ),
               for (final mark in marks)
-                KeyedSubtree(key: ValueKey('m${mark.id}'), child: mark.line),
-              if (news > 0) _NewSince(count: news),
+                _TranscriptColumn(
+                  key: ValueKey('m${mark.id}'),
+                  child: mark.line,
+                ),
+              if (news > 0) _TranscriptColumn(child: _NewSince(count: news)),
               KeyedSubtree(key: const ValueKey('item'), child: tile),
             ],
           );
-    return _TranscriptColumn(
+    return KeyedSubtree(
       key: ValueKey(item.id),
       child: run == null || i == run.start
           ? row
@@ -1193,19 +1205,27 @@ class _Stamped extends StatelessWidget {
   }
 }
 
-/// Keep transcript rows together as the conversation pane grows.
+/// Keep rows on the left. Messages take at most half the pane, and
+/// interactive cards and notices can use the full reading width.
 class _TranscriptColumn extends StatelessWidget {
+  final bool halfPane;
   final Widget child;
 
-  const _TranscriptColumn({super.key, required this.child});
+  const _TranscriptColumn({
+    super.key,
+    this.halfPane = false,
+    required this.child,
+  });
 
   @override
   Widget build(BuildContext context) => Desk.wideOf(context)
       ? Align(
           alignment: Alignment.topLeft,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: SizedBox(width: double.infinity, child: child),
+          child: LayoutBuilder(
+            builder: (_, box) => SizedBox(
+              width: min(640.0, halfPane ? box.maxWidth / 2 : box.maxWidth),
+              child: child,
+            ),
           ),
         )
       : child;

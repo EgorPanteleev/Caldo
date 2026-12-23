@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show min;
 
 import 'package:caldo/models/task.dart';
 import 'package:caldo/services/agents.dart';
@@ -8,7 +9,6 @@ import 'package:caldo/services/attachments.dart';
 import 'package:caldo/services/chat_files.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
-import 'package:caldo/widgets/chat_bubbles.dart';
 import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/talk_view.dart';
@@ -217,12 +217,12 @@ void main() {
   );
 
   testWidgets(
-    'wide chat keeps text and photos at the same left inset',
+    'wide chat limits left-aligned text and photos to half the pane',
     (tester) async {
       const chat = 'left-inset';
       const key = '$chat/landscape';
       const name = 'left-inset.png';
-      final words = List.filled(44, 'Readable chat').join(' ');
+      final words = List.filled(26, 'Readable chat').join(' ');
       final client = (await tester.runAsync(
         () => signIn('https://left-inset.invalid', 'me', (request) async {
           expect(request.url.path, '/storage/v1/object/chat-files/me/$key');
@@ -248,6 +248,7 @@ void main() {
             ],
           },
         ),
+        const ChatItem(id: 'short', seq: 4, kind: 'text', body: {'text': 'OK'}),
       ], client: client);
       addTearDown(feed.dispose);
       await tester.runAsync(() => feed.photo(key));
@@ -270,15 +271,16 @@ void main() {
           ),
         ),
       );
-      Finder bubble(Type type, Surface surface) => find.descendant(
-        of: find.byType(type),
+      Finder bubble(String text, Surface surface) => find.ancestor(
+        of: find.text(text, findRichText: true),
         matching: find.byWidgetPredicate(
           (w) => w is SurfaceBox && w.surface == surface,
         ),
       );
 
-      final outgoing = bubble(OutgoingChatBubble, Surface.bubble);
-      final incoming = bubble(IncomingChatBubble, Surface.chatCards);
+      final outgoing = bubble(words, Surface.bubble);
+      final incoming = bubble(words, Surface.chatCards);
+      final short = bubble('OK', Surface.chatCards);
       final photo = find.byWidgetPredicate(
         (w) => w is Image && w.semanticLabel == name,
       );
@@ -288,12 +290,25 @@ void main() {
         tester.view.physicalSize = Size(width, 780);
         await tester.pumpWidget(transcript(wide: true));
         await tester.pumpAndSettle();
-        final left = tester.getRect(pane).left + 16;
-        for (final message in [outgoing, incoming, photo]) {
-          expect(tester.getRect(message).left, closeTo(left, 0.1));
+        final conversation = tester.getRect(pane);
+        final columnWidth = min(640.0, conversation.width / 2);
+        for (final message in [outgoing, incoming, short, photo]) {
+          final bounds = tester.getRect(message);
+          expect(bounds.left, closeTo(conversation.left + 16, 0.1));
+          expect(
+            bounds.right,
+            lessThanOrEqualTo(conversation.left + columnWidth - 16 + 0.1),
+          );
         }
-        expect(tester.getSize(incoming).width, lessThan(575));
-        expect(tester.getSize(outgoing).width, lessThan(520));
+        expect(
+          tester.getSize(incoming).width,
+          closeTo((columnWidth - 32) * 0.94, 1),
+        );
+        expect(
+          tester.getSize(outgoing).width,
+          closeTo((columnWidth - 32) * 0.85, 1),
+        );
+        expect(tester.getSize(short).width, lessThan(100));
         expect(tester.getSize(photo).aspectRatio, closeTo(1.91, 0.001));
       }
 
