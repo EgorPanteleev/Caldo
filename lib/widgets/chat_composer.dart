@@ -136,6 +136,7 @@ class ChatComposer extends StatelessWidget {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final theme = Theme.of(context);
+    final usePlane = ChatSendGlyph.usesPlaneOf(context);
     final style =
         (theme.useMaterial3
                 ? theme.textTheme.bodyLarge!
@@ -267,6 +268,7 @@ class ChatComposer extends StatelessWidget {
           flush: flush,
           ready: emphasized,
           quiet: !emphasized && !stop,
+          accentIcon: usePlane,
           child: InkWell(
             customBorder: sendShape,
             onTap: stop
@@ -287,9 +289,11 @@ class ChatComposer extends StatelessWidget {
                   : TooltipTriggerMode.manual,
               child: SizedBox.square(
                 dimension: _buttonSize,
-                child: Icon(
-                  stop ? Icons.stop_rounded : Icons.arrow_upward_rounded,
-                ),
+                child: stop
+                    ? const Icon(Icons.stop_rounded)
+                    : usePlane
+                    ? const ChatSendGlyph()
+                    : const Icon(Icons.arrow_upward_rounded),
               ),
             ),
           ),

@@ -2,6 +2,7 @@ import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/models/task.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/widgets/chat_composer.dart';
+import 'package:caldo/widgets/chat_send_surface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,6 +24,7 @@ void main() {
   });
 
   Widget host({
+    AppAccent? accent,
     Widget? contextBar,
     List<Attachment> files = const [],
     bool sending = false,
@@ -32,7 +34,7 @@ void main() {
     required VoidCallback onSend,
     ValueChanged<Attachment>? onUnattach,
   }) => MaterialApp(
-    theme: AppTheme.dark(AppAccent.presets.first),
+    theme: AppTheme.dark(accent ?? AppAccent.presets.first),
     locale: const Locale('en'),
     home: Scaffold(
       body: Align(
@@ -65,7 +67,11 @@ void main() {
       final sent = <String>[];
       void send() => sent.add(input.text);
 
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(780, 560);
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(host(onSend: send, flush: true));
+      expect(find.byType(ChatSendGlyph), findsOneWidget);
       await tester.enterText(find.byKey(inputKey), 'First line');
       expect(await tester.sendKeyDownEvent(LogicalKeyboardKey.enter), isTrue);
       await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
@@ -113,6 +119,50 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       expect(sends, 0);
       expect(input.text, 'Draft');
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'Android tablets use the accent plane and phone layouts keep the arrow',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(600, 960);
+      addTearDown(tester.view.reset);
+      var sends = 0;
+      final accent = AppAccent.presets[1];
+      await tester.pumpWidget(host(accent: accent, onSend: () => sends++));
+
+      final plane = find.byType(ChatSendGlyph);
+      final send = find.byTooltip(s.chatSendNow);
+      final planeContext = tester.element(plane);
+      final theme = Theme.of(planeContext);
+      expect(tester.getSize(send), const Size.square(48));
+      expect(IconTheme.of(planeContext).color, AppTheme.of(planeContext).muted);
+
+      await tester.enterText(find.byKey(inputKey), 'Tablet draft');
+      await tester.pumpAndSettle();
+      expect(IconTheme.of(planeContext).color, accent.color);
+      final buttonMaterial = find.ancestor(
+        of: send,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Material && widget.shape is CircleBorder,
+        ),
+      );
+      expect(tester.widget<Material>(buttonMaterial).color, Colors.transparent);
+      await tester.tap(send);
+      expect(sends, 1);
+
+      tester.view.physicalSize = const Size(960, 600);
+      await tester.pumpAndSettle();
+      expect(plane, findsOneWidget);
+
+      tester.view.physicalSize = const Size(960, 599);
+      await tester.pumpAndSettle();
+      expect(plane, findsNothing);
+      final arrow = tester.element(find.byIcon(Icons.arrow_upward_rounded));
+      expect(IconTheme.of(arrow).color, theme.colorScheme.onPrimary);
       await tester.pumpWidget(const SizedBox.shrink());
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),

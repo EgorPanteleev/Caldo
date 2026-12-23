@@ -1560,12 +1560,16 @@ class SurfacesPreview extends StatelessWidget {
   /// also shows Start and Stop, which share the same surface.
   Widget _messageBar(BuildContext context, AppPalette p) {
     final s = S.of(context);
-    Widget button(IconData icon, {bool written = false}) => SizedBox.square(
+    final usePlane = ChatSendGlyph.usesPlaneOf(context);
+    Widget button({IconData? icon, bool written = false}) => SizedBox.square(
       dimension: 40,
       child: ChatSendSurface(
         ready: written,
-        quiet: !written && icon == Icons.arrow_upward_rounded,
-        child: Icon(icon, size: 20),
+        quiet: !written && icon == null,
+        accentIcon: usePlane && icon == null,
+        child: icon == null && usePlane
+            ? const ChatSendGlyph(size: 20)
+            : Icon(icon ?? Icons.arrow_upward_rounded, size: 20),
       ),
     );
     Widget field(String text, Surface role, Widget end) => SizedBox(
@@ -1600,24 +1604,16 @@ class SurfacesPreview extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    button(Icons.play_arrow_rounded),
+                    button(icon: Icons.play_arrow_rounded),
                     const SizedBox(width: 8),
-                    button(Icons.stop_rounded),
+                    button(icon: Icons.stop_rounded),
                   ],
                 ),
                 const SizedBox(height: 6),
               ],
-              field(
-                s.lookSampleNext,
-                Surface.text,
-                button(Icons.arrow_upward_rounded, written: true),
-              ),
+              field(s.lookSampleNext, Surface.text, button(written: true)),
               const SizedBox(height: 6),
-              field(
-                s.chatMessage,
-                Surface.muted,
-                button(Icons.arrow_upward_rounded),
-              ),
+              field(s.chatMessage, Surface.muted, button()),
             ],
           ),
         ),

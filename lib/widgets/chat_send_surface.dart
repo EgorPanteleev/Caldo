@@ -4,6 +4,7 @@ import '../models/task_list.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
 import '../theme/look.dart';
+import '../utils/platform.dart';
 import 'control_motion.dart';
 import 'surface_box.dart';
 
@@ -12,6 +13,7 @@ class ChatSendSurface extends StatelessWidget {
   final bool ready;
   final bool quiet;
   final bool flush;
+  final bool accentIcon;
   final Widget child;
 
   const ChatSendSurface({
@@ -19,6 +21,7 @@ class ChatSendSurface extends StatelessWidget {
     this.ready = false,
     this.quiet = false,
     this.flush = false,
+    this.accentIcon = false,
     required this.child,
   });
 
@@ -44,16 +47,21 @@ class ChatSendSurface extends StatelessWidget {
     }
     final look = Look.current;
     final custom = look.colourOf(surface, theme.brightness);
-    final accent = ready && custom == null ? theme.colorScheme.primary : null;
+    final accent = ready && !accentIcon && custom == null
+        ? theme.colorScheme.primary
+        : null;
     // Animate the stock accent. With effects, paint it as the surface's
     // fallback tint so it passes through the same pipeline as a custom colour.
     final tint = look.effectsSet(surface) ? accent : null;
-    final mark = custom == null
-        ? ready
-              ? theme.colorScheme.onPrimary
-              : quiet
-              ? p.muted
-              : p.text
+    final stockMark = ready
+        ? theme.colorScheme.onPrimary
+        : quiet
+        ? p.muted
+        : p.text;
+    final mark = ready && accentIcon
+        ? theme.colorScheme.primary
+        : custom == null
+        ? stockMark
         : ListStyle.markOn(Color.alphaBlend(custom, p.bg));
     return SurfaceBox(
       surface: surface,
@@ -74,4 +82,58 @@ class ChatSendSurface extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The solid paper plane used for Send on Linux and Android tablets.
+class ChatSendGlyph extends StatelessWidget {
+  final double size;
+
+  const ChatSendGlyph({super.key, this.size = 24});
+
+  static bool usesPlaneOf(BuildContext context) =>
+      onDesktop || MediaQuery.sizeOf(context).shortestSide >= 600;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = IconTheme.of(context);
+    final color = theme.color!;
+    return Center(
+      child: CustomPaint(
+        size: Size.square(size),
+        painter: _PaperPlane(color.withValues(alpha: color.a * theme.opacity!)),
+      ),
+    );
+  }
+}
+
+class _PaperPlane extends CustomPainter {
+  final Color color;
+
+  const _PaperPlane(this.color);
+
+  // The cutout follows the fold of the plane and shows the button underneath.
+  static final _shape = Path()
+    ..moveTo(3.9, 4.2)
+    ..lineTo(21.3, 11.4)
+    ..quadraticBezierTo(22.7, 12, 21.3, 12.6)
+    ..lineTo(3.9, 19.8)
+    ..quadraticBezierTo(2.4, 20.4, 3.1, 18.9)
+    ..lineTo(5.5, 13.4)
+    ..lineTo(15, 12)
+    ..lineTo(5.5, 10.6)
+    ..lineTo(3.1, 5.1)
+    ..quadraticBezierTo(2.4, 3.6, 3.9, 4.2)
+    ..close();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = size.width / 24;
+    canvas.save();
+    canvas.scale(scale);
+    canvas.drawPath(_shape, Paint()..color = color);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_PaperPlane oldDelegate) => oldDelegate.color != color;
 }
