@@ -2134,9 +2134,10 @@ class _RunReveal extends StatelessWidget {
   }
 }
 
-/// A run of tools as one line: how many, which, and how they went; a tap
-/// opens it to each.
+/// A tool run summarised by its count, names, and status. Tap to show details.
 class _RunHead extends StatelessWidget {
+  static const _collapsedWidth = 240.0;
+
   final List<ChatItem> items;
   final bool open;
   final ValueChanged<BuildContext> onTap;
@@ -2203,15 +2204,30 @@ class _RunHead extends StatelessWidget {
                 const SizedBox(width: 6),
                 if (compact)
                   Flexible(
-                    child: Text.rich(
-                      TextSpan(
+                    child: LayoutBuilder(
+                      builder: (_, box) => Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          TextSpan(text: count, style: countStyle),
-                          TextSpan(text: '  $which', style: toolsStyle),
+                          // Reserve room for the count, even when it wraps.
+                          ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: box.maxWidth),
+                            child: Text(count, style: countStyle),
+                          ),
+                          Flexible(
+                            child: Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                start: 8,
+                              ),
+                              child: Text(
+                                which,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: toolsStyle,
+                              ),
+                            ),
+                          ),
                         ],
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
                   )
                 else ...[
@@ -2247,7 +2263,15 @@ class _RunHead extends StatelessWidget {
         ),
       ),
     );
-    return compact ? Align(alignment: Alignment.centerLeft, child: card) : card;
+    return compact
+        ? Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _collapsedWidth),
+              child: card,
+            ),
+          )
+        : card;
   }
 }
 
