@@ -14,15 +14,14 @@ import java.io.File
 
 internal class UpdatesChannel(private val activity: Activity) {
     private var channel: MethodChannel? = null
-    private var updateRequested = false
+    private var updateRequested: Map<String, String>? = null
 
     fun readLaunch(intent: Intent) {
-        updateRequested = UpdateNotice.requested(intent)
+        updateRequested = UpdateNotice.request(intent)
     }
 
     fun open(intent: Intent): Boolean {
-        if (!UpdateNotice.requested(intent)) return false
-        updateRequested = true
+        updateRequested = UpdateNotice.request(intent) ?: return false
         channel?.invokeMethod("updateRequested", null)
         return true
     }
@@ -47,8 +46,8 @@ internal class UpdatesChannel(private val activity: Activity) {
             }
             "takeUpdateAction" -> {
                 val requested = updateRequested
-                updateRequested = false
-                if (UpdateNotice.requested(activity.intent)) {
+                updateRequested = null
+                if (UpdateNotice.request(activity.intent) != null) {
                     activity.intent.setComponent(ComponentName(activity, MainActivity::class.java))
                 }
                 result.success(requested)

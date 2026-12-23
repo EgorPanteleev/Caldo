@@ -14,6 +14,7 @@ import java.io.File
 /** Posts one notification per release, whether pushed or received on the stream. */
 internal object UpdateNotice {
     private const val ACTION_ALIAS = "com.igor.caldo.UpdateAction"
+    private const val RELEASE_ACTION = "$ACTION_ALIAS."
     private const val NAME = "caldo-update-check"
     private const val NOTICE_ID = 1
     private const val LAST_VERSION = "version"
@@ -81,7 +82,12 @@ internal object UpdateNotice {
         NotificationManagerCompat.from(context).cancel(NOTICE_TAG, NOTICE_ID)
     }
 
-    fun requested(intent: Intent): Boolean = intent.component?.className == ACTION_ALIAS
+    fun request(intent: Intent): Map<String, String>? {
+        if (intent.component?.className != ACTION_ALIAS) return null
+        val version = intent.action?.takeIf { it.startsWith(RELEASE_ACTION) }
+            ?.removePrefix(RELEASE_ACTION)
+        return if (version.isNullOrEmpty()) emptyMap() else mapOf("version" to version)
+    }
 
     /** Both delivery paths publish on the main thread so a release only rings once. */
     fun publish(context: Context, notice: Map<*, *>) {
@@ -114,7 +120,9 @@ internal object UpdateNotice {
         }
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        val action = Intent()
+        // Give each release its own PendingIntent identity so a replacement
+        // notification cannot change the version carried by an earlier tap.
+        val action = Intent("$RELEASE_ACTION$version")
             .setComponent(ComponentName(context, ACTION_ALIAS))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val notification = NotificationCompat.Builder(context, SelfUpdate.CHANNEL_ID)
