@@ -65,7 +65,6 @@ void main() {
       'initialize reminders',
       'refresh agenda',
       'enable updates',
-      'check updates',
       'enable account',
       'enable dispatches',
       'sweep attachments',
@@ -145,5 +144,4 @@ AppStartup _app(
     await sweep?.call();
   },
   refreshAgenda: () => calls.add('refresh agenda'),
-  checkUpdates: () => calls.add('check updates'),
 );

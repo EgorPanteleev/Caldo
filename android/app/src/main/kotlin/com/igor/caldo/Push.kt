@@ -35,7 +35,11 @@ class PushService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        Push.show(this, message.data)
+        if (message.data["kind"] == "release") {
+            Push.showRelease(this, message.data)
+        } else {
+            Push.show(this, message.data)
+        }
     }
 }
 
@@ -63,6 +67,7 @@ object Push {
             }
     }
 
+    private const val RELEASE_TOPIC = "caldo-releases-v1"
     private const val CHANNEL = "caldo_agents"
     private const val ID = 1
     const val EXTRA_OPEN_CHAT = "com.igor.caldo.OPEN_CHAT"
@@ -75,6 +80,15 @@ object Push {
     @Volatile var inFront = false
 
     private val main = Handler(Looper.getMainLooper())
+
+    fun keepReleaseAnnouncements(context: Context) {
+        if (FirebaseApp.getApps(context).isEmpty()) return
+        FirebaseMessaging.getInstance().subscribeToTopic(RELEASE_TOPIC)
+    }
+
+    fun showRelease(context: Context, data: Map<String, String>) {
+        main.post { UpdateNotice.receive(context.applicationContext, data) }
+    }
 
     /**
      * This phone's token and name, for Dart to keep on the server, or null

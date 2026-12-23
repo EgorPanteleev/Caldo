@@ -51,81 +51,6 @@ Future<void> _lifecycle(AppLifecycleState state) async {
       );
 }
 
-Timer _enableUpdates(Updates updates) {
-  late final Timer timer;
-  runZoned(
-    updates.enable,
-    zoneSpecification: ZoneSpecification(
-      createPeriodicTimer: (_, parent, zone, duration, callback) =>
-          timer = parent.createPeriodicTimer(zone, duration, callback),
-    ),
-  );
-  return timer;
-}
-
-class _ReleaseClient extends Fake implements HttpClient {
-  _ReleaseClient(this.replies);
-
-  final Map<Uri, Object> replies;
-  final nextReplies = <Object>[];
-  final requests = <_ReleaseRequest>[];
-
-  @override
-  Duration? connectionTimeout;
-
-  @override
-  Future<HttpClientRequest> getUrl(Uri url) async {
-    final request = _ReleaseRequest(
-      url,
-      nextReplies.isNotEmpty ? nextReplies.removeAt(0) : replies[url],
-    );
-    requests.add(request);
-    return request;
-  }
-
-  @override
-  void close({bool force = false}) {}
-}
-
-class _ReleaseRequest extends Fake implements HttpClientRequest {
-  _ReleaseRequest(this.url, this.reply);
-
-  final Uri url;
-  final Object? reply;
-
-  @override
-  final _RequestHeaders headers = _RequestHeaders();
-
-  @override
-  Future<HttpClientResponse> close() async => _ReleaseResponse(reply);
-}
-
-class _RequestHeaders extends Fake implements HttpHeaders {
-  final values = <String, Object>{};
-
-  @override
-  void set(String name, Object value, {bool preserveHeaderCase = false}) {
-    values[name] = value;
-  }
-}
-
-class _ReleaseResponse extends StreamView<List<int>>
-    implements HttpClientResponse {
-  _ReleaseResponse(Object? reply)
-    : statusCode = switch (reply) {
-        int status => status,
-        null => HttpStatus.notFound,
-        _ => HttpStatus.ok,
-      },
-      super(Stream.value(utf8.encode(jsonEncode(reply))));
-
-  @override
-  final int statusCode;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -211,54 +136,38 @@ void main() {
     expect(update?.file, Uri.parse('https://example.invalid/fallback.apk'));
   });
 
-  test('foreground checks and notifications share release selection', () async {
-    const releases =
-        'https://api.github.com/repos/EgorPanteleev/Caldo/releases';
-    final recent = Uri.parse('$releases?per_page=20');
-    final client = _ReleaseClient({
-      recent: [
-        _release(
-          'v2.52.0',
-          body: 'Calendrier amélioré',
-          files: ['Caldo-universal.apk', 'Caldo-arm64.apk'],
-        ),
-        _release('v2.51.1', body: '<!-- priority: high -->\nA skipped fix'),
-        _release('v2.51.0', body: 'Installed already'),
-      ],
-    });
-
+  test('the notification action waits for the server announcement', () async {
     SharedPreferences.setMockInitialValues({});
-    const channel = _updatesChannel;
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     await _lifecycle(AppLifecycleState.resumed);
-    addTearDown(() => _lifecycle(AppLifecycleState.detached));
     final dir = Directory.systemTemp.createTempSync('caldo-update-test-');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    final info = {'version': '2.51.0+42', 'abi': 'arm64-v8a', 'dir': dir.path};
-    var pendingAction = false;
+    final apk = File('${dir.path}/Caldo-2.52.0.apk')..createSync();
+    final announcements = StreamController<List<dynamic>>();
+    final updates = Updates.forTesting(() => announcements.stream);
     final notices = <Map>[];
-    final installs = <String>[];
+    final installed = Completer<String>();
+    var pendingAction = true;
+
     messenger.setMockMethodCallHandler(_downloadsChannel, (call) async {
       switch (call.method) {
         case 'current':
           return null;
         case 'begin':
-          final version = call.arguments['version'];
-          final file = File('${dir.path}/Caldo-$version.apk');
-          expect(file.existsSync(), isTrue);
-          return {'path': file.path};
+          expect(call.arguments['version'], '2.52.0');
+          expect(
+            call.arguments['url'],
+            'https://example.com/v2.52.0/Caldo-arm64.apk',
+          );
+          return {'path': apk.path};
         default:
           fail('Unexpected download method ${call.method}');
       }
     });
-    addTearDown(
-      () => messenger.setMockMethodCallHandler(_downloadsChannel, null),
-    );
-    messenger.setMockMethodCallHandler(channel, (call) async {
+    messenger.setMockMethodCallHandler(_updatesChannel, (call) async {
       switch (call.method) {
         case 'info':
-          return info;
+          return {'version': '2.51.0+42', 'abi': 'arm64-v8a', 'dir': dir.path};
         case 'updateNotice':
           notices.add(call.arguments as Map);
           return null;
@@ -267,132 +176,108 @@ void main() {
           pendingAction = false;
           return requested;
         case 'install':
-          installs.add(call.arguments['path'] as String);
+          installed.complete(call.arguments['path'] as String);
           return 'started';
         default:
           fail('Unexpected update method ${call.method}');
       }
     });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-
-    final updates = Updates.instance;
-    addTearDown(() {
-      updates.available.value = updates.offered.value = null;
-      channel.setMethodCallHandler(null);
+    addTearDown(() async {
+      updates.stopListening();
+      await announcements.close();
+      await _lifecycle(AppLifecycleState.detached);
+      messenger.setMockMethodCallHandler(_updatesChannel, null);
+      messenger.setMockMethodCallHandler(_downloadsChannel, null);
+      apk.deleteSync();
+      dir.deleteSync();
     });
 
-    await HttpOverrides.runZoned(() async {
-      expect(await updates.check(), UpdateCheck.failed);
-      await updates.look();
-      expect(client.requests, isEmpty);
+    updates.enable();
+    await updates.takeNotificationAction();
+    expect(installed.isCompleted, isFalse);
+    announcements.add([
+      _release('v2.52.0', body: 'Calendrier amélioré'),
+      _release('v2.51.1', body: '<!-- priority: high -->\nA skipped fix'),
+    ]);
 
-      runZoned(
-        updates.enable,
-        zoneSpecification: ZoneSpecification(
-          createPeriodicTimer: (_, parent, zone, duration, callback) {
-            final timer = parent.createPeriodicTimer(zone, duration, callback);
-            addTearDown(timer.cancel);
-            return timer;
-          },
-        ),
-      );
-      await updates.look();
-      await updates.look();
-      expect(client.requests.map((request) => request.url), [recent]);
-      expect(client.requests.single.headers.values, {
-        HttpHeaders.userAgentHeader: 'Caldo',
-        HttpHeaders.acceptHeader: 'application/vnd.github+json',
+    expect(await installed.future, apk.path);
+    final update = updates.offered.value!;
+    expect(updates.available.value, same(update));
+    expect(update.version, '2.52.0');
+    expect(update.notes.map((note) => (note.version, note.text)), [
+      ('2.52.0', 'Calendrier amélioré'),
+      ('2.51.1', 'A skipped fix'),
+    ]);
+    expect(update.urgent, isTrue);
+    expect(notices.single['version'], '2.52.0');
+    expect(notices.single['action'], 'Update');
+  });
+
+  test(
+    'a broken stream keeps the offer and reconnects only when visible',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final streams = <StreamController<List<dynamic>>>[];
+      final reconnected = Completer<void>();
+      final initial = Completer<void>();
+      final withdrawn = Completer<void>();
+      final updates = Updates.forTesting(() {
+        final stream = StreamController<List<dynamic>>();
+        streams.add(stream);
+        if (streams.length == 2) reconnected.complete();
+        return stream.stream;
+      });
+      messenger.setMockMethodCallHandler(_downloadsChannel, (_) async => null);
+      messenger.setMockMethodCallHandler(_updatesChannel, (call) async {
+        switch (call.method) {
+          case 'info':
+            return {'version': '2.51.0', 'abi': 'arm64-v8a'};
+          case 'updateNotice':
+            final notice = call.arguments as Map;
+            if (notice['version'] == null) {
+              withdrawn.complete();
+            } else {
+              initial.complete();
+            }
+            return null;
+          default:
+            throw StateError('Unexpected update method ${call.method}');
+        }
+      });
+      addTearDown(() async {
+        updates.stopListening();
+        for (final stream in streams) {
+          await stream.close();
+        }
+        await _lifecycle(AppLifecycleState.detached);
+        messenger.setMockMethodCallHandler(_updatesChannel, null);
+        messenger.setMockMethodCallHandler(_downloadsChannel, null);
       });
 
-      final update = updates.offered.value!;
-      expect(updates.available.value, same(update));
-      expect(update.version, '2.52.0');
-      expect(
-        update.file,
-        Uri.parse('https://example.com/v2.52.0/Caldo-arm64.apk'),
-      );
-      expect(update.notes.map((note) => (note.version, note.text)), [
-        ('2.52.0', 'Calendrier amélioré'),
-        ('2.51.1', 'A skipped fix'),
-      ]);
-      expect(update.urgent, isTrue);
-      expect(notices.single['version'], '2.52.0');
-      expect(notices.single['action'], 'Update');
-      expect(await Updates.backgroundNotice(info), notices.single);
+      await _lifecycle(AppLifecycleState.resumed);
+      updates.enable();
+      streams.single.add([_release('v2.52.0')]);
+      await initial.future;
+      expect(updates.offered.value?.version, '2.52.0');
+      final offer = updates.offered.value;
+      streams.single.addError(const HttpException('offline'));
+      await streams.single.close();
+      expect(updates.offered.value, same(offer));
+      await reconnected.future.timeout(const Duration(seconds: 5));
 
-      // The app can open without an action, or be launched by the button
-      // during the normal delay between release checks.
-      final apk = File('${dir.path}/Caldo-2.52.0.apk')..createSync();
-      await updates.takeNotificationAction();
-      expect(installs, isEmpty);
-
-      final releasesBeforeFailure = client.replies.remove(recent)!;
-      pendingAction = true;
-      await updates.takeNotificationAction();
-      expect(installs, isEmpty);
-      expect(updates.available.value, same(update));
-      expect(notices, hasLength(1));
-      client.replies[recent] = releasesBeforeFailure;
-
-      pendingAction = true;
-      await updates.takeNotificationAction();
-      expect(installs, [apk.path]);
-      expect(updates.hitch.value, isNull);
-
-      pendingAction = true;
-      await messenger.handlePlatformMessage(
-        channel.name,
-        channel.codec.encodeMethodCall(const MethodCall('updateRequested')),
-        (_) {},
-      );
-      expect(installs, [apk.path, apk.path]);
-
-      // A stale notification must never start an install after a release
-      // is removed. An empty notice tells Android to clear it.
-      client.replies[recent] = [];
-      pendingAction = true;
-      await updates.takeNotificationAction();
-      expect(installs, [apk.path, apk.path]);
-      expect(notices.last, isEmpty);
+      await _lifecycle(AppLifecycleState.paused);
+      expect(streams.last.hasListener, isFalse);
+      expect(streams, hasLength(2));
+      await _lifecycle(AppLifecycleState.resumed);
+      expect(streams, hasLength(3));
+      streams.last.add([]);
+      await withdrawn.future;
       expect(updates.offered.value, isNull);
-
-      // Settings bypasses the automatic gap, but joins an active check.
-      final beforeManual = client.requests.length;
-      final automatic = updates.look(force: true);
-      expect(await updates.check(), UpdateCheck.current);
-      expect(await automatic, isNull);
-      expect(client.requests, hasLength(beforeManual + 1));
-
-      // A transient server failure gets one retry. A compatible new
-      // release found that way is offered through the normal prompt.
-      client.nextReplies.add(HttpStatus.serviceUnavailable);
-      client.replies[recent] = [_release('v2.53.0')];
-      expect(await updates.check(), UpdateCheck.available);
-      final recovered = updates.available.value!;
-      expect(recovered.version, '2.53.0');
-      expect(client.requests, hasLength(beforeManual + 3));
-
-      for (final failure in [
-        HttpStatus.tooManyRequests,
-        {'message': 'Invalid response'},
-        [null],
-      ]) {
-        final beforeFailure = client.requests.length;
-        client.replies[recent] = failure;
-        expect(await updates.check(), UpdateCheck.failed);
-        expect(client.requests, hasLength(beforeFailure + 1));
-        expect(updates.available.value, same(recovered));
-        expect(updates.offered.value, same(recovered));
-        expect(notices.last['version'], '2.53.0');
-      }
-
-      final beforeOutage = client.requests.length;
-      client.replies[recent] = HttpStatus.serviceUnavailable;
-      expect(await updates.check(), UpdateCheck.failed);
-      expect(client.requests, hasLength(beforeOutage + 2));
-      expect(updates.available.value, same(recovered));
-    }, createHttpClient: (_) => client);
-  });
+      expect(updates.available.value, isNull);
+    },
+  );
 
   testWidgets('a hidden app leaves the transfer with Android', (tester) async {
     final updates = Updates.forTesting();
@@ -504,7 +389,7 @@ void main() {
           _updatesChannel.setMethodCallHandler(null);
         });
         await _lifecycle(AppLifecycleState.paused);
-        final timer = _enableUpdates(updates);
+        updates.enable();
         try {
           await tester.pump();
           if (alreadyInstalled) {
@@ -514,7 +399,6 @@ void main() {
             return;
           }
           expect(calls, ['current', 'info']);
-          expect(await updates.check(), UpdateCheck.busy);
           expect(updates.offered.value?.notes.single.text, 'A fix');
           expect(updates.offered.value?.urgent, isFalse);
 
@@ -531,7 +415,7 @@ void main() {
           expect(updates.progress.value, isNull);
           expect(updates.hitch.value, InstallHitch.allow);
         } finally {
-          timer.cancel();
+          updates.stopListening();
         }
       },
     );
@@ -596,7 +480,7 @@ void main() {
     expect(polled, [1]);
 
     active = 2;
-    final timer = _enableUpdates(replacement);
+    replacement.enable();
     try {
       await tester.pump();
       expect(replacement.progress.value, 0.25);
@@ -613,7 +497,7 @@ void main() {
       expect(cleared, [1, 2]);
       expect(replacement.hitch.value, isNull);
     } finally {
-      timer.cancel();
+      replacement.stopListening();
     }
   });
 

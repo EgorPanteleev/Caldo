@@ -81,11 +81,28 @@ Automatic backups continue to write JSON with attachment details. Restore accept
 
 **Copy from backup** adds groups and tasks to the signed-in account after showing its login, server and the copy scope. First sync the destination account on an installation that belongs to it. Then the copy can be made offline while signed in. Copied rows and bundled attachments within the sync size limit receive new identities. Vault data, completion history, special days, agent assignments and settings stay out of the copy. A completed copy of the same content is recorded locally so retrying it does not duplicate tasks. Restoring a snapshot that removes the copy lets you copy the backup again.
 
+## Update announcements
+
+Publishing a stable GitHub release runs **Announce release**. The workflow retains the current Android and Linux offers in Firebase Realtime Database and sends an Android push. Caldo listens while visible and receives the latest announcement on reconnect. The publisher keeps the latest release for each asset even when newer releases ship for other platforms. Versions, notes and asset digests come from GitHub Releases. Installers still download the APK and Linux archive from GitHub.
+
+Set up the announcement service before shipping a build that uses it.
+
+1. Create a dedicated Realtime Database in project `caldo-87b60`. The app defaults to `https://caldo-87b60-default-rtdb.firebaseio.com/updates/v1.json`. If Firebase assigns a different URL, pass its full `/updates/v1.json` URL with `--dart-define=CALDO_RELEASE_STREAM=...` when building both platforms. Apply [the release database rules](tool/releases/database.rules.json) to this announcement database.
+2. Configure [Workload Identity Federation](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-google-cloud-platform) for a dedicated publisher service account. Restrict its trust to the Caldo repository's immutable repository ID and `.github/workflows/announce-release.yml` on release events or a manual run from `master`. Give the publisher the Realtime Database and FCM permissions in [Firebase IAM](https://firebase.google.com/docs/projects/iam/roles-predefined-product). The product roles are `roles/firebasedatabase.admin` and `roles/firebasecloudmessaging.admin`.
+3. Set repository variables `CALDO_RELEASE_DATABASE` to the database root URL, `CALDO_RELEASE_IDENTITY_PROVIDER` to the Workload Identity Provider resource name, and `CALDO_RELEASE_SERVICE_ACCOUNT` to the publisher service account email. Run **Announce release** from `master` after merging to seed the current releases. The workflow can be rerun after a failure and always rebuilds from the current GitHub releases.
+4. Verify that the retained announcement streams to a running build and that a subscribed Android build receives its notification in the background. The first push-enabled build is still delivered through the previous app's GitHub checker.
+
+The publisher tests exercise release selection, platform fallback, and write-before-push ordering.
+
+```sh
+python3 -B -m unittest discover -s tool/releases -p '*_test.py'
+```
+
 ## Linux updater
 
 The in-app updater verifies the SHA-256 digest published in the official GitHub release asset metadata before extracting the Linux archive. Python 3 and a filesystem that supports Linux atomic directory exchange are needed for self-update. The launcher can recover an interrupted update on the next launch. Caldo keeps the previous bundle and a SQLite snapshot until the candidate opens SQLite and acknowledges its first rendered frame. A failed trial restores both before opening the previous version. Sync, attachment cleanup and automatic backups start after the durable startup confirmation.
 
-Keep the existing `Caldo-linux-x64.tar.gz` asset name and `caldo/` archive root for the first compatible release. The public `caldo` launcher now runs `caldo-bin`. An earlier installed updater can accept this bundle using its existing install path. Rollback and digest verification apply to subsequent updates initiated by the compatible build. Release assets without SHA-256 metadata or the recovery launcher open the official release page for manual download. The SHA-256 metadata binds the download to the asset published on GitHub through the official release API.
+Keep the existing `Caldo-linux-x64.tar.gz` asset name and `caldo/` archive root for the first compatible release. The public `caldo` launcher now runs `caldo-bin`. An earlier installed updater can accept this bundle using its existing install path. Rollback and digest verification apply to subsequent updates initiated by the compatible build. Release assets without SHA-256 metadata or the recovery launcher open the official release page for manual download. The SHA-256 metadata binds the download to the asset published on GitHub through the release publisher.
 
 The Linux updater fixtures use temporary bundles and databases.
 

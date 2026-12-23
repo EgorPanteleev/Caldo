@@ -17,11 +17,11 @@ internal class UpdatesChannel(private val activity: Activity) {
     private var updateRequested = false
 
     fun readLaunch(intent: Intent) {
-        updateRequested = UpdateCheck.requested(intent)
+        updateRequested = UpdateNotice.requested(intent)
     }
 
     fun open(intent: Intent): Boolean {
-        if (!UpdateCheck.requested(intent)) return false
+        if (!UpdateNotice.requested(intent)) return false
         updateRequested = true
         channel?.invokeMethod("updateRequested", null)
         return true
@@ -40,15 +40,15 @@ internal class UpdatesChannel(private val activity: Activity) {
 
     private fun call(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "info" -> result.success(UpdateCheck.info(activity.applicationContext))
+            "info" -> result.success(UpdateNotice.info(activity.applicationContext))
             "updateNotice" -> {
-                UpdateCheck.publish(activity.applicationContext, call.arguments as Map<*, *>)
+                UpdateNotice.publish(activity.applicationContext, call.arguments as Map<*, *>)
                 result.success(null)
             }
             "takeUpdateAction" -> {
                 val requested = updateRequested
                 updateRequested = false
-                if (UpdateCheck.requested(activity.intent)) {
+                if (UpdateNotice.requested(activity.intent)) {
                     activity.intent.setComponent(ComponentName(activity, MainActivity::class.java))
                 }
                 result.success(requested)
