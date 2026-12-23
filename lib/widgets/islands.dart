@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
 import 'control_motion.dart';
+import 'desk.dart';
 import 'surface_box.dart';
 import 'surface_places.dart';
 
@@ -105,6 +106,9 @@ class Island extends StatelessWidget {
     Widget track = SurfaceBox(
       surface: surface,
       radius: shape,
+      // Wide Schedule and Agents lay their tracks directly over the opaque
+      // screen, so the tint and dimming can be painted after the blur.
+      opaqueBackdrop: _track && onGround && Desk.wideOf(context),
       // Tabs run out under the round ends rather than past them.
       child: ClipRRect(borderRadius: shape, child: contents),
     );

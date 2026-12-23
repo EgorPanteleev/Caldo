@@ -293,26 +293,37 @@ class PhoneWide extends StatelessWidget {
     final width = on ? PhoneWide.width : double.infinity;
     return _WindowGround(
       colour: SurfaceBox.groundColourOf(context),
-      child: SurfaceBox(
-        colour: AppTheme.of(context).bg,
-        child: Center(
-          // The menu slides in from beyond the app's edge, and stays beyond
-          // it until it does.
-          child: ClipRect(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: width),
-              child: MediaQuery(
-                data: media.copyWith(
-                  size: Size(
-                    media.size.width < width ? media.size.width : width,
-                    media.size.height,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          // Each route already paints its own Screens surface. The outer
+          // ground is visible only when the phone column leaves gutters.
+          if (media.size.width > width)
+            Positioned.fill(
+              child: SurfaceBox(
+                colour: AppTheme.of(context).bg,
+                child: const SizedBox.expand(),
+              ),
+            ),
+          Center(
+            // The menu slides in from beyond the app's edge, and stays beyond
+            // it until it does.
+            child: ClipRect(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: width),
+                child: MediaQuery(
+                  data: media.copyWith(
+                    size: Size(
+                      media.size.width < width ? media.size.width : width,
+                      media.size.height,
+                    ),
                   ),
+                  child: child,
                 ),
-                child: child,
               ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }

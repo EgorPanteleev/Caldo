@@ -5,7 +5,10 @@ import 'package:caldo/theme/effect_tiles.dart' show EffectTiles;
 import 'package:caldo/theme/effect_composition.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
+import 'package:caldo/theme/look_preset.dart';
+import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/glass.dart';
+import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/sliver_surface.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/task_card.dart';
@@ -491,6 +494,46 @@ void main() {
     expect(filters.map((f) => f.filter), [first, second]);
     expect(filters.first.backdropGroupKey, isNotNull);
     expect(filters.last.backdropGroupKey, isNull);
+  });
+
+  testWidgets('Midnight Glass paints the wide track tint over a plain blur', (
+    tester,
+  ) async {
+    final look = LookPreset.builtIn
+        .singleWhere((preset) => preset.name == 'Midnight Glass')
+        .look;
+    final ratio = tester.view.devicePixelRatio;
+    final run = look.effectsOf(Surface.islands);
+    final plainBlur = run.last.withValue('brightness', 1.0);
+    for (final wide in [false, true]) {
+      await pumpIn(
+        tester,
+        look,
+        () => Desk(
+          wide: wide,
+          child: const Center(
+            child: Island(onGround: true, child: SizedBox(width: 120)),
+          ),
+        ),
+      );
+      final filter = tester.widget<BackdropFilter>(
+        find.descendant(
+          of: find.byType(Island),
+          matching: find.byType(BackdropFilter),
+        ),
+      );
+      expect(
+        filter.filter,
+        isIn([
+          for (var i = 0; i < 8; i++)
+            Effects.stages(
+              wide ? [plainBlur] : run,
+              ratio: ratio,
+              blurShare: Effects.apart(i),
+            ).single,
+        ]),
+      );
+    }
   });
 
   testWidgets('the header blur fades continuously across sigma two', (
