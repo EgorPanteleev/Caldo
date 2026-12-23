@@ -39,7 +39,7 @@ class TasksScreen extends StatefulWidget {
 }
 
 class _TasksScreenState extends State<TasksScreen> {
-  static const _columnWidth = 900.0;
+  static const _columnWidth = 1000.0;
   final _scroll = ScrollController();
   final _quickAdd = TextEditingController();
 
@@ -402,6 +402,8 @@ class _RunOfDays extends StatefulWidget {
 }
 
 class _RunOfDaysState extends State<_RunOfDays> {
+  static const _panelMargin = EdgeInsets.fromLTRB(4, 0, 4, 8);
+
   // A key on each heading, and on the footnote. They are how a card being
   // carried finds which run it is over, and they are the only rows that can
   // do the job: a row that can be dragged is lifted clean out of the list
@@ -594,17 +596,12 @@ class _RunOfDaysState extends State<_RunOfDays> {
           child: KeyedSubtree(key: _anchorOf(run.id), child: run.heading()),
         ),
       );
-      final fixed = fixedCards(
-        run.day ?? dayOf(DateTime.now()),
-        run.holidays,
-        run.events,
-        schedule: true,
-      );
-      if (fixed.isNotEmpty) {
+      if (run.events.isNotEmpty) {
         slivers.add(
           SliverList.builder(
-            itemCount: fixed.length,
-            itemBuilder: (context, h) => fixed[h],
+            itemCount: run.events.length,
+            itemBuilder: (context, index) =>
+                EventCard(event: run.events[index], day: run.day!),
           ),
         );
       }
@@ -614,20 +611,28 @@ class _RunOfDaysState extends State<_RunOfDays> {
       // above the line until its tick is over and it slides down.
       final open = run.data.openCount;
       _openCounts[run.id] = open;
-      if (run.tasks.isEmpty) continue;
+      if (run.tasks.isEmpty && run.holidays.isEmpty) continue;
       slivers.add(
         SliverPadding(
           key: ValueKey(('schedule-panel', run.id)),
-          padding: TaskCard.scheduleMargin,
+          padding: _panelMargin,
           sliver: SliverSurface(
             surface: Surface.panel,
             colour: widget.panel,
             radius: BorderRadius.circular(TaskCard.radius),
-            // Both lists stay lazy and keep their own reorder targets.
+            // Holidays sit above the reorder targets of both task lists.
             sliver: SliverPadding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               sliver: SliverMainAxisGroup(
                 slivers: [
+                  if (run.holidays.isNotEmpty)
+                    SliverList.builder(
+                      itemCount: run.holidays.length,
+                      itemBuilder: (context, index) => HolidayCard(
+                        holiday: run.holidays[index],
+                        schedule: true,
+                      ),
+                    ),
                   if (open > 0) _section(context, run, 0, open, run.id),
                   if (open > 0 && open < run.tasks.length)
                     SliverToBoxAdapter(

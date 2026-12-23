@@ -55,6 +55,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'support/fake_server.dart';
@@ -276,8 +277,9 @@ void main() {
   });
 
   testWidgets(
-    'Schedule gives a special day its own full-width task-like card',
+    'Schedule draws special days and tasks as rows on the same wide panel',
     (tester) async {
+      await initializeDateFormatting();
       final provider = await pumpScreen(
         tester,
         const TasksScreen(),
@@ -302,21 +304,22 @@ void main() {
         of: holidayTitle,
         matching: find.byType(HolidayCard),
       );
-      final holidayFace = find.descendant(
-        of: holiday,
-        matching: find.byType(CardGlass),
-      );
       final taskRow = find.ancestor(
         of: taskTitle,
         matching: find.byType(TaskCard),
       );
-      final holidayRect = tester.getRect(holidayFace);
+      SliverSurface panelOf(Finder row) => tester.widget(
+        find.ancestor(of: row, matching: find.byType(SliverSurface)),
+      );
+      final holidayRect = tester.getRect(holiday);
       final taskRect = tester.getRect(taskRow);
-      expect(holidayRect.left, 8);
-      expect(holidayRect.right, narrow.width / 3 - 8);
+      expect(panelOf(holiday), same(panelOf(taskRow)));
+      expect(find.byType(CardGlass), findsNothing);
+      expect(holidayRect.left, 4);
+      expect(holidayRect.right, narrow.width / 3 - 4);
       expect(holidayRect.left, taskRect.left);
       expect(holidayRect.right, taskRect.right);
-      expect(holidayRect.bottom, lessThan(taskRect.top));
+      expect(holidayRect.bottom, taskRect.top);
       expect(
         tester.getTopLeft(holidayTitle).dx,
         tester.getTopLeft(taskTitle).dx,
@@ -332,9 +335,54 @@ void main() {
         find.descendant(of: holiday, matching: find.byKey(taskCardTickKey)),
         findsNothing,
       );
+      Finder stripeOf(Finder row) =>
+          find.descendant(of: row, matching: find.byKey(taskCardStripeKey));
+      final stripe = stripeOf(holiday);
+      expect(tester.getSize(stripe), tester.getSize(stripeOf(taskRow)));
+      expect(
+        tester.getTopRight(stripe).dx,
+        tester.getTopRight(stripeOf(taskRow)).dx,
+      );
+      expect(
+        (tester.widget<AnimatedContainer>(stripe).decoration as BoxDecoration)
+            .color,
+        tester.widget<HolidayCard>(holiday).holiday.color,
+      );
+      await tester.tap(holidayTitle);
+      await tester.pumpAndSettle();
+      expect(find.text('Edit special day'), findsOneWidget);
       await drainDatabase(tester);
     },
   );
+
+  testWidgets('Schedule draws a day panel for a special day by itself', (
+    tester,
+  ) async {
+    final provider = await pumpScreen(tester, const TasksScreen());
+    final tomorrow = addDays(dayOf(DateTime.now()), 1);
+    await tester.runAsync(
+      () => provider.addSpecialDay(
+        SpecialDay(
+          name: 'Team anniversary',
+          month: tomorrow.month,
+          day: tomorrow.day,
+          createdAt: 0,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final panel = find.ancestor(
+      of: find.text('Team anniversary'),
+      matching: find.byType(SliverSurface),
+    );
+    expect(tester.widget<SliverSurface>(panel).surface, Surface.panel);
+    expect(
+      find.descendant(of: panel, matching: find.byType(TaskCard)),
+      findsNothing,
+    );
+    await drainDatabase(tester);
+  });
 
   testWidgets(
     'Schedule paints Panels with the configured opacity and effects',
