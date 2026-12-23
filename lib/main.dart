@@ -343,12 +343,15 @@ class _WindowGroundState extends State<_WindowGround> {
 
   void _sync() {
     if (!onDesktop) return;
-    final colour = widget.colour;
+    final ground = HSLColor.fromColor(widget.colour);
+    final strip = ground.withLightness((ground.lightness + 0.035).clamp(0, 1));
+    final argb = strip.toColor().toARGB32();
+    // At this luminance black and white have equal contrast against the strip.
+    final lightControls = Color(argb).computeLuminance() <= 0.179;
     unawaited(
       Desktop.setWindowGround(
-        rgb: colour.toARGB32() & 0xFFFFFF,
-        lightControls:
-            ThemeData.estimateBrightnessForColor(colour) == Brightness.dark,
+        rgb: argb & 0xFFFFFF,
+        lightControls: lightControls,
       ),
     );
   }
