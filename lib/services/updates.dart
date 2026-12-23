@@ -210,18 +210,21 @@ class Updates with WidgetsBindingObserver {
 
   Future<void> _takeAnnouncedUpdate() async {
     final requested = _requestedVersion;
-    final update = _announced;
     final revision = _announcementRevision;
     if (requested == null ||
         revision == null ||
-        revision < (_requestedRevision ?? 0) ||
+        revision < (_requestedRevision ?? 0)) {
+      return;
+    }
+    // A current catalog also resolves a tap when its release was withdrawn.
+    _requestedVersion = null;
+    _requestedRevision = null;
+    final update = _announced;
+    if (_starting ||
         update == null ||
         ReleaseCatalog.isNewer(requested, than: update.version)) {
       return;
     }
-    _requestedVersion = null;
-    _requestedRevision = null;
-    if (_starting) return;
     offered.value = update;
     await start(update);
   }

@@ -343,7 +343,12 @@ void main() {
         await handled.future.timeout(const Duration(seconds: 5));
       }
       expect(downloads, isEmpty);
-      announcements.add(ReleasePublication(2, [_release('v2.52.0')]));
+      announcements.add(
+        ReleasePublication(
+          2,
+          initialCatalog?.isEmpty == true ? [] : [_release('v2.52.0')],
+        ),
+      );
       await staleNotice.future.timeout(const Duration(seconds: 5));
       await Future<void>.delayed(Duration.zero);
       expect(downloads, isEmpty);
@@ -370,6 +375,68 @@ void main() {
       expect(notices.last['version'], arrivingVersion);
       expect(notices.last['revision'], '3');
       expect(notices.last['action'], 'Update');
+    });
+  }
+
+  for (final (label, releases, confirmedVersion) in [
+    ('a withdrawal', <Object>[], null),
+    ('an older compatible offer', [_release('v2.51.9')], '2.51.9'),
+  ]) {
+    test('Update consumes the tap when the catalog confirms $label', () async {
+      SharedPreferences.setMockInitialValues({});
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      await _lifecycle(AppLifecycleState.resumed);
+      final announcements = StreamController<ReleasePublication>();
+      final updates = Updates.forTesting(() => announcements.stream);
+      final installCalls = <String>[];
+      var received = Completer<void>();
+
+      messenger.setMockMethodCallHandler(_downloadsChannel, (call) async {
+        if (call.method == 'current') return null;
+        expect(call.method, 'begin');
+        installCalls.add('begin');
+        return {'path': '/cache/updates/Caldo-2.53.0.apk'};
+      });
+      messenger.setMockMethodCallHandler(_updatesChannel, (call) async {
+        switch (call.method) {
+          case 'info':
+            return {'version': '2.51.0', 'abi': 'arm64-v8a'};
+          case 'updateNotice':
+            received.complete();
+            return null;
+          case 'takeUpdateAction':
+            return {'version': '2.52.0', 'revision': '3'};
+          case 'install':
+            installCalls.add('install');
+            return 'started';
+          default:
+            fail('Unexpected update method ${call.method}');
+        }
+      });
+      addTearDown(() async {
+        updates.stopListening();
+        await announcements.close();
+        await _lifecycle(AppLifecycleState.detached);
+        messenger.setMockMethodCallHandler(_updatesChannel, null);
+        messenger.setMockMethodCallHandler(_downloadsChannel, null);
+      });
+
+      Future<void> announce(ReleasePublication publication) async {
+        received = Completer<void>();
+        announcements.add(publication);
+        await received.future.timeout(const Duration(seconds: 5));
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      updates.enable();
+      await updates.takeNotificationAction();
+      await announce(const ReleasePublication(2, []));
+      await announce(ReleasePublication(4, releases));
+      expect(updates.offered.value?.version, confirmedVersion);
+      await announce(ReleasePublication(5, [_release('v2.53.0')]));
+      expect(updates.offered.value?.version, '2.53.0');
+      expect(installCalls, isEmpty);
     });
   }
 
