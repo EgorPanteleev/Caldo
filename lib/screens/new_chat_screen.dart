@@ -54,6 +54,9 @@ class NewChatScreen extends StatefulWidget {
   /// them to the new chat ([sendToAgent]).
   final List<Attachment> files;
 
+  /// Opens the new chat inline when possible. A true result closes this form.
+  final bool Function(String, List<Attachment>)? showCreatedChat;
+
   const NewChatScreen({
     super.key,
     this.tasks = const [],
@@ -61,6 +64,7 @@ class NewChatScreen extends StatefulWidget {
     this.project,
     this.draft = '',
     this.files = const [],
+    this.showCreatedChat,
   });
 
   @override
@@ -443,9 +447,12 @@ class _NewChatScreenState extends State<NewChatScreen> {
       }
       final files = _files;
       _files = const [];
-      await Navigator.of(
-        context,
-      ).pushReplacement(AgentChatRoute(chat.id, files: files));
+      final navigator = Navigator.of(context);
+      if (widget.showCreatedChat?.call(chat.id, files) == true) {
+        navigator.pop();
+      } else {
+        await navigator.pushReplacement(AgentChatRoute(chat.id, files: files));
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _starting = false);

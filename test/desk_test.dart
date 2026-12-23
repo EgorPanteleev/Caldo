@@ -708,9 +708,14 @@ void main() {
       await tester.tap(find.byTooltip('New chat'));
       await tester.pumpAndSettle();
       expect(find.byType(NewChatScreen), findsOneWidget);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final created = tester.widget<ChatScreen>(detail).chat;
+      expect(tester.widget<ChatListRow>(row(created)).open, isTrue);
       expect(row('first').hitTestable(), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
+      expect(detail, findsNothing);
 
       tester.view.physicalSize = const Size(740, 560);
       await tester.pumpAndSettle();
@@ -724,6 +729,64 @@ void main() {
     },
     variant: linux,
   );
+
+  testWidgets('new chat keeps its chosen model across a Linux resize', (
+    tester,
+  ) async {
+    final agents = Agents.instance
+      ..signedInForTest = true
+      ..loaded = true
+      ..workers = [
+        AgentWorker(
+          id: 'desk',
+          name: 'Desk',
+          seenAt: DateTime.now(),
+          dirs: const [],
+          agents: [
+            AgentKind.fromJson({
+              'id': 'codex',
+              'label': 'Codex',
+              'models': ['codex-fast', 'codex-deep'],
+              'default_model': 'codex-fast',
+              'model_labels': {
+                'codex-fast': 'Fast model',
+                'codex-deep': 'Deep model',
+              },
+            }),
+          ],
+        ),
+      ];
+    addTearDown(() {
+      agents
+        ..signedInForTest = null
+        ..loaded = false
+        ..workers = const [];
+    });
+
+    await pumpApp(tester, const Size(Desk.breakpoint, 560));
+    await show(tester, 'Agents');
+    await tester.tap(find.byTooltip('New chat'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Model'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Deep model'));
+    await tester.pumpAndSettle();
+
+    final setup = find.byType(NewChatScreen);
+    final model = find.descendant(of: setup, matching: find.text('Deep model'));
+    expect(model, findsOneWidget);
+    tester.view.physicalSize = const Size(740, 560);
+    await tester.pumpAndSettle();
+    expect(setup, findsOneWidget);
+    expect(model, findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(setup, findsNothing);
+    expect(find.byKey(deskSidebarKey), findsNothing);
+    expect(find.byKey(tabBarKey).hitTestable(), findsOneWidget);
+    await drain(tester);
+  }, variant: linux);
 
   testWidgets('sidebar navigation keeps focus when selected by keyboard', (
     tester,
