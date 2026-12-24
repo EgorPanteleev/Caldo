@@ -351,7 +351,7 @@ class ChatListRow extends StatelessWidget {
   final bool open;
 
   /// Insets the content in a wide pane while the row fills the list.
-  final double gutter;
+  final EdgeInsetsDirectional inset;
   final VoidCallback onPick;
   final VoidCallback onOpen;
   final ValueChanged<Offset>? onMenu;
@@ -371,7 +371,7 @@ class ChatListRow extends StatelessWidget {
     required this.onOpen,
     this.onMenu,
     this.open = false,
-    this.gutter = 0,
+    this.inset = EdgeInsetsDirectional.zero,
     this.depth = 0,
     this.fold,
     this.project,
@@ -419,10 +419,10 @@ class ChatListRow extends StatelessWidget {
         child: Padding(
           padding: EdgeInsetsDirectional.only(
             start:
-                gutter +
+                inset.start +
                 ChatRowShape.side +
                 ChatRowShape.step * depth.clamp(0, 3),
-            end: gutter + ChatRowShape.side,
+            end: inset.end + ChatRowShape.side,
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,

@@ -50,7 +50,10 @@ class AgentsScreen extends StatefulWidget {
   /// changing, only while it is.
   final ValueListenable<bool>? shown;
 
-  const AgentsScreen({super.key, this.shown});
+  /// The desktop shell's gap beside the sidebar, inside the chat list pane.
+  final double sidebarGap;
+
+  const AgentsScreen({super.key, this.shown, this.sidebarGap = 0});
 
   @override
   AgentsScreenState createState() => AgentsScreenState();
@@ -453,6 +456,12 @@ class AgentsScreenState extends State<AgentsScreen> {
     _rememberList();
     final canStart = _agents.signedIn && _agents.workers.isNotEmpty;
     final wide = Desk.wideOf(context);
+    final listInset = wide
+        ? EdgeInsetsDirectional.only(
+            start: widget.sidebarGap,
+            end: _dividerWidth,
+          )
+        : EdgeInsetsDirectional.zero;
     _lendPlus(lend: canStart && !wide && _picked.isEmpty);
     final only = _agents.project(_only);
     final rows = _rowsOf(only?.id);
@@ -478,6 +487,7 @@ class AgentsScreenState extends State<AgentsScreen> {
           : _empty(Icons.terminal_rounded, s.noChats, s.noChatsHint);
     } else {
       final chats = DeskGutter(
+        maxWidth: Desk.column + listInset.horizontal,
         builder: (context, gutter) => ListView.builder(
           controller: wide ? _chatListScroll : null,
           padding: EdgeInsets.only(
@@ -490,34 +500,41 @@ class AgentsScreenState extends State<AgentsScreen> {
           itemBuilder: (context, i) {
             if (i == rows.items.length) {
               final loading = _agents.loadingOlderChats;
-              return Center(
-                child: TextButton.icon(
-                  onPressed: loading
-                      ? null
-                      : () async {
-                          try {
-                            await _agents.loadOlderChats(project: only?.id);
-                          } catch (error) {
-                            _failed(error);
-                          }
-                        },
-                  icon: loading
-                      ? const SizedBox.square(
-                          dimension: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.expand_more),
-                  label: Text(s.loadOlderChats),
+              return Padding(
+                padding: listInset,
+                child: Center(
+                  child: TextButton.icon(
+                    onPressed: loading
+                        ? null
+                        : () async {
+                            try {
+                              await _agents.loadOlderChats(project: only?.id);
+                            } catch (error) {
+                              _failed(error);
+                            }
+                          },
+                    icon: loading
+                        ? const SizedBox.square(
+                            dimension: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.expand_more),
+                    label: Text(s.loadOlderChats),
+                  ),
                 ),
               );
             }
             final item = rows.items[i];
             final chat = item.chat;
             final lines = item.lines;
+            final inset = EdgeInsetsDirectional.only(
+              start: gutter + listInset.start,
+              end: gutter + listInset.end,
+            );
             final row = ChatListRow(
               chat: chat,
               open: wide && _openedChat == chat.id,
-              gutter: gutter,
+              inset: inset,
               onOpen: wide
                   ? () => openInPane(chat.id)
                   : () => openChat(context, chat.id),
@@ -543,8 +560,8 @@ class AgentsScreenState extends State<AgentsScreen> {
                       children: [
                         row,
                         PositionedDirectional(
-                          start: gutter + ChatRowShape.side,
-                          end: gutter + ChatRowShape.side,
+                          start: inset.start + ChatRowShape.side,
+                          end: inset.end + ChatRowShape.side,
                           top: 0,
                           bottom: 0,
                           child: IgnorePointer(child: lines),
@@ -556,7 +573,11 @@ class AgentsScreenState extends State<AgentsScreen> {
         ),
       );
       body = wide
-          ? _ChatListScrollbar(controller: _chatListScroll, child: chats)
+          ? _ChatListScrollbar(
+              controller: _chatListScroll,
+              rightInset: listInset.resolve(Directionality.of(context)).right,
+              child: chats,
+            )
           : chats;
     }
     final picked = _pickedChats;
@@ -682,10 +703,16 @@ class AgentsScreenState extends State<AgentsScreen> {
     final list = AppScaffold(
       body: GlassTop(
         fade: 0,
-        head: DeskColumn(child: head),
+        head: Padding(
+          padding: listInset,
+          child: DeskColumn(child: head),
+        ),
         below: _agents.signedIn && _agents.projects.isNotEmpty
-            ? DeskColumn(
-                child: _ProjectTabs(only: only?.id, onPick: _pickProject),
+            ? Padding(
+                padding: listInset,
+                child: DeskColumn(
+                  child: _ProjectTabs(only: only?.id, onPick: _pickProject),
+                ),
               )
             : null,
         body: Builder(builder: (context) => body),
@@ -703,47 +730,62 @@ class AgentsScreenState extends State<AgentsScreen> {
       child: wide
           ? LayoutBuilder(
               builder: (context, box) {
-                final available = math.max(0.0, box.maxWidth - _dividerWidth);
+                final contentWidth = box.maxWidth - listInset.start;
+                final available = math.max(0.0, contentWidth - _dividerWidth);
                 final minList = math.min(_minChatListWidth, available * 0.4);
                 final maxList = math.max(
                   minList,
                   available - _minConversationWidth,
                 );
-                final defaultWidth = math.min(336.0, box.maxWidth * 0.46);
+                final defaultWidth = math.min(336.0, contentWidth * 0.46);
                 final listWidth = (_chatListWidth ?? defaultWidth).clamp(
                   minList,
                   maxList,
                 );
                 final direction = Directionality.of(context);
+                final canResize = minList < maxList;
+                final divider = MouseRegion(
+                  cursor: canResize
+                      ? SystemMouseCursors.resizeColumn
+                      : MouseCursor.defer,
+                  child: GestureDetector(
+                    key: agentsDividerKey,
+                    behavior: HitTestBehavior.opaque,
+                    onHorizontalDragUpdate: canResize
+                        ? (event) {
+                            final delta = direction == TextDirection.ltr
+                                ? event.delta.dx
+                                : -event.delta.dx;
+                            setState(() {
+                              final width = (_chatListWidth ?? defaultWidth)
+                                  .clamp(minList, maxList);
+                              _chatListWidth = (width + delta).clamp(
+                                minList,
+                                maxList,
+                              );
+                            });
+                          }
+                        : null,
+                  ),
+                );
                 return Row(
                   children: [
-                    SizedBox(width: listWidth, child: list),
-                    MouseRegion(
-                      cursor: minList < maxList
-                          ? SystemMouseCursors.resizeColumn
-                          : MouseCursor.defer,
-                      child: GestureDetector(
-                        key: agentsDividerKey,
-                        behavior: HitTestBehavior.opaque,
-                        onHorizontalDragUpdate: minList < maxList
-                            ? (event) {
-                                final delta = direction == TextDirection.ltr
-                                    ? event.delta.dx
-                                    : -event.delta.dx;
-                                setState(() {
-                                  final width = (_chatListWidth ?? defaultWidth)
-                                      .clamp(minList, maxList);
-                                  _chatListWidth = (width + delta).clamp(
-                                    minList,
-                                    maxList,
-                                  );
-                                });
-                              }
-                            : null,
-                        child: const SizedBox(
-                          width: _dividerWidth,
-                          height: double.infinity,
-                        ),
+                    SizedBox(
+                      width: listWidth + listInset.horizontal,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          list,
+                          // Keep the grab area over the list's trailing edge,
+                          // so an open row can reach the conversation pane.
+                          PositionedDirectional(
+                            end: 0,
+                            top: 0,
+                            bottom: 0,
+                            width: _dividerWidth,
+                            child: divider,
+                          ),
+                        ],
                       ),
                     ),
                     Expanded(
@@ -784,9 +826,14 @@ class _ChatPaneRoutes extends NavigatorObserver {
 
 class _ChatListScrollbar extends StatefulWidget {
   final ScrollController controller;
+  final double rightInset;
   final Widget child;
 
-  const _ChatListScrollbar({required this.controller, required this.child});
+  const _ChatListScrollbar({
+    required this.controller,
+    required this.rightInset,
+    required this.child,
+  });
 
   @override
   State<_ChatListScrollbar> createState() => _ChatListScrollbarState();
@@ -832,6 +879,7 @@ class _ChatListScrollbarState extends State<_ChatListScrollbar>
     final brightGround =
         SurfaceBox.groundColourOf(context).computeLuminance() > 0.179;
     final thumb = brightGround ? Colors.black : Colors.white;
+    final theme = ScrollbarTheme.of(context);
     bool usingThumb(Set<WidgetState> states) =>
         states.contains(WidgetState.hovered) ||
         states.contains(WidgetState.dragged);
@@ -848,7 +896,8 @@ class _ChatListScrollbarState extends State<_ChatListScrollbar>
           onPointerUp: _release,
           onPointerCancel: _release,
           child: ScrollbarTheme(
-            data: ScrollbarTheme.of(context).copyWith(
+            data: theme.copyWith(
+              crossAxisMargin: widget.rightInset + (theme.crossAxisMargin ?? 2),
               radius: const Radius.circular(3),
               thickness: WidgetStateProperty.resolveWith(
                 (states) => usingThumb(states) ? 6.0 : 4.0,

@@ -48,8 +48,8 @@ void main() {
     return settings;
   }
 
-  Finder tile(String name) => find.ancestor(
-    of: find.text(name),
+  Finder tile(String name) => find.descendant(
+    of: find.byTooltip(name),
     matching: find.byWidgetPredicate(
       (widget) => widget is Semantics && widget.properties.selected != null,
     ),

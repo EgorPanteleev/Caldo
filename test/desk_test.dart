@@ -33,11 +33,13 @@ import 'package:caldo/widgets/month_grid.dart';
 import 'package:caldo/widgets/quick_add_bar.dart';
 import 'package:caldo/widgets/selection.dart';
 import 'package:caldo/widgets/settings_glyph.dart';
+import 'package:caldo/widgets/settings_panel.dart';
 import 'package:caldo/widgets/task_card.dart';
 import 'package:caldo/widgets/task_views.dart';
 import 'package:caldo_worker/caldo_chat.dart' show ChatUsage;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -172,6 +174,7 @@ void main() {
     WidgetTester tester,
     Size size, {
     ThemeData? theme,
+    Key? capture,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -198,13 +201,38 @@ void main() {
               child: PhoneWide(on: !wide, child: child!),
             ),
           ),
-          home: const HomeScreen(),
+          home: capture == null
+              ? const HomeScreen()
+              : RepaintBoundary(key: capture, child: const HomeScreen()),
         ),
       ),
     );
     await tester.pump();
     return provider;
   }
+
+  Future<List<Color>?> paintedAt(
+    WidgetTester tester,
+    Key capture,
+    List<Offset> points,
+  ) => tester.runAsync(() async {
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(capture),
+    );
+    final image = await boundary.toImage();
+    try {
+      final bytes = (await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      ))!;
+      return points.map((point) {
+        final index = point.dy.floor() * image.width + point.dx.floor();
+        final rgba = bytes.getUint32(index * 4);
+        return Color((rgba >> 8) | ((rgba & 0xFF) << 24));
+      }).toList();
+    } finally {
+      image.dispose();
+    }
+  });
 
   /// Lets the reads a screen started on being shown come back.
   Future<void> drain(WidgetTester tester) async {
@@ -290,7 +318,7 @@ void main() {
     final row = tester.getRect(cardOf('Ship'));
     final sidebar = tester.getRect(find.byKey(deskSidebarKey));
     expect(row.width, 992);
-    expect(row.center.dx, (sidebar.right + window.width) / 2);
+    expect(row.center.dx, (sidebar.right + Desk.sidebarGap + window.width) / 2);
     await drain(tester);
   }, variant: linux);
 
@@ -808,9 +836,23 @@ void main() {
           ..chats = const [];
       });
 
-      await pumpApp(tester, const Size(Desk.breakpoint, 560));
+      const capture = Key('split chat capture');
+      const highlight = Color(0xFF365E78);
+      addTearDown(() => Look.current = Look.defaults);
+      await pumpApp(tester, const Size(Desk.breakpoint, 560), capture: capture);
       await show(tester, 'Agents');
       final sidebar = find.byKey(deskSidebarKey);
+      final settings = tester.element(sidebar).read<SettingsProvider>();
+      await tester.runAsync(
+        () => settings.update(
+          look: settings.look.withColour(
+            Surface.chatSelection,
+            Brightness.dark,
+            highlight,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
       expect(tester.getRect(sidebar).height, 560);
       expect(tester.getTopLeft(inSidebar('Tasks')).dy, lessThan(40));
       for (final tab in ['Tasks', 'Calendar', 'Vault', 'Agents', 'Settings']) {
@@ -891,10 +933,27 @@ void main() {
       expect(tester.widget<ChatListRow>(row('first')).open, isTrue);
       expect(find.byKey(deskSidebarKey).hitTestable(), findsOneWidget);
       expect(row('second').hitTestable(), findsOneWidget);
-      expect(tester.getRect(sidebar).right, tester.getRect(row('first')).left);
+      final sidebarSurface = find.descendant(
+        of: sidebar,
+        matching: find.byWidgetPredicate(
+          (w) => w is SurfaceBox && w.surface == Surface.sidebar,
+        ),
+      );
+      final left = tester.getRect(sidebarSurface).right;
+      final right = tester.getRect(detail).left;
+      final open = tester.getRect(row('first'));
+      expect(open.left, left);
+      expect(open.right, right);
+      // Sample inside the two gutters the previous layout left unpainted.
+      final y = open.bottom - 2;
       expect(
-        tester.getRect(row('first')).right,
-        lessThan(tester.getRect(detail).left),
+        await paintedAt(tester, capture, [
+          Offset(left - 2, y),
+          Offset(left + 1, y),
+          Offset(right - 1, y),
+          Offset(right + 1, y),
+        ]),
+        [isNot(highlight), highlight, highlight, isNot(highlight)],
       );
       final rail = tester.getRect(sidebar);
       final initialListWidth = tester.getSize(row('first')).width;
@@ -932,7 +991,10 @@ void main() {
         kind: PointerDeviceKind.mouse,
       );
       await tester.pumpAndSettle();
-      expect(tester.getSize(row('first')).width, closeTo(240, 1));
+      expect(
+        tester.getSize(row('first')).width,
+        closeTo(240 + Desk.sidebarGap + 8, 1),
+      );
       expect(tester.getSize(detail).width, greaterThan(initialDetailWidth));
       final largerWidths = messageWidths();
       expect(largerWidths.text, greaterThan(initialWidths.text));
@@ -993,18 +1055,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(detail, findsNothing);
 
-      addTearDown(() => Look.current = Look.defaults);
-      final settings = tester.element(sidebar).read<SettingsProvider>();
-      const highlight = Color(0xFF365E78);
-      await tester.runAsync(
-        () => settings.update(
-          look: settings.look.withColour(
-            Surface.chatSelection,
-            Brightness.dark,
-            highlight,
-          ),
-        ),
-      );
       tester.view.physicalSize = const Size(1700, 560);
       await tester.pumpAndSettle();
       await tester.drag(
@@ -1021,7 +1071,7 @@ void main() {
           find.descendant(of: row(id), matching: find.byType(Material)).first;
       final active = tester.getRect(rowMaterial('first'));
       expect(active.left, tester.getRect(sidebar).right);
-      expect(active.right, tester.getRect(divider).left);
+      expect(active.right, tester.getRect(detail).left);
       expect(tester.widget<Material>(rowMaterial('first')).color, highlight);
       expect(
         tester.widget<Material>(rowMaterial('second')).color,
@@ -1304,7 +1354,7 @@ void main() {
       expect(tester.widget<ListView>(list).controller, same(controller));
       expect(controller.positions, hasLength(1));
       expect(controller.position.maxScrollExtent, greaterThan(0));
-      expect(tester.getRect(paint).right, tester.getRect(divider).left);
+      expect(tester.getRect(paint).right, tester.getRect(divider).right);
       await tester.tap(find.widgetWithText(ChatListRow, 'Chat 0'));
       await tester.pumpAndSettle();
 
@@ -1468,7 +1518,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.getRect(divider).left, greaterThan(split.left));
-      expect(tester.getRect(paint).right, tester.getRect(divider).left);
+      expect(tester.getRect(paint).right, tester.getRect(divider).right);
 
       await tester.tap(find.widgetWithText(IslandTab, project.name));
       await mouse.moveTo(tester.getCenter(list));
@@ -1743,13 +1793,18 @@ void main() {
     await drain(tester);
   }, variant: linux);
 
-  testWidgets('a Settings page slides beside its category list', (
+  testWidgets('a Settings page slides in without tinting its category row', (
     tester,
   ) async {
-    await pumpApp(tester, wide);
+    const capture = Key('settings capture');
+    await pumpApp(tester, wide, capture: capture);
     await show(tester, 'Settings');
     final appearance = find.text('Appearance');
     final category = tester.getRect(appearance);
+    final categoryRow = find.widgetWithText(SettingsRow, 'Appearance');
+    final row = tester.getRect(categoryRow);
+    final point = Offset(row.left + 4, row.center.dy);
+    final unselected = await paintedAt(tester, capture, [point]);
     await tester.tap(appearance);
     await tester.pump();
     final heading = appearance.last;
@@ -1759,6 +1814,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(moving, inExclusiveRange(tester.getTopLeft(heading).dx, start));
     expect(tester.getRect(appearance.first), category);
+    expect(await paintedAt(tester, capture, [point]), unselected);
+    expect(
+      find.ancestor(
+        of: categoryRow,
+        matching: find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.selected == true,
+        ),
+      ),
+      findsOneWidget,
+    );
     await drain(tester);
   }, variant: linux);
 

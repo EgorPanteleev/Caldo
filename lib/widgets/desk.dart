@@ -26,8 +26,9 @@ class Desk extends InheritedWidget {
   /// the form's panel beside it, with nothing squeezed.
   static const breakpoint = 900.0;
 
-  /// The sidebar's width.
+  /// The sidebar's slot in the shell, including its trailing gap.
   static const sidebar = 164.0;
+  static const sidebarGap = 4.0;
 
   /// The width of what stands down the right: the calendar's day, and a
   /// task's form. One width for both, so the form covers the day exactly

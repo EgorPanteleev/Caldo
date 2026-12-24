@@ -115,10 +115,10 @@ class DeskSidebar extends StatelessWidget {
 
     return SizedBox(
       key: deskSidebarKey,
-      width: Desk.sidebar,
+      width: Desk.sidebar - Desk.sidebarGap,
       height: double.infinity,
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 10, 4, 10),
+        padding: const EdgeInsetsDirectional.fromSTEB(10, 10, 0, 10),
         child: SurfaceBox(
           surface: Surface.sidebar,
           radius: BorderRadius.circular(20),
