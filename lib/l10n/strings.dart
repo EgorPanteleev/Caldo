@@ -309,7 +309,7 @@ class S {
   String get subchats => _word('subchats');
   String get subchatBegun => _word('subchatBegun');
   String get subchatHint => _word('subchatHint');
-  String deleteChatSubchats(int n) => _count('deleteChatSubchats', n);
+  String get deleteChatSubchats => _word('deleteChatSubchats');
   String get allProjects => _word('allProjects');
   String chatShowSubchats(int n) => _count('chatShowSubchats', n);
   String get chatHideSubchats => _word('chatHideSubchats');

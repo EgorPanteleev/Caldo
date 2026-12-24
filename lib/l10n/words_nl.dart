@@ -891,10 +891,8 @@ const Map<String, Object> nl = {
   'subchatBegun': "Subchat gestart",
   'subchatHint':
       "Een subchat werkt in de map van deze chat op dezelfde computer en begint met alles wat hier is gezegd. Wat je hieronder schrijft is zijn eigen deel van het werk.",
-  'deleteChatSubchats': [
-    "Zijn {n} subchat wordt mee verwijderd.",
-    "Zijn {n} subchats worden mee verwijderd.",
-  ],
+  'deleteChatSubchats':
+      "Alle subchats worden ook verwijderd, zelfs als ze niet in de lijst staan.",
   'allProjects': "Alle projecten",
   'chatShowSubchats': ["{n} subchat tonen", "{n} subchats tonen"],
   'chatHideSubchats': "Subchats verbergen",

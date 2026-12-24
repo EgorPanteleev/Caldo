@@ -271,56 +271,18 @@ class AgentsScreenState extends State<AgentsScreen> {
   }
 
   Future<void> _delete(List<Chat> chats) async {
-    final s = S.of(context);
+    final ok = await confirmChatDeletion(
+      context,
+      count: chats.length,
+      target: onDesktop && chats.length == 1 ? chats.single : null,
+    );
+    if (ok != true || !mounted) return;
     final ids = [for (final chat in chats) chat.id];
-    final target = onDesktop && chats.length == 1 ? chats.single : null;
-    // Those that go with them, not picked themselves.
+    // Close any affected conversation in the local pane.
     final gone = {
       ...ids,
       for (final id in ids) ..._agents.subchatsOf(id).map((c) => c.id),
     };
-    final subchats = gone.length - ids.length;
-    final ok = await showAppDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          ids.length == 1
-              ? s.deleteChatQuestion
-              : s.deleteChatsQuestion(ids.length),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (target != null) ...[
-              Text(
-                target.name.isEmpty ? unnamedChatLabel(target) : target.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 8),
-            ],
-            Text(
-              subchats == 0
-                  ? s.cannotBeUndone
-                  : '${s.deleteChatSubchats(subchats)} ${s.cannotBeUndone}',
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(s.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(s.delete),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
     _drop();
     try {
       await _agents.removeAll(ids);

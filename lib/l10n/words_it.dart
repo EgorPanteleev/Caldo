@@ -893,10 +893,8 @@ const Map<String, Object> it = {
   'subchatBegun': "Sottochat avviata",
   'subchatHint':
       "Una sottochat lavora nella cartella di questa chat sullo stesso computer e inizia sapendo tutto ciò che è stato detto qui. Ciò che scrivi sotto è la sua parte del lavoro.",
-  'deleteChatSubchats': [
-    "Con essa viene eliminata la sua {n} sottochat.",
-    "Con essa vengono eliminate le sue {n} sottochat.",
-  ],
+  'deleteChatSubchats':
+      "Verranno eliminate anche tutte le sottochat, comprese quelle che non compaiono nell’elenco.",
   'allProjects': "Tutti i progetti",
   'chatShowSubchats': ["Mostra {n} sottochat", "Mostra {n} sottochat"],
   'chatHideSubchats': "Nascondi sottochat",
