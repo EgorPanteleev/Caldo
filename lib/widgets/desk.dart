@@ -47,6 +47,10 @@ class Desk extends InheritedWidget {
   static bool isWide(BuildContext context) =>
       context.getInheritedWidgetOfExactType<Desk>()?.wide ?? false;
 
+  /// Keep the draft and the same words in the transcript at one size.
+  static double chatTextSizeOf(BuildContext context) =>
+      wideOf(context) ? 14 : 15;
+
   /// The room either side of a centered column in a box [width] wide.
   static double gutter(double width, {double maxWidth = column}) =>
       width > maxWidth ? (width - maxWidth) / 2 : 0;

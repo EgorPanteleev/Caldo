@@ -53,7 +53,7 @@ void main() {
     expect(actions, ['open', 'pick', 'pick']);
   });
 
-  testWidgets('only the split chat list uses compact Open Sans rows', (
+  testWidgets('compact chat rows keep the same typeface as narrow rows', (
     tester,
   ) async {
     final chat = _chat('chat', 'Example chat');
@@ -84,10 +84,9 @@ void main() {
     final narrow = await title(wide: false);
     final height = tester.getSize(find.byType(ChatListRow)).height;
     expect(narrow.fontSize, 15.5);
-    expect(narrow.fontFamily, isNot('Open Sans'));
     final wide = await title(wide: true);
     expect(wide.fontSize, 13);
-    expect(wide.fontFamily, 'Open Sans');
+    expect(wide.fontFamily, narrow.fontFamily);
     expect(wide.fontWeight, FontWeight.w600);
     expect(tester.getSize(find.byType(ChatListRow)).height, lessThan(height));
   });

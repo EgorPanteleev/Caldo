@@ -10,6 +10,7 @@ import '../services/chat_photos.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
 import '../utils/dates.dart';
+import 'desk.dart';
 import 'markdown_text.dart';
 import 'photo_viewer.dart';
 import 'surface_box.dart';
@@ -310,8 +311,9 @@ class _MessageWords extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final stamp = this.stamp;
+    final size = Desk.chatTextSizeOf(context);
     if (MarkdownText.hasBlockFormatting(text)) {
-      final message = MarkdownText(text);
+      final message = MarkdownText(text, size: size);
       if (stamp == null) return message;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -320,7 +322,7 @@ class _MessageWords extends StatelessWidget {
     }
     return MarkdownParagraph(
       text,
-      TextStyle(color: AppTheme.of(context).text, fontSize: 15, height: 1.35),
+      TextStyle(color: AppTheme.of(context).text, fontSize: size, height: 1.35),
       builder: stamp == null
           ? null
           : (message) => _MessageWithStamp(message: message, stamp: stamp),

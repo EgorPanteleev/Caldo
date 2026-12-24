@@ -10,6 +10,7 @@ import '../utils/platform.dart';
 import 'bar_room.dart';
 import 'chat_formatting.dart';
 import 'chat_send_surface.dart';
+import 'desk.dart';
 import 'photo_viewer.dart';
 import 'surface_box.dart';
 
@@ -141,7 +142,7 @@ class ChatComposer extends StatelessWidget {
         (theme.useMaterial3
                 ? theme.textTheme.bodyLarge!
                 : theme.textTheme.titleMedium!)
-            .copyWith(color: p.text, fontSize: 15);
+            .copyWith(color: p.text, fontSize: Desk.chatTextSizeOf(context));
     final expanded = onCollapse != null;
     final editor = CallbackShortcuts(
       bindings: {

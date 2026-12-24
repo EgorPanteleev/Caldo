@@ -404,7 +404,6 @@ class ChatListRow extends StatelessWidget {
     final row = Material(
       textStyle: wide
           ? Theme.of(context).textTheme.bodyMedium!.copyWith(
-              fontFamily: 'Open Sans',
               fontSize: 13,
               letterSpacing: 0,
               height: 1.25,

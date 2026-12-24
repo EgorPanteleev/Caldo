@@ -1239,6 +1239,7 @@ void main() {
         final send = inComposer(find.byTooltip('Send now'));
         final sendIcon = inComposer(find.byType(ChatSendGlyph));
         final field = inComposer(find.byType(TextField));
+        expect(tester.widget<TextField>(field).style!.fontSize, 14);
         final toolbar = tester.getRect(composer);
         expect(toolbar.height, 48);
         expect(tester.getRect(attach).left, toolbar.left);
