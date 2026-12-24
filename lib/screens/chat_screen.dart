@@ -12,7 +12,8 @@ import '../l10n/strings.dart';
 import 'package:caldo_worker/mcp/agents.dart' show sizeWord;
 import 'package:caldo_worker/mcp/allows.dart';
 import 'package:caldo_worker/mcp/subscriptions.dart' show Subscription;
-import 'package:caldo_worker/models/chat_context.dart' show bigContext, roughTokens;
+import 'package:caldo_worker/models/chat_context.dart'
+    show bigContext, roughTokens;
 import '../models/failed_chat_reply.dart' show restoreFailedChatReply;
 import 'package:caldo_worker/models/task.dart';
 import '../services/agents.dart';
@@ -1338,13 +1339,19 @@ class _ChatScreenState extends State<ChatScreen> {
     MaterialPageRoute<void>(builder: (_) => _HeldTaskScreen(chat: chat.id)),
   );
 
-  void _settings(BuildContext anchor, {required bool flush}) {
-    final navigator = Navigator.of(context);
+  Future<void> _settings(BuildContext anchor) async {
     final profile = ChatProfileScreen(chat: widget.chat, feed: _talk);
-    if (flush) {
-      navigator.push(MaterialPageRoute<void>(builder: (_) => profile));
+    if (!onDesktop) {
+      _openFromIsland(Navigator.of(context), anchor, profile);
+      return;
+    }
+    // A subchat belongs on the conversation stack, outside the dialog.
+    final action = await showChatDialog<_ProfileAction>(context, profile);
+    if (!mounted || action == null) return;
+    if (action.create) {
+      _openSubchat(context, action.id);
     } else {
-      _openFromIsland(navigator, anchor, profile);
+      await openChat(context, action.id);
     }
   }
 
@@ -1678,7 +1685,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 : (starting ? s.chatStartRequested : null),
             flush: flush,
             showBack: !flush || !widget.paneRoot,
-            onSettings: (anchor) => _settings(anchor, flush: flush),
+            onSettings: _settings,
             onActions: (button) => _actions(button, talks, asChat),
           ),
         ),
@@ -2309,10 +2316,10 @@ void _openSubchat(BuildContext context, String parent, {BuildContext? island}) {
             return true;
           },
   );
-  if (island != null) {
+  if (!onDesktop && island != null) {
     _openFromIsland(main, island, form);
   } else {
-    main.push(MaterialPageRoute<void>(builder: (_) => form));
+    openNewChat(context, form);
   }
 }
 

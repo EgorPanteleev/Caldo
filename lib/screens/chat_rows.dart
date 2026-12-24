@@ -6,12 +6,36 @@ import '../l10n/strings.dart';
 import 'package:caldo_worker/mcp/reach.dart' show Reach;
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
+import '../widgets/background_surface.dart';
 import '../widgets/chat_usage.dart';
 import '../widgets/choice_sheet.dart';
 import '../widgets/date_time_pickers.dart';
 import '../widgets/settings_panel.dart';
 import '../widgets/surface_places.dart';
 import 'agent_catalog_screens.dart';
+
+/// The dialog already paints a popup surface under its form.
+class ChatFormScaffold extends StatelessWidget {
+  final Widget body;
+
+  const ChatFormScaffold({super.key, required this.body});
+
+  static bool inDialog(BuildContext context) =>
+      ModalRoute.of(context) is DialogRoute;
+
+  @override
+  Widget build(BuildContext context) => inDialog(context)
+      ? Scaffold(
+          backgroundColor: Colors.transparent,
+          resizeToAvoidBottomInset: false,
+          body: body,
+        )
+      : AppScaffold(
+          backgroundColor: AppTheme.of(context).bg,
+          resizeToAvoidBottomInset: false,
+          body: body,
+        );
+}
 
 /// A chat's form and settings drawn as Settings is (asked 2026-12-01: "the
 /// settings look awful"): panels of rows, each its name over what it is

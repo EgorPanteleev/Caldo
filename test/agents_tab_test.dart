@@ -140,6 +140,118 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     }
 
+    testWidgets(
+      'Linux chat menu acts on the clicked row and confirms family deletion',
+      (tester) async {
+        final now = DateTime.now();
+        final agents = Agents.instance
+          ..signedInForTest = true
+          ..loaded = true
+          ..talksForTest = ((id) => TalkFeed.held(id, const []))
+          ..workers = [
+            AgentWorker(
+              id: 'desk',
+              name: 'Desk',
+              seenAt: now,
+              dirs: const [],
+              agents: const [
+                AgentKind(id: 'codex', label: 'Codex', talks: true),
+              ],
+            ),
+          ]
+          ..chats = [
+            for (final id in ['Parent', 'Child', 'Other'])
+              Chat(
+                id: id,
+                title: id,
+                parentId: id == 'Child' ? 'Parent' : null,
+                agent: 'codex',
+                workerId: 'desk',
+                inChat: true,
+                state: ChatState.ended,
+                updatedAt: now,
+              ),
+          ];
+        addTearDown(() {
+          agents
+            ..signedInForTest = null
+            ..loaded = false
+            ..talksForTest = null
+            ..chats = const [];
+        });
+        await pump(tester, 'en', const AgentsScreen(), wide: true);
+
+        Future<void> tap(String label) async {
+          await tester.tap(find.text(label));
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> menu() async {
+          await tester.tap(
+            find.text('Parent'),
+            buttons: kSecondaryMouseButton,
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pumpAndSettle();
+        }
+
+        await tap('Child');
+        await menu();
+        expect(tester.widget<Text>(find.text('New chat')).style?.fontSize, 13);
+        await tap('New chat');
+        final form = find.byType(NewChatScreen);
+        expect(tester.widget<NewChatScreen>(form).parent, isNull);
+        expect(tester.getSize(form).width, lessThan(500));
+        await tap('Cancel');
+        expect(
+          tester.widget<ChatScreen>(find.byType(ChatScreen)).chat,
+          'Child',
+        );
+
+        final writes = <String>[];
+        final client = (await tester.runAsync(
+          () async => SupabaseClient(
+            'https://example.invalid',
+            'anon',
+            authOptions: const AuthClientOptions(autoRefreshToken: false),
+            httpClient: MockClient((request) async {
+              if (request.url.pathSegments.last == 'chats') {
+                writes.add(
+                  '${request.method} ${request.url.queryParameters['id']}',
+                );
+              }
+              return http.Response('[]', 200, request: request);
+            }),
+          ),
+        ))!;
+        agents.clientForTest = client;
+        addTearDown(() async {
+          agents.clientForTest = null;
+          await client.dispose();
+        });
+        await menu();
+        await tap('Pin');
+        await menu();
+        expect(find.text('Unpin'), findsOneWidget);
+        await tap('Mute');
+        await menu();
+        expect(find.text('Unmute'), findsOneWidget);
+        await tap('Delete');
+        expect(find.widgetWithText(Dialog, 'Parent'), findsOneWidget);
+        expect(find.textContaining('1 subchat goes with it'), findsOneWidget);
+        await tap('Cancel');
+        expect(writes, ['PATCH in.("Parent")', 'PATCH in.("Parent")']);
+        await menu();
+        await tap('Delete');
+        await tap('Delete');
+        expect(writes.last, 'DELETE in.("Parent","Child")');
+        expect(agents.chats.single.id, 'Other');
+        expect(find.byType(ChatScreen), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+
     testWidgets('renames a chat from its header menu', (tester) async {
       const id = 'rename-chat';
       final row = <String, dynamic>{

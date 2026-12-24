@@ -14,7 +14,6 @@ import '../providers/task_provider.dart';
 import '../services/agents.dart';
 import '../services/attachments.dart';
 import '../theme/app_theme.dart';
-import '../widgets/background_surface.dart';
 import '../widgets/choice_sheet.dart';
 import '../widgets/desk.dart';
 import '../widgets/form_actions.dart';
@@ -604,9 +603,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
     final kind = _kind;
     final project = _agents.project(_project);
     final needsFileDestination = _needsFileDestination(kind);
-    return AppScaffold(
-      backgroundColor: p.bg,
-      resizeToAvoidBottomInset: false,
+    final dialog = ChatFormScaffold.inDialog(context);
+    return ChatFormScaffold(
       body: SafeArea(
         maintainBottomViewPadding: true,
         child: Column(
@@ -618,7 +616,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
                     : widget.parent != null
                     ? s.newSubchat
                     : s.newChat,
-                showBack: true,
+                showBack: !dialog,
+                actions: [if (dialog) const CloseButton()],
               ),
             ),
             Expanded(

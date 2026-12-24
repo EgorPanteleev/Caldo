@@ -28,6 +28,8 @@ class ChatProfileScreen extends StatefulWidget {
 /// What a profile's tabs show.
 enum _ProfileTab { subchats, pulls, files, links }
 
+typedef _ProfileAction = ({String id, bool create});
+
 class _ChatProfileScreenState extends State<ChatProfileScreen> {
   final _agents = Agents.instance;
   final _title = TextEditingController();
@@ -387,9 +389,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) unawaited(_apply());
       },
-      child: AppScaffold(
-        backgroundColor: p.bg,
-        resizeToAvoidBottomInset: false,
+      child: ChatFormScaffold(
         body: SafeArea(
           maintainBottomViewPadding: true,
           child: Column(
@@ -453,15 +453,17 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   /// one, as in the chat.
   Widget _bar(BuildContext context, Chat? chat) {
     final p = AppTheme.of(context);
+    final dialog = ChatFormScaffold.inDialog(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
+      padding: EdgeInsets.fromLTRB(dialog ? 16 : 4, 6, 4, 4),
       child: Row(
         children: [
-          IconButton(
-            icon: Icon(Icons.arrow_back, color: p.muted),
-            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-            onPressed: () => Navigator.of(context).maybePop(),
-          ),
+          if (!dialog)
+            IconButton(
+              icon: Icon(Icons.arrow_back, color: p.muted),
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
           if (chat != null)
             Expanded(
               child: IgnorePointer(
@@ -510,7 +512,10 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                   ),
                 ),
               ),
-            ),
+            )
+          else
+            const Spacer(),
+          if (dialog) const CloseButton(),
         ],
       ),
     );
@@ -636,7 +641,17 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   /// Whether its computer begins subchats, with any of its agents.
   bool get _subchats => _agents.canStartSubchat(_was);
 
-  void _newSubchat() => _openSubchat(context, widget.chat);
+  void _newSubchat() => _subchat(widget.chat, create: true);
+
+  void _subchat(String id, {bool create = false}) {
+    if (ChatFormScaffold.inDialog(context)) {
+      Navigator.pop<_ProfileAction>(context, (id: id, create: create));
+    } else if (create) {
+      _openSubchat(context, id);
+    } else {
+      openChat(context, id);
+    }
+  }
 
   /// What it has spent: its context and its account's limits as gauges,
   /// its cost; a tap opens all of it. Nothing before its first turn.
@@ -729,7 +744,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
           for (final c in subchats)
             ChatListRow(
               chat: c,
-              onOpen: () => openChat(context, c.id),
+              onOpen: () => _subchat(c.id),
               picking: false,
               picked: false,
               onPick: () {},
