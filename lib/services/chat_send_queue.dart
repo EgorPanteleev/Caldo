@@ -26,6 +26,26 @@ extension ChatStatusUpdates on ChatStatusMark {
 
 typedef _Owner = (SupabaseClient, String?, String);
 typedef _Files = List<Map<String, Object?>>;
+typedef PrepareChatFiles =
+    Future<List<Map<String, Object?>>> Function(ValueChanged<int> uploaded);
+typedef ChatUpload = ({int completed, int total});
+
+class _Outgoing {
+  final _Owner owner;
+  final String text;
+  final at = DateTime.now();
+  _Files files;
+  bool queued = false;
+  int completed = 0;
+
+  _Outgoing(this.owner, this.text, this.files);
+
+  void show(TalkFeed feed, String key) {
+    feed.said(text, key, files: files, at: at);
+    // Only inbox rows belong in the feed's cache. An upload may still fail.
+    if (queued) feed.queued(key);
+  }
+}
 
 class _FirstMessageTitle {
   final pending = <String, String>{};
@@ -55,13 +75,23 @@ class ChatSendQueue {
   final _awaitingTurn = <_Owner, Map<String, ChatStatusMark>>{};
   final _firstTitles = <_Owner, _FirstMessageTitle>{};
   final _changes = ValueNotifier(0);
-  final _unheard =
-      <
-        String,
-        Map<String, ({String text, _Files files, DateTime at, _Owner owner})>
-      >{};
+  final _unheard = <String, Map<String, _Outgoing>>{};
 
   Listenable get changes => _changes;
+
+  ChatUpload? uploadOf(String chat) {
+    final lines = _unheard[chat];
+    if (lines == null) return null;
+    final client = currentClient();
+    if (client == null) return null;
+    final owner = (client, client.auth.currentUser?.id, chat);
+    for (final line in lines.values) {
+      if (line.owner == owner && !line.queued && line.files.isNotEmpty) {
+        return (completed: line.completed, total: line.files.length);
+      }
+    }
+    return null;
+  }
 
   String? firstTitle(String chat) {
     final client = currentClient();
@@ -133,10 +163,7 @@ class ChatSendQueue {
     if (client == null) return;
     final owner = (client, client.auth.currentUser?.id, chat);
     for (final MapEntry(:key, :value) in [...?_unheard[chat]?.entries]) {
-      if (value.owner != owner) continue;
-      feed
-        ..said(value.text, key, files: value.files, at: value.at)
-        ..queued(key);
+      if (value.owner == owner) value.show(feed, key);
     }
   }
 
@@ -172,7 +199,7 @@ class ChatSendQueue {
     String? firstTitle,
     TalkFeed? over,
     void Function(String)? onLocalMessage,
-    Future<List<Map<String, Object?>>> Function()? prepare,
+    PrepareChatFiles? prepare,
     void Function(Map<String, dynamic>)? broadcast,
   }) {
     final ChatInput(:chat, :kind, :key, :data, :cols, :rows, :files) = input;
@@ -188,13 +215,16 @@ class ChatSendQueue {
         identical(client, currentClient()) &&
         client.auth.currentUser?.id == user;
 
+    final line = kept ? _Outgoing(owner, data ?? '', files) : null;
+    if (line != null) (_unheard[chat] ??= {})[key] = line;
+    final notify = showStatus || kept && files.isNotEmpty;
     if (showStatus) {
       (_awaitingTurn[owner] ??= {})[key] = before;
       _saving.update(owner, (count) => count + 1, ifAbsent: () => 1);
-      _changes.value++;
     }
-    if (kept && over != null) {
-      over.said(data ?? '', key, files: files);
+    if (notify) _changes.value++;
+    if (line != null && over != null) {
+      line.show(over, key);
       onLocalMessage?.call('u$key');
     }
     var titleChanged = false;
@@ -212,7 +242,13 @@ class ChatSendQueue {
       try {
         await ready(chat);
         if (!active()) throw StateError('The account changed.');
-        sentFiles = prepare == null ? files : await prepare();
+        sentFiles = prepare == null
+            ? files
+            : await prepare((completed) {
+                if (line == null || !active()) return;
+                line.completed = completed;
+                _changes.value++;
+              });
         if (!active()) throw StateError('The account changed.');
         await SupabaseChats(client).enqueue(
           ChatInput(
@@ -227,7 +263,12 @@ class ChatSendQueue {
         );
       } catch (_) {
         if (showStatus) _retireTurn(owner, key);
-        if (kept) over?.unsaid(key);
+        if (line != null) {
+          acknowledge(chat, key);
+          for (final feed in {?over, ...openFeeds(chat)}) {
+            feed.unsaid(key);
+          }
+        }
         if (_firstTitles[owner] case final title?) {
           final previous = title.text;
           title.pending.remove(key);
@@ -238,7 +279,10 @@ class ChatSendQueue {
       }
       // A committed message should not be retried if the account changed
       // while the reply was in flight. Its echoes belong to the old client.
-      if (!active()) return;
+      if (!active()) {
+        if (line != null) acknowledge(chat, key);
+        return;
+      }
       // Retain the first saved title through inbox delivery, until the
       // chat row carries the worker's recorded first message.
       if (_firstTitles[owner] case final title?) {
@@ -247,20 +291,17 @@ class ChatSendQueue {
           title.pending.clear();
         }
       }
-      if (kept) {
+      // An echo, failure or account change can retire the line before
+      // the insert response returns. Never put it back in that case.
+      if (line != null && identical(_unheard[chat]?[key], line)) {
         final feeds = {?over, ...openFeeds(chat)};
-        // The worker can echo before the insert response returns.
-        if (!feeds.any((feed) => feed.acknowledged(key))) {
-          (_unheard[chat] ??= {})[key] = (
-            text: data ?? '',
-            files: sentFiles,
-            at: DateTime.now(),
-            owner: owner,
-          );
+        if (feeds.any((feed) => feed.acknowledged(key))) {
+          acknowledge(chat, key);
+        } else {
+          line.files = sentFiles;
+          line.queued = true;
           for (final feed in feeds) {
-            feed
-              ..said(data ?? '', key, files: sentFiles)
-              ..queued(key);
+            line.show(feed, key);
           }
         }
       }
@@ -271,13 +312,15 @@ class ChatSendQueue {
         if (sentFiles.isNotEmpty) 'files': sentFiles,
       });
     });
-    final sent = showStatus
+    final sent = notify
         ? saved.whenComplete(() {
-            final remaining = _saving[owner]! - 1;
-            if (remaining == 0) {
-              _saving.remove(owner);
-            } else {
-              _saving[owner] = remaining;
+            if (showStatus) {
+              final remaining = _saving[owner]! - 1;
+              if (remaining == 0) {
+                _saving.remove(owner);
+              } else {
+                _saving[owner] = remaining;
+              }
             }
             _changes.value++;
           })

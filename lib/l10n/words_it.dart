@@ -664,6 +664,7 @@ const Map<String, Object> it = {
   'chatWaiting': "In attesa della sua attività",
   'chatStartNow': "Avvia ora",
   'chatSending': "Invio in corso…",
+  'chatUploading': "Caricamento {current}/{total}…",
   'chatMessageQueued': "Messaggio in coda",
   'chatStartRequested': "Avvio…",
   'chatStartRequestFailed': "Impossibile mettere in coda l’avvio",

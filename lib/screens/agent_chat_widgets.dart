@@ -50,6 +50,14 @@ Color _stateColour(AppPalette p, ChatState state) => switch (state) {
   ChatState.failed => AppColors.danger,
 };
 
+String? chatUploadLabel(S s, String chat) {
+  final upload = Agents.instance.uploadOf(chat);
+  if (upload == null) return null;
+  return upload.completed == upload.total
+      ? s.chatSending
+      : s.chatUploading(upload.completed + 1, upload.total);
+}
+
 ChatSendStatus? _sendStatus(Chat chat, ChatState? heard) =>
     heard == ChatState.running || heard == ChatState.asking
     ? null
@@ -727,7 +735,10 @@ TextSpan chatInfoLine(
   final checking = Agents.instance.checkingWorker(chat);
   final state = heard ?? chat.state;
   final sending = _sendStatus(chat, heard);
-  final pending = status ?? (sending == null ? null : s.chatRunning);
+  final pending =
+      status ??
+      chatUploadLabel(s, chat.id) ??
+      (sending == null ? null : s.chatRunning);
   final loud = !away && _loud.contains(state);
   return TextSpan(
     children: [

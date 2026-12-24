@@ -649,6 +649,7 @@ const Map<String, Object> kk = {
   'chatWaiting': "Тапсырмасын күтуде",
   'chatStartNow': "Қазір бастау",
   'chatSending': "Жіберілуде…",
+  'chatUploading': "Жүктелуде {current}/{total}…",
   'chatMessageQueued': "Хабарлама кезекте",
   'chatStartRequested': "Іске қосылуда…",
   'chatStartRequestFailed': "Іске қосуды кезекке қою мүмкін болмады",

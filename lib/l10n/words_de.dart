@@ -665,6 +665,7 @@ const Map<String, Object> de = {
   'chatWaiting': "Wartet auf seine Aufgabe",
   'chatStartNow': "Jetzt starten",
   'chatSending': "Wird gesendet…",
+  'chatUploading': "Hochladen {current}/{total}…",
   'chatMessageQueued': "Nachricht vorgemerkt",
   'chatStartRequested': "Startet…",
   'chatStartRequestFailed': "Start konnte nicht vorgemerkt werden",

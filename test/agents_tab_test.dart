@@ -2925,6 +2925,7 @@ void main() {
       WidgetTester tester, {
       List<Map<String, dynamic>> items = const [],
       String id = 'begun-chat',
+      String state = 'running',
       List<String>? sent,
       FutureOr<bool> Function()? refuseSend,
       List<Attachment> files = const [],
@@ -2948,8 +2949,7 @@ void main() {
         'agent': 'codex',
         if (acceptsFiles) 'worker_id': 'w',
         'mode': 'chat',
-        // Taken by its worker, which has not said it back yet.
-        'state': 'running',
+        'state': state,
         'prompt': 'Do it',
         'created_at': DateTime.now().toIso8601String(),
         'updated_at': DateTime.now().toIso8601String(),
@@ -3331,6 +3331,136 @@ void main() {
       expect(sent, [first, first, second]);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    for (final state in [ChatState.waiting, ChatState.idle]) {
+      testWidgets(
+        'reopening a chat during upload preserves files in ${state.name}',
+        (tester) async {
+          final id = 'upload-${state.name}';
+          const files = [
+            Attachment(
+              file: 'video/a.mp4',
+              name: 'a.mp4',
+              mime: 'video/mp4',
+              size: 5,
+            ),
+            Attachment(
+              file: 'log/a.json',
+              name: 'a.json',
+              mime: 'application/json',
+              size: 5,
+            ),
+          ];
+          final attachments = Attachments.instance;
+          final originalDir = attachments.dir;
+          final temp = Directory.systemTemp.createTempSync('caldo_held_upload');
+          attachments.dir = temp.path;
+          addTearDown(() {
+            attachments.dir = originalDir;
+            temp.deleteSync(recursive: true);
+          });
+          for (final file in files) {
+            attachments.fileOf(file)!
+              ..createSync(recursive: true)
+              ..writeAsStringSync('bytes');
+          }
+
+          final video = Completer<http.Response>();
+          final log = Completer<http.Response>();
+          final inbox = Completer<void>();
+          final requests = <String>[];
+          final started = {
+            for (final key in ['video', 'log', 'chat_in'])
+              key: Completer<void>(),
+          };
+          await openBegun(
+            tester,
+            id: id,
+            state: state.name,
+            files: files,
+            acceptsFiles: true,
+            respond: (request) {
+              if (request.method != 'POST') return null;
+              final name = request.url.pathSegments.last;
+              if (!started.containsKey(name)) return null;
+              requests.add(name);
+              started[name]!.complete();
+              return switch (name) {
+                'video' => video.future,
+                'log' => log.future,
+                'chat_in' => inbox.future.then(
+                  (_) => http.Response('', 201, request: request),
+                ),
+                _ => null,
+              };
+            },
+          );
+          final s = S.forCode('en');
+          String? hint() =>
+              tester.widget<TextField>(draftField).decoration!.hintText;
+          ChatItem message() => tester
+              .widget<TalkView>(find.byType(TalkView))
+              .feed
+              .items
+              .singleWhere((item) => item.text == 'Recording');
+          await tester.enterText(draftField, 'Recording');
+          await tester.pump();
+          await sendDraft(tester);
+          Future<void> waitFor(String name) async {
+            await tester.runAsync(
+              () => started[name]!.future.timeout(const Duration(seconds: 5)),
+            );
+            await tester.pump();
+          }
+
+          await waitFor('video');
+          expect(requests, ['video']);
+          expect(hint(), s.chatUploading(1, 2));
+          expect(find.byIcon(Icons.stop_rounded), findsNothing);
+          final original = message();
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await pump(tester, 'en', ChatScreen(chat: id));
+          expect(message().id, original.id);
+          expect(message().at, original.at);
+          expect(hint(), s.chatUploading(1, 2));
+          for (final file in files) {
+            expect(saidInTalk(file.name), findsOneWidget);
+          }
+
+          video.complete(http.Response('{"Key":"me/$id/video"}', 200));
+          await waitFor('log');
+          expect(requests, ['video', 'log']);
+          expect(hint(), s.chatUploading(2, 2));
+          expect(
+            find.textContaining(
+              '${s.chatUploading(2, 2)} · ',
+              findRichText: true,
+            ),
+            findsOneWidget,
+          );
+          log.complete(http.Response('{"Key":"me/$id/log"}', 200));
+          await waitFor('chat_in');
+          expect(requests, ['video', 'log', 'chat_in']);
+          expect(hint(), s.chatSending);
+          expect(find.byTooltip(s.chatInterrupt), findsNothing);
+
+          inbox.complete();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(Agents.instance.uploadOf(id), isNull);
+          expect(message().id, original.id);
+          expect(Agents.instance.chat(id)?.state, state);
+          if (state == ChatState.waiting) {
+            expect(find.byKey(const ValueKey('heldStart')), findsOneWidget);
+          } else {
+            expect(hint(), s.chatRunning);
+            expect(find.byTooltip(s.chatInterrupt), findsOneWidget);
+          }
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
 
     testWidgets('Send clears attachments and restores a failed draft', (
       tester,

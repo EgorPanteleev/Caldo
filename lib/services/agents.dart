@@ -44,7 +44,7 @@ export 'package:caldo_worker/caldo_chat.dart' show ChatItem;
 export '../models/agent_catalog.dart';
 export 'package:caldo_worker/models/chat_context.dart' show InfoSize;
 export '../models/failed_chat_reply.dart' show FailedChatReply;
-export 'chat_send_queue.dart' show ChatSendStatus;
+export 'chat_send_queue.dart' show ChatSendStatus, ChatUpload;
 export 'talk_feed.dart' show TalkFeed;
 export 'terminal_feed.dart' show ChatFeed;
 export 'terminal_order.dart' show TermOrder;
@@ -2145,7 +2145,13 @@ class Agents extends ChangeNotifier {
       files: _uploads.references(chat, files),
       prepare: files.isEmpty
           ? null
-          : () => _uploads.upload(client, chat, files, copies: copies),
+          : (uploaded) => _uploads.upload(
+              client,
+              chat,
+              files,
+              copies: copies,
+              onUploaded: uploaded,
+            ),
     );
     _uploads.sending(client, chat, files, sent);
     await sent;
@@ -2763,8 +2769,11 @@ class Agents extends ChangeNotifier {
 
   Listenable get sendChanges => _sendQueue.changes;
 
+  ChatUpload? uploadOf(String chat) => _sendQueue.uploadOf(chat);
+
   ChatSendStatus? sendStatus(Chat chat) {
     if (!chat.inChat ||
+        uploadOf(chat.id) != null ||
         !const {
           ChatState.idle,
           ChatState.finished,
@@ -2785,7 +2794,7 @@ class Agents extends ChangeNotifier {
     TalkFeed? over,
     ValueChanged<String>? onLocalMessage,
     List<Map<String, Object?>> files = const [],
-    Future<List<Map<String, Object?>>> Function()? prepare,
+    PrepareChatFiles? prepare,
   }) {
     final line = _lines[chat];
     final before = kind == 'line' ? this.chat(chat) : null;

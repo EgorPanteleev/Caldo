@@ -646,6 +646,7 @@ const Map<String, Object> tr = {
   'chatWaiting': "Görevini bekliyor",
   'chatStartNow': "Şimdi başlat",
   'chatSending': "Gönderiliyor…",
+  'chatUploading': "Yükleniyor {current}/{total}…",
   'chatMessageQueued': "Mesaj sırada",
   'chatStartRequested': "Başlatılıyor…",
   'chatStartRequestFailed': "Başlatma sıraya alınamadı",

@@ -641,6 +641,7 @@ const Map<String, Object> en = {
   'chatWaiting': "Waiting for its task",
   'chatStartNow': "Start now",
   'chatSending': "Sending…",
+  'chatUploading': "Uploading {current}/{total}…",
   'chatMessageQueued': "Message queued",
   'chatStartRequested': "Starting…",
   'chatStartRequestFailed': "Couldn't queue start",

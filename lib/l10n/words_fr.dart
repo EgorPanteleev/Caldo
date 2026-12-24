@@ -663,6 +663,7 @@ const Map<String, Object> fr = {
   'chatWaiting': "Attend sa tâche",
   'chatStartNow': "Démarrer maintenant",
   'chatSending': "Envoi en cours…",
+  'chatUploading': "Envoi {current}/{total}…",
   'chatMessageQueued': "Message en attente",
   'chatStartRequested': "Démarrage…",
   'chatStartRequestFailed':

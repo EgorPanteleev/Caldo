@@ -49,6 +49,10 @@ void main() {
       server,
       'anon',
       authOptions: const AuthClientOptions(autoRefreshToken: false),
+      realtimeClientOptions: RealtimeClientOptions(
+        transport: (_, _) => throw StateError('Realtime unavailable'),
+        disconnectOnEmptyChannelsAfter: Duration.zero,
+      ),
       httpClient: MockClient(handle),
     );
     addTearDown(client.dispose);
@@ -96,6 +100,9 @@ void main() {
           request.url.path.startsWith('/storage/v1/object/')) {
         return uploads[started++].future;
       }
+      if (request.method == 'GET' && request.url.path.startsWith('/rest/v1/')) {
+        return http.Response('[]', 200, request: request);
+      }
       if (request.url.path == '/rest/v1/chat_in') {
         deliveries.add(jsonDecode(request.body) as Map);
         return http.Response('', 201, request: request);
@@ -120,18 +127,27 @@ void main() {
     await picked.parent.create(recursive: true);
     await picked.writeAsBytes(portrait);
 
-    final feed = TalkFeed.held('outgoing', [], client: client);
-    addTearDown(feed.dispose);
-    final failed = agents.line('outgoing', '', over: feed, files: [photo]);
+    final original = agents.talk('outgoing');
+    final failed = agents.line('outgoing', '', over: original, files: [photo]);
     final failure = expectLater(failed, throwsA(isA<StorageException>()));
-    expect(feed.items, hasLength(1));
+    final pending = original.items.single;
+    original.dispose();
+    final feed = agents.talk('outgoing');
+    addTearDown(feed.dispose);
+    expect(feed.items.single.id, pending.id);
+    expect(feed.items.single.body['files'], pending.body['files']);
+    expect(agents.uploadOf('outgoing'), (completed: 0, total: 1));
     final showing = await feed.photo('outgoing/one');
     expect(showing.size, const Size(20, 40));
     expect(showing.image, isA<FileImage>());
     expect(deliveries, isEmpty);
     uploads[0].complete(http.Response('{"message":"unavailable"}', 500));
     await failure;
+    expect(agents.uploadOf('outgoing'), isNull);
     expect(feed.items, isEmpty);
+    final afterFailure = agents.talk('outgoing');
+    expect(afterFailure.items, isEmpty);
+    afterFailure.dispose();
     expect(deliveries, isEmpty);
 
     final retry = agents.line('outgoing', '', over: feed, files: [photo]);
