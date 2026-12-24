@@ -2258,6 +2258,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       TalkFeed feed, {
       required int unread,
       ChatUnread? counts,
+      bool firstFrameOnly = false,
     }) async {
       tester.view.physicalSize = const Size(390, 700);
       tester.view.devicePixelRatio = 1;
@@ -2282,6 +2283,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           ),
         ),
       );
+      if (firstFrameOnly) return counts;
       if (feed.loadingLatest) {
         await tester.pump();
       } else {
@@ -2381,7 +2383,9 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
         await open(tester, feed, unread: 35);
         expect(feed.openedFromCache, isTrue);
         expect(feed.itemsWhileOpening, isEmpty);
-        expect(find.byType(CircularProgressIndicator), findsNothing);
+        // The snapshot ends before the read marker. Don't flash its tail.
+        expect(find.textContaining('Message 50'), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
         feed.hear({'id': 'm90', 'at': 0, 'text': 'Streaming reply'});
         await tester.pump();
         expect(feed.itemsWhileOpening, isEmpty);
@@ -2403,7 +2407,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
         expect(feed.reaches(seq: 55), isFalse);
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(find.textContaining('new since you left'), findsNothing);
-        expect(find.textContaining('Message 89'), findsOneWidget);
+        expect(find.textContaining('Message 89'), findsNothing);
         expect(
           find.textContaining('Streaming reply finished').hitTestable(),
           findsOneWidget,
@@ -2438,6 +2442,15 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       (
         name: 'uses the saved marker',
         start: 0,
+        cached: 39,
+        fail: false,
+        retry: false,
+        large: null,
+      ),
+      (
+        name: 'finds the marker beyond the latest 50 rows and holds a scroll',
+        start: 0,
+        cached: 119,
         fail: false,
         retry: false,
         large: null,
@@ -2445,6 +2458,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       (
         name: 'keeps large messages and preserves the saved marker on exit',
         start: 0,
+        cached: 39,
         fail: false,
         retry: false,
         large: 11,
@@ -2452,6 +2466,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       (
         name: 'reconciles an incomplete cache',
         start: 20,
+        cached: 39,
         fail: false,
         retry: false,
         large: null,
@@ -2459,6 +2474,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       (
         name: 'keeps the saved marker on exit after older history fails',
         start: 20,
+        cached: 39,
         fail: true,
         retry: false,
         large: null,
@@ -2466,6 +2482,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       (
         name: 'places again when a later page reaches the saved marker',
         start: 20,
+        cached: 39,
         fail: true,
         retry: true,
         large: null,
@@ -2481,7 +2498,8 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           final countReply = Completer<void>.sync();
           final historyReply = Completer<void>.sync();
           final counts = ChatUnread();
-          final latest = scenario.fail ? 69 : 44;
+          final cached = scenario.cached;
+          final latest = scenario.fail ? 69 : cached + 5;
           var olderUnavailable = scenario.fail;
           var olderRequests = 0;
           late Future<void> counting;
@@ -2559,7 +2577,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
             );
             final owner = chatCacheOwner(client)!;
             await disk.rememberItems(owner, chat, [
-              for (var i = scenario.start; i < 40; i++)
+              for (var i = scenario.start; i <= cached; i++)
                 said(i, oversized: i == scenario.large),
             ]);
             counting = counts.update(client, [
@@ -2594,12 +2612,31 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           expect(counts.unreadOf(chat), 0);
           expect(feed.openedFromCache, isTrue);
           await open(tester, feed, unread: 0, counts: counts);
-          expect(find.byType(CircularProgressIndicator), findsNothing);
-          expect(find.textContaining('new since you left'), findsNothing);
-          expect(
-            find.textContaining('Message 39').hitTestable(),
-            findsOneWidget,
-          );
+          final firstUnread = find.textContaining('Message 10').hitTestable();
+          final tail = find.textContaining('Message $cached');
+          expect(tail, findsNothing);
+          for (
+            var i = 0;
+            i < 30 && cached > 50 && feed.items.first.seq > 9;
+            i++
+          ) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 5)),
+            );
+            await tester.pump();
+            expect(tail, findsNothing);
+          }
+          if (scenario.start == 0) {
+            expect(find.byType(CircularProgressIndicator), findsNothing);
+            expect(
+              find.text('${cached - 9} new since you left'),
+              findsOneWidget,
+            );
+            expect(firstUnread, findsOneWidget);
+          } else {
+            expect(find.byType(CircularProgressIndicator), findsOneWidget);
+            expect(find.textContaining('new since you left'), findsNothing);
+          }
           if (scenario.large case final large?) {
             expect(feed.items.map((item) => item.seq), contains(large));
           }
@@ -2609,7 +2646,29 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           expect(prefs.getInt(seenKey), 9);
           if (scenario.large != null) return;
 
-          await open(tester, feed, unread: 0, counts: counts);
+          // On a warm reopen the badge and marker are already available.
+          // Check the very first frame before the route has time to settle.
+          counts.set(chat, latest - 9);
+          await open(
+            tester,
+            feed,
+            unread: latest - 9,
+            counts: counts,
+            firstFrameOnly: true,
+          );
+          expect(tail, findsNothing);
+          if (scenario.start == 0) expect(firstUnread, findsOneWidget);
+          await tester.pump();
+          if (cached > 50) {
+            final position = tester
+                .state<ScrollableState>(find.byType(Scrollable).first)
+                .position;
+            position.jumpTo(position.pixels + 48);
+            await tester.pump();
+          }
+          final beforeRefresh = scenario.start == 0
+              ? tester.getTopLeft(firstUnread)
+              : null;
           await tester.runAsync(() async {
             historyReply.complete();
             await feed.readBack(pages: 0);
@@ -2654,6 +2713,9 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           }
           expect(find.text('${latest - 9} new since you left'), findsOneWidget);
           expect(find.textContaining('Message 10'), findsOneWidget);
+          if (beforeRefresh != null) {
+            expect(tester.getTopLeft(firstUnread), beforeRefresh);
+          }
           expect(
             find.textContaining('Message $latest').hitTestable(),
             findsNothing,

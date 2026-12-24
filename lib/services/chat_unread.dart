@@ -59,6 +59,7 @@ class ChatUnread extends ChangeNotifier {
   final _reads = <String, int>{};
   final _asking = <String>{};
   Future<void>? _ready;
+  SharedPreferences? _prefs;
   DateTime? _since;
   List<Chat> _latest = const [];
   SupabaseClient? _client;
@@ -93,6 +94,12 @@ class ChatUnread extends ChangeNotifier {
     return (seq: prefs.getInt(seenKey(chat)), since: await _sinceOf(prefs));
   }
 
+  /// The list has usually loaded the device markers before a chat opens.
+  /// Read the current preference so a quick reopen includes the last exit.
+  ChatSeen? knownSeen(String chat) => _prefs == null
+      ? null
+      : (seq: _prefs!.getInt(seenKey(chat)), since: _since);
+
   static Future<DateTime> _sinceOf(SharedPreferences prefs) async {
     final kept = DateTime.tryParse(prefs.getString(_sinceKey) ?? '');
     if (kept != null) return kept;
@@ -104,6 +111,7 @@ class ChatUnread extends ChangeNotifier {
   Future<void> _readKept() async {
     final prefs = await SharedPreferences.getInstance();
     _since = await _sinceOf(prefs);
+    _prefs = prefs;
     try {
       final kept = jsonDecode(prefs.getString(_keptKey) ?? '{}') as Map;
       for (final MapEntry(key: id, value: v) in kept.entries) {

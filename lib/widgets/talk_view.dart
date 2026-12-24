@@ -144,13 +144,16 @@ class _TalkViewState extends State<TalkView>
   /// Whether the opening read has settled enough to place the unread marker.
   bool _placed = false;
   TalkFeed? _opening;
+  ChatSeen? _openingSeen;
   // After a bounded read fails to reach the marker, the available history
   // can be shown, but it cannot advance the device's read marker yet.
   bool _waitingForUnreadHistory = false;
 
-  bool get _loadingHistory =>
-      !widget.feed.openedFromCache &&
-      (widget.feed.loadingLatest || (widget.feed.loaded && !_placed));
+  bool get _loadingHistory {
+    final feed = widget.feed;
+    if (feed.openedFromCache) return !_placed && _seen == null;
+    return feed.loadingLatest || (feed.loaded && !_placed);
+  }
 
   /// Opened at the first thing unread, held at the top until laid out.
   bool _placing = false;
@@ -208,10 +211,26 @@ class _TalkViewState extends State<TalkView>
     if (_opening == feed || (_placed && !_waitingForUnreadHistory)) return;
     _opening = feed;
     try {
-      final seen = await ChatUnread.seenOf(feed.chat);
+      final seen =
+          widget.unread?.knownSeen(feed.chat) ??
+          await ChatUnread.seenOf(feed.chat);
+      if (!mounted || feed != widget.feed) return;
+      Future<void>? cached;
+      if (!_placed) {
+        _openingSeen = seen;
+        if (_previewCached(feed)) {
+          setState(() {});
+        } else {
+          cached = feed.readCachedBack(seq: seen.seq, since: seen.since);
+        }
+      }
       if (!feed.loaded) await feed.cacheReady;
       if (!mounted || feed != widget.feed) return;
       await feed.readBack(seq: seen.seq, since: seen.since);
+      // Offline, let the local search finish before falling back.
+      if (cached != null && !feed.reaches(seq: seen.seq, since: seen.since)) {
+        await cached;
+      }
       // Not read at all yet: tried again as the first page comes.
       if (!mounted || feed != widget.feed || !feed.loaded) return;
       final reached = feed.reaches(seq: seen.seq, since: seen.since);
@@ -228,6 +247,31 @@ class _TalkViewState extends State<TalkView>
     } finally {
       if (_opening == feed) _opening = null;
     }
+  }
+
+  /// Never paint a cached tail as the opening page while looking for an
+  /// earlier unread reply. A local boundary can position the list, but
+  /// only server coverage lets it advance the saved read marker.
+  bool _previewCached(TalkFeed feed) {
+    final seen = _openingSeen;
+    if (seen == null ||
+        !feed.openedFromCache ||
+        _seen != null ||
+        feed.items.isEmpty ||
+        feed.needsEarlierCache(seq: seen.seq, since: seen.since)) {
+      return false;
+    }
+    final through = seen.seq ?? _seenBy(feed, seen.since);
+    final next = feed.items.indexWhere(
+      (item) => item.seq > through && !TalkFeed.pending(item),
+    );
+    if (next >= 0 && feed.items[next].seq > through + 1) return false;
+    if (widget.unread!.unreadOf(feed.chat) > 0 &&
+        !feed.items.any((item) => item.seq > through && item.countsAsUnread)) {
+      return false;
+    }
+    _seen = through;
+    return true;
   }
 
   void _placeAtSeen(TalkFeed feed, ChatSeen seen) {
@@ -332,6 +376,7 @@ class _TalkViewState extends State<TalkView>
       _historyEnd = null;
       _splitSeq = null;
       _seen = null;
+      _openingSeen = null;
       _placed = false;
       _waitingForUnreadHistory = false;
       _placing = false;
@@ -368,6 +413,7 @@ class _TalkViewState extends State<TalkView>
   void _changed() {
     // Its first page come: where it opens can be told now.
     final feed = widget.feed;
+    if (!_placed) _previewCached(feed);
     if (!_placed || (_waitingForUnreadHistory && feed.reaches())) {
       unawaited(_openUnread());
     } else if (!feed.loadingLatest) {
@@ -558,8 +604,6 @@ class _TalkViewState extends State<TalkView>
     final feed = widget.feed;
     final loading = _loadingHistory;
     final items = loading ? feed.itemsWhileOpening : feed.items;
-    // Paint saved messages at once. Only server coverage can establish
-    // the unread boundary, so defer placing and tracking it until then.
     final ready = feed.loaded && !loading && _placed;
     if (items.isNotEmpty) return _buildTranscript(items, ready: ready);
     return ValueListenableBuilder(
@@ -602,7 +646,8 @@ class _TalkViewState extends State<TalkView>
     );
     // Opened at what came while it was left, its line at the top; else at
     // the foot, after the latest.
-    if (ready && _splitSeq == null) {
+    if (_splitSeq == null &&
+        (ready || (_seen != null && _layout.newCount > 0))) {
       final first = _layout.newCount > 0 ? _layout.newAt : null;
       _splitSeq = first == null ? end + 1 : items[first].seq;
       if (first != null) {
@@ -748,7 +793,7 @@ class _TalkViewState extends State<TalkView>
             child: IncomingChatBubble(media: _bubbleMedia, text: '$text ▍'),
           ),
         ),
-      if (_loadingHistory)
+      if (_loadingHistory && !widget.feed.openedFromCache)
         const _TranscriptColumn(
           child: _Spaced(top: 14, child: _HistoryProgress()),
         )
