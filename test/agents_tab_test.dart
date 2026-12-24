@@ -3176,6 +3176,62 @@ void main() {
       );
     }
 
+    testWidgets(
+      'adjacent message highlights join behind the bubbles and fade separately',
+      (tester) async {
+        final saved = Look.current;
+        addTearDown(() => Look.current = saved);
+        const tint = Color(0x653a738e);
+        Look.current = Look.defaults.withColour(
+          Surface.messageSelection,
+          Brightness.dark,
+          tint,
+        );
+        await openBegun(tester, id: 'message-highlight', items: selectionRows);
+        final selected = find.descendant(
+          of: find.byType(TalkView),
+          matching: find.byWidgetPredicate(
+            (w) => w is ColoredBox && w.color == tint,
+          ),
+        );
+        expect(selected, findsNothing);
+        await tester.longPress(saidInTalk('First message'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 220));
+        expect(selected, findsOneWidget);
+        await tapAction(tester, saidInTalk('Keep this'));
+        expect(selected, findsNWidgets(2));
+        Rect band(String words) => tester.getRect(
+          find.ancestor(of: saidInTalk(words), matching: selected),
+        );
+        final first = band('First message');
+        final next = band('Keep this');
+        expect(first.bottom, next.top);
+        expect(first.width, tester.getSize(find.byType(TalkView)).width);
+        expect(next.width, first.width);
+        await tester.tapAt(Offset(20, next.center.dy));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        final fading = find.ancestor(
+          of: saidInTalk('Keep this'),
+          matching: find.byWidgetPredicate(
+            (w) => w is ColoredBox && w.color.withValues(alpha: tint.a) == tint,
+          ),
+        );
+        expect(
+          tester.widget<ColoredBox>(fading).color.a,
+          inExclusiveRange(0, tint.a),
+        );
+        expect(selected, findsOneWidget);
+        expect(band('First message'), first);
+        await tester.pump(const Duration(milliseconds: 160));
+        expect(selected, findsOneWidget);
+        await tapAction(tester, find.byTooltip(S.forCode('en').cancel));
+        expect(selected, findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
     for (final reduced in [false, true]) {
       testWidgets(
         'selection islands and checks move together (reduced $reduced)',
@@ -3235,9 +3291,9 @@ void main() {
           if (!reduced) {
             expect(midway, inExclusiveRange(before.left, after.left));
           }
-          expect(mark.size, const Size.square(24));
-          expect(mark.left, 8);
-          expect(after.bottom - mark.bottom, closeTo(6, 0.01));
+          expect(mark.size, const Size.square(21));
+          expect(mark.center.dx, 20);
+          expect(after.bottom - mark.center.dy, closeTo(18, 0.01));
           expect(after.left, greaterThan(mark.right));
           expect(after.size, before.size);
           expect(find.byType(MessageCheck), findsNWidgets(3));

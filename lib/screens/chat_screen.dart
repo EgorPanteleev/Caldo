@@ -275,7 +275,6 @@ class _ChatScreenState extends State<ChatScreen> {
     _talk?.dispose();
     _finishEntrance();
     _sizing?.cancel();
-    _flushing?.cancel();
     _laterCheck?.cancel();
     _requestFeedback?.cancel();
     _draft.removeListener(_restoreDraft);
@@ -408,20 +407,11 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  /// Keys typed into the terminal itself, a few at a time: one row each
-  /// would be a round trip a letter.
-  final _keys = StringBuffer();
-  Timer? _flushing;
-
+  // The send queue combines keys while a previous write is in flight.
   void _typed(String data) {
     if (_drawing) return;
-    _keys.write(TermSwipe.wheelFixed(data));
-    _flushing ??= Timer(const Duration(milliseconds: 30), () {
-      _flushing = null;
-      final keys = _keys.toString();
-      _keys.clear();
-      if (keys.isNotEmpty) unawaited(_agents.keys(widget.chat, keys));
-    });
+    final keys = TermSwipe.wheelFixed(data);
+    if (keys.isNotEmpty) unawaited(_agents.keys(widget.chat, keys));
   }
 
   /// The terminal laid out at a new size: told to the worker once it has

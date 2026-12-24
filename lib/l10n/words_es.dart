@@ -1034,6 +1034,7 @@ const Map<String, Object> es = {
   'fx_surface_islands': "Islas comunes",
   'fx_surface_chatIslands': "Islas dentro del chat",
   'fx_surface_chatSelection': "Resaltado del chat abierto",
+  'fx_surface_messageSelection': "Selección de mensajes",
   'fx_frost':
       "Aquí un desenfoque no lee lo que hay bajo el campo: se dibuja como un esmerilado sobre el color de la pantalla y no cuesta nada.",
   'fx_surface_islandSelection': "Indicador de selección",

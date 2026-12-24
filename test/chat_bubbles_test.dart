@@ -40,7 +40,14 @@ void main() {
     ]);
     addTearDown(feed.dispose);
     await tester.pumpWidget(
-      host(TalkView(feed: feed, working: false, onAnswer: (_, _, _) {})),
+      host(
+        TalkView(
+          feed: feed,
+          working: false,
+          onAnswer: (_, _, _) {},
+          onToggle: (_) {},
+        ),
+      ),
     );
     await tester.pumpAndSettle();
     Finder frame(String label) => find.ancestor(
@@ -79,6 +86,7 @@ void main() {
     await tester.pump();
     check('Message 5', right: false, first: false, last: false);
     check('Live ▍', right: false, first: false, last: true);
+    expect(tester.getRect(frame('Live ▍')).top - bounds(5).bottom, 2);
     feed.hearItem({
       'id': 'm6',
       'seq': 6,

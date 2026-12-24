@@ -73,6 +73,11 @@ class ChatSendQueue {
   });
 
   final _sends = <String, Future<void>>{};
+  // At most three UTF-8 bytes per UTF-16 unit, within the worker's 2 KiB
+  // grouping limit. Leave a single larger paste intact.
+  static const _keyUnits = 2048 ~/ 3;
+  final _keys =
+      <String, ({_Owner owner, StringBuffer text, Future<void> sent})>{};
   final _saving = <_Owner, int>{};
   // Echoes confirm the message. The chat row confirms the turn.
   final _awaitingTurn = <_Owner, Map<String, ChatStatusMark>>{};
@@ -225,6 +230,7 @@ class ChatSendQueue {
     bool active() =>
         identical(client, currentClient()) &&
         client.auth.currentUser?.id == owner.$2;
+    _keys.remove(chat);
     final key = item.id.substring(1);
     final saved = (_sends[chat] ?? Future<void>.value()).then((_) async {
       await ready(chat);
@@ -284,6 +290,19 @@ class ChatSendQueue {
     final client = currentClient()!;
     final user = client.auth.currentUser?.id;
     final owner = (client, user, chat);
+    // Send immediately when idle. Only the unsent tail can grow. A line,
+    // resize or any other command closes it, even while uploads are pending.
+    final previous = _keys[chat];
+    final typing = kind == 'keys' && data != null;
+    if (typing &&
+        previous != null &&
+        previous.owner == owner &&
+        previous.text.length + data.length <= _keyUnits) {
+      previous.text.write(data);
+      return previous.sent;
+    }
+    _keys.remove(chat);
+    final keys = typing ? StringBuffer(data) : null;
     final kept = kind == 'line';
     final showStatus =
         kept &&
@@ -316,6 +335,10 @@ class ChatSendQueue {
     }
 
     final saved = (_sends[chat] ?? Future<void>.value()).then((_) async {
+      if (keys != null && identical(_keys[chat]?.text, keys)) {
+        _keys.remove(chat);
+      }
+      final payload = keys?.toString() ?? data;
       _Files sentFiles;
       try {
         await ready(chat);
@@ -333,7 +356,7 @@ class ChatSendQueue {
             chat: chat,
             kind: kind,
             key: key,
-            data: data,
+            data: payload,
             cols: cols,
             rows: rows,
             files: sentFiles,
@@ -385,7 +408,7 @@ class ChatSendQueue {
       }
       broadcast?.call({
         'kind': kind,
-        'data': data,
+        'data': payload,
         'key': key,
         if (sentFiles.isNotEmpty) 'files': sentFiles,
       });
@@ -404,6 +427,7 @@ class ChatSendQueue {
           })
         : saved;
     _track(chat, sent);
+    if (keys != null) _keys[chat] = (owner: owner, text: keys, sent: sent);
     if (titleChanged) firstTitleChanged(chat);
     return sent;
   }
