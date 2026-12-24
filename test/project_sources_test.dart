@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/models/project_sources.dart';
+import 'package:caldo/screens/project_folder_picker.dart';
 import 'package:caldo/screens/project_folders.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/theme/app_theme.dart';
@@ -38,6 +40,70 @@ void main() {
     },
     {'source': docs, 'matches': [], 'path': '', 'ready': false},
   ];
+  final browsable = ProjectFolder.decode(project, [
+    for (final row in rows) {...row, 'browse': true},
+  ]);
+
+  test('only known matches and unused destinations get automatic actions', () {
+    final old = ProjectFolder.decode(project, rows);
+    expect(old.first.name, 'app');
+    expect(old.first.owner, 'github.com/team');
+    expect(old[1].name, 'api');
+    expect(old[1].owner, 'gitlab.com/team');
+    expect(old.last.name, 'Notes');
+    expect(old.first.initial.action, FolderAction.existing);
+    expect(old[1].initial, (path: '~/dev/src/api', action: FolderAction.clone));
+    expect(old.last.initial.action.allowed, isFalse);
+    expect(old.first.withoutBrowser('~/app')?.action, FolderAction.existing);
+    expect(old[1].withoutBrowser('~/dev/src/api')?.action, FolderAction.clone);
+    expect(old[1].withoutBrowser('~/unknown')?.action, FolderAction.verify);
+    expect(browsable[1].withoutBrowser('~/unknown'), isNull);
+    final stale = ProjectFolder.decode(project, [
+      {...rows.first, 'ready': false, 'matches': []},
+      {...rows[1], 'blocked': true},
+      rows.last,
+    ]);
+    expect(stale.first.initial.action, FolderAction.blocked);
+    expect(stale[1].initial.action, FolderAction.blocked);
+  });
+
+  test('a picker read identifies one source and rejects unrelated replies', () {
+    final request = ProjectSources.request(
+      project,
+      browse: {'source': app, 'path': '~'},
+    );
+    expect(request['kind'], 'read');
+    expect(jsonDecode(request['body'] as String), {
+      'project': 'p',
+      'sources': project.sources,
+      'browse': {'source': app, 'path': '~'},
+    });
+    final answer = {
+      'source': app,
+      'path': '/home/user',
+      'parent': '/home',
+      'children': ['src'],
+      'action': 'blocked',
+      'suggested': '/home/user/app',
+    };
+    final listing = FolderListing.decode(app, [answer]);
+    expect(listing.choice.action.allowed, isFalse);
+    expect(listing.children, ['src']);
+    expect(listing.suggested, '/home/user/app');
+    for (final invalid in [
+      rows.first,
+      {...answer, 'source': api},
+      {
+        ...answer,
+        'children': ['../other'],
+      },
+      {...answer, 'action': 'verify'},
+      {...answer, 'action': 'unexpected'},
+    ]) {
+      expect(() => FolderListing.decode(app, [invalid]), throwsFormatException);
+    }
+  });
+
   test(
     'multiple repositories and logical names stay portable in chat snapshots',
     () {
@@ -130,7 +196,20 @@ void main() {
           expect(request.url.pathSegments.last, 'agent_context_asks');
           final data = switch (request.method) {
             'POST' => {'id': 'ask'},
-            'GET' => {'done_at': 'now', 'files': rows},
+            'GET' => {
+              'done_at': 'now',
+              'files': requests.length == 1
+                  ? rows
+                  : [
+                      {
+                        'source': app,
+                        'path': '/home/user/app',
+                        'parent': '/home/user',
+                        'children': ['src'],
+                        'action': 'existing',
+                      },
+                    ],
+            },
             _ => {},
           };
           if (request.method == 'POST') {
@@ -158,11 +237,27 @@ void main() {
         'project': 'p',
         'sources': project.sources,
       });
+      final listing = await Agents.instance.browseProjectFolder(
+        'desk',
+        project,
+        app,
+        '~/app',
+      );
+      expect(listing.choice, (
+        path: '/home/user/app',
+        action: FolderAction.existing,
+      ));
+      expect(requests.last['kind'], 'read');
+      expect(requests.last['worker_id'], 'desk');
+      expect(jsonDecode(requests.last['body'])['browse'], {
+        'source': app,
+        'path': '~/app',
+      });
     },
   );
 
   testWidgets(
-    'choose one clone, keep an existing checkout and retry without losing paths',
+    'browse and retry a mixed setup without choosing a Git operation',
     (tester) async {
       tester.view.physicalSize = const Size(320, 640);
       tester.view.devicePixelRatio = 1;
@@ -179,7 +274,29 @@ void main() {
                   context: context,
                   builder: (_) => ProjectFolderDialog(
                     title: 'Product · Desktop',
-                    folders: ProjectFolder.decode(project, rows),
+                    folders: browsable,
+                    browse: (source, path) async {
+                      return switch (path) {
+                        '~' => const FolderListing(
+                          choice: (
+                            path: '/home/user',
+                            action: FolderAction.existing,
+                          ),
+                          parent: '/home',
+                          children: ['notes'],
+                        ),
+                        '/home/user/notes' => FolderListing(
+                          choice: (path: path, action: FolderAction.existing),
+                          parent: '/home/user',
+                          children: [],
+                        ),
+                        _ => FolderListing(
+                          choice: (path: path, action: FolderAction.clone),
+                          parent: '/home/user',
+                          children: [],
+                        ),
+                      };
+                    },
                     save: (choices) async {
                       writes.add(choices);
                       if (writes.length == 1) throw StateError('Wrong origin');
@@ -203,22 +320,89 @@ void main() {
       await tap(find.text('Cancel'));
       expect(writes, isEmpty);
       await tap(find.text('Setup'));
-      expect(find.text('Clone'), findsNWidgets(2));
-      await tap(find.text('Clone').last);
-      expect(find.text('~/dev/src/api'), findsOneWidget);
-      await tester.enterText(find.byType(TextField).at(1), '~/server');
-      await tester.enterText(find.byType(TextField).last, '~/notes');
-      await tester.pumpAndSettle();
+      expect(find.text('Clone'), findsNothing);
+      expect(find.text('Use existing'), findsNothing);
+      expect(find.text('Already cloned'), findsOneWidget);
+      expect(find.text('Will clone on save'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      await tap(find.text('~/dev/src/api'));
+      await tester.enterText(find.byType(TextField), '~/server');
+      await tester.pump(const Duration(milliseconds: 450));
+      await tap(find.text('Select'));
+      await tap(find.text('Choose a folder'));
+      await tap(find.text('notes'));
+      await tap(find.text('Select'));
+      expect(writes, isEmpty);
       await tap(find.byType(FilledButton));
       expect(find.textContaining('Wrong origin'), findsOneWidget);
       await tap(find.byType(FilledButton));
       expect(writes.first, {
         app: {'clone': false, 'path': '~/app'},
         api: {'clone': true, 'path': '~/server'},
-        docs: {'clone': false, 'path': '~/notes'},
+        docs: {'clone': false, 'path': '/home/user/notes'},
       });
       expect(writes.last, writes.first);
       expect(find.byType(ProjectFolderDialog), findsNothing);
     },
   );
+
+  testWidgets('ignore stale checks and refuse an unrelated checkout', (
+    tester,
+  ) async {
+    final first = Completer<FolderListing>();
+    final reads = <String>[];
+    FolderListing result(String path, FolderAction action) => FolderListing(
+      choice: (path: path, action: action),
+      parent: '/src',
+      children: [],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(AppAccent.presets.first),
+        localizationsDelegates: const [S.delegate],
+        home: Scaffold(
+          body: ProjectFolderPicker(
+            folder: browsable.first,
+            current: browsable.first.initial,
+            reserved: const {'/src/taken'},
+            browse: (source, path) async {
+              reads.add(path);
+              if (reads.length == 1) return first.future;
+              return result(
+                path,
+                path == '/src/other'
+                    ? FolderAction.blocked
+                    : FolderAction.clone,
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    bool selectable() =>
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed !=
+        null;
+    expect(selectable(), isFalse);
+    await tester.enterText(find.byType(TextField), '/src/o');
+    await tester.enterText(find.byType(TextField), '/src/other');
+    await tester.pump(const Duration(milliseconds: 410));
+    expect(reads, ['~/app', '/src/other']);
+    first.complete(result('/src/app', FolderAction.existing));
+    await tester.pumpAndSettle();
+    expect(selectable(), isFalse);
+    expect(find.textContaining('matching repository'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '/src/taken');
+    await tester.pump(const Duration(milliseconds: 410));
+    expect(selectable(), isFalse);
+    await tester.enterText(find.byType(TextField), '/src/new');
+    await tester.pump(const Duration(milliseconds: 410));
+    expect(selectable(), isTrue);
+    expect(find.text('Will clone on save'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'relative');
+    await tester.pump();
+    expect(selectable(), isFalse);
+  });
 }
