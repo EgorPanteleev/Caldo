@@ -2,13 +2,14 @@ import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/page_slide.dart';
+import 'package:caldo/widgets/notice_bar.dart';
 import 'package:caldo/widgets/popups.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Dialogs, menus, snack bars and the dim behind them are drawn on the
-/// popups', the menus' and the dim's surfaces: as built until those are set,
+/// corresponding surfaces, as built until those are set,
 /// and through them once they are.
 void main() {
   tearDown(() => Look.current = Look.defaults);
@@ -286,28 +287,103 @@ void main() {
     expect(await chosen, isTrue);
   });
 
-  testWidgets('a snack bar is drawn on the menus', (tester) async {
-    final context = await pump(tester);
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Saved')));
+  Future<void> enterNotice(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+  }
+
+  testWidgets(
+    'link and plain notices share the Undo pill and swipe directions',
+    (tester) async {
+      final messenger = ScaffoldMessenger.of(await pump(tester));
+      for (final offset in const [
+        Offset(-280, 0),
+        Offset(280, 0),
+        Offset(0, 100),
+      ]) {
+        final link = offset.dx < 0;
+        final notice = messenger.showSnackBar(
+          link
+              ? Notice('Link copied', icon: Icons.link_rounded)
+              : const SnackBar(content: Text('Saved')),
+        );
+        await enterNotice(tester);
+        final pill = find.byType(NoticeBar);
+        expect(tester.getSize(pill).height, 52);
+        expect(
+          boxOf(tester, Surface.actionBars).radius,
+          BorderRadius.circular(26),
+        );
+        if (link) expect(find.byIcon(Icons.link_rounded), findsOneWidget);
+        await tester.drag(pill, offset);
+        await tester.pumpAndSettle();
+        expect(find.byType(NoticeBar), findsNothing);
+        expect(await notice.closed, SnackBarClosedReason.swipe);
+      }
+    },
+  );
+
+  testWidgets('a held notice pauses its own timeout and the queue', (
+    tester,
+  ) async {
+    final messenger = ScaffoldMessenger.of(await pump(tester));
+    final first = messenger.showSnackBar(
+      const SnackBar(duration: Duration(seconds: 2), content: Text('First')),
+    );
+    final second = messenger.showSnackBar(
+      const SnackBar(content: Text('Second')),
+    );
+    await enterNotice(tester);
+    final hold = await tester.startGesture(
+      tester.getCenter(find.text('First')),
+    );
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('First'), findsOneWidget);
+    expect(find.text('Second'), findsNothing);
+    await hold.up();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('First'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 350));
+    await enterNotice(tester);
+    expect(find.text('Second'), findsOneWidget);
+    expect(await first.closed, SnackBarClosedReason.timeout);
     await tester.pumpAndSettle();
-    expect(find.text('Saved'), findsOneWidget);
-    expect(boxOf(tester, Surface.menus), isNotNull);
-    final bar = tester.widget<SnackBar>(find.byType(SnackBar));
-    expect(bar.backgroundColor, Colors.transparent);
+    expect(await second.closed, SnackBarClosedReason.timeout);
   });
 
-  testWidgets('a snack bar with an action is left as it is', (tester) async {
+  testWidgets('long messages wrap beyond the single-line height', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final messenger = ScaffoldMessenger.of(await pump(tester));
+    const message = 'Some of the selected files were too large to attach.';
+    messenger.showSnackBar(const SnackBar(content: Text(message)));
+    await enterNotice(tester);
+    expect(tester.getSize(find.byType(NoticeBar)).height, greaterThan(52));
+    expect(tester.getSize(find.text(message)).height, greaterThan(32));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('an action stays available until answered', (tester) async {
     final context = await pump(tester);
-    ScaffoldMessenger.of(context).showSnackBar(
+    var pressed = 0;
+    final bar = ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: const Text('Gone'),
-        action: SnackBarAction(label: 'Undo', onPressed: () {}),
+        content: const Text('Failed'),
+        action: SnackBarAction(label: 'Retry', onPressed: () => pressed++),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(SurfaceBox), findsNothing);
+    await tester.pump(const Duration(seconds: 6));
+    expect(boxOf(tester, Surface.actionBars), isNotNull);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(pressed, 1);
+    expect(await bar.closed, SnackBarClosedReason.action);
   });
 
   testWidgets('pages, sheets and menus come and go quickly, only moved', (

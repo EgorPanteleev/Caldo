@@ -17,6 +17,7 @@ import '../widgets/glass.dart';
 import '../widgets/islands.dart';
 import '../widgets/navigation_icon.dart';
 import '../widgets/navigation_items.dart';
+import '../widgets/notice_bar.dart';
 import '../widgets/quick_add_bar.dart';
 import '../widgets/task_card.dart'
     show CardGlass, CardPane, InProgressBadge, TaskCard;
@@ -25,7 +26,7 @@ import '../widgets/task_card.dart'
 /// surface is made of where they are in the app: the cards under the
 /// head's glass, the bar and the plus at the foot, for the ground, the
 /// head, the bar and the cards; the sidebar and the form beside a screen;
-/// a sheet, a dialog and the dim behind them; a menu and a snack bar; the
+/// a sheet, a dialog and the dim behind them; a menu; the
 /// fields; the chips; the pills and buttons; the bars that stand in for
 /// the add field; Settings' rows and the day's panel; a month; a chat; the
 /// words and lines; the signals. Each part drawn by its own surface, so
@@ -603,10 +604,9 @@ class SurfacesPreview extends StatelessWidget {
     );
   }
 
-  /// A card's menu open over the cards, and a snack bar at the foot.
+  /// A card's menu open over the cards.
   Widget _menus(BuildContext context, AppPalette p) {
     final s = S.of(context);
-    final accent = AppTheme.accentOf(context).color;
     Widget item(IconData icon, String name, {bool danger = false}) => SizedBox(
       height: 28,
       child: Row(
@@ -657,46 +657,6 @@ class SurfacesPreview extends StatelessWidget {
                     item(Icons.event_outlined, s.moveToDay),
                     item(Icons.check_rounded, s.markDone),
                     item(Icons.delete_outline_rounded, s.delete, danger: true),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          left: 10,
-          right: 10,
-          bottom: 8,
-          height: 38,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              boxShadow: shadow,
-            ),
-            child: _on(
-              Surface.menus,
-              radius: 10,
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _word(
-                        p,
-                        s.lookSampleDone,
-                        Surface.text,
-                        size: 13.5,
-                        weight: FontWeight.w400,
-                      ),
-                    ),
-                    _word(
-                      p,
-                      s.undo,
-                      Surface.text,
-                      size: 13.5,
-                      weight: FontWeight.w600,
-                      colour: accent,
-                    ),
                   ],
                 ),
               ),
@@ -1088,17 +1048,12 @@ class SurfacesPreview extends StatelessWidget {
             bar(
               Row(
                 children: [
+                  Icon(Icons.check_rounded, size: 16, color: p.muted),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: _word(p, s.lookSampleDone, Surface.text, size: 13),
                   ),
-                  _word(
-                    p,
-                    s.undo,
-                    Surface.text,
-                    size: 13,
-                    weight: FontWeight.w600,
-                    colour: accent,
-                  ),
+                  UndoGlyph(color: accent),
                 ],
               ),
             ),

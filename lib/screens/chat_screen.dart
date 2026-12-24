@@ -743,7 +743,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!mounted) return;
       ScaffoldMessenger.maybeOf(
         context,
-      )?.showSnackBar(SnackBar(content: Text(s.chatCopied)));
+      )?.showSnackBar(Notice(s.chatCopied, icon: Icons.copy_rounded));
       return;
     }
     if (_sending) return;

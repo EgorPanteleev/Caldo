@@ -1227,9 +1227,9 @@ Future<void> _openProfileLink(BuildContext context, String url) async {
   if (await openPage(url)) return;
   await Clipboard.setData(ClipboardData(text: url));
   if (!context.mounted) return;
-  ScaffoldMessenger.maybeOf(
-    context,
-  )?.showSnackBar(SnackBar(content: Text(S.of(context).chatLinkCopied)));
+  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+    Notice(S.of(context).chatLinkCopied, icon: Icons.link_rounded),
+  );
 }
 
 /// A pull request the chat opened: its number and repository, and when.

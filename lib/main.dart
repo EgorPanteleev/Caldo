@@ -199,8 +199,7 @@ class CaldoApp extends StatelessWidget {
                           context,
                         ).copyWith(alwaysUse24HourFormat: settings.use24Hour),
                         child: ThemeSwitcher(
-                          // Every snack bar on the menus' surface: the one
-                          // messenger each screen finds, over the navigator.
+                          // One notice queue across screens.
                           child: AppMessenger(
                             child: ValueListenableBuilder<Update?>(
                               valueListenable: Updates.instance.offered,

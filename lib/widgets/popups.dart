@@ -3,20 +3,12 @@ import 'package:flutter/semantics.dart';
 
 import '../theme/effects.dart';
 import '../theme/look.dart';
+import 'notice_bar.dart';
 import 'popup_placement.dart';
 import 'surface_box.dart';
 
-/// What rises over a screen drawn as Settings › Appearance › Surfaces has
-/// the popups (dialogs), the menus and notices (menus, snack bars) and the
-/// dim behind them: each Material's own fill made clear and a [SurfaceBox]
-/// drawn in its place, so a glass shows what is under it. Out of the box
-/// each is what it was: a dialog in the panel's grey, a menu and a snack
-/// bar in the raised grey, black laid over the screen behind.
-///
-/// Done here, in the routes and the messenger, rather than at each of the
-/// thirty-odd dialogs and sixty snack bars: those are left as they were
-/// written, an `AlertDialog` and a `SnackBar`, and only the call that shows
-/// a dialog is [showAppDialog] in place of `showDialog`.
+/// Dialogs and menus use their Appearance surfaces and dim. The messenger
+/// draws notices on the action bars' surface alongside task Undo.
 
 /// A dialog, as `showDialog` shows one, with the dim behind it and an
 /// `AlertDialog` or `Dialog` handed back by [builder] drawn on the popups'
@@ -837,8 +829,16 @@ class _MenuSurfaceState<T> extends State<_MenuSurface<T>> {
   }
 }
 
-/// The app's messenger, which shows each snack bar on the menus' surface.
-/// Put in over the navigator, so it is the one every screen finds.
+/// A notice whose leading mark is known at the call site. A null icon
+/// uses the same check mark as completing a task.
+class Notice extends SnackBar {
+  final IconData? icon;
+
+  Notice(String text, {super.key, required this.icon})
+    : super(content: Text(text));
+}
+
+/// Placed over the navigator so every screen shares the same notice queue.
 class AppMessenger extends ScaffoldMessenger {
   const AppMessenger({super.key, required super.child});
 
@@ -851,52 +851,62 @@ class _AppMessengerState extends ScaffoldMessengerState {
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showSnackBar(
     SnackBar snackBar, {
     AnimationStyle? snackBarAnimationStyle,
-  }) => super.showSnackBar(
-    _onSurface(snackBar),
-    snackBarAnimationStyle: snackBarAnimationStyle,
-  );
+  }) {
+    // Let Scaffold queue, position and announce the notice. NoticeBar owns
+    // both the timer and the drag so a resting finger can pause the tint
+    // and expiry together. A late fling must never retire the next notice.
+    var closed = false;
+    void finish(SnackBarClosedReason reason) {
+      if (!mounted || closed) return;
+      closed = true;
+      if (reason == SnackBarClosedReason.swipe) {
+        removeCurrentSnackBar(reason: reason);
+      } else {
+        hideCurrentSnackBar(reason: reason);
+      }
+    }
 
-  /// [bar] with its fill clear and the menus' surface under its words, in
-  /// its shape, padded as it pads them. One with an action or a close
-  /// button lays those out beside its words, which the surface would not
-  /// reach: it is left as it is.
-  SnackBar _onSurface(SnackBar bar) {
-    if (bar.action != null || (bar.showCloseIcon ?? false)) return bar;
-    final theme = Theme.of(context).snackBarTheme;
-    final shape = bar.shape ?? theme.shape;
-    final radius = shape is RoundedRectangleBorder
-        ? shape.borderRadius.resolve(Directionality.maybeOf(context))
-        : BorderRadius.zero;
-    return SnackBar(
-      key: bar.key,
-      content: SurfaceBox(
-        surface: Surface.menus,
-        radius: radius,
-        colour: bar.backgroundColor ?? theme.backgroundColor,
-        child: _Inked(
-          child: Padding(
-            // A snack bar's own, as built: 16 at the sides and 14 above and
-            // below a line, or what it was given, which it takes whole.
-            padding: bar.padding ?? const EdgeInsets.fromLTRB(16, 14, 16, 14),
-            child: bar.content,
-          ),
+    final controller = super.showSnackBar(
+      SnackBar(
+        key: snackBar.key,
+        content: NoticeBar(
+          content: snackBar.content,
+          icon: snackBar is Notice ? snackBar.icon : Icons.info_outline_rounded,
+          duration: snackBar.persist ? null : snackBar.duration,
+          onGone: finish,
+          trailing: snackBar.action != null || snackBar.showCloseIcon == true
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ?snackBar.action,
+                    if (snackBar.showCloseIcon == true)
+                      CloseButton(
+                        color: snackBar.closeIconColor,
+                        onPressed: () => finish(SnackBarClosedReason.dismiss),
+                      ),
+                  ],
+                )
+              : null,
         ),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        margin:
+            snackBar.margin ??
+            (snackBar.width == null
+                ? const EdgeInsets.fromLTRB(23, 5, 23, 13)
+                : null),
+        padding: EdgeInsets.zero,
+        width: snackBar.width,
+        behavior: SnackBarBehavior.floating,
+        onVisible: snackBar.onVisible,
+        dismissDirection: DismissDirection.none,
+        clipBehavior: Clip.none,
+        persist: true,
       ),
-      backgroundColor: Colors.transparent,
-      elevation: bar.elevation,
-      margin: bar.margin,
-      padding: EdgeInsets.zero,
-      width: bar.width,
-      shape: shape,
-      hitTestBehavior: bar.hitTestBehavior,
-      behavior: bar.behavior,
-      duration: bar.duration,
-      animation: bar.animation,
-      onVisible: bar.onVisible,
-      dismissDirection: bar.dismissDirection,
-      clipBehavior: bar.clipBehavior,
-      persist: bar.persist,
+      snackBarAnimationStyle: snackBarAnimationStyle,
     );
+    controller.closed.then((_) => closed = true);
+    return controller;
   }
 }
 

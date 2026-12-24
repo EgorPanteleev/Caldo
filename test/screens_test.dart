@@ -44,6 +44,7 @@ import 'package:caldo/widgets/put_off.dart';
 import 'package:caldo/widgets/quick_add_bar.dart';
 import 'package:caldo/widgets/reorderable_task_list.dart';
 import 'package:caldo/widgets/task_card.dart';
+import 'package:caldo/widgets/notice_bar.dart';
 import 'package:caldo/widgets/tick_off.dart';
 import 'package:caldo/widgets/month_grid.dart';
 import 'package:caldo/widgets/screen_header.dart';
@@ -1962,7 +1963,7 @@ void main() {
       Surface.chips: 'plants.jpg',
       Surface.buttons: s.save,
       Surface.pills: s.today,
-      Surface.actionBars: s.undo,
+      Surface.actionBars: s.lookSampleDone,
       Surface.messageBar: s.chatMessage,
       Surface.sendButton: s.chatMessage,
       Surface.usageLimit: s.chatLimitTitle,
@@ -3068,7 +3069,7 @@ void main() {
 
     await tickShip();
     expect(provider.toggled?.title, 'Ship');
-    expect(find.text('Undo'), findsOneWidget);
+    expect(find.byType(UndoGlyph), findsOneWidget);
     // The offer takes the quick-add row's place, and the title has to fit
     // in what is left of it beside Undo.
     final onBar = find.descendant(
@@ -3093,27 +3094,27 @@ void main() {
     // this is checked before the tap rather than after it.
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    expect(find.text('Undo'), findsNothing);
+    expect(find.byType(UndoGlyph), findsNothing);
 
     // A finger resting on the bar holds the offer open past its time, and
     // letting go starts it running again.
     await tickShip();
     final hold = await tester.startGesture(tester.getCenter(onBar));
     await tester.pump(const Duration(seconds: 6));
-    expect(find.text('Undo'), findsOneWidget);
+    expect(find.byType(UndoGlyph), findsOneWidget);
     await hold.up();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Undo'), findsOneWidget);
+    expect(find.byType(UndoGlyph), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    expect(find.text('Undo'), findsNothing);
+    expect(find.byType(UndoGlyph), findsNothing);
 
     // It can be brushed off sideways, and that takes nothing back.
     provider.restored = null;
     await tickShip();
-    await tester.fling(find.text('Undo'), const Offset(-200, 0), 1500);
+    await tester.fling(find.byType(UndoGlyph), const Offset(-200, 0), 1500);
     await tester.pumpAndSettle();
-    expect(find.text('Undo'), findsNothing);
+    expect(find.byType(UndoGlyph), findsNothing);
     expect(provider.restored, isNull);
 
     // The field comes back under it as it is pulled away: hidden while the
@@ -3133,17 +3134,17 @@ void main() {
     expect(fieldShown(), greaterThan(0.99));
     await pull.up();
     await tester.pumpAndSettle();
-    expect(find.text('Undo'), findsNothing);
+    expect(find.byType(UndoGlyph), findsNothing);
     expect(fieldShown(), 1);
 
     // A short pull settles back into place instead.
     await tickShip();
-    await tester.drag(find.text('Undo'), const Offset(30, 0));
+    await tester.drag(find.byType(UndoGlyph), const Offset(30, 0));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Undo'), findsOneWidget);
+    expect(find.byType(UndoGlyph), findsOneWidget);
 
     // What is written back is the task as it was before the tap.
-    await tester.tap(find.text('Undo'));
+    await tester.tap(find.byType(UndoGlyph));
     await tester.pump();
     expect(provider.restored?.title, 'Ship');
     expect(provider.restored?.done, isFalse);
@@ -3155,7 +3156,7 @@ void main() {
     await tickShip();
     await tester.tap(onBar);
     await tester.pumpAndSettle();
-    expect(find.text('Undo'), findsNothing);
+    expect(find.byType(UndoGlyph), findsNothing);
     expect(provider.restored, isNull);
     expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
   });
@@ -3495,11 +3496,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(provider.moved?.title, 'Ship');
     expect(provider.movedTo, today.add(const Duration(days: 1)));
-    expect(find.text('Undo'), findsNothing);
+    expect(find.byType(UndoGlyph), findsNothing);
     committing.complete();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('Undo'));
+    await tester.tap(find.byType(UndoGlyph));
     await tester.pump();
     expect(provider.putBackTask?.title, 'Ship');
     await tester.pumpAndSettle();
@@ -4695,8 +4696,16 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(provider.toggled?.title, 'Ship');
-    final undo = tester.getRect(find.text('Undo'));
+    final undo = tester.getRect(find.byType(UndoGlyph));
     expect(undo.center.dy, closeTo(bar.center.dy, 1));
+    expect(tester.getSize(find.byType(NoticeBar)).height, 52);
+    expect(find.text('Undo'), findsNothing);
+    expect(find.bySemanticsLabel('Undo'), findsOneWidget);
+    final button = find.ancestor(
+      of: find.byType(UndoGlyph),
+      matching: find.byType(IconButton),
+    );
+    expect(tester.getSize(button), const Size.square(52));
     expect(find.text('Calendar').hitTestable(), findsNothing);
     expect(find.byKey(barAddKey).hitTestable(), findsOneWidget);
 
@@ -4705,7 +4714,7 @@ void main() {
       find.descendant(of: find.byType(UndoSlot), matching: find.text('Ship')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Undo'), findsNothing);
+    expect(find.byType(UndoGlyph), findsNothing);
     expect(find.text('Calendar').hitTestable(), findsOneWidget);
     final text = tester.widget<TextField>(find.byType(TextField));
     expect(text.focusNode!.hasFocus, isFalse);

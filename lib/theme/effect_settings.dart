@@ -64,7 +64,7 @@ enum Surface {
   /// As built a sheet is the ground, a dialog the panel.
   popups(SurfaceGroup.popups, palette: 'bg'),
 
-  /// Menus and snack bars: the raised grey.
+  /// Menus use the raised grey.
   menus(SurfaceGroup.popups, palette: 'panelHi', owns: true),
 
   /// What is laid over a screen behind a popup: black at half. With a blur
@@ -93,7 +93,7 @@ enum Surface {
   /// Today, the counts, a chat's day and the switches between views.
   pills(SurfaceGroup.controls, palette: 'panel'),
 
-  /// The bars that stand in for the add field: Undo, what is picked out,
+  /// Notices and the bars that stand in for the add field: Undo, selection,
   /// putting off, editing a message, a terminal's keys.
   actionBars(SurfaceGroup.controls, palette: 'field'),
 
