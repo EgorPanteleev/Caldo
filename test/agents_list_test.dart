@@ -40,6 +40,10 @@ PostgresChangePayload _change(
 void main() {
   // The list counts each chat's unread items, kept in prefs.
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
   setUp(() => SharedPreferences.setMockInitialValues({}));
   late SupabaseClient client;
   final asked = <String>[];
@@ -214,18 +218,70 @@ void main() {
     expect(asked.where((u) => u.contains('state=not.in.')), isNotEmpty);
   });
 
+  Future<ChatHistoryCache> openChatCache() async {
+    final root = await Directory.systemTemp.createTemp('caldo-chat-list');
+    const channel = MethodChannel('caldo/backup');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (_) async => root.path);
+    ChatHistoryCache.enable();
+    final cache = ChatHistoryCache.instance;
+    addTearDown(() async {
+      messenger.setMockMethodCallHandler(channel, null);
+      await cache.close();
+      await root.delete(recursive: true);
+      ChatHistoryCache.enable();
+    });
+
+    return cache;
+  }
+
+  test(
+    'a first send keeps its title offline before the worker starts',
+    () async {
+      final cache = await openChatCache();
+      final agents = Agents.instance;
+      await agents.load();
+      const id = 'queued-title';
+      agents.heard(
+        'chats',
+        _change(
+          PostgresChangeEvent.insert,
+          row: {
+            ..._chat(id, state: 'waiting'),
+            'mode': 'chat',
+            'title': '',
+          },
+        ),
+      );
+      final owner = chatCacheOwner(client)!;
+      final sent = agents.line(id, 'Use the first six words here only');
+      expect(agents.chat(id)!.name, 'Use the first six words here');
+      await sent;
+      await agents.line(id, 'Leave the first title alone');
+      final saved = Chat.fromJson((await cache.readChats(owner)).single);
+      expect(saved.name, 'Use the first six words here');
+      expect(saved.title, isEmpty);
+      expect(saved.state, ChatState.waiting);
+
+      // The server can confirm the first line from another device after
+      // this conversation has closed.
+      agents.heard(
+        'chats',
+        _change(
+          PostgresChangeEvent.update,
+          row: {'id': id, 'first_message_excerpt': 'First on the server'},
+        ),
+      );
+      final confirmed = Chat.fromJson((await cache.readChats(owner)).single);
+      expect(confirmed.name, 'First on the server');
+    },
+  );
+
   test(
     'the list opens viewed chats from disk while the server is pending',
     () async {
-      sqfliteFfiInit();
-      databaseFactory = databaseFactoryFfi;
-      final root = await Directory.systemTemp.createTemp('caldo-chat-list');
-      const channel = MethodChannel('caldo/backup');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(channel, (_) async => root.path);
-      ChatHistoryCache.enable();
-      final cache = ChatHistoryCache.instance;
+      final cache = await openChatCache();
       final owner = chatCacheOwner(client)!;
       const id = 'viewed-and-deleted';
       await cache.rememberChat(owner, id, {..._chat(id), 'mode': 'chat'});
@@ -248,12 +304,8 @@ void main() {
         agents.removeListener(changed);
         chatsHeld!.complete();
         await reading;
-        messenger.setMockMethodCallHandler(channel, null);
         // Wait for the deletion queued by the server reconciliation.
         expect(await cache.readChats(owner), isEmpty);
-        await cache.close();
-        await root.delete(recursive: true);
-        ChatHistoryCache.enable();
       }
       expect(agents.chat(id), isNull);
     },

@@ -967,7 +967,13 @@ class Agents extends ChangeNotifier {
     final owner = chatCacheOwner(_listClient);
     final row = _chatRows[id];
     if (owner != null && row != null) {
-      unawaited(ChatHistoryCache.instance.rememberChat(owner, id, row));
+      // Reopening offline should keep an accepted title, never an upload
+      // preview. Leave the live row untouched until the server confirms it.
+      final title = _sendQueue.firstTitle(id, savedOnly: true);
+      final saved = title != null && chatTitleFromRow(row).isEmpty
+          ? {...row, 'first_message_excerpt': title}
+          : row;
+      unawaited(ChatHistoryCache.instance.rememberChat(owner, id, saved));
     }
   }
 
@@ -2759,6 +2765,7 @@ class Agents extends ChangeNotifier {
     currentClient: () => _client,
     ready: _madeFirst,
     openFeeds: (chat) => _talking[chat] ?? const [],
+    firstTitleSaved: _rememberChat,
     firstTitleChanged: (id) {
       final row = _chatRows[id];
       if (row == null) return;

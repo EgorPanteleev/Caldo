@@ -212,6 +212,7 @@ void main() {
         firstTitle: 'text',
       );
       expect(queue.firstTitle('chat'), 'caption');
+      expect(queue.firstTitle('chat', savedOnly: true), isNull);
       expect(queue.status('chat', mark), ChatSendStatus.sending);
       await Future<void>.delayed(Duration.zero);
       expect(writes, isEmpty);
@@ -220,6 +221,7 @@ void main() {
       await next;
       expect(writes, ['second']);
       expect(titleChanges, ['chat', 'chat']);
+      expect(queue.firstTitle('chat', savedOnly: true), 'text');
       expect(queue.firstTitle('chat'), 'text');
       expect(queue.status('chat', mark), ChatSendStatus.queued);
       queue.acknowledge('chat', 'second');
