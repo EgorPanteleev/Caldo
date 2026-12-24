@@ -43,6 +43,28 @@ void main() {
     expect(taps, 1);
   });
 
+  testWidgets('plain and quoted messages shrink together in split view', (
+    tester,
+  ) async {
+    final ChatBubbleMedia media = (
+      known: (String _) => null,
+      load: (String key, {bool refresh = false}) => throw StateError(key),
+    );
+    final messages = Column(
+      children: [
+        OutgoingChatBubble(media: media, text: 'Question'),
+        IncomingChatBubble(media: media, text: '> Quoted\n\nAnswer'),
+      ],
+    );
+    for (final wide in [false, true]) {
+      await tester.pumpWidget(host(Desk(wide: wide, child: messages)));
+      for (final text in ['Question', 'Quoted', 'Answer']) {
+        final style = tester.widget<Text>(find.text(text)).style!;
+        expect(style.fontSize, wide ? 14 : 15);
+      }
+    }
+  });
+
   testWidgets('an attached photo reloads when its host cache changes', (
     tester,
   ) async {
