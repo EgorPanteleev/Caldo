@@ -1,6 +1,8 @@
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart' show Effect, EffectKind, Surface;
+import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/chat_composer.dart';
 import 'package:caldo/widgets/chat_send_surface.dart';
 import 'package:flutter/material.dart';
@@ -60,6 +62,39 @@ void main() {
       ),
     ),
   );
+
+  testWidgets('the floating bar blurs only when set in Surfaces', (
+    tester,
+  ) async {
+    final previous = Look.current;
+    addTearDown(() => Look.current = previous);
+    final filters = find.ancestor(
+      of: find.byKey(inputKey),
+      matching: find.byType(BackdropFilter),
+    );
+    Future<void> show(Look look) async {
+      Look.current = Look.fromStorage(look.toStorage());
+      await tester.pumpWidget(host(onSend: () {}));
+    }
+
+    await show(Look.defaults);
+    expect(filters, findsNothing);
+    final tinted = Look.defaults.withColour(
+      Surface.messageBar,
+      Brightness.dark,
+      const Color(0x80542871),
+    );
+    await show(tinted);
+    expect(filters, findsNothing);
+    final blurred = tinted.withEffects(Surface.messageBar, [
+      Effect(EffectKind.blur, const {'radius': 8.0}),
+    ]);
+    await show(blurred);
+    expect(filters, findsOneWidget);
+    await show(blurred.withEffects(Surface.messageBar, const []));
+    expect(filters, findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'Linux Enter submits without interrupting multiline input or IME',

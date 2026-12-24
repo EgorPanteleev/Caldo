@@ -704,8 +704,7 @@ void main() {
   });
 
   test('a surface with a blur is a glass, at any opacity', () {
-    // Only the floating message bar uses a backdrop blur by default.
-    expect(Surface.values.where(Look.defaults.glassOf), [Surface.messageBar]);
+    expect(Surface.values.where(Look.defaults.glassOf), isEmpty);
     // A blur makes the panel a glass; its colour stays as it was.
     final glass = Look.defaults.withEffects(Surface.panel, [
       Effect(EffectKind.blur),
@@ -1060,9 +1059,7 @@ void main() {
       ]),
       [Effect(EffectKind.blur)],
     );
-    for (final surface in Surface.values.where(
-      (s) => s != Surface.messageBar,
-    )) {
+    for (final surface in Surface.values) {
       expect(surface.stock, isEmpty);
     }
   });

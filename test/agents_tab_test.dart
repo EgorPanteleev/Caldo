@@ -1559,6 +1559,7 @@ void main() {
           .withColour(Surface.islands, Brightness.dark, Colors.green)
           .withColour(Surface.chatIslands, Brightness.dark, islandBase)
           .withColour(Surface.messageBar, Brightness.dark, messageBar)
+          .withEffects(Surface.messageBar, [Effect(EffectKind.blur)])
           .withEffects(Surface.chatIslands, [
             Effect(EffectKind.blur, const {'radius': 12.0}),
             Effect(EffectKind.color, {'colour': islandEffect.toARGB32()}),
