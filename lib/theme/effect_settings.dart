@@ -233,16 +233,9 @@ enum Surface {
 
   String label(S s) => s.fx('surface_$name');
 
-  /// Only the message bar blurs by default. The head and the bar were a
-  /// blur each until 2.66; any blur reads a copy of the screen drawn so
-  /// far, and on a phone that copy was most of what each frame cost the
-  /// GPU — Schedule at 110 frames a second, the calendar at 50. A blur is
-  /// still there to be set, at that price.
-  List<Effect> get stock => this == messageBar ? _messageFrost : const [];
-
-  static final _messageFrost = List<Effect>.unmodifiable([
-    Effect(EffectKind.blur, const {'radius': 12.0}),
-  ]);
+  /// A backdrop blur reads a copy of the screen every frame. Leave it
+  /// off until chosen in Surfaces or supplied by a preset.
+  List<Effect> get stock => const [];
 }
 
 /// The colours that say something, set on the Signals page: the same in
