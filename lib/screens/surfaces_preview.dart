@@ -11,6 +11,7 @@ import '../theme/pipeline.dart';
 import '../theme/tweaks.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
+import '../widgets/chat_selection.dart';
 import '../widgets/chat_send_surface.dart';
 import '../widgets/gallery_placeholder.dart';
 import '../widgets/glass.dart';
@@ -96,6 +97,7 @@ class SurfacesPreview extends StatelessWidget {
     Surface.islands || Surface.islandSelection => _islands(context, p),
     Surface.chatIslands => _chatIslands(context, p),
     Surface.chatSelection => _chatSelection(context, p),
+    Surface.messageSelection => _messageSelection(context, p),
     Surface.buttons => _buttons(context),
     Surface.pills => _pills(context, p),
     Surface.actionBars => _actionBars(context, p),
@@ -1327,6 +1329,57 @@ class SurfacesPreview extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _messageSelection(BuildContext context, AppPalette p) {
+    final s = S.of(context);
+    Widget row(String text, {bool picked = false, bool outgoing = false}) {
+      final child = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 7),
+              child: MessageCheck(picked: picked),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Align(
+                alignment: outgoing
+                    ? Alignment.centerRight
+                    : Alignment.centerLeft,
+                child: _on(
+                  outgoing ? Surface.bubble : Surface.chatCards,
+                  radius: 16,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: _word(p, text, Surface.text),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+      return Expanded(
+        child: picked ? _on(Surface.messageSelection, child) : child,
+      );
+    }
+
+    return _ground(
+      Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          row(s.lookSampleTask, outgoing: true),
+          row(s.lookSampleNext, picked: true),
+          row(s.lookSampleDone, picked: true, outgoing: true),
+        ],
       ),
     );
   }

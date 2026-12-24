@@ -315,6 +315,7 @@ const _surfaceIcons = {
   Surface.islands: Icons.panorama_wide_angle_outlined,
   Surface.chatIslands: Icons.panorama_wide_angle_outlined,
   Surface.chatSelection: Icons.view_list_outlined,
+  Surface.messageSelection: Icons.check_circle_outline_rounded,
   Surface.islandSelection: Icons.radio_button_checked_rounded,
   Surface.buttons: Icons.smart_button_outlined,
   Surface.pills: Icons.label_outline_rounded,
@@ -641,6 +642,7 @@ class _SurfacePage extends StatelessWidget {
           if (surface.effects ||
               surface == Surface.outlines ||
               surface == Surface.chatSelection ||
+              surface == Surface.messageSelection ||
               surface == Surface.galleryPlaceholders)
             _LookSlider(
               icon: Icons.opacity_rounded,

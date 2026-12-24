@@ -1036,6 +1036,7 @@ const Map<String, Object> it = {
   'fx_surface_islands': "Isole comuni",
   'fx_surface_chatIslands': "Isole all’interno della chat",
   'fx_surface_chatSelection': "Evidenziazione della chat aperta",
+  'fx_surface_messageSelection': "Selezione dei messaggi",
   'fx_frost':
       "Qui una sfocatura non legge ciò che sta sotto il campo: è disegnata come un vetro smerigliato sul colore dello schermo e non costa nulla.",
   'fx_surface_islandSelection': "Indicatore di selezione",

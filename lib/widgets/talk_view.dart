@@ -710,6 +710,11 @@ class _TalkViewState extends State<TalkView>
         answered = false;
       }
     }
+    // The first and last message now carry their half of the outer gaps.
+    final firstInset = items.isNotEmpty && _messageBand(items.first)
+        ? _halfGap(items.first)
+        : 0.0;
+    final lastInset = items.isNotEmpty && _messageBand(items.last) ? 7.0 : 0.0;
     final scroll = CustomScrollView(
       key: ObjectKey(feed),
       controller: _scroll,
@@ -720,7 +725,7 @@ class _TalkViewState extends State<TalkView>
         // those between are, so the scroll knows where the top is.
         SliverLayoutBuilder(
           builder: (context, constraints) {
-            final top = widget.padding.top + 8;
+            final top = widget.padding.top + 8 - firstInset;
             _historyExtent = constraints.precedingScrollExtent + top;
             return SliverPadding(padding: EdgeInsets.only(top: top));
           },
@@ -759,7 +764,8 @@ class _TalkViewState extends State<TalkView>
         ),
         SliverPadding(
           padding: EdgeInsets.only(
-            bottom: widget.padding.bottom + widget.bottomOverlap + 12,
+            bottom:
+                widget.padding.bottom + widget.bottomOverlap + 12 - lastInset,
           ),
         ),
       ],
@@ -834,20 +840,39 @@ class _TalkViewState extends State<TalkView>
     Widget tile = run == null
         ? _TranscriptColumn(halfPane: _isMessage(item), child: content)
         : content;
-    if (_isMessage(item) && widget.onToggle != null) {
+    if (_messageBand(item)) {
+      final picked = widget.selected.contains(item.id);
       final selecting = widget.selected.isNotEmpty;
       final toggle = selecting ? _toggleAction(item) : null;
       // Keep the bubble mounted through entry and exit. During selection
       // its whole row, including photos, links and reactions, toggles it.
       tile = Semantics(
-        selected: selecting ? widget.selected.contains(item.id) : null,
+        selected: selecting ? picked : null,
         child: GestureDetector(
           behavior: selecting
               ? HitTestBehavior.opaque
               : HitTestBehavior.deferToChild,
           onTap: toggle,
           onLongPress: toggle,
-          child: IgnorePointer(ignoring: selecting, child: tile),
+          child: TweenAnimationBuilder<double>(
+            duration: controlMotionOf(context),
+            curve: Curves.easeOutCubic,
+            tween: Tween(end: picked ? 1 : 0),
+            child: IgnorePointer(ignoring: selecting, child: tile),
+            builder: (context, amount, child) {
+              if (amount == 0) {
+                return ColoredBox(color: Colors.transparent, child: child);
+              }
+              final colour = SurfaceBox.drawnOf(
+                context,
+                Surface.messageSelection,
+              ).colour;
+              return ColoredBox(
+                color: colour.withValues(alpha: colour.a * amount),
+                child: child,
+              );
+            },
+          ),
         ),
       );
     }
@@ -888,9 +913,33 @@ class _TalkViewState extends State<TalkView>
     );
   }
 
+  bool _messageBand(ChatItem item) =>
+      widget.onToggle != null && _isMessage(item);
+
+  List? _photoFiles(ChatItem item) {
+    final files = item.body['files'];
+    return (item.kind == 'text' ||
+                (item.kind == 'user' && item.body['sender'] is! Map)) &&
+            files is List &&
+            files.isNotEmpty &&
+            ChatFiles.isPhotoReference(files.last)
+        ? files
+        : null;
+  }
+
+  double _halfGap(ChatItem item) => _photoFiles(item) != null ? 4 : 7;
+
   Widget _itemTile(List<ChatItem> list, int i, int live, bool stamp) {
     final item = list[i];
     final above = i > 0 ? list[i - 1] : null;
+    // Split each gap between the two rows even outside selection mode.
+    // Neighbouring highlights meet without moving the scroll anchor.
+    final band = _messageBand(item);
+    final split = above == null ? band : _messageBand(above);
+    final top = split ? 7.0 : (above == null ? 0.0 : 14.0);
+    final bottom = band
+        ? (i + 1 < list.length ? _halfGap(list[i + 1]) : 7.0)
+        : 0.0;
     final close =
         above != null &&
         TranscriptLayout.isRunItem(above) &&
@@ -919,7 +968,7 @@ class _TalkViewState extends State<TalkView>
           _TranscriptColumn(
             halfPane: !open,
             child: _Spaced(
-              top: above == null ? 0 : 14,
+              top: top,
               child: _RunHead(
                 key: _toolAnchorKey(item, run: true),
                 items: list.sublist(run.start, run.end + 1),
@@ -948,12 +997,7 @@ class _TalkViewState extends State<TalkView>
         ],
       );
     }
-    final files = item.body['files'];
-    if ((item.kind == 'text' ||
-            (item.kind == 'user' && item.body['sender'] is! Map)) &&
-        files is List &&
-        files.isNotEmpty &&
-        ChatFiles.isPhotoReference(files.last)) {
+    if (_photoFiles(item) case final files?) {
       final attachments = ChatAttachments(
         media: _bubbleMedia,
         files: files,
@@ -967,7 +1011,8 @@ class _TalkViewState extends State<TalkView>
       );
       return _Spaced(
         key: ValueKey(item.id),
-        top: above == null ? 0 : 8,
+        top: split ? 4 : (above == null ? 0 : 8),
+        bottom: bottom,
         child: _messageRow(
           item,
           i,
@@ -987,14 +1032,15 @@ class _TalkViewState extends State<TalkView>
         ? IncomingChatBubble(
             media: _bubbleMedia,
             text: item.text,
-            files: files,
+            files: item.body['files'],
             at: stamp ? at : null,
             onActions: _messageActions(item, i),
           )
         : _shown(item, i, live);
     return _Spaced(
       key: ValueKey(item.id),
-      top: above == null ? 0 : (close ? 4 : 14),
+      top: close ? 4 : top,
+      bottom: bottom,
       child: _messageRow(
         item,
         i,
@@ -1100,10 +1146,11 @@ class _TalkViewState extends State<TalkView>
                   child!,
                 if (amount > 0 && _canSelect(item))
                   Positioned(
-                    // _Spaced supplies 16pt. The ring starts at 8pt and
-                    // sits beside the last line, above any reaction.
-                    left: -8 - dx - 32 * (1 - amount),
-                    bottom: 6,
+                    // Keep the ring centred 20pt from the left edge
+                    // and 18pt above the bubble foot, clear of reactions.
+                    left:
+                        4 - MessageCheck.diameter / 2 - dx - 32 * (1 - amount),
+                    bottom: 18 - MessageCheck.diameter / 2,
                     child: MessageCheck(
                       picked: widget.selected.contains(item.id),
                     ),
@@ -1409,13 +1456,19 @@ class _TranscriptColumn extends StatelessWidget {
 
 class _Spaced extends StatelessWidget {
   final double top;
+  final double bottom;
   final Widget child;
 
-  const _Spaced({super.key, required this.top, required this.child});
+  const _Spaced({
+    super.key,
+    required this.top,
+    this.bottom = 0,
+    required this.child,
+  });
 
   @override
   Widget build(BuildContext context) =>
-      Padding(padding: EdgeInsets.fromLTRB(16, top, 16, 0), child: child);
+      Padding(padding: EdgeInsets.fromLTRB(16, top, 16, bottom), child: child);
 }
 
 class _SwipeReply extends StatefulWidget {
