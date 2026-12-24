@@ -35,10 +35,7 @@ void main() {
             theme: AppTheme.light(settings.accent, look: settings.look),
             darkTheme: AppTheme.dark(settings.accent, look: settings.look),
             builder: (context, child) => Desk(wide: true, child: child!),
-            home: const Padding(
-              padding: EdgeInsets.only(left: Desk.sidebar),
-              child: SettingsScreen(),
-            ),
+            home: const SettingsScreen(),
           ),
         ),
       ),

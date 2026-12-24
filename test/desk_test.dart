@@ -4,6 +4,7 @@ import 'package:caldo/main.dart';
 import 'package:caldo_worker/models/task.dart' show Attachment;
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
+import 'package:caldo/providers/vault_provider.dart';
 import 'package:caldo/screens/agent_chat_widgets.dart'
     show ChatFamilyStrip, ChatListRow;
 import 'package:caldo/screens/agents_screen.dart'
@@ -180,6 +181,7 @@ void main() {
     Size size, {
     ThemeData? theme,
     Key? capture,
+    bool withVault = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -187,10 +189,16 @@ void main() {
     late TaskProvider provider;
     await tester.runAsync(() async => provider = await seedProvider());
     final navigator = GlobalKey<NavigatorState>();
+    final vault = withVault ? VaultProvider() : null;
+    if (vault != null) {
+      addTearDown(vault.dispose);
+      await tester.runAsync(vault.start);
+    }
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           ChangeNotifierProvider<TaskProvider>.value(value: provider),
+          if (vault != null) ChangeNotifierProvider.value(value: vault),
           ChangeNotifierProvider(create: (_) => SettingsProvider()),
         ],
         child: MaterialApp(
@@ -228,7 +236,7 @@ void main() {
           .hitTestable(),
       findsOneWidget,
     );
-    expect(find.byKey(deskSidebarKey).hitTestable(), findsNothing);
+    expect(find.byKey(deskMenuKey).hitTestable(), findsNothing);
   }
 
   Future<List<Color>?> paintedAt(
@@ -271,14 +279,28 @@ void main() {
       .descendant(of: find.byType(ViewTitles), matching: find.text(text))
       .hitTestable();
 
+  Future<void> openMenu(WidgetTester tester) async {
+    await tester.tap(find.byKey(deskMenuKey));
+    await tester.pumpAndSettle();
+    expect(find.byKey(deskSidebarKey), findsOneWidget);
+  }
+
+  Future<void> closeMenu(WidgetTester tester) async {
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(deskSidebarKey), findsNothing);
+  }
+
   Future<void> show(WidgetTester tester, String screen) async {
     if (['Schedule', 'Board', 'Done'].contains(screen)) {
       if (inTaskTitles(screen).evaluate().isEmpty) {
+        await openMenu(tester);
         await tester.tap(inSidebar('Tasks'));
         await tester.pumpAndSettle();
       }
       await tester.tap(inTaskTitles(screen));
     } else {
+      await openMenu(tester);
       await tester.tap(inSidebar(screen));
     }
     await tester.pumpAndSettle();
@@ -288,13 +310,13 @@ void main() {
   Finder cardOf(String title) =>
       find.ancestor(of: find.text(title), matching: find.byType(TaskCard));
 
-  testWidgets('a wide window has the sidebar, and a narrow one the tab bar', (
+  testWidgets('a wide window has the menu, and a narrow one the tab bar', (
     tester,
   ) async {
     final tasks = await pumpApp(tester, wide);
-    expect(find.byKey(deskSidebarKey), findsOneWidget);
+    expect(find.byKey(deskMenuKey), findsOneWidget);
     expect(find.byKey(tabBarKey), findsNothing);
-    expect(inSidebar('Work'), findsNothing);
+    expect(find.byKey(deskSidebarKey), findsNothing);
     final work = find.text('Work').hitTestable();
     expect(work, findsOneWidget);
     expect(find.byTooltip('Search').hitTestable(), findsOneWidget);
@@ -313,9 +335,12 @@ void main() {
 
     // Dragged narrow, it is the phone's app — on the screen it was on.
     await show(tester, 'Done');
+    await openMenu(tester);
     tester.view.physicalSize = const Size(480, 800);
     await tester.pumpAndSettle();
-    expect(find.byKey(deskSidebarKey), findsNothing);
+    expect(find.byKey(deskSidebarKey), findsOneWidget);
+    await closeMenu(tester);
+    expect(find.byKey(deskMenuKey), findsNothing);
     expect(find.byKey(tabBarKey), findsOneWidget);
     expect(find.byKey(const Key('screen-title')).hitTestable(), findsOneWidget);
     expect(
@@ -334,9 +359,8 @@ void main() {
     await pumpApp(tester, window);
 
     final row = tester.getRect(cardOf('Ship'));
-    final sidebar = tester.getRect(find.byKey(deskSidebarKey));
     expect(row.width, 992);
-    expect(row.center.dx, (sidebar.right + Desk.sidebarGap + window.width) / 2);
+    expect(row.center.dx, window.width / 2);
     await drain(tester);
   }, variant: linux);
 
@@ -346,7 +370,7 @@ void main() {
     addTearDown(() => Look.current = Look.defaults);
     await pumpApp(tester, wide);
     final settings = tester
-        .element(find.byKey(deskSidebarKey))
+        .element(find.byKey(deskMenuKey))
         .read<SettingsProvider>();
     const colour = Color(0xFF64B5F6);
     await tester.runAsync(
@@ -377,9 +401,13 @@ void main() {
       expect(calendarIcon.color, calendarActive ? colour : muted);
     }
 
+    await openMenu(tester);
     expectGlyphs(deskSidebarKey, calendarActive: false);
+    await closeMenu(tester);
     await show(tester, 'Calendar');
+    await openMenu(tester);
     expectGlyphs(deskSidebarKey, calendarActive: true);
+    await closeMenu(tester);
 
     tester.view.physicalSize = const Size(480, 800);
     await tester.pumpAndSettle();
@@ -450,9 +478,13 @@ void main() {
       ));
     }
 
+    await openMenu(tester);
     await expectCards(deskSidebarKey, selected: true);
+    await closeMenu(tester);
     await show(tester, 'Calendar');
+    await openMenu(tester);
     await expectCards(deskSidebarKey, selected: false);
+    await closeMenu(tester);
 
     tester.view.physicalSize = const Size(390, 800);
     await tester.pumpAndSettle();
@@ -511,9 +543,13 @@ void main() {
       });
     }
 
+    await openMenu(tester);
     await expectCalendar(deskSidebarKey, selected: false);
+    await closeMenu(tester);
     await show(tester, 'Calendar');
+    await openMenu(tester);
     await expectCalendar(deskSidebarKey, selected: true);
+    await closeMenu(tester);
 
     tester.view.physicalSize = const Size(390, 800);
     await tester.pumpAndSettle();
@@ -527,7 +563,7 @@ void main() {
   testWidgets('Vault fills the padlock around its keyhole when selected', (
     tester,
   ) async {
-    await pumpApp(tester, wide);
+    await pumpApp(tester, wide, withVault: true);
 
     Finder inNavigation(Key key, Finder matching) =>
         find.descendant(of: find.byKey(key), matching: matching);
@@ -580,9 +616,13 @@ void main() {
       );
     }
 
+    await openMenu(tester);
     await expectPadlock(deskSidebarKey, selected: false);
+    await closeMenu(tester);
     await show(tester, 'Vault');
+    await openMenu(tester);
     await expectPadlock(deskSidebarKey, selected: true);
+    await closeMenu(tester);
 
     tester.view.physicalSize = const Size(390, 800);
     await tester.pumpAndSettle();
@@ -644,9 +684,13 @@ void main() {
       );
     }
 
+    await openMenu(tester);
     await expectTerminal(deskSidebarKey, selected: false);
+    await closeMenu(tester);
     await show(tester, 'Agents');
+    await openMenu(tester);
     await expectTerminal(deskSidebarKey, selected: true);
+    await closeMenu(tester);
 
     tester.view.physicalSize = const Size(390, 800);
     await tester.pumpAndSettle();
@@ -703,9 +747,13 @@ void main() {
       });
     }
 
+    await openMenu(tester);
     await expectGear(deskSidebarKey, selected: false);
+    await closeMenu(tester);
     await show(tester, 'Settings');
+    await openMenu(tester);
     await expectGear(deskSidebarKey, selected: true);
+    await closeMenu(tester);
 
     tester.view.physicalSize = const Size(390, 800);
     await tester.pumpAndSettle();
@@ -718,15 +766,16 @@ void main() {
 
   testWidgets('Tasks returns to the last visible task view', (tester) async {
     await pumpApp(tester, wide);
-    final sidebar = find.byKey(deskSidebarKey);
     bool selected(Finder label) => tester
         .widgetList<Semantics>(
           find.ancestor(of: label, matching: find.byType(Semantics)),
         )
         .any((widget) => widget.properties.selected == true);
 
+    await openMenu(tester);
     expect(inSidebar('Board'), findsNothing);
     expect(selected(inSidebar('Tasks')), isTrue);
+    await closeMenu(tester);
     expect(selected(inTaskTitles('Schedule')), isTrue);
 
     // Ctrl+3 still opens Board while the rail stays on Tasks.
@@ -738,14 +787,20 @@ void main() {
     expect(selected(inTaskTitles('Schedule')), isFalse);
 
     await show(tester, 'Calendar');
+    await openMenu(tester);
     expect(selected(inSidebar('Calendar')), isTrue);
     expect(selected(inSidebar('Tasks')), isFalse);
+    await closeMenu(tester);
     await show(tester, 'Tasks');
+    await openMenu(tester);
     expect(selected(inSidebar('Tasks')), isTrue);
+    await closeMenu(tester);
     expect(selected(inTaskTitles('Board')), isTrue);
 
     await show(tester, 'Calendar');
-    final settings = tester.element(sidebar).read<SettingsProvider>();
+    final settings = tester
+        .element(find.byKey(deskMenuKey))
+        .read<SettingsProvider>();
     await tester.runAsync(
       () => settings.update(hiddenScreens: {AppScreen.board}),
     );
@@ -761,13 +816,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await openMenu(tester);
     expect(inSidebar('Tasks'), findsNothing);
+    await closeMenu(tester);
     expect(find.text('Work').hitTestable(), findsOneWidget);
     await drain(tester);
   }, variant: linux);
 
   testWidgets(
-    'wide Agents keeps tabs, the chat list and the open chat visible',
+    'wide Agents overlays tabs without moving the chat list or open chat',
     (tester) async {
       final now = DateTime.now();
       final agents = Agents.instance
@@ -860,7 +917,9 @@ void main() {
       await pumpApp(tester, const Size(Desk.breakpoint, 560), capture: capture);
       await show(tester, 'Agents');
       final sidebar = find.byKey(deskSidebarKey);
-      final settings = tester.element(sidebar).read<SettingsProvider>();
+      final settings = tester
+          .element(find.byKey(deskMenuKey))
+          .read<SettingsProvider>();
       await tester.runAsync(
         () => settings.update(
           look: settings.look.withColour(
@@ -871,6 +930,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final button = tester.getRect(find.byKey(deskMenuKey));
+      final all = tester.getRect(find.byTooltip('All projects'));
+      expect(button.center.dx, all.center.dx);
+      expect(button.bottom, lessThan(all.top));
+      await openMenu(tester);
       expect(tester.getRect(sidebar).height, 560);
       expect(
         find.descendant(of: sidebar, matching: find.byType(Text)),
@@ -883,7 +947,7 @@ void main() {
         ),
       );
       expect(tester.getSize(pill), const Size(BarRoom.pill, BarRoom.pill * 5));
-      expect(tester.getCenter(pill), tester.getCenter(sidebar));
+      expect(tester.getCenter(pill).dx, tester.getCenter(sidebar).dx);
       final selection = find.descendant(
         of: pill,
         matching: find.byWidgetPredicate(
@@ -900,6 +964,15 @@ void main() {
       for (final label in ['Caldo', 'Search', 'Schedule', 'Board', 'Done']) {
         expect(inSidebar(label), findsNothing);
       }
+
+      final close = find.descendant(
+        of: sidebar,
+        matching: find.byType(CloseButton),
+      );
+      expect(tester.getCenter(close), button.center);
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(sidebar, findsNothing);
 
       Finder row(String id) =>
           find.byWidgetPredicate((w) => w is ChatListRow && w.chat.id == id);
@@ -943,7 +1016,10 @@ void main() {
       expect(compact.height, tester.getSize(row('second')).height);
       tester.view.physicalSize = const Size(1240, 560);
       await tester.pumpAndSettle();
-      expect(tester.getSize(row('first')).width, closeTo(410, 1));
+      expect(
+        tester.getSize(row('first')).width,
+        closeTo((1240 - Desk.sidebar) * 0.38, 1),
+      );
       tester.view.physicalSize = const Size(1600, 560);
       await tester.pumpAndSettle();
       expect(tester.getSize(row('first')).width, 544);
@@ -985,7 +1061,7 @@ void main() {
       expectSelected('first');
       expect(find.text('Reply from first', findRichText: true), findsOneWidget);
       expect(tester.widget<ChatListRow>(row('first')).open, isTrue);
-      expect(find.byKey(deskSidebarKey).hitTestable(), findsOneWidget);
+      expect(find.byKey(deskMenuKey).hitTestable(), findsOneWidget);
       expect(row('second').hitTestable(), findsOneWidget);
       final projects = find.ancestor(
         of: find.byTooltip('All projects'),
@@ -993,7 +1069,7 @@ void main() {
           (w) => w is SurfaceBox && w.surface == Surface.sidebar,
         ),
       );
-      expect(tester.getRect(projects).left, tester.getRect(sidebar).right);
+      expect(tester.getRect(projects).left, 0);
       final left = tester.getRect(projects).right;
       final right = tester.getRect(detail).left;
       final open = tester.getRect(row('first'));
@@ -1010,7 +1086,16 @@ void main() {
         ]),
         [isNot(highlight), highlight, highlight, isNot(highlight)],
       );
-      final rail = tester.getRect(sidebar);
+      final rail = tester.getRect(projects);
+      final conversation = tester.getRect(detail);
+      await openMenu(tester);
+      expect(tester.getRect(sidebar), rail);
+      expect(tester.getRect(detail), conversation);
+      expect(tester.getRect(row('first')), open);
+      await tester.tapAt(conversation.center);
+      await tester.pumpAndSettle();
+      expect(sidebar, findsNothing);
+      expectSelected('first');
       final initialListWidth = tester.getSize(row('first')).width;
       Finder outgoingSurface(Type widget) => find.descendant(
         of: find.byType(widget),
@@ -1066,7 +1151,7 @@ void main() {
       final smallerWidths = messageWidths();
       expect(smallerWidths.text, lessThan(largerWidths.text));
       expect(smallerWidths.photo, closeTo(158, 0.1));
-      expect(tester.getRect(sidebar), rail);
+      expect(tester.getRect(projects), rail);
       final listBounds = tester.getRect(row('first'));
 
       await tester.tap(row('second'));
@@ -1386,8 +1471,10 @@ void main() {
     );
     expect(find.widgetWithText(ChatListRow, 'Chat 1'), findsOneWidget);
     expect(find.widgetWithText(ChatListRow, 'Chat 2'), findsNothing);
+    final button = tester.getRect(find.byKey(deskMenuKey));
     await tester.drag(project, const Offset(0, -1800));
     await tester.pumpAndSettle();
+    expect(tester.getRect(find.byKey(deskMenuKey)), button);
     await tester.tap(find.byTooltip('Edit projects…'));
     await tester.pumpAndSettle();
     expect(find.byType(ProjectsScreen), findsOneWidget);
@@ -1900,30 +1987,35 @@ void main() {
       if (fromProfile) {
         expect(find.byKey(tabBarKey).hitTestable(), findsOneWidget);
       } else {
-        expect(find.byKey(deskSidebarKey).hitTestable(), findsOneWidget);
+        expect(find.byKey(deskMenuKey).hitTestable(), findsOneWidget);
         expect(parentRow.hitTestable(), findsOneWidget);
       }
       await drain(tester);
     }, variant: linux);
   }
 
-  testWidgets('sidebar navigation keeps focus when selected by keyboard', (
+  testWidgets('the keyboard opens the menu and selects Calendar', (
     tester,
   ) async {
     await pumpApp(tester, wide);
-    // Tasks, Calendar.
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    final calendarFocus = FocusManager.instance.primaryFocus;
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
+    expect(find.byKey(deskSidebarKey), findsOneWidget);
+    // Close, Tasks, Calendar.
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.byKey(deskSidebarKey), findsNothing);
     expect(find.byKey(monthTitleKey).hitTestable(), findsOneWidget);
-    expect(FocusManager.instance.primaryFocus, same(calendarFocus));
     await drain(tester);
   }, variant: linux);
 
-  testWidgets('the wide sidebar stays put as its pages slide', (tester) async {
+  testWidgets('the menu closes as the selected page slides in', (tester) async {
     await pumpApp(tester, wide);
+    await openMenu(tester);
     final sidebar = find.byKey(deskSidebarKey);
     final sidebarStart = tester.getRect(sidebar);
     final calendar = find.byKey(monthTitleKey);
@@ -1931,10 +2023,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 60));
     final titleDuringSlide = tester.getTopLeft(calendar).dx;
-    expect(tester.getRect(sidebar), sidebarStart);
+    expect(tester.getRect(sidebar).left, lessThan(sidebarStart.left));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(calendar).dx, lessThan(titleDuringSlide));
-    expect(tester.getRect(sidebar), sidebarStart);
+    expect(sidebar, findsNothing);
     await drain(tester);
   }, variant: linux);
 
@@ -1975,13 +2067,8 @@ void main() {
   testWidgets('every screen fits in the narrowest wide window', (tester) async {
     // Overflows fail the run, as on the phones the other screens are
     // pumped at.
-    await pumpApp(tester, const Size(Desk.breakpoint, 560));
-    expect(find.byKey(deskSidebarKey), findsOneWidget);
-    final sidebar = tester.getRect(find.byKey(deskSidebarKey));
-    const tabs = ['Tasks', 'Calendar', 'Vault', 'Agents', 'Settings'];
-    final tabBounds = {
-      for (final tab in tabs) tab: tester.getRect(inSidebar(tab)),
-    };
+    await pumpApp(tester, const Size(Desk.breakpoint, 560), withVault: true);
+    expect(find.byKey(deskMenuKey), findsOneWidget);
     for (final screen in [
       'Calendar',
       'Board',
@@ -1991,15 +2078,16 @@ void main() {
       'Settings',
     ]) {
       await show(tester, screen);
-      expect(tester.getRect(find.byKey(deskSidebarKey)), sidebar);
-      for (final tab in tabs) {
-        expect(tester.getRect(inSidebar(tab)), tabBounds[tab]);
-      }
+      expect(find.byKey(deskMenuKey).hitTestable(), findsOneWidget);
+      expect(find.byKey(deskSidebarKey), findsNothing);
     }
     // And with a form open over each.
     await show(tester, 'Schedule');
     await tester.tap(find.byTooltip('New task').hitTestable());
     await tester.pumpAndSettle();
+    expect(find.byKey(deskFormKey), findsOneWidget);
+    await openMenu(tester);
+    await closeMenu(tester);
     expect(find.byKey(deskFormKey), findsOneWidget);
     await show(tester, 'Calendar');
     // At the breakpoint the form covers parts of the content. The
@@ -2098,7 +2186,7 @@ void main() {
 
     tester.view.physicalSize = const Size(600, 780);
     await tester.pumpAndSettle();
-    expect(find.byKey(deskSidebarKey), findsOneWidget);
+    expect(find.byKey(deskMenuKey), findsOneWidget);
     expect(find.byKey(deskFormKey), findsOneWidget);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -2200,7 +2288,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(searchFieldKey), findsOneWidget);
     // Over the screen, not in place of it.
-    expect(find.byKey(deskSidebarKey), findsOneWidget);
+    expect(find.byKey(deskMenuKey), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byKey(searchFieldKey), findsNothing);

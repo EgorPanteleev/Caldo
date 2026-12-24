@@ -158,6 +158,7 @@ class _VaultState extends State<_Vault> with WidgetsBindingObserver {
         head: DeskColumn(
           child: ScreenHeader(
             title: s.vault,
+            menu: true,
             count: open && vault.secrets.isNotEmpty
                 ? vault.secrets.length
                 : null,

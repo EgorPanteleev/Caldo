@@ -3,10 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:caldo_worker/models/task.dart';
+import '../theme/app_theme.dart';
 import '../utils/platform.dart';
 
 /// Whether Caldo is laid out as a desktop program rather than as a phone's
-/// app: a rail of app tabs down the left, each screen
+/// app: a menu of app tabs at the top left, each screen
 /// drawn for the width it has, and a task's form in a panel at the right.
 ///
 /// The first Linux build was the phone's app in a window, held to a phone's
@@ -22,11 +23,11 @@ class Desk extends InheritedWidget {
 
   const Desk({super.key, required this.wide, required super.child});
 
-  /// The narrowest window laid out wide: the sidebar, a column of cards and
+  /// The narrowest window laid out wide: a column of cards and
   /// the form's panel beside it, with nothing squeezed.
   static const breakpoint = 900.0;
 
-  /// The sidebar's slot in the shell, including its trailing gap.
+  /// The menu covers the project column exactly, leaving chats in place.
   static const sidebar = 82.0;
   static const sidebarGap = 4.0;
 
@@ -57,6 +58,32 @@ class Desk extends InheritedWidget {
 
   @override
   bool updateShouldNotify(Desk old) => old.wide != wide;
+}
+
+const deskMenuKey = Key('desk-menu');
+
+/// Only headers at the root of a wide screen get a navigation button.
+class DeskMenu extends InheritedWidget {
+  final VoidCallback onOpen;
+
+  const DeskMenu({super.key, required this.onOpen, required super.child});
+
+  // Match the hamburger above All and the close button in the drawer.
+  static const inset = (Desk.sidebar - kMinInteractiveDimension) / 2;
+
+  static Widget? buttonOf(BuildContext context) {
+    final menu = context.dependOnInheritedWidgetOfExactType<DeskMenu>();
+    if (menu == null) return null;
+    return IconButton(
+      key: deskMenuKey,
+      tooltip: MaterialLocalizations.of(context).openAppDrawerTooltip,
+      icon: Icon(Icons.menu_rounded, color: AppTheme.of(context).muted),
+      onPressed: menu.onOpen,
+    );
+  }
+
+  @override
+  bool updateShouldNotify(DeskMenu old) => onOpen != old.onOpen;
 }
 
 /// Decides between the two layouts, above the navigator, so a sheet or a
