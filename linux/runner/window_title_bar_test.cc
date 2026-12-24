@@ -28,6 +28,26 @@ static guint background_pixel(GtkWidget* bar) {
   return rgb;
 }
 
+static void check_close_cross(GtkWidget* button) {
+  GtkStyleContext* style = gtk_widget_get_style_context(button);
+  const GtkStateFlags states[] = {GTK_STATE_FLAG_PRELIGHT,
+                                  GTK_STATE_FLAG_ACTIVE};
+  for (auto state : states) {
+    gtk_widget_set_state_flags(button, state, FALSE);
+    GdkRGBA ink;
+    gtk_style_context_get_color(style, gtk_widget_get_state_flags(button),
+                                &ink);
+    g_assert_cmpfloat(ink.red, >, 2 * ink.green);
+    g_assert_cmpfloat(ink.red, >, 2 * ink.blue);
+    g_assert_cmpfloat(ink.alpha, ==, 1);
+    gtk_widget_unset_state_flags(button, state);
+    gtk_style_context_get_color(style, gtk_widget_get_state_flags(button),
+                                &ink);
+    g_assert_cmpfloat(ink.red, ==, ink.green);
+    g_assert_cmpfloat(ink.red, ==, ink.blue);
+  }
+}
+
 static void compact_window_title_bar() {
   GtkWidget* window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
   gtk_window_set_default_size(GTK_WINDOW(window), 800, 600);
@@ -43,7 +63,7 @@ static void compact_window_title_bar() {
   g_assert_true(GTK_IS_BOX(title));
   GList* title_children = gtk_container_get_children(GTK_CONTAINER(title));
   g_assert_null(title_children);
-  g_assert_cmpint(gtk_widget_get_allocated_height(bar), <=, 30);
+  g_assert_cmpint(gtk_widget_get_allocated_height(bar), ==, 24);
 
   // GTK's native controls all belong to the trailing end in this order.
   GtkWidget* controls[] = {nullptr, nullptr, nullptr};
@@ -53,6 +73,7 @@ static void compact_window_title_bar() {
   for (GtkWidget* button : controls) {
     g_assert_nonnull(button);
     g_assert_true(gtk_widget_get_mapped(button));
+    g_assert_cmpint(gtk_widget_get_allocated_width(button), ==, 36);
     gint x = 0;
     g_assert_true(
         gtk_widget_translate_coordinates(button, bar, 0, 0, &x, nullptr));
@@ -69,11 +90,13 @@ static void compact_window_title_bar() {
   GdkRGBA icon;
   gtk_style_context_get_color(button_style, GTK_STATE_FLAG_NORMAL, &icon);
   g_assert_cmpfloat(icon.red, ==, 0);
+  check_close_cross(controls[2]);
 
   set_window_title_bar_ground(GTK_WINDOW(window), 0x203040, TRUE);
   g_assert_cmphex(background_pixel(bar), ==, 0x203040);
   gtk_style_context_get_color(button_style, GTK_STATE_FLAG_NORMAL, &icon);
   g_assert_cmpfloat(icon.red, ==, 1);
+  check_close_cross(controls[2]);
 
   // The decoration follows the normal GtkWindow close path.
   const guint close_timeout = g_timeout_add_seconds(
