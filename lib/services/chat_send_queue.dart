@@ -61,12 +61,14 @@ class ChatSendQueue {
   final Future<void> Function(String) ready;
   final Iterable<TalkFeed> Function(String) openFeeds;
   final void Function(String) firstTitleChanged;
+  final void Function(String)? firstTitleSaved;
 
   ChatSendQueue({
     required this.currentClient,
     required this.ready,
     required this.openFeeds,
     required this.firstTitleChanged,
+    this.firstTitleSaved,
   });
 
   final _sends = <String, Future<void>>{};
@@ -93,17 +95,24 @@ class ChatSendQueue {
     return null;
   }
 
-  String? firstTitle(String chat) {
+  String? firstTitle(String chat, {bool savedOnly = false}) {
     final client = currentClient();
-    return client == null
-        ? null
-        : _firstTitles[(client, client.auth.currentUser?.id, chat)]?.text;
+    if (client == null) return null;
+    final title = _firstTitles[(client, client.auth.currentUser?.id, chat)];
+    return savedOnly ? title?.sent : title?.text;
   }
 
   void confirmFirstTitle(String chat) {
     final client = currentClient();
     if (client != null) {
-      _firstTitles.remove((client, client.auth.currentUser?.id, chat));
+      final title = _firstTitles.remove((
+        client,
+        client.auth.currentUser?.id,
+        chat,
+      ));
+      // Realtime can win the race with the insert response after the user
+      // leaves. An open conversation already caches its incoming chat row.
+      if (title != null && openFeeds(chat).isEmpty) firstTitleSaved?.call(chat);
     }
   }
 
@@ -283,12 +292,12 @@ class ChatSendQueue {
         if (line != null) acknowledge(chat, key);
         return;
       }
-      // Retain the first saved title through inbox delivery, until the
-      // chat row carries the worker's recorded first message.
+      // The inbox can accept the message before its chat update reaches us.
       if (_firstTitles[owner] case final title?) {
         if (title.pending[key] case final excerpt?) {
           title.sent = excerpt;
           title.pending.clear();
+          firstTitleSaved?.call(chat);
         }
       }
       // An echo, failure or account change can retire the line before
