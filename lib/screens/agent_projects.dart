@@ -429,12 +429,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
                       ),
                     ),
                     AgentFormSection(s.projectSources),
-                    AgentFormField(
-                      controller: _sources,
-                      hint:
-                          'https://github.com/team/app.git\ngit@gitlab.com:team/api.git\n${s.chatFolder}',
-                      lines: 4,
-                    ),
+                    _ProjectSourcesField(controller: _sources),
                     // A folder has one project's info as its file: the
                     // first's by name, as the worker links it.
                     for (final other in _sharing)
@@ -501,6 +496,73 @@ class _ProjectScreenState extends State<ProjectScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ProjectSourcesField extends StatelessWidget {
+  final TextEditingController controller;
+
+  const _ProjectSourcesField({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    final style = TextStyle(color: p.text, fontSize: 13.5, letterSpacing: 0);
+    return SurfaceBox(
+      surface: Surface.field,
+      radius: BorderRadius.circular(12),
+      colour: p.field,
+      child: ScrollConfiguration(
+        behavior: const _UnwrappedLines(),
+        child: TextField(
+          controller: controller,
+          minLines: 2,
+          maxLines: 4,
+          style: style,
+          decoration: InputDecoration(
+            hint: Text(
+              'https://github.com/team/app.git\ngit@gitlab.com:team/api.git\n${S.of(context).chatFolder}',
+              softWrap: false,
+              style: style.copyWith(color: p.faint),
+            ),
+            maintainHintSize: false,
+            isDense: true,
+            filled: false,
+            contentPadding: const EdgeInsets.all(12),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Put the horizontal viewport inside the field's selection gestures.
+// Outside, Android's text selection wins the drag before it can scroll.
+class _UnwrappedLines extends MaterialScrollBehavior {
+  const _UnwrappedLines();
+
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    if (details.direction != AxisDirection.down) {
+      return super.buildScrollbar(context, child, details);
+    }
+    return LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minWidth: box.maxWidth),
+          child: IntrinsicWidth(child: child),
         ),
       ),
     );

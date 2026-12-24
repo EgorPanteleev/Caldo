@@ -288,6 +288,63 @@ class _Setup {
 }
 
 void main() {
+  testWidgets('long project sources stay on their own lines on a phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const url =
+        'https://github.com/team/a-long-repository-name-that-exceeds-the-screen-width.git';
+    const sources = 'Notes\n$url';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(AppAccent.presets.first),
+        localizationsDelegates: const [S.delegate],
+        home: const ProjectScreen(
+          project: AgentProject(
+            id: 'p',
+            name: 'Product',
+            sources: ['folder:Notes', url],
+          ),
+        ),
+      ),
+    );
+    final field = find.widgetWithText(TextField, sources);
+    await tester.scrollUntilVisible(
+      field,
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    final editor = tester
+        .state<EditableTextState>(
+          find.descendant(of: field, matching: find.byType(EditableText)),
+        )
+        .renderEditable;
+    Offset caret(int offset) => editor.localToGlobal(
+      editor.getLocalRectForCaret(TextPosition(offset: offset)).topLeft,
+    );
+
+    final start = sources.indexOf(url);
+    expect(caret(start).dy, greaterThan(caret(0).dy));
+    expect(caret(sources.length).dy, caret(start).dy);
+    expect(caret(sources.length).dx, greaterThan(360));
+    await tester.dragFrom(
+      caret(start) + const Offset(180, 8),
+      const Offset(-1200, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(caret(sources.length).dx, inInclusiveRange(20, 340));
+    expect(field, findsOneWidget);
+
+    const edited = '$sources\nBooks';
+    await tester.enterText(field, edited);
+    await tester.pumpAndSettle();
+    expect(caret(edited.length).dx, inInclusiveRange(20, 340));
+    expect(caret(edited.length).dy, greaterThan(caret(sources.length).dy));
+  });
+
   for (final batch in [false, true]) {
     testWidgets(
       '${batch ? "Task Start" : "Create"} rechecks a revoked account after a worker error and configured heartbeat',
