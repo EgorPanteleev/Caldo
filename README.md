@@ -4,7 +4,7 @@ Caldo is a local-first calendar and task app for Android and Linux. It has a tas
 
 ## Development setup
 
-Use Flutter **3.38.6** with Dart **3.10.7**. The Linux app needs the GTK 3 and SQLite development libraries, CMake, Clang, Ninja, and pkg-config. The Linux test suite needs system SQLite, tmux, and working Bubblewrap. Agent tests use stand-ins for Claude and Codex. The Android app uses the Android SDK and Java 17.
+Git needs read access to the private [Caldo Worker repository](https://github.com/EgorPanteleev/Caldo-Worker) to fetch the pinned Dart dependency. Use Flutter **3.38.6** with Dart **3.10.7**. The Linux app needs the GTK 3 and SQLite development libraries, CMake, Clang, Ninja, and pkg-config. The Linux test suite needs system SQLite, tmux, and working Bubblewrap. Agent tests use stand-ins for Claude and Codex. The Android app uses the Android SDK and Java 17.
 
 ```sh
 flutter pub get --enforce-lockfile
@@ -27,44 +27,67 @@ On the shared Caldo development machine, run builds through `caldo-room 4`, test
 
 ## Verification
 
-GitHub Verify selects jobs from the diff. For isolated UI and Flutter test changes, it runs the directly or indirectly affected test files plus the app startup and chat compatibility smoke tests. Changes outside that import graph run the full Flutter suite. The full workflow runs nightly and can be dispatched before release. Run analysis and the relevant tests before committing. These commands run in a Caldo worktree on the shared machine.
+Before committing, run analysis and the tests for your changes. After **each merge**, the reviewer runs the full set below locally in a separate worktree at the exact merged commit. Record the commit and results, including any failed or blocked checks. GitHub handles release announcements separately.
+
+### Flutter and calendar
+
+Run the whole Flutter suite with Impeller, then repeat the date tests in each supported test zone.
 
 ```sh
-flutter pub get --enforce-lockfile
+caldo-room 1 flutter pub get --enforce-lockfile
 caldo-room 1 flutter analyze --no-pub
-caldo-room 3 flutter test --no-pub --enable-impeller test/chat_composer_test.dart
+caldo-room 3 flutter test --no-pub --enable-impeller
+TZ=Europe/Berlin caldo-room 3 flutter test --no-pub test/dst_test.dart test/civil_dates_test.dart
+for zone in America/Los_Angeles Pacific/Apia Pacific/Kiritimati; do
+  TZ="$zone" caldo-room 3 flutter test --no-pub test/civil_dates_test.dart
+done
 ```
 
-Omit the test path to run the full app suite. When working on civil dates, also run `test/dst_test.dart` with `TZ=Europe/Berlin` and `test/civil_dates_test.dart` in Berlin, Los Angeles, Apia, and Kiritimati.
+### Database and Edge Functions
 
-Install and test `caldo-mcp` from a [Caldo Worker checkout](https://github.com/EgorPanteleev/Caldo-Worker#install-on-a-worker-host). Its standalone checks use Dart and retain the real Bubblewrap sandbox check on Ubuntu.
-
-Run SQL tests with Docker and Supabase CLI **3.1.0**. Start from a fresh local project so all migrations run. The default local project ID is `caldo`. If it is already in use, use an isolated copy with a different project ID and local ports.
+Use Docker and Supabase CLI **3.1.0** with a fresh local project so all migrations run. If another project is running, use an isolated copy with a different project ID and local ports. Stop only the database you started, including on failure. Deno **2.9.8** runs the Edge Function tests with stand-ins for the Supabase API.
 
 ```sh
-supabase db start
-supabase test db
+caldo-room 3 supabase start -x imgproxy
+caldo-room 3 supabase test db
 supabase stop
-```
-
-The Edge Function tests use Deno **2.9.8** and stand-ins for the Supabase API.
-
-```sh
-deno test supabase/functions
+caldo-room 3 deno test supabase/functions
 ```
 
 The Flutter and SQL compatibility fixtures pin representative v2.31.1 chat and task payloads. The Flutter tests use current app and worker readers. The SQL test exercises the prior enqueue and transcript contract against the current schema under row-level security. These are contract checks. Installed older binaries and live Realtime delivery across versions require separate smoke testing.
 
-The Android job runs the JVM tests for foreground/headless engine handoff and home-screen widget providers and calendar selection. With the Android SDK configured and Flutter dependencies installed, prepare the Gradle wrapper and run the tests.
+### Android
+
+With the Android SDK and Java 17 configured, prepare the debug build and run the JVM suite. Stop Gradle even if tests fail.
 
 ```sh
-flutter build apk --debug --config-only --no-pub
-cd android
-./gradlew --no-daemon :app:testDebugUnitTest
-./gradlew --stop
+caldo-room 4 flutter build apk --debug --config-only --no-pub
+(cd android && caldo-room 4 ./gradlew --no-daemon :app:testDebugUnitTest)
+(cd android && ./gradlew --stop)
 ```
 
-Launcher rendering, WorkManager on a physical device, real push delivery, APK installation, and release packaging are outside the CI checks.
+### Linux and release tooling
+
+Run the updater and publisher tests and exercise the GTK title bar under Xvfb. The native test needs GTK 3 development headers, Xvfb and xauth.
+
+```sh
+caldo-room 3 python3 -B linux/caldo_update_test.py -v
+caldo-room 3 python3 -B -m unittest discover -s tool/releases -p '*_test.py'
+(
+scratch=$(mktemp -d) || exit 1
+caldo-room 4 c++ -std=c++14 -Wall -Werror $(pkg-config --cflags gtk+-3.0) \
+  linux/runner/window_title_bar.cc linux/runner/window_title_bar_test.cc \
+  $(pkg-config --libs gtk+-3.0) -o "$scratch/title-bar-test" &&
+NO_AT_BRIDGE=1 GSETTINGS_BACKEND=memory GDK_BACKEND=x11 GTK_THEME=Adwaita \
+  caldo-room 3 xvfb-run -a "$scratch/title-bar-test"
+result=$?
+rm -- "$scratch/title-bar-test"
+rmdir -- "$scratch"
+exit "$result"
+)
+```
+
+For changes in the standalone Worker repository, follow its own [local checks](https://github.com/EgorPanteleev/Caldo-Worker#install-on-a-worker-host). Device checks, live push delivery and release packaging require separate setups.
 
 ## Backups
 
@@ -91,7 +114,7 @@ Builds keep the GitHub checker unless built with an explicit announcement URL. S
 The publisher tests exercise release selection, platform fallback, and write-before-push ordering.
 
 ```sh
-python3 -B -m unittest discover -s tool/releases -p '*_test.py'
+caldo-room 3 python3 -B -m unittest discover -s tool/releases -p '*_test.py'
 ```
 
 ## Linux updater
@@ -103,7 +126,7 @@ Keep the existing `Caldo-linux-x64.tar.gz` asset name and `caldo/` archive root 
 The Linux updater fixtures use temporary bundles and databases.
 
 ```sh
-python3 -B linux/caldo_update_test.py -v
+caldo-room 3 python3 -B linux/caldo_update_test.py -v
 ```
 
 With a built Linux bundle, Xvfb, and D-Bus, run the real startup regression. It checks both the rejected and accepted paths with a loopback sync server and temporary application profiles.
@@ -118,7 +141,7 @@ dbus-run-session -- python3 -B linux/caldo_update_startup_test.py build/linux/x6
 2. Roll the worker out after the compatible schema is available. Keep its old message and state formats readable while phones and desktops update independently.
 3. Ship app changes that use the new contract once their dependencies are ready. Gate optional features on capabilities where mixed versions are supported. Retire a legacy path only after the supported clients and workers can use its replacement.
 
-The verification workflow uses hosted runners, local containers, and no production credentials. Releases and cloud operations use their existing approval process.
+Keep verification local and use test data. Releases and cloud operations use their existing approval process.
 
 ### Interactive terminal input
 
