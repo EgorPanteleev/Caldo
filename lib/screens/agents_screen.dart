@@ -737,7 +737,11 @@ class AgentsScreenState extends State<AgentsScreen> {
                   minList,
                   available - _minConversationWidth,
                 );
-                final defaultWidth = math.min(336.0, contentWidth * 0.46);
+                // Size the visible pane, including the two gutters. Leave
+                // the extra room on very wide screens to the conversation.
+                final defaultWidth =
+                    (box.maxWidth * 0.38).clamp(348.0, 544.0) -
+                    listInset.horizontal;
                 final listWidth = (_chatListWidth ?? defaultWidth).clamp(
                   minList,
                   maxList,

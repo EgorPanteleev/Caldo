@@ -18,6 +18,7 @@ import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/chat_usage.dart';
 import '../widgets/control_motion.dart';
+import '../widgets/desk.dart';
 import '../widgets/islands.dart';
 import '../widgets/limit_ring.dart';
 import 'agent_labels.dart';
@@ -387,9 +388,10 @@ class ChatListRow extends StatelessWidget {
         ? Dates.time(at)
         : Dates.shortDay(at);
     final sub = depth > 0;
+    final wide = Desk.wideOf(context);
     final title = TextStyle(
       color: p.text,
-      fontSize: sub ? 14.5 : 15.5,
+      fontSize: (wide ? 13.0 : 15.5) - (sub ? 1 : 0),
       fontWeight: FontWeight.w600,
     );
     // Stopped at the limit: which, and when it resets, in the app's words
@@ -400,6 +402,14 @@ class ChatListRow extends StatelessWidget {
     final logo = ChatRowShape.logoOf(depth);
     final menu = onMenu;
     final row = Material(
+      textStyle: wide
+          ? Theme.of(context).textTheme.bodyMedium!.copyWith(
+              fontFamily: 'Open Sans',
+              fontSize: 13,
+              letterSpacing: 0,
+              height: 1.25,
+            )
+          : null,
       color: open
           ? Look.current.colourIn(
               Surface.chatSelection,
@@ -443,9 +453,9 @@ class ChatListRow extends StatelessWidget {
                 child: Padding(
                   padding: EdgeInsetsDirectional.fromSTEB(
                     0,
-                    ChatRowShape.top - 1,
+                    wide ? 7 : ChatRowShape.top - 1,
                     4,
-                    10,
+                    wide ? 5 : 10,
                   ),
                   child: Row(
                     children: [
@@ -513,12 +523,12 @@ class ChatListRow extends StatelessWidget {
                                   when,
                                   style: TextStyle(
                                     color: p.faint,
-                                    fontSize: 12,
+                                    fontSize: wide ? null : 12,
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 3),
+                            SizedBox(height: wide ? 1 : 3),
                             Row(
                               children: [
                                 Expanded(
@@ -534,7 +544,7 @@ class ChatListRow extends StatelessWidget {
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         color: p.muted,
-                                        fontSize: 12.5,
+                                        fontSize: wide ? null : 12.5,
                                       ),
                                     ),
                                   ),
@@ -544,7 +554,7 @@ class ChatListRow extends StatelessWidget {
                             ),
                             if (note case final note? when note.isNotEmpty)
                               Padding(
-                                padding: const EdgeInsets.only(top: 3),
+                                padding: EdgeInsets.only(top: wide ? 0 : 3),
                                 child: Text(
                                   note,
                                   maxLines: 2,
@@ -553,12 +563,12 @@ class ChatListRow extends StatelessWidget {
                                     color: chat.state == ChatState.failed
                                         ? AppColors.danger
                                         : p.muted,
-                                    fontSize: 13.5,
+                                    fontSize: wide ? null : 13.5,
                                   ),
                                 ),
                               ),
                             Padding(
-                              padding: const EdgeInsets.only(top: 5),
+                              padding: EdgeInsets.only(top: wide ? 0 : 5),
                               child: ChatUsageBrief(usage: chat.usage),
                             ),
                           ],
