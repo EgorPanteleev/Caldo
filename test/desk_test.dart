@@ -897,6 +897,21 @@ void main() {
       }
 
       expect(detail, findsNothing);
+      // Until the first drag the list grows with the window, then stops
+      // at a comfortable reading width.
+      final compact = tester.getSize(row('first'));
+      expect(compact.width, 348);
+      expect(compact.height, tester.getSize(row('second')).height);
+      tester.view.physicalSize = const Size(1240, 560);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(row('first')).width, closeTo(410, 1));
+      tester.view.physicalSize = const Size(1600, 560);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(row('first')).width, 544);
+      tester.view.physicalSize = const Size(Desk.breakpoint, 560);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(row('first')), compact);
+
       await tester.tap(row('first'));
       await tester.pump();
       expectSelected('first');
