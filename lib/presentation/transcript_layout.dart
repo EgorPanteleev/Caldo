@@ -1,4 +1,13 @@
-import 'package:caldo_worker/caldo_chat.dart' show ChatItem;
+import 'package:caldo_worker/caldo_chat.dart' show CarryOn, ChatItem, CutOff;
+import 'package:caldo_worker/services/chat_files.dart';
+
+/// The ends of a group can fall in different slivers of the transcript.
+class BubbleGroup {
+  final bool first;
+  final bool last;
+
+  const BubbleGroup({this.first = true, this.last = true});
+}
 
 /// A run of two or more tools used one after another.
 class TranscriptRun {
@@ -160,6 +169,54 @@ class TranscriptLayout<Mark> {
       footMarks: byTime.sublist(m),
     );
   }
+
+  static bool carriedOn(ChatItem item) =>
+      item.kind == 'user' &&
+      item.body['sender'] is! Map &&
+      (item.text.trim() == CarryOn.words || item.text.trim() == CutOff.words);
+
+  static bool isMessage(ChatItem item) =>
+      (item.kind == 'text' || item.kind == 'user') &&
+      !carriedOn(item) &&
+      item.body['edit'] == null;
+
+  // A reaction sits below its bubble. A day, unread line, mark or gap
+  // sits above the next. Neither leaves a shared edge between the two.
+  bool _joins(int i) {
+    if (i == 0) return false;
+    final above = items[i - 1];
+    if (!isMessage(above) || above.reaction?.emoji != null) return false;
+    if (i == items.length) return footMarks.isEmpty && above.kind == 'text';
+    final item = items[i];
+    if (above.kind != item.kind ||
+        !isMessage(item) ||
+        dayAt.containsKey(i) ||
+        (newAt == i && newCount > 0) ||
+        marksAt.containsKey(i) ||
+        gapsBefore.contains(i)) {
+      return false;
+    }
+    // A standalone attachment stack may start with a plain file label.
+    final files = item.body['files'];
+    if (files is List &&
+        files.isNotEmpty &&
+        ChatFiles.isPhotoReference(files.last) &&
+        !ChatFiles.isPhotoReference(files.first)) {
+      return false;
+    }
+    // Messages from other chats and events have their own labelled cards.
+    return above.body['sender'] is! Map && item.body['sender'] is! Map;
+  }
+
+  BubbleGroup groupAt(int i, {required bool streaming}) => BubbleGroup(
+    first: !_joins(i),
+    last: (i + 1 == items.length && !streaming) || !_joins(i + 1),
+  );
+
+  BubbleGroup streamGroup(int index, int count) => BubbleGroup(
+    first: index == 0 && !_joins(items.length),
+    last: index == count - 1,
+  );
 
   /// Thinking and tool items can share a collapsed run.
   static bool isRunItem(ChatItem item) =>

@@ -1,6 +1,6 @@
 import 'package:caldo/presentation/chat_family_rows.dart';
 import 'package:caldo/presentation/transcript_layout.dart';
-import 'package:caldo_worker/caldo_chat.dart' show ChatItem;
+import 'package:caldo_worker/caldo_chat.dart' show CarryOn, ChatItem;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -28,6 +28,40 @@ void main() {
     markTime: (mark) => mark,
     mustOpen: mustOpen ?? (_) => false,
   );
+
+  test('only adjacent messages with a shared edge join', () {
+    final day = DateTime(2026, 12, 21, 12);
+    final later = DateTime(2026, 12, 21, 13);
+    final night = DateTime(2026, 12, 22);
+    final pair = [item(0, 'text', at: day), item(1, 'text', at: later)];
+    void check(TranscriptLayout<DateTime> table, bool joined) {
+      expect(table.groupAt(0, streaming: false).last, !joined);
+      expect(table.groupAt(1, streaming: false).first, !joined);
+    }
+
+    check(layout(pair), true);
+    check(layout(pair, gapsBefore: {1}), false);
+    check(layout(pair, marks: [day]), false);
+    check(layout(pair, seen: 0), false);
+    check(layout([pair.first, item(1, 'text', at: night)]), false);
+    for (final kind in ['tool', 'user', 'thinking', 'note']) {
+      check(layout([pair.first, item(1, kind)]), false);
+    }
+    for (final body in [
+      {'text': CarryOn.words},
+      {'edit': 'old'},
+      {
+        'sender': {'chat': 'other'},
+      },
+    ]) {
+      final card = ChatItem(id: 'card', seq: 1, kind: 'user', body: body);
+      check(layout([item(0, 'user'), card]), false);
+      check(layout([card, item(2, 'user')]), false);
+    }
+    final marked = layout(pair, marks: [night]);
+    expect(marked.groupAt(1, streaming: true).last, isTrue);
+    expect(marked.streamGroup(0, 1).first, isTrue);
+  });
 
   test('a folded run keeps its unread position and intervening marks', () {
     final night = DateTime(2026, 12, 21, 23);

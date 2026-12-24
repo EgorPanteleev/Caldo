@@ -3,6 +3,7 @@ import 'package:flutter/semantics.dart';
 
 import '../theme/effects.dart';
 import '../theme/look.dart';
+import 'chat_bubble_frame.dart';
 import 'notice_bar.dart';
 import 'popup_placement.dart';
 import 'surface_box.dart';
@@ -311,9 +312,15 @@ Future<T?> showMessageMenu<T>({
   final box = bubble.findRenderObject()! as RenderBox;
   final overlay = navigator.overlay!.context.findRenderObject()! as RenderBox;
   final anchor = box.localToGlobal(Offset.zero, ancestor: overlay) & box.size;
+  final frame = bubble.findAncestorWidgetOfExactType<ChatBubbleFrame>();
+  final outline =
+      frame?.outline(box.size).shift(anchor.topLeft) ??
+      (Path()
+        ..addRRect(RRect.fromRectAndRadius(anchor, const Radius.circular(18))));
   return navigator.push(
     _MessageMenuRoute<T>(
       anchor: anchor,
+      outline: outline,
       items: items,
       reactions: reactions,
       alignRight: alignRight,
@@ -326,6 +333,7 @@ Future<T?> showMessageMenu<T>({
 
 class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
   final Rect anchor;
+  final Path outline;
   final List<PopupMenuEntry<T>> items;
   final PopupMenuEntry<T>? reactions;
   final bool alignRight;
@@ -334,6 +342,7 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
 
   _MessageMenuRoute({
     required this.anchor,
+    required this.outline,
     required this.items,
     required this.reactions,
     required this.alignRight,
@@ -368,7 +377,7 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
       ExcludeSemantics(
         child: IgnorePointer(
           child: ClipPath(
-            clipper: _AroundMessage(anchor),
+            clipper: _AroundMessage(outline),
             child: super.buildModalBarrier(),
           ),
         ),
@@ -436,17 +445,17 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
 }
 
 class _AroundMessage extends CustomClipper<Path> {
-  final Rect anchor;
-  const _AroundMessage(this.anchor);
+  final Path outline;
+  const _AroundMessage(this.outline);
 
   @override
   Path getClip(Size size) => Path()
     ..fillType = PathFillType.evenOdd
     ..addRect(Offset.zero & size)
-    ..addRRect(RRect.fromRectAndRadius(anchor, const Radius.circular(18)));
+    ..addPath(outline, Offset.zero);
 
   @override
-  bool shouldReclip(_AroundMessage old) => anchor != old.anchor;
+  bool shouldReclip(_AroundMessage old) => outline != old.outline;
 }
 
 enum _Panel { reactions, actions }

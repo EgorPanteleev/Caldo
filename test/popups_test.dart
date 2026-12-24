@@ -2,6 +2,7 @@ import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/page_slide.dart';
+import 'package:caldo/widgets/chat_bubble_frame.dart';
 import 'package:caldo/widgets/notice_bar.dart';
 import 'package:caldo/widgets/popups.dart';
 import 'package:caldo/widgets/surface_box.dart';
@@ -208,7 +209,10 @@ void main() {
       MaterialPageRoute<void>(
         builder: (_) => const Scaffold(
           body: Center(
-            child: SizedBox(width: 80, height: 40, key: ValueKey('bubble')),
+            child: ChatBubbleFrame(
+              right: false,
+              child: SizedBox(width: 80, height: 40, key: ValueKey('bubble')),
+            ),
           ),
         ),
       ),
@@ -251,7 +255,9 @@ void main() {
           )
           .first,
     );
-    expect(clip.clipper, isNotNull);
+    final dim = clip.clipper!.getClip(const Size(800, 600));
+    expect(dim.contains(anchor.bottomLeft + const Offset(3, -1)), isFalse);
+    expect(dim.contains(anchor.bottomLeft + const Offset(3, -10)), isTrue);
     await tester.tapAt(anchor.center);
     await tester.pumpAndSettle();
     expect(await choice, isNull);
