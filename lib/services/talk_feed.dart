@@ -282,6 +282,34 @@ class TalkFeed extends ChangeNotifier {
       _cacheOwner != null &&
       _client?.auth.currentUser?.id == _photoUser;
 
+  /// Whether older cached rows could still precede the opening marker.
+  bool needsEarlierCache({int? seq, DateTime? since}) {
+    if (items.isEmpty) return false;
+    final first = items.first;
+    if (seq != null) return first.seq > seq + 1;
+    return first.seq > 1 && since != null && first.at?.isAfter(since) == true;
+  }
+
+  /// The latest snapshot can end many tool rows past the first unread
+  /// reply. Look behind it locally while the server reads its own pages.
+  Future<void> readCachedBack({int? seq, DateTime? since}) async {
+    await cacheReady;
+    for (var page = 0; page < 5; page++) {
+      if (_closed ||
+          !_canCache ||
+          _cacheExhausted ||
+          _readingCache ||
+          !openedFromCache ||
+          !needsEarlierCache(seq: seq, since: since) ||
+          reaches(seq: seq, since: since)) {
+        return;
+      }
+      final first = items.first;
+      await (_cacheRead = _readCachedHistory(before: first));
+      if (items.isEmpty || items.first.id == first.id) return;
+    }
+  }
+
   Future<void> _readCachedHistory({ChatItem? before}) async {
     _readingCache = true;
     final serverCursor = _before;
