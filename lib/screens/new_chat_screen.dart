@@ -102,8 +102,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
   Future<void>? _restoring;
   bool _starting = false;
 
-  /// A heartbeat can confirm the folders while a launch read is failing.
-  /// Retry that verification even when we can skip the worker dialog.
+  /// A heartbeat can confirm folders even after a worker error. Once setup
+  /// starts, only a successful launch check can clear this on retry.
   bool _verificationPending = false;
 
   /// Copies to hand to the new chat's composer on Create.
@@ -451,6 +451,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
           setEquals(picked, _pickedRoles.toSet());
 
       if (needsSetup) {
+        _verificationPending = true;
         final ready = await setupProjectFolders(
           context,
           destination,
@@ -459,7 +460,6 @@ class _NewChatScreenState extends State<NewChatScreen> {
         );
         if (!mounted) return;
         if (!ready) return setState(() => _starting = false);
-        _verificationPending = true;
       }
       if (!unchanged()) return _retryStart(S.of(context).launchChanged);
 
