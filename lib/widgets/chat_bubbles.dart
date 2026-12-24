@@ -456,6 +456,9 @@ class ChatAttachments extends StatelessWidget {
   final bool stamp;
   final ValueChanged<BuildContext>? onActions;
 
+  /// A selectable message handles the hold around the whole attachment.
+  final bool holdForMenu;
+
   const ChatAttachments({
     super.key,
     required this.media,
@@ -465,6 +468,7 @@ class ChatAttachments extends StatelessWidget {
     this.caption = '',
     this.at,
     this.stamp = false,
+    this.holdForMenu = true,
     this.onActions,
   });
 
@@ -489,6 +493,7 @@ class ChatAttachments extends StatelessWidget {
                   at: at,
                   stamp: stamp && identical(file, files.last),
                   onActions: onActions,
+                  holdForMenu: holdForMenu,
                 )
               : _FileLabel(
                   name: '${file['name']}',
@@ -538,6 +543,7 @@ class _ChatPhoto extends StatefulWidget {
   final DateTime? at;
   final bool stamp;
   final ValueChanged<BuildContext>? onActions;
+  final bool holdForMenu;
 
   const _ChatPhoto({
     super.key,
@@ -549,6 +555,7 @@ class _ChatPhoto extends StatefulWidget {
     required this.caption,
     required this.at,
     required this.stamp,
+    required this.holdForMenu,
     this.onActions,
   });
 
@@ -703,7 +710,7 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              onActions == null
+                              onActions == null || !widget.holdForMenu
                                   ? preview
                                   : GestureDetector(
                                       behavior: HitTestBehavior.opaque,
