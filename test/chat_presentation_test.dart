@@ -13,6 +13,7 @@ void main() {
     int? seen,
     int? end,
     Set<String> closed = const {},
+    Set<int> gapsBefore = const {},
     List<DateTime> marks = const [],
     bool Function(ChatItem)? mustOpen,
   }) => TranscriptLayout.of(
@@ -22,6 +23,7 @@ void main() {
     end: end ?? items.last.seq,
     openRuns: const {},
     shutRuns: closed,
+    gapsBefore: gapsBefore,
     marks: marks,
     markTime: (mark) => mark,
     mustOpen: mustOpen ?? (_) => false,
@@ -55,6 +57,16 @@ void main() {
     expect(table.footMarks, [later]);
     expect((table.newAt, table.newCount), (1, 1));
     expect(table.answered(0), isTrue);
+  });
+
+  test('a history gap stays visible between collapsed tool runs', () {
+    final table = layout(
+      [item(1, 'tool'), item(2, 'tool'), item(91, 'tool'), item(92, 'tool')],
+      gapsBefore: {2},
+    );
+    expect(table.runOf[0]?.end, 1);
+    expect(table.runOf[2]?.start, 2);
+    expect(table.hidden(2), isFalse);
   });
 
   test('a pending decision keeps a manually shut tool run visible', () {

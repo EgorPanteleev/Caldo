@@ -818,6 +818,7 @@ const Map<String, Object> ru = {
   'chatSwitch': "Переключить",
   'chatMore': "Ещё",
   'chatRename': "Переименовать чат",
+  'loadMissingMessages': "Загрузить пропущенные сообщения",
   'loadOlderChats': "Загрузить более ранние чаты",
   'chatTextSize': "Размер текста",
   'chatAllSettings': "Все настройки",

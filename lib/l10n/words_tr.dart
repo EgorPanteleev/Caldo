@@ -772,6 +772,7 @@ const Map<String, Object> tr = {
   'chatSwitch': "Geç",
   'chatMore': "Diğer",
   'chatRename': "Sohbeti yeniden adlandır",
+  'loadMissingMessages': "Eksik mesajları yükle",
   'loadOlderChats': "Eski sohbetleri yükle",
   'chatTextSize': "Metin boyutu",
   'chatAllSettings': "Tüm ayarlar",

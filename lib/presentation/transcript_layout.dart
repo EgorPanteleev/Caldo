@@ -25,6 +25,7 @@ class TranscriptLayout<Mark> {
   final bool working;
   final Set<String> openRuns;
   final Set<String> shutRuns;
+  final Set<int> gapsBefore;
 
   /// Each item in a run, by its index.
   final List<TranscriptRun?> runOf;
@@ -45,6 +46,7 @@ class TranscriptLayout<Mark> {
     required this.working,
     required this.openRuns,
     required this.shutRuns,
+    required this.gapsBefore,
     required this.runOf,
     required this.dayAt,
     required this.newAt,
@@ -60,6 +62,7 @@ class TranscriptLayout<Mark> {
     required int end,
     required Set<String> openRuns,
     required Set<String> shutRuns,
+    Set<int> gapsBefore = const {},
     required List<Mark> marks,
     required DateTime Function(Mark) markTime,
     required bool Function(ChatItem) mustOpen,
@@ -68,7 +71,9 @@ class TranscriptLayout<Mark> {
     for (var i = 0; i < items.length; i++) {
       if (!isRunItem(items[i])) continue;
       var j = i;
-      while (j + 1 < items.length && isRunItem(items[j + 1])) {
+      while (j + 1 < items.length &&
+          !gapsBefore.contains(j + 1) &&
+          isRunItem(items[j + 1])) {
         j++;
       }
       final run = items.sublist(i, j + 1);
@@ -92,6 +97,7 @@ class TranscriptLayout<Mark> {
       working: working,
       openRuns: openRuns,
       shutRuns: shutRuns,
+      gapsBefore: gapsBefore,
       runOf: runOf,
       dayAt: {},
       newAt: null,
@@ -145,6 +151,7 @@ class TranscriptLayout<Mark> {
       working: working,
       openRuns: openRuns,
       shutRuns: shutRuns,
+      gapsBefore: gapsBefore,
       runOf: runOf,
       dayAt: days,
       newAt: newAt,

@@ -825,6 +825,7 @@ const Map<String, Object> uk = {
   'chatSwitch': "Перемкнути",
   'chatMore': "Більше",
   'chatRename': "Перейменувати чат",
+  'loadMissingMessages': "Завантажити пропущені повідомлення",
   'loadOlderChats': "Завантажити давніші чати",
   'chatTextSize': "Розмір тексту",
   'chatAllSettings': "Усі налаштування",

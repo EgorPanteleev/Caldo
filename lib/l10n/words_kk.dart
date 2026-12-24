@@ -778,6 +778,7 @@ const Map<String, Object> kk = {
   'chatSwitch': "Ауыстыру",
   'chatMore': "Тағы",
   'chatRename': "Чаттың атын өзгерту",
+  'loadMissingMessages': "Жетіспейтін хабарларды жүктеу",
   'loadOlderChats': "Бұрынғы чаттарды жүктеу",
   'chatTextSize': "Мәтін өлшемі",
   'chatAllSettings': "Барлық баптаулар",
