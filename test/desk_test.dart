@@ -1076,7 +1076,7 @@ void main() {
       await tester.tap(find.byTooltip('New chat'));
       await tester.pumpAndSettle();
       expect(find.byType(NewChatScreen), findsOneWidget);
-      await tester.tap(find.text('Save'));
+      await tester.tap(find.text('Create'));
       await tester.pumpAndSettle();
       final created = tester.widget<ChatScreen>(detail).chat;
       expect(tester.widget<ChatListRow>(row(created)).open, isTrue);
@@ -1786,7 +1786,7 @@ void main() {
         tester.view.physicalSize = const Size(Desk.breakpoint, 560);
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.text('Save'));
+      await tester.tap(find.text('Create'));
       await tester.pumpAndSettle();
       expect(setup, findsNothing);
       final created = agents.chat(tester.widget<ChatScreen>(detail).chat);

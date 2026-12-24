@@ -276,6 +276,7 @@ class S {
   // ---- Agents --------------------------------------------------------------
   String get agents => _word('agents');
   String get newChat => _word('newChat');
+  String get chatCreate => _word('chatCreate');
   String get agentsSignIn => _word('agentsSignIn');
   String get agentsSignInHint => _word('agentsSignInHint');
   String get agentsNoWorker => _word('agentsNoWorker');

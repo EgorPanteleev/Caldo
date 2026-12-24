@@ -4682,7 +4682,7 @@ void main() {
     for (final hasDraft in [false, true]) {
       testWidgets(
         hasDraft
-            ? 'Save preserves a recording and its draft alongside a role opening'
+            ? 'Create preserves a recording and its draft alongside a role opening'
             : 'the first send names a new chat before the server accepts it',
         (tester) async {
           final agents = Agents.instance;
@@ -4819,7 +4819,7 @@ void main() {
           );
           expect(find.byType(TextField), findsNothing);
           expect(find.byKey(const ValueKey('firstFilesAttach')), findsNothing);
-          final save = find.text(s.save);
+          final create = find.text(s.chatCreate);
           if (copy != null) {
             final agent = find.text(s.chatAgent);
             Future<void> chooseAgent(String label) async {
@@ -4833,7 +4833,7 @@ void main() {
             for (final label in ['Shell', 'Legacy', 'Viewer']) {
               if (label != 'Shell') await chooseAgent(label);
               expect(find.text(s.chatFileDestination), findsOneWidget);
-              await tester.tap(save);
+              await tester.tap(create);
               await tester.pumpAndSettle();
               expect(find.byType(NewChatScreen), findsOneWidget);
               expect(rows, isEmpty);
@@ -4842,7 +4842,7 @@ void main() {
             await chooseAgent('Claude');
             expect(find.text(s.chatFileDestination), findsNothing);
           }
-          await tester.tap(save);
+          await tester.tap(create);
           await tester.pumpAndSettle();
           expect(rows.single['title'], '');
           expect(rows.single['prompt'], hasDraft ? opening : '');
@@ -4894,8 +4894,8 @@ void main() {
     for (final subchat in [true, false]) {
       testWidgets(
         subchat
-            ? 'Save waits for a subchat’s inherited policy'
-            : 'Save retries a failed catalog before using a remembered role',
+            ? 'Create waits for a subchat’s inherited policy'
+            : 'Create retries a failed catalog before using a remembered role',
         (tester) async {
           final agents = Agents.instance;
           final now = DateTime.now().toUtc().toIso8601String();
@@ -5019,7 +5019,7 @@ void main() {
           }
           final strings = S.forCode('en');
           await pump(tester, 'en', NewChatScreen(parent: subchat ? 'p' : null));
-          await tester.tap(find.text(strings.save));
+          await tester.tap(find.text(strings.chatCreate));
           await tester.pumpAndSettle();
 
           expect(inserted, isEmpty);
@@ -5031,7 +5031,7 @@ void main() {
             expect(find.text(strings.chatSendFailed), findsOneWidget);
             await tester.pump(const Duration(seconds: 5));
             await tester.pumpAndSettle();
-            await tester.tap(find.text(strings.save));
+            await tester.tap(find.text(strings.chatCreate));
             await tester.pumpAndSettle();
           }
 
@@ -5052,7 +5052,7 @@ void main() {
     }
 
     for (final (label, remembered, useDefault) in [
-      ('a cold-loaded subchat saves with its inherited account', false, false),
+      ('a cold-loaded subchat uses its inherited account', false, false),
       (
         'a remembered account survives a failed discovery and retry',
         true,
@@ -5200,11 +5200,11 @@ void main() {
           await tester.pumpAndSettle();
         }
 
-        await tester.tap(find.text(strings.save));
+        await tester.tap(find.text(strings.chatCreate));
         await tester.pumpAndSettle();
         if (!useDefault) {
           expect(inserted, isEmpty);
-          expect(accountRequests, 1, reason: 'Save joins the in-flight read');
+          expect(accountRequests, 1, reason: 'Create joins the in-flight read');
           accountsHeld.complete();
           await tester.pumpAndSettle();
         }
@@ -5213,7 +5213,7 @@ void main() {
           expect(find.text(strings.chatSendFailed), findsOneWidget);
           await tester.pump(const Duration(seconds: 5));
           await tester.pumpAndSettle();
-          await tester.tap(find.text(strings.save));
+          await tester.tap(find.text(strings.chatCreate));
           await tester.pumpAndSettle();
           expect(accountRequests, 2);
         }
@@ -5729,7 +5729,7 @@ void main() {
         Agents.instance.projects = const [caldo, sync];
         await pump(tester, code, const NewChatScreen());
         expect(find.byType(TextField), findsNothing);
-        expect(find.text(s.save), findsOneWidget);
+        expect(find.text(s.chatCreate), findsOneWidget);
         await tester.tap(find.text(s.chatModel));
         await tester.pumpAndSettle();
         expect(find.text('opus'), findsOneWidget);
@@ -6179,7 +6179,7 @@ void main() {
         expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
       });
 
-      testWidgets('only saves a chat of its own in ${S.names[code]}', (
+      testWidgets('creates a chat without starting it in ${S.names[code]}', (
         tester,
       ) async {
         final s = S.forCode(code);
@@ -6197,7 +6197,8 @@ void main() {
         ];
         await pump(tester, code, const NewChatScreen());
         // Never begun from the form: started from its own screen.
-        expect(find.text(s.save), findsOneWidget);
+        expect(find.text(s.chatCreate), findsOneWidget);
+        expect(find.text(s.save), findsNothing);
         expect(find.text(s.chatStartNow), findsNothing);
         expect(find.byType(TextField), findsNothing);
       });
@@ -7585,6 +7586,8 @@ void main() {
         tester.view.physicalSize = const Size(960, 9000);
         await tester.pump();
         expect(find.text(s.newSubchat), findsOneWidget);
+        expect(find.text(s.chatCreate), findsOneWidget);
+        expect(find.text(s.save), findsNothing);
         expect(find.text('Build the release'), findsOneWidget);
         expect(find.text(s.subchatHint), findsOneWidget);
         expect(find.byType(TextField), findsNothing);

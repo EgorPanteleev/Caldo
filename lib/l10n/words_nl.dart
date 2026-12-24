@@ -523,6 +523,7 @@ const Map<String, Object> nl = {
       "Wat het opent, gaat naar deze kluis, onder het wachtwoord van deze kluis.",
   'agents': "Agents",
   'newChat': "Nieuwe chat",
+  'chatCreate': "Aanmaken",
   'agentsSignIn': "Log in om agents te gebruiken",
   'agentsSignInHint':
       "Agents draaien op je computers en bereiken de app via je account. Log in onder Instellingen › Sync.",

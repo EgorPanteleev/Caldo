@@ -527,6 +527,7 @@ const Map<String, Object> de = {
       "Was es öffnet, kommt in diesen Tresor, unter dessen Passwort.",
   'agents': "Agenten",
   'newChat': "Neuer Chat",
+  'chatCreate': "Anlegen",
   'agentsSignIn': "Anmelden, um Agenten zu nutzen",
   'agentsSignInHint':
       "Agenten laufen auf deinen Computern und erreichen die App über dein Konto. Melde dich unter Einstellungen › Sync an.",

@@ -543,6 +543,7 @@ const Map<String, Object> pl = {
       "To, co otworzy, trafi do tego sejfu, pod hasło tego sejfu.",
   'agents': "Agenci",
   'newChat': "Nowy czat",
+  'chatCreate': "Utwórz",
   'agentsSignIn': "Zaloguj się, aby korzystać z agentów",
   'agentsSignInHint':
       "Agenci działają na twoich komputerach i łączą się z aplikacją przez twoje konto. Zaloguj się w Ustawienia › Synchronizacja.",

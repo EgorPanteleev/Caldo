@@ -9,12 +9,14 @@ import 'keyboard_lift.dart' show KeyboardLift;
 class FormActions extends StatelessWidget {
   final VoidCallback? onCancel;
   final VoidCallback? onSave;
+  final String? saveLabel;
   final Widget Function(Widget child)? wrapActions;
 
   const FormActions({
     super.key,
     required this.onCancel,
     required this.onSave,
+    this.saveLabel,
     this.wrapActions,
   });
 
@@ -28,7 +30,7 @@ class FormActions extends StatelessWidget {
           child: _FootAction(label: s.cancel, onTap: onCancel),
         ),
         Flexible(
-          child: _FootAction(label: s.save, onTap: onSave),
+          child: _FootAction(label: saveLabel ?? s.save, onTap: onSave),
         ),
       ],
     );
