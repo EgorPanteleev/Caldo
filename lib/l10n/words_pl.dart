@@ -820,6 +820,7 @@ const Map<String, Object> pl = {
   ],
   'deleteMessagesFailed':
       "Nie udało się usunąć zaznaczonych wiadomości. Spróbuj ponownie.",
+  'chatSelectedCount': ["Zaznaczono: {n}"],
   'chatReply': "Odpowiedz",
   'chatCopy': "Kopiuj",
   'chatCopied': "Skopiowano",

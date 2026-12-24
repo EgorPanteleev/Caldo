@@ -753,6 +753,7 @@ const Map<String, Object> en = {
     "Delete {n} messages from this chat?",
   ],
   'deleteMessagesFailed': "Couldn’t delete the selection. Try again.",
+  'chatSelectedCount': ["{n} Selected"],
   'chatReply': "Reply",
   'chatCopy': "Copy",
   'chatCopied': "Copied",

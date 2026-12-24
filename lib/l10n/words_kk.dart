@@ -762,6 +762,7 @@ const Map<String, Object> kk = {
   'deleteMessagesQuestion': ["Осы чаттан {n} хабарды жою керек пе?"],
   'deleteMessagesFailed':
       "Таңдалған хабарларды жою мүмкін болмады. Қайталап көріңіз.",
+  'chatSelectedCount': ["Таңдалды: {n}"],
   'chatReply': "Жауап беру",
   'chatCopy': "Көшіру",
   'chatCopied': "Көшірілді",

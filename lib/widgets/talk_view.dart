@@ -18,6 +18,7 @@ import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
 import '../utils/dates.dart';
 import 'chat_bubbles.dart';
+import 'chat_selection.dart';
 import 'chat_tool_rows.dart';
 import 'chat_usage.dart' show limitBrief, limitLifts, limitSpan;
 import 'control_motion.dart';
@@ -833,38 +834,20 @@ class _TalkViewState extends State<TalkView>
     Widget tile = run == null
         ? _TranscriptColumn(halfPane: _isMessage(item), child: content)
         : content;
-    if (widget.selected.isNotEmpty && _isMessage(item)) {
-      final picked = widget.selected.contains(item.id);
-      final toggle = _toggleAction(item);
-      final accent = AppTheme.accentOf(context).color;
-      // The hit area includes links, photos and reactions. Keep all bubble
-      // widths and heights unchanged as selection starts and ends.
+    if (_isMessage(item) && widget.onToggle != null) {
+      final selecting = widget.selected.isNotEmpty;
+      final toggle = selecting ? _toggleAction(item) : null;
+      // Keep the bubble mounted through entry and exit. During selection
+      // its whole row, including photos, links and reactions, toggles it.
       tile = Semantics(
-        selected: picked,
+        selected: selecting ? widget.selected.contains(item.id) : null,
         child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+          behavior: selecting
+              ? HitTestBehavior.opaque
+              : HitTestBehavior.deferToChild,
           onTap: toggle,
           onLongPress: toggle,
-          child: Stack(
-            fit: StackFit.passthrough,
-            alignment: AlignmentDirectional.centerStart,
-            children: [
-              IgnorePointer(child: tile),
-              if (picked) ...[
-                Positioned.fill(
-                  child: ColoredBox(color: accent.withValues(alpha: 0.14)),
-                ),
-                PositionedDirectional(
-                  start: 0,
-                  child: Icon(
-                    Icons.check_circle_rounded,
-                    color: accent,
-                    size: 16,
-                  ),
-                ),
-              ],
-            ],
-          ),
+          child: IgnorePointer(ignoring: selecting, child: tile),
         ),
       );
     }
@@ -1076,32 +1059,88 @@ class _TalkViewState extends State<TalkView>
         ),
       );
     }
-    final emoji = item.reaction?.emoji;
-    if (emoji == null) return bubble;
-    final actions = _messageActions(item, i);
-    final right = item.kind == 'user' && item.body['sender'] is! Map;
-    final p = AppTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        bubble,
-        Align(
-          alignment: right ? _outgoingAlignment : Alignment.centerLeft,
-          child: SelectionContainer.disabled(
-            child: Builder(
-              builder: (context) => IconButton(
-                tooltip: S.of(context).chatReaction,
-                style: IconButton.styleFrom(
-                  backgroundColor: p.panelHi,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                ),
-                onPressed: actions == null ? null : () => actions(context),
-                icon: Text(emoji, style: const TextStyle(fontSize: 16)),
-              ),
+    final sender = item.body['sender'];
+    final right = item.kind == 'user' && sender is! Map;
+    final reaction = item.reaction?.emoji;
+    final chip = reaction == null ? null : _reaction(item, i, reaction, right);
+    if (!_isMessage(item) || widget.onToggle == null) {
+      return _withReaction(bubble, chip);
+    }
+
+    // Slide into the spare width beside a bubble without rewrapping its
+    // words on every frame. Full-width event cards have no spare width.
+    final wide = Desk.wideOf(context);
+    final full = sender is Map && sender['event'] != null;
+    final room = (MediaQuery.sizeOf(context).width - 32) * 0.06;
+    final offset = wide || full
+        ? 32.0
+        : right
+        ? 10.0
+        : min(32.0, 10 + room);
+    return TweenAnimationBuilder<double>(
+      duration: controlMotionOf(context),
+      curve: Curves.easeOutCubic,
+      tween: Tween(end: widget.selected.isNotEmpty ? 1 : 0),
+      child: bubble,
+      builder: (_, amount, child) {
+        final dx = amount * offset;
+        return Transform.translate(
+          offset: Offset(dx, 0),
+          child: _withReaction(
+            Stack(
+              clipBehavior: Clip.none,
+              fit: StackFit.passthrough,
+              children: [
+                if (full && !wide)
+                  Padding(
+                    padding: EdgeInsets.only(right: 22 * amount),
+                    child: child,
+                  )
+                else
+                  child!,
+                if (amount > 0 && _canSelect(item))
+                  Positioned(
+                    // _Spaced supplies 16pt. The ring starts at 8pt and
+                    // sits beside the last line, above any reaction.
+                    left: -8 - dx - 32 * (1 - amount),
+                    bottom: 6,
+                    child: MessageCheck(
+                      picked: widget.selected.contains(item.id),
+                    ),
+                  ),
+              ],
             ),
+            chip,
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _withReaction(Widget bubble, Widget? chip) => chip == null
+      ? bubble
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [bubble, chip],
+        );
+
+  Widget _reaction(ChatItem item, int i, String emoji, bool right) {
+    final actions = _messageActions(item, i);
+    return Align(
+      alignment: right ? _outgoingAlignment : Alignment.centerLeft,
+      child: SelectionContainer.disabled(
+        child: Builder(
+          builder: (context) => IconButton(
+            tooltip: S.of(context).chatReaction,
+            style: IconButton.styleFrom(
+              backgroundColor: AppTheme.of(context).panelHi,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+            ),
+            onPressed: actions == null ? null : () => actions(context),
+            icon: Text(emoji, style: const TextStyle(fontSize: 16)),
           ),
         ),
-      ],
+      ),
     );
   }
 

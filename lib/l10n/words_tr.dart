@@ -756,6 +756,7 @@ const Map<String, Object> tr = {
   'chatEditing': "Düzenleniyor",
   'deleteMessagesQuestion': ["Bu sohbetten {n} mesaj silinsin mi?"],
   'deleteMessagesFailed': "Seçilenler silinemedi. Tekrar deneyin.",
+  'chatSelectedCount': ["{n} seçildi"],
   'chatReply': "Yanıtla",
   'chatCopy': "Kopyala",
   'chatCopied': "Kopyalandı",

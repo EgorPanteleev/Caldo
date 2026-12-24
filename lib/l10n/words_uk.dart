@@ -812,6 +812,7 @@ const Map<String, Object> uk = {
   ],
   'deleteMessagesFailed':
       "Не вдалося видалити вибрані повідомлення. Спробуйте ще раз.",
+  'chatSelectedCount': ["Вибрано: {n}"],
   'chatReply': "Відповісти",
   'chatCopy': "Копіювати",
   'chatCopied': "Скопійовано",

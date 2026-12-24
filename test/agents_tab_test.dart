@@ -18,6 +18,7 @@ import 'package:caldo/theme/effects.dart' show Effect, EffectKind, Surface;
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/surface_places.dart';
 import 'package:caldo/widgets/chat_composer.dart';
+import 'package:caldo/widgets/chat_selection.dart';
 import 'package:caldo/widgets/chat_usage.dart';
 import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/glass.dart';
@@ -3161,11 +3162,105 @@ void main() {
       final s = S.forCode('en');
       await tapAction(tester, saidInTalk('Last reply'));
       await tapAction(tester, find.text(s.select));
-      expect(find.text(s.selectedCount(1)), findsOneWidget);
+      expect(find.text(s.chatSelectedCount(1)), findsOneWidget);
       await tapAction(tester, saidInTalk('First message'));
-      expect(find.text(s.selectedCount(2)), findsOneWidget);
+      expect(find.text(s.chatSelectedCount(2)), findsOneWidget);
       expect(find.byTooltip(s.chatMore), findsNothing);
-      expect(find.byIcon(Icons.check_circle_rounded), findsNWidgets(2));
+      expect(
+        find.byWidgetPredicate((w) => w is MessageCheck && w.picked),
+        findsNWidgets(2),
+      );
+      expect(
+        find.byWidgetPredicate((w) => w is MessageCheck && !w.picked),
+        findsOneWidget,
+      );
+    }
+
+    for (final reduced in [false, true]) {
+      testWidgets(
+        'selection islands and checks move together (reduced $reduced)',
+        (tester) async {
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              FakeAccessibilityFeatures(disableAnimations: reduced);
+          addTearDown(
+            tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+          );
+          final s = S.forCode('en');
+          await openBegun(
+            tester,
+            id: 'selection-motion-$reduced',
+            items: selectionRows,
+          );
+          Rect island(Finder child) => tester.getRect(
+            find.ancestor(of: child, matching: find.byType(Island)),
+          );
+          final reply = saidInTalk('Last reply');
+          final bubble = find.ancestor(
+            of: reply,
+            matching: find.byWidgetPredicate(
+              (w) => w is SurfaceBox && w.surface == Surface.chatCards,
+            ),
+          );
+          final before = tester.getRect(bubble);
+          final normal = island(find.byTooltip(s.chatMore));
+          await tester.longPress(reply);
+          await tester.pump();
+          final cancel = find.byTooltip(s.cancel);
+          final copy = find.byTooltip(s.chatCopy);
+          double? midway;
+          if (!reduced) {
+            await tester.pump(const Duration(milliseconds: 60));
+            expect(island(copy).width, inExclusiveRange(normal.width, 126));
+            midway = tester.getRect(bubble).left;
+            await tester.pump(const Duration(milliseconds: 160));
+          }
+          final close = island(cancel);
+          final count = island(find.text(s.chatSelectedCount(1)));
+          final actions = island(copy);
+          expect(close.size, const Size.square(48));
+          expect(count.left - close.right, closeTo(6, 0.01));
+          expect(actions.left - count.right, closeTo(6, 0.01));
+          expect(actions.size, const Size(126, 48));
+          expect(
+            tester
+                .widgetList<MessageActionIcon>(find.byType(MessageActionIcon))
+                .map((w) => w.glyph),
+            MessageGlyph.values,
+          );
+          final check = find.byWidgetPredicate(
+            (w) => w is MessageCheck && w.picked,
+          );
+          final mark = tester.getRect(check);
+          final after = tester.getRect(bubble);
+          if (!reduced) {
+            expect(midway, inExclusiveRange(before.left, after.left));
+          }
+          expect(mark.size, const Size.square(24));
+          expect(mark.left, 8);
+          expect(after.bottom - mark.bottom, closeTo(6, 0.01));
+          expect(after.left, greaterThan(mark.right));
+          expect(after.size, before.size);
+          expect(find.byType(MessageCheck), findsNWidgets(3));
+          await tester.tap(cancel);
+          await tester.pump();
+          if (!reduced) {
+            await tester.pump(const Duration(milliseconds: 60));
+            expect(
+              tester.getRect(bubble).left,
+              inExclusiveRange(before.left, after.left),
+            );
+            expect(
+              island(find.byTooltip(s.chatMore)).width,
+              inExclusiveRange(normal.width, 126),
+            );
+            await tester.pump(const Duration(milliseconds: 160));
+          }
+          expect(find.byType(MessageCheck), findsNothing);
+          expect(tester.getRect(bubble), before);
+          expect(island(find.byTooltip(s.chatMore)), normal);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
     }
 
     for (final wide in [false, true]) {
@@ -3184,21 +3279,21 @@ void main() {
           final outgoing = saidInTalk('First message');
           await tester.longPress(incoming, kind: kind);
           await tester.pump();
-          expect(find.text(s.selectedCount(1)), findsOneWidget);
+          expect(find.text(s.chatSelectedCount(1)), findsOneWidget);
           expect(find.text(s.select), findsNothing);
           expect(find.byTooltip(s.chatCopy), findsOneWidget);
           expect(find.byTooltip(s.chatReply), findsOneWidget);
           expect(find.byTooltip(s.delete), findsOneWidget);
           await tapAction(tester, outgoing);
-          expect(find.text(s.selectedCount(2)), findsOneWidget);
+          expect(find.text(s.chatSelectedCount(2)), findsOneWidget);
           await tester.longPressAt(tester.getCenter(incoming), kind: kind);
           await tester.pump();
-          expect(find.text(s.selectedCount(1)), findsOneWidget);
+          expect(find.text(s.chatSelectedCount(1)), findsOneWidget);
           await tapAction(tester, outgoing);
           expect(find.byTooltip(s.chatMore), findsOneWidget);
           await tester.longPress(outgoing, kind: kind);
           await tester.pump();
-          expect(find.text(s.selectedCount(1)), findsOneWidget);
+          expect(find.text(s.chatSelectedCount(1)), findsOneWidget);
           await tapAction(tester, outgoing);
           await tapAction(tester, incoming);
           expect(find.text(s.select), findsOneWidget);
@@ -3259,7 +3354,7 @@ void main() {
           expect(draftOf(tester).text, 'Still writing');
           await pickMessages(tester);
           await tapAction(tester, saidInTalk('Last reply'));
-          expect(find.text(s.selectedCount(1)), findsOneWidget);
+          expect(find.text(s.chatSelectedCount(1)), findsOneWidget);
           await tester.binding.handlePopRoute();
           await tester.pump();
           expect(find.byTooltip(s.chatMore), findsOneWidget);
@@ -3302,7 +3397,7 @@ void main() {
         await tapAction(tester, find.text(s.cancel));
         expect(requests, isEmpty);
         for (var attempt = 1; attempt <= 2; attempt++) {
-          expect(find.text(s.selectedCount(2)), findsOneWidget);
+          expect(find.text(s.chatSelectedCount(2)), findsOneWidget);
           await tapAction(tester, find.byTooltip(s.delete));
           await tapAction(tester, find.widgetWithText(FilledButton, s.delete));
           await tester.runAsync(
