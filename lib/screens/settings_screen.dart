@@ -226,7 +226,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               );
             },
-            child: ScreenHeader(title: s.settings),
+            child: ScreenHeader(title: s.settings, menu: true),
           ),
       body: Builder(
         builder: (context) => ListView(

@@ -7,51 +7,100 @@ import '../theme/app_theme.dart';
 import '../theme/effects.dart';
 import '../theme/look.dart';
 import '../widgets/background_surface.dart';
+import '../widgets/control_motion.dart';
 import '../widgets/desk.dart';
 import '../widgets/navigation_pill.dart';
+import '../widgets/popups.dart';
 import 'task_edit_screen.dart';
 
 /// Identifies the wide layout's sidebar, and the panel a form opens in.
 const deskSidebarKey = Key('desk-sidebar');
 const deskFormKey = Key('desk-form');
 
-/// The app tabs share the same rail on every wide screen.
-class DeskSidebar extends StatelessWidget {
+/// Open above the project column, so the list, split and draft stay put.
+class DeskSidebar extends DimmedPopupRoute<int> {
   final Set<AppScreen> hidden;
   final int index;
   final int? tasksTab;
-  final ValueChanged<int> onSelected;
 
-  const DeskSidebar({
-    super.key,
+  DeskSidebar({
+    required BuildContext context,
     required this.hidden,
     required this.index,
     required this.tasksTab,
-    required this.onSelected,
-  });
+  }) : barrierLabel = MaterialLocalizations.of(
+         context,
+       ).modalBarrierDismissLabel,
+       transitionDuration = controlMotionOf(context),
+       super(traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop);
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    key: deskSidebarKey,
-    width: Desk.sidebar - Desk.sidebarGap,
-    height: double.infinity,
-    // Keep the entire left column first in keyboard reading order.
-    child: FocusTraversalGroup(
-      child: Center(
-        child: SingleChildScrollView(
-          primary: false,
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: NavigationPill(
-            vertical: true,
-            index: index,
-            tasksTab: tasksTab,
-            hidden: hidden,
-            onSelected: onSelected,
+  final String barrierLabel;
+
+  @override
+  final Duration transitionDuration;
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  Color get builtDim => Colors.black38;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    final navigator = Navigator.of(context);
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: SlideTransition(
+        textDirection: Directionality.of(context),
+        position: Tween(
+          begin: const Offset(-1, 0),
+          end: Offset.zero,
+        ).chain(CurveTween(curve: Curves.easeOutCubic)).animate(animation),
+        child: SizedBox(
+          key: deskSidebarKey,
+          width: Desk.sidebar,
+          height: double.infinity,
+          child: SurfaceBox(
+            surface: Surface.sidebar,
+            child: Material(
+              type: MaterialType.transparency,
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12, bottom: 8),
+                      child: CloseButton(
+                        color: AppTheme.of(context).muted,
+                        onPressed: () => navigator.pop(),
+                      ),
+                    ),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        primary: false,
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: NavigationPill(
+                          vertical: true,
+                          index: index,
+                          tasksTab: tasksTab,
+                          hidden: hidden,
+                          onSelected: (page) => navigator.pop(page),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// A task's form, down the right of the wide layout ([TaskPanel]).

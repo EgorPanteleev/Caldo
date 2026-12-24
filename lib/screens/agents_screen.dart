@@ -726,6 +726,7 @@ class AgentsScreenState extends State<AgentsScreen> {
           final stack = wide && box.maxWidth < 102 + 48 * actions.length;
           final title = ScreenHeader(
             title: s.agents,
+            menu: !projectRail,
             actions: stack ? const [] : [...actions, const SizedBox(width: 6)],
           );
           return stack
@@ -776,7 +777,7 @@ class AgentsScreenState extends State<AgentsScreen> {
           ? LayoutBuilder(
               builder: (context, box) {
                 final paneWidth =
-                    box.maxWidth - (projectRail ? _ProjectRail.width : 0);
+                    box.maxWidth - (projectRail ? Desk.sidebar : 0);
                 final contentWidth = paneWidth - listInset.start;
                 final available = math.max(0.0, contentWidth - _dividerWidth);
                 final minList = math.min(_minChatListWidth, available * 0.4);
@@ -985,52 +986,63 @@ class _ProjectRail extends StatelessWidget {
 
   const _ProjectRail({required this.only, required this.onPick});
 
-  static const width = 82.0;
-
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final projects = Agents.instance.projects;
     return SizedBox(
-      width: width,
+      width: Desk.sidebar,
       child: SurfaceBox(
         surface: Surface.sidebar,
-        child: ListView.builder(
-          primary: false,
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
-          itemCount: projects.length + 2,
-          itemBuilder: (context, index) {
-            if (index == 0) {
-              return _ProjectButton(
-                icon: Icons.workspaces_outlined,
-                label: s.allGroups,
-                tooltip: s.allProjects,
-                selected: only == null,
-                onTap: () => onPick(null),
-              );
-            }
-            if (index == projects.length + 1) {
-              return _ProjectButton(
-                icon: Icons.edit_outlined,
-                label: s.chatEdit,
-                tooltip: s.editProjects,
-                onTap: () => openProjects(context),
-              );
-            }
-            final project = projects[index - 1];
-            final name = project.name.trim();
-            final selected = only == project.id;
-            return _ProjectButton(
-              icon: selected ? Icons.folder_rounded : Icons.folder_outlined,
-              color: project.colour == null
-                  ? p.text
-                  : agentProjectColour(project),
-              label: name.isEmpty ? s.untitledProject : name,
-              selected: selected,
-              onTap: () => onPick(project.id),
-            );
-          },
+        child: Column(
+          children: [
+            if (DeskMenu.buttonOf(context) case final menu?)
+              Padding(
+                padding: const EdgeInsets.only(top: 12, bottom: 8),
+                child: menu,
+              ),
+            Expanded(
+              child: ListView.builder(
+                primary: false,
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
+                itemCount: projects.length + 2,
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return _ProjectButton(
+                      icon: Icons.workspaces_outlined,
+                      label: s.allGroups,
+                      tooltip: s.allProjects,
+                      selected: only == null,
+                      onTap: () => onPick(null),
+                    );
+                  }
+                  if (index == projects.length + 1) {
+                    return _ProjectButton(
+                      icon: Icons.edit_outlined,
+                      label: s.chatEdit,
+                      tooltip: s.editProjects,
+                      onTap: () => openProjects(context),
+                    );
+                  }
+                  final project = projects[index - 1];
+                  final name = project.name.trim();
+                  final selected = only == project.id;
+                  return _ProjectButton(
+                    icon: selected
+                        ? Icons.folder_rounded
+                        : Icons.folder_outlined,
+                    color: project.colour == null
+                        ? p.text
+                        : agentProjectColour(project),
+                    label: name.isEmpty ? s.untitledProject : name,
+                    selected: selected,
+                    onTap: () => onPick(project.id),
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );

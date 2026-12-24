@@ -18,6 +18,9 @@ class ScreenHeader extends StatelessWidget {
   final String title;
   final int? count;
   final bool showBack;
+
+  /// Opens app navigation on a wide screen. Task views include it by default.
+  final bool menu;
   final List<Widget> actions;
 
   /// Which of the task views this is, if it is one.
@@ -28,6 +31,7 @@ class ScreenHeader extends StatelessWidget {
     required this.title,
     this.count,
     this.showBack = false,
+    this.menu = false,
     this.actions = const [],
     this.view,
   });
@@ -36,8 +40,12 @@ class ScreenHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     final views = view == null || showBack ? null : TaskViews.of(context);
+    final button = !showBack && (menu || view != null)
+        ? DeskMenu.buttonOf(context)
+        : null;
+    final start = button == null ? 20.0 : DeskMenu.inset;
     return Padding(
-      padding: EdgeInsets.fromLTRB(showBack ? 4 : 20, 12, 12, 8),
+      padding: EdgeInsets.fromLTRB(showBack ? 4 : start, 12, 12, 8),
       // In a desktop's wide window every screen's title stands at one
       // height, whether or not there is a button beside it to make the row
       // that tall: the sidebar swaps one for the next where it stands, and
@@ -51,6 +59,7 @@ class ScreenHeader extends StatelessWidget {
                 icon: Icon(Icons.arrow_back, color: p.muted),
                 onPressed: () => Navigator.of(context).maybePop(),
               ),
+            if (button != null) ...[button, const SizedBox(width: 8)],
             // The title and its count pill take every pixel the actions leave;
             // a Spacer here would instead split that width with the title and
             // clip long names.

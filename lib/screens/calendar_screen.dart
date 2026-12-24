@@ -1765,12 +1765,19 @@ class _WideCalendarHeader extends StatelessWidget {
     final p = AppTheme.of(context);
     final s = S.of(context);
     final week = view == CalendarViewMode.week;
+    final menu = DeskMenu.buttonOf(context);
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 10, 8),
+          padding: EdgeInsets.fromLTRB(
+            menu == null ? 20 : DeskMenu.inset,
+            12,
+            10,
+            8,
+          ),
           child: Row(
             children: [
+              if (menu != null) ...[menu, const SizedBox(width: 8)],
               Expanded(
                 child: Text(
                   title,

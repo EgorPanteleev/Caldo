@@ -43,7 +43,7 @@ import 'vault_screen.dart';
 
 /// Top-level shell: whichever screen is open, and the way between them —
 /// a bar of four tabs floating along the foot; and in a desktop's wide
-/// window a sidebar down the left, with a task's form in a panel down the
+/// window a sidebar opened from the menu, with a task's form in a panel down the
 /// right (`Desk`, `DeskSidebar`, `DeskFormPanel`).
 ///
 /// A menu behind a button at the top left came first; the bar was asked
@@ -539,6 +539,19 @@ class _HomeScreenState extends State<HomeScreen>
   /// instead of moving it aside.
   static const _leastBeside = 420.0;
 
+  Future<void> _openMenu() async {
+    final hidden = context.read<SettingsProvider>().hiddenScreens;
+    final page = await Navigator.of(context).push(
+      DeskSidebar(
+        context: context,
+        index: _index,
+        hidden: hidden,
+        tasksTab: _tasksTab(hidden),
+      ),
+    );
+    if (mounted && page != null) _select(page);
+  }
+
   /// The shell in a desktop's wide window: the sidebar, the screen on show,
   /// and the form's panel over the screen's right edge.
   ///
@@ -554,7 +567,6 @@ class _HomeScreenState extends State<HomeScreen>
   /// screen.
   Widget _wide(AppPalette p, Widget banner, Set<AppScreen> hidden) {
     final panel = TaskPanel.instance;
-    const sidebarGap = EdgeInsetsDirectional.only(start: Desk.sidebarGap);
     return ListenableBuilder(
       listenable: panel,
       builder: (context, _) => PopScope(
@@ -568,91 +580,68 @@ class _HomeScreenState extends State<HomeScreen>
           resizeToAvoidBottomInset: false,
           body: ScrollConfiguration(
             behavior: const WideScrolling(),
-            child: Row(
-              children: [
-                DeskSidebar(
-                  hidden: hidden,
-                  index: _index,
-                  tasksTab: _tasksTab(hidden),
-                  onSelected: _select,
-                ),
-                Expanded(
-                  child: Column(
-                    children: [
-                      Padding(padding: sidebarGap, child: banner),
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, box) {
-                            final remaining =
-                                box.maxWidth - Desk.sidebarGap - Desk.side;
-                            Widget page(int i) {
-                              final child = _pages[i];
-                              if (i == AppScreen.calendar.index) {
-                                return Padding(
-                                  padding: sidebarGap,
-                                  child: child,
-                                );
-                              }
-                              // Agents and Settings already have two panes.
-                              // Keep room for both or let the form cover the right.
-                              final split =
-                                  i == _agentsPage ||
-                                  i == AppScreen.values.length;
-                              final fits =
-                                  remaining >=
-                                  (split ? 2 * Desk.side : _leastBeside);
-                              return AnimatedPadding(
-                                // Drop the inset immediately on a resize below the limit.
-                                duration: fits
-                                    ? const Duration(milliseconds: 220)
-                                    : Duration.zero,
-                                curve: Curves.easeOutCubic,
-                                padding:
-                                    EdgeInsets.only(
-                                      right: panel.isOpen && fits
-                                          ? Desk.side
-                                          : 0,
-                                    ).add(
-                                      i == _agentsPage
-                                          ? EdgeInsets.zero
-                                          : sidebarGap,
-                                    ),
-                                child: child,
-                              );
-                            }
+            child: DeskMenu(
+              onOpen: _openMenu,
+              child: Column(
+                children: [
+                  banner,
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final remaining = box.maxWidth - Desk.side;
+                        Widget page(int i) {
+                          final child = _pages[i];
+                          if (i == AppScreen.calendar.index) return child;
+                          // Agents and Settings already have two panes.
+                          // Keep room for both or let the form cover the right.
+                          final split =
+                              i == _agentsPage || i == AppScreen.values.length;
+                          final fits =
+                              remaining >=
+                              (split ? 2 * Desk.side : _leastBeside);
+                          return AnimatedPadding(
+                            // Drop the inset immediately on a resize below the limit.
+                            duration: fits
+                                ? const Duration(milliseconds: 220)
+                                : Duration.zero,
+                            curve: Curves.easeOutCubic,
+                            padding: EdgeInsets.only(
+                              right: panel.isOpen && fits ? Desk.side : 0,
+                            ),
+                            child: child,
+                          );
+                        }
 
-                            return ClipRect(
-                              child: Stack(
-                                children: [
-                                  _taskViews(
-                                    hidden,
-                                    CardsCopy(
-                                      child: _tabPane([
-                                        for (var i = 0; i < _pages.length; i++)
-                                          BarRoom(
-                                            height: 0,
-                                            foot: _feet[i],
-                                            child: _behind(i, page(i)),
-                                          ),
-                                      ]),
-                                    ),
-                                  ),
-                                  const Positioned(
-                                    top: 0,
-                                    bottom: 0,
-                                    right: 0,
-                                    child: DeskFormPanel(),
-                                  ),
-                                ],
+                        return ClipRect(
+                          child: Stack(
+                            children: [
+                              _taskViews(
+                                hidden,
+                                CardsCopy(
+                                  child: _tabPane([
+                                    for (var i = 0; i < _pages.length; i++)
+                                      BarRoom(
+                                        height: 0,
+                                        foot: _feet[i],
+                                        child: _behind(i, page(i)),
+                                      ),
+                                  ]),
+                                ),
                               ),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
+                              const Positioned(
+                                top: 0,
+                                bottom: 0,
+                                right: 0,
+                                child: DeskFormPanel(),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
