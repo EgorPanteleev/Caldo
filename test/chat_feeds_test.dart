@@ -135,6 +135,110 @@ void main() {
     },
   );
 
+  for (final duplicateOnly in [false, true]) {
+    test(
+      'a cached deletion replaces replay on reopen (only duplicates $duplicateOnly)',
+      () async {
+        final root = await Directory.systemTemp.createTemp('caldo-replay');
+        addTearDown(() => root.delete(recursive: true));
+        final cache = ChatHistoryCache(root: Future.value(root.path));
+        addTearDown(cache.close);
+        final owner = chatCacheKey(['https://cache.invalid/storage/v1', 'me']);
+        await cache.rememberItems(owner, 'viewed', [
+          ChatItem.fromJson(deleted('message', 2)),
+          ChatItem.fromJson(row('kept', 3, 'Visible')),
+        ]);
+        late SupabaseClient client;
+        final feed = await open(
+          cache,
+          (_) async => throw const SocketException('offline'),
+          onClient: (value) => client = value,
+          closeAtTeardown: false,
+        );
+        final replay = row('message', 2, 'Deleted words');
+        feed.hearItem(replay);
+        if (duplicateOnly) feed.hearItem(row('kept', 3, 'Live'));
+        expect(feed.items.first.text, 'Deleted words');
+        var notified = false;
+        feed.addListener(() {
+          if (feed.items.length == 1) notified = true;
+        });
+        await feed.cacheReady;
+        final expected = duplicateOnly ? 'Live' : 'Visible';
+        expect(feed.items.single.text, expected);
+        expect(notified, isTrue);
+        feed.dispose();
+
+        final reopened = TalkFeed(
+          client,
+          'viewed',
+          client.channel('chat:viewed'),
+          () {},
+          photoReady: () async {},
+          disk: cache,
+        );
+        addTearDown(reopened.dispose);
+        expect(reopened.items.map((item) => item.text), [expected]);
+        reopened.hearItem(replay);
+        expect(reopened.loadedShared, isEmpty);
+      },
+    );
+  }
+
+  test('cached deletions suppress early streams and later fragments', () async {
+    final root = await Directory.systemTemp.createTemp('caldo-deleted-live');
+    addTearDown(() => root.delete(recursive: true));
+    final cache = ChatHistoryCache(root: Future.value(root.path));
+    addTearDown(cache.close);
+    final owner = chatCacheKey(['https://cache.invalid/storage/v1', 'me']);
+    await cache.rememberItems(owner, 'viewed', [
+      ChatItem.fromJson(deleted('message', 2)),
+      ChatItem.fromJson(deleted('writing', 3)),
+    ]);
+    final offline = await open(
+      cache,
+      (_) async => throw const SocketException('offline'),
+    );
+    offline.hearItem(row('message', 2, 'Deleted words'));
+    offline.hear({'id': 'writing', 'at': 0, 'text': 'Deleted stream'});
+    expect(offline.pieces.value, isNotEmpty);
+    await offline.cacheReady;
+    expect(offline.items, isEmpty);
+    expect(offline.pieces.value, isEmpty);
+    offline.hear({'id': 'writing', 'at': 0, 'text': 'Deleted stream again'});
+    expect(offline.pieces.value, isEmpty);
+  });
+
+  test(
+    'cached unread search crosses a full page of deleted messages',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'caldo-deleted-unread',
+      );
+      addTearDown(() => root.delete(recursive: true));
+      final cache = ChatHistoryCache(root: Future.value(root.path));
+      addTearDown(cache.close);
+      final owner = chatCacheKey(['https://cache.invalid/storage/v1', 'me']);
+      await cache.rememberItems(owner, 'viewed', [
+        ChatItem.fromJson(row('first', 1, 'First unread')),
+        for (var seq = 2; seq <= 51; seq++)
+          ChatItem.fromJson(deleted('m$seq', seq)),
+        for (var seq = 52; seq <= 101; seq++)
+          ChatItem.fromJson(row('m$seq', seq, 'Later')),
+      ]);
+      final offline = await open(
+        cache,
+        (_) async => throw const SocketException('offline'),
+      );
+      await offline.cacheReady;
+      expect(offline.items.first.seq, 52);
+      await offline.readCachedBack(seq: 0);
+      expect(offline.items.first.text, 'First unread');
+      expect(offline.needsEarlierCache(seq: 0), isFalse);
+      expect(offline.gapsBefore, isEmpty);
+    },
+  );
+
   test(
     'offline history skips deleted pages without showing false gaps',
     () async {

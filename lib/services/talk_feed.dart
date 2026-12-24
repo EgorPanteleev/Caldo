@@ -318,8 +318,8 @@ class TalkFeed extends ChangeNotifier {
 
   /// Whether older cached rows could still precede the opening marker.
   bool needsEarlierCache({int? seq, DateTime? since}) {
-    if (items.isEmpty) return false;
-    final first = items.first;
+    final first = _transcript.items.firstOrNull;
+    if (first == null) return false;
     if (seq != null) return first.seq > seq + 1;
     return first.seq > 1 && since != null && first.at?.isAfter(since) == true;
   }
@@ -338,9 +338,11 @@ class TalkFeed extends ChangeNotifier {
           reaches(seq: seq, since: since)) {
         return;
       }
-      final first = items.first;
+      // A full page of deletions advances history without adding a bubble.
+      final first = _transcript.items.first;
       await (_cacheRead = _readCachedHistory(before: first));
-      if (items.isEmpty || items.first.id == first.id) return;
+      final earliest = _transcript.items.firstOrNull;
+      if (earliest == null || earliest.id == first.id) return;
     }
   }
 
@@ -358,16 +360,29 @@ class TalkFeed extends ChangeNotifier {
       return;
     }
     _cacheExhausted = saved.length < _recentCount;
-    final visible = _transcript.items.map((item) => item.id).toSet();
-    final missing = [
-      for (final item in _accepted(saved))
-        if (!visible.contains(item.id) &&
-            (serverCursor == null || item.seq < serverCursor))
-          item,
-    ];
-    if (missing.isEmpty) return;
-    _cachedIds.addAll(missing.map((item) => item.id));
-    _transcript.seedHistory(missing);
+    final known = _transcript.items.map((item) => item.id).toSet();
+    final missing = <ChatItem>[];
+    final deletions = <ChatItem>[];
+    for (final item in _accepted(saved)) {
+      if (_deleted.contains(item.id)) {
+        // A replay can beat the disk read. Replace its body in the
+        // transcript itself so the next in-memory snapshot stays deleted.
+        _unconfirmedBroadcasts.remove(item.id);
+        deletions.add(item);
+      } else if (!known.contains(item.id) &&
+          (serverCursor == null || item.seq < serverCursor)) {
+        missing.add(item);
+      } else {
+        continue;
+      }
+      _cachedIds.add(item.id);
+    }
+    if (missing.isEmpty && deletions.isEmpty) return;
+    if (missing.isNotEmpty) _transcript.seedHistory(missing);
+    if (deletions.isNotEmpty) {
+      _transcript.take(deletions, history: true);
+      _showPieces();
+    }
     if (serverCursor == null) _openedFromCache = true;
     loaded = true;
     if (items.isEmpty && !_cacheExhausted) {
