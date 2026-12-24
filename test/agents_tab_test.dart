@@ -2427,6 +2427,8 @@ void main() {
       // What reached the server, in order: input left for the worker and
       // changes to the chat's row.
       final sent = <String>[];
+      String? firstKey;
+      final edits = <Map>[];
       final secondSaved = Completer<void>();
       final startSaved = Completer<void>();
       final client = (await tester.runAsync(
@@ -2443,9 +2445,21 @@ void main() {
             if (request.method == 'POST' && table == 'chat_in') {
               final fields = jsonDecode(request.body) as Map<String, dynamic>;
               expect(fields['chat_id'], id);
+              firstKey ??= fields['key'] as String;
               sent.add('${fields['kind']} ${fields['data']}');
               if (fields['data'] == 'Two more') await secondSaved.future;
               return http.Response('', 201, request: request);
+            }
+            if (table == 'edit_queued_message') {
+              edits.add(jsonDecode(request.body) as Map);
+              return http.Response(
+                edits.length == 1
+                    ? 'null'
+                    : '{"edit_version":1,"excerpt":null}',
+                200,
+                headers: {'content-type': 'application/json'},
+                request: request,
+              );
             }
             if (request.method == 'PATCH') {
               expect(table, 'chats');
@@ -2502,11 +2516,18 @@ void main() {
       expect(said('Held chat'), findsOneWidget);
       expect(find.byKey(const ValueKey('heldStart')), findsOneWidget);
 
-      // A tap on it edits it as the task it was made as.
+      Future<void> edit(String text) async {
+        await tester.tap(said(text));
+        await tester.pumpAndSettle();
+        expect(find.text(s.chatCopy), findsOneWidget);
+        await tester.tap(find.text(s.chatEdit));
+        await tester.pumpAndSettle();
+      }
+
+      // The opening still has its task editor, now reached through Edit.
       final todo = find.byType(TextField).last;
       final save = find.text(s.save);
-      await tester.tap(said('Held chat'));
-      await tester.pumpAndSettle();
+      await edit('Held chat');
       expect(find.text(s.chatEditTask), findsOneWidget);
       expect(tester.widget<TextField>(todo).controller!.text, '');
       await tester.enterText(todo, '  Original message  ');
@@ -2518,16 +2539,14 @@ void main() {
       expect(said('Held chat'), findsNothing);
 
       // Emptied again, it is told its title once more.
-      await tester.tap(said('Original message'));
-      await tester.pumpAndSettle();
+      await edit('Original message');
       await tester.enterText(todo, '');
       await tester.tap(save);
       await settle();
       expect(row['prompt'], 'Held chat');
       expect(said('Held chat'), findsOneWidget);
 
-      await tester.tap(said('Held chat'));
-      await tester.pumpAndSettle();
+      await edit('Held chat');
       await tester.enterText(todo, 'Too late');
       row['state'] = 'running';
       await tester.tap(save);
@@ -2558,9 +2577,50 @@ void main() {
       expect(stopStart, findsNothing);
       expect(start, findsOneWidget);
 
+      await tester.enterText(field, 'My draft');
+      await edit('One more');
+      expect(tester.widget<TextField>(field).controller!.text, 'One more');
+      await tester.enterText(field, '');
+      await tester.pump();
+      expect(start, findsNothing);
+      await tester.enterText(field, 'Revised');
+      await tester.pump();
+      await tester.tap(find.byTooltip(s.save));
+      await settle();
+      expect(find.text(s.chatEditFailed), findsOneWidget);
+      expect(tester.widget<TextField>(field).controller!.text, 'Revised');
+      expect(said('One more'), findsOneWidget);
+      ScaffoldMessenger.of(tester.element(field)).removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(s.save));
+      await settle();
+      expect(edits, hasLength(2));
+      expect(edits.last, {
+        'p_chat': id,
+        'p_key': firstKey,
+        'p_before': 'One more',
+        'p_version': 0,
+        'p_text': 'Revised',
+      });
+      expect(tester.widget<TextField>(field).controller!.text, 'My draft');
+      expect(said('Revised'), findsOneWidget);
+      expect(said('One more'), findsNothing);
+      expect(sent, ['line One more']);
+      expect(agents.chat(id)?.state, ChatState.waiting);
+
+      await edit('Revised');
+      await tester.enterText(field, 'Discard this change');
+      final cancel = MaterialLocalizations.of(
+        tester.element(field),
+      ).cancelButtonLabel;
+      await tester.tap(find.byTooltip(cancel));
+      await settle();
+      expect(tester.widget<TextField>(field).controller!.text, 'My draft');
+      expect(edits, hasLength(2));
+
       await tester.pumpWidget(const SizedBox.shrink());
       await pump(tester, 'en', const ChatScreen(chat: id));
-      expect(said('One more'), findsOneWidget);
+      expect(said('Revised'), findsOneWidget);
       await tester.enterText(field, 'Two more');
       await tester.pump();
       await tester.tap(find.byTooltip(s.chatSendNow));
@@ -3716,7 +3776,7 @@ void main() {
       await openMenu(b);
       expect(find.text(s.chatCopy), findsOneWidget);
       // A new quote cannot replace the one being sent.
-      expect(find.widgetWithText(ListTile, s.chatReply), findsNothing);
+      expect(find.text(s.chatReply), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));

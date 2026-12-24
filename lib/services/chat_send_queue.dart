@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:caldo_worker/caldo_chat.dart' show ChatInput;
+import 'package:caldo_worker/caldo_chat.dart' show ChatInput, ChatItem;
 import 'package:flutter/foundation.dart';
 import 'package:supabase/supabase.dart';
 
@@ -32,7 +32,8 @@ typedef ChatUpload = ({int completed, int total});
 
 class _Outgoing {
   final _Owner owner;
-  final String text;
+  String text;
+  int editVersion = 0;
   final at = DateTime.now();
   _Files files;
   bool queued = false;
@@ -41,7 +42,7 @@ class _Outgoing {
   _Outgoing(this.owner, this.text, this.files);
 
   void show(TalkFeed feed, String key) {
-    feed.said(text, key, files: files, at: at);
+    feed.said(text, key, files: files, at: at, editVersion: editVersion);
     // Only inbox rows belong in the feed's cache. An upload may still fail.
     if (queued) feed.queued(key);
   }
@@ -202,6 +203,74 @@ class ChatSendQueue {
   /// Waits for the submissions already made in this chat to settle.
   Future<void>? pending(String chat) => _sends[chat];
 
+  void _track(String chat, Future<void> sent) {
+    final settled = _sends[chat] = sent.then((_) {}, onError: (Object _) {});
+    unawaited(
+      settled.then((_) {
+        if (identical(_sends[chat], settled)) _sends.remove(chat);
+      }),
+    );
+  }
+
+  /// Replace an inbox line after its original insert and before Start.
+  /// A worker claim or an edit on another device can win the race.
+  Future<bool> editQueued(
+    String chat,
+    ChatItem item,
+    String text, {
+    required void Function(String) onExcerpt,
+  }) {
+    final client = currentClient()!;
+    final owner = (client, client.auth.currentUser?.id, chat);
+    bool active() =>
+        identical(client, currentClient()) &&
+        client.auth.currentUser?.id == owner.$2;
+    final key = item.id.substring(1);
+    final saved = (_sends[chat] ?? Future<void>.value()).then((_) async {
+      await ready(chat);
+      if (!active()) return false;
+      final result = await client.rpc<Map<String, dynamic>?>(
+        'edit_queued_message',
+        params: {
+          'p_chat': chat,
+          'p_key': key,
+          'p_before': item.text,
+          'p_version': item.body['edit_version'] ?? 0,
+          'p_text': text,
+        },
+      );
+      if (result == null || !active()) return false;
+      final version = result['edit_version'] as int;
+      final line = _unheard[chat]?[key];
+      if (line != null && line.owner == owner) {
+        line.text = text;
+        line.editVersion = version;
+      }
+      for (final feed in openFeeds(chat)) {
+        feed.said(
+          text,
+          key,
+          files: item.body['files'] is List
+              ? [
+                  for (final file
+                      in (item.body['files'] as List).whereType<Map>())
+                    file.cast(),
+                ]
+              : const [],
+          at: item.at,
+          editVersion: version,
+        );
+        feed.queued(key);
+      }
+      if (result['excerpt'] case final String excerpt) {
+        onExcerpt(excerpt);
+      }
+      return true;
+    });
+    _track(chat, saved);
+    return saved;
+  }
+
   Future<void> send(
     ChatInput input, {
     ChatStatusMark? before,
@@ -334,12 +403,7 @@ class ChatSendQueue {
             _changes.value++;
           })
         : saved;
-    final settled = _sends[chat] = sent.then((_) {}, onError: (Object _) {});
-    unawaited(
-      settled.then((_) {
-        if (identical(_sends[chat], settled)) _sends.remove(chat);
-      }),
-    );
+    _track(chat, sent);
     if (titleChanged) firstTitleChanged(chat);
     return sent;
   }

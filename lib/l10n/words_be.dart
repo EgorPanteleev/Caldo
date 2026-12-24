@@ -797,6 +797,7 @@ const Map<String, Object> be = {
   'chatEdit': "Змяніць",
   'chatEdited': "зменена",
   'chatEditedNote': "Зменена: «{text}»",
+  'chatEditFailed': "Не ўдалося захаваць змены. Яны засталіся ў рэдактары.",
   'chatEditing': "Рэдагаванне",
   'deleteMessagesQuestion': [
     "Выдаліць {n} паведамленне з гэтага чата?",

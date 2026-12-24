@@ -768,6 +768,8 @@ const Map<String, Object> es = {
   'chatEdit': "Editar",
   'chatEdited': "editado",
   'chatEditedNote': "Editado: «{text}»",
+  'chatEditFailed':
+      "No se pudo guardar la edición. Los cambios siguen en el editor.",
   'chatEditing': "Editando",
   'deleteMessagesQuestion': [
     "¿Eliminar {n} mensaje de este chat?",

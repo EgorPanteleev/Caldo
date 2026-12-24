@@ -44,6 +44,99 @@ class _Uploads extends ChatUploads {
 
 void main() {
   test(
+    'a queued edit waits for insert, holds Start and survives replay',
+    () async {
+      final inserted = Completer<void>();
+      final editing = Completer<void>();
+      final finish = Completer<void>();
+      final client = SupabaseClient(
+        'https://example.invalid',
+        'anon',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/chat_in')) {
+            await inserted.future;
+            return http.Response('', 201, request: request);
+          }
+          expect(request.url.pathSegments.last, 'edit_queued_message');
+          editing.complete();
+          await finish.future;
+          return http.Response(
+            '{"edit_version":1,"excerpt":"Revised"}',
+            200,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final feed = TalkFeed.held('chat', const []);
+      addTearDown(feed.dispose);
+      final queue = ChatSendQueue(
+        currentClient: () => client,
+        ready: (_) async {},
+        openFeeds: (_) => [feed],
+        firstTitleChanged: (_) {},
+      );
+      const files = [
+        {'name': 'picture.png', 'key': 'chat/photo'},
+      ];
+      final sent = queue.send(
+        const ChatInput(
+          chat: 'chat',
+          kind: 'line',
+          key: 'first',
+          data: 'Go',
+          files: files,
+        ),
+        over: feed,
+      );
+      final original = feed.items.single;
+      final titles = <String>[];
+      final saved = queue.editQueued(
+        'chat',
+        original,
+        'Revised',
+        onExcerpt: titles.add,
+      );
+      var canStart = false;
+      final pending = queue.pending('chat')!.then((_) => canStart = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(editing.isCompleted, isFalse);
+      inserted.complete();
+      await sent;
+      await editing.future;
+      expect(canStart, isFalse);
+      finish.complete();
+      expect(await saved, isTrue);
+      await pending;
+      expect(titles, ['Revised']);
+      final reopened = TalkFeed.held('chat', const []);
+      addTearDown(reopened.dispose);
+      queue.replay('chat', reopened);
+      for (final talk in [feed, reopened]) {
+        final revised = talk.items.single;
+        expect(revised.id, original.id);
+        expect(revised.at, original.at);
+        expect(revised.text, 'Revised');
+        expect(revised.body['files'], files);
+        expect(TalkFeed.pending(revised), isTrue);
+        talk.said('Latest', 'first', editVersion: 2);
+        talk.said('Delayed', 'first', editVersion: 1);
+        expect(talk.items.single.text, 'Latest');
+        talk.hearItem({
+          'id': original.id,
+          'seq': 2,
+          'kind': 'user',
+          'body': {'text': 'Confirmed'},
+        });
+        talk.said('Late inbox event', 'first', editVersion: 3);
+        expect(talk.items.single.text, 'Confirmed');
+      }
+    },
+  );
+
+  test(
     'an echoed message keeps the chat Working until the row advances',
     () async {
       final client = SupabaseClient(

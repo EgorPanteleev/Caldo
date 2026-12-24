@@ -200,6 +200,63 @@ void main() {
     expect(await chosen, 1);
   });
 
+  testWidgets('message reactions and actions frame the undimmed bubble', (
+    tester,
+  ) async {
+    final context = await pump(tester);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(
+          body: Center(
+            child: SizedBox(width: 80, height: 40, key: ValueKey('bubble')),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final bubble = find.byKey(const ValueKey('bubble'));
+    final anchor = tester.getRect(bubble);
+    final choice = showMessageMenu<int>(
+      bubble: tester.element(bubble),
+      alignRight: false,
+      reactions: const PopupMenuItem(value: 2, child: Text('React')),
+      items: const [PopupMenuItem(value: 1, child: Text('Reply'))],
+    );
+    await tester.pump();
+    final actions = find
+        .ancestor(of: find.text('Reply'), matching: find.byType(SurfaceBox))
+        .first;
+    final start = tester.getRect(actions);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(actions).width, greaterThan(start.width));
+    expect(tester.getRect(actions).top, greaterThan(anchor.bottom));
+    expect(tester.getRect(actions).left, anchor.left);
+    final strip = find
+        .ancestor(of: find.text('React'), matching: find.byType(SurfaceBox))
+        .first;
+    expect(tester.getRect(strip).bottom, lessThan(anchor.top));
+    expect(tester.getRect(strip).left, anchor.left);
+    final clip = tester.widget<ClipPath>(
+      find
+          .byWidgetPredicate(
+            (w) =>
+                w is ClipPath &&
+                w.clipper != null &&
+                !w.clipper!
+                    .getClip(const Size(800, 600))
+                    .contains(anchor.center) &&
+                w.clipper!
+                    .getClip(const Size(800, 600))
+                    .contains(const Offset(20, 20)),
+          )
+          .first,
+    );
+    expect(clip.clipper, isNotNull);
+    await tester.tapAt(anchor.center);
+    await tester.pumpAndSettle();
+    expect(await choice, isNull);
+  });
+
   testWidgets('the chat header menu grows into a rounded menu', (tester) async {
     final context = await pump(tester);
     const anchor = Rect.fromLTWH(700, 24, 64, 36);

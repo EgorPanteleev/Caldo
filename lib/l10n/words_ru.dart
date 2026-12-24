@@ -796,6 +796,8 @@ const Map<String, Object> ru = {
   'chatEdit': "Изменить",
   'chatEdited': "изменено",
   'chatEditedNote': "Изменено: «{text}»",
+  'chatEditFailed':
+      "Не удалось сохранить изменения. Они остались в поле ввода.",
   'chatEditing': "Редактирование",
   'deleteMessagesQuestion': [
     "Удалить {n} сообщение из этого чата?",

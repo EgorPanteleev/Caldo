@@ -600,6 +600,7 @@ class S {
   String get chatEdit => _word('chatEdit');
   String get chatEdited => _word('chatEdited');
   String chatEditedNote(String text) => _fill('chatEditedNote', {'text': text});
+  String get chatEditFailed => _word('chatEditFailed');
   String get chatEditing => _word('chatEditing');
   String deleteMessagesQuestion(int n) => _count('deleteMessagesQuestion', n);
   String get deleteMessagesFailed => _word('deleteMessagesFailed');

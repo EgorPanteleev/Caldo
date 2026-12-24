@@ -2163,6 +2163,22 @@ class Agents extends ChangeNotifier {
     await sent;
   }
 
+  Future<bool> editQueued(String chat, ChatItem item, String text) =>
+      _sendQueue.editQueued(
+        chat,
+        item,
+        text,
+        onExcerpt: (excerpt) {
+          final row = _chatRows[chat];
+          if (row == null || row['first_message_seq'] != null) return;
+          final updated = {...row, 'first_message_excerpt': excerpt};
+          _chatRows[chat] = updated;
+          _replaceChat(chat, _chatFromRow(updated));
+          _rememberChat(chat);
+          notifyListeners();
+        },
+      );
+
   /// [item], a message of the user's, edited to [text]: shown so at once
   /// [over] the chat's feed; its worker keeps the new words and tells the
   /// agent of the edit.
