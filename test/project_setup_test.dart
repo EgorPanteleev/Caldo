@@ -44,6 +44,7 @@ class _Setup {
   String opening = 'Original policy';
   bool waiting = false;
   String? failNextRead;
+  String? workerError;
   int folderRequests = 0;
 
   Map<String, Object?> get project => {
@@ -123,6 +124,11 @@ class _Setup {
           final original = source;
           waiting = true;
           await answer.future;
+          if (workerError != null) {
+            return reply([
+              {'done_at': now, 'error': workerError},
+            ]);
+          }
           return reply([
             {
               'done_at': now,
@@ -241,7 +247,10 @@ class _Setup {
   }) async {
     await finish(tester);
     expect(failNextRead, isNull);
-    expect(find.text(s.chatSendFailed), findsOneWidget);
+    expect(
+      find.textContaining(workerError ?? s.chatSendFailed),
+      findsOneWidget,
+    );
     expect(inserted, isEmpty);
     expect(tasks.reads, isEmpty);
     expect(agents.account('a')?.ready, isTrue);
@@ -280,6 +289,21 @@ class _Setup {
 
 void main() {
   for (final batch in [false, true]) {
+    testWidgets(
+      '${batch ? "Task Start" : "Create"} rechecks a revoked account after a worker error and configured heartbeat',
+      (tester) async {
+        final setup = _Setup();
+        await setup.start(tester, batch: batch, policy: true);
+        setup.hasAccount = false;
+        setup.workerError = 'Could not verify the checkout';
+        await setup.retryAfterHeartbeat(tester, batch: batch);
+        expect(setup.inserted, isEmpty);
+        expect(setup.tasks.reads, isEmpty);
+        expect(setup.agents.account('a'), isNull);
+        expect(find.text(setup.s.launchChanged), findsOneWidget);
+      },
+    );
+
     for (final account in [true, false]) {
       testWidgets(
         '${batch ? "Task Start" : "Create"} retries the failed ${account ? "account" : "project"} read after a configured heartbeat',
