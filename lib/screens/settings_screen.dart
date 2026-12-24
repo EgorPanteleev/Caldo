@@ -192,19 +192,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final settings = context.watch<SettingsProvider>();
     final s = S.of(context);
     final entries = _entries(settings, s);
-    // In a desktop's wide window the list and the page it opens stand side
-    // by side, the page in force lifted on the list: there is the width,
-    // and a page pushed over a window that size was a column of rows in the
-    // corner of an empty one.
+    // The category list and its page stand side by side in a wide window.
     final wide = Desk.wideOf(context);
 
-    Widget row(int i) => SettingsRow(
-      icon: entries[i].icon,
-      title: entries[i].title(s),
-      value: entries[i].value,
-      selected: wide && i == _page,
-      onTap: () => wide ? setState(() => _page = i) : _open(entries[i]),
-    );
+    Widget row(int i) {
+      final category = SettingsRow(
+        icon: entries[i].icon,
+        title: entries[i].title(s),
+        value: entries[i].value,
+        onTap: () => wide ? setState(() => _page = i) : _open(entries[i]),
+      );
+      return wide ? Semantics(selected: i == _page, child: category) : category;
+    }
 
     final list = GlassTop.tall(
       head: // A long press on the title puts the keyboard's numbers on screen,

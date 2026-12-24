@@ -89,7 +89,11 @@ class _HomeScreenState extends State<HomeScreen>
       BoardScreen(shown: _boardShown),
       DoneScreen(shown: _doneShown),
       VaultScreen(shown: _vaultShown, visible: _vaultVisible),
-      AgentsScreen(key: _agentsScreen, shown: _agentsShown),
+      AgentsScreen(
+        key: _agentsScreen,
+        shown: _agentsShown,
+        sidebarGap: Desk.sidebarGap,
+      ),
       const SettingsScreen(),
     ])
       KeyedSubtree(key: GlobalKey(), child: page),
@@ -552,6 +556,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// screen.
   Widget _wide(AppPalette p, Widget banner, Set<AppScreen> hidden) {
     final panel = TaskPanel.instance;
+    const sidebarGap = EdgeInsetsDirectional.only(start: Desk.sidebarGap);
     return ListenableBuilder(
       listenable: panel,
       builder: (context, _) => PopScope(
@@ -575,12 +580,13 @@ class _HomeScreenState extends State<HomeScreen>
                 Expanded(
                   child: Column(
                     children: [
-                      banner,
+                      Padding(padding: sidebarGap, child: banner),
                       Expanded(
                         child: LayoutBuilder(
                           builder: (context, box) {
                             final fitsBeside =
-                                box.maxWidth - Desk.side >= _leastBeside;
+                                box.maxWidth - Desk.sidebarGap - Desk.side >=
+                                _leastBeside;
                             final beside = panel.isOpen && fitsBeside;
                             return ClipRect(
                               child: Stack(
@@ -596,7 +602,10 @@ class _HomeScreenState extends State<HomeScreen>
                                             child: _behind(
                                               i,
                                               i == AppScreen.calendar.index
-                                                  ? _pages[i]
+                                                  ? Padding(
+                                                      padding: sidebarGap,
+                                                      child: _pages[i],
+                                                    )
                                                   : AnimatedPadding(
                                                       // Drop the inset immediately
                                                       // if a resize leaves no room
@@ -608,11 +617,17 @@ class _HomeScreenState extends State<HomeScreen>
                                                           : Duration.zero,
                                                       curve:
                                                           Curves.easeOutCubic,
-                                                      padding: EdgeInsets.only(
-                                                        right: beside
-                                                            ? Desk.side
-                                                            : 0,
-                                                      ),
+                                                      padding:
+                                                          EdgeInsets.only(
+                                                            right: beside
+                                                                ? Desk.side
+                                                                : 0,
+                                                          ).add(
+                                                            i == _agentsPage
+                                                                ? EdgeInsets
+                                                                      .zero
+                                                                : sidebarGap,
+                                                          ),
                                                       child: _pages[i],
                                                     ),
                                             ),
