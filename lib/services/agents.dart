@@ -1785,6 +1785,19 @@ class Agents extends ChangeNotifier {
     return ProjectFolder.decode(project, row['files']);
   }
 
+  Future<FolderListing> browseProjectFolder(
+    String worker,
+    AgentProject project,
+    String source,
+    String path,
+  ) async {
+    final row = await _askWorker(
+      worker,
+      ProjectSources.request(project, browse: {'source': source, 'path': path}),
+    );
+    return FolderListing.decode(source, row['files']);
+  }
+
   /// The `CLAUDE.md` and memory files on [worker] for [project]'s folders,
   /// offered as starting material for project info.
   Future<List<ContextFile>> readContext(

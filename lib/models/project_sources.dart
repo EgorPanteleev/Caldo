@@ -42,6 +42,7 @@ class ProjectSources {
   static Map<String, Object?> request(
     AgentProject project, {
     Map<String, Object?>? choices,
+    Map<String, String>? browse,
   }) => {
     'kind': choices == null ? 'read' : 'write',
     'path': 'caldo:project-folders/v1',
@@ -49,6 +50,7 @@ class ProjectSources {
       'project': project.id,
       'sources': of(project),
       'choices': ?choices,
+      'browse': ?browse,
     }),
   };
 }
@@ -61,6 +63,8 @@ class ProjectFolder {
   final String? target;
   final List<String> matches;
   final bool ready;
+  final bool canBrowse;
+  final bool _blocked;
   final String? remote;
 
   ProjectFolder._(Map row)
@@ -69,7 +73,56 @@ class ProjectFolder {
       target = row['target'] as String?,
       matches = List<String>.from(row['matches'] as List),
       ready = row['ready'] == true,
+      canBrowse = row['browse'] == true,
+      _blocked = row['blocked'] == true,
       remote = row['remote'] as String?;
+
+  String get name => target == null
+      ? ProjectSources.label(source)
+      : _repository.split('/').last;
+
+  String get _repository => source
+      .replaceFirst(RegExp(r'^(https://|ssh://(git@)?)'), '')
+      .replaceFirstMapped(RegExp(r'^git@([^:]+):'), (m) => '${m[1]}/')
+      .replaceFirst(RegExp(r'(\.git)?/?$'), '');
+
+  String get owner {
+    final slash = _repository.lastIndexOf('/');
+    return target == null || slash < 0 ? '' : _repository.substring(0, slash);
+  }
+
+  Iterable<String> get checkouts => {
+    if (ready && path.isNotEmpty) path,
+    ...matches,
+  };
+
+  // A stale saved mapping is not consent to clone a replacement.
+  FolderChoice get initial {
+    final match = checkouts.firstOrNull;
+    if (match != null) return (path: match, action: FolderAction.existing);
+    if (path.isEmpty && target != null) {
+      return (
+        path: target!,
+        action: _blocked ? FolderAction.blocked : FolderAction.clone,
+      );
+    }
+    return (
+      path: path,
+      action: target == null ? FolderAction.missing : FolderAction.blocked,
+    );
+  }
+
+  /// Older workers can still verify a pasted checkout at Save. Only their
+  /// own suggested unused path is known to be a clone destination.
+  FolderChoice? withoutBrowser(String input) {
+    if (canBrowse || !ProjectSources.legacy(input)) return null;
+    final action = checkouts.contains(input)
+        ? FolderAction.existing
+        : input == target
+        ? FolderAction.clone
+        : FolderAction.verify;
+    return (path: input, action: action);
+  }
 
   static List<ProjectFolder> decode(AgentProject project, Object? rows) {
     final sources = ProjectSources.of(project);
@@ -88,5 +141,71 @@ class ProjectFolder {
       result.add(ProjectFolder._(row));
     }
     return result;
+  }
+}
+
+enum FolderAction {
+  existing,
+  clone,
+  blocked,
+  missing,
+  verify;
+
+  bool get allowed => this == existing || this == clone || this == verify;
+}
+
+typedef FolderChoice = ({String path, FolderAction action});
+
+/// A read of one path on the selected worker, never a request to clone.
+class FolderListing {
+  const FolderListing({
+    required this.choice,
+    required this.parent,
+    required this.children,
+    this.suggested,
+    this.more = false,
+  });
+
+  final FolderChoice choice;
+  final String parent;
+  final List<String> children;
+  final String? suggested;
+  final bool more;
+
+  static FolderListing decode(String source, Object? rows) {
+    if (rows case [
+      {
+            'source': final String id,
+            'path': final String path,
+            'parent': final String parent,
+            'action': final String action,
+            'children': final List children,
+          } &&
+          final Map row,
+    ] when source == id && path.startsWith('/') && parent.startsWith('/')) {
+      final status = FolderAction.values
+          .where((a) => a.name == action)
+          .firstOrNull;
+      if (status != null &&
+          status != FolderAction.verify &&
+          children.every(
+            (c) =>
+                c is String &&
+                c.isNotEmpty &&
+                !c.contains('/') &&
+                c != '.' &&
+                c != '..',
+          ) &&
+          (row['suggested'] == null || row['suggested'] is String)) {
+        return FolderListing(
+          choice: (path: path, action: status),
+          parent: parent,
+          children: children.cast<String>(),
+          suggested: row['suggested'] as String?,
+          more: row['more'] == true,
+        );
+      }
+    }
+    throw const FormatException('Unknown folder reply');
   }
 }
