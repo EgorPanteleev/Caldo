@@ -28,6 +28,7 @@ import 'package:caldo_worker/utils/uuid.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/chat_attachment_picker.dart';
 import '../widgets/chat_composer.dart';
+import '../widgets/chat_selection.dart';
 import '../widgets/chat_usage.dart';
 import '../widgets/choice_sheet.dart';
 import '../widgets/control_motion.dart';
@@ -1755,44 +1756,44 @@ class _ChatScreenState extends State<ChatScreen> {
       children: [
         ListenableBuilder(
           listenable: statusChanges,
-          builder: (context, _) => selecting
-              ? _SelectionHead(
-                  flush: flush,
-                  count: _selected.length,
-                  onCancel: _clearSelection,
-                  onCopy: _deleting
-                      ? null
-                      : () {
-                          final text = _selectedMessages
-                              .map(_messageText)
-                              .join('\n\n');
-                          _clearSelection();
-                          _copy(text);
-                        },
-                  onReply: !canReply || _deleting
-                      ? null
-                      : () {
-                          final quote = _selectedMessages
-                              .map(_replyExcerpt)
-                              .join('\n\n');
-                          _clearSelection();
-                          _replyTo(quote);
-                        },
-                  onDelete: _deleting ? null : _deleteMessages,
-                )
-              : _Head(
-                  chat: chat,
-                  heard: ChatState.values
-                      .where((state) => state.name == talk?.state.value)
-                      .firstOrNull,
-                  status: stopping
-                      ? s.chatStopping
-                      : (starting ? s.chatStartRequested : null),
-                  flush: flush,
-                  showBack: !flush || !widget.paneRoot,
-                  onSettings: _settings,
-                  onActions: (button) => _actions(button, talks, asChat),
-                ),
+          builder: (context, _) => _Head(
+            chat: chat,
+            heard: ChatState.values
+                .where((state) => state.name == talk?.state.value)
+                .firstOrNull,
+            status: stopping
+                ? s.chatStopping
+                : (starting ? s.chatStartRequested : null),
+            flush: flush,
+            showBack: !flush || !widget.paneRoot,
+            onSettings: _settings,
+            onActions: (button) => _actions(button, talks, asChat),
+            selection: selecting
+                ? (
+                    count: _selected.length,
+                    onCancel: _clearSelection,
+                    onCopy: _deleting
+                        ? null
+                        : () {
+                            final text = _selectedMessages
+                                .map(_messageText)
+                                .join('\n\n');
+                            _clearSelection();
+                            _copy(text);
+                          },
+                    onReply: !canReply || _deleting
+                        ? null
+                        : () {
+                            final quote = _selectedMessages
+                                .map(_replyExcerpt)
+                                .join('\n\n');
+                            _clearSelection();
+                            _replyTo(quote);
+                          },
+                    onDelete: _deleting ? null : _deleteMessages,
+                  )
+                : null,
+          ),
         ),
         // On either side, and once it has stopped: what a chat spent
         // is still worth reading in its terminal, or after it ended.
@@ -2492,89 +2493,42 @@ class _SplitChatBar extends StatelessWidget {
       ColoredBox(color: SurfaceBox.groundColourOf(context), child: child);
 }
 
-class _SelectionHead extends StatelessWidget {
-  final bool flush;
-  final int count;
-  final VoidCallback onCancel;
-  final VoidCallback? onCopy;
-  final VoidCallback? onReply;
-  final VoidCallback? onDelete;
+typedef _MessageSelection = ({
+  int count,
+  VoidCallback onCancel,
+  VoidCallback? onCopy,
+  VoidCallback? onReply,
+  VoidCallback? onDelete,
+});
 
-  const _SelectionHead({
-    required this.flush,
-    required this.count,
-    required this.onCancel,
-    required this.onCopy,
-    required this.onReply,
-    required this.onDelete,
-  });
+class _SelectionActions extends StatelessWidget {
+  final _MessageSelection selection;
+
+  const _SelectionActions(this.selection);
 
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
-    final p = AppTheme.of(context);
-    Widget surface(Widget child) =>
-        flush ? child : Island.around(onGround: true, child: child);
+    Widget action(MessageGlyph glyph, String label, VoidCallback? onPressed) =>
+        SizedBox(
+          width: 40,
+          height: _Head.height,
+          child: IconButton(
+            color: AppTheme.of(context).text,
+            tooltip: label,
+            icon: MessageActionIcon(glyph),
+            onPressed: onPressed,
+          ),
+        );
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      child: SizedBox(
-        height: _Head.height,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Flexible(
-              child: surface(
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: s.cancel,
-                      icon: const Icon(Icons.close_rounded),
-                      onPressed: onCancel,
-                    ),
-                    Flexible(
-                      child: Text(
-                        s.selectedCount(count),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: p.text,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            surface(
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: s.chatCopy,
-                    icon: const Icon(Icons.copy_outlined),
-                    onPressed: onCopy,
-                  ),
-                  IconButton(
-                    tooltip: s.chatReply,
-                    icon: const Icon(Icons.reply_rounded),
-                    onPressed: onReply,
-                  ),
-                  IconButton(
-                    tooltip: s.delete,
-                    color: AppColors.danger,
-                    icon: const Icon(Icons.delete_outline_rounded),
-                    onPressed: onDelete,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          action(MessageGlyph.copy, s.chatCopy, selection.onCopy),
+          action(MessageGlyph.reply, s.chatReply, selection.onReply),
+          action(MessageGlyph.delete, s.delete, selection.onDelete),
+        ],
       ),
     );
   }
@@ -2589,6 +2543,7 @@ class _Head extends StatelessWidget {
   final ValueChanged<BuildContext> onSettings;
   final bool flush;
   final bool showBack;
+  final _MessageSelection? selection;
 
   /// What is done to it, in a menu from its ⋮ (the context of the island
   /// it stands on, whose top right corner the menu grows out of).
@@ -2602,6 +2557,7 @@ class _Head extends StatelessWidget {
     required this.onActions,
     required this.flush,
     required this.showBack,
+    required this.selection,
   });
 
   /// The islands' height, the back button's a circle of it.
@@ -2612,38 +2568,126 @@ class _Head extends StatelessWidget {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final chat = this.chat;
-    Widget surface(Widget child) =>
-        flush ? child : Island.around(onGround: true, child: child);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+    final picked = selection;
+    final duration = controlMotionOf(context);
+    // Keep each island in place as its contents slide and the action pill
+    // borrows width from the middle one.
+    Widget surface(Widget child) {
+      final slide = ControlSlide(
+        selection: picked == null ? 0 : 1,
+        child: child,
+      );
+      return flush ? slide : Island.around(onGround: true, child: slide);
+    }
+
+    Widget actions(BuildContext island) {
+      final child = picked != null
+          ? _SelectionActions(picked)
+          : Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Its settings a tap away (asked 2026-12-01: "open
+                  // settings from one button"); what is done to it in
+                  // the menu beside.
+                  if (chat != null)
+                    IconButton(
+                      icon: SizedBox.square(
+                        dimension: 24,
+                        child: SettingsGlyph(selected: false, color: p.text),
+                      ),
+                      tooltip: s.chatSettings,
+                      onPressed: () => onSettings(island),
+                    ),
+                  IconButton(
+                    icon: Icon(Icons.more_vert_rounded, color: p.text),
+                    tooltip: s.chatMore,
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      onActions(island);
+                    },
+                  ),
+                ],
+              ),
+            );
+      if (duration == Duration.zero) return child;
+      return AnimatedSize(
+        duration: duration,
+        curve: Curves.easeOutCubic,
+        alignment: AlignmentDirectional.centerEnd,
+        child: child,
+      );
+    }
+
+    return AnimatedPadding(
+      duration: duration,
+      curve: Curves.easeOutCubic,
+      padding: EdgeInsets.symmetric(
+        horizontal: picked == null ? 8 : 6,
+        vertical: 6,
+      ),
       // As tall as the name and the line under it, at a larger text size.
       child: IntrinsicHeight(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (showBack) ...[
+            if (showBack || picked != null) ...[
               SizedBox(
                 width: height,
                 child: surface(
-                  IconButton(
-                    icon: Icon(Icons.arrow_back, color: p.text),
-                    tooltip: MaterialLocalizations.of(
-                      context,
-                    ).backButtonTooltip,
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
+                  picked != null
+                      ? IconButton(
+                          color: p.text,
+                          tooltip: s.cancel,
+                          icon: const MessageActionIcon(MessageGlyph.close),
+                          onPressed: picked.onCancel,
+                        )
+                      : IconButton(
+                          icon: Icon(Icons.arrow_back, color: p.text),
+                          tooltip: MaterialLocalizations.of(
+                            context,
+                          ).backButtonTooltip,
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
                 ),
               ),
               const SizedBox(width: 6),
             ],
-            if (chat != null)
+            if (picked != null || chat != null)
               Expanded(
-                child: _HeadName(
-                  chat: chat,
-                  status: status,
-                  heard: heard,
-                  flush: flush,
-                  onSettings: onSettings,
+                child: surface(
+                  picked != null
+                      ? Padding(
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                            18,
+                            2,
+                            10,
+                            0,
+                          ),
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                s.chatSelectedCount(picked.count),
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: p.text,
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      : _HeadName(
+                          chat: chat!,
+                          status: status,
+                          heard: heard,
+                          flush: flush,
+                          onSettings: onSettings,
+                        ),
                 ),
               )
             else
@@ -2652,39 +2696,7 @@ class _Head extends StatelessWidget {
             Builder(
               builder: (island) => ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: height),
-                child: surface(
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Its settings a tap away (asked 2026-12-01: "open
-                        // settings from one button"); what is done to it in
-                        // the menu beside.
-                        if (chat != null)
-                          IconButton(
-                            icon: SizedBox.square(
-                              dimension: 24,
-                              child: SettingsGlyph(
-                                selected: false,
-                                color: p.text,
-                              ),
-                            ),
-                            tooltip: s.chatSettings,
-                            onPressed: () => onSettings(island),
-                          ),
-                        IconButton(
-                          icon: Icon(Icons.more_vert_rounded, color: p.text),
-                          tooltip: s.chatMore,
-                          onPressed: () {
-                            HapticFeedback.selectionClick();
-                            onActions(island);
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                child: surface(actions(island)),
               ),
             ),
           ],
@@ -2790,7 +2802,7 @@ class _HeadName extends StatelessWidget {
     );
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: _Head.height),
-      child: flush ? content : Island.around(onGround: true, child: content),
+      child: content,
     );
   }
 }

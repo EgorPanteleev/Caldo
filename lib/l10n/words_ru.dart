@@ -806,6 +806,7 @@ const Map<String, Object> ru = {
   ],
   'deleteMessagesFailed':
       "Не удалось удалить выбранные сообщения. Попробуйте ещё раз.",
+  'chatSelectedCount': ["Выбрано: {n}"],
   'chatReply': "Ответить",
   'chatCopy': "Копировать",
   'chatCopied': "Скопировано",

@@ -806,6 +806,7 @@ const Map<String, Object> be = {
   ],
   'deleteMessagesFailed':
       "Не ўдалося выдаліць выбраныя паведамленні. Паспрабуйце яшчэ раз.",
+  'chatSelectedCount': ["Выбрана: {n}"],
   'chatReply': "Адказаць",
   'chatCopy': "Капіяваць",
   'chatCopied': "Скапіявана",

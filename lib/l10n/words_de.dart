@@ -780,6 +780,7 @@ const Map<String, Object> de = {
   ],
   'deleteMessagesFailed':
       "Auswahl konnte nicht gelöscht werden. Versuche es erneut.",
+  'chatSelectedCount': ["{n} ausgewählt"],
   'chatReply': "Antworten",
   'chatCopy': "Kopieren",
   'chatCopied': "Kopiert",
