@@ -10,6 +10,12 @@ import 'agent_form_controls.dart';
 
 /// The worker checks its own disk. The normal Create path can skip the
 /// round trip once the worker has advertised this exact set of sources.
+bool needsProjectSetup(AgentWorker worker, AgentProject project) =>
+    project.sources.isNotEmpty &&
+    !worker.configured(project) &&
+    (worker.projectSources != null ||
+        !project.sources.every(ProjectSources.legacy));
+
 Future<bool> setupProjectFolders(
   BuildContext context,
   AgentWorker worker,
@@ -17,13 +23,6 @@ Future<bool> setupProjectFolders(
   bool creating = false,
   void Function(String, String)? onRemote,
 }) async {
-  if (creating &&
-      (project.sources.isEmpty ||
-          worker.configured(project) ||
-          worker.projectSources == null &&
-              project.sources.every(ProjectSources.legacy))) {
-    return true;
-  }
   final s = S.of(context);
   try {
     if (!worker.online) throw TimeoutException(s.contextNoAnswer);

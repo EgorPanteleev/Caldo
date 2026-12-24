@@ -1362,6 +1362,32 @@ class Agents extends ChangeNotifier {
   AgentProject? project(String? id) =>
       id == null ? null : projects.where((p) => p.id == id).firstOrNull;
 
+  /// Project edits from other devices aren't streamed. After a worker
+  /// round trip, refresh just this project without overwriting a concurrent edit.
+  Future<bool> refreshProject(String id) async {
+    final client = _client;
+    if (client == null) return false;
+    final owner = client.auth.currentUser?.id;
+    final before = project(id);
+    try {
+      final current = await AgentCatalogSource(client).readProject(id);
+      if (!identical(_client, client) ||
+          client.auth.currentUser?.id != owner ||
+          !identical(before, project(id))) {
+        return false;
+      }
+      projects = _byName([
+        for (final p in projects)
+          if (p.id != id) p,
+        ?current,
+      ]);
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// What a chat begun in [project] keeps of it: its name, colour, the
   /// words written on it and its folders.
   Map<String, Object?> snapshotOf(AgentProject project) {

@@ -934,6 +934,8 @@ const Map<String, Object> pl = {
       "Wpisz adres Git (HTTPS lub SSH) albo nazwę lokalnego folderu w każdym wierszu. Wybierz ścieżki raz na komputer przy tworzeniu czatu. Foldery bez Git są wspólne dla czatów.",
   'invalidSource':
       "Podaj adres Git bez danych logowania albo nazwę folderu bez ścieżki.",
+  'launchChanged':
+      "Projekt lub ustawienia uruchamiania uległy zmianie. Sprawdź swój wybór i spróbuj ponownie.",
   'workerFolders': "Foldery na każdym komputerze",
   'useCheckout': "Użyj istniejącej kopii",
   'cloneRepo': "Klonuj",

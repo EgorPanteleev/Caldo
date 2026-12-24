@@ -300,6 +300,7 @@ class S {
   String get projectSources => _word('projectSources');
   String get projectSourcesHint => _word('projectSourcesHint');
   String get invalidSource => _word('invalidSource');
+  String get launchChanged => _word('launchChanged');
   String get workerFolders => _word('workerFolders');
   String get useCheckout => _word('useCheckout');
   String get cloneRepo => _word('cloneRepo');

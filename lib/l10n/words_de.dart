@@ -894,6 +894,8 @@ const Map<String, Object> de = {
       "Pro Zeile eine Git-URL (HTTPS oder SSH) oder einen lokalen Ordnernamen eingeben. Die Pfade beim Chatstart einmal pro Computer wählen. Ordner ohne Git werden gemeinsam genutzt.",
   'invalidSource':
       "Eine Git-URL ohne Anmeldedaten oder einen Ordnernamen ohne Pfad eingeben.",
+  'launchChanged':
+      "Das Projekt oder die Starteinstellungen haben sich geändert. Prüfe deine Auswahl und versuche es erneut.",
   'workerFolders': "Ordner pro Computer",
   'useCheckout': "Vorhandene Kopie",
   'cloneRepo': "Klonen",

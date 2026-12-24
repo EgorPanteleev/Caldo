@@ -282,15 +282,17 @@ class _ProjectScreenState extends State<ProjectScreen> {
   String? _checking;
 
   Future<void> _folders(AgentWorker w) async {
+    final draft = _sources.text;
     setState(() => _checking = w.id);
     await setupProjectFolders(
       context,
       w,
       widget.project!,
       onRemote: (old, remote) {
+        if (!mounted || _sources.text != draft) return;
         _sources.text = [
-          for (final source in _sourceLines)
-            source == old ? remote : ProjectSources.label(source),
+          for (final line in draft.split('\n'))
+            line.trim() == old ? remote : line,
         ].join('\n');
       },
     );

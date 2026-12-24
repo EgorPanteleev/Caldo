@@ -891,6 +891,8 @@ const Map<String, Object> it = {
       "Inserisci un URL Git (HTTPS o SSH) o il nome di una cartella locale per riga. Scegli i percorsi una volta per computer all’avvio della chat. Le chat condividono le cartelle senza Git.",
   'invalidSource':
       "Usa un URL Git senza credenziali o un nome di cartella senza percorso.",
+  'launchChanged':
+      "Il progetto o le impostazioni di avvio sono cambiati. Controlla le tue scelte e riprova.",
   'workerFolders': "Cartelle per computer",
   'useCheckout': "Usa copia esistente",
   'cloneRepo': "Clona",

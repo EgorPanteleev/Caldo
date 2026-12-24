@@ -892,6 +892,8 @@ const Map<String, Object> fr = {
       "Une URL Git (HTTPS ou SSH) ou un nom de dossier local par ligne. Choisissez les chemins une fois par ordinateur au démarrage du chat. Les dossiers sans Git sont partagés entre les chats.",
   'invalidSource':
       "Indiquez une URL Git sans identifiants ou un nom de dossier sans chemin.",
+  'launchChanged':
+      "Le projet ou les paramètres de lancement ont changé. Vérifiez vos choix et réessayez.",
   'workerFolders': "Dossiers par ordinateur",
   'useCheckout': "Copie existante",
   'cloneRepo': "Cloner",
