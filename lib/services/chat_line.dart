@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:supabase/supabase.dart';
 
 /// A chat's private channel, `chat:<id>`: what the worker says as it
-/// happens comes on it, and typed input goes on it ahead of its row.
+/// happens comes on it, and committed input wakes the worker on it.
 class ChatLine {
   final SupabaseClient client;
   final RealtimeChannel channel;

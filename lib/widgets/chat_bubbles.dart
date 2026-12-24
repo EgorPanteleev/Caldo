@@ -6,10 +6,12 @@ import 'package:flutter/rendering.dart';
 
 import '../l10n/strings.dart';
 import 'package:caldo_worker/services/chat_files.dart';
+import '../presentation/transcript_layout.dart';
 import '../services/chat_photos.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
 import '../utils/dates.dart';
+import 'chat_bubble_frame.dart';
 import 'desk.dart';
 import 'markdown_text.dart';
 import 'photo_viewer.dart';
@@ -38,12 +40,19 @@ class _MessageActions extends StatelessWidget {
   final ValueChanged<BuildContext> onActions;
   final Widget child;
 
-  const _MessageActions({required this.onActions, required this.child});
+  final bool holdForMenu;
+
+  const _MessageActions({
+    required this.onActions,
+    this.holdForMenu = false,
+    required this.child,
+  });
 
   @override
   Widget build(BuildContext context) => GestureDetector(
     behavior: HitTestBehavior.opaque,
     onTap: () => onActions(context),
+    onLongPress: holdForMenu ? () => onActions(context) : null,
     onSecondaryTapUp: (_) => onActions(context),
     child: child,
   );
@@ -127,6 +136,7 @@ class _RenderMessageLift extends RenderProxyBox {
 
 /// A chat input from the user, a subscription, or another assistant.
 class OutgoingChatBubble extends StatelessWidget {
+  final BubbleGroup group;
   final String text;
   final Object? files;
   final ChatBubbleMedia media;
@@ -153,6 +163,7 @@ class OutgoingChatBubble extends StatelessWidget {
 
   const OutgoingChatBubble({
     super.key,
+    this.group = const BubbleGroup(),
     required this.text,
     required this.media,
     this.files,
@@ -171,12 +182,14 @@ class OutgoingChatBubble extends StatelessWidget {
     final p = AppTheme.of(context);
     final from = sender;
     if (from is! Map) {
+      final right = alignment == Alignment.centerRight;
       final bubble = SurfaceBox(
         surface: Surface.bubble,
-        radius: BorderRadius.circular(18),
         colour: p.panelHi,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 9, 14, 10),
+          padding:
+              const EdgeInsets.fromLTRB(14, 9, 14, 10) +
+              ChatBubbleFrame.inset(right),
           child: _content(
             right: true,
             stamp: at == null && !edited
@@ -189,9 +202,13 @@ class OutgoingChatBubble extends StatelessWidget {
         alignment: alignment,
         child: ChatMessageLift(
           lift: lift,
-          child: onTap == null
-              ? bubble
-              : _MessageActions(onActions: onTap!, child: bubble),
+          child: ChatBubbleFrame(
+            group: group,
+            right: right,
+            child: onTap == null
+                ? bubble
+                : _MessageActions(onActions: onTap!, child: bubble),
+          ),
         ),
       );
     }
@@ -451,6 +468,10 @@ class ChatAttachments extends StatelessWidget {
 
   /// Start the attachment stack at the left of the conversation.
   final bool alignLeft;
+
+  /// Only standalone photos form bubbles. Inline previews are already
+  /// inside the enclosing message.
+  final BubbleGroup? group;
   final String caption;
   final DateTime? at;
   final bool stamp;
@@ -465,12 +486,24 @@ class ChatAttachments extends StatelessWidget {
     required this.files,
     this.right = false,
     this.alignLeft = false,
+    this.group,
     this.caption = '',
     this.at,
     this.stamp = false,
     this.holdForMenu = true,
     this.onActions,
   });
+
+  BubbleGroup? _photoGroup(int i) {
+    final outer = group;
+    if (outer == null) return null;
+    return BubbleGroup(
+      first: i == 0 ? outer.first : !ChatFiles.isPhotoReference(files[i - 1]),
+      last: i == files.length - 1
+          ? outer.last
+          : !ChatFiles.isPhotoReference(files[i + 1]),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Column(
@@ -480,7 +513,13 @@ class ChatAttachments extends StatelessWidget {
     children: [
       for (final (i, file) in files.whereType<Map>().indexed)
         Padding(
-          padding: EdgeInsets.only(top: i == 0 ? 0 : 5),
+          padding: EdgeInsets.only(
+            top: i == 0
+                ? 0
+                : group == null
+                ? 5
+                : ChatBubbleFrame.gap,
+          ),
           child: ChatFiles.isPhotoReference(file)
               ? _ChatPhoto(
                   key: ValueKey((i, file['key'])),
@@ -489,6 +528,8 @@ class ChatAttachments extends StatelessWidget {
                   name: '${file['name']}',
                   shape: ChatFiles.shapeIn(file),
                   right: right,
+                  tailRight: right && !alignLeft,
+                  group: _photoGroup(i),
                   caption: identical(file, files.last) ? caption : '',
                   at: at,
                   stamp: stamp && identical(file, files.last),
@@ -538,6 +579,8 @@ class _ChatPhoto extends StatefulWidget {
   final String object;
   final String name;
   final ChatFileShape? shape;
+  final bool tailRight;
+  final BubbleGroup? group;
   final bool right;
   final String caption;
   final DateTime? at;
@@ -551,6 +594,8 @@ class _ChatPhoto extends StatefulWidget {
     required this.object,
     required this.name,
     required this.shape,
+    required this.tailRight,
+    required this.group,
     required this.right,
     required this.caption,
     required this.at,
@@ -688,17 +733,22 @@ class _ChatPhotoState extends State<_ChatPhoto> {
             // The user's own in their bubble's surface, an agent's among
             // its cards.
             final onActions = widget.onActions;
+            final group = widget.group;
+            final radius = group == null
+                ? BorderRadius.circular(16)
+                : BorderRadius.zero;
+            final inset = group == null
+                ? EdgeInsets.zero
+                : ChatBubbleFrame.inset(widget.tailRight);
             final card = SurfaceBox(
               surface: widget.right ? Surface.bubble : Surface.chatCards,
-              radius: BorderRadius.circular(16),
+              radius: radius,
               colour: p.panelHi,
-              rim: BorderSide(color: p.border),
+              rim: group == null ? BorderSide(color: p.border) : null,
               child: Material(
                 color: Colors.transparent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                clipBehavior: Clip.antiAlias,
+                borderRadius: radius,
+                clipBehavior: group == null ? Clip.antiAlias : Clip.none,
                 child: SizedBox(
                   width: width,
                   child: Column(
@@ -710,23 +760,15 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              onActions == null || !widget.holdForMenu
-                                  ? preview
-                                  : GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onLongPress: () => onActions(context),
-                                      child: preview,
-                                    ),
+                              preview,
                               if (overlayStamp && stamp != null)
                                 Positioned(
-                                  right: 6,
+                                  right: 6 + inset.right,
                                   bottom: 6,
                                   child: ConstrainedBox(
                                     constraints: BoxConstraints(
-                                      maxWidth: (width - 12).clamp(
-                                        0,
-                                        double.infinity,
-                                      ),
+                                      maxWidth: (width - 12 - inset.horizontal)
+                                          .clamp(0, double.infinity),
                                     ),
                                     child: DecoratedBox(
                                       decoration: BoxDecoration(
@@ -749,7 +791,8 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                       ),
                       if (hasCaption || (!overlayStamp && stamp != null))
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(10, 7, 10, 6),
+                          padding:
+                              const EdgeInsets.fromLTRB(10, 7, 10, 6) + inset,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -767,9 +810,21 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                 ),
               ),
             );
-            return onActions == null
+            final message = onActions == null
                 ? card
-                : _MessageActions(onActions: onActions, child: card);
+                : _MessageActions(
+                    onActions: onActions,
+                    holdForMenu: widget.holdForMenu,
+                    child: card,
+                  );
+            return group == null
+                ? message
+                : ChatBubbleFrame(
+                    group: group,
+                    right: widget.tailRight,
+                    rim: p.border,
+                    child: message,
+                  );
           },
         );
       },
@@ -792,6 +847,7 @@ class _ChatPhotoState extends State<_ChatPhoto> {
 
 /// Completed and streaming agent messages share the same left-hand bubble.
 class IncomingChatBubble extends StatelessWidget {
+  final BubbleGroup group;
   final ChatBubbleMedia media;
   final String text;
   final Object? files;
@@ -800,6 +856,7 @@ class IncomingChatBubble extends StatelessWidget {
 
   const IncomingChatBubble({
     super.key,
+    this.group = const BubbleGroup(),
     required this.media,
     required this.text,
     this.files,
@@ -823,14 +880,10 @@ class IncomingChatBubble extends StatelessWidget {
     final bubble = SurfaceBox(
       surface: Surface.chatCards,
       colour: p.panel,
-      radius: const BorderRadius.only(
-        topLeft: Radius.circular(6),
-        topRight: Radius.circular(18),
-        bottomLeft: Radius.circular(18),
-        bottomRight: Radius.circular(18),
-      ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(13, 9, 12, 10),
+        padding:
+            const EdgeInsets.fromLTRB(13, 9, 12, 10) +
+            ChatBubbleFrame.inset(false),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -853,9 +906,13 @@ class IncomingChatBubble extends StatelessWidget {
       widthFactor: 0.94,
       child: Align(
         alignment: Alignment.centerLeft,
-        child: actions == null
-            ? bubble
-            : _MessageActions(onActions: actions, child: bubble),
+        child: ChatBubbleFrame(
+          right: false,
+          group: group,
+          child: actions == null
+              ? bubble
+              : _MessageActions(onActions: actions, child: bubble),
+        ),
       ),
     );
   }

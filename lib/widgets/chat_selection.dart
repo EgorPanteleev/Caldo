@@ -5,6 +5,7 @@ import 'control_motion.dart';
 
 /// The empty ring stays in place as the message is picked or released.
 class MessageCheck extends StatelessWidget {
+  static const diameter = 21.0;
   final bool picked;
 
   const MessageCheck({super.key, required this.picked});
@@ -17,7 +18,7 @@ class MessageCheck extends StatelessWidget {
       curve: Curves.easeOutCubic,
       tween: Tween(end: picked ? 1 : 0),
       builder: (_, fill, _) => CustomPaint(
-        size: const Size.square(24),
+        size: const Size.square(diameter),
         painter: _CheckPainter(ink, fill),
       ),
     );
@@ -32,6 +33,8 @@ class _CheckPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 24);
     const center = Offset(12, 12);
     final paint = Paint();
     if (fill > 0) {
@@ -62,6 +65,7 @@ class _CheckPainter extends CustomPainter {
         ..strokeWidth = 1.5
         ..color = Color.lerp(ink, Colors.white, fill)!,
     );
+    canvas.restore();
   }
 
   @override

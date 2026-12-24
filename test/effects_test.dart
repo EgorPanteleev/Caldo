@@ -395,6 +395,38 @@ void main() {
     );
   });
 
+  test(
+    'message selection follows text ink until overridden for that theme',
+    () {
+      const selection = Surface.messageSelection;
+      const custom = Color(0x443867AA);
+      final look = Look.defaults.withColour(
+        Surface.text,
+        Brightness.dark,
+        const Color(0xFFFFDDCC),
+      );
+      final dark = look.applyTo(AppPalette.dark, Brightness.dark);
+      final light = look.applyTo(AppPalette.light, Brightness.light);
+      expect(
+        look.colourIn(selection, dark, Brightness.dark),
+        dark.text.withValues(alpha: 0.08),
+      );
+      expect(
+        look.colourIn(selection, light, Brightness.light),
+        light.text.withValues(alpha: 0.08),
+      );
+      final saved = Look.fromStorage(
+        look.withColour(selection, Brightness.light, custom).toStorage(),
+      );
+      expect(saved.colourIn(selection, light, Brightness.light), custom);
+      expect(
+        saved.colourIn(selection, dark, Brightness.dark),
+        dark.text.withValues(alpha: 0.08),
+      );
+      expect(saved.colourOf(Surface.chatSelection, Brightness.light), isNull);
+    },
+  );
+
   test('each surface has a colour for each theme, kept apart', () {
     const red = Color(0xFFCC2222);
     final look = Look.defaults.withColour(Surface.panel, Brightness.dark, red);

@@ -443,6 +443,20 @@ class ChatListRow extends StatelessWidget {
         : Dates.shortDay(at);
     final sub = depth > 0;
     final wide = Desk.wideOf(context);
+    final selection = open || chat.pinned
+        ? Look.current.colourIn(
+            Surface.chatSelection,
+            p,
+            Theme.of(context).brightness,
+          )
+        : Colors.transparent;
+    final stamp = Text(
+      when,
+      style: TextStyle(
+        color: chat.pinned ? p.muted : p.faint,
+        fontSize: wide ? null : 12,
+      ),
+    );
     final title = TextStyle(
       color: p.text,
       fontSize: (wide ? 13.0 : 15.5) - (sub ? 1 : 0),
@@ -463,13 +477,7 @@ class ChatListRow extends StatelessWidget {
               height: 1.25,
             )
           : null,
-      color: open
-          ? Look.current.colourIn(
-              Surface.chatSelection,
-              p,
-              Theme.of(context).brightness,
-            )
-          : Colors.transparent,
+      color: open ? selection : Colors.transparent,
       // A press lights a plain rectangle across the screen, as a
       // messenger's list does (asked 2026-12-08: "It must be rectangular").
       child: InkWell(
@@ -563,22 +571,10 @@ class ChatListRow extends StatelessWidget {
                                   ),
                                   const SizedBox(width: 4),
                                 ],
-                                if (chat.pinned) ...[
-                                  Icon(
-                                    Icons.push_pin,
-                                    size: 13,
-                                    color: p.faint,
-                                    semanticLabel: s.chatPinned,
-                                  ),
-                                  const SizedBox(width: 4),
-                                ],
-                                Text(
-                                  when,
-                                  style: TextStyle(
-                                    color: p.faint,
-                                    fontSize: wide ? null : 12,
-                                  ),
-                                ),
+                                if (chat.pinned)
+                                  _PinnedTime(colour: selection, child: stamp)
+                                else
+                                  stamp,
                               ],
                             ),
                             SizedBox(height: wide ? 1 : 3),
@@ -638,6 +634,65 @@ class ChatListRow extends StatelessWidget {
     );
     return open ? Semantics(selected: true, child: row) : row;
   }
+}
+
+class _PinnedTime extends StatelessWidget {
+  final Color colour;
+  final Widget child;
+
+  const _PinnedTime({required this.colour, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: ShapeDecoration(color: colour, shape: const StadiumBorder()),
+    padding: const EdgeInsetsDirectional.only(start: 7, end: 6),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          label: S.of(context).chatPinned,
+          child: CustomPaint(
+            size: const Size.square(10),
+            painter: _Pin(AppTheme.of(context).faint),
+          ),
+        ),
+        const SizedBox(width: 4),
+        child,
+      ],
+    ),
+  );
+}
+
+/// A broad, rounded head and a short tapered point at timestamp size.
+class _Pin extends CustomPainter {
+  final Color colour;
+
+  const _Pin(this.colour);
+
+  static final _path = Path()
+    ..moveTo(0.2, 9.1)
+    ..lineTo(2.5, 6.1)
+    ..lineTo(0.5, 4.1)
+    ..quadraticBezierTo(-0.2, 3.2, 1, 3)
+    ..lineTo(4.4, 2.5)
+    ..lineTo(6.4, 0.5)
+    ..quadraticBezierTo(7.3, -0.4, 8.2, 0.5)
+    ..lineTo(9.5, 1.8)
+    ..quadraticBezierTo(10.4, 2.7, 9.5, 3.6)
+    ..lineTo(7.5, 5.6)
+    ..lineTo(7, 9)
+    ..quadraticBezierTo(6.8, 10.2, 5.9, 9.5)
+    ..lineTo(3.9, 7.5)
+    ..lineTo(0.9, 9.8)
+    ..quadraticBezierTo(-0.5, 10.5, 0.2, 9.1)
+    ..close();
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      canvas.drawPath(_path, Paint()..color = colour);
+
+  @override
+  bool shouldRepaint(_Pin old) => colour != old.colour;
 }
 
 class _ChatUnreadBadge extends StatefulWidget {

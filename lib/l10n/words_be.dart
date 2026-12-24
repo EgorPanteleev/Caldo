@@ -1067,6 +1067,7 @@ const Map<String, Object> be = {
   'fx_surface_islands': "Агульныя астраўкі",
   'fx_surface_chatIslands': "Астравы ў чаце",
   'fx_surface_chatSelection': "Падсветка адкрытага чата",
+  'fx_surface_messageSelection': "Вылучэнне паведамленняў",
   'fx_frost':
       "Размыццё тут не чытае тое, што пад полем: яно малюецца як матавае шкло над колерам экрана і нічога не каштуе.",
   'fx_surface_islandSelection': "Падсветка выбару",

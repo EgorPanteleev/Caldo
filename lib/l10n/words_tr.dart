@@ -1011,6 +1011,7 @@ const Map<String, Object> tr = {
   'fx_surface_islands': "Ortak adacıklar",
   'fx_surface_chatIslands': "Sohbet içindeki adacıklar",
   'fx_surface_chatSelection': "Açık sohbet vurgusu",
+  'fx_surface_messageSelection': "Mesaj seçimi",
   'fx_frost':
       "Burada bulanıklık alanın altındakini okumaz: ekranın renginin üzerine buzlu cam gibi çizilir ve hiçbir şeye mal olmaz.",
   'fx_surface_islandSelection': "Seçim göstergesi",

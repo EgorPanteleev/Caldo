@@ -110,48 +110,56 @@ void main() {
     expect(find.text('Surfaces'), findsOneWidget);
   }, variant: linux);
 
-  testWidgets('the open chat highlight previews and saves its own opacity', (
-    tester,
-  ) async {
-    final settings = await openAppearance(tester);
-    final surfaces = find.text('Surfaces');
-    await tester.ensureVisible(surfaces);
-    await tester.pumpAndSettle();
-    await tester.tap(surfaces);
-    await tester.pumpAndSettle();
-    final title = find.text('Open chat highlight');
-    await tester.scrollUntilVisible(title, 300);
-    await tester.tap(title);
-    await tester.pumpAndSettle();
+  for (final (surface, titleText) in [
+    (Surface.chatSelection, 'Open chat highlight'),
+    (Surface.messageSelection, 'Message selection'),
+  ]) {
+    testWidgets('$titleText previews and saves its own opacity', (
+      tester,
+    ) async {
+      final settings = await openAppearance(tester);
+      final surfaces = find.text('Surfaces');
+      await tester.ensureVisible(surfaces);
+      await tester.pumpAndSettle();
+      await tester.tap(surfaces);
+      await tester.pumpAndSettle();
+      final title = find.text(titleText);
+      await tester.scrollUntilVisible(title, 300);
+      await tester.tap(title);
+      await tester.pumpAndSettle();
 
-    final sample = find.byWidgetPredicate(
-      (w) => w is SurfaceBox && w.surface == Surface.chatSelection,
-    );
-    final context = tester.element(sample);
-    final brightness = Theme.of(context).brightness;
-    final p = AppTheme.of(context);
-    double opacityOf(Look look) =>
-        look.colourIn(Surface.chatSelection, p, brightness).a;
-    expect(opacityOf(settings.look), 0.08);
+      final sample = find.byWidgetPredicate(
+        (w) => w is SurfaceBox && w.surface == surface,
+      );
+      final context = tester.element(sample.first);
+      final brightness = Theme.of(context).brightness;
+      final p = AppTheme.of(context);
+      double opacityOf(Look look) => look.colourIn(surface, p, brightness).a;
+      expect(opacityOf(settings.look), 0.08);
 
-    final slider = find.byType(Slider);
-    await tester.tapAt(tester.getCenter(slider));
-    await tester.pumpAndSettle();
-    expect(opacityOf(settings.look), closeTo(0.5, 0.05));
-    expect(
-      SurfaceBox.drawnOf(context, Surface.chatSelection).colour.a,
-      opacityOf(settings.look),
-    );
+      final slider = find.byType(Slider);
+      await tester.tapAt(tester.getCenter(slider));
+      await tester.pumpAndSettle();
+      expect(opacityOf(settings.look), closeTo(0.5, 0.05));
+      expect(
+        SurfaceBox.drawnOf(context, surface).colour.a,
+        opacityOf(settings.look),
+      );
 
-    final reopened = SettingsProvider();
-    addTearDown(reopened.dispose);
-    await reopened.load();
-    expect(reopened.look, settings.look);
-    final other = brightness == Brightness.dark
-        ? Brightness.light
-        : Brightness.dark;
-    expect(reopened.look.colourOf(Surface.chatSelection, other), isNull);
-  }, variant: linux);
+      final reopened = SettingsProvider();
+      addTearDown(reopened.dispose);
+      await reopened.load();
+      expect(reopened.look, settings.look);
+      final other = brightness == Brightness.dark
+          ? Brightness.light
+          : Brightness.dark;
+      expect(reopened.look.colourOf(surface, other), isNull);
+      final untouched = surface == Surface.chatSelection
+          ? Surface.messageSelection
+          : Surface.chatSelection;
+      expect(reopened.look.colourOf(untouched, brightness), isNull);
+    }, variant: linux);
+  }
 
   testWidgets('wide Appearance applies Daylight Glass from the gallery', (
     tester,
