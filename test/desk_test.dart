@@ -940,23 +940,21 @@ void main() {
         find.descendant(of: sidebar, matching: find.byType(Text)),
         findsNothing,
       );
-      final pill = find.descendant(
+      expect(tester.getSize(sidebar).width, 72);
+      final selection = find.descendant(
         of: sidebar,
         matching: find.byWidgetPredicate(
-          (w) => w is SurfaceBox && w.surface == Surface.bar,
+          (w) => w is SurfaceBox && w.surface == Surface.islandSelection,
         ),
       );
-      expect(tester.getSize(pill), const Size(BarRoom.pill, BarRoom.pill * 5));
-      expect(tester.getCenter(pill).dx, tester.getCenter(sidebar).dx);
-      final selection = find.descendant(
-        of: pill,
-        matching: find.byWidgetPredicate(
-          (w) => w is SurfaceBox && w.surface == Surface.selection,
-        ),
-      );
+      final tile = tester.getRect(selection);
+      expect(tile, tester.getRect(inSidebar('Agents')));
+      expect(tile.left, all.left);
+      expect(tile.right, all.right);
+      expect(tile.width, 62);
       expect(
-        tester.getCenter(selection),
-        tester.getCenter(inSidebar('Agents')),
+        tester.widget<SurfaceBox>(selection).radius,
+        BorderRadius.circular(16),
       );
       for (final tab in ['Tasks', 'Calendar', 'Vault', 'Agents', 'Settings']) {
         expect(inSidebar(tab).hitTestable(), findsOneWidget);
@@ -1458,9 +1456,25 @@ void main() {
     await pumpApp(tester, const Size(Desk.breakpoint, 560));
     await show(tester, 'Agents');
     expect(find.byType(IslandTab).hitTestable(), findsNothing);
+    final selection = find.byWidgetPredicate(
+      (w) => w is SurfaceBox && w.surface == Surface.islandSelection,
+    );
+    void expectSelected(Finder item) {
+      final tile = tester.getRect(selection);
+      expect(tile, tester.getRect(item));
+      expect(tile.left, 5);
+      expect(tile.width, 62);
+      expect(
+        tester.widget<SurfaceBox>(selection).radius,
+        BorderRadius.circular(16),
+      );
+    }
+
+    expectSelected(find.byTooltip('All projects'));
     final project = find.byTooltip('Caldo');
     await tester.tap(project);
     await tester.pumpAndSettle();
+    expectSelected(project);
     expect(
       tester
           .widget<Icon>(
