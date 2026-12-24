@@ -1073,6 +1073,7 @@ const Map<String, Object> uk = {
   'fx_surface_islands': "Спільні острівці",
   'fx_surface_chatIslands': "Острівці в чаті",
   'fx_surface_chatSelection': "Підсвічування відкритого чату",
+  'fx_surface_messageSelection': "Виділення повідомлень",
   'fx_frost':
       "Розмиття тут не читає те, що під полем: воно малюється як матове скло над кольором екрана й нічого не коштує.",
   'fx_surface_islandSelection': "Плашка вибору",

@@ -1007,6 +1007,7 @@ const Map<String, Object> en = {
   'fx_surface_islands': "Common islands",
   'fx_surface_chatIslands': "In-chat islands",
   'fx_surface_chatSelection': "Open chat highlight",
+  'fx_surface_messageSelection': "Message selection",
   'fx_frost':
       "A blur here doesn't read what's under a field: it is drawn as a frost over the screen's colour, which costs nothing.",
   'fx_surface_islandSelection': "Selected pill",

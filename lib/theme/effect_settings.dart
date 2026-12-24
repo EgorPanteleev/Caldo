@@ -114,6 +114,14 @@ enum Surface {
   /// The full-width highlight behind the chat open in the desktop pane.
   chatSelection(SurfaceGroup.chat, palette: 'text', fill: 0.08, effects: false),
 
+  /// The shared background of adjacent selected messages in a conversation.
+  messageSelection(
+    SurfaceGroup.chat,
+    palette: 'text',
+    fill: 0.08,
+    effects: false,
+  ),
+
   /// The compact field for writing a message, with its own frost.
   messageBar(SurfaceGroup.chat, palette: 'field', fill: 0.72, frosts: false),
 
