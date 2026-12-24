@@ -88,6 +88,9 @@ class TalkView extends StatefulWidget {
   /// Opens the actions for a message.
   final void Function(ChatItem item, BuildContext bubble, bool read)? onMessage;
 
+  final Set<String> selected;
+  final ValueChanged<ChatItem>? onToggle;
+
   /// Route gestures sit inside text selection so they can claim a drag
   /// before selection, while horizontal scroll views can still claim it first.
   final Widget Function(Widget child)? wrapScroll;
@@ -108,6 +111,8 @@ class TalkView extends StatefulWidget {
     this.unread,
     this.marks = const [],
     this.onMessage,
+    this.selected = const {},
+    this.onToggle,
     this.replyAction,
     this.wrapScroll,
   });
@@ -825,9 +830,44 @@ class _TalkViewState extends State<TalkView>
       return SizedBox.shrink(key: ValueKey(item.id));
     }
     final content = _itemTile(list, i, live, stamp);
-    final tile = run == null
+    Widget tile = run == null
         ? _TranscriptColumn(halfPane: _isMessage(item), child: content)
         : content;
+    if (widget.selected.isNotEmpty && _isMessage(item)) {
+      final picked = widget.selected.contains(item.id);
+      final accent = AppTheme.accentOf(context).color;
+      // The hit area includes links, photos and reactions. Keep all bubble
+      // widths and heights unchanged as selection starts and ends.
+      tile = Semantics(
+        selected: picked,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: TalkFeed.pending(item)
+              ? null
+              : () => widget.onToggle?.call(item),
+          child: Stack(
+            fit: StackFit.passthrough,
+            alignment: AlignmentDirectional.centerStart,
+            children: [
+              IgnorePointer(child: tile),
+              if (picked) ...[
+                Positioned.fill(
+                  child: ColoredBox(color: accent.withValues(alpha: 0.14)),
+                ),
+                PositionedDirectional(
+                  start: 0,
+                  child: Icon(
+                    Icons.check_circle_rounded,
+                    color: accent,
+                    size: 16,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
     final day = layout.dayAt[i];
     final news = layout.newAt == i ? layout.newCount : 0;
     final marks = layout.marksAt[i] ?? const <TalkMark>[];
@@ -1005,7 +1045,8 @@ class _TalkViewState extends State<TalkView>
   ValueChanged<BuildContext>? _messageActions(ChatItem item, int i) =>
       widget.onMessage != null &&
           _isMessage(item) &&
-          (widget.replyAction != null ||
+          (widget.onToggle != null && !TalkFeed.pending(item) ||
+              widget.replyAction != null ||
               item.text.trim().isNotEmpty ||
               widget.feed.canReact(item) ||
               (item.kind == 'user' &&
@@ -1016,7 +1057,12 @@ class _TalkViewState extends State<TalkView>
 
   Widget _messageRow(ChatItem item, int i, Widget message) {
     final bubble = _isMessage(item)
-        ? _SwipeReply(onReply: widget.replyAction?.call(item), child: message)
+        ? _SwipeReply(
+            onReply: widget.selected.isEmpty
+                ? widget.replyAction?.call(item)
+                : null,
+            child: message,
+          )
         : message;
     final emoji = item.reaction?.emoji;
     if (emoji == null) return bubble;
