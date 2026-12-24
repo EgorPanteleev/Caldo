@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:caldo/services/chat_cache.dart';
+import 'package:caldo/services/chat_unread.dart';
 import 'package:caldo/services/talk_feed.dart';
 import 'package:caldo/services/terminal_order.dart';
 import 'package:caldo/widgets/talk_view.dart';
@@ -11,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart'
     show databaseFactory, databaseFactoryFfi, sqfliteFfiInit;
 import 'package:supabase/supabase.dart';
@@ -366,6 +368,94 @@ void main() {
       expect(cold.items.first.seq, 1);
     },
   );
+
+  for (final savedTail in [true, false]) {
+    testWidgets(
+      'opens at the first unread reply after a gap in the ${savedTail ? 'cached' : 'incoming'} page',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 700);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final key = ChatUnread.seenKey('viewed');
+        SharedPreferences.setMockInitialValues({key: 9});
+        final counts = ChatUnread();
+        final latest = Completer<void>();
+        final older = Completer<void>();
+        Map<String, dynamic> message(int seq) =>
+            row('m$seq', seq, 'Message $seq\n\nline\n\nline\n\nline')
+              ..['kind'] = seq == 10 ? 'user' : 'text';
+        late TalkFeed feed;
+        await tester.runAsync(() async {
+          final root = await Directory.systemTemp.createTemp(
+            'caldo-unread-gap',
+          );
+          final cache = ChatHistoryCache(root: Future.value(root.path));
+          addTearDown(() async {
+            if (!latest.isCompleted) latest.complete();
+            if (!older.isCompleted) older.complete();
+            await cache.close();
+            await root.delete(recursive: true);
+          });
+          final owner = chatCacheKey([
+            'https://cache.invalid/storage/v1',
+            'me',
+          ]);
+          await cache.rememberItems(owner, 'viewed', [
+            for (var i = 0; i <= 10; i++) ChatItem.fromJson(message(i)),
+            if (savedTail)
+              for (var i = 30; i <= 39; i++) ChatItem.fromJson(message(i)),
+          ]);
+          feed = await open(cache, (query) async {
+            if (query['seq'] == null) {
+              await latest.future;
+              return [for (var i = 44; i >= 29; i--) message(i)];
+            }
+            await older.future;
+            return [for (var i = 28; i >= 0; i--) message(i)];
+          });
+          await feed.cacheReady;
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: TalkView(
+                feed: feed,
+                unread: counts,
+                working: false,
+                onAnswer: (_, _, _) {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final later = find.textContaining('Message 30').hitTestable();
+        expect(later, findsNothing);
+        await tester.runAsync(() async {
+          latest.complete();
+          await feed.readBack(pages: 0);
+        });
+        await tester.pump();
+        expect(feed.reaches(seq: 9), isFalse);
+        expect(later, findsNothing);
+        older.complete();
+        for (var i = 0; i < 50 && !feed.reaches(seq: 9); i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+        expect(feed.reaches(seq: 9), isTrue);
+        expect(find.textContaining('Message 11').hitTestable(), findsOneWidget);
+        expect(later, findsNothing);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        final through = (await SharedPreferences.getInstance()).getInt(key)!;
+        expect(through, inInclusiveRange(11, 20));
+        expect(counts.of('viewed'), 44 - through);
+      },
+    );
+  }
 
   testWidgets('a cached break can fetch the missing page', (tester) async {
     final head = Completer<void>();
