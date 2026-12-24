@@ -253,19 +253,30 @@ class _TalkViewState extends State<TalkView>
   /// earlier unread reply. A local boundary can position the list, but
   /// only server coverage lets it advance the saved read marker.
   bool _previewCached(TalkFeed feed) {
+    // A later page can introduce a gap even after we have shown the
+    // reader's own messages. Recheck until the opening row is pinned.
+    if (_splitSeq != null) return false;
+    _seen = null;
     final seen = _openingSeen;
     if (seen == null ||
         !feed.openedFromCache ||
-        _seen != null ||
         feed.items.isEmpty ||
         feed.needsEarlierCache(seq: seen.seq, since: seen.since)) {
       return false;
     }
     final through = seen.seq ?? _seenBy(feed, seen.since);
-    final next = feed.items.indexWhere(
-      (item) => item.seq > through && !TalkFeed.pending(item),
-    );
-    if (next >= 0 && feed.items[next].seq > through + 1) return false;
+    // TranscriptLayout.newAt skips outgoing rows and may fold the first
+    // agent item into an earlier run. Check the whole path to that item.
+    var previous = through;
+    for (final item in feed.items) {
+      if (item.seq <= through) continue;
+      if (TalkFeed.pending(item)) break;
+      if (item.seq > previous + 1 && !feed.reaches(seq: previous)) {
+        return false;
+      }
+      if (item.kind != 'user') break;
+      previous = item.seq;
+    }
     if (widget.unread!.unreadOf(feed.chat) > 0 &&
         !feed.items.any((item) => item.seq > through && item.countsAsUnread)) {
       return false;
