@@ -211,6 +211,21 @@ void main() {
     return provider;
   }
 
+  void expectChatDialog(WidgetTester tester, Finder form) {
+    final window = Offset.zero & tester.view.physicalSize;
+    final bounds = tester.getRect(form);
+    expect(bounds.center, window.center);
+    expect(bounds.width, lessThanOrEqualTo(420));
+    expect(bounds.height, lessThan(window.height));
+    expect(
+      find
+          .descendant(of: form, matching: find.byType(CloseButton))
+          .hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.byKey(deskSidebarKey).hitTestable(), findsNothing);
+  }
+
   Future<List<Color>?> paintedAt(
     WidgetTester tester,
     Key capture,
@@ -940,8 +955,8 @@ void main() {
       expect(inChat(find.byTooltip('Settings')), findsOneWidget);
       await tester.tap(inChat(find.text('First chat')));
       await tester.pumpAndSettle();
-      expect(find.byType(ChatProfileScreen), findsOneWidget);
-      await tester.tap(find.byTooltip('Back'));
+      expectChatDialog(tester, find.byType(ChatProfileScreen));
+      await tester.tap(find.byType(CloseButton));
       await tester.pumpAndSettle();
       expectSelected('first');
       expect(find.text('Reply from first', findRichText: true), findsOneWidget);
@@ -1614,6 +1629,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final setup = find.byType(NewChatScreen);
+    expectChatDialog(tester, setup);
     final model = find.descendant(of: setup, matching: find.text('Deep model'));
     expect(model, findsOneWidget);
     tester.view.physicalSize = const Size(740, 560);
@@ -1700,6 +1716,26 @@ void main() {
       if (fromProfile) {
         await tester.tap(find.byTooltip('Settings'));
         await tester.pumpAndSettle();
+        final profile = find.byType(ChatProfileScreen);
+        final child = find.descendant(of: profile, matching: childRow);
+        await tester.scrollUntilVisible(
+          child,
+          300,
+          scrollable: find
+              .descendant(of: profile, matching: find.byType(Scrollable))
+              .first,
+        );
+        await tester.tap(child);
+        await tester.pumpAndSettle();
+        expect(profile, findsNothing);
+        expect(tester.widget<ChatScreen>(detail).chat, 'child');
+        expect(parentRow.hitTestable(), findsOneWidget);
+        await tester.tap(find.byTooltip('Back'));
+        await tester.pumpAndSettle();
+        expect(tester.widget<ChatScreen>(detail).chat, 'parent');
+
+        await tester.tap(find.byTooltip('Settings'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Subchat'));
       } else {
         expect(childRow.hitTestable(), findsOneWidget);
@@ -1729,6 +1765,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final setup = find.byType(NewChatScreen);
+      expectChatDialog(tester, setup);
       expect(tester.widget<NewChatScreen>(setup).parent, 'parent');
       await tester.tap(find.text('Model'));
       await tester.pumpAndSettle();

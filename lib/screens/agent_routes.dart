@@ -4,11 +4,35 @@ import 'package:flutter/material.dart';
 
 import 'package:caldo_worker/models/task.dart';
 import '../services/agents.dart';
+import '../theme/app_theme.dart';
+import '../utils/platform.dart';
+import '../widgets/popups.dart';
 import 'chat_screen.dart';
 import 'new_chat_screen.dart';
 
 Future<void> openChat(BuildContext context, String chat) =>
     Navigator.of(context).push(AgentChatRoute(chat));
+
+/// Keep the chat and its list visible behind the form, even when opened
+/// from the conversation pane's own navigator.
+Future<T?> showChatDialog<T>(BuildContext context, Widget child) =>
+    showAppDialog<T>(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: AppTheme.of(context).bg,
+        constraints: const BoxConstraints(maxWidth: 420, maxHeight: 720),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
+    );
+
+Future<void> openNewChat(BuildContext context, NewChatScreen form) => onDesktop
+    ? showChatDialog<void>(context, form)
+    : Navigator.of(
+        context,
+        rootNavigator: true,
+      ).push(MaterialPageRoute<void>(builder: (_) => form));
 
 /// Drives the chat's page slide with the finger until release.
 class AgentChatRoute extends MaterialPageRoute<void> {
@@ -131,15 +155,10 @@ Future<void> sendToAgent(
   List<Attachment> files, {
   String draft = '',
 }) {
-  if (chat != null) {
-    final words = Agents.instance.draftOf(chat);
-    if (words.value.trim().isEmpty) words.value = draft;
+  if (chat == null) {
+    return openNewChat(context, NewChatScreen(draft: draft, files: files));
   }
-  return Navigator.of(context).push(
-    chat == null
-        ? MaterialPageRoute<void>(
-            builder: (_) => NewChatScreen(draft: draft, files: files),
-          )
-        : AgentChatRoute(chat, files: files),
-  );
+  final words = Agents.instance.draftOf(chat);
+  if (words.value.trim().isEmpty) words.value = draft;
+  return Navigator.of(context).push(AgentChatRoute(chat, files: files));
 }

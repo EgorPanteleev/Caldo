@@ -5,7 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../l10n/strings.dart';
-import 'package:caldo_worker/models/chat_context.dart' show bigContext, roughTokens;
+import 'package:caldo_worker/models/chat_context.dart'
+    show bigContext, roughTokens;
 import 'package:caldo_worker/models/context_file.dart' show isCaldoProjectInfo;
 import '../models/task_list.dart';
 import '../services/agents.dart';
@@ -25,6 +26,7 @@ import '../widgets/surface_places.dart';
 import 'agent_chat_widgets.dart';
 import 'agent_form_controls.dart';
 import 'agent_labels.dart';
+import 'agent_routes.dart' show openNewChat;
 import 'chat_subscriptions.dart';
 import 'new_chat_screen.dart';
 

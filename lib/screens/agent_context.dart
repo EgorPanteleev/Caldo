@@ -7,10 +7,9 @@ Future<void> openChatContext(BuildContext context, Chat chat) => Navigator.of(
 /// A new chat in [project] with a draft asking for a shorter project summary.
 Future<void> briefProject(BuildContext context, AgentProject project) {
   final now = Agents.instance.project(project.id) ?? project;
-  return Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => NewChatScreen(project: now.id, draft: briefMessage(now)),
-    ),
+  return openNewChat(
+    context,
+    NewChatScreen(project: now.id, draft: briefMessage(now)),
   );
 }
 

@@ -11,6 +11,7 @@ import 'package:caldo_worker/models/task.dart' show Attachment;
 import '../services/account.dart';
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
+import '../utils/platform.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
 import '../widgets/glass.dart';
@@ -34,6 +35,8 @@ export 'chat_screen.dart' show ChatProfileScreen, ChatScreen, LaterList;
 export 'chat_terminal.dart' show TermCleaner, TermSwipe;
 export 'chat_subscriptions.dart' show SubscriptionScreen;
 export 'new_chat_screen.dart' show NewChatScreen;
+
+enum _ChatAction { newChat, subchat, pin, mute, delete }
 
 const agentsDividerKey = Key('agents-pane-divider');
 
@@ -236,8 +239,7 @@ class AgentsScreenState extends State<AgentsScreen> {
   }
 
   /// Pinned all, unless all are already, which lets them go.
-  Future<void> _pinPicked() async {
-    final chats = _pickedChats;
+  Future<void> _pin(List<Chat> chats) async {
     final pinned = !chats.every((c) => c.pinned);
     _drop();
     try {
@@ -248,8 +250,7 @@ class AgentsScreenState extends State<AgentsScreen> {
   }
 
   /// Muted all, unless all are already, which lets them be heard again.
-  Future<void> _mutePicked() async {
-    final chats = _pickedChats;
+  Future<void> _mute(List<Chat> chats) async {
     final muted = !chats.every((c) => c.muted);
     _drop();
     try {
@@ -269,13 +270,16 @@ class AgentsScreenState extends State<AgentsScreen> {
     }
   }
 
-  Future<void> _deletePicked() async {
+  Future<void> _delete(List<Chat> chats) async {
     final s = S.of(context);
-    final ids = [..._picked];
+    final ids = [for (final chat in chats) chat.id];
+    final target = onDesktop && chats.length == 1 ? chats.single : null;
     // Those that go with them, not picked themselves.
-    final subchats = {
+    final gone = {
+      ...ids,
       for (final id in ids) ..._agents.subchatsOf(id).map((c) => c.id),
-    }.difference(ids.toSet()).length;
+    };
+    final subchats = gone.length - ids.length;
     final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -284,10 +288,25 @@ class AgentsScreenState extends State<AgentsScreen> {
               ? s.deleteChatQuestion
               : s.deleteChatsQuestion(ids.length),
         ),
-        content: Text(
-          subchats == 0
-              ? s.cannotBeUndone
-              : '${s.deleteChatSubchats(subchats)} ${s.cannotBeUndone}',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (target != null) ...[
+              Text(
+                target.name.isEmpty ? unnamedChatLabel(target) : target.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+            ],
+            Text(
+              subchats == 0
+                  ? s.cannotBeUndone
+                  : '${s.deleteChatSubchats(subchats)} ${s.cannotBeUndone}',
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -305,6 +324,11 @@ class AgentsScreenState extends State<AgentsScreen> {
     _drop();
     try {
       await _agents.removeAll(ids);
+      if (mounted && gone.contains(_openedChat)) {
+        _chatPane.currentState?.popUntil(
+          (route) => route is! AgentChatRoute || !gone.contains(route.chat),
+        );
+      }
     } catch (e) {
       _failed(e);
     }
@@ -377,44 +401,100 @@ class AgentsScreenState extends State<AgentsScreen> {
     ),
   );
 
+  bool get _canStart => _agents.signedIn && _agents.workers.isNotEmpty;
+
   void _new({String? parent}) {
-    if (!_agents.signedIn || _agents.workers.isEmpty) return;
+    if (!_canStart) return;
     // The main navigator keeps the desktop layout while a form is open.
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            NewChatScreen(parent: parent, showCreatedChat: _showCreatedChat),
-      ),
+    openNewChat(
+      context,
+      NewChatScreen(parent: parent, showCreatedChat: _showCreatedChat),
     );
   }
 
   Future<void> _chatMenu(Chat chat, Offset at) async {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
-    final chosen = await showAppMenu<bool>(
+    PopupMenuItem<_ChatAction> item(
+      _ChatAction action,
+      IconData icon,
+      String label, {
+      bool enabled = true,
+    }) {
+      final colour = action == _ChatAction.delete ? AppColors.danger : null;
+      return PopupMenuItem(
+        value: action,
+        enabled: enabled,
+        height: 36,
+        child: Row(
+          children: [
+            Icon(icon, size: 17, color: enabled ? colour ?? p.muted : p.faint),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: enabled ? colour ?? p.text : p.faint,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final chosen = await showAppMenu<_ChatAction>(
       context: context,
       position: RelativeRect.fromRect(
         overlay.globalToLocal(at) & Size.zero,
         Offset.zero & overlay.size,
       ),
       items: [
-        PopupMenuItem(
-          value: true,
-          enabled: _agents.canStartSubchat(chat),
-          child: Row(
-            children: [
-              const Icon(Icons.add_rounded, size: 18),
-              const SizedBox(width: 10),
-              Text(S.of(context).newSubchat),
-            ],
-          ),
+        item(
+          _ChatAction.newChat,
+          Icons.add_rounded,
+          s.newChat,
+          enabled: _canStart,
         ),
+        item(
+          _ChatAction.subchat,
+          Icons.subdirectory_arrow_right_rounded,
+          s.newSubchat,
+          enabled: _agents.canStartSubchat(chat),
+        ),
+        const PopupMenuDivider(height: 9),
+        item(
+          _ChatAction.pin,
+          chat.pinned ? Icons.push_pin : Icons.push_pin_outlined,
+          chat.pinned ? s.chatUnpin : s.chatPin,
+        ),
+        item(
+          _ChatAction.mute,
+          chat.muted
+              ? Icons.notifications_active_outlined
+              : Icons.notifications_off_outlined,
+          chat.muted ? s.chatUnmute : s.chatMute,
+        ),
+        item(_ChatAction.delete, Icons.delete_outline_rounded, s.delete),
       ],
     );
-    if (chosen != true || !mounted) return;
-    final parent = _agents.chat(chat.id);
-    if (parent != null && _agents.canStartSubchat(parent)) {
-      _new(parent: parent.id);
+    if (!mounted || chosen == null) return;
+    final current = _agents.chat(chat.id);
+    if (current == null) return;
+    switch (chosen) {
+      case _ChatAction.newChat:
+        _new();
+      case _ChatAction.subchat:
+        if (_agents.canStartSubchat(current)) _new(parent: current.id);
+      case _ChatAction.pin:
+        await _pin([chat]);
+      case _ChatAction.mute:
+        await _mute([chat]);
+      case _ChatAction.delete:
+        await _delete([current]);
     }
   }
 
@@ -454,7 +534,6 @@ class AgentsScreenState extends State<AgentsScreen> {
     final s = S.of(context);
     final p = AppTheme.of(context);
     _rememberList();
-    final canStart = _agents.signedIn && _agents.workers.isNotEmpty;
     final wide = Desk.wideOf(context);
     final listInset = wide
         ? EdgeInsetsDirectional.only(
@@ -462,7 +541,7 @@ class AgentsScreenState extends State<AgentsScreen> {
             end: _dividerWidth,
           )
         : EdgeInsetsDirectional.zero;
-    _lendPlus(lend: canStart && !wide && _picked.isEmpty);
+    _lendPlus(lend: _canStart && !wide && _picked.isEmpty);
     final only = _agents.project(_only);
     final rows = _rowsOf(only?.id);
     final hasOlder = _agents.hasOlderChats(project: only?.id);
@@ -550,7 +629,9 @@ class AgentsScreenState extends State<AgentsScreen> {
               picking: _picked.isNotEmpty,
               picked: _picked.contains(chat.id),
               onPick: () => _pick(chat),
-              onMenu: wide ? (at) => _chatMenu(chat, at) : null,
+              onMenu: onDesktop && _picked.isEmpty
+                  ? (at) => _chatMenu(chat, at)
+                  : null,
             );
             return KeyedSubtree(
               key: ValueKey(chat.id),
@@ -596,25 +677,25 @@ class AgentsScreenState extends State<AgentsScreen> {
               IconButton(
                 icon: Icon(Icons.push_pin, color: p.muted),
                 tooltip: s.chatUnpin,
-                onPressed: _pinPicked,
+                onPressed: () => _pin(picked),
               )
             else
               IconButton(
                 icon: Icon(Icons.push_pin_outlined, color: p.muted),
                 tooltip: s.chatPin,
-                onPressed: _pinPicked,
+                onPressed: () => _pin(picked),
               ),
             if (picked.every((c) => c.muted))
               IconButton(
                 icon: Icon(Icons.notifications_active_outlined, color: p.muted),
                 tooltip: s.chatUnmute,
-                onPressed: _mutePicked,
+                onPressed: () => _mute(picked),
               )
             else
               IconButton(
                 icon: Icon(Icons.notifications_off_outlined, color: p.muted),
                 tooltip: s.chatMute,
-                onPressed: _mutePicked,
+                onPressed: () => _mute(picked),
               ),
             if (picked.any((c) => c.live))
               IconButton(
@@ -625,7 +706,7 @@ class AgentsScreenState extends State<AgentsScreen> {
             IconButton(
               icon: Icon(Icons.delete_outline_rounded, color: p.muted),
               tooltip: s.delete,
-              onPressed: _deletePicked,
+              onPressed: () => _delete(picked),
             ),
             const SizedBox(width: 6),
           ];
@@ -668,7 +749,7 @@ class AgentsScreenState extends State<AgentsScreen> {
             tooltip: s.agentRoles,
             onPressed: () => openRoles(context),
           ),
-        if (canStart && wide)
+        if (_canStart && wide)
           IconButton(
             icon: Icon(Icons.add, color: p.muted),
             tooltip: s.newChat,
