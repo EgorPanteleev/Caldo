@@ -310,7 +310,7 @@ class AgentRole {
 /// What chats are about, written here once: a name, a colour the list
 /// wears its chats in, the words its agents are told — the user's
 /// [instructions], and the info its agents keep ([context]) — and the
-/// folders on a worker they work on ([sources], from `~`). Projects sit side
+/// repositories and named folders they work on ([sources]). Projects sit side
 /// by side, none under another: what a piece of the work needs to be told of
 /// the whole is the task's to say (a subtask is told its parents'). A chat
 /// keeps a copy of all that as it began ([Agents.snapshotOf]).
@@ -401,6 +401,16 @@ class AgentWorker {
   final String? home;
   final List<AgentKind> agents;
   final List<String> dirs;
+
+  /// The exact sources verified on the last project sync. No local paths
+  /// are needed to decide whether to offer setup on this computer.
+  final Map<String, List<String>>? projectSources;
+
+  bool configured(AgentProject project) {
+    final sources = projectSources?[project.id];
+    return sources != null && sources.toSet().containsAll(project.sources);
+  }
+
   final DateTime seenAt;
   final WorkerResources? _resources;
 
@@ -409,6 +419,7 @@ class AgentWorker {
     required this.name,
     required this.agents,
     required this.dirs,
+    this.projectSources,
     required this.seenAt,
     this.home,
     WorkerResources? resources,
@@ -422,6 +433,14 @@ class AgentWorker {
 
   factory AgentWorker.fromJson(Map json) {
     final seenAt = DateTime.parse(json['seen_at'] as String);
+    // Scoped workers publish capabilities separately from the server's
+    // heartbeat timestamp. Always verify the actual paths at launch.
+    bool recent(String stamp) {
+      final time = DateTime.tryParse(stamp);
+      return time != null &&
+          time.difference(seenAt).abs() < const Duration(seconds: 90);
+    }
+
     return AgentWorker(
       id: json['id'] as String,
       name: json['name'] as String,
@@ -431,6 +450,18 @@ class AgentWorker {
           AgentKind.fromJson(a as Map),
       ],
       dirs: _strings(json['dirs']),
+      projectSources: switch (json['resources']) {
+        {
+          'project_sources': final Map projects,
+          'sampled_at': final String stamp,
+        }
+            when recent(stamp) =>
+          {
+            for (final entry in projects.entries)
+              '${entry.key}': _strings(entry.value),
+          },
+        _ => null,
+      },
       seenAt: seenAt.toLocal(),
       resources: WorkerResources._fromHeartbeat(json['resources'], seenAt),
     );

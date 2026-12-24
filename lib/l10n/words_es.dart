@@ -885,9 +885,15 @@ const Map<String, Object> es = {
   'projectColour': "Color",
   'projectContextHint':
       "Lo que todo chat en él debe saber: qué es, cómo trabajar en él, qué no tocar.",
-  'projectSources': "Carpetas",
+  'projectSources': "Repositorios y carpetas",
   'projectSourcesHint':
-      "Carpetas del ordenador, como ~/dev/src/Caldo. Cada chat recibe un repositorio git como worktree en una rama propia; cualquier otra carpeta se comparte tal cual.",
+      "Escribe una URL de Git (HTTPS o SSH) o un nombre de carpeta local por línea. Elige las rutas una vez por equipo al iniciar un chat. Los chats comparten las carpetas sin Git.",
+  'invalidSource':
+      "Usa una URL de Git sin credenciales o un nombre de carpeta sin ruta.",
+  'workerFolders': "Carpetas en cada equipo",
+  'useCheckout': "Usar copia existente",
+  'cloneRepo': "Clonar",
+  'useRemote': "Usar URL",
   'projectAddSource': "Añadir carpeta",
   'deleteProjectQuestion': "¿Eliminar este proyecto?",
   'deleteProjectHint':

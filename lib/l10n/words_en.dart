@@ -859,9 +859,15 @@ const Map<String, Object> en = {
   'projectColour': "Colour",
   'projectContextHint':
       "What every chat in it should know: what it is, how to work on it, what to leave alone.",
-  'projectSources': "Folders",
+  'projectSources': "Repositories and folders",
   'projectSourcesHint':
-      "Folders on the computer, like ~/dev/src/Caldo. A git repository is given to each chat as a worktree on a branch of its own; any other folder is shared as it is.",
+      "Enter one HTTPS or SSH Git URL or local folder name per line. Choose paths once per computer when starting a chat. Chats share non-Git folders directly.",
+  'invalidSource':
+      "Use a Git URL without credentials or a folder name without a path.",
+  'workerFolders': "Folders on each computer",
+  'useCheckout': "Use existing",
+  'cloneRepo': "Clone",
+  'useRemote': "Use URL",
   'projectAddSource': "Add folder",
   'deleteProjectQuestion': "Delete this project?",
   'deleteProjectHint': "Chats begun in it keep what they were told.",

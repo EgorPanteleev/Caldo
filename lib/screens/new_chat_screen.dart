@@ -28,6 +28,7 @@ import 'agent_routes.dart';
 import 'chat_model_picker.dart';
 import 'chat_rows.dart';
 import 'chat_terminal.dart';
+import 'project_folders.dart';
 
 /// The choices for a new chat, and the last ones made, which the next
 /// starts from. Given [tasks], it starts one chat for each of them instead,
@@ -406,9 +407,27 @@ class _NewChatScreenState extends State<NewChatScreen> {
         widget.parent != null && parent == null) {
       return setState(() => _starting = false);
     }
+    final project = _agents.project(parent?.projectId ?? _project);
+    if (parent == null && project != null && project.sources.isNotEmpty) {
+      final ready = await setupProjectFolders(
+        context,
+        _w!,
+        project,
+        creating: true,
+      );
+      if (!mounted) return;
+      if (!ready ||
+          _worker != worker ||
+          _project != project.id ||
+          _kind?.id != kind.id) {
+        return setState(() => _starting = false);
+      }
+    }
     final (cols, rows) = TerminalFont.fit(MediaQuery.sizeOf(context), font);
     final account = _account;
-    if (_forTasks) return _startEach(kind, worker, cols, rows, account);
+    if (_forTasks) {
+      return _startEach(kind, worker, cols, rows, account, project);
+    }
     final plugins = _plugins;
     try {
       final chat = await _agents.start(
@@ -418,7 +437,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
         effort: _effort,
         // A subchat is listed with its parent's project, and works in its
         // parent's folder, which its worker finds.
-        project: _agents.project(parent?.projectId ?? _project),
+        project: project,
         ownFolder: parent == null,
         parent: parent?.id,
         permission: _permission,
@@ -476,6 +495,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     int cols,
     int rows,
     String? account,
+    AgentProject? project,
   ) async {
     final s = S.of(context);
     final navigator = Navigator.of(context);
@@ -505,7 +525,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
           title: task.title.trim(),
           model: _model,
           effort: _effort,
-          project: _agents.project(_project),
+          project: project,
           ownFolder: true,
           permission: _permission,
           plugins: plugins == null || setEquals(plugins, {...kind.pluginsOn})

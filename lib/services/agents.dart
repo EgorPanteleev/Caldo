@@ -13,6 +13,7 @@ import '../db/task_dispatch.dart';
 import '../l10n/strings.dart';
 import 'package:caldo_worker/mcp/subscriptions.dart' show Subscription;
 import '../models/agent_catalog.dart';
+import '../models/project_sources.dart';
 import 'package:caldo_worker/models/chat_context.dart';
 import 'package:caldo_worker/models/context_file.dart';
 import '../models/failed_chat_reply.dart';
@@ -1374,10 +1375,7 @@ class Agents extends ChangeNotifier {
       'colour': project.colour,
       if (parts.instructions.isNotEmpty) 'instructions': parts.instructions,
       'context': parts.sections,
-      'sources': {
-        for (final s in project.sources)
-          if (s.trim().isNotEmpty) s.trim(),
-      }.toList(),
+      'sources': ProjectSources.of(project),
     };
   }
 
@@ -1746,15 +1744,38 @@ class Agents extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<List<ProjectFolder>> projectFolders(
+    String worker,
+    AgentProject project, {
+    Map<String, Object?>? choices,
+  }) async {
+    final row = await _askWorker(
+      worker,
+      ProjectSources.request(project, choices: choices),
+      timeout: choices == null
+          ? const Duration(seconds: 30)
+          : const Duration(minutes: 12),
+    );
+    return ProjectFolder.decode(project, row['files']);
+  }
+
   /// The `CLAUDE.md` and memory files on [worker] for [project]'s folders,
   /// offered as starting material for project info.
   Future<List<ContextFile>> readContext(
     String worker,
     AgentProject project,
   ) async {
+    final mapped =
+        this.worker(worker)?.projectSources != null ||
+        project.sources.any((s) => !ProjectSources.legacy(s));
     final row = await _askWorker(worker, {
       'kind': 'read',
-      'sources': snapshotOf(project)['sources'],
+      'sources': mapped
+          ? [
+              for (final folder in await projectFolders(worker, project))
+                if (folder.ready) folder.path,
+            ]
+          : ProjectSources.of(project),
     });
     return [
       for (final f in row['files'] as List? ?? const [])
@@ -1767,8 +1788,9 @@ class Agents extends ChangeNotifier {
   /// accounts are. Throws a [TimeoutException] if it doesn't answer.
   Future<Map<String, dynamic>> _askWorker(
     String worker,
-    Map<String, Object?> fields,
-  ) async {
+    Map<String, Object?> fields, {
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
     final client = _client!;
     final ask = await client
         .from('agent_context_asks')
@@ -1779,9 +1801,13 @@ class Agents extends ChangeNotifier {
     try {
       // Answered in well under a second by a worker that is there; one
       // whose realtime dropped it finds it at its next look, 15s on.
-      final until = DateTime.now().add(const Duration(seconds: 30));
+      final until = DateTime.now().add(timeout);
       while (DateTime.now().isBefore(until)) {
-        await Future<void>.delayed(const Duration(milliseconds: 250));
+        await Future<void>.delayed(
+          timeout > const Duration(minutes: 1)
+              ? const Duration(seconds: 1)
+              : const Duration(milliseconds: 250),
+        );
         final row = await client
             .from('agent_context_asks')
             .select('files, error, done_at')
