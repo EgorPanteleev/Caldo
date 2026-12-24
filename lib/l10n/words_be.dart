@@ -687,6 +687,7 @@ const Map<String, Object> be = {
   'chatWaiting': "Чакае сваю задачу",
   'chatStartNow': "Пачаць зараз",
   'chatSending': "Адпраўка…",
+  'chatUploading': "Запампоўка {current}/{total}…",
   'chatMessageQueued': "Паведамленне ў чарзе",
   'chatStartRequested': "Запускаецца…",
   'chatStartRequestFailed': "Не ўдалося паставіць запуск у чаргу",

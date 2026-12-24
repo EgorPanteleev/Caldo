@@ -256,8 +256,27 @@ class ChatComposer extends StatelessWidget {
             ),
           );
         }
-        final stop =
-            (onStop != null || stopping || starting || sending) && !ready;
+        // Uploading a file alone doesn't give the worker a turn to stop.
+        if (sending && onStop == null && !stopping) {
+          return ChatSendSurface(
+            flush: flush,
+            child: SizedBox.square(
+              dimension: _buttonSize,
+              child: Center(
+                child: MediaQuery.disableAnimationsOf(context)
+                    ? const Icon(Icons.cloud_upload_outlined)
+                    : SizedBox.square(
+                        dimension: 21,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          semanticsLabel: status ?? s.chatSending,
+                        ),
+                      ),
+              ),
+            ),
+          );
+        }
+        final stop = (onStop != null || stopping || starting) && !ready;
         final emphasized = ready && !stop;
         final later = onLater != null && emphasized && written
             ? () {

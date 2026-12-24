@@ -21,13 +21,12 @@ class ChatUploads {
   List<Map<String, Object?>> references(String chat, List<Attachment> files) =>
       [
         for (final file in files)
-          if (fileOf(file) != null)
-            {
-              'key': key(chat, file),
-              'name': file.name,
-              'mime': file.mime,
-              'size': file.size,
-            },
+          {
+            'key': key(chat, file),
+            'name': file.name,
+            'mime': file.mime,
+            'size': file.size,
+          },
       ];
 
   Future<void> remember(
@@ -50,6 +49,7 @@ class ChatUploads {
     String chat,
     List<Attachment> files, {
     Future<void>? copies,
+    void Function(int completed)? onUploaded,
   }) async {
     if (files.isEmpty) return const [];
     final user = client.auth.currentUser?.id;
@@ -58,7 +58,7 @@ class ChatUploads {
       final uploaded = <Map<String, Object?>>[];
       for (final attachment in files) {
         final file = fileOf(attachment);
-        if (file == null) continue;
+        if (file == null) throw StateError('The attachment is unavailable.');
         if (client.auth.currentUser?.id != user) {
           throw StateError('The account changed.');
         }
@@ -73,6 +73,7 @@ class ChatUploads {
             upsert: true,
           ),
         );
+        onUploaded?.call(uploaded.length);
       }
       return uploaded;
     } finally {

@@ -660,6 +660,7 @@ const Map<String, Object> nl = {
   'chatWaiting': "Wacht op zijn taak",
   'chatStartNow': "Nu starten",
   'chatSending': "Wordt verzonden…",
+  'chatUploading': "Uploaden {current}/{total}…",
   'chatMessageQueued': "Bericht in wachtrij",
   'chatStartRequested': "Starten…",
   'chatStartRequestFailed': "Start kon niet in de wachtrij worden gezet",

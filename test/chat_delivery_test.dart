@@ -27,6 +27,7 @@ class _Uploads extends ChatUploads {
     String chat,
     List<Attachment> files, {
     Future<void>? copies,
+    void Function(int completed)? onUploaded,
   }) async {
     if (++uploads == 1) throw StateError('Upload failed after staging');
     return [
@@ -110,6 +111,23 @@ void main() {
     },
   );
 
+  test(
+    'an unavailable attachment fails the batch instead of being omitted',
+    () async {
+      final client = SupabaseClient('https://example.invalid', 'anon');
+      addTearDown(client.dispose);
+      final uploads = ChatUploads((_) => null, ChatPhotos.instance);
+      const files = [
+        Attachment(file: 'picked/a.mp4', name: 'a.mp4', mime: 'video/mp4'),
+      ];
+      expect(uploads.references('chat', files).single['name'], 'a.mp4');
+      await expectLater(
+        uploads.upload(client, 'chat', files),
+        throwsStateError,
+      );
+    },
+  );
+
   test('an opening retry waits for cleanup and keeps its ID', () async {
     final writes = <Map>[];
     final client = SupabaseClient(
@@ -180,7 +198,7 @@ void main() {
         ),
         before: mark,
         firstTitle: 'caption',
-        prepare: () => upload.future,
+        prepare: (_) => upload.future,
       );
       final failure = expectLater(failed, throwsStateError);
       final next = queue.send(
@@ -240,17 +258,28 @@ void main() {
           kind: 'line',
           key: 'pending',
           data: 'text',
+          files: [
+            {'key': 'chat/photo'},
+          ],
         ),
         firstTitle: 'text',
-        prepare: () async {
+        prepare: (_) async {
           prepared = true;
           return [];
         },
       );
       final failure = expectLater(sent, throwsStateError);
       expect(queue.firstTitle('chat'), 'text');
+      expect(queue.uploadOf('chat'), (completed: 0, total: 1));
       current = null;
       queue.retireOtherAccounts();
+      current = client;
+      expect(queue.uploadOf('chat'), isNull);
+      final reopened = TalkFeed.held('chat', const []);
+      addTearDown(reopened.dispose);
+      queue.replay('chat', reopened);
+      expect(reopened.items, isEmpty);
+      current = null;
       ready.complete();
       await failure;
       current = client;

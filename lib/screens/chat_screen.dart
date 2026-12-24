@@ -1538,6 +1538,7 @@ class _ChatScreenState extends State<ChatScreen> {
         final send = chat != null && !_turnActive(state)
             ? _agents.sendStatus(chat)
             : null;
+        final upload = chatUploadLabel(s, widget.chat);
         return ChatComposer(
           key: _composerKey,
           inputKey: _inputKey,
@@ -1600,11 +1601,12 @@ class _ChatScreenState extends State<ChatScreen> {
               : null,
           status: stopping
               ? s.chatStopping
-              : starting
-              ? s.chatStartRequested
-              : _sending || send != null || _turnActive(state)
-              ? s.chatRunning
-              : null,
+              : upload ??
+                    (starting
+                        ? s.chatStartRequested
+                        : send != null || _turnActive(state)
+                        ? s.chatRunning
+                        : null),
           stopping: stopping,
           starting: starting && !stopping,
           // A pending opening can be stopped even when its worker is away.

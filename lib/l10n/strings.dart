@@ -442,6 +442,8 @@ class S {
   String get chatRetrySend => _word('chatRetrySend');
   String get chatSendFailed => _word('chatSendFailed');
   String get chatSending => _word('chatSending');
+  String chatUploading(int current, int total) =>
+      _fill('chatUploading', {'current': current, 'total': total});
   String get chatMessageQueued => _word('chatMessageQueued');
   String get chatOther => _word('chatOther');
   String get chatMessage => _word('chatMessage');
