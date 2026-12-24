@@ -1005,7 +1005,10 @@ class _ProjectRail extends StatelessWidget {
             Expanded(
               child: ListView.builder(
                 primary: false,
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Desk.sidebarInset,
+                  vertical: 8,
+                ),
                 itemCount: projects.length + 2,
                 itemBuilder: (context, index) {
                   if (index == 0) {
@@ -1071,7 +1074,7 @@ class _ProjectButton extends StatelessWidget {
     final p = AppTheme.of(context);
     final active = selected == true;
     final ink = active ? p.text : p.muted;
-    final radius = BorderRadius.circular(16);
+    const radius = Desk.sidebarRadius;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Stack(

@@ -28,8 +28,10 @@ class Desk extends InheritedWidget {
   static const breakpoint = 900.0;
 
   /// The menu covers the project column exactly, leaving chats in place.
-  static const sidebar = 82.0;
+  static const sidebar = 72.0;
   static const sidebarGap = 4.0;
+  static const sidebarInset = 5.0;
+  static const sidebarRadius = BorderRadius.all(Radius.circular(16));
 
   /// The width of what stands down the right: the calendar's day, and a
   /// task's form. One width for both, so the form covers the day exactly

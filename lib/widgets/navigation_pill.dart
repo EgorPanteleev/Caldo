@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../theme/effects.dart';
 import '../theme/look.dart';
 import 'bar_room.dart';
+import 'desk.dart';
 import 'glass.dart';
 import 'navigation_icon.dart';
 import 'navigation_items.dart';
@@ -62,6 +63,67 @@ class NavigationPill extends StatelessWidget {
         ? _isView(page)
         : page == AppScreen.calendar.index;
     final at = tabs.indexWhere((tab) => lit(tab.$1));
+    final track = LayoutBuilder(
+      builder: (context, box) {
+        final extent = (vertical ? box.maxHeight : box.maxWidth) / tabs.length;
+        return Stack(
+          children: [
+            if (at >= 0)
+              AnimatedPositioned(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : tabMotionTime,
+                curve: navigationMotionCurve,
+                left: vertical ? 0 : extent * at,
+                top: vertical ? extent * at : 0,
+                height: vertical ? extent : box.maxHeight,
+                width: vertical ? box.maxWidth : extent,
+                // Its own surface, so it can be given a colour and
+                // effects apart from the bar's. A glass reads its own
+                // copy of the screen, not the shell's: it lies over the
+                // bar, and overlapping filters on one copy draw only one.
+                child: BackdropGroup(
+                  child: SurfaceBox(
+                    surface: vertical
+                        ? Surface.islandSelection
+                        : Surface.selection,
+                    radius: vertical
+                        ? Desk.sidebarRadius
+                        : BorderRadius.circular(BarRoom.pill / 2),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ),
+            Flex(
+              direction: vertical ? Axis.vertical : Axis.horizontal,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (page, item) in tabs)
+                  Expanded(
+                    key: ValueKey(item),
+                    child: _Tab(
+                      item: item,
+                      vertical: vertical,
+                      selected: lit(page),
+                      dot: overdue && late(page),
+                      onTap: () => onSelected(page),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+    if (vertical) {
+      // Draw the same inset tile as the projects under the menu.
+      return SizedBox(
+        width: Desk.sidebar - 2 * Desk.sidebarInset,
+        height: BarRoom.pill * tabs.length,
+        child: track,
+      );
+    }
+
     // Keep a seam of the bar's fill around the picked tab's pill.
     const inset = 1.0;
     final outline = BarRoom.tabOutline(p, Look.current);
@@ -71,59 +133,11 @@ class NavigationPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(BarRoom.pill / 2),
         border: outline == null ? null : Border.fromBorderSide(outline),
       ),
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final extent =
-              (vertical ? box.maxHeight : box.maxWidth) / tabs.length;
-          return Stack(
-            children: [
-              if (at >= 0)
-                AnimatedPositioned(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : tabMotionTime,
-                  curve: navigationMotionCurve,
-                  left: vertical ? 0 : extent * at,
-                  top: vertical ? extent * at : 0,
-                  height: vertical ? extent : box.maxHeight,
-                  width: vertical ? box.maxWidth : extent,
-                  // Its own surface, so it can be given a colour and
-                  // effects apart from the bar's. A glass reads its own
-                  // copy of the screen, not the shell's: it lies over the
-                  // bar, and overlapping filters on one copy draw only one.
-                  child: BackdropGroup(
-                    child: SurfaceBox(
-                      surface: Surface.selection,
-                      radius: BorderRadius.circular(BarRoom.pill / 2),
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-                ),
-              Flex(
-                direction: vertical ? Axis.vertical : Axis.horizontal,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (page, item) in tabs)
-                    Expanded(
-                      key: ValueKey(item),
-                      child: _Tab(
-                        item: item,
-                        vertical: vertical,
-                        selected: lit(page),
-                        dot: overdue && late(page),
-                        onTap: () => onSelected(page),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          );
-        },
-      ),
+      child: track,
     );
     // Solid as built; given a blur, it reads the shell's one copy of the
     // screen, as the plus and the screens' heads do.
-    final bar = sharingCopy(
+    return sharingCopy(
       context,
       SurfaceBox(
         surface: Surface.bar,
@@ -131,12 +145,6 @@ class NavigationPill extends StatelessWidget {
         colour: BarRoom.tint(p),
         child: pill,
       ),
-    );
-    if (!vertical) return bar;
-    return SizedBox(
-      width: BarRoom.pill,
-      height: BarRoom.pill * tabs.length,
-      child: bar,
     );
   }
 }
@@ -220,7 +228,7 @@ class _Tab extends StatelessWidget {
               child: Material(
                 type: MaterialType.transparency,
                 child: InkWell(
-                  customBorder: const StadiumBorder(),
+                  borderRadius: Desk.sidebarRadius,
                   onTap: onTap,
                   child: glyph,
                 ),
