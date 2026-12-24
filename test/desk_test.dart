@@ -7,7 +7,12 @@ import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/agent_chat_widgets.dart'
     show ChatFamilyStrip, ChatListRow;
 import 'package:caldo/screens/agents_screen.dart'
-    show ChatProfileScreen, ChatScreen, NewChatScreen, agentsDividerKey;
+    show
+        ChatProfileScreen,
+        ChatScreen,
+        NewChatScreen,
+        ProjectsScreen,
+        agentsDividerKey;
 import 'package:caldo/screens/board_screen.dart';
 import 'package:caldo/screens/calendar_screen.dart';
 import 'package:caldo/screens/desk_shell.dart';
@@ -259,7 +264,7 @@ void main() {
 
   Finder inSidebar(String text) => find.descendant(
     of: find.byKey(deskSidebarKey),
-    matching: find.text(text),
+    matching: find.byTooltip(text),
   );
 
   Finder inTaskTitles(String text) => find
@@ -282,8 +287,6 @@ void main() {
 
   Finder cardOf(String title) =>
       find.ancestor(of: find.text(title), matching: find.byType(TaskCard));
-
-  Size navigationGlyphSize(Key key) => Size.square(key == tabBarKey ? 24 : 22);
 
   testWidgets('a wide window has the sidebar, and a narrow one the tab bar', (
     tester,
@@ -405,7 +408,7 @@ void main() {
     Future<void> expectCards(Key key, {required bool selected}) async {
       final glyph = inNavigation(key, find.byType(TasksGlyph));
       const size = Size.square(22);
-      expect(tester.getSize(glyph), navigationGlyphSize(key));
+      expect(tester.getSize(glyph), const Size.square(24));
       final palette = AppTheme.of(tester.element(glyph));
       expect(
         tester.widget<TasksGlyph>(glyph).color,
@@ -471,7 +474,7 @@ void main() {
     Future<void> expectCalendar(Key key, {required bool selected}) async {
       final glyph = inNavigation(key, find.byType(CalendarGlyph));
       const size = Size.square(22);
-      expect(tester.getSize(glyph), navigationGlyphSize(key));
+      expect(tester.getSize(glyph), const Size.square(24));
       final palette = AppTheme.of(tester.element(glyph));
       expect(
         tester.widget<CalendarGlyph>(glyph).color,
@@ -531,7 +534,7 @@ void main() {
 
     Future<void> expectPadlock(Key key, {required bool selected}) async {
       final glyph = inNavigation(key, find.byType(VaultGlyph));
-      expect(tester.getSize(glyph), navigationGlyphSize(key));
+      expect(tester.getSize(glyph), const Size.square(24));
       final palette = AppTheme.of(tester.element(glyph));
       expect(
         tester.widget<VaultGlyph>(glyph).color,
@@ -600,7 +603,7 @@ void main() {
 
     Future<void> expectTerminal(Key key, {required bool selected}) async {
       final glyph = inNavigation(key, find.byType(AgentsGlyph));
-      expect(tester.getSize(glyph), navigationGlyphSize(key));
+      expect(tester.getSize(glyph), const Size.square(24));
       final palette = AppTheme.of(tester.element(glyph));
       expect(
         tester.widget<AgentsGlyph>(glyph).color,
@@ -666,7 +669,7 @@ void main() {
       final gear = inNavigation(key, find.byType(SettingsGlyph));
       expect(gear, findsOneWidget);
       const size = Size.square(22);
-      expect(tester.getSize(gear), navigationGlyphSize(key));
+      expect(tester.getSize(gear), const Size.square(24));
       final palette = AppTheme.of(tester.element(gear));
       expect(
         tester.widget<SettingsGlyph>(gear).color,
@@ -869,7 +872,28 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.getRect(sidebar).height, 560);
-      expect(tester.getTopLeft(inSidebar('Tasks')).dy, lessThan(40));
+      expect(
+        find.descendant(of: sidebar, matching: find.byType(Text)),
+        findsNothing,
+      );
+      final pill = find.descendant(
+        of: sidebar,
+        matching: find.byWidgetPredicate(
+          (w) => w is SurfaceBox && w.surface == Surface.bar,
+        ),
+      );
+      expect(tester.getSize(pill), const Size(BarRoom.pill, BarRoom.pill * 5));
+      expect(tester.getCenter(pill), tester.getCenter(sidebar));
+      final selection = find.descendant(
+        of: pill,
+        matching: find.byWidgetPredicate(
+          (w) => w is SurfaceBox && w.surface == Surface.selection,
+        ),
+      );
+      expect(
+        tester.getCenter(selection),
+        tester.getCenter(inSidebar('Agents')),
+      );
       for (final tab in ['Tasks', 'Calendar', 'Vault', 'Agents', 'Settings']) {
         expect(inSidebar(tab).hitTestable(), findsOneWidget);
       }
@@ -963,13 +987,14 @@ void main() {
       expect(tester.widget<ChatListRow>(row('first')).open, isTrue);
       expect(find.byKey(deskSidebarKey).hitTestable(), findsOneWidget);
       expect(row('second').hitTestable(), findsOneWidget);
-      final sidebarSurface = find.descendant(
-        of: sidebar,
+      final projects = find.ancestor(
+        of: find.byTooltip('All projects'),
         matching: find.byWidgetPredicate(
           (w) => w is SurfaceBox && w.surface == Surface.sidebar,
         ),
       );
-      final left = tester.getRect(sidebarSurface).right;
+      expect(tester.getRect(projects).left, tester.getRect(sidebar).right);
+      final left = tester.getRect(projects).right;
       final right = tester.getRect(detail).left;
       final open = tester.getRect(row('first'));
       expect(open.left, left);
@@ -1100,7 +1125,7 @@ void main() {
       Finder rowMaterial(String id) =>
           find.descendant(of: row(id), matching: find.byType(Material)).first;
       final active = tester.getRect(rowMaterial('first'));
-      expect(active.left, tester.getRect(sidebar).right);
+      expect(active.left, tester.getRect(projects).right);
       expect(active.right, tester.getRect(detail).left);
       expect(tester.widget<Material>(rowMaterial('first')).color, highlight);
       expect(
@@ -1315,6 +1340,69 @@ void main() {
       variant: linux,
     );
   }
+
+  testWidgets('the project column filters, scrolls and opens Edit', (
+    tester,
+  ) async {
+    final agents = Agents.instance
+      ..signedInForTest = true
+      ..loaded = true
+      ..projects = [
+        const AgentProject(id: '1', name: 'Caldo', colour: '#A894FF'),
+        for (var i = 2; i <= 15; i++)
+          AgentProject(id: '$i', name: 'Project $i'),
+      ]
+      ..chats = [
+        for (final id in ['1', '2'])
+          Chat(
+            id: id,
+            title: 'Chat $id',
+            projectId: id,
+            agent: 'codex',
+            state: ChatState.ended,
+            updatedAt: DateTime.now(),
+          ),
+      ];
+    addTearDown(() {
+      agents
+        ..signedInForTest = null
+        ..loaded = false
+        ..projects = const []
+        ..chats = const [];
+    });
+    await pumpApp(tester, const Size(Desk.breakpoint, 560));
+    await show(tester, 'Agents');
+    expect(find.byType(IslandTab).hitTestable(), findsNothing);
+    final project = find.byTooltip('Caldo');
+    await tester.tap(project);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Icon>(
+            find.descendant(of: project, matching: find.byType(Icon)),
+          )
+          .color,
+      const Color(0xFFA894FF),
+    );
+    expect(find.widgetWithText(ChatListRow, 'Chat 1'), findsOneWidget);
+    expect(find.widgetWithText(ChatListRow, 'Chat 2'), findsNothing);
+    await tester.drag(project, const Offset(0, -1800));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit projects…'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProjectsScreen), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    tester.view.physicalSize = const Size(480, 800);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Edit projects…'), findsNothing);
+    expect(find.widgetWithText(ChatListRow, 'Chat 2'), findsNothing);
+    await tester.tap(find.widgetWithText(IslandTab, 'All projects'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ChatListRow, 'Chat 2'), findsOneWidget);
+    await drain(tester);
+  }, variant: linux);
 
   testWidgets(
     'the wide Agents scrollbar shows during list interaction and drag',
@@ -1551,7 +1639,7 @@ void main() {
       expect(tester.getRect(divider).left, greaterThan(split.left));
       expect(tester.getRect(paint).right, tester.getRect(divider).right);
 
-      await tester.tap(find.widgetWithText(IslandTab, project.name));
+      await tester.tap(find.byTooltip(project.name));
       await mouse.moveTo(tester.getCenter(list));
       await tester.pumpAndSettle();
       expect(controller.position.maxScrollExtent, 0);
@@ -1565,7 +1653,7 @@ void main() {
         isFalse,
       );
 
-      await tester.tap(find.widgetWithText(IslandTab, 'All projects'));
+      await tester.tap(find.byTooltip('All projects'));
       await tester.pumpAndSettle();
       expect(controller.position.maxScrollExtent, greaterThan(0));
       expect(
@@ -1714,7 +1802,11 @@ void main() {
       await tester.tap(parentRow);
       await tester.pumpAndSettle();
       if (fromProfile) {
-        await tester.tap(find.byTooltip('Settings'));
+        final chatSettings = find.descendant(
+          of: detail,
+          matching: find.byTooltip('Settings'),
+        );
+        await tester.tap(chatSettings);
         await tester.pumpAndSettle();
         final profile = find.byType(ChatProfileScreen);
         final child = find.descendant(of: profile, matching: childRow);
@@ -1734,7 +1826,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.widget<ChatScreen>(detail).chat, 'parent');
 
-        await tester.tap(find.byTooltip('Settings'));
+        await tester.tap(chatSettings);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Subchat'));
       } else {

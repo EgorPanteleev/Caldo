@@ -27,7 +27,7 @@ class Desk extends InheritedWidget {
   static const breakpoint = 900.0;
 
   /// The sidebar's slot in the shell, including its trailing gap.
-  static const sidebar = 164.0;
+  static const sidebar = 82.0;
   static const sidebarGap = 4.0;
 
   /// The width of what stands down the right: the calendar's day, and a

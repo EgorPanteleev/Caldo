@@ -11,6 +11,7 @@ import 'package:caldo_worker/models/task.dart' show Attachment;
 import '../services/account.dart';
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import '../utils/platform.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
@@ -109,7 +110,7 @@ class AgentsScreenState extends State<AgentsScreen> {
     return _visible ??= AgentChatListRows(_family, _folded);
   }
 
-  /// One project's chats listed, or all again: the tabs under the title.
+  /// One project's chats listed, or all again, in either layout.
   void _pickProject(String? id) => setState(() {
     _only = id;
     _picked.clear();
@@ -497,6 +498,7 @@ class AgentsScreenState extends State<AgentsScreen> {
     final p = AppTheme.of(context);
     _rememberList();
     final wide = Desk.wideOf(context);
+    final projectRail = wide && _agents.signedIn;
     final listInset = wide
         ? EdgeInsetsDirectional.only(
             start: widget.sidebarGap,
@@ -691,7 +693,7 @@ class AgentsScreenState extends State<AgentsScreen> {
           : selection;
     } else {
       final actions = <Widget>[
-        if (_agents.signedIn)
+        if (_agents.signedIn && !wide)
           IconButton(
             icon: Icon(Icons.workspaces_outlined, color: p.muted),
             tooltip: s.agentProjects,
@@ -750,7 +752,7 @@ class AgentsScreenState extends State<AgentsScreen> {
           padding: listInset,
           child: DeskColumn(child: head),
         ),
-        below: _agents.signedIn && _agents.projects.isNotEmpty
+        below: !wide && _agents.signedIn && _agents.projects.isNotEmpty
             ? Padding(
                 padding: listInset,
                 child: DeskColumn(
@@ -773,7 +775,9 @@ class AgentsScreenState extends State<AgentsScreen> {
       child: wide
           ? LayoutBuilder(
               builder: (context, box) {
-                final contentWidth = box.maxWidth - listInset.start;
+                final paneWidth =
+                    box.maxWidth - (projectRail ? _ProjectRail.width : 0);
+                final contentWidth = paneWidth - listInset.start;
                 final available = math.max(0.0, contentWidth - _dividerWidth);
                 final minList = math.min(_minChatListWidth, available * 0.4);
                 final maxList = math.max(
@@ -783,7 +787,7 @@ class AgentsScreenState extends State<AgentsScreen> {
                 // Size the visible pane, including the two gutters. Leave
                 // the extra room on very wide screens to the conversation.
                 final defaultWidth =
-                    (box.maxWidth * 0.38).clamp(348.0, 544.0) -
+                    (paneWidth * 0.38).clamp(348.0, 544.0) -
                     listInset.horizontal;
                 final listWidth = (_chatListWidth ?? defaultWidth).clamp(
                   minList,
@@ -817,6 +821,8 @@ class AgentsScreenState extends State<AgentsScreen> {
                 );
                 return Row(
                   children: [
+                    if (projectRail)
+                      _ProjectRail(only: only?.id, onPick: _pickProject),
                     SizedBox(
                       width: listWidth + listInset.horizontal,
                       child: Stack(
@@ -966,6 +972,148 @@ class _ChatListScrollbarState extends State<_ChatListScrollbar>
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The wide layout gives the filters their own scrollable column. Keep
+/// Edit available even before the first project has been created.
+class _ProjectRail extends StatelessWidget {
+  final String? only;
+  final ValueChanged<String?> onPick;
+
+  const _ProjectRail({required this.only, required this.onPick});
+
+  static const width = 82.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    final projects = Agents.instance.projects;
+    return SizedBox(
+      width: width,
+      child: SurfaceBox(
+        surface: Surface.sidebar,
+        child: ListView.builder(
+          primary: false,
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
+          itemCount: projects.length + 2,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return _ProjectButton(
+                icon: Icons.workspaces_outlined,
+                label: s.allGroups,
+                tooltip: s.allProjects,
+                selected: only == null,
+                onTap: () => onPick(null),
+              );
+            }
+            if (index == projects.length + 1) {
+              return _ProjectButton(
+                icon: Icons.edit_outlined,
+                label: s.chatEdit,
+                tooltip: s.editProjects,
+                onTap: () => openProjects(context),
+              );
+            }
+            final project = projects[index - 1];
+            final name = project.name.trim();
+            final selected = only == project.id;
+            return _ProjectButton(
+              icon: selected ? Icons.folder_rounded : Icons.folder_outlined,
+              color: project.colour == null
+                  ? p.text
+                  : agentProjectColour(project),
+              label: name.isEmpty ? s.untitledProject : name,
+              selected: selected,
+              onTap: () => onPick(project.id),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _ProjectButton extends StatelessWidget {
+  final IconData icon;
+  final Color? color;
+  final String label;
+  final String? tooltip;
+  final bool? selected;
+  final VoidCallback onTap;
+
+  const _ProjectButton({
+    required this.icon,
+    this.color,
+    required this.label,
+    this.tooltip,
+    this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.of(context);
+    final active = selected == true;
+    final ink = active ? p.text : p.muted;
+    final radius = BorderRadius.circular(16);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Stack(
+        children: [
+          if (active)
+            Positioned.fill(
+              child: SurfaceBox(
+                surface: Surface.islandSelection,
+                radius: radius,
+                child: const SizedBox.expand(),
+              ),
+            ),
+          Semantics(
+            button: true,
+            selected: selected,
+            child: Tooltip(
+              message: tooltip ?? label,
+              excludeFromSemantics: true,
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  borderRadius: radius,
+                  onTap: onTap,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 3,
+                      vertical: 10,
+                    ),
+                    child: Column(
+                      children: [
+                        Icon(icon, size: 23, color: color ?? ink),
+                        const SizedBox(height: 4),
+                        Text(
+                          label,
+                          maxLines: 2,
+                          textAlign: TextAlign.center,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: ink,
+                            fontSize: 12,
+                            fontWeight: active
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

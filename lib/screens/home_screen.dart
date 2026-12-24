@@ -17,12 +17,12 @@ import '../services/today_widget.dart';
 import '../services/updates.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
-import '../theme/look.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/desk.dart';
 import '../widgets/glass.dart';
 import '../widgets/navigation_icon.dart';
 import '../widgets/navigation_items.dart';
+import '../widgets/navigation_pill.dart';
 import '../widgets/bar_room.dart' show BarFoot, BarRoom;
 import '../widgets/keyboard_gap.dart' show KeyboardGap;
 import '../widgets/selection.dart';
@@ -64,8 +64,6 @@ class HomeScreen extends StatefulWidget {
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
-
-const _tabMotionTime = Duration(milliseconds: 240);
 
 class _HomeScreenState extends State<HomeScreen>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
@@ -266,7 +264,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void initState() {
     super.initState();
-    _tabMotion = AnimationController(vsync: this, duration: _tabMotionTime)
+    _tabMotion = AnimationController(vsync: this, duration: tabMotionTime)
       ..addStatusListener(_tabMotionStatus);
     // After the first frame rather than before it: the answer comes off the
     // network, and nothing on screen should wait for it.
@@ -573,6 +571,7 @@ class _HomeScreenState extends State<HomeScreen>
             child: Row(
               children: [
                 DeskSidebar(
+                  hidden: hidden,
                   index: _index,
                   tasksTab: _tasksTab(hidden),
                   onSelected: _select,
@@ -584,10 +583,44 @@ class _HomeScreenState extends State<HomeScreen>
                       Expanded(
                         child: LayoutBuilder(
                           builder: (context, box) {
-                            final fitsBeside =
-                                box.maxWidth - Desk.sidebarGap - Desk.side >=
-                                _leastBeside;
-                            final beside = panel.isOpen && fitsBeside;
+                            final remaining =
+                                box.maxWidth - Desk.sidebarGap - Desk.side;
+                            Widget page(int i) {
+                              final child = _pages[i];
+                              if (i == AppScreen.calendar.index) {
+                                return Padding(
+                                  padding: sidebarGap,
+                                  child: child,
+                                );
+                              }
+                              // Agents and Settings already have two panes.
+                              // Keep room for both or let the form cover the right.
+                              final split =
+                                  i == _agentsPage ||
+                                  i == AppScreen.values.length;
+                              final fits =
+                                  remaining >=
+                                  (split ? 2 * Desk.side : _leastBeside);
+                              return AnimatedPadding(
+                                // Drop the inset immediately on a resize below the limit.
+                                duration: fits
+                                    ? const Duration(milliseconds: 220)
+                                    : Duration.zero,
+                                curve: Curves.easeOutCubic,
+                                padding:
+                                    EdgeInsets.only(
+                                      right: panel.isOpen && fits
+                                          ? Desk.side
+                                          : 0,
+                                    ).add(
+                                      i == _agentsPage
+                                          ? EdgeInsets.zero
+                                          : sidebarGap,
+                                    ),
+                                child: child,
+                              );
+                            }
+
                             return ClipRect(
                               child: Stack(
                                 children: [
@@ -599,38 +632,7 @@ class _HomeScreenState extends State<HomeScreen>
                                           BarRoom(
                                             height: 0,
                                             foot: _feet[i],
-                                            child: _behind(
-                                              i,
-                                              i == AppScreen.calendar.index
-                                                  ? Padding(
-                                                      padding: sidebarGap,
-                                                      child: _pages[i],
-                                                    )
-                                                  : AnimatedPadding(
-                                                      // Drop the inset immediately
-                                                      // if a resize leaves no room
-                                                      // for content beside the form.
-                                                      duration: fitsBeside
-                                                          ? const Duration(
-                                                              milliseconds: 220,
-                                                            )
-                                                          : Duration.zero,
-                                                      curve:
-                                                          Curves.easeOutCubic,
-                                                      padding:
-                                                          EdgeInsets.only(
-                                                            right: beside
-                                                                ? Desk.side
-                                                                : 0,
-                                                          ).add(
-                                                            i == _agentsPage
-                                                                ? EdgeInsets
-                                                                      .zero
-                                                                : sidebarGap,
-                                                          ),
-                                                      child: _pages[i],
-                                                    ),
-                                            ),
+                                            child: _behind(i, page(i)),
                                           ),
                                       ]),
                                     ),
@@ -906,11 +908,6 @@ class _TabBar extends StatelessWidget {
 
   static const _height = BarRoom.pill;
 
-  /// Settings, after the screens [AppScreen] names.
-  static final _settings = AppScreen.values.length;
-
-  static bool _isView(int i) => taskViews.any((v) => v.index == i);
-
   @override
   Widget build(BuildContext context) {
     // Only Schedule and the calendar have a field for it to bring up. On
@@ -975,97 +972,14 @@ class _TabBar extends StatelessWidget {
           child: SizedBox(
             key: tabBarKey,
             height: _height,
-            child: _screens(context),
+            child: NavigationPill(
+              index: index,
+              tasksTab: tasksTab,
+              hidden: hidden,
+              onSelected: onSelected,
+            ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _screens(BuildContext context) {
-    final p = AppTheme.of(context);
-    // Whether there is anything, and nothing else: watching the whole
-    // provider rebuilt the bar on every change to every task.
-    final overdue = context.select<TaskProvider, bool>(
-      (p) => p.allOverdue.isNotEmpty,
-    );
-    // Each tab as the page it opens and the item it draws; the Tasks tab
-    // stands for all three views and is lit on any of them.
-    final tabs = <(int, ScreenItem)>[
-      if (tasksTab case final views?) (views, tasksItem),
-      for (final screen in standaloneTabs)
-        if (!hidden.contains(screen)) (screen.index, screenItems[screen.index]),
-      (_settings, screenItems[_settings]),
-    ];
-    bool lit(int page) => page == index || (_isView(page) && _isView(index));
-    // The overdue backlog is Schedule's, so the dot goes on the Tasks tab —
-    // or on the calendar, where the overdue days are, when Schedule is out.
-    bool late(int page) => !hidden.contains(AppScreen.schedule)
-        ? _isView(page)
-        : page == AppScreen.calendar.index;
-    final at = tabs.indexWhere((tab) => lit(tab.$1));
-    // Keep a seam of the bar's fill around the picked tab's pill.
-    const inset = 1.0;
-    final outline = BarRoom.tabOutline(p, Look.current);
-    final pill = Container(
-      padding: const EdgeInsets.all(inset),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(_height / 2),
-        border: outline == null ? null : Border.fromBorderSide(outline),
-      ),
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final width = box.maxWidth / tabs.length;
-          return Stack(
-            children: [
-              if (at >= 0)
-                AnimatedPositioned(
-                  duration: _tabMotionTime,
-                  curve: navigationMotionCurve,
-                  left: width * at,
-                  top: 0,
-                  bottom: 0,
-                  width: width,
-                  // Its own surface, so it can be given a colour and
-                  // effects apart from the bar's. A glass reads its own
-                  // copy of the screen, not the shell's: it lies over the
-                  // bar, and overlapping filters on one copy draw only one.
-                  child: BackdropGroup(
-                    child: SurfaceBox(
-                      surface: Surface.selection,
-                      radius: BorderRadius.circular(_height / 2),
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-                ),
-              Row(
-                children: [
-                  for (final (page, item) in tabs)
-                    Expanded(
-                      key: ValueKey(item),
-                      child: _Tab(
-                        item: item,
-                        selected: lit(page),
-                        dot: overdue && late(page),
-                        onTap: () => onSelected(page),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    // Solid as built; given a blur, it reads the shell's one copy of the
-    // screen, as the plus and the screens' heads do.
-    return sharingCopy(
-      context,
-      SurfaceBox(
-        surface: Surface.bar,
-        radius: BorderRadius.circular(_height / 2),
-        colour: BarRoom.tint(p),
-        child: pill,
       ),
     );
   }
@@ -1175,85 +1089,4 @@ class _WhileKeyboardDown extends StatelessWidget {
 
   /// One step of 255: drawn, and nothing anyone can see.
   static const _faint = 1 / 255;
-}
-
-class _Tab extends StatelessWidget {
-  final ScreenItem item;
-  final bool selected;
-
-  /// Something is overdue: the one thing worth pulling the user back to a
-  /// screen they are not on.
-  final bool dot;
-  final VoidCallback onTap;
-
-  const _Tab({
-    required this.item,
-    required this.selected,
-    required this.dot,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final label = item.label(S.of(context));
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onTap();
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: NavigationIcon(
-            item: item,
-            selected: selected,
-            size: 24,
-            animate: true,
-            builder: (icon, color) => Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    icon,
-                    if (dot)
-                      Positioned(
-                        top: -2,
-                        right: -4,
-                        child: Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: AppColors.overdue,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                // Shrunk rather than cut: four to a phone's width is about
-                // eleven letters each, and "Einstellungen" has thirteen.
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 11.5,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
