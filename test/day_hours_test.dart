@@ -89,6 +89,15 @@ void main() {
     ]);
     expect(find.widgetWithText(TaskCard, 'Pay rent'), findsOneWidget);
     expect(find.widgetWithText(TaskCard, 'Gym'), findsNothing);
+    final card = tester.getRect(find.byType(CardGlass));
+    final block = tester.getRect(
+      find
+          .ancestor(of: find.text('Gym'), matching: find.byType(Material))
+          .first,
+    );
+    expect(card.left, 12);
+    expect(card.right, tester.getSize(find.byType(DayHours)).width - 12);
+    expect(block.right, card.right);
     expect(
       tester.getTopLeft(find.text('Pay rent')).dy,
       lessThan(tester.getTopLeft(find.text('Gym')).dy),

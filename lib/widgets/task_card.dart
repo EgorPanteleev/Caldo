@@ -30,7 +30,7 @@ class TaskCard extends StatelessWidget {
   /// The room a card leaves around itself, and the corners it is cut to.
   /// Out here because a card being carried is backed in its own shape, and
   /// two places guessing at the same rectangle would drift.
-  static const margin = EdgeInsets.fromLTRB(16, 0, 16, 8);
+  static const margin = EdgeInsets.fromLTRB(12, 0, 12, 8);
 
   /// As Settings › Appearance › Surfaces cuts them; 14 as built.
   static double get radius => Look.current.corners;

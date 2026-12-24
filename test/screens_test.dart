@@ -273,6 +273,15 @@ void main() {
       expect(tick.size, const Size.square(44));
       expect(tick.center.dy, stripeRect.center.dy);
     }
+
+    // At 450 dpi the phone panel leaves 34 physical pixels on each side.
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 450 / 160;
+    await tester.pumpAndSettle();
+    final bounds = tester.getRect(ship);
+    final scale = tester.view.devicePixelRatio;
+    expect((bounds.left * scale).round(), 34);
+    expect((bounds.right * scale).round(), 1080 - 34);
     await drainDatabase(tester);
   });
 
@@ -315,8 +324,8 @@ void main() {
       final taskRect = tester.getRect(taskRow);
       expect(panelOf(holiday), same(panelOf(taskRow)));
       expect(find.byType(CardGlass), findsNothing);
-      expect(holidayRect.left, 4);
-      expect(holidayRect.right, narrow.width / 3 - 4);
+      expect(holidayRect.left, 12);
+      expect(holidayRect.right, narrow.width / 3 - 12);
       expect(holidayRect.left, taskRect.left);
       expect(holidayRect.right, taskRect.right);
       expect(holidayRect.bottom, taskRect.top);
@@ -3786,6 +3795,10 @@ void main() {
       expect(order[i], greaterThan(order[i - 1]));
     }
     expect(find.byType(TaskCard), findsNWidgets(4));
+    final card = tester.getRect(find.byType(CardGlass).first);
+    final screen = tester.getRect(find.byType(SearchScreen));
+    expect(card.left, screen.left + 12);
+    expect(card.right, screen.right - 12);
     await drainDatabase(tester);
   });
 
