@@ -864,6 +864,8 @@ const Map<String, Object> en = {
       "Enter one HTTPS or SSH Git URL or local folder name per line. Choose paths once per computer when starting a chat. Chats share non-Git folders directly.",
   'invalidSource':
       "Use a Git URL without credentials or a folder name without a path.",
+  'launchChanged':
+      "The project or launch settings changed. Review your choices and try again.",
   'workerFolders': "Folders on each computer",
   'useCheckout': "Use existing",
   'cloneRepo': "Clone",

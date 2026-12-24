@@ -370,6 +370,21 @@ class _NewChatScreenState extends State<NewChatScreen> {
           kind.prompt == 'none' ||
           kind.id == 'shell');
 
+  /// A clone can take minutes. Refresh the project and any account and
+  /// role policy used for the opening before launching a chat or task batch.
+  Future<bool> _refreshLaunch(String projectId) async {
+    final (project, account, policy) = await (
+      _agents.refreshProject(projectId),
+      _account == null ? Future.value(true) : _agents.readAccounts(),
+      _needsRoles ? (_options = _agents.readChatOptions()) : Future.value(null),
+    ).wait;
+    if (policy != null && (!policy.rules || !policy.roles)) {
+      _options = null;
+      return false;
+    }
+    return project && account;
+  }
+
   Future<void> _start() async {
     if (_kind == null || _worker == null || _starting) return;
     setState(() => _starting = true);
@@ -398,31 +413,55 @@ class _NewChatScreenState extends State<NewChatScreen> {
       }
     }
     if (_account != null && !_ready(_account)) return _retryStart();
-    final kind = _kind;
-    final worker = _worker;
+    final destination = _w;
+    final initial = _kind;
     final parent = _parent;
-    if (kind == null ||
-        worker == null ||
-        _needsFileDestination(kind) ||
+    if (initial == null ||
+        destination == null ||
+        _needsFileDestination(initial) ||
         widget.parent != null && parent == null) {
       return setState(() => _starting = false);
     }
-    final project = _agents.project(parent?.projectId ?? _project);
-    if (parent == null && project != null && project.sources.isNotEmpty) {
+    final worker = destination.id;
+    final selected = _agents.project(parent?.projectId ?? _project);
+    if (parent == null &&
+        selected != null &&
+        needsProjectSetup(destination, selected)) {
+      final account = _account;
+      final roles = {..._roles};
+      final picked = _pickedRoles.toSet();
+      final choices = (_model, _effort, _permission, _needsRoles);
+      bool unchanged() =>
+          _worker == worker &&
+          _kind?.id == initial.id &&
+          _project == selected.id &&
+          listEquals(_agents.project(selected.id)?.sources, selected.sources) &&
+          _account == account &&
+          (account == null || _ready(account)) &&
+          setEquals(_roles, roles) &&
+          choices == (_model, _effort, _permission, _needsRoles) &&
+          setEquals(picked, _pickedRoles.toSet());
+
       final ready = await setupProjectFolders(
         context,
-        _w!,
-        project,
+        destination,
+        selected,
         creating: true,
       );
       if (!mounted) return;
-      if (!ready ||
-          _worker != worker ||
-          _project != project.id ||
-          _kind?.id != kind.id) {
-        return setState(() => _starting = false);
-      }
+      if (!ready) return setState(() => _starting = false);
+      if (!unchanged()) return _retryStart(S.of(context).launchChanged);
+
+      final verified = await _refreshLaunch(selected.id);
+      if (!mounted) return;
+      if (!verified) return _retryStart();
+      if (!unchanged()) return _retryStart(S.of(context).launchChanged);
     }
+    final kind = _kind;
+    if (kind == null || _needsFileDestination(kind)) {
+      return setState(() => _starting = false);
+    }
+    final project = _agents.project(parent?.projectId ?? _project);
     final (cols, rows) = TerminalFont.fit(MediaQuery.sizeOf(context), font);
     final account = _account;
     if (_forTasks) {
@@ -478,11 +517,11 @@ class _NewChatScreenState extends State<NewChatScreen> {
     }
   }
 
-  void _retryStart() {
+  void _retryStart([String? reason]) {
     setState(() => _starting = false);
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(S.of(context).chatSendFailed)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(reason ?? S.of(context).chatSendFailed)),
+    );
   }
 
   /// A chat for each task, one after another, each with the form's
@@ -517,7 +556,18 @@ class _NewChatScreenState extends State<NewChatScreen> {
       for (final task in widget.tasks) {
         if (_sent.contains(task.id)) continue;
         final fresh = await provider.fresh(task.id!);
+        if (!mounted) return;
         if (fresh == null) continue;
+        final current = _agents.project(_project);
+        if (current?.id != project?.id ||
+            !listEquals(current?.sources, project?.sources) ||
+            _worker != worker ||
+            _kind?.id != kind.id ||
+            _account != account ||
+            account != null && !_ready(account) ||
+            !listEquals(roles, _pickedRoles)) {
+          return _retryStart(s.launchChanged);
+        }
         final waits = whenDue && !fresh.isDueBy(now);
         last = await _agents.start(
           worker: worker,
@@ -525,7 +575,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
           title: task.title.trim(),
           model: _model,
           effort: _effort,
-          project: project,
+          project: current,
           ownFolder: true,
           permission: _permission,
           plugins: plugins == null || setEquals(plugins, {...kind.pluginsOn})

@@ -890,6 +890,8 @@ const Map<String, Object> es = {
       "Escribe una URL de Git (HTTPS o SSH) o un nombre de carpeta local por línea. Elige las rutas una vez por equipo al iniciar un chat. Los chats comparten las carpetas sin Git.",
   'invalidSource':
       "Usa una URL de Git sin credenciales o un nombre de carpeta sin ruta.",
+  'launchChanged':
+      "El proyecto o los ajustes de inicio han cambiado. Revisa tus opciones e inténtalo de nuevo.",
   'workerFolders': "Carpetas en cada equipo",
   'useCheckout': "Usar copia existente",
   'cloneRepo': "Clonar",

@@ -890,6 +890,8 @@ const Map<String, Object> nl = {
       "Voer per regel een Git-URL (HTTPS of SSH) of een lokale mapnaam in. Kies de paden bij de start van een chat één keer per computer. Chats delen mappen zonder Git.",
   'invalidSource':
       "Gebruik een Git-URL zonder inloggegevens of een mapnaam zonder pad.",
+  'launchChanged':
+      "Het project of de startinstellingen zijn gewijzigd. Controleer je keuzes en probeer het opnieuw.",
   'workerFolders': "Mappen per computer",
   'useCheckout': "Bestaande kopie",
   'cloneRepo': "Klonen",

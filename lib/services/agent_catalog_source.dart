@@ -40,6 +40,15 @@ class AgentCatalogSource {
     return rows.map(AgentProject.fromJson).toList();
   }
 
+  Future<AgentProject?> readProject(String id) async {
+    final row = await _client
+        .from('agent_projects')
+        .select()
+        .eq('id', id)
+        .maybeSingle();
+    return row == null ? null : AgentProject.fromJson(row);
+  }
+
   Future<List<ProjectVersion>> readProjectVersions(String id) async {
     final rows = await _client
         .from('agent_project_versions')

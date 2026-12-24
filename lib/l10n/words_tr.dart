@@ -868,6 +868,8 @@ const Map<String, Object> tr = {
       "Her satıra bir Git adresi (HTTPS veya SSH) ya da yerel klasör adı girin. Sohbet başlatırken yolları her bilgisayar için bir kez seçin. Git olmayan klasörler sohbetler arasında paylaşılır.",
   'invalidSource':
       "Kimlik bilgisi içermeyen bir Git adresi veya yol içermeyen bir klasör adı girin.",
+  'launchChanged':
+      "Proje veya başlatma ayarları değişti. Seçimlerinizi kontrol edip tekrar deneyin.",
   'workerFolders': "Her bilgisayardaki klasörler",
   'useCheckout': "Mevcut kopyayı kullan",
   'cloneRepo': "Klonla",
