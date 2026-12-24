@@ -510,6 +510,7 @@ const Map<String, Object> tr = {
   'vaultOtherNote': "Açtığı her şey bu kasaya, bu kasanın parolasıyla taşınır.",
   'agents': "Ajanlar",
   'newChat': "Yeni sohbet",
+  'chatCreate': "Oluştur",
   'agentsSignIn': "Ajanları kullanmak için giriş yapın",
   'agentsSignInHint':
       "Ajanlar bilgisayarlarınızda çalışır ve uygulamaya hesabınız üzerinden ulaşır. Ayarlar › Eşitleme'den giriş yapın.",

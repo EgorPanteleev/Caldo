@@ -101,7 +101,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
   Future<void>? _restoring;
   bool _starting = false;
 
-  /// Copies to hand to the new chat's composer on Save.
+  /// Copies to hand to the new chat's composer on Create.
   List<Attachment> _files = const [];
 
   /// The last form's choices, until there is a worker to apply them to:
@@ -384,7 +384,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
       // A completed read can confirm that a saved choice is unavailable.
       if (!_ready(_account)) _account = null;
     }
-    // A cached worker makes Save available before the catalogs come back.
+    // A cached worker makes Create available before the catalogs come back.
     // Wait when using them to resolve policy, including any role's opening.
     if (_needsRules || _needsSets || _needsRoles) {
       final options = await (_options ??= _agents.readChatOptions());
@@ -752,8 +752,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
                             ),
                         ],
                       ),
-                    // Tasks are sent at once, a chat each; a chat of its
-                    // own is saved, as a task is, below.
+                    // Start one chat per task. Standalone chats use Create below.
                     if (_forTasks && kind != null) ...[
                       const SizedBox(height: 24),
                       SizedBox(
@@ -782,6 +781,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
                   ),
                 ),
               FormActions(
+                saveLabel: s.chatCreate,
                 onCancel: _starting ? null : () => Navigator.of(context).pop(),
                 onSave: _starting || kind == null || needsFileDestination
                     ? null

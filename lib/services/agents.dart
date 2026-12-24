@@ -2881,7 +2881,7 @@ class Agents extends ChangeNotifier {
     final line = _lines[chat] ??= ChatLine(_client!, chat);
     // A chat begun here joins once its row is on the server ([_send]):
     // the server lets a device in by that row, and a join it refuses is
-    // never tried again, so the chat opened at Save heard nothing live.
+    // never tried again, so the newly opened chat heard nothing live.
     if (!_unmade.containsKey(chat)) line.join();
     line.holders++;
     return line.channel;

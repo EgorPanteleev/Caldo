@@ -523,6 +523,7 @@ const Map<String, Object> it = {
       "Ciò che apre passa in questa cassaforte, sotto la sua password.",
   'agents': "Agenti",
   'newChat': "Nuova chat",
+  'chatCreate': "Crea",
   'agentsSignIn': "Accedi per usare gli agenti",
   'agentsSignInHint':
       "Gli agenti girano sui tuoi computer e raggiungono l'app tramite il tuo account. Accedi in Impostazioni › Sincronizzazione.",

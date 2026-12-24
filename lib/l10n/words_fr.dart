@@ -523,6 +523,7 @@ const Map<String, Object> fr = {
       "Ce qu'il ouvre rejoint ce coffre, sous le mot de passe de ce coffre.",
   'agents': "Agents",
   'newChat': "Nouveau chat",
+  'chatCreate': "Créer",
   'agentsSignIn': "Connectez-vous pour utiliser les agents",
   'agentsSignInHint':
       "Les agents tournent sur vos ordinateurs et joignent l'app par votre compte. Connectez-vous dans Réglages › Synchro.",

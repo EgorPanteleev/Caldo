@@ -504,6 +504,7 @@ const Map<String, Object> en = {
       "What it opens moves into this vault, under this vault's password.",
   'agents': "Agents",
   'newChat': "New chat",
+  'chatCreate': "Create",
   'agentsSignIn': "Sign in to use agents",
   'agentsSignInHint':
       "Agents run on your computers and reach the app through your account. Sign in under Settings › Sync.",
