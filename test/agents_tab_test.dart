@@ -16,6 +16,7 @@ import 'package:caldo/services/attachments.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart' show Effect, EffectKind, Surface;
 import 'package:caldo/theme/look.dart';
+import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/widgets/surface_places.dart';
 import 'package:caldo/widgets/chat_composer.dart';
 import 'package:caldo/widgets/chat_selection.dart';
@@ -1646,6 +1647,11 @@ void main() {
       final field = find.byType(TextField);
       final fieldBounds = tester.getRect(field);
       expect(fieldBounds.bottom, lessThan(bottom - 24));
+      // The selected tint is fully opaque, so no blur can show through.
+      expect(
+        find.ancestor(of: field, matching: find.byType(BackdropFilter)),
+        findsNothing,
+      );
 
       final topFade = find.byWidgetPredicate((w) => w is EdgeFade && w.atTop);
       final bottomFade = find.byWidgetPredicate(
@@ -4690,7 +4696,36 @@ void main() {
       await leave();
     });
 
-    testWidgets('the message bar has its own colour and frost', (tester) async {
+    testWidgets(
+      'the tablet message bar blurs the transcript with Midnight Glass',
+      (tester) async {
+        final previous = Look.current;
+        addTearDown(() => Look.current = previous);
+        Look.current = LookPreset.builtIn
+            .singleWhere((preset) => preset.name == 'Midnight Glass')
+            .look;
+        await openBegun(tester, id: 'tablet-blur', items: selectionRows);
+        // The tablet's chat column is capped at 640 logical pixels.
+        tester.view.physicalSize = const Size(1920, 2880);
+        await tester.pump();
+
+        final field = tester.getRect(draftField);
+        final scroll = find.descendant(
+          of: find.byType(TalkView),
+          matching: find.byType(CustomScrollView),
+        );
+        expect(tester.getRect(scroll).contains(field.center), isTrue);
+        final filters = find.ancestor(
+          of: draftField,
+          matching: find.byType(BackdropFilter),
+        );
+        expect(filters, findsOneWidget);
+        expect(tester.getRect(filters).contains(field.center), isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets('the terminal message bar frosts the ground', (tester) async {
       final agents = Agents.instance;
       final previous = agents.chats;
       const id = 'solid-composer';
@@ -4728,8 +4763,11 @@ void main() {
             ),
           )
           .first;
-      SurfaceDrawn drawn() =>
-          SurfaceBox.drawnOf(tester.element(composer), Surface.messageBar);
+      SurfaceDrawn drawn() => SurfaceBox.drawnOf(
+        tester.element(composer),
+        Surface.messageBar,
+        frostOnGround: tester.widget<SurfaceBox>(composer).frostOnGround,
+      );
       expect(drawn().glass, isFalse);
       expect(drawn().effects, Surface.messageBar.stock);
       expect(drawn().colour, isNot(fieldColour));

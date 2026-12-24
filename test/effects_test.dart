@@ -704,11 +704,8 @@ void main() {
   });
 
   test('a surface with a blur is a glass, at any opacity', () {
-    // None is, as built: a blur reads a copy of the screen every frame.
-    for (final surface in Surface.values) {
-      expect(Look.defaults.glassOf(surface), isFalse);
-    }
-    expect(Look.defaults.glassOf(Surface.panel), isFalse);
+    // Only the floating message bar uses a backdrop blur by default.
+    expect(Surface.values.where(Look.defaults.glassOf), [Surface.messageBar]);
     // A blur makes the panel a glass; its colour stays as it was.
     final glass = Look.defaults.withEffects(Surface.panel, [
       Effect(EffectKind.blur),
