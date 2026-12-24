@@ -50,7 +50,13 @@ class _NoticeBarState extends State<NoticeBar> with TickerProviderStateMixin {
   )..addStatusListener(_onLeft);
 
   /// Carries the bar from where the finger left it, back home or away.
-  late final _fling = AnimationController(vsync: this)..addListener(_onFling);
+  late final AnimationController _fling;
+
+  @override
+  void initState() {
+    super.initState();
+    _fling = AnimationController(vsync: this)..addListener(_onFling);
+  }
 
   var _drag = Offset.zero;
   var _from = Offset.zero;

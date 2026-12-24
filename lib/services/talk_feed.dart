@@ -46,7 +46,33 @@ class TalkFeed extends ChangeNotifier {
   bool _cacheExhausted = false;
   bool _cacheRetired = false;
   final ChatTranscript _transcript;
-  List<ChatItem> get items => _transcript.items;
+  // Keep deleted positions in history and on disk for pagination, replay
+  // and pending-send reconciliation. Only the visible list skips them.
+  final _deleted = <String>{};
+  List<ChatItem>? _lastHistory;
+  List<ChatItem> _visible = const [];
+
+  List<ChatItem> get items {
+    final history = _transcript.items;
+    if (_deleted.isEmpty) return history;
+    if (!identical(history, _lastHistory)) {
+      _lastHistory = history;
+      _visible = history.where((item) => !_deleted.contains(item.id)).toList();
+    }
+    return _visible;
+  }
+
+  Iterable<ChatItem> _accepted(Iterable<ChatItem> incoming) sync* {
+    for (final item in incoming) {
+      if (item.kind == 'note' && item.body['deleted'] == true) {
+        _deleted.add(item.id);
+      } else if (_deleted.contains(item.id)) {
+        continue;
+      }
+      yield item;
+    }
+  }
+
   bool loaded = false;
 
   /// The first server page is still on its way. The reader can already
@@ -106,8 +132,11 @@ class TalkFeed extends ChangeNotifier {
   /// chat's every tool and its output, most of it never scrolled to.
   void wantOlder() {
     if (_historyComplete) return;
-    if (_canCache && !_readingCache && !_cacheExhausted && items.isNotEmpty) {
-      _cacheRead = _readCachedHistory(before: items.first);
+    if (_canCache &&
+        !_readingCache &&
+        !_cacheExhausted &&
+        _transcript.items.isNotEmpty) {
+      _cacheRead = _readCachedHistory(before: _transcript.items.first);
     }
     if (_nextPageSize != null || _before == null) return;
     // A short opening page can put the viewport near the top immediately.
@@ -130,7 +159,7 @@ class TalkFeed extends ChangeNotifier {
       _disk = null,
       _cacheOwner = null,
       _transcript = ChatTranscript() {
-    _transcript.take(items, history: true);
+    _transcript.take(_accepted(items), history: true);
     _historyComplete = true;
     loaded = true;
   }
@@ -148,6 +177,7 @@ class TalkFeed extends ChangeNotifier {
   void _receiveItem(Map<String, dynamic> row, {bool stored = false}) {
     if (_closed) return;
     final id = row['id'] as String;
+    if (_deleted.contains(id) && !_isDeletion(row)) return;
     _liveDuringHistory?.add(id);
     _cachedIds.remove(id);
     final becameLive = _openingLive?.add(id) ?? false;
@@ -192,7 +222,7 @@ class TalkFeed extends ChangeNotifier {
       final saved = cache.remove(chat);
       if (saved != null) {
         cache[chat] = saved;
-        _transcript.restoreRecent(saved.items);
+        _transcript.restoreRecent(_accepted(saved.items).toList());
         _unconfirmedBroadcasts.addAll(saved.unconfirmed);
         _cachedIds.addAll([
           for (final item in saved.items)
@@ -202,7 +232,11 @@ class TalkFeed extends ChangeNotifier {
         loaded = true;
       }
     }
-    if (_canCache && _cachedIds.isEmpty) _cacheRead = _readCachedHistory();
+    if (_canCache && (_cachedIds.isEmpty || items.isEmpty)) {
+      _cacheRead = _readCachedHistory(
+        before: _cachedIds.isEmpty ? null : _transcript.items.first,
+      );
+    }
     _rows = client
         .channel('caldo-talk-$chat')
         .onPostgresChanges(
@@ -284,8 +318,8 @@ class TalkFeed extends ChangeNotifier {
 
   /// Whether older cached rows could still precede the opening marker.
   bool needsEarlierCache({int? seq, DateTime? since}) {
-    if (items.isEmpty) return false;
-    final first = items.first;
+    final first = _transcript.items.firstOrNull;
+    if (first == null) return false;
     if (seq != null) return first.seq > seq + 1;
     return first.seq > 1 && since != null && first.at?.isAfter(since) == true;
   }
@@ -304,9 +338,11 @@ class TalkFeed extends ChangeNotifier {
           reaches(seq: seq, since: since)) {
         return;
       }
-      final first = items.first;
+      // A full page of deletions advances history without adding a bubble.
+      final first = _transcript.items.first;
       await (_cacheRead = _readCachedHistory(before: first));
-      if (items.isEmpty || items.first.id == first.id) return;
+      final earliest = _transcript.items.firstOrNull;
+      if (earliest == null || earliest.id == first.id) return;
     }
   }
 
@@ -324,18 +360,34 @@ class TalkFeed extends ChangeNotifier {
       return;
     }
     _cacheExhausted = saved.length < _recentCount;
-    final visible = items.map((item) => item.id).toSet();
-    final missing = [
-      for (final item in saved)
-        if (!visible.contains(item.id) &&
-            (serverCursor == null || item.seq < serverCursor))
-          item,
-    ];
-    if (missing.isEmpty) return;
-    _cachedIds.addAll(missing.map((item) => item.id));
-    _transcript.seedHistory(missing);
+    final known = _transcript.items.map((item) => item.id).toSet();
+    final missing = <ChatItem>[];
+    final deletions = <ChatItem>[];
+    for (final item in _accepted(saved)) {
+      if (_deleted.contains(item.id)) {
+        // A replay can beat the disk read. Replace its body in the
+        // transcript itself so the next in-memory snapshot stays deleted.
+        _unconfirmedBroadcasts.remove(item.id);
+        deletions.add(item);
+      } else if (!known.contains(item.id) &&
+          (serverCursor == null || item.seq < serverCursor)) {
+        missing.add(item);
+      } else {
+        continue;
+      }
+      _cachedIds.add(item.id);
+    }
+    if (missing.isEmpty && deletions.isEmpty) return;
+    if (missing.isNotEmpty) _transcript.seedHistory(missing);
+    if (deletions.isNotEmpty) {
+      _transcript.take(deletions, history: true);
+      _showPieces();
+    }
     if (serverCursor == null) _openedFromCache = true;
     loaded = true;
+    if (items.isEmpty && !_cacheExhausted) {
+      return _readCachedHistory(before: saved.first);
+    }
     notifyListeners();
   }
 
@@ -351,7 +403,7 @@ class TalkFeed extends ChangeNotifier {
     if (!_canCache) return;
     unawaited(
       _disk!.rememberItems(_cacheOwner!, chat, [
-        for (final item in items)
+        for (final item in _transcript.items)
           if (_changedIds.contains(item.id) &&
               !_unconfirmedBroadcasts.contains(item.id))
             item,
@@ -402,13 +454,24 @@ class TalkFeed extends ChangeNotifier {
   /// earlier row, there is nothing left to fetch between the two.
   Set<int> get gapsBefore {
     if (_historyComplete || !loaded) return const {};
-    return {
-      for (var i = 1; i < items.length; i++)
-        if (!pending(items[i]) &&
-            items[i].seq > items[i - 1].seq + 1 &&
-            !reaches(seq: items[i - 1].seq))
-          i,
-    };
+    // Deleted positions cover their sequence even though the next visible
+    // item has a different index in the transcript.
+    final gaps = <int>{};
+    int? previous;
+    var visible = 0;
+    for (final item in _transcript.items) {
+      if (pending(item)) break;
+      if (previous != null &&
+          visible > 0 &&
+          item.seq > previous + 1 &&
+          !reaches(seq: previous)) {
+        gaps.add(visible);
+      }
+      previous = item.seq;
+      if (!_deleted.contains(item.id)) visible++;
+    }
+    gaps.remove(visible);
+    return gaps;
   }
 
   /// Pages read back, up to [pages] of them, until they [reaches] [seq] or
@@ -465,7 +528,7 @@ class TalkFeed extends ChangeNotifier {
           apply = [];
           for (final row in rows) {
             final id = row['id'] as String;
-            if (!live.contains(id)) {
+            if (!live.contains(id) || _isDeletion(row)) {
               apply.add(row);
             } else if (ChatItem.reactionFromJson(row) case final reaction?) {
               // A newer worker broadcast may carry no reaction of its own.
@@ -482,7 +545,7 @@ class TalkFeed extends ChangeNotifier {
               _cacheOwner!,
               chat,
               [
-                for (final item in items)
+                for (final item in _transcript.items)
                   if (fetched.contains(item.id) ||
                       (live.contains(item.id) &&
                           !_unconfirmedBroadcasts.contains(item.id)))
@@ -492,6 +555,8 @@ class TalkFeed extends ChangeNotifier {
             ),
           );
         }
+        // A page of deletions leaves no scroll view to request the next one.
+        if (items.isEmpty && !_historyComplete) _nextPageSize = _olderPageSize;
         // A page can reach the unread marker without changing a visible row.
         notifyListeners();
       }
@@ -514,7 +579,7 @@ class TalkFeed extends ChangeNotifier {
     _cachedIds.removeAll(live);
     _cachedIds.removeAll(_unconfirmedBroadcasts);
     final discard = <String>{};
-    for (final item in items) {
+    for (final item in _transcript.items) {
       final older = _before != null && item.seq < _before!;
       if (_cachedIds.contains(item.id)) {
         if (_historyComplete || !older) discard.add(item.id);
@@ -567,7 +632,10 @@ class TalkFeed extends ChangeNotifier {
     if (_closed) return false;
     // A fetched confirmation replaces its optimistic row by ID.
     _openingLive?.addAll(items.where(pending).map((item) => item.id));
-    if (_transcript.take(rows.map(ChatItem.fromJson), history: history)) {
+    if (_transcript.take(
+      _accepted(rows.map(ChatItem.fromJson)),
+      history: history,
+    )) {
       _changed(announce: announce);
       return true;
     }
@@ -575,8 +643,11 @@ class TalkFeed extends ChangeNotifier {
   }
 
   void _changed({bool announce = true}) {
-    pieces.value = _transcript.pieces;
-    if (announce) notifyListeners();
+    _showPieces();
+    if (announce) {
+      if (_deleted.isNotEmpty && items.isEmpty) wantOlder();
+      notifyListeners();
+    }
   }
 
   /// The user's words shown at once, before the worker has said them back;
@@ -674,6 +745,43 @@ class TalkFeed extends ChangeNotifier {
   /// Whether [item] is still on its way to the agent.
   static bool pending(ChatItem item) => ChatTranscript.pending(item);
 
+  static bool _isDeletion(Map<String, dynamic> row) =>
+      row['kind'] == 'note' && row['body']?['deleted'] == true;
+
+  Future<void> deleteMessages(List<ChatItem> messages) async {
+    final client = _client;
+    if (_closed ||
+        client == null ||
+        client.auth.currentUser?.id != _photoUser ||
+        messages.isEmpty ||
+        messages.any(pending)) {
+      throw StateError('Messages unavailable');
+    }
+    final ids = messages.map((item) => item.id).toSet();
+    await client.rpc<void>(
+      'delete_chat_messages',
+      params: {'p_chat': chat, 'p_ids': ids.toList()},
+    );
+    final deleted = [
+      for (final item in messages)
+        ChatItem(
+          id: item.id,
+          seq: item.seq,
+          kind: 'note',
+          body: const {'deleted': true},
+          at: item.at,
+        ),
+    ];
+    // The route may have closed while the server was confirming deletion.
+    _cache?.remove(chat);
+    if (!_closed) {
+      _liveDuringHistory?.addAll(ids);
+      _unconfirmedBroadcasts.removeAll(ids);
+      if (_transcript.take(_accepted(deleted))) _changed();
+    }
+    if (_canCache) await _disk!.rememberItems(_cacheOwner!, chat, deleted);
+  }
+
   bool canReact(ChatItem item) =>
       _client != null &&
       item.reaction != null &&
@@ -766,9 +874,17 @@ class TalkFeed extends ChangeNotifier {
     final p = chatBroadcastPayload(message);
     final id = p['id'], at = p['at'], text = p['text'];
     if (id is! String || at is! int || text is! String) return;
+    if (_deleted.contains(id)) return;
     _transcript.piece(id, at, text);
     if (_transcript.pieces.containsKey(id)) _openingLive?.add(id);
-    pieces.value = _transcript.pieces;
+    _showPieces();
+  }
+
+  void _showPieces() {
+    final writing = _transcript.pieces;
+    pieces.value = writing.keys.any(_deleted.contains)
+        ? (Map.of(writing)..removeWhere((id, _) => _deleted.contains(id)))
+        : writing;
   }
 
   @override

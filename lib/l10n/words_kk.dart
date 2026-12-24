@@ -757,6 +757,9 @@ const Map<String, Object> kk = {
   'chatEdited': "өзгертілді",
   'chatEditedNote': "Өзгертілді: «{text}»",
   'chatEditing': "Өңдеу",
+  'deleteMessagesQuestion': ["Осы чаттан {n} хабарды жою керек пе?"],
+  'deleteMessagesFailed':
+      "Таңдалған хабарларды жою мүмкін болмады. Қайталап көріңіз.",
   'chatReply': "Жауап беру",
   'chatCopy': "Көшіру",
   'chatCopied': "Көшірілді",

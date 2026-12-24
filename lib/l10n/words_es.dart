@@ -769,6 +769,12 @@ const Map<String, Object> es = {
   'chatEdited': "editado",
   'chatEditedNote': "Editado: «{text}»",
   'chatEditing': "Editando",
+  'deleteMessagesQuestion': [
+    "¿Eliminar {n} mensaje de este chat?",
+    "¿Eliminar {n} mensajes de este chat?",
+  ],
+  'deleteMessagesFailed':
+      "No se pudo eliminar la selección. Inténtalo de nuevo.",
   'chatReply': "Responder",
   'chatCopy': "Copiar",
   'chatCopied': "Copiado",
