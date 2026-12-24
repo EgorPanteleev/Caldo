@@ -3070,6 +3070,161 @@ void main() {
       }
     }
 
+    final selectionRows = [
+      {
+        'id': 'a2',
+        'seq': 3,
+        'kind': 'text',
+        'body': {'text': 'Last reply'},
+      },
+      {
+        'id': 'a1',
+        'seq': 2,
+        'kind': 'text',
+        'body': {'text': 'Keep this'},
+      },
+      {
+        'id': 'u1',
+        'seq': 1,
+        'kind': 'user',
+        'body': {'text': 'First message'},
+      },
+    ];
+
+    Future<void> tapAction(WidgetTester tester, Finder target) async {
+      await tester.tapAt(tester.getCenter(target));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 320));
+    }
+
+    Future<void> pickMessages(WidgetTester tester) async {
+      final s = S.forCode('en');
+      await tapAction(tester, saidInTalk('Last reply'));
+      await tapAction(tester, find.text(s.select));
+      expect(find.text(s.selectedCount(1)), findsOneWidget);
+      await tapAction(tester, saidInTalk('First message'));
+      expect(find.text(s.selectedCount(2)), findsOneWidget);
+      expect(find.byTooltip(s.chatMore), findsNothing);
+      expect(find.byIcon(Icons.check_circle_rounded), findsNWidgets(2));
+    }
+
+    for (final wide in [false, true]) {
+      testWidgets(
+        'message selection copies and quotes in order (wide $wide)',
+        (tester) async {
+          final s = S.forCode('en');
+          final id = 'select-$wide';
+          await openBegun(tester, id: id, items: selectionRows, wide: wide);
+          final messenger = tester.binding.defaultBinaryMessenger;
+          String? copied;
+          messenger.setMockMethodCallHandler(SystemChannels.platform, (
+            call,
+          ) async {
+            if (call.method == 'Clipboard.setData') {
+              copied = call.arguments['text'] as String;
+            }
+            return null;
+          });
+          addTearDown(
+            () => messenger.setMockMethodCallHandler(
+              SystemChannels.platform,
+              null,
+            ),
+          );
+          await tester.enterText(draftField, 'Still writing');
+          await pickMessages(tester);
+          final copy = find.byTooltip(s.chatCopy);
+          final island = find.ancestor(of: copy, matching: find.byType(Island));
+          expect(island, findsOneWidget);
+          expect(
+            find.descendant(of: island, matching: find.byTooltip(s.chatReply)),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: island, matching: find.byTooltip(s.delete)),
+            findsOneWidget,
+          );
+          await tapAction(tester, copy);
+          const ordered = 'First message\n\nLast reply';
+          expect(copied, ordered);
+          expect(find.byTooltip(s.chatMore), findsOneWidget);
+          ScaffoldMessenger.of(
+            tester.element(draftField),
+          ).removeCurrentSnackBar();
+          await pickMessages(tester);
+          await tapAction(tester, find.byTooltip(s.chatReply));
+          expect(Agents.instance.replyDraftOf(id).value, ordered);
+          expect(draftOf(tester).text, 'Still writing');
+          await pickMessages(tester);
+          await tapAction(tester, saidInTalk('Last reply'));
+          expect(find.text(s.selectedCount(1)), findsOneWidget);
+          await tester.binding.handlePopRoute();
+          await tester.pump();
+          expect(find.byTooltip(s.chatMore), findsOneWidget);
+          expect(draftOf(tester).text, 'Still writing');
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+        variant: TargetPlatformVariant.only(
+          wide ? TargetPlatform.linux : TargetPlatform.android,
+        ),
+      );
+    }
+
+    testWidgets(
+      'deletion asks first, keeps selection on failure and removes only selected IDs',
+      (tester) async {
+        final s = S.forCode('en');
+        final requests = <Object?>[];
+        await openBegun(
+          tester,
+          id: 'selection-delete',
+          items: selectionRows,
+          respond: (request) {
+            if (!request.url.path.endsWith('/rpc/delete_chat_messages')) {
+              return null;
+            }
+            requests.add(jsonDecode(request.body));
+            if (requests.length == 1) {
+              return http.Response(
+                '{"message":"Unavailable"}',
+                400,
+                request: request,
+              );
+            }
+            return http.Response('', 204, request: request);
+          },
+        );
+        await pickMessages(tester);
+        await tapAction(tester, find.byTooltip(s.delete));
+        expect(find.text(s.deleteMessagesQuestion(2)), findsOneWidget);
+        await tapAction(tester, find.text(s.cancel));
+        expect(requests, isEmpty);
+        for (var attempt = 1; attempt <= 2; attempt++) {
+          expect(find.text(s.selectedCount(2)), findsOneWidget);
+          await tapAction(tester, find.byTooltip(s.delete));
+          await tapAction(tester, find.widgetWithText(FilledButton, s.delete));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 30)),
+          );
+          await tester.pump();
+          expect(requests, hasLength(attempt));
+          expect(requests.last, {
+            'p_chat': 'selection-delete',
+            'p_ids': ['u1', 'a2'],
+          });
+          if (attempt == 1) {
+            expect(find.text(s.deleteMessagesFailed), findsOneWidget);
+            expect(saidInTalk('First message'), findsOneWidget);
+          }
+        }
+        expect(saidInTalk('First message'), findsNothing);
+        expect(saidInTalk('Last reply'), findsNothing);
+        expect(saidInTalk('Keep this'), findsOneWidget);
+        expect(find.byTooltip(s.chatMore), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
     testWidgets('a left swipe quotes the message and keeps the draft', (
       tester,
     ) async {

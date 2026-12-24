@@ -168,8 +168,10 @@ class _ChatScreenState extends State<ChatScreen> {
   /// Which side is on show, once chosen: else the side holding the chat.
   bool? _asChat;
 
-  /// The message of the user's being edited in the field, and what the
-  /// field held before, put back once it is saved or let be.
+  final _selected = <String>{};
+  bool _deleting = false;
+
+  /// The message being edited and the draft to restore afterwards.
   ChatItem? _editing;
   String _draftBeforeEdit = '';
 
@@ -360,6 +362,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (chat.talks && _talk == null) {
       try {
         _talk = _agents.talk(widget.chat, showHistoryAfter: _entered?.future)
+          ..addListener(_checkSelection)
           ..state.addListener(_requestProgress);
       } catch (_) {
         // Signed out meanwhile.
@@ -613,10 +616,84 @@ class _ChatScreenState extends State<ChatScreen> {
     },
   );
 
-  String _replyExcerpt(ChatItem item) {
-    var text = item.text.trim();
+  List<ChatItem> get _selectedMessages => [
+    for (final item in _talk!.items)
+      if (_selected.contains(item.id)) item,
+  ];
+
+  void _checkSelection() {
+    if (_selected.isEmpty) return;
+    final remaining = _selectedMessages;
+    if (remaining.length != _selected.length) {
+      setState(() => _selected.retainAll(remaining.map((item) => item.id)));
+    }
+  }
+
+  void _toggleMessage(ChatItem item) {
+    if (_deleting || TalkFeed.pending(item)) return;
+    if (_selected.isEmpty) {
+      _inputFocus.unfocus();
+      if (!_talk!.items.any((current) => current.id == item.id)) return;
+    }
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (!_selected.remove(item.id)) _selected.add(item.id);
+    });
+  }
+
+  void _clearSelection() => setState(_selected.clear);
+
+  Future<void> _deleteMessages() async {
+    final s = S.of(context);
+    final messages = _selectedMessages;
+    final confirmed = await showAppDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Text(s.deleteMessagesQuestion(messages.length)),
+        content: Text(s.cannotBeUndone),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(s.delete),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() => _deleting = true);
+    try {
+      await _talk!.deleteMessages(messages);
+      if (mounted && messages.any((item) => item.id == _editing?.id)) {
+        _stopEditing();
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text(s.deleteMessagesFailed)));
+      }
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
+
+  Future<void> _copy(String text) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(S.of(context).chatCopied)));
+  }
+
+  String _messageText(ChatItem item) {
+    var text = item.text;
     final files = item.body['files'];
-    if (text.isEmpty && files is List) {
+    if (text.trim().isEmpty && files is List) {
       text = files
           .whereType<Map>()
           .map((file) => file['name'])
@@ -624,6 +701,11 @@ class _ChatScreenState extends State<ChatScreen> {
           .where((name) => name.isNotEmpty)
           .join(', ');
     }
+    return text;
+  }
+
+  String _replyExcerpt(ChatItem item) {
+    final text = _messageText(item).trim();
     final excerpt = text.characters.take(600).toString();
     return excerpt == text ? excerpt : '${excerpt.trimRight()}…';
   }
@@ -649,12 +731,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final reactions = talk.canReact(item);
     final excerpt = canReply ? _replyExcerpt(item) : '';
     final canCopy = item.text.trim().isNotEmpty;
-    if (!reactions &&
-        !canCopy &&
-        excerpt.isEmpty &&
-        !(outgoing && at != null)) {
-      return;
-    }
+    final selectable = !TalkFeed.pending(item);
     final what = await showMessageMenu<String>(
       bubble: bubble,
       alignRight: outgoing,
@@ -707,6 +784,15 @@ class _ChatScreenState extends State<ChatScreen> {
               title: Text(s.chatCopy),
             ),
           ),
+        if (selectable)
+          PopupMenuItem(
+            value: 'select',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.check_circle_outline_rounded),
+              title: Text(s.select),
+            ),
+          ),
         if (outgoing && canEdit)
           PopupMenuItem(
             value: 'edit',
@@ -739,11 +825,11 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     if (what == 'copy') {
-      await Clipboard.setData(ClipboardData(text: item.text));
-      if (!mounted) return;
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(SnackBar(content: Text(s.chatCopied)));
+      await _copy(item.text);
+      return;
+    }
+    if (what == 'select') {
+      _toggleMessage(item);
       return;
     }
     if (_sending) return;
@@ -1278,7 +1364,8 @@ class _ChatScreenState extends State<ChatScreen> {
       MediaQuery.maybeGestureSettingsOf(context),
     );
     final distance = travel.dx - slop;
-    if (_backSwipeRoute == null &&
+    if (_selected.isEmpty &&
+        _backSwipeRoute == null &&
         distance > 0 &&
         travel.dx > travel.dy.abs() &&
         !MediaQuery.disableAnimationsOf(context)) {
@@ -1645,6 +1732,7 @@ class _ChatScreenState extends State<ChatScreen> {
       );
     }
 
+    final selecting = _selected.isNotEmpty;
     final controls = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: flush
@@ -1653,19 +1741,44 @@ class _ChatScreenState extends State<ChatScreen> {
       children: [
         ListenableBuilder(
           listenable: statusChanges,
-          builder: (context, _) => _Head(
-            chat: chat,
-            heard: ChatState.values
-                .where((state) => state.name == talk?.state.value)
-                .firstOrNull,
-            status: stopping
-                ? s.chatStopping
-                : (starting ? s.chatStartRequested : null),
-            flush: flush,
-            showBack: !flush || !widget.paneRoot,
-            onSettings: _settings,
-            onActions: (button) => _actions(button, talks, asChat),
-          ),
+          builder: (context, _) => selecting
+              ? _SelectionHead(
+                  flush: flush,
+                  count: _selected.length,
+                  onCancel: _clearSelection,
+                  onCopy: _deleting
+                      ? null
+                      : () {
+                          final text = _selectedMessages
+                              .map(_messageText)
+                              .join('\n\n');
+                          _clearSelection();
+                          _copy(text);
+                        },
+                  onReply: !canReply || _deleting
+                      ? null
+                      : () {
+                          final quote = _selectedMessages
+                              .map(_replyExcerpt)
+                              .join('\n\n');
+                          _clearSelection();
+                          _replyTo(quote);
+                        },
+                  onDelete: _deleting ? null : _deleteMessages,
+                )
+              : _Head(
+                  chat: chat,
+                  heard: ChatState.values
+                      .where((state) => state.name == talk?.state.value)
+                      .firstOrNull,
+                  status: stopping
+                      ? s.chatStopping
+                      : (starting ? s.chatStartRequested : null),
+                  flush: flush,
+                  showBack: !flush || !widget.paneRoot,
+                  onSettings: _settings,
+                  onActions: (button) => _actions(button, talks, asChat),
+                ),
         ),
         // On either side, and once it has stopped: what a chat spent
         // is still worth reading in its terminal, or after it ended.
@@ -1811,6 +1924,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                     feed: talk,
                                     sentFrom: _sentFrom,
                                     wrapScroll: _withBackSwipe,
+                                    selected: _selected,
+                                    onToggle: _toggleMessage,
                                     padding: EdgeInsets.only(top: room),
                                     unread: _agents.unread,
                                     marks: [
@@ -1939,7 +2054,13 @@ class _ChatScreenState extends State<ChatScreen> {
     return AppScaffold(
       backgroundColor: p.bg,
       resizeToAvoidBottomInset: false,
-      body: _withBackSwipe(body),
+      body: PopScope<void>(
+        canPop: !selecting,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && selecting) _clearSelection();
+        },
+        child: _withBackSwipe(body),
+      ),
     );
   }
 
@@ -2360,6 +2481,94 @@ class _SplitChatBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       ColoredBox(color: SurfaceBox.groundColourOf(context), child: child);
+}
+
+class _SelectionHead extends StatelessWidget {
+  final bool flush;
+  final int count;
+  final VoidCallback onCancel;
+  final VoidCallback? onCopy;
+  final VoidCallback? onReply;
+  final VoidCallback? onDelete;
+
+  const _SelectionHead({
+    required this.flush,
+    required this.count,
+    required this.onCancel,
+    required this.onCopy,
+    required this.onReply,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final p = AppTheme.of(context);
+    Widget surface(Widget child) =>
+        flush ? child : Island.around(onGround: true, child: child);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      child: SizedBox(
+        height: _Head.height,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Flexible(
+              child: surface(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: s.cancel,
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: onCancel,
+                    ),
+                    Flexible(
+                      child: Text(
+                        s.selectedCount(count),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.text,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            surface(
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: s.chatCopy,
+                    icon: const Icon(Icons.copy_outlined),
+                    onPressed: onCopy,
+                  ),
+                  IconButton(
+                    tooltip: s.chatReply,
+                    icon: const Icon(Icons.reply_rounded),
+                    onPressed: onReply,
+                  ),
+                  IconButton(
+                    tooltip: s.delete,
+                    color: AppColors.danger,
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    onPressed: onDelete,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Back, chat identity and settings, and the overflow menu. The split

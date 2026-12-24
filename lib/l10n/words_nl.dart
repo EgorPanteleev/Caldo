@@ -768,6 +768,12 @@ const Map<String, Object> nl = {
   'chatEdited': "bewerkt",
   'chatEditedNote': "Bewerkt: ‘{text}’",
   'chatEditing': "Bewerken",
+  'deleteMessagesQuestion': [
+    "{n} bericht uit deze chat verwijderen?",
+    "{n} berichten uit deze chat verwijderen?",
+  ],
+  'deleteMessagesFailed':
+      "Kan de selectie niet verwijderen. Probeer het opnieuw.",
   'chatReply': "Beantwoorden",
   'chatCopy': "Kopiëren",
   'chatCopied': "Gekopieerd",

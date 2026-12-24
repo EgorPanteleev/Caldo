@@ -88,6 +88,89 @@ void main() {
     return feed;
   }
 
+  Map<String, dynamic> deleted(String id, int seq) => {
+    'id': id,
+    'seq': seq,
+    'kind': 'note',
+    'body': {'deleted': true},
+  };
+
+  test(
+    'deletion wins over delayed pages, stream replay and reopening offline',
+    () async {
+      final root = await Directory.systemTemp.createTemp('caldo-deleted');
+      addTearDown(() => root.delete(recursive: true));
+      final cache = ChatHistoryCache(root: Future.value(root.path));
+      addTearDown(cache.close);
+      final old = row('message', 2, 'Deleted words');
+      final remote = Completer<List<Map<String, dynamic>>>();
+      final feed = await open(
+        cache,
+        (_) => remote.future,
+        closeAtTeardown: false,
+      );
+      await feed.cacheReady;
+      feed.hear({'id': 'message', 'at': 0, 'text': 'Deleted'});
+      feed.hearItem(old);
+      feed.hearItem(deleted('message', 2));
+      remote.complete([old, row('kept', 1, 'Visible')]);
+      await feed.readBack(pages: 0);
+      feed.hearItem(old);
+      feed.hear({'id': 'message', 'at': 0, 'text': 'Deleted'});
+      expect(feed.items.single.text, 'Visible');
+      expect(feed.loadedShared, isEmpty);
+      expect(feed.pieces.value, isEmpty);
+      expect(feed.latestConfirmedSeq, 2);
+      feed.dispose();
+      await cache.close();
+
+      final offline = await open(
+        cache,
+        (_) async => throw const SocketException('offline'),
+      );
+      await offline.cacheReady;
+      offline.hearItem(old);
+      expect(offline.items.single.text, 'Visible');
+      expect(offline.latestConfirmedSeq, 2);
+    },
+  );
+
+  test(
+    'offline history skips deleted pages without showing false gaps',
+    () async {
+      final root = await Directory.systemTemp.createTemp('caldo-deleted-pages');
+      addTearDown(() => root.delete(recursive: true));
+      final cache = ChatHistoryCache(root: Future.value(root.path));
+      addTearDown(cache.close);
+      final owner = chatCacheKey(['https://cache.invalid/storage/v1', 'me']);
+      await cache.rememberItems(owner, 'viewed', [
+        ChatItem.fromJson(row('kept1', 1, 'First')),
+        ChatItem.fromJson(deleted('second', 2)),
+        ChatItem.fromJson(row('kept3', 3, 'Third')),
+        for (var seq = 4; seq <= 53; seq++)
+          ChatItem.fromJson(deleted('m$seq', seq)),
+      ]);
+      final offline = await open(
+        cache,
+        (_) async => throw const SocketException('offline'),
+      );
+      await offline.cacheReady;
+      expect(offline.items.map((item) => item.text), ['First', 'Third']);
+      expect(offline.gapsBefore, isEmpty);
+    },
+  );
+
+  test('a page of deleted messages still reaches older history', () async {
+    final feed = await open(ChatHistoryCache(), (query) async {
+      if (query['seq'] == 'lt.2') return [row('kept', 1, 'Visible')];
+      return [for (var seq = 17; seq >= 2; seq--) deleted('m$seq', seq)];
+    });
+    await feed.readBack(pages: 0);
+    expect(feed.historyComplete, isTrue);
+    expect(feed.items.single.text, 'Visible');
+    expect(feed.latestConfirmedSeq, 17);
+  });
+
   test(
     'a fresh client opens cached history and then reconciles the server page',
     () async {

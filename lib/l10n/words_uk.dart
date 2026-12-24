@@ -804,6 +804,13 @@ const Map<String, Object> uk = {
   'chatEdited': "змінено",
   'chatEditedNote': "Змінено: «{text}»",
   'chatEditing': "Редагування",
+  'deleteMessagesQuestion': [
+    "Видалити {n} повідомлення з цього чату?",
+    "Видалити {n} повідомлення з цього чату?",
+    "Видалити {n} повідомлень з цього чату?",
+  ],
+  'deleteMessagesFailed':
+      "Не вдалося видалити вибрані повідомлення. Спробуйте ще раз.",
   'chatReply': "Відповісти",
   'chatCopy': "Копіювати",
   'chatCopied': "Скопійовано",

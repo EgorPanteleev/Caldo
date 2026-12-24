@@ -797,6 +797,13 @@ const Map<String, Object> ru = {
   'chatEdited': "изменено",
   'chatEditedNote': "Изменено: «{text}»",
   'chatEditing': "Редактирование",
+  'deleteMessagesQuestion': [
+    "Удалить {n} сообщение из этого чата?",
+    "Удалить {n} сообщения из этого чата?",
+    "Удалить {n} сообщений из этого чата?",
+  ],
+  'deleteMessagesFailed':
+      "Не удалось удалить выбранные сообщения. Попробуйте ещё раз.",
   'chatReply': "Ответить",
   'chatCopy': "Копировать",
   'chatCopied': "Скопировано",
