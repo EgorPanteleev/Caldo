@@ -887,9 +887,15 @@ const Map<String, Object> fr = {
   'projectColour': "Couleur",
   'projectContextHint':
       "Ce que chaque chat du projet doit savoir : ce que c'est, comment y travailler, à quoi ne pas toucher.",
-  'projectSources': "Dossiers",
+  'projectSources': "Dépôts et dossiers",
   'projectSourcesHint':
-      "Dossiers de l'ordinateur, comme ~/dev/src/Caldo. Chaque chat reçoit un dépôt git comme worktree sur sa propre branche ; tout autre dossier est partagé tel quel.",
+      "Une URL Git (HTTPS ou SSH) ou un nom de dossier local par ligne. Choisissez les chemins une fois par ordinateur au démarrage du chat. Les dossiers sans Git sont partagés entre les chats.",
+  'invalidSource':
+      "Indiquez une URL Git sans identifiants ou un nom de dossier sans chemin.",
+  'workerFolders': "Dossiers par ordinateur",
+  'useCheckout': "Copie existante",
+  'cloneRepo': "Cloner",
+  'useRemote': "Utiliser l’URL",
   'projectAddSource': "Ajouter un dossier",
   'deleteProjectQuestion': "Supprimer ce projet ?",
   'deleteProjectHint':

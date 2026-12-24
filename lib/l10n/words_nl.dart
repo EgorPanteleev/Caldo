@@ -885,9 +885,15 @@ const Map<String, Object> nl = {
   'projectColour': "Kleur",
   'projectContextHint':
       "Wat elke chat erin moet weten: wat het is, hoe je eraan werkt, wat je laat liggen.",
-  'projectSources': "Mappen",
+  'projectSources': "Repository’s en mappen",
   'projectSourcesHint':
-      "Mappen op de computer, zoals ~/dev/src/Caldo. Een git-repository krijgt elke chat als worktree op een eigen branch; elke andere map wordt gedeeld zoals hij is.",
+      "Voer per regel een Git-URL (HTTPS of SSH) of een lokale mapnaam in. Kies de paden bij de start van een chat één keer per computer. Chats delen mappen zonder Git.",
+  'invalidSource':
+      "Gebruik een Git-URL zonder inloggegevens of een mapnaam zonder pad.",
+  'workerFolders': "Mappen per computer",
+  'useCheckout': "Bestaande kopie",
+  'cloneRepo': "Klonen",
+  'useRemote': "URL gebruiken",
   'projectAddSource': "Map toevoegen",
   'deleteProjectQuestion': "Dit project verwijderen?",
   'deleteProjectHint':

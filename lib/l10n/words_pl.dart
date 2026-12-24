@@ -929,9 +929,15 @@ const Map<String, Object> pl = {
   'projectColour': "Kolor",
   'projectContextHint':
       "Co każdy czat w nim powinien wiedzieć: czym jest, jak nad nim pracować, czego nie ruszać.",
-  'projectSources': "Foldery",
+  'projectSources': "Repozytoria i foldery",
   'projectSourcesHint':
-      "Foldery na komputerze, np. ~/dev/src/Caldo. Repozytorium git każdy czat dostaje jako worktree na własnej gałęzi; każdy inny folder jest wspólny.",
+      "Wpisz adres Git (HTTPS lub SSH) albo nazwę lokalnego folderu w każdym wierszu. Wybierz ścieżki raz na komputer przy tworzeniu czatu. Foldery bez Git są wspólne dla czatów.",
+  'invalidSource':
+      "Podaj adres Git bez danych logowania albo nazwę folderu bez ścieżki.",
+  'workerFolders': "Foldery na każdym komputerze",
+  'useCheckout': "Użyj istniejącej kopii",
+  'cloneRepo': "Klonuj",
+  'useRemote': "Użyj adresu",
   'projectAddSource': "Dodaj folder",
   'deleteProjectQuestion': "Usunąć ten projekt?",
   'deleteProjectHint':

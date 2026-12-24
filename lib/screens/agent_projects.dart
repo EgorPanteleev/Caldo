@@ -129,7 +129,7 @@ class _ProjectRow extends StatelessWidget {
         .map((w) => w.trim())
         .firstWhere(
           (w) => w.isNotEmpty,
-          orElse: () => project.sources.join('  '),
+          orElse: () => project.sources.map(ProjectSources.label).join('  '),
         );
     // A panel, with the project's colour laid over whatever the panels
     // are set to.
@@ -212,7 +212,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
     text: widget.project?.instructions,
   );
   late final _sources = TextEditingController(
-    text: widget.project?.sources.join('\n'),
+    text: widget.project?.sources.map(ProjectSources.label).join('\n'),
   );
 
   String? _colour;
@@ -259,7 +259,8 @@ class _ProjectScreenState extends State<ProjectScreen> {
   /// The other projects naming one of the folders written here.
   List<String> get _sharing {
     final mine = {
-      for (final l in _sourceLines) l.replaceAll(RegExp(r'/+$'), ''),
+      for (final l in _sourceLines)
+        if (ProjectSources.legacy(l)) l.replaceAll(RegExp(r'/+$'), ''),
     };
     return [
       for (final other in _agents.projects)
@@ -271,28 +272,29 @@ class _ProjectScreenState extends State<ProjectScreen> {
     ];
   }
 
-  List<String> get _sourceLines => [
-    for (final line in _sources.text.split('\n'))
-      if (line.trim().isNotEmpty) line.trim(),
-  ];
+  List<String>? get _parsed => ProjectSources.parse(
+    _sources.text,
+    previous: widget.project?.sources ?? const [],
+  );
 
-  /// [dir] put among the folders, or taken out if it is there.
-  void _toggleSource(String dir) {
-    final lines = _sourceLines;
-    lines.contains(dir) ? lines.remove(dir) : lines.add(dir);
-    _sources.text = lines.join('\n');
-  }
+  List<String> get _sourceLines => _parsed ?? const [];
 
-  /// Folders the workers have used Claude in, from `~`, offered to tap.
-  List<String> get _offered {
-    final out = <String>{};
-    for (final w in _agents.workers) {
-      for (final d in w.dirs) {
-        final short = shortWorkerPath(w, d);
-        if (short != '~') out.add(short);
-      }
-    }
-    return out.take(16).toList();
+  String? _checking;
+
+  Future<void> _folders(AgentWorker w) async {
+    setState(() => _checking = w.id);
+    await setupProjectFolders(
+      context,
+      w,
+      widget.project!,
+      onRemote: (old, remote) {
+        _sources.text = [
+          for (final source in _sourceLines)
+            source == old ? remote : ProjectSources.label(source),
+        ].join('\n');
+      },
+    );
+    if (mounted) setState(() => _checking = null);
   }
 
   Future<void> _save() async {
@@ -427,7 +429,8 @@ class _ProjectScreenState extends State<ProjectScreen> {
                     AgentFormSection(s.projectSources),
                     AgentFormField(
                       controller: _sources,
-                      hint: '~/dev/src/Caldo',
+                      hint:
+                          'https://github.com/team/app.git\ngit@gitlab.com:team/api.git\n${s.chatFolder}',
                       lines: 4,
                     ),
                     // A folder has one project's info as its file: the
@@ -440,31 +443,52 @@ class _ProjectScreenState extends State<ProjectScreen> {
                           style: TextStyle(color: p.faint, fontSize: 12.5),
                         ),
                       ),
-                    if (_offered case final offered
-                        when offered.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      AgentFormChoices(
-                        children: [
-                          for (final d in offered)
-                            AgentFormChoice(
-                              label: d,
-                              icon: Icons.folder_outlined,
-                              selected: lines.contains(d),
-                              onTap: () => _toggleSource(d),
-                            ),
-                        ],
-                      ),
-                    ],
                     const SizedBox(height: 8),
                     Text(
-                      s.projectSourcesHint,
-                      style: TextStyle(color: p.faint, fontSize: 12.5),
+                      _parsed == null ? s.invalidSource : s.projectSourcesHint,
+                      style: TextStyle(
+                        color: _parsed == null
+                            ? Theme.of(context).colorScheme.error
+                            : p.faint,
+                        fontSize: 12.5,
+                      ),
                     ),
+                    if (project != null &&
+                        lines.isNotEmpty &&
+                        listEquals(lines, project.sources)) ...[
+                      AgentFormSection(s.workerFolders),
+                      for (final worker in _agents.workers)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            worker.configured(project)
+                                ? Icons.check_circle_outline
+                                : Icons.computer,
+                          ),
+                          title: Text(worker.name),
+                          subtitle: worker.online ? null : Text(s.chatOffline),
+                          trailing: _checking == worker.id
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.chevron_right),
+                          onTap: !worker.online || _checking != null || _saving
+                              ? null
+                              : () => _folders(worker),
+                        ),
+                    ],
                     const SizedBox(height: 24),
                     SizedBox(
                       height: 48,
                       child: FilledButton(
-                        onPressed: _saving || _name.text.trim().isEmpty
+                        onPressed:
+                            _saving ||
+                                _checking != null ||
+                                _parsed == null ||
+                                _name.text.trim().isEmpty
                             ? null
                             : _save,
                         child: Text(s.save),

@@ -168,6 +168,16 @@ The account session still serves these operations:
 
 This rollout narrows the listed requests. The existing account session and Caldo's filesystem Reach still define the trust of a worker running under the same OS user and its agents. Deploy the migrations before offering enrollment. No app upgrade is required for the CLI path.
 
+### Project repositories and worker folders
+
+Update the worker on each computer before using portable sources. In **Agents → Edit projects**, enter one Git clone URL per line (HTTPS, SSH or `git@host:group/repo.git`). For a non-Git folder enter a name such as `Notes`. Keep credentials in the computer's Git or SSH configuration.
+
+Save the project. On the first chat or task start on each computer, choose **Use existing** or **Clone** for each repository and enter the paths for named folders. Paths can be absolute or start with `~/`. Review or change these choices later in **Edit project → Folders on each computer**. A Git checkout needs a matching `origin` and a commit to start from. New chats get separate worktrees. Non-Git folders are shared directly.
+
+Older projects keep their paths. To make one portable, open its computer in the project editor, choose **Use URL** for an existing checkout and save. Other workers reuse their verified matching checkouts. Replace old non-Git paths with names and choose the folders on each computer. Existing chats keep their original workspaces.
+
+The app uses the owner-scoped `agent_context_asks` channel for setup and reads readiness from `workers.resources.project_sources`. No new SQL migration is required.
+
 ### Task assignment and answer write-back
 
 Apply `20270102008000_task_agent_handoff.sql` before updating the worker and app. The new app uses a local SQLite dispatch queue. Requests stay queued if the server RPC is unavailable. A definitive destination rejection leaves a failed chat and frees the task for reassignment. The updated worker retries checkpointed reports using a stable ID. Assignments from older clients use the same server ordering and recorded reports. Workers fall back to task sync on servers that have yet to add the report RPC.

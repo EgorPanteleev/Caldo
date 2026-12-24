@@ -889,9 +889,15 @@ const Map<String, Object> de = {
   'projectColour': "Farbe",
   'projectContextHint':
       "Was jeder Chat darin wissen soll: was es ist, wie man daran arbeitet, was man lässt.",
-  'projectSources': "Ordner",
+  'projectSources': "Repositorys und Ordner",
   'projectSourcesHint':
-      "Ordner auf dem Computer, etwa ~/dev/src/Caldo. Ein Git-Repository bekommt jeder Chat als Worktree auf einem eigenen Branch; jeder andere Ordner wird geteilt, wie er ist.",
+      "Pro Zeile eine Git-URL (HTTPS oder SSH) oder einen lokalen Ordnernamen eingeben. Die Pfade beim Chatstart einmal pro Computer wählen. Ordner ohne Git werden gemeinsam genutzt.",
+  'invalidSource':
+      "Eine Git-URL ohne Anmeldedaten oder einen Ordnernamen ohne Pfad eingeben.",
+  'workerFolders': "Ordner pro Computer",
+  'useCheckout': "Vorhandene Kopie",
+  'cloneRepo': "Klonen",
+  'useRemote': "URL verwenden",
   'projectAddSource': "Ordner hinzufügen",
   'deleteProjectQuestion': "Dieses Projekt löschen?",
   'deleteProjectHint':

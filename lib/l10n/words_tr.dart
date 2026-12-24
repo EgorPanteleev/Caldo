@@ -863,9 +863,15 @@ const Map<String, Object> tr = {
   'projectColour': "Renk",
   'projectContextHint':
       "İçindeki her sohbetin bilmesi gerekenler: ne olduğu, üzerinde nasıl çalışılacağı, nelere dokunulmayacağı.",
-  'projectSources': "Klasörler",
+  'projectSources': "Depolar ve klasörler",
   'projectSourcesHint':
-      "Bilgisayardaki klasörler, örneğin ~/dev/src/Caldo. Her sohbet bir git deposunu kendi dalında bir worktree olarak alır; diğer klasörler olduğu gibi paylaşılır.",
+      "Her satıra bir Git adresi (HTTPS veya SSH) ya da yerel klasör adı girin. Sohbet başlatırken yolları her bilgisayar için bir kez seçin. Git olmayan klasörler sohbetler arasında paylaşılır.",
+  'invalidSource':
+      "Kimlik bilgisi içermeyen bir Git adresi veya yol içermeyen bir klasör adı girin.",
+  'workerFolders': "Her bilgisayardaki klasörler",
+  'useCheckout': "Mevcut kopyayı kullan",
+  'cloneRepo': "Klonla",
+  'useRemote': "Adresi kullan",
   'projectAddSource': "Klasör ekle",
   'deleteProjectQuestion': "Bu proje silinsin mi?",
   'deleteProjectHint':

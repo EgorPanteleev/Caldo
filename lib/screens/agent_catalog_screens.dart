@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -9,6 +10,7 @@ import 'package:caldo_worker/models/chat_context.dart'
     show bigContext, roughTokens;
 import 'package:caldo_worker/models/context_file.dart' show isCaldoProjectInfo;
 import '../models/task_list.dart';
+import '../models/project_sources.dart';
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
@@ -29,6 +31,7 @@ import 'agent_labels.dart';
 import 'agent_routes.dart' show openNewChat;
 import 'chat_subscriptions.dart';
 import 'new_chat_screen.dart';
+import 'project_folders.dart';
 
 part 'agent_accounts.dart';
 part 'agent_allow_sets.dart';
