@@ -765,6 +765,7 @@ const Map<String, Object> en = {
   'chatSwitch': "Switch",
   'chatMore': "More",
   'chatRename': "Rename chat",
+  'loadMissingMessages': "Load missing messages",
   'loadOlderChats': "Load older chats",
   'chatTextSize': "Text size",
   'chatAllSettings': "All settings",

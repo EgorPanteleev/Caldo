@@ -5,6 +5,9 @@ import 'dart:io';
 import 'package:caldo/services/chat_cache.dart';
 import 'package:caldo/services/talk_feed.dart';
 import 'package:caldo/services/terminal_order.dart';
+import 'package:caldo/widgets/talk_view.dart';
+import 'package:caldo_worker/caldo_chat.dart' show ChatItem;
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -282,6 +285,156 @@ void main() {
       expect(await cache.readItems(owner, 'old'), isEmpty);
     },
   );
+
+  test(
+    'disconnected pages stay marked through a delayed fetch and reopen',
+    () async {
+      final root = await Directory.systemTemp.createTemp('caldo-disconnected');
+      addTearDown(() => root.delete(recursive: true));
+      final cache = ChatHistoryCache(root: Future.value(root.path));
+      addTearDown(cache.close);
+      final owner = chatCacheKey(['https://cache.invalid/storage/v1', 'me']);
+      await cache.rememberItems(owner, 'viewed', [
+        for (var seq = 1; seq <= 123; seq++)
+          ChatItem.fromJson(row('m$seq', seq, 'Message $seq')),
+      ]);
+      final older = Completer<void>();
+      final reopen = Completer<void>();
+      var reopening = false;
+      Future<List<Map<String, dynamic>>> page(Map<String, String> query) async {
+        final cursor = query['seq'];
+        if (reopening) await reopen.future;
+        if (cursor != null) await older.future;
+        final end = cursor == null ? 223 : int.parse(cursor.substring(3)) - 1;
+        final limit = int.parse(query['limit']!);
+        return [
+          for (var seq = end; seq > end - limit && seq > 0; seq--)
+            row('m$seq', seq, 'Message $seq'),
+        ];
+      }
+
+      void checkGap(TalkFeed feed, int upper) {
+        final i = feed.gapsBefore.single;
+        expect(feed.items[i - 1].seq, 123);
+        expect(feed.items[i].seq, upper);
+        expect(feed.reaches(seq: 123), isFalse);
+      }
+
+      late SupabaseClient client;
+      final feed = await open(
+        cache,
+        page,
+        closeAtTeardown: false,
+        onClient: (value) => client = value,
+      );
+      await feed.readBack(pages: 0);
+      await feed.cacheReady;
+      feed.wantOlder();
+      await feed.cacheReady;
+      checkGap(feed, 208);
+      older.complete();
+      await feed.readBack(seq: 177);
+      checkGap(feed, 178);
+      feed.dispose();
+
+      reopening = true;
+      final warm = TalkFeed(
+        client,
+        'viewed',
+        client.channel('chat:viewed'),
+        () {},
+        photoReady: () async {},
+        disk: cache,
+      );
+      checkGap(warm, 178);
+      warm.dispose();
+      await cache.close();
+      final cold = await open(cache, page);
+      await cold.cacheReady;
+      checkGap(cold, 178);
+      reopen.complete();
+      await cold.readBack(pages: 0);
+      checkGap(cold, 178);
+      await cold.readBack(seq: 123);
+      // One 200-row backfill joins the pages without reading to the start.
+      expect(cold.gapsBefore, isEmpty);
+      expect(
+        cold.items.map((item) => item.seq),
+        List.generate(216, (i) => i + 8),
+      );
+      await cold.readBack(seq: 0);
+      expect(cold.items.first.seq, 1);
+    },
+  );
+
+  testWidgets('a cached break can fetch the missing page', (tester) async {
+    final head = Completer<void>();
+    final backfill = Completer<void>();
+    late TalkFeed feed;
+    await tester.runAsync(() async {
+      final root = await Directory.systemTemp.createTemp('caldo-break');
+      final cache = ChatHistoryCache(root: Future.value(root.path));
+      final owner = chatCacheKey(['https://cache.invalid/storage/v1', 'me']);
+      await cache.rememberItems(owner, 'viewed', [
+        for (final seq in [1, 21])
+          ChatItem.fromJson(row('m$seq', seq, 'Message $seq')),
+      ]);
+      addTearDown(() async {
+        if (!head.isCompleted) head.complete();
+        if (!backfill.isCompleted) backfill.complete();
+        await cache.close();
+        await root.delete(recursive: true);
+      });
+      feed = await open(cache, (query) async {
+        if (query['seq'] == null) {
+          await head.future;
+          return [
+            for (var seq = 21; seq >= 6; seq--)
+              row('m$seq', seq, 'Message $seq'),
+          ];
+        }
+        await backfill.future;
+        return [
+          for (var seq = 5; seq >= 1; seq--) row('m$seq', seq, 'Message $seq'),
+        ];
+      });
+      await feed.cacheReady;
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TalkView(feed: feed, working: false, onAnswer: (_, _, _) {}),
+        ),
+      ),
+    );
+    final gap = find.text('Load missing messages');
+    expect(gap.hitTestable(), findsOneWidget);
+    expect(
+      tester.getBottomLeft(find.text('Message 1')).dy,
+      lessThanOrEqualTo(tester.getTopLeft(gap).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('Message 21')).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(gap).dy),
+    );
+    await tester.tap(gap);
+    await tester.pump();
+    await tester.runAsync(() async {
+      head.complete();
+      await feed.readBack(pages: 0);
+      backfill.complete();
+    });
+    for (var i = 0; i < 50 && !feed.historyComplete; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(feed.items.map((item) => item.seq), List.generate(21, (i) => i + 1));
+    expect(gap, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   test('terminal fragments fill a gap and leave only the unseen row tail', () {
     final chunks = <String>[];

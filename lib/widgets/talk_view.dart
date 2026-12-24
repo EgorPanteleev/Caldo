@@ -595,6 +595,7 @@ class _TalkViewState extends State<TalkView>
       end: end,
       openRuns: _openRuns,
       shutRuns: _shutRuns,
+      gapsBefore: _loadingHistory ? const {} : feed.gapsBefore,
       marks: widget.marks,
       markTime: (mark) => mark.at,
       mustOpen: (item) => widget.onAllow != null && refusedByAuto(item.body),
@@ -776,11 +777,16 @@ class _TalkViewState extends State<TalkView>
     final marks = layout.marksAt[i] ?? const <TalkMark>[];
     // A day's pill, what happened before the item, and the line over what
     // came while the chat was left, above the item they begin with.
-    final row = day == null && news == 0 && marks.isEmpty
+    final gap = layout.gapsBefore.contains(i);
+    final row = !gap && day == null && news == 0 && marks.isEmpty
         ? tile
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (gap)
+                _TranscriptColumn(
+                  child: _HistoryGap(feed: widget.feed, after: list[i - 1].seq),
+                ),
               if (day != null)
                 _TranscriptColumn(
                   halfPane: true,
@@ -2059,6 +2065,45 @@ class _Limit extends StatelessWidget {
       ),
     );
   }
+}
+
+class _HistoryGap extends StatefulWidget {
+  final TalkFeed feed;
+  final int after;
+
+  const _HistoryGap({required this.feed, required this.after});
+
+  @override
+  State<_HistoryGap> createState() => _HistoryGapState();
+}
+
+class _HistoryGapState extends State<_HistoryGap> {
+  bool _loading = false;
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      await widget.feed.readBack(seq: widget.after);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: SelectionContainer.disabled(
+      child: TextButton.icon(
+        onPressed: _loading ? null : _load,
+        icon: _loading
+            ? const SizedBox.square(
+                dimension: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.unfold_more_rounded, size: 18),
+        label: Text(S.of(context).loadMissingMessages),
+      ),
+    ),
+  );
 }
 
 class _HistoryProgress extends StatelessWidget {

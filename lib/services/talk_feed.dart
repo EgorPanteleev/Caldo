@@ -369,6 +369,20 @@ class TalkFeed extends ChangeNotifier {
     return at == null || !at.isAfter(since);
   }
 
+  /// Indices where saved ranges meet without a server page joining them.
+  /// A confirmed page can itself skip positions. Once it reaches the
+  /// earlier row, there is nothing left to fetch between the two.
+  Set<int> get gapsBefore {
+    if (_historyComplete || !loaded) return const {};
+    return {
+      for (var i = 1; i < items.length; i++)
+        if (!pending(items[i]) &&
+            items[i].seq > items[i - 1].seq + 1 &&
+            !reaches(seq: items[i - 1].seq))
+          i,
+    };
+  }
+
   /// Pages read back, up to [pages] of them, until they [reaches] [seq] or
   /// [since]: so a chat opens at the first thing unread.
   Future<void> readBack({int? seq, DateTime? since, int pages = 5}) async {
@@ -466,10 +480,8 @@ class TalkFeed extends ChangeNotifier {
   }
 
   void _retireSnapshot(Set<String> fetched, Set<String> live, int? before) {
-    // When the new page overlaps the saved one, keep the reader's older
-    // rows in place. Otherwise page back across the gap from the server.
-    final firstPage = before == null;
-    final gap = firstPage && !fetched.any(_cachedIds.contains);
+    // Keep saved rows outside the refreshed window available offline.
+    // gapsBefore separates them until the intervening pages arrive.
     _cachedIds.removeAll(fetched);
     _cachedIds.removeAll(live);
     _cachedIds.removeAll(_unconfirmedBroadcasts);
@@ -477,13 +489,12 @@ class TalkFeed extends ChangeNotifier {
     for (final item in items) {
       final older = _before != null && item.seq < _before!;
       if (_cachedIds.contains(item.id)) {
-        if (_historyComplete || gap || !older) discard.add(item.id);
-      } else if (firstPage && older) {
+        if (_historyComplete || !older) discard.add(item.id);
+      } else if (before == null && older) {
         // A broadcast outside the refreshed window will return via paging.
         discard.add(item.id);
       }
     }
-    if (gap && discard.isNotEmpty) _cacheExhausted = false;
     if (discard.isEmpty) return;
     _transcript.discardHistory(discard);
     _unconfirmedBroadcasts.removeAll(discard);

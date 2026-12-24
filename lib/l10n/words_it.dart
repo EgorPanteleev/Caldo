@@ -792,6 +792,7 @@ const Map<String, Object> it = {
   'chatSwitch': "Cambia",
   'chatMore': "Altro",
   'chatRename': "Rinomina chat",
+  'loadMissingMessages': "Carica i messaggi mancanti",
   'loadOlderChats': "Carica le chat meno recenti",
   'chatTextSize': "Dimensione testo",
   'chatAllSettings': "Tutte le impostazioni",

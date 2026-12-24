@@ -790,6 +790,7 @@ const Map<String, Object> nl = {
   'chatSwitch': "Wisselen",
   'chatMore': "Meer",
   'chatRename': "Chat hernoemen",
+  'loadMissingMessages': "Ontbrekende berichten laden",
   'loadOlderChats': "Oudere chats laden",
   'chatTextSize': "Tekstgrootte",
   'chatAllSettings': "Alle instellingen",

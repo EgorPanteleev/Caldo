@@ -793,6 +793,7 @@ const Map<String, Object> fr = {
   'chatSwitch': "Changer",
   'chatMore': "Plus",
   'chatRename': "Renommer la discussion",
+  'loadMissingMessages': "Charger les messages manquants",
   'loadOlderChats': "Charger les conversations plus anciennes",
   'chatTextSize': "Taille du texte",
   'chatAllSettings': "Tous les réglages",

@@ -833,6 +833,7 @@ const Map<String, Object> pl = {
   'chatSwitch': "Przełącz",
   'chatMore': "Więcej",
   'chatRename': "Zmień nazwę czatu",
+  'loadMissingMessages': "Wczytaj brakujące wiadomości",
   'loadOlderChats': "Wczytaj starsze czaty",
   'chatTextSize': "Rozmiar tekstu",
   'chatAllSettings': "Wszystkie ustawienia",
