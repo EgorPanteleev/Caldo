@@ -43,6 +43,8 @@ class _Setup {
   bool hasAccount = true;
   String opening = 'Original policy';
   bool waiting = false;
+  String? failNextRead;
+  int folderRequests = 0;
 
   Map<String, Object?> get project => {
     'id': 'p',
@@ -69,7 +71,16 @@ class _Setup {
   Future<http.Response> respond(http.Request request) async {
     http.Response reply(Object data) =>
         http.Response(jsonEncode(data), 200, request: request);
-    switch (request.url.pathSegments.last) {
+    final table = request.url.pathSegments.last;
+    if (request.method == 'GET' && table == failNextRead) {
+      failNextRead = null;
+      return http.Response(
+        jsonEncode({'message': 'Catalog unavailable'}),
+        400,
+        request: request,
+      );
+    }
+    switch (table) {
       case 'workers':
         return reply([worker]);
       case 'chats':
@@ -104,7 +115,10 @@ class _Setup {
           {'id': 'rule', 'name': 'Policy', 'opening': opening},
         ]);
       case 'agent_context_asks':
-        if (request.method == 'POST') return reply({'id': 'ask'});
+        if (request.method == 'POST') {
+          folderRequests++;
+          return reply({'id': 'ask'});
+        }
         if (request.method == 'GET') {
           final original = source;
           waiting = true;
@@ -220,10 +234,78 @@ class _Setup {
     answer.complete();
     await tester.pumpAndSettle();
   }
+
+  Future<void> retryAfterHeartbeat(
+    WidgetTester tester, {
+    required bool batch,
+  }) async {
+    await finish(tester);
+    expect(failNextRead, isNull);
+    expect(find.text(s.chatSendFailed), findsOneWidget);
+    expect(inserted, isEmpty);
+    expect(tasks.reads, isEmpty);
+    expect(agents.account('a')?.ready, isTrue);
+    expect(agents.project('p')?.sources, [_repo]);
+
+    final at = DateTime.now().toUtc();
+    agents.heard(
+      'workers',
+      PostgresChangePayload(
+        schema: 'public',
+        table: 'workers',
+        commitTimestamp: at,
+        eventType: PostgresChangeEvent.update,
+        newRecord: {
+          'id': 'w',
+          'seen_at': at.toIso8601String(),
+          'resources': {
+            'sampled_at': at.toIso8601String(),
+            'project_sources': {
+              'p': [_repo],
+            },
+          },
+        },
+        oldRecord: const {},
+        errors: null,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(agents.worker('w')!.configured(agents.project('p')!), isTrue);
+    await tester.tap(find.text(batch ? s.chatStartEach(2) : s.chatCreate));
+    await tester.pumpAndSettle();
+    expect(folderRequests, 1);
+  }
 }
 
 void main() {
   for (final batch in [false, true]) {
+    for (final account in [true, false]) {
+      testWidgets(
+        '${batch ? "Task Start" : "Create"} retries the failed ${account ? "account" : "project"} read after a configured heartbeat',
+        (tester) async {
+          final setup = _Setup();
+          await setup.start(tester, batch: batch, policy: true);
+          if (account) {
+            setup.hasAccount = false;
+            setup.failNextRead = 'agent_accounts';
+          } else {
+            setup.source = _other;
+            setup.failNextRead = 'agent_projects';
+          }
+          await setup.retryAfterHeartbeat(tester, batch: batch);
+          expect(setup.inserted, isEmpty);
+          expect(setup.tasks.reads, isEmpty);
+          expect(find.text(setup.s.launchChanged), findsOneWidget);
+          if (account) {
+            expect(setup.agents.account('a'), isNull);
+          } else {
+            expect(setup.agents.project('p')?.sources, [_other]);
+          }
+        },
+      );
+    }
+
     testWidgets(
       '${batch ? "Task Start" : "Create"} stops when sources change under the same ID during setup',
       (tester) async {
@@ -238,6 +320,22 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'a successful retry uses the refreshed project without repeating folder setup',
+    (tester) async {
+      final setup = _Setup();
+      await setup.start(tester, policy: true);
+      setup.instructions = 'Latest instructions';
+      setup.failNextRead = 'agent_projects';
+      await setup.retryAfterHeartbeat(tester, batch: false);
+      expect(
+        setup.inserted.single['project']['instructions'],
+        'Latest instructions',
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('a local source edit is kept even before the server sees it', (
     tester,
