@@ -400,7 +400,7 @@ class _RunOfDays extends StatefulWidget {
 }
 
 class _RunOfDaysState extends State<_RunOfDays> {
-  static const _panelMargin = EdgeInsets.fromLTRB(4, 0, 4, 8);
+  static const _desktopMargin = EdgeInsets.fromLTRB(4, 0, 4, 8);
 
   // A key on each heading, and on the footnote. They are how a card being
   // carried finds which run it is over, and they are the only rows that can
@@ -582,6 +582,7 @@ class _RunOfDaysState extends State<_RunOfDays> {
 
   Widget _build(BuildContext context) {
     _openCounts.clear();
+    final panelMargin = Desk.wideOf(context) ? _desktopMargin : TaskCard.margin;
     final slivers = <Widget>[
       SliverToBoxAdapter(child: SizedBox(height: widget.top + 4)),
       if (widget.head != null) SliverToBoxAdapter(child: widget.head),
@@ -605,7 +606,7 @@ class _RunOfDaysState extends State<_RunOfDays> {
       slivers.add(
         SliverPadding(
           key: ValueKey(('schedule-panel', run.id)),
-          padding: _panelMargin,
+          padding: panelMargin,
           sliver: SliverSurface(
             surface: Surface.panel,
             colour: widget.panel,

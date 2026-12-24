@@ -253,7 +253,8 @@ class _DayHoursState extends State<DayHours> {
               child: LayoutBuilder(
                 builder: (context, box) {
                   final left = DayHours._labels;
-                  final width = box.maxWidth - left - 16;
+                  final right = TaskCard.margin.right;
+                  final width = box.maxWidth - left - right;
                   return Stack(
                     clipBehavior: Clip.none,
                     children: [
@@ -261,7 +262,7 @@ class _DayHoursState extends State<DayHours> {
                         Positioned(
                           top: h * DayHours.hour + 4,
                           left: left,
-                          right: 16,
+                          right: right,
                           child: Container(height: 1, color: p.border),
                         ),
                         Positioned(
@@ -307,7 +308,7 @@ class _DayHoursState extends State<DayHours> {
                                   DayHours.hour +
                               3,
                           left: left - 4,
-                          right: 16,
+                          right: right,
                           child: Row(
                             children: [
                               Container(
