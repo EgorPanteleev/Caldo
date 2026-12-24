@@ -27,19 +27,24 @@ class AccountToken {
     });
   }
 
-  Future<void> restore(String json) async {
+  Future<void> restore(
+    String json, {
+    void Function(Session)? onLocalSession,
+  }) async {
     final session = Session.fromJson(jsonDecode(json) as Map<String, dynamic>);
-    if (session?.isExpired == true) {
-      final refresh = session!.refreshToken;
-      if (refresh == null) {
-        await save();
-      } else {
-        await _renew(refresh);
-      }
+    if (session?.isExpired == true && session?.refreshToken == null) {
+      await save();
       return;
     }
+    // A saved identity can open local history during renewal. Network
+    // clients still wait for a valid token through accessToken().
     await auth.setInitialSession(json);
-    await save();
+    if (session != null) onLocalSession?.call(session);
+    if (session?.isExpired == true) {
+      await _renew(session!.refreshToken);
+    } else {
+      await save();
+    }
   }
 
   Future<String?> accessToken() async {

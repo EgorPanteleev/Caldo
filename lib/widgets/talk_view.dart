@@ -141,7 +141,7 @@ class _TalkViewState extends State<TalkView>
   /// device; null for a chat opened at its foot, unmarked.
   int? _seen;
 
-  /// Whether the opening read has settled and history can be shown.
+  /// Whether the opening read has settled enough to place the unread marker.
   bool _placed = false;
   TalkFeed? _opening;
   // After a bounded read fails to reach the marker, the available history
@@ -149,7 +149,8 @@ class _TalkViewState extends State<TalkView>
   bool _waitingForUnreadHistory = false;
 
   bool get _loadingHistory =>
-      widget.feed.loadingLatest || (widget.feed.loaded && !_placed);
+      !widget.feed.openedFromCache &&
+      (widget.feed.loadingLatest || (widget.feed.loaded && !_placed));
 
   /// Opened at the first thing unread, held at the top until laid out.
   bool _placing = false;
@@ -367,7 +368,7 @@ class _TalkViewState extends State<TalkView>
   void _changed() {
     // Its first page come: where it opens can be told now.
     final feed = widget.feed;
-    if (!_placed || _waitingForUnreadHistory) {
+    if (!_placed || (_waitingForUnreadHistory && feed.reaches())) {
       unawaited(_openUnread());
     } else if (!feed.loadingLatest) {
       feed.finishOpening();
@@ -428,7 +429,11 @@ class _TalkViewState extends State<TalkView>
   /// Within a screen and a half of the earliest item read, the page before
   /// it is asked for.
   void _nearTop() {
-    if (!_placed || !_scroll.hasClients || widget.feed.historyComplete) return;
+    if ((!_placed && !widget.feed.openedFromCache) ||
+        !_scroll.hasClients ||
+        widget.feed.historyComplete) {
+      return;
+    }
     final at = _scroll.position;
     if (!at.hasContentDimensions) return;
     if (at.pixels - at.minScrollExtent < at.viewportDimension * 1.5) {
@@ -553,7 +558,9 @@ class _TalkViewState extends State<TalkView>
     final feed = widget.feed;
     final loading = _loadingHistory;
     final items = loading ? feed.itemsWhileOpening : feed.items;
-    final ready = feed.loaded && !loading;
+    // Paint saved messages at once. Only server coverage can establish
+    // the unread boundary, so defer placing and tracking it until then.
+    final ready = feed.loaded && !loading && _placed;
     if (items.isNotEmpty) return _buildTranscript(items, ready: ready);
     return ValueListenableBuilder(
       valueListenable: feed.pieces,
@@ -696,7 +703,7 @@ class _TalkViewState extends State<TalkView>
     );
     // What is below what the reader has seen, counted on the button that
     // takes them down to it, as a messenger's has.
-    final unread = _atFoot ? 0 : _unreadAfter(feed, _readThrough);
+    final unread = _atFoot || !_placed ? 0 : _unreadAfter(feed, _readThrough);
     final down = _far || unread > 0
         ? Positioned(
             right: 14,

@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart'
+    show databaseFactory, databaseFactoryFfi, sqfliteFfiInit;
 import 'package:supabase/supabase.dart';
 
 Map<String, dynamic> _chat(String id, {String state = 'idle', String? at}) => {
@@ -215,6 +217,8 @@ void main() {
   test(
     'the list opens viewed chats from disk while the server is pending',
     () async {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
       final root = await Directory.systemTemp.createTemp('caldo-chat-list');
       const channel = MethodChannel('caldo/backup');
       final messenger =
@@ -247,6 +251,7 @@ void main() {
         messenger.setMockMethodCallHandler(channel, null);
         // Wait for the deletion queued by the server reconciliation.
         expect(await cache.readChats(owner), isEmpty);
+        await cache.close();
         await root.delete(recursive: true);
         ChatHistoryCache.enable();
       }

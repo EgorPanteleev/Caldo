@@ -33,6 +33,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart'
+    show databaseFactory, databaseFactoryFfi, sqfliteFfiInit;
 import 'package:supabase/supabase.dart';
 import 'package:xterm/xterm.dart';
 
@@ -1541,8 +1543,8 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       if (!cachedClosed) cached.dispose();
     });
     await show(cached);
-    expect(latest, findsNothing);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(latest, findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.text('A new message').hitTestable(), findsOneWidget);
     // What waits on the server comes back with it, its clock on; what
     // was still being sent might yet fail, and is left to the server.
@@ -1562,8 +1564,8 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     final offline = await open();
     addTearDown(offline.dispose);
     await show(offline);
-    expect(find.text('Message 100'), findsNothing);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('Message 100').hitTestable(), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
     await deliver(unavailable, () => !offline.loadingLatest);
     await tester.pump();
     expect(find.text('Message 100').hitTestable(), findsOneWidget);
@@ -2232,6 +2234,11 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
   }
 
   group('unread', () {
+    setUpAll(() {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+    });
+
     ChatItem said(int seq, {String kind = 'text', bool oversized = false}) =>
         ChatItem(
           id: 'm$seq',
@@ -2374,7 +2381,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
         await open(tester, feed, unread: 35);
         expect(feed.openedFromCache, isTrue);
         expect(feed.itemsWhileOpening, isEmpty);
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
         feed.hear({'id': 'm90', 'at': 0, 'text': 'Streaming reply'});
         await tester.pump();
         expect(feed.itemsWhileOpening, isEmpty);
@@ -2382,7 +2389,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           find.textContaining('Streaming reply').hitTestable(),
           findsOneWidget,
         );
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
 
         newest.complete();
         for (var i = 0; i < 100 && !olderRequested; i++) {
@@ -2394,9 +2401,9 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
         expect(olderRequested, isTrue);
         expect(feed.loadingLatest, isFalse);
         expect(feed.reaches(seq: 55), isFalse);
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(find.textContaining('new since you left'), findsNothing);
-        expect(find.textContaining('Message '), findsNothing);
+        expect(find.textContaining('Message 89'), findsOneWidget);
         expect(
           find.textContaining('Streaming reply finished').hitTestable(),
           findsOneWidget,
@@ -2433,36 +2440,35 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
         start: 0,
         fail: false,
         retry: false,
-        omitted: null,
+        large: null,
       ),
       (
-        name:
-            'keeps the saved marker on exit when an oversized unread message was omitted',
+        name: 'keeps large messages and preserves the saved marker on exit',
         start: 0,
         fail: false,
         retry: false,
-        omitted: 11,
+        large: 11,
       ),
       (
         name: 'reconciles an incomplete cache',
         start: 20,
         fail: false,
         retry: false,
-        omitted: null,
+        large: null,
       ),
       (
         name: 'keeps the saved marker on exit after older history fails',
         start: 20,
         fail: true,
         retry: false,
-        omitted: null,
+        large: null,
       ),
       (
         name: 'places again when a later page reaches the saved marker',
         start: 20,
         fail: true,
         retry: true,
-        omitted: null,
+        large: null,
       ),
     ]) {
       testWidgets(
@@ -2554,7 +2560,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
             final owner = chatCacheOwner(client)!;
             await disk.rememberItems(owner, chat, [
               for (var i = scenario.start; i < 40; i++)
-                said(i, oversized: i == scenario.omitted),
+                said(i, oversized: i == scenario.large),
             ]);
             counting = counts.update(client, [
               Chat(
@@ -2579,7 +2585,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
               countReply.complete();
               await counting;
               await client.dispose();
-              await disk.readItems(owner, chat);
+              await disk.close();
               await root.delete(recursive: true);
             });
             await feed.cacheReady;
@@ -2588,20 +2594,20 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           expect(counts.unreadOf(chat), 0);
           expect(feed.openedFromCache, isTrue);
           await open(tester, feed, unread: 0, counts: counts);
-          expect(find.byType(CircularProgressIndicator), findsOneWidget);
+          expect(find.byType(CircularProgressIndicator), findsNothing);
           expect(find.textContaining('new since you left'), findsNothing);
-          expect(find.textContaining('Message '), findsNothing);
-          if (scenario.omitted case final omitted?) {
-            expect(
-              feed.items.map((item) => item.seq),
-              isNot(contains(omitted)),
-            );
+          expect(
+            find.textContaining('Message 39').hitTestable(),
+            findsOneWidget,
+          );
+          if (scenario.large case final large?) {
+            expect(feed.items.map((item) => item.seq), contains(large));
           }
           await tester.pumpWidget(const SizedBox());
           await tester.pump();
           final prefs = await SharedPreferences.getInstance();
           expect(prefs.getInt(seenKey), 9);
-          if (scenario.omitted != null) return;
+          if (scenario.large != null) return;
 
           await open(tester, feed, unread: 0, counts: counts);
           await tester.runAsync(() async {
