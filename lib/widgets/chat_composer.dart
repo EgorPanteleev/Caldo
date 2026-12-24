@@ -26,6 +26,9 @@ class ChatComposer extends StatelessWidget {
 
   /// The split pane supplies the full-width surface behind this editor.
   final bool flush;
+
+  /// The transcript scrolls behind the compact editor.
+  final bool floating;
   final VoidCallback onExpand;
   final VoidCallback? onCollapse;
   final VoidCallback onSend;
@@ -67,6 +70,7 @@ class ChatComposer extends StatelessWidget {
     this.contextBar,
     required this.richText,
     this.flush = false,
+    this.floating = true,
     required this.onExpand,
     required this.onCollapse,
     required this.onSend,
@@ -468,6 +472,8 @@ class ChatComposer extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(10, _top, 10, 8),
             child: SurfaceBox(
               surface: Surface.messageBar,
+              frostOnGround: !floating,
+              opaqueBackdrop: true,
               radius: radius,
               child: Material(
                 color: Colors.transparent,

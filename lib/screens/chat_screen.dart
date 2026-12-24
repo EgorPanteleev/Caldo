@@ -1681,6 +1681,7 @@ class _ChatScreenState extends State<ChatScreen> {
               : null,
           richText: asChat || heldTalk,
           flush: flush,
+          floating: composerFloats,
           onExpand: _expandComposer,
           onCollapse: expanded ? _collapseComposer : null,
           onSend: _send,

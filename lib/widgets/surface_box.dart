@@ -49,6 +49,9 @@ class SurfaceBox extends StatefulWidget {
   /// Whether this surface always blurs an already opaque scene.
   final bool opaqueBackdrop;
 
+  /// Use the screen colour for frost when no content passes underneath.
+  final bool frostOnGround;
+
   /// Where to draw grain sprites, in the surface's coordinates. Read at
   /// paint time because a sliver can scroll without rebuilding the surface.
   final Rect Function()? grainBounds;
@@ -66,6 +69,7 @@ class SurfaceBox extends StatefulWidget {
     this.rim,
     this.blurShare,
     this.opaqueBackdrop = false,
+    this.frostOnGround = false,
     this.grainBounds,
     required this.child,
   });
@@ -101,6 +105,7 @@ class SurfaceBox extends StatefulWidget {
     Color? colour,
     List<Effect>? effects,
     Look? previewLook,
+    bool frostOnGround = false,
   }) {
     final look = previewLook ?? Look.current;
     final brightness = Theme.of(context).brightness;
@@ -134,7 +139,8 @@ class SurfaceBox extends StatefulWidget {
         ),
       );
     }
-    if (!surface.frosts && EffectComposition.glassy(drawnEffects)) {
+    if ((!surface.frosts || frostOnGround) &&
+        EffectComposition.glassy(drawnEffects)) {
       // A frost too thick to see through: what it would blur, near enough,
       // is the screen's colour, so its colour is laid over that, made
       // whole, and its effects over that as a solid surface's are. A
@@ -186,6 +192,7 @@ class _SurfaceBoxState extends State<SurfaceBox> {
       colour: widget.colour,
       effects: widget.effects,
       previewLook: widget.previewLook,
+      frostOnGround: widget.frostOnGround,
     );
     var built = drawn.glass
         ? _glass(context, drawn.colour, drawn.effects)

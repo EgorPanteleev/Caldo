@@ -114,8 +114,8 @@ enum Surface {
   /// The full-width highlight behind the chat open in the desktop pane.
   chatSelection(SurfaceGroup.chat, palette: 'text', fill: 0.08, effects: false),
 
-  /// The compact field for writing a message, with its own frost.
-  messageBar(SurfaceGroup.chat, palette: 'field', fill: 0.72, frosts: false),
+  /// The compact editor floats over the scrolling transcript.
+  messageBar(SurfaceGroup.chat, palette: 'field', fill: 0.72),
 
   /// The chat's Send, Stop and Start button. Its ready state uses the
   /// accent in the absence of a custom colour.
@@ -225,7 +225,7 @@ enum Surface {
 
   String label(S s) => s.fx('surface_$name');
 
-  /// The message bar frosts over a solid fill. The head and the bar were a
+  /// Only the message bar blurs by default. The head and the bar were a
   /// blur each until 2.66; any blur reads a copy of the screen drawn so
   /// far, and on a phone that copy was most of what each frame cost the
   /// GPU — Schedule at 110 frames a second, the calendar at 50. A blur is
