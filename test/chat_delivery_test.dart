@@ -7,6 +7,7 @@ import 'package:caldo/services/chat_openings.dart';
 import 'package:caldo/services/chat_photos.dart';
 import 'package:caldo/services/chat_uploads.dart';
 import 'package:caldo/services/chat_send_queue.dart';
+import 'package:caldo/services/talk_feed.dart';
 import 'package:caldo_worker/caldo_chat.dart' show ChatInput;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -41,6 +42,74 @@ class _Uploads extends ChatUploads {
 }
 
 void main() {
+  test(
+    'an echoed message keeps the chat Working until the row advances',
+    () async {
+      final client = SupabaseClient(
+        'https://example.invalid',
+        'anon',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient(
+          (request) async => http.Response('', 201, request: request),
+        ),
+      );
+      addTearDown(client.dispose);
+      final queue = ChatSendQueue(
+        currentClient: () => client,
+        ready: (_) async {},
+        openFeeds: (_) => const [],
+        firstTitleChanged: (_) {},
+      );
+      final now = DateTime.utc(2026, 12, 24);
+      final ready = (state: 'idle', updatedAt: now, title: '', note: null);
+      final renamed = (
+        state: ready.state,
+        updatedAt: now.add(const Duration(seconds: 1)),
+        title: 'First message',
+        note: ready.note,
+      );
+      final complete = (
+        state: 'finished',
+        updatedAt: now.add(const Duration(seconds: 2)),
+        title: renamed.title,
+        note: ready.note,
+      );
+
+      await queue.send(
+        const ChatInput(chat: 'chat', kind: 'line', key: 'first', data: 'Go'),
+        before: ready,
+      );
+      queue.acknowledge('chat', 'first');
+      expect(queue.status('chat', ready), ChatSendStatus.queued);
+
+      final reopened = TalkFeed.held('chat', const []);
+      addTearDown(reopened.dispose);
+      queue.replay('chat', reopened);
+      expect(reopened.items, isEmpty);
+
+      queue.observe('chat', renamed);
+      expect(queue.status('chat', renamed), ChatSendStatus.queued);
+      queue.observe('chat', complete);
+      expect(queue.status('chat', complete), isNull);
+      expect(queue.status('chat', ready), isNull);
+
+      await queue.send(
+        const ChatInput(
+          chat: 'chat',
+          kind: 'line',
+          key: 'second',
+          data: 'Again',
+        ),
+        before: complete,
+      );
+      expect(queue.status('chat', complete), ChatSendStatus.queued);
+      queue.deliveryFailed('chat', 'second');
+      expect(queue.status('chat', complete), isNull);
+      queue.replay('chat', reopened);
+      expect(reopened.items, isEmpty);
+    },
+  );
+
   test('an opening retry waits for cleanup and keeps its ID', () async {
     final writes = <Map>[];
     final client = SupabaseClient(
@@ -96,7 +165,12 @@ void main() {
         firstTitleChanged: titleChanges.add,
       );
       final upload = Completer<List<Map<String, Object?>>>();
-      final mark = ('ready', DateTime.utc(2026));
+      final mark = (
+        state: 'idle',
+        updatedAt: DateTime.utc(2026),
+        title: '',
+        note: null,
+      );
       final failed = queue.send(
         const ChatInput(
           chat: 'chat',
@@ -131,7 +205,7 @@ void main() {
       expect(queue.firstTitle('chat'), 'text');
       expect(queue.status('chat', mark), ChatSendStatus.queued);
       queue.acknowledge('chat', 'second');
-      expect(queue.status('chat', mark), isNull);
+      expect(queue.status('chat', mark), ChatSendStatus.queued);
       expect(queue.firstTitle('chat'), 'text');
       queue.confirmFirstTitle('chat');
       expect(queue.firstTitle('chat'), isNull);

@@ -12,7 +12,8 @@ import '../l10n/strings.dart';
 import 'package:caldo_worker/mcp/agents.dart' show sizeWord;
 import 'package:caldo_worker/mcp/allows.dart';
 import 'package:caldo_worker/mcp/subscriptions.dart' show Subscription;
-import 'package:caldo_worker/models/chat_context.dart' show bigContext, roughTokens;
+import 'package:caldo_worker/models/chat_context.dart'
+    show bigContext, roughTokens;
 import '../models/failed_chat_reply.dart' show restoreFailedChatReply;
 import 'package:caldo_worker/models/task.dart';
 import '../services/agents.dart';
@@ -320,12 +321,10 @@ class _ChatScreenState extends State<ChatScreen> {
     final previous = _lastChat;
     _lastChat = chat;
     final stateChanged = chat?.state != previous?.state;
-    final activityAdvanced =
-        chat != null &&
-        previous != null &&
-        chat.updatedAt.isAfter(previous.updatedAt);
+    final stateAdvanced =
+        chat != null && previous != null && chat.reportsStateAfter(previous);
     // A refresh can skip a whole turn and return to the same state name.
-    if (stateChanged || activityAdvanced) {
+    if (stateChanged || stateAdvanced) {
       _talk?.state.value = null;
     }
     _requestProgress();
