@@ -173,7 +173,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// The message being edited and the draft to restore afterwards.
   ChatItem? _editing;
-  String _draftBeforeEdit = '';
+  bool _queuedEdit = false;
+  bool _savingEdit = false;
 
   Chat? get _chat => _agents.chat(widget.chat);
 
@@ -236,9 +237,12 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _attachmentsChanged() => setState(() {});
 
-  void _saveDraft() => _draft.value = _input.text;
+  void _saveDraft() {
+    if (_editing == null) _draft.value = _input.text;
+  }
 
   void _restoreDraft() {
+    if (_editing != null) return;
     final text = _draft.value;
     if (_input.text == text) return;
     _input.value = TextEditingValue(
@@ -445,8 +449,31 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_editing case final item?) {
       final text = _input.text.trimRight();
       if (text.trim().isEmpty) return;
-      _stopEditing();
-      unawaited(_agents.edit(widget.chat, item, text, over: _talk));
+      if (!_queuedEdit) {
+        _stopEditing();
+        unawaited(_agents.edit(widget.chat, item, text, over: _talk));
+        return;
+      }
+      if (text == item.text) {
+        _stopEditing();
+        return;
+      }
+      setState(() => _savingEdit = true);
+      bool saved;
+      try {
+        saved = await _agents.editQueued(widget.chat, item, text);
+      } catch (_) {
+        saved = false;
+      }
+      if (!mounted) return;
+      setState(() => _savingEdit = false);
+      if (saved) {
+        _stopEditing();
+      } else {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          Notice(S.of(context).chatEditFailed, icon: Icons.error_outline),
+        );
+      }
       return;
     }
     final files = _files;
@@ -723,6 +750,7 @@ class _ChatScreenState extends State<ChatScreen> {
     required TalkFeed talk,
     required bool read,
     required bool canEdit,
+    required bool held,
     required bool canReply,
   }) async {
     final s = S.of(context);
@@ -732,16 +760,30 @@ class _ChatScreenState extends State<ChatScreen> {
     final excerpt = canReply ? _replyExcerpt(item) : '';
     final canCopy = item.text.trim().isNotEmpty;
     final selectable = !TalkFeed.pending(item);
+    final opening = held && item.id == 'u${Wire.openingKey}';
+    PopupMenuItem<String> action(String value, IconData icon, String label) =>
+        PopupMenuItem(
+          value: value,
+          child: Row(
+            children: [
+              Icon(icon, size: 22),
+              const SizedBox(width: 14),
+              Flexible(child: Text(label)),
+            ],
+          ),
+        );
+
     final what = await showMessageMenu<String>(
       bubble: bubble,
-      alignRight: outgoing,
+      alignRight: outgoing && !Desk.wideOf(context),
+      reactions: reactions
+          ? _ReactionChoices(selected: item.reaction?.emoji)
+          : null,
       items: [
-        if (reactions) _ReactionChoices(selected: item.reaction?.emoji),
-        if (reactions && (outgoing || canCopy || excerpt.isNotEmpty))
-          const PopupMenuDivider(),
         if (outgoing && at != null) ...[
           PopupMenuItem<String>(
             enabled: false,
+            height: 36,
             child: Row(
               children: [
                 Icon(
@@ -767,41 +809,12 @@ class _ChatScreenState extends State<ChatScreen> {
           if (canCopy || excerpt.isNotEmpty) const PopupMenuDivider(),
         ],
         if (excerpt.isNotEmpty)
-          PopupMenuItem(
-            value: 'reply',
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.reply_rounded),
-              title: Text(s.chatReply),
-            ),
-          ),
-        if (canCopy)
-          PopupMenuItem(
-            value: 'copy',
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.copy_outlined),
-              title: Text(s.chatCopy),
-            ),
-          ),
+          action('reply', Icons.reply_rounded, s.chatReply),
+        if (canCopy) action('copy', Icons.copy_outlined, s.chatCopy),
+        if (outgoing && canEdit && (opening || canCopy))
+          action('edit', Icons.edit_outlined, s.chatEdit),
         if (selectable)
-          PopupMenuItem(
-            value: 'select',
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.check_circle_outline_rounded),
-              title: Text(s.select),
-            ),
-          ),
-        if (outgoing && canEdit)
-          PopupMenuItem(
-            value: 'edit',
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.edit_outlined),
-              title: Text(s.chatEdit),
-            ),
-          ),
+          action('select', Icons.check_circle_outline_rounded, s.select),
       ],
     );
     if (what == null || !mounted) return;
@@ -833,9 +846,14 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     if (_sending) return;
+    if (opening) {
+      final chat = _chat;
+      if (chat != null && _held(chat)) _editHeld(chat);
+      return;
+    }
     setState(() {
-      if (_editing == null) _draftBeforeEdit = _input.text;
       _editing = item;
+      _queuedEdit = held;
     });
     _input.value = TextEditingValue(
       text: item.text,
@@ -847,13 +865,8 @@ class _ChatScreenState extends State<ChatScreen> {
   /// The field as it was before the edit.
   void _stopEditing() {
     if (_editing == null) return;
-    final draft = _draftBeforeEdit;
     setState(() => _editing = null);
-    _draftBeforeEdit = '';
-    _input.value = TextEditingValue(
-      text: draft,
-      selection: TextSelection.collapsed(offset: draft.length),
-    );
+    _restoreDraft();
   }
 
   void _expandComposer() {
@@ -878,7 +891,7 @@ class _ChatScreenState extends State<ChatScreen> {
   /// Photos and files to go with the next message, copies on this device.
   late final ValueNotifier<ChatAttachmentDraft> _attachmentDraft;
   List<Attachment> get _files => _attachmentDraft.value.files;
-  bool get _sending => _attachmentDraft.value.sending;
+  bool get _sending => _savingEdit || _attachmentDraft.value.sending;
 
   /// Whether the chat's worker takes files: one not reinstalled since
   /// would say the words and leave the files on the server.
@@ -1643,7 +1656,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         label: s.chatEditing,
                         icon: Icons.edit_outlined,
                         flush: flush,
-                        onCancel: _stopEditing,
+                        onCancel: _savingEdit ? null : _stopEditing,
                       )
                     else
                       ValueListenableBuilder(
@@ -1670,6 +1683,7 @@ class _ChatScreenState extends State<ChatScreen> {
           onExpand: _expandComposer,
           onCollapse: expanded ? _collapseComposer : null,
           onSend: _send,
+          editing: _editing != null,
           // Its files could not be put back to edit it. Nothing is said
           // later to a chat not begun.
           onLater:
@@ -1706,7 +1720,7 @@ class _ChatScreenState extends State<ChatScreen> {
           onAttach: _canAttach && _editing == null ? _attach : null,
           onPasteImage: _canAttach && _editing == null ? _pasteImage : null,
           attachmentImage: onDesktop ? _attachmentImage : null,
-          files: _files,
+          files: _editing == null ? _files : const [],
           sending: _sending,
           onUnattach: _unattach,
         );
@@ -1971,9 +1985,6 @@ class _ChatScreenState extends State<ChatScreen> {
                                     // The chat's own: the account's, newer, would
                                     // no longer show the limit spent once it resets.
                                     usage: talk.usage.value ?? chat.usage,
-                                    // A held chat's first message is edited as the task
-                                    // it was made as. Later messages wait for
-                                    // its worker before they can be edited.
                                     replyAction: canReply
                                         ? (item) {
                                             if (heldTalk &&
@@ -1988,21 +1999,19 @@ class _ChatScreenState extends State<ChatScreen> {
                                           }
                                         : null,
                                     onMessage: (item, bubble, read) =>
-                                        heldTalk &&
-                                            item.id == 'u${Wire.openingKey}'
-                                        ? _editHeld(chat)
-                                        : _messageTapped(
-                                            item,
-                                            bubble,
-                                            talk: talk,
-                                            read: read,
-                                            canReply: canReply,
-                                            canEdit:
-                                                canCompose &&
-                                                !_sending &&
-                                                !heldTalk &&
-                                                item.text.trim().isNotEmpty,
-                                          ),
+                                        _messageTapped(
+                                          item,
+                                          bubble,
+                                          talk: talk,
+                                          read: read,
+                                          held: heldTalk,
+                                          canReply: canReply,
+                                          canEdit:
+                                              canCompose &&
+                                              !_sending &&
+                                              (!heldTalk ||
+                                                  TalkFeed.pending(item)),
+                                        ),
                                   ),
                                 )
                               : talks && chat.inChat

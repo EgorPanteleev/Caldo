@@ -767,6 +767,8 @@ const Map<String, Object> nl = {
   'chatEdit': "Bewerken",
   'chatEdited': "bewerkt",
   'chatEditedNote': "Bewerkt: ‘{text}’",
+  'chatEditFailed':
+      "De wijziging kon niet worden opgeslagen. Je tekst staat nog in het invoerveld.",
   'chatEditing': "Bewerken",
   'deleteMessagesQuestion': [
     "{n} bericht uit deze chat verwijderen?",

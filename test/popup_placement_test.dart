@@ -27,6 +27,32 @@ void main() {
     expect(position(1), const Offset(84, 134));
   });
 
+  test(
+    'message panels stay together above the keyboard and below the status bar',
+    () {
+      for (final top in [24.0, 330.0]) {
+        final panels = PopupPlacement.messagePanels(
+          size: const Size(320, 600),
+          actions: const Size(216, 180),
+          strip: const Size(216, 64),
+          anchor: Rect.fromLTWH(250, top, 40, 30),
+          insets: const EdgeInsets.only(top: 24, bottom: 220),
+          progress: 1,
+          alignRight: true,
+        );
+        expect(panels.strip!.dx, 74);
+        expect(panels.strip!.dy, greaterThanOrEqualTo(32));
+        expect(panels.actions.dy, panels.strip!.dy + 70);
+        expect(panels.actions.dy + 180, lessThanOrEqualTo(372));
+        if (top == 24) {
+          expect(panels.strip!.dy, greaterThan(top + 30));
+        } else {
+          expect(panels.actions.dy + 180, lessThan(top));
+        }
+      }
+    },
+  );
+
   test('a corner menu moves from its anchor into the safe viewport', () {
     const padding = EdgeInsets.fromLTRB(12, 25, 26, 34);
     expect(

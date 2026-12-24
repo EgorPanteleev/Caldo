@@ -304,6 +304,7 @@ Future<T?> showAppMenu<T>({
 Future<T?> showMessageMenu<T>({
   required BuildContext bubble,
   required List<PopupMenuEntry<T>> items,
+  PopupMenuEntry<T>? reactions,
   bool alignRight = true,
 }) {
   final navigator = Navigator.of(bubble);
@@ -314,6 +315,7 @@ Future<T?> showMessageMenu<T>({
     _MessageMenuRoute<T>(
       anchor: anchor,
       items: items,
+      reactions: reactions,
       alignRight: alignRight,
       themes: InheritedTheme.capture(from: bubble, to: navigator.context),
       barrierLabel: MaterialLocalizations.of(bubble).menuDismissLabel,
@@ -325,6 +327,7 @@ Future<T?> showMessageMenu<T>({
 class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
   final Rect anchor;
   final List<PopupMenuEntry<T>> items;
+  final PopupMenuEntry<T>? reactions;
   final bool alignRight;
   final CapturedThemes themes;
   final bool reduceMotion;
@@ -332,6 +335,7 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
   _MessageMenuRoute({
     required this.anchor,
     required this.items,
+    required this.reactions,
     required this.alignRight,
     required this.themes,
     required this.barrierLabel,
@@ -342,7 +346,7 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
   final String barrierLabel;
 
   @override
-  Color get builtDim => Colors.black26;
+  Color get builtDim => Colors.black54;
 
   @override
   bool get barrierDismissible => true;
@@ -355,6 +359,24 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
   Duration get reverseTransitionDuration =>
       reduceMotion ? Duration.zero : menuMotion.duration!;
 
+  // Keep the actual message bright, including photos and selectable text.
+  // The whole screen still dismisses the menu, even inside the cutout.
+  @override
+  Widget buildModalBarrier() => Stack(
+    fit: StackFit.expand,
+    children: [
+      ExcludeSemantics(
+        child: IgnorePointer(
+          child: ClipPath(
+            clipper: _AroundMessage(anchor),
+            child: super.buildModalBarrier(),
+          ),
+        ),
+      ),
+      ModalBarrier(dismissible: true, semanticsLabel: barrierLabel),
+    ],
+  );
+
   @override
   Widget buildPage(
     BuildContext context,
@@ -363,38 +385,48 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
   ) {
     final media = MediaQuery.of(context);
     final insets = media.padding + media.viewInsets;
+    final motion = animation.drive(CurveTween(curve: Curves.easeOutCubic));
     return themes.wrap(
       Builder(
         builder: (context) {
           final theme = PopupMenuTheme.of(context);
-          return AnimatedBuilder(
-            animation: animation,
-            builder: (context, child) => CustomSingleChildLayout(
-              delegate: _MessageMenuLayout(
-                anchor,
-                insets,
-                Curves.easeOutCubic.transform(animation.value),
-                alignRight,
+          Widget panel(List<PopupMenuEntry<T>> entries) => ScaleTransition(
+            scale: motion.drive(Tween(begin: 0.65, end: 1.0)),
+            alignment: alignRight
+                ? Alignment.centerRight
+                : Alignment.centerLeft,
+            child: Material(
+              type: MaterialType.card,
+              color: Colors.transparent,
+              elevation: theme.elevation ?? 8,
+              shape: _chatMenuShape(theme),
+              shadowColor: theme.shadowColor,
+              clipBehavior: Clip.antiAlias,
+              child: SingleChildScrollView(
+                primary: false,
+                child: _MenuSurface<T>(entries, radius: _chatPopupCorners),
               ),
-              child: child,
             ),
-            child: Semantics(
-              role: SemanticsRole.menu,
-              scopesRoute: true,
-              namesRoute: true,
-              explicitChildNodes: true,
-              label: MaterialLocalizations.of(context).popupMenuLabel,
-              child: Material(
-                type: MaterialType.card,
-                color: Colors.transparent,
-                elevation: theme.elevation ?? 8,
-                shape: _chatMenuShape(theme),
-                shadowColor: theme.shadowColor,
-                clipBehavior: Clip.antiAlias,
-                child: SingleChildScrollView(
-                  child: _MenuSurface<T>(items, radius: _chatPopupCorners),
+          );
+          // Keep the whole menu scrollable together in a very short window.
+          final separate =
+              reactions != null && media.size.height - insets.vertical >= 150;
+          return Semantics(
+            role: SemanticsRole.menu,
+            scopesRoute: true,
+            namesRoute: true,
+            explicitChildNodes: true,
+            label: MaterialLocalizations.of(context).popupMenuLabel,
+            child: CustomMultiChildLayout(
+              delegate: _MessageMenuLayout(anchor, insets, motion, alignRight),
+              children: [
+                if (separate)
+                  LayoutId(id: _Panel.reactions, child: panel([reactions!])),
+                LayoutId(
+                  id: _Panel.actions,
+                  child: panel([if (!separate) ?reactions, ...items]),
                 ),
-              ),
+              ],
             ),
           );
         },
@@ -403,36 +435,70 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
   }
 }
 
-class _MessageMenuLayout extends SingleChildLayoutDelegate {
+class _AroundMessage extends CustomClipper<Path> {
+  final Rect anchor;
+  const _AroundMessage(this.anchor);
+
+  @override
+  Path getClip(Size size) => Path()
+    ..fillType = PathFillType.evenOdd
+    ..addRect(Offset.zero & size)
+    ..addRRect(RRect.fromRectAndRadius(anchor, const Radius.circular(18)));
+
+  @override
+  bool shouldReclip(_AroundMessage old) => anchor != old.anchor;
+}
+
+enum _Panel { reactions, actions }
+
+class _MessageMenuLayout extends MultiChildLayoutDelegate {
   final Rect anchor;
   final EdgeInsets insets;
-  final double progress;
+  final Animation<double> motion;
   final bool alignRight;
 
-  _MessageMenuLayout(this.anchor, this.insets, this.progress, this.alignRight);
+  _MessageMenuLayout(this.anchor, this.insets, this.motion, this.alignRight)
+    : super(relayout: motion);
 
   @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
-    return PopupPlacement.messageMenuConstraints(constraints, insets);
-  }
-
-  @override
-  Offset getPositionForChild(Size size, Size child) {
-    return PopupPlacement.messageMenu(
+  void performLayout(Size size) {
+    final constraints = PopupPlacement.messageMenuConstraints(
+      BoxConstraints.tight(size),
+      insets,
+    );
+    final strip = hasChild(_Panel.reactions)
+        ? layoutChild(
+            _Panel.reactions,
+            constraints.copyWith(
+              maxHeight: (constraints.maxHeight - 60).clamp(0, 64),
+            ),
+          )
+        : null;
+    final actions = layoutChild(
+      _Panel.actions,
+      constraints.copyWith(
+        maxHeight:
+            constraints.maxHeight - (strip == null ? 0 : strip.height + 6),
+      ),
+    );
+    final positions = PopupPlacement.messagePanels(
       size: size,
-      child: child,
+      actions: actions,
+      strip: strip,
       anchor: anchor,
       insets: insets,
-      progress: progress,
+      progress: motion.value,
       alignRight: alignRight,
     );
+    positionChild(_Panel.actions, positions.actions);
+    if (positions.strip case final at?) positionChild(_Panel.reactions, at);
   }
 
   @override
   bool shouldRelayout(_MessageMenuLayout old) =>
       anchor != old.anchor ||
       insets != old.insets ||
-      progress != old.progress ||
+      motion != old.motion ||
       alignRight != old.alignRight;
 }
 

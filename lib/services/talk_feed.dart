@@ -265,7 +265,14 @@ class TalkFeed extends ChangeNotifier {
           ),
           callback: (change) {
             final row = change.newRecord;
-            if (row['delivery_issue'] == null) return;
+            if (row['delivery_issue'] == null) {
+              if (row['kind'] == 'line' &&
+                  row['key'] is String &&
+                  (row['edit_version'] as int? ?? 0) > 0) {
+                _queuedLine(row);
+              }
+              return;
+            }
             if (row['key'] case final String key) {
               _deliveryFailed?.call(key);
               unsaid(key);
@@ -657,10 +664,27 @@ class TalkFeed extends ChangeNotifier {
     String key, {
     List<Map<String, Object?>> files = const [],
     DateTime? at,
+    int editVersion = 0,
   }) {
-    if (!_closed && _transcript.said(text, key, files: files, at: at)) {
-      _changed();
+    if (_closed) return;
+    var changed = _transcript.said(text, key, files: files, at: at);
+    if (editVersion > 0) {
+      final was = items.where((item) => item.id == 'u$key').firstOrNull;
+      if (was != null &&
+          pending(was) &&
+          editVersion > (was.body['edit_version'] as int? ?? 0)) {
+        changed = _transcript.take([
+          ChatItem(
+            id: was.id,
+            seq: was.seq,
+            kind: was.kind,
+            at: was.at,
+            body: {...was.body, 'text': text, 'edit_version': editVersion},
+          ),
+        ]);
+      }
     }
+    if (changed) _changed();
   }
 
   /// The first message of a held chat, ahead of any later local sends.
@@ -715,20 +739,25 @@ class TalkFeed extends ChangeNotifier {
           unsaid(key);
           continue;
         }
-        final files = row['files'];
-        said(
-          row['data'] as String? ?? '',
-          row['key'] as String,
-          files: files is List
-              ? [for (final f in files.whereType<Map>()) f.cast()]
-              : const [],
-          at: DateTime.tryParse(row['created_at'] as String? ?? ''),
-        );
-        queued(row['key'] as String);
+        _queuedLine(row);
       }
     } catch (_) {
       // Shown when the worker writes them back.
     }
+  }
+
+  void _queuedLine(Map row) {
+    final files = row['files'];
+    said(
+      row['data'] as String? ?? '',
+      row['key'] as String,
+      editVersion: row['edit_version'] as int? ?? 0,
+      files: files is List
+          ? [for (final f in files.whereType<Map>()) f.cast()]
+          : const [],
+      at: DateTime.tryParse(row['created_at'] as String? ?? ''),
+    );
+    queued(row['key'] as String);
   }
 
   /// Words shown by [said] kept in `chat_in`: they wait there for the worker.

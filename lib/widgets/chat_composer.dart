@@ -55,6 +55,7 @@ class ChatComposer extends StatelessWidget {
   final List<Attachment> files;
 
   final bool sending;
+  final bool editing;
   final ValueChanged<Attachment>? onUnattach;
 
   const ChatComposer({
@@ -81,6 +82,7 @@ class ChatComposer extends StatelessWidget {
     this.stopping = false,
     this.files = const [],
     this.sending = false,
+    this.editing = false,
     this.onUnattach,
   });
 
@@ -239,7 +241,7 @@ class ChatComposer extends StatelessWidget {
         // A chat not begun has one button: Start while the field is
         // empty, Send once something is in it.
         if (onStart case final onStart?
-            when !ready && !starting && !stopping && !sending) {
+            when !editing && !ready && !starting && !stopping && !sending) {
           return ChatSendSurface(
             flush: flush,
             child: InkWell(
@@ -257,7 +259,7 @@ class ChatComposer extends StatelessWidget {
           );
         }
         // Uploading a file alone doesn't give the worker a turn to stop.
-        if (sending && onStop == null && !stopping) {
+        if (sending && (editing || onStop == null && !stopping)) {
           return ChatSendSurface(
             flush: flush,
             child: SizedBox.square(
@@ -276,7 +278,8 @@ class ChatComposer extends StatelessWidget {
             ),
           );
         }
-        final stop = (onStop != null || stopping || starting) && !ready;
+        final stop =
+            !editing && (onStop != null || stopping || starting) && !ready;
         final emphasized = ready && !stop;
         final later = onLater != null && emphasized && written
             ? () {
@@ -302,6 +305,8 @@ class ChatComposer extends StatelessWidget {
             child: Tooltip(
               message: stop
                   ? (stopping ? s.chatStopping : stopLabel ?? s.chatInterrupt)
+                  : editing
+                  ? s.save
                   : s.chatSendNow,
               // Leave the long press to the scheduling action.
               triggerMode: later == null
@@ -311,6 +316,8 @@ class ChatComposer extends StatelessWidget {
                 dimension: _buttonSize,
                 child: stop
                     ? const Icon(Icons.stop_rounded)
+                    : editing
+                    ? const Icon(Icons.check_rounded)
                     : usePlane
                     ? const ChatSendGlyph()
                     : const Icon(Icons.arrow_upward_rounded),

@@ -803,6 +803,7 @@ const Map<String, Object> uk = {
   'chatEdit': "Змінити",
   'chatEdited': "змінено",
   'chatEditedNote': "Змінено: «{text}»",
+  'chatEditFailed': "Не вдалося зберегти зміни. Вони залишилися в редакторі.",
   'chatEditing': "Редагування",
   'deleteMessagesQuestion': [
     "Видалити {n} повідомлення з цього чату?",

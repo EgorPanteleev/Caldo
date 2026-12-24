@@ -50,6 +50,40 @@ abstract final class PopupPlacement {
     );
   }
 
+  /// Put reactions above the bubble and actions below it. Near an edge,
+  /// keep the two panels together on the side with room.
+  static ({Offset actions, Offset? strip}) messagePanels({
+    required Size size,
+    required Size actions,
+    required Size? strip,
+    required Rect anchor,
+    required EdgeInsets insets,
+    required double progress,
+    required bool alignRight,
+  }) {
+    Offset place(Size child) => messageMenu(
+      size: size,
+      child: child,
+      anchor: anchor,
+      insets: insets,
+      progress: progress,
+      alignRight: alignRight,
+    );
+    if (strip == null) return (actions: place(actions), strip: null);
+    final extent = strip.height + 6;
+    if (anchor.top - extent >= insets.top + _edge &&
+        anchor.bottom + 6 + actions.height <=
+            size.height - insets.bottom - _edge) {
+      final below = place(actions);
+      return (
+        actions: below,
+        strip: Offset(below.dx, anchor.top - extent + 8 * (1 - progress)),
+      );
+    }
+    final start = place(Size(actions.width, actions.height + extent));
+    return (actions: start.translate(0, extent), strip: start);
+  }
+
   /// The fitted island popup, including its maximum scrollable height.
   static Rect islandPopup({
     required Size size,
