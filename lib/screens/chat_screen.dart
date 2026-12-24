@@ -1748,7 +1748,10 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     final selecting = _selected.isNotEmpty;
+    // In split view leave the scaffold's Screens texture visible behind
+    // both bars, just as it is behind the chat list.
     final controls = Column(
+      key: flush ? const Key('split-chat-header') : null,
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: flush
           ? CrossAxisAlignment.stretch
@@ -1902,12 +1905,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             atTop: true,
                           )
                         : null,
-                    below: flush
-                        ? _SplitChatBar(
-                            key: const Key('split-chat-header'),
-                            child: controls,
-                          )
-                        : controls,
+                    below: controls,
                     body: Builder(
                       builder: (context) {
                         final room = HeadRoom.of(context);
@@ -2046,13 +2044,11 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
             ),
             if (flush)
-              _SplitChatBar(
+              Column(
                 key: const Key('split-chat-composer'),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: footer,
-                ),
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: footer,
               )
             else
               ...footer,
@@ -2480,17 +2476,6 @@ class _IslandAnchor {
     final origin = _box.localToGlobal(Offset.zero, ancestor: _overlay);
     return origin.isFinite ? origin & _box.size : null;
   }
-}
-
-/// The header and composer continue the list's ground across the split view.
-class _SplitChatBar extends StatelessWidget {
-  final Widget child;
-
-  const _SplitChatBar({super.key, required this.child});
-
-  @override
-  Widget build(BuildContext context) =>
-      ColoredBox(color: SurfaceBox.groundColourOf(context), child: child);
 }
 
 typedef _MessageSelection = ({
