@@ -63,6 +63,7 @@ void main() {
   setUpAll(() async {
     await initTestDatabase();
     await initializeDateFormatting();
+    await Effects.load();
   });
 
   setUp(() async {
@@ -1290,7 +1291,9 @@ void main() {
 
         final original = Look.current;
         addTearDown(() => Look.current = original);
+        final capture = UniqueKey();
         final look = Look.defaults
+            .withEffects(Surface.ground, [Effect(EffectKind.noise)])
             .withColour(
               Surface.ground,
               brightness,
@@ -1304,7 +1307,9 @@ void main() {
         final accent = AppAccent.presets.first;
         await pumpApp(
           tester,
-          wide,
+          // Put the split on a whole pixel for the grain comparison.
+          Size(Desk.sidebar + 1200, wide.height),
+          capture: capture,
           theme: brightness == Brightness.dark
               ? AppTheme.dark(accent, look: look)
               : AppTheme.light(accent, look: look),
@@ -1328,11 +1333,17 @@ void main() {
 
         final header = find.byKey(const Key('split-chat-header'));
         final composer = find.byKey(const Key('split-chat-composer'));
+        // Compare bare strips at the same local coordinates in each pane.
+        // A flat cover matches the base colour but loses the grain.
         for (final bar in [header, composer]) {
-          final fill = find
-              .descendant(of: bar, matching: find.byType(ColoredBox))
-              .first;
-          expect(tester.widget<ColoredBox>(fill).color, listGround);
+          final top = tester.getTopLeft(bar);
+          final pixels = (await paintedAt(tester, capture, [
+            for (final x in [tester.getTopLeft(row).dx, top.dx])
+              for (var y = 2; y < 34; y++) Offset(x + 3, top.dy + y),
+          ]))!;
+          final list = pixels.take(32);
+          if (Effects.shaders) expect(list.toSet().length, greaterThan(1));
+          expect(pixels.skip(32), orderedEquals(list));
         }
         void expectFlushEdges() {
           expect(tester.getRect(header).bottom, tester.getRect(ground).top);
