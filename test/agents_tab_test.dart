@@ -3170,6 +3170,48 @@ void main() {
 
     for (final wide in [false, true]) {
       testWidgets(
+        'holding a message selects it and tapping still opens its menu (wide $wide)',
+        (tester) async {
+          final s = S.forCode('en');
+          final kind = wide ? PointerDeviceKind.mouse : PointerDeviceKind.touch;
+          await openBegun(
+            tester,
+            id: 'hold-$wide',
+            items: selectionRows,
+            wide: wide,
+          );
+          final incoming = saidInTalk('Last reply');
+          final outgoing = saidInTalk('First message');
+          await tester.longPress(incoming, kind: kind);
+          await tester.pump();
+          expect(find.text(s.selectedCount(1)), findsOneWidget);
+          expect(find.text(s.select), findsNothing);
+          expect(find.byTooltip(s.chatCopy), findsOneWidget);
+          expect(find.byTooltip(s.chatReply), findsOneWidget);
+          expect(find.byTooltip(s.delete), findsOneWidget);
+          await tapAction(tester, outgoing);
+          expect(find.text(s.selectedCount(2)), findsOneWidget);
+          await tester.longPressAt(tester.getCenter(incoming), kind: kind);
+          await tester.pump();
+          expect(find.text(s.selectedCount(1)), findsOneWidget);
+          await tapAction(tester, outgoing);
+          expect(find.byTooltip(s.chatMore), findsOneWidget);
+          await tester.longPress(outgoing, kind: kind);
+          await tester.pump();
+          expect(find.text(s.selectedCount(1)), findsOneWidget);
+          await tapAction(tester, outgoing);
+          await tapAction(tester, incoming);
+          expect(find.text(s.select), findsOneWidget);
+          expect(find.text(s.chatCopy), findsOneWidget);
+          expect(find.text(s.chatReply), findsOneWidget);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+        variant: TargetPlatformVariant.only(
+          wide ? TargetPlatform.linux : TargetPlatform.android,
+        ),
+      );
+
+      testWidgets(
         'message selection copies and quotes in order (wide $wide)',
         (tester) async {
           final s = S.forCode('en');

@@ -1649,11 +1649,13 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final messageActions = <String>[];
+    final selected = <String>[];
     final view = TalkView(
       feed: feed,
       working: false,
       onAnswer: (_, _, _) {},
       onMessage: (item, _, _) => messageActions.add(item.id),
+      onToggle: (item) => selected.add(item.id),
     );
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: view)));
     await tester.runAsync(() async {
@@ -1699,11 +1701,15 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
       isTrue,
     );
     await tester.longPress(photo('reply.png'));
-    expect(messageActions, ['reply']);
+    expect(selected, ['reply']);
+    expect(messageActions, isEmpty);
+    await tester.longPress(photo('upload.png'));
+    expect(selected, ['reply']);
+    expect(messageActions, ['uupload']);
     await tester.tap(photo('reply.png'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    expect(messageActions, ['reply']);
+    expect(messageActions, ['uupload']);
     expect(find.byType(InteractiveViewer), findsOneWidget);
     expect(find.text('reply.png'), findsOneWidget);
     final viewerCaption = find.descendant(

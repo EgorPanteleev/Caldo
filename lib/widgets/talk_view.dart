@@ -835,6 +835,7 @@ class _TalkViewState extends State<TalkView>
         : content;
     if (widget.selected.isNotEmpty && _isMessage(item)) {
       final picked = widget.selected.contains(item.id);
+      final toggle = _toggleAction(item);
       final accent = AppTheme.accentOf(context).color;
       // The hit area includes links, photos and reactions. Keep all bubble
       // widths and heights unchanged as selection starts and ends.
@@ -842,9 +843,8 @@ class _TalkViewState extends State<TalkView>
         selected: picked,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: TalkFeed.pending(item)
-              ? null
-              : () => widget.onToggle?.call(item),
+          onTap: toggle,
+          onLongPress: toggle,
           child: Stack(
             fit: StackFit.passthrough,
             alignment: AlignmentDirectional.centerStart,
@@ -979,6 +979,7 @@ class _TalkViewState extends State<TalkView>
         caption: item.text,
         at: at,
         stamp: stamp,
+        holdForMenu: !_canSelect(item),
         onActions: _messageActions(item, i),
       );
       return _Spaced(
@@ -1042,10 +1043,16 @@ class _TalkViewState extends State<TalkView>
       !_carriedOn(item) &&
       item.body['edit'] == null;
 
+  bool _canSelect(ChatItem item) =>
+      widget.onToggle != null && !TalkFeed.pending(item);
+
+  VoidCallback? _toggleAction(ChatItem item) =>
+      _canSelect(item) ? () => widget.onToggle!(item) : null;
+
   ValueChanged<BuildContext>? _messageActions(ChatItem item, int i) =>
       widget.onMessage != null &&
           _isMessage(item) &&
-          (widget.onToggle != null && !TalkFeed.pending(item) ||
+          (_canSelect(item) ||
               widget.replyAction != null ||
               item.text.trim().isNotEmpty ||
               widget.feed.canReact(item) ||
@@ -1056,14 +1063,19 @@ class _TalkViewState extends State<TalkView>
       : null;
 
   Widget _messageRow(ChatItem item, int i, Widget message) {
-    final bubble = _isMessage(item)
-        ? _SwipeReply(
-            onReply: widget.selected.isEmpty
-                ? widget.replyAction?.call(item)
-                : null,
-            child: message,
-          )
-        : message;
+    // Claim a hold on the bubble before the transcript's SelectionArea.
+    // Once selecting, the whole row handles both taps and holds.
+    Widget bubble = message;
+    if (_isMessage(item)) {
+      final selecting = widget.selected.isNotEmpty;
+      bubble = _SwipeReply(
+        onReply: selecting ? null : widget.replyAction?.call(item),
+        child: GestureDetector(
+          onLongPress: selecting ? null : _toggleAction(item),
+          child: message,
+        ),
+      );
+    }
     final emoji = item.reaction?.emoji;
     if (emoji == null) return bubble;
     final actions = _messageActions(item, i);
