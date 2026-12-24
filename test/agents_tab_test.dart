@@ -7786,6 +7786,14 @@ void main() {
       testWidgets('picks out chats in ${S.names[code]}', (tester) async {
         final s = S.forCode(code);
         final now = DateTime.now();
+        final previous = Look.current;
+        const highlight = Color(0x40365E78);
+        Look.current = previous.withColour(
+          Surface.chatSelection,
+          Brightness.dark,
+          highlight,
+        );
+        addTearDown(() => Look.current = previous);
         Agents.instance
           ..signedInForTest = true
           ..workers = [
@@ -7838,7 +7846,20 @@ void main() {
           tester.getTopLeft(find.text('Bravo')).dy,
           lessThan(tester.getTopLeft(find.text('Alpha')).dy),
         );
-        expect(find.byIcon(Icons.push_pin), findsOneWidget);
+        final pin = find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.label == s.chatPinned,
+        );
+        const fill = ShapeDecoration(color: highlight, shape: StadiumBorder());
+        final pill = find.byWidgetPredicate(
+          (w) => w is DecoratedBox && w.decoration == fill,
+        );
+        expect(pill, findsOneWidget);
+        expect(find.descendant(of: pill, matching: pin), findsOneWidget);
+        final day = Dates.shortDay(Agents.instance.chats.first.updatedAt);
+        expect(
+          find.descendant(of: pill, matching: find.text(day)),
+          findsOneWidget,
+        );
 
         // No hairlines between the chats.
         expect(
