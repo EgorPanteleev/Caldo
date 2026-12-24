@@ -934,11 +934,8 @@ const Map<String, Object> pl = {
   'subchatBegun': "Podczat rozpoczęty",
   'subchatHint':
       "Podczat pracuje w folderze tego czatu na tym samym komputerze i zaczyna, znając wszystko, co tu powiedziano. To, co napiszesz poniżej, jest jego własną częścią pracy.",
-  'deleteChatSubchats': [
-    "Razem z nim zostanie usunięty {n} podczat.",
-    "Razem z nim zostaną usunięte {n} podczaty.",
-    "Razem z nim zostanie usuniętych {n} podczatów.",
-  ],
+  'deleteChatSubchats':
+      "Wszystkie podczaty również zostaną usunięte, nawet te, których nie widać na liście.",
   'allProjects': "Wszystkie projekty",
   'chatShowSubchats': [
     "Pokaż {n} podczat",

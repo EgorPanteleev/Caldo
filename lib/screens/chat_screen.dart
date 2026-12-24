@@ -1403,29 +1403,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _delete() async {
-    final s = S.of(context);
-    final subchats = _agents.subchatsOf(widget.chat).length;
-    final ok = await showAppDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(s.deleteChatQuestion),
-        content: Text(
-          subchats == 0
-              ? s.cannotBeUndone
-              : '${s.deleteChatSubchats(subchats)} ${s.cannotBeUndone}',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(s.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(s.delete),
-          ),
-        ],
-      ),
-    );
+    final ok = await confirmChatDeletion(context, count: 1);
     if (ok != true || !mounted) return;
     await _agents.remove(widget.chat);
     if (mounted) Navigator.of(context).pop();

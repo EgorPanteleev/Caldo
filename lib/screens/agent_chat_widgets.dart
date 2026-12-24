@@ -21,6 +21,7 @@ import '../widgets/control_motion.dart';
 import '../widgets/desk.dart';
 import '../widgets/islands.dart';
 import '../widgets/limit_ring.dart';
+import '../widgets/popups.dart';
 import 'agent_labels.dart';
 import 'task_edit_screen.dart' show openTaskForm;
 
@@ -174,6 +175,51 @@ String unnamedChatLabel(Chat chat) {
     ?chat.effort,
     if (agents.workers.length > 1) ?worker?.name,
   ].join(' · ');
+}
+
+/// Count only the selected chats. The server cascades deletion through
+/// every generation, including older subchats outside the loaded pages.
+Future<bool?> confirmChatDeletion(
+  BuildContext context, {
+  required int count,
+  Chat? target,
+}) {
+  final s = S.of(context);
+  return showAppDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      scrollable: true,
+      title: Text(
+        count == 1 ? s.deleteChatQuestion : s.deleteChatsQuestion(count),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (target != null) ...[
+            Text(
+              target.name.isEmpty ? unnamedChatLabel(target) : target.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+          ],
+          Text('${s.deleteChatSubchats} ${s.cannotBeUndone}'),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text(s.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(s.delete),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Where things stand in a row of the list, so the lines tying a family

@@ -140,6 +140,72 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     }
 
+    const deletionWarning =
+        'All subchats will also be deleted, including those not shown in the list. '
+        'This cannot be undone.';
+
+    for (final loaded in [1, 2]) {
+      final missing = loaded == 1 ? 'child' : 'grandchild';
+      testWidgets(
+        'both Linux delete menus warn about an unloaded $missing',
+        (tester) async {
+          final now = DateTime.now();
+          Chat chat(String id, String? parent, int daysAgo) => Chat(
+            id: id,
+            title: id,
+            parentId: parent,
+            agent: 'codex',
+            workerId: 'desk',
+            inChat: true,
+            state: ChatState.ended,
+            updatedAt: now.subtract(Duration(days: daysAgo)),
+          );
+          final history = [
+            chat('Parent', null, 0),
+            chat('Child', 'Parent', 10),
+            chat('Grandchild', 'Child', 20),
+          ];
+          final agents = Agents.instance
+            ..signedInForTest = true
+            ..loaded = true
+            ..talksForTest = ((id) => TalkFeed.held(id, const []))
+            ..chats = history.take(loaded).toList();
+          addTearDown(() {
+            agents
+              ..signedInForTest = null
+              ..loaded = false
+              ..talksForTest = null
+              ..chats = const [];
+          });
+          await pump(tester, 'en', const AgentsScreen(), wide: true);
+          expect(agents.subchatsOf('Parent'), hasLength(loaded - 1));
+
+          Future<void> checkWarning(String action) async {
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(action));
+            await tester.pumpAndSettle();
+            expect(find.text(deletionWarning), findsOneWidget);
+            await tester.tap(find.text('Cancel'));
+            await tester.pumpAndSettle();
+          }
+
+          await tester.tap(
+            find.text('Parent'),
+            buttons: kSecondaryMouseButton,
+            kind: PointerDeviceKind.mouse,
+          );
+          await checkWarning('Delete');
+          await tester.tap(find.text('Parent'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('More'));
+          await checkWarning('Delete chat');
+          expect(agents.chats, hasLength(loaded));
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.linux),
+      );
+    }
+
     testWidgets(
       'Linux chat menu acts on the clicked row and confirms family deletion',
       (tester) async {
@@ -238,7 +304,7 @@ void main() {
         expect(find.text('Unmute'), findsOneWidget);
         await tap('Delete');
         expect(find.widgetWithText(Dialog, 'Parent'), findsOneWidget);
-        expect(find.textContaining('1 subchat goes with it'), findsOneWidget);
+        expect(find.text(deletionWarning), findsOneWidget);
         await tap('Cancel');
         expect(writes, ['PATCH in.("Parent")', 'PATCH in.("Parent")']);
         await menu();
@@ -7297,9 +7363,22 @@ void main() {
         expect(ticks, findsNWidgets(3));
         expect(find.byTooltip(s.chatSelectAll), findsNothing);
 
+        await tester.tap(find.byTooltip(s.delete));
+        await tester.pumpAndSettle();
+        expect(find.text(s.deleteChatsQuestion(3)), findsOneWidget);
+        expect(
+          find.text('${s.deleteChatSubchats} ${s.cannotBeUndone}'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text(s.cancel));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(Dialog), findsNothing);
+        expect(find.text(s.selectedCount(3)), findsOneWidget);
+
         // Back puts them down, and stays on the tab.
         await tester.binding.handlePopRoute();
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(find.text(s.agents), findsOneWidget);
         expect(Selection.anyActive, isFalse);
         expect(find.byTooltip(s.delete), findsNothing);
