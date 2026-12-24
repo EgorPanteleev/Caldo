@@ -102,6 +102,10 @@ class _NewChatScreenState extends State<NewChatScreen> {
   Future<void>? _restoring;
   bool _starting = false;
 
+  /// A heartbeat can confirm the folders while a launch read is failing.
+  /// Retry that verification even when we can skip the worker dialog.
+  bool _verificationPending = false;
+
   /// Copies to hand to the new chat's composer on Create.
   List<Attachment> _files = const [];
 
@@ -372,9 +376,11 @@ class _NewChatScreenState extends State<NewChatScreen> {
 
   /// A clone can take minutes. Refresh the project and any account and
   /// role policy used for the opening before launching a chat or task batch.
-  Future<bool> _refreshLaunch(String projectId) async {
+  Future<bool> _refreshLaunch(String? projectId) async {
     final (project, account, policy) = await (
-      _agents.refreshProject(projectId),
+      projectId == null
+          ? Future.value(true)
+          : _agents.refreshProject(projectId),
       _account == null ? Future.value(true) : _agents.readAccounts(),
       _needsRoles ? (_options = _agents.readChatOptions()) : Future.value(null),
     ).wait;
@@ -424,9 +430,11 @@ class _NewChatScreenState extends State<NewChatScreen> {
     }
     final worker = destination.id;
     final selected = _agents.project(parent?.projectId ?? _project);
-    if (parent == null &&
+    final needsSetup =
+        parent == null &&
         selected != null &&
-        needsProjectSetup(destination, selected)) {
+        needsProjectSetup(destination, selected);
+    if (needsSetup || _verificationPending) {
       final account = _account;
       final roles = {..._roles};
       final picked = _pickedRoles.toSet();
@@ -434,28 +442,32 @@ class _NewChatScreenState extends State<NewChatScreen> {
       bool unchanged() =>
           _worker == worker &&
           _kind?.id == initial.id &&
-          _project == selected.id &&
-          listEquals(_agents.project(selected.id)?.sources, selected.sources) &&
+          _project == selected?.id &&
+          listEquals(_agents.project(_project)?.sources, selected?.sources) &&
           _account == account &&
           (account == null || _ready(account)) &&
           setEquals(_roles, roles) &&
           choices == (_model, _effort, _permission, _needsRoles) &&
           setEquals(picked, _pickedRoles.toSet());
 
-      final ready = await setupProjectFolders(
-        context,
-        destination,
-        selected,
-        creating: true,
-      );
-      if (!mounted) return;
-      if (!ready) return setState(() => _starting = false);
+      if (needsSetup) {
+        final ready = await setupProjectFolders(
+          context,
+          destination,
+          selected,
+          creating: true,
+        );
+        if (!mounted) return;
+        if (!ready) return setState(() => _starting = false);
+        _verificationPending = true;
+      }
       if (!unchanged()) return _retryStart(S.of(context).launchChanged);
 
-      final verified = await _refreshLaunch(selected.id);
+      final verified = await _refreshLaunch(selected?.id);
       if (!mounted) return;
       if (!verified) return _retryStart();
       if (!unchanged()) return _retryStart(S.of(context).launchChanged);
+      _verificationPending = false;
     }
     final kind = _kind;
     if (kind == null || _needsFileDestination(kind)) {
