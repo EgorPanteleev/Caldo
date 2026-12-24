@@ -46,6 +46,11 @@ class _InboxServer {
             );
           }
           return answer(true);
+        case 'chat_inbox_take':
+          return answer({
+            'next_at': null,
+            'commands': [if (pending) row],
+          });
         case 'chat_inbox_schedule':
           return answer({'next_at': null});
         case 'chat_inbox_claim':

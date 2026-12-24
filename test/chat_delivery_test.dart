@@ -44,6 +44,93 @@ class _Uploads extends ChatUploads {
 
 void main() {
   test(
+    'keys send immediately and only adjacent unsent bytes combine',
+    () async {
+      final writes = <Map>[];
+      final casts = <Map>[];
+      final first = Completer<void>();
+      final client = SupabaseClient(
+        'http://localhost:54321',
+        'test',
+        httpClient: MockClient((request) async {
+          writes.add(jsonDecode(request.body) as Map);
+          if (writes.length == 1) await first.future;
+          return http.Response('', 201, request: request);
+        }),
+      );
+      addTearDown(client.dispose);
+      final queue = ChatSendQueue(
+        currentClient: () => client,
+        ready: (_) async {},
+        openFeeds: (_) => const [],
+        firstTitleChanged: (_) {},
+      );
+      Future<void> send(String key, String data, {String kind = 'keys'}) =>
+          queue.send(
+            ChatInput(chat: 'term', kind: kind, key: key, data: data),
+            broadcast: casts.add,
+          );
+
+      final initial = send('1', 'a');
+      await Future<void>.delayed(Duration.zero);
+      expect(writes.single['data'], 'a');
+      final burst = send('2', 'λ');
+      expect(send('3', '\x1b[A'), same(burst));
+      final line = send('4', 'ls', kind: 'line');
+      final after = send('5', 'x');
+      expect(send('6', 'y'), same(after));
+      final large = send('7', 'z' * 2048);
+      final end = send('8', '\r');
+      expect(casts, isEmpty);
+      first.complete();
+      await Future.wait([initial, burst, line, after, large, end]);
+      expect(writes.map((row) => row['key']), ['1', '2', '4', '5', '7', '8']);
+      expect(writes.map((row) => row['data']), [
+        'a',
+        'λ\x1b[A',
+        'ls',
+        'xy',
+        'z' * 2048,
+        '\r',
+      ]);
+      expect(casts, [
+        for (final row in writes) {...row}..remove('chat_id'),
+      ]);
+    },
+  );
+
+  test('a change of account closes an unsent run of keys', () async {
+    final writes = <String>[];
+    SupabaseClient client() => SupabaseClient(
+      'http://localhost:54321',
+      'test',
+      httpClient: MockClient((request) async {
+        writes.add((jsonDecode(request.body) as Map)['data'] as String);
+        return http.Response('', 201, request: request);
+      }),
+    );
+    var current = client();
+    addTearDown(current.dispose);
+    final queue = ChatSendQueue(
+      currentClient: () => current,
+      ready: (_) async {},
+      openFeeds: (_) => const [],
+      firstTitleChanged: (_) {},
+    );
+    final old = queue.send(
+      const ChatInput(chat: 'term', kind: 'keys', key: '1', data: 'old'),
+    );
+    final failed = expectLater(old, throwsStateError);
+    current = client();
+    addTearDown(current.dispose);
+    await queue.send(
+      const ChatInput(chat: 'term', kind: 'keys', key: '2', data: 'new'),
+    );
+    await failed;
+    expect(writes, ['new']);
+  });
+
+  test(
     'a queued edit waits for insert, holds Start and survives replay',
     () async {
       final inserted = Completer<void>();
