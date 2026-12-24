@@ -17,6 +17,7 @@ import '../services/chat_unread.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
 import '../utils/dates.dart';
+import 'chat_bubble_frame.dart';
 import 'chat_bubbles.dart';
 import 'chat_selection.dart';
 import 'chat_tool_rows.dart';
@@ -185,10 +186,25 @@ class _TalkViewState extends State<TalkView>
   /// Whether the foot is in view, so what comes is followed.
   bool _atFoot = true;
 
+  // Only the first and last fragment can move the preceding bubble's
+  // tail. Let the foot alone rebuild for all the words in between.
+  bool _streaming = false;
+
+  void _watchStream() {
+    _streaming = widget.feed.pieces.value.isNotEmpty;
+    widget.feed.pieces.addListener(_streamChanged);
+  }
+
+  void _streamChanged() {
+    final writing = widget.feed.pieces.value.isNotEmpty;
+    if (writing != _streaming) setState(() => _streaming = writing);
+  }
+
   @override
   void initState() {
     super.initState();
     widget.feed.addListener(_changed);
+    _watchStream();
     _scroll.addListener(_scrolled);
     WidgetsBinding.instance.addObserver(this);
     _place();
@@ -389,6 +405,8 @@ class _TalkViewState extends State<TalkView>
       _keepSeen(old.feed);
       old.unread?.closed(old.feed.chat);
       old.feed.removeListener(_changed);
+      old.feed.pieces.removeListener(_streamChanged);
+      _watchStream();
       widget.feed.addListener(_changed);
       _historyEnd = null;
       _splitSeq = null;
@@ -421,6 +439,7 @@ class _TalkViewState extends State<TalkView>
     widget.unread?.closed(widget.feed.chat);
     WidgetsBinding.instance.removeObserver(this);
     widget.feed.removeListener(_changed);
+    widget.feed.pieces.removeListener(_streamChanged);
     _clearRunMotion();
     _sendMotion.dispose();
     _scroll.dispose();
@@ -801,15 +820,8 @@ class _TalkViewState extends State<TalkView>
     children: [
       for (final mark in _layout.footMarks)
         _TranscriptColumn(key: ValueKey('m${mark.id}'), child: mark.line),
-      for (final MapEntry(key: id, value: text) in pieces.entries)
-        _TranscriptColumn(
-          key: ValueKey('w$id'),
-          halfPane: true,
-          child: _Spaced(
-            top: 14,
-            child: IncomingChatBubble(media: _bubbleMedia, text: '$text ▍'),
-          ),
-        ),
+      for (final (i, MapEntry(key: id, value: text)) in pieces.entries.indexed)
+        _streamBubble(id, text, _layout.streamGroup(i, pieces.length)),
       if (_loadingHistory && !widget.feed.openedFromCache)
         const _TranscriptColumn(
           child: _Spaced(top: 14, child: _HistoryProgress()),
@@ -818,6 +830,20 @@ class _TalkViewState extends State<TalkView>
         const _TranscriptColumn(child: _Spaced(top: 14, child: _Working())),
     ],
   );
+
+  Widget _streamBubble(String id, String text, BubbleGroup group) =>
+      _TranscriptColumn(
+        key: ValueKey('w$id'),
+        halfPane: true,
+        child: _Spaced(
+          top: group.first ? 14 : ChatBubbleFrame.gap,
+          child: IncomingChatBubble(
+            media: _bubbleMedia,
+            text: '$text ▍',
+            group: group,
+          ),
+        ),
+      );
 
   /// [list]'s item [i], spaced from the one above it: tools in a run sit
   /// close, as one block of work.
@@ -832,9 +858,12 @@ class _TalkViewState extends State<TalkView>
     }
     final content = _itemTile(list, i, live, stamp);
     Widget tile = run == null
-        ? _TranscriptColumn(halfPane: _isMessage(item), child: content)
+        ? _TranscriptColumn(
+            halfPane: TranscriptLayout.isMessage(item),
+            child: content,
+          )
         : content;
-    if (_isMessage(item) && widget.onToggle != null) {
+    if (TranscriptLayout.isMessage(item) && widget.onToggle != null) {
       final selecting = widget.selected.isNotEmpty;
       final toggle = selecting ? _toggleAction(item) : null;
       // Keep the bubble mounted through entry and exit. During selection
@@ -948,6 +977,7 @@ class _TalkViewState extends State<TalkView>
         ],
       );
     }
+    final group = layout.groupAt(i, streaming: _streaming);
     final files = item.body['files'];
     if ((item.kind == 'text' ||
             (item.kind == 'user' && item.body['sender'] is! Map)) &&
@@ -959,6 +989,7 @@ class _TalkViewState extends State<TalkView>
         files: files,
         right: item.kind == 'user',
         alignLeft: Desk.wideOf(context),
+        group: group,
         caption: item.text,
         at: at,
         stamp: stamp,
@@ -967,7 +998,11 @@ class _TalkViewState extends State<TalkView>
       );
       return _Spaced(
         key: ValueKey(item.id),
-        top: above == null ? 0 : 8,
+        top: above == null
+            ? 0
+            : group.first
+            ? 8
+            : ChatBubbleFrame.gap,
         child: _messageRow(
           item,
           i,
@@ -987,20 +1022,27 @@ class _TalkViewState extends State<TalkView>
         ? IncomingChatBubble(
             media: _bubbleMedia,
             text: item.text,
+            group: group,
             files: files,
             at: stamp ? at : null,
             onActions: _messageActions(item, i),
           )
-        : _shown(item, i, live);
+        : _shown(item, i, live, group: group);
     return _Spaced(
       key: ValueKey(item.id),
-      top: above == null ? 0 : (close ? 4 : 14),
+      top: above == null
+          ? 0
+          : !group.first
+          ? ChatBubbleFrame.gap
+          : close
+          ? 4
+          : 14,
       child: _messageRow(
         item,
         i,
         stamp &&
                 at != null &&
-                !_carriedOn(item) &&
+                !TranscriptLayout.carriedOn(item) &&
                 item.kind != 'text' &&
                 !(item.kind == 'user' && item.body['sender'] is! Map)
             ? _Stamped(at: at, child: message)
@@ -1021,11 +1063,6 @@ class _TalkViewState extends State<TalkView>
     return (origin: from.origin, motion: _sendMotion);
   }
 
-  bool _isMessage(ChatItem item) =>
-      (item.kind == 'text' || item.kind == 'user') &&
-      !_carriedOn(item) &&
-      item.body['edit'] == null;
-
   bool _canSelect(ChatItem item) =>
       widget.onToggle != null && !TalkFeed.pending(item);
 
@@ -1034,7 +1071,7 @@ class _TalkViewState extends State<TalkView>
 
   ValueChanged<BuildContext>? _messageActions(ChatItem item, int i) =>
       widget.onMessage != null &&
-          _isMessage(item) &&
+          TranscriptLayout.isMessage(item) &&
           (_canSelect(item) ||
               widget.replyAction != null ||
               item.text.trim().isNotEmpty ||
@@ -1049,7 +1086,7 @@ class _TalkViewState extends State<TalkView>
     // Claim a hold on the bubble before the transcript's SelectionArea.
     // Once selecting, the whole row handles both taps and holds.
     Widget bubble = message;
-    if (_isMessage(item)) {
+    if (TranscriptLayout.isMessage(item)) {
       final selecting = widget.selected.isNotEmpty;
       bubble = _SwipeReply(
         onReply: selecting ? null : widget.replyAction?.call(item),
@@ -1063,7 +1100,7 @@ class _TalkViewState extends State<TalkView>
     final right = item.kind == 'user' && sender is! Map;
     final reaction = item.reaction?.emoji;
     final chip = reaction == null ? null : _reaction(item, i, reaction, right);
-    if (!_isMessage(item) || widget.onToggle == null) {
+    if (!TranscriptLayout.isMessage(item) || widget.onToggle == null) {
       return _withReaction(bubble, chip);
     }
 
@@ -1144,8 +1181,13 @@ class _TalkViewState extends State<TalkView>
     );
   }
 
-  Widget _shown(ChatItem item, int i, int live) => switch (item.kind) {
-    'user' when _carriedOn(item) => _Note(
+  Widget _shown(
+    ChatItem item,
+    int i,
+    int live, {
+    BubbleGroup group = const BubbleGroup(),
+  }) => switch (item.kind) {
+    'user' when TranscriptLayout.carriedOn(item) => _Note(
       text: item.text.trim() == CutOff.words
           ? S.of(context).chatCarriedOnCut
           : S.of(context).chatCarriedOn,
@@ -1160,6 +1202,7 @@ class _TalkViewState extends State<TalkView>
     ),
     'user' => OutgoingChatBubble(
       alignment: _outgoingAlignment,
+      group: group,
       text: item.text,
       files: item.body['files'],
       media: _bubbleMedia,
@@ -1218,14 +1261,6 @@ class _TalkViewState extends State<TalkView>
     ),
     _ => _Note(text: item.text, error: item.body['error'] == true),
   };
-
-  /// The words a chat is told to carry on with once the limit is lifted,
-  /// or after its program was cut off: the app's doing, not the user's,
-  /// so not drawn as theirs.
-  static bool _carriedOn(ChatItem item) =>
-      item.kind == 'user' &&
-      item.body['sender'] is! Map &&
-      (item.text.trim() == CarryOn.words || item.text.trim() == CutOff.words);
 }
 
 class _TalkScrollController extends ScrollController {

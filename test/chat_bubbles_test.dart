@@ -4,6 +4,7 @@ import 'package:caldo/services/agents.dart' show ChatItem, TalkFeed;
 import 'package:caldo/services/chat_photos.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
+import 'package:caldo/widgets/chat_bubble_frame.dart';
 import 'package:caldo/widgets/chat_bubbles.dart';
 import 'package:caldo/widgets/chat_tool_rows.dart';
 import 'package:caldo/widgets/desk.dart';
@@ -19,6 +20,123 @@ void main() {
     locale: const Locale('en'),
     home: Scaffold(body: child),
   );
+
+  testWidgets('tight corners and one mirrored tail follow the last bubble', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final at = DateTime(2026, 12, 21, 14);
+    final feed = TalkFeed.held('groups', [
+      for (var i = 1; i <= 5; i++)
+        ChatItem(
+          id: 'm$i',
+          at: at,
+          seq: i,
+          kind: i <= 3 ? 'user' : 'text',
+          body: {'text': 'Message $i'},
+        ),
+    ]);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      host(TalkView(feed: feed, working: false, onAnswer: (_, _, _) {})),
+    );
+    await tester.pumpAndSettle();
+    Finder frame(String label) => find.ancestor(
+      of: find.text(label),
+      matching: find.byType(ChatBubbleFrame),
+    );
+    Rect bounds(int i) => tester.getRect(frame('Message $i'));
+    void check(
+      String label, {
+      required bool right,
+      required bool first,
+      required bool last,
+    }) {
+      final bubble = frame(label);
+      final size = tester.getSize(bubble);
+      final path = tester.widget<ChatBubbleFrame>(bubble).outline(size);
+      bool inside(double x, double y) =>
+          path.contains(Offset(right ? size.width - x : x, y));
+      expect(inside(9, 3), !first, reason: label);
+      expect(inside(3, size.height - 1), last, reason: label);
+      expect(inside(3, size.height - 10), isFalse, reason: label);
+    }
+
+    check('Message 1', right: true, first: true, last: false);
+    check('Message 2', right: true, first: false, last: false);
+    check('Message 3', right: true, first: false, last: true);
+    check('Message 4', right: false, first: true, last: false);
+    check('Message 5', right: false, first: false, last: true);
+    expect(bounds(2).top - bounds(1).bottom, 2);
+    expect(bounds(4).top - bounds(3).bottom, greaterThan(2));
+    expect(bounds(5).top - bounds(4).bottom, 2);
+
+    feed.hear({
+      'payload': {'id': 'm6', 'at': 0, 'text': 'Live'},
+    });
+    await tester.pump();
+    check('Message 5', right: false, first: false, last: false);
+    check('Live ▍', right: false, first: false, last: true);
+    feed.hearItem({
+      'id': 'm6',
+      'seq': 6,
+      'at': at.toIso8601String(),
+      'kind': 'text',
+      'body': {'text': 'Delivered'},
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Live ▍'), findsNothing);
+    check('Delivered', right: false, first: false, last: true);
+  });
+
+  testWidgets('pending photos take the tail until their send is retracted', (
+    tester,
+  ) async {
+    final at = DateTime(2026, 12, 21, 14);
+    final feed = TalkFeed.held('photos', [
+      ChatItem(
+        id: 'u1',
+        seq: 1,
+        kind: 'user',
+        body: const {'text': 'Look'},
+        at: at,
+      ),
+    ]);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      host(TalkView(feed: feed, working: false, onAnswer: (_, _, _) {})),
+    );
+    await tester.pumpAndSettle();
+    final bubbles = find.byType(ChatBubbleFrame);
+    final original = tester.getSize(bubbles);
+    expect(tester.widget<ChatBubbleFrame>(bubbles).group.last, isTrue);
+    feed.said(
+      'Photos',
+      'upload',
+      at: at,
+      files: [
+        for (final name in ['a', 'b'])
+          {'key': 'photos/$name', 'name': name, 'mime': 'image/jpeg'},
+      ],
+    );
+    await tester.pumpAndSettle();
+    final text = find.ancestor(of: find.text('Look'), matching: bubbles);
+    expect(tester.getSize(text), original);
+    expect(tester.widget<ChatBubbleFrame>(text).group.last, isFalse);
+    final photos = tester.widgetList<ChatBubbleFrame>(
+      find.descendant(of: find.byType(ChatAttachments), matching: bubbles),
+    );
+    expect(photos.map((p) => (p.group.first, p.group.last)), [
+      (false, false),
+      (false, true),
+    ]);
+    feed.unsaid('upload');
+    await tester.pumpAndSettle();
+    final single = tester.widget<ChatBubbleFrame>(bubbles);
+    expect(single.group.first && single.group.last, isTrue);
+  });
 
   testWidgets('a text bubble can show its message and actions without a feed', (
     tester,

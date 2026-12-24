@@ -11,6 +11,7 @@ import '../theme/pipeline.dart';
 import '../theme/tweaks.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
+import '../widgets/chat_bubble_frame.dart';
 import '../widgets/chat_send_surface.dart';
 import '../widgets/gallery_placeholder.dart';
 import '../widgets/glass.dart';
@@ -1376,13 +1377,17 @@ class SurfacesPreview extends StatelessWidget {
           children: [
             Align(
               alignment: Alignment.centerRight,
-              child: _on(
-                Surface.bubble,
-                radius: 18,
-                colour: p.panelHi,
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 9),
-                  child: _word(p, s.lookSampleTask, Surface.text),
+              child: ChatBubbleFrame(
+                right: true,
+                child: _on(
+                  Surface.bubble,
+                  colour: p.panelHi,
+                  Padding(
+                    padding:
+                        const EdgeInsets.fromLTRB(14, 8, 14, 9) +
+                        ChatBubbleFrame.inset(true),
+                    child: _word(p, s.lookSampleTask, Surface.text),
+                  ),
                 ),
               ),
             ),
