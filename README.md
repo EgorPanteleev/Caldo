@@ -120,6 +120,12 @@ dbus-run-session -- python3 -B linux/caldo_update_startup_test.py build/linux/x6
 
 The verification workflow uses hosted runners, local containers, and no production credentials. Releases and cloud operations use their existing approval process.
 
+### Interactive terminal input
+
+Apply `20270102014000_chat_inbox_take.sql` before updating the worker. The new `chat_inbox_take` RPC combines booking promotion and inbox claims. Ready terminals can accept raw keys and plain lines in the response. A run of up to 32 adjacent key rows and 2 KiB can travel together. Controls, retries and lines keep their place. Files and ordinary agent messages still have a separate handoff after preparation.
+
+Install the updated worker to enable the combined request and immediate shell Enter. On an older server the worker uses the existing ordered inbox. Apps can update independently. The app sends the first key immediately and combines only adjacent keys still waiting to go out.
+
 ### Scoped worker API
 
 Scoped worker access is opt-in. The server stores a hash for each enrolled worker. The worker keeps the secret in a private local file and sends it only to the scoped RPCs over HTTPS or to a loopback development server. The owner commands run in a terminal outside agent chats, and print the worker ID only.
@@ -133,7 +139,7 @@ An enrolled worker uses the public project key and its own credential for `scope
 The account session still serves these operations:
 
 - `workers` registration and metadata, `chats` discovery, full records and lifecycle updates, `recover_chat`, and task-chat claim and write-back where available.
-- `chat_inbox_open`, `chat_inbox_schedule`, `chat_inbox_claim`, `chat_inbox_begin`, `chat_inbox_finish`, and the older `chat_in` and `chat_later` queue paths.
+- `chat_inbox_open`, `chat_inbox_take`, `chat_inbox_schedule`, `chat_inbox_claim`, `chat_inbox_begin`, `chat_inbox_finish`, and the older `chat_in` and `chat_later` queue paths.
 - `chat_out` terminal persistence, private Realtime channels, and `chat_items` reads and writes for user input, tools, questions, pictures, edits and replies outside the scope's size or ID limits. Scoped reply denials and retryable failures stay on the scoped path.
 - The `chat-files` Storage bucket, `push` notifications, `chat_subscriptions` and `chat_pulls`, agent settings and context (`agent_*` tables), Auth, and account-level MCP tools including `sync_pull`, `sync_push` and `sync_task_transition`.
 
