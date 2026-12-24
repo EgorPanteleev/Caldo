@@ -1874,9 +1874,15 @@ void main() {
             expect(status('${s.chatRunning} · '), findsOneWidget);
             expect(find.byTooltip(s.chatInterrupt), findsOneWidget);
 
+            // Renaming also touches updated_at while the old state is saved.
+            row['title'] = 'Renamed while working';
+            await refreshAt(before.add(const Duration(seconds: 1)));
+            expect(status('${s.chatRunning} · '), findsOneWidget);
+            expect(find.byTooltip(s.chatInterrupt), findsOneWidget);
+
             // Both the persisted Running row and Finished broadcast were
             // missed. The newer row reports the same state as at the tap.
-            await refreshAt(before.add(const Duration(seconds: 1)));
+            await refreshAt(before.add(const Duration(seconds: 2)));
             expect(status('${s.chatRunning} · '), findsNothing);
             expect(status(s.chatFinished), findsOneWidget);
             expect(find.byTooltip(s.chatInterrupt), findsNothing);

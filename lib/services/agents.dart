@@ -244,6 +244,12 @@ class Chat {
 
   bool get pinned => pinnedAt != null;
 
+  ChatStatusMark get _statusMark =>
+      (state: state, updatedAt: updatedAt, title: title, note: note);
+
+  bool reportsStateAfter(Chat before) =>
+      _statusMark.reportsStateAfter(before._statusMark);
+
   bool get canEditFirstMessage =>
       agent != 'shell' &&
       (state == ChatState.waiting || state == ChatState.asked);
@@ -859,12 +865,14 @@ class Agents extends ChangeNotifier {
 
   Chat _chatFromRow(Map<String, dynamic> row) {
     final id = row['id'] as String;
+    final chat = Chat.fromJson(row);
+    _sendQueue.observe(id, chat._statusMark);
     if (ChatOverview(row).firstMessageExcerpt.trim().isNotEmpty) {
       _sendQueue.confirmFirstTitle(id);
     } else if (_sendQueue.firstTitle(id) case final title?) {
       return Chat.fromJson({...row, 'first_message_excerpt': title});
     }
-    return Chat.fromJson(row);
+    return chat;
   }
 
   void _publishWidgetChats() {
@@ -2764,7 +2772,7 @@ class Agents extends ChangeNotifier {
         }.contains(chat.state)) {
       return null;
     }
-    return _sendQueue.status(chat.id, (chat.state, chat.updatedAt));
+    return _sendQueue.status(chat.id, chat._statusMark);
   }
 
   Future<void> _in(
@@ -2799,7 +2807,7 @@ class Agents extends ChangeNotifier {
         rows: rows,
         files: files,
       ),
-      before: before?.inChat == true ? (before!.state, before.updatedAt) : null,
+      before: before?.inChat == true ? before!._statusMark : null,
       firstTitle: firstTitle.isEmpty ? null : firstTitle,
       over: over,
       onLocalMessage: onLocalMessage,
@@ -2840,6 +2848,7 @@ class Agents extends ChangeNotifier {
       hasUnread: unread.unreadOf(chat) > 0,
       showHistoryAfter: showHistoryAfter,
       writtenBack: (key) => _sendQueue.acknowledge(chat, key),
+      deliveryFailed: (key) => _sendQueue.deliveryFailed(chat, key),
     );
     (_talking[chat] ??= {}).add(feed);
     _sendQueue.replay(chat, feed);

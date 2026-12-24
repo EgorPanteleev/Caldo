@@ -321,12 +321,10 @@ class _ChatScreenState extends State<ChatScreen> {
     final previous = _lastChat;
     _lastChat = chat;
     final stateChanged = chat?.state != previous?.state;
-    final activityAdvanced =
-        chat != null &&
-        previous != null &&
-        chat.updatedAt.isAfter(previous.updatedAt);
+    final stateAdvanced =
+        chat != null && previous != null && chat.reportsStateAfter(previous);
     // A refresh can skip a whole turn and return to the same state name.
-    if (stateChanged || activityAdvanced) {
+    if (stateChanged || stateAdvanced) {
       _talk?.state.value = null;
     }
     _requestProgress();

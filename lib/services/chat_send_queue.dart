@@ -9,7 +9,21 @@ import 'talk_feed.dart';
 
 enum ChatSendStatus { sending, queued }
 
-typedef SendStatusMark = (Object, DateTime);
+typedef ChatStatusMark = ({
+  Object state,
+  DateTime updatedAt,
+  String title,
+  String? note,
+});
+
+extension ChatStatusUpdates on ChatStatusMark {
+  // The server also touches updated_at on rename.
+  bool reportsStateAfter(ChatStatusMark before) =>
+      state != before.state ||
+      updatedAt.isAfter(before.updatedAt) &&
+          (title == before.title || note != before.note);
+}
+
 typedef _Owner = (SupabaseClient, String?, String);
 typedef _Files = List<Map<String, Object?>>;
 
@@ -37,21 +51,14 @@ class ChatSendQueue {
 
   final _sends = <String, Future<void>>{};
   final _saving = <_Owner, int>{};
+  // Echoes confirm the message. The chat row confirms the turn.
+  final _awaitingTurn = <_Owner, Map<String, ChatStatusMark>>{};
   final _firstTitles = <_Owner, _FirstMessageTitle>{};
   final _changes = ValueNotifier(0);
   final _unheard =
       <
         String,
-        Map<
-          String,
-          ({
-            String text,
-            _Files files,
-            DateTime at,
-            _Owner owner,
-            SendStatusMark? previous,
-          })
-        >
+        Map<String, ({String text, _Files files, DateTime at, _Owner owner})>
       >{};
 
   Listenable get changes => _changes;
@@ -70,13 +77,13 @@ class ChatSendQueue {
     }
   }
 
-  ChatSendStatus? status(String chat, SendStatusMark previous) {
+  ChatSendStatus? status(String chat, ChatStatusMark mark) {
     final client = currentClient();
     if (client == null) return null;
     final owner = (client, client.auth.currentUser?.id, chat);
     if (_saving.containsKey(owner)) return ChatSendStatus.sending;
-    if (_unheard[chat]?.values.any(
-          (line) => line.owner == owner && line.previous == previous,
+    if (_awaitingTurn[owner]?.values.any(
+          (before) => !mark.reportsStateAfter(before),
         ) ??
         false) {
       return ChatSendStatus.queued;
@@ -86,10 +93,39 @@ class ChatSendQueue {
 
   void acknowledge(String chat, String key) {
     final lines = _unheard[chat];
-    if (lines?.remove(key) case final line?) {
-      if (lines!.isEmpty) _unheard.remove(chat);
-      if (line.previous != null) _changes.value++;
-    }
+    if (lines == null) return;
+    lines.remove(key);
+    if (lines.isEmpty) _unheard.remove(chat);
+  }
+
+  void deliveryFailed(String chat, String key) {
+    acknowledge(chat, key);
+    final client = currentClient();
+    if (client == null) return;
+    final owner = (client, client.auth.currentUser?.id, chat);
+    if (_retireTurn(owner, key)) _changes.value++;
+  }
+
+  bool _retireTurn(_Owner owner, String key) {
+    final waiting = _awaitingTurn[owner];
+    if (waiting?.remove(key) == null) return false;
+    if (waiting!.isEmpty) _awaitingTurn.remove(owner);
+    return true;
+  }
+
+  void observe(String chat, ChatStatusMark mark) {
+    final client = currentClient();
+    if (client == null) return;
+    final owner = (client, client.auth.currentUser?.id, chat);
+    final waiting = _awaitingTurn[owner];
+    if (waiting == null) return;
+    waiting.removeWhere((_, before) => mark.reportsStateAfter(before));
+    // Renames also advance updated_at. Retain the expected turn and use
+    // the renamed row as the baseline for its next state or activity.
+    waiting.updateAll(
+      (_, before) => mark.updatedAt.isAfter(before.updatedAt) ? mark : before,
+    );
+    if (waiting.isEmpty) _awaitingTurn.remove(owner);
   }
 
   void replay(String chat, TalkFeed feed) {
@@ -106,12 +142,16 @@ class ChatSendQueue {
 
   void forget(String chat) {
     _unheard.remove(chat);
+    _awaitingTurn.removeWhere((owner, _) => owner.$3 == chat);
     _firstTitles.removeWhere((owner, _) => owner.$3 == chat);
   }
 
   void retireOtherAccounts() {
     final client = currentClient();
     final user = client?.auth.currentUser?.id;
+    _awaitingTurn.removeWhere(
+      (owner, _) => owner.$1 != client || owner.$2 != user,
+    );
     _firstTitles.removeWhere(
       (owner, _) => owner.$1 != client || owner.$2 != user,
     );
@@ -128,7 +168,7 @@ class ChatSendQueue {
 
   Future<void> send(
     ChatInput input, {
-    SendStatusMark? before,
+    ChatStatusMark? before,
     String? firstTitle,
     TalkFeed? over,
     void Function(String)? onLocalMessage,
@@ -149,6 +189,7 @@ class ChatSendQueue {
         client.auth.currentUser?.id == user;
 
     if (showStatus) {
+      (_awaitingTurn[owner] ??= {})[key] = before;
       _saving.update(owner, (count) => count + 1, ifAbsent: () => 1);
       _changes.value++;
     }
@@ -185,6 +226,7 @@ class ChatSendQueue {
           ),
         );
       } catch (_) {
+        if (showStatus) _retireTurn(owner, key);
         if (kept) over?.unsaid(key);
         if (_firstTitles[owner] case final title?) {
           final previous = title.text;
@@ -214,7 +256,6 @@ class ChatSendQueue {
             files: sentFiles,
             at: DateTime.now(),
             owner: owner,
-            previous: showStatus ? before : null,
           );
           for (final feed in feeds) {
             feed

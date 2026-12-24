@@ -82,8 +82,7 @@ class TalkFeed extends ChangeNotifier {
   bool _heard = false;
   final VoidCallback? _release;
 
-  /// Told the key of each line of the user's the worker has written back.
-  final void Function(String key)? _writtenBack;
+  final void Function(String key)? _deliveryFailed;
   Timer? _poll;
   bool _closed = false;
 
@@ -127,7 +126,7 @@ class TalkFeed extends ChangeNotifier {
       _photoReady = _readyForTest,
       _firstPageSize = _latestPageSize,
       _release = null,
-      _writtenBack = null,
+      _deliveryFailed = null,
       _disk = null,
       _cacheOwner = null,
       _transcript = ChatTranscript() {
@@ -168,6 +167,7 @@ class TalkFeed extends ChangeNotifier {
     bool hasUnread = false,
     Future<void>? showHistoryAfter,
     void Function(String key)? writtenBack,
+    void Function(String key)? deliveryFailed,
     ChatHistoryCache? disk,
   }) : _client = client,
        _photoUser = client.auth.currentUser?.id,
@@ -176,7 +176,7 @@ class TalkFeed extends ChangeNotifier {
        _firstPageSize = hasUnread ? _recentPageSize : _latestPageSize,
        _release = release,
        _showHistoryAfter = showHistoryAfter,
-       _writtenBack = writtenBack,
+       _deliveryFailed = deliveryFailed,
        _disk = disk ?? ChatHistoryCache.instance,
        _cacheOwner = chatCacheOwner(client),
        _transcript = ChatTranscript(acknowledge: writtenBack) {
@@ -233,7 +233,7 @@ class TalkFeed extends ChangeNotifier {
             final row = change.newRecord;
             if (row['delivery_issue'] == null) return;
             if (row['key'] case final String key) {
-              _writtenBack?.call(key);
+              _deliveryFailed?.call(key);
               unsaid(key);
             }
           },
@@ -612,7 +612,7 @@ class TalkFeed extends ChangeNotifier {
       for (final row in rows) {
         if (row['delivery_issue'] != null) {
           final key = row['key'] as String;
-          _writtenBack?.call(key);
+          _deliveryFailed?.call(key);
           unsaid(key);
           continue;
         }
