@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:caldo_worker/caldo_chat.dart' show ChatItem, ChatTranscript;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:pointycastle/digests/sha256.dart';
+import 'package:sqflite/sqflite.dart';
 import 'package:supabase/supabase.dart';
 
 import '../utils/platform.dart';
@@ -33,85 +33,158 @@ String? chatCacheOwner(SupabaseClient? client) {
   return user == null ? null : chatCacheKey([client!.storage.url, user]);
 }
 
-/// Disposable copies of opened conversations, outside backups. List rows
-/// are separate files so opening Agents never has to decode the transcripts.
+/// Device-only copies of opened conversations, outside task backups. Only
+/// decode the page being read, even after scrolling through a long chat.
 class ChatHistoryCache {
-  ChatHistoryCache({Future<String?>? root})
-    : _directory = root?.then(
-        (path) =>
-            path == null ? null : Directory(p.join(path, 'chat-history-v1')),
-      );
+  ChatHistoryCache({Future<String?>? root}) : _root = root;
 
   static ChatHistoryCache _instance = ChatHistoryCache();
   static ChatHistoryCache get instance => _instance;
   static void enable() => _instance = ChatHistoryCache(root: chatCacheRoot());
 
-  static const _historyBytes = 512 * 1024;
-  static const _rowBytes = 64 * 1024;
-  static const _entries = 48;
-  final Future<Directory?>? _directory;
+  final Future<String?>? _root;
+  bool get enabled => _root != null;
+  Future<Database?>? _database;
   Future<void> _writes = Future.value();
-  bool get enabled => _directory != null;
 
-  String _name(String owner, String chat) => '${owner}_${chatCacheKey([chat])}';
+  Future<Database?> _open() async {
+    final path = await _root;
+    if (path == null) return null;
+    final dir = Directory(p.join(path, 'chat-history-v1'));
+    await dir.create(recursive: true);
+    final imported = <File>[];
+    final db = await openDatabase(
+      p.join(dir.path, 'history.db'),
+      version: 1,
+      onCreate: (db, _) async {
+        await db.execute('''CREATE TABLE chats (
+          owner TEXT, chat TEXT, data TEXT, PRIMARY KEY(owner, chat))''');
+        await db.execute('''CREATE TABLE items (
+          owner TEXT, chat TEXT, id TEXT, seq INTEGER, data TEXT,
+          PRIMARY KEY(owner, chat, id))''');
+        await db.execute('CREATE INDEX by_seq ON items(owner, chat, seq, id)');
+        // Preserve snapshots a reader already has when upgrading offline.
+        final legacy = RegExp(r'^([\w-]{43}=)_([\w-]{43}=)\.(chat|items)$');
+        await for (final entry in dir.list(followLinks: false)) {
+          if (entry is! File) continue;
+          final match = legacy.firstMatch(p.basename(entry.path));
+          if (match == null) continue;
+          final owner = match[1]!, chat = match[2]!;
+          try {
+            final data = jsonDecode(await entry.readAsString());
+            final batch = db.batch();
+            if (match[3] == 'chat') {
+              batch.insert('chats', {
+                'owner': owner,
+                'chat': chat,
+                'data': jsonEncode(data as Map),
+              });
+            } else {
+              for (final row in data as List) {
+                _insert(batch, owner, chat, ChatItem.fromJson(row as Map));
+              }
+            }
+            await batch.commit(noResult: true);
+            imported.add(entry);
+          } on FormatException {
+            continue;
+          } on TypeError {
+            continue;
+          } on FileSystemException {
+            continue;
+          }
+        }
+      },
+    );
+    for (final file in imported) {
+      try {
+        await file.delete();
+      } on FileSystemException {
+        // Already imported.
+      }
+    }
+    return db;
+  }
+
+  Future<void> close() async {
+    await _writes;
+    await (await _database)?.close();
+    _database = null;
+  }
+
+  Future<T> _run<T>(T fallback, Future<T> Function(Database) operation) async {
+    try {
+      final db = await (_database ??= _open());
+      if (db != null) return await operation(db);
+    } on DatabaseException {
+      // An unavailable or full cache must not interrupt a conversation.
+    } on FileSystemException {
+      // The OS may have purged the cache.
+    }
+    return fallback;
+  }
+
+  Future<void> _write(Future<void> Function(Database) operation) =>
+      _writes = _writes.then((_) => _run<void>(null, operation));
 
   Future<List<Map<String, dynamic>>> readChats(String owner) async {
     await _writes;
-    final dir = await _directory;
-    final rows = <Map<String, dynamic>>[];
-    if (dir == null) return rows;
-    try {
-      await for (final entry in dir.list(followLinks: false)) {
-        final name = p.basename(entry.path);
-        if (entry is! File ||
-            !name.startsWith('${owner}_') ||
-            !name.endsWith('.chat')) {
-          continue;
-        }
-        final row = await _read(entry, _rowBytes);
-        if (row is Map<String, dynamic>) rows.add(row);
-      }
-    } on FileSystemException {
-      // The cache directory may not exist yet or may have been cleared.
-    }
-    return rows;
+    return _run(<Map<String, dynamic>>[], (db) async {
+      final rows = await db.query(
+        'chats',
+        columns: ['data'],
+        where: 'owner = ?',
+        whereArgs: [owner],
+      );
+      return _decode(rows, (row) => row);
+    });
   }
 
-  Future<List<ChatItem>> readItems(String owner, String chat) async {
+  Future<List<ChatItem>> readItems(
+    String owner,
+    String chat, {
+    ChatItem? before,
+    int limit = 50,
+  }) async {
     await _writes;
-    final dir = await _directory;
-    if (dir == null) return [];
-    final rows = await _read(
-      File(p.join(dir.path, '${_name(owner, chat)}.items')),
-      _historyBytes,
-    );
-    if (rows is! List) return [];
-    try {
-      return [
-        for (final row in rows)
-          if (ChatItem.fromJson(row as Map) case final item
-              when !ChatTranscript.pending(item))
-            item,
-      ];
-    } on TypeError {
-      return [];
-    }
+    return _run(<ChatItem>[], (db) async {
+      final rows = await db.query(
+        'items',
+        columns: ['data'],
+        where: [
+          'owner = ?',
+          'chat = ?',
+          if (before != null) 'seq <= ? AND (seq < ? OR id < ?)',
+        ].join(' AND '),
+        whereArgs: [
+          owner,
+          chatCacheKey([chat]),
+          if (before != null) ...[before.seq, before.seq, before.id],
+        ],
+        orderBy: 'seq DESC, id DESC',
+        limit: limit,
+      );
+      return _decode(rows.reversed, ChatItem.fromJson);
+    });
   }
 
-  Future<Object?> _read(File file, int limit) async {
-    try {
-      final source = await file.open();
+  List<T> _decode<T>(
+    Iterable<Map<String, Object?>> rows,
+    T Function(Map<String, dynamic>) read,
+  ) {
+    final result = <T>[];
+    for (final row in rows) {
       try {
-        final bytes = await source.read(limit + 1);
-        return bytes.length > limit ? null : jsonDecode(utf8.decode(bytes));
-      } finally {
-        await source.close();
+        result.add(
+          read(jsonDecode(row['data'] as String) as Map<String, dynamic>),
+        );
+      } on FormatException {
+        continue;
+      } on TypeError {
+        continue;
       }
-    } on FileSystemException {
-      return null;
-    } on FormatException {
-      return null;
     }
+    return result;
   }
 
   Future<void> rememberChat(
@@ -119,85 +192,74 @@ class ChatHistoryCache {
     String chat,
     Map<String, dynamic> row,
   ) {
-    final bytes = utf8.encode(jsonEncode({...row}..remove('project')));
-    if (bytes.length > _rowBytes) return Future.value();
-    return _write('${_name(owner, chat)}.chat', bytes);
-  }
-
-  Future<void> rememberItems(String owner, String chat, List<ChatItem> items) {
-    final rows = <Uint8List>[];
-    var remaining = _historyBytes - 2;
-    for (final item in items.reversed) {
-      if (ChatTranscript.pending(item)) continue;
-      final row = utf8.encode(
-        jsonEncode({
-          'id': item.id,
-          'seq': item.seq,
-          'kind': item.kind,
-          'body': item.body,
-          'at': item.at?.toUtc().toIso8601String(),
-          if (item.reaction case final reaction?) ...{
-            'reaction': reaction.emoji,
-            'reaction_version': reaction.version,
-          },
-        }),
-      );
-      if (row.length + 1 > remaining) continue;
-      remaining -= row.length + 1;
-      rows.add(row);
-    }
-    final bytes = BytesBuilder(copy: false)..addByte(91); // [
-    for (final (i, row) in rows.reversed.indexed) {
-      if (i > 0) bytes.addByte(44); // ,
-      bytes.add(row);
-    }
-    bytes.addByte(93); // ]
-    return _write('${_name(owner, chat)}.items', bytes.takeBytes());
-  }
-
-  Future<void> forget(String owner, String chat) => _queue((dir) async {
-    final name = _name(owner, chat);
-    for (final extension in ['chat', 'items']) {
-      final file = File(p.join(dir.path, '$name.$extension'));
-      if (await file.exists()) await file.delete();
-    }
-  });
-
-  Future<void> _write(String name, Uint8List bytes) => _queue((dir) async {
-    await dir.create(recursive: true);
-    final partial = File(p.join(dir.path, '$name.part'));
-    try {
-      await partial.writeAsBytes(bytes);
-      await partial.rename(p.join(dir.path, name));
-    } finally {
-      if (await partial.exists()) await partial.delete();
-    }
-    await _trim(dir, p.extension(name));
-  });
-
-  Future<void> _queue(Future<void> Function(Directory) operation) {
-    if (!enabled) return Future.value();
-    return _writes = _writes.then((_) async {
-      try {
-        final dir = await _directory;
-        if (dir != null) await operation(dir);
-      } on FileSystemException {
-        // A full or purged cache cannot interrupt the conversation.
-      }
+    final data = jsonEncode({...row}..remove('project'));
+    return _write((db) async {
+      await db.insert('chats', {
+        'owner': owner,
+        'chat': chatCacheKey([chat]),
+        'data': data,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
     });
   }
 
-  Future<void> _trim(Directory dir, String extension) async {
-    final files = <(File, DateTime)>[];
-    await for (final entry in dir.list(followLinks: false)) {
-      if (entry is File && p.extension(entry.path) == extension) {
-        files.add((entry, (await entry.stat()).modified));
-      }
+  /// Replace only the interval covered by a server page. Live updates
+  /// upsert individual IDs without erasing any of the scrollback.
+  Future<void> rememberItems(
+    String owner,
+    String chat,
+    List<ChatItem> items, {
+    ({int? from, int? before})? page,
+  }) => _write((db) async {
+    final key = chatCacheKey([chat]);
+    final batch = db.batch();
+    if (page != null) {
+      batch.delete(
+        'items',
+        where: [
+          'owner = ?',
+          'chat = ?',
+          if (page.from != null) 'seq >= ?',
+          if (page.before != null) 'seq < ?',
+        ].join(' AND '),
+        whereArgs: [owner, key, ?page.from, ?page.before],
+      );
     }
-    if (files.length <= _entries) return;
-    files.sort((a, b) => b.$2.compareTo(a.$2));
-    for (final (file, _) in files.skip(_entries)) {
-      await file.delete();
+    for (final item in items) {
+      _insert(batch, owner, key, item);
     }
+    await batch.commit(noResult: true);
+  });
+
+  static void _insert(Batch batch, String owner, String chat, ChatItem item) {
+    if (ChatTranscript.pending(item)) return;
+    batch.insert('items', {
+      'owner': owner,
+      'chat': chat,
+      'id': item.id,
+      'seq': item.seq,
+      'data': jsonEncode({
+        'id': item.id,
+        'seq': item.seq,
+        'kind': item.kind,
+        'body': item.body,
+        'at': item.at?.toUtc().toIso8601String(),
+        if (item.reaction case final reaction?) ...{
+          'reaction': reaction.emoji,
+          'reaction_version': reaction.version,
+        },
+      }),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
+
+  Future<void> forget(String owner, String chat) => _write((db) async {
+    final batch = db.batch();
+    final args = [
+      owner,
+      chatCacheKey([chat]),
+    ];
+    for (final table in ['chats', 'items']) {
+      batch.delete(table, where: 'owner = ? AND chat = ?', whereArgs: args);
+    }
+    await batch.commit(noResult: true);
+  });
 }

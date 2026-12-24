@@ -37,6 +37,12 @@ class _Auth extends GoTrueClient {
   Session? get currentSession => session;
 
   @override
+  Future<void> setInitialSession(String json) async {
+    await super.setInitialSession(json);
+    session = super.currentSession;
+  }
+
+  @override
   Future<AuthResponse> refreshSession([String? refreshToken]) async {
     asked.complete(refreshToken ?? session?.refreshToken);
     final next = await response.future;
@@ -46,6 +52,61 @@ class _Auth extends GoTrueClient {
 }
 
 void main() {
+  test(
+    'an expired session identifies local history while requests await renewal',
+    () async {
+      final auth = _Auth(null);
+      final persisted = <Session?>[];
+      final token = AccountToken(
+        auth,
+        (session) async => persisted.add(session),
+      );
+      addTearDown(auth.dispose);
+      addTearDown(token.retire);
+
+      String? local;
+      final restore = token.restore(
+        jsonEncode(_session('old', expired: true).toJson()),
+        onLocalSession: (session) => local = session.user.id,
+      );
+      expect(await auth.asked.future, 'old');
+      expect(local, 'me');
+      expect(auth.currentUser?.id, 'me');
+      expect(persisted, isEmpty);
+      final request = token.accessToken();
+      final renewed = _session('fresh', expired: false);
+      auth.response.complete(renewed);
+      await restore;
+      expect(await request, renewed.accessToken);
+      expect(persisted.single, renewed);
+    },
+  );
+
+  test(
+    'a network failure leaves the local identity available offline',
+    () async {
+      final auth = _Auth(null);
+      final token = AccountToken(auth, (_) async => fail('Unexpected write'));
+      addTearDown(auth.dispose);
+      addTearDown(token.retire);
+
+      final restore = token.restore(
+        jsonEncode(_session('old', expired: true).toJson()),
+      );
+      expect(await auth.asked.future, 'old');
+      final failed = expectLater(
+        restore,
+        throwsA(isA<AuthRetryableFetchException>()),
+      );
+      auth.response.completeError(
+        AuthRetryableFetchException(message: 'offline'),
+      );
+      await failed;
+      expect(auth.currentUser?.id, 'me');
+      expect(auth.currentSession?.isExpired, isTrue);
+    },
+  );
+
   test('retirement waits for refresh and its persisted token', () async {
     final auth = _Auth(_session('old', expired: true));
     final writeStarted = Completer<String?>();

@@ -143,7 +143,6 @@ class Account {
     if (address.isEmpty) return true;
     final stored = prefs.getString(_sessionKey);
     _connect(address);
-    email.value = _userIn(stored)?['email'] as String?;
     unawaited(_book(stored != null));
     if (stored != null) unawaited(Sync.instance.run());
     return true;
@@ -213,16 +212,6 @@ class Account {
       await _daily.invokeMethod<void>(signedIn ? 'keep' : 'stop');
     } on MissingPluginException {
       // No activity: the widget's engine, or a test.
-    }
-  }
-
-  static Map<String, dynamic>? _userIn(String? session) {
-    if (session == null) return null;
-    try {
-      final json = jsonDecode(session);
-      return json is Map ? json['user'] as Map<String, dynamic>? : null;
-    } catch (_) {
-      return null;
     }
   }
 
@@ -312,11 +301,22 @@ class Account {
   /// Brings back the session kept from last time, renewing it if it has
   /// run out. Offline that fails, and the kept one is left for next time.
   Future<void> _restore(_AccountClient client) async {
-    if (client.auth.currentSession != null) return;
+    if (client.auth.currentSession case final session?) {
+      if (session.isExpired) await client.token.accessToken();
+      return;
+    }
     final prefs = await SharedPreferences.getInstance();
     final stored = prefs.getString(_sessionKey);
     if (stored == null) return;
-    await client.token.restore(stored);
+    await client.token.restore(
+      stored,
+      onLocalSession: (session) {
+        // Wake Agents with the matching client already in place, even offline.
+        if (!_quiet && !_retiring && identical(client, _client)) {
+          email.value = session.user.email;
+        }
+      },
+    );
   }
 
   /// Hears when the account's rows change on the server, from another
