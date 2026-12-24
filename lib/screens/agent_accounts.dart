@@ -297,9 +297,9 @@ class _SignInState extends State<_SignIn> {
     if (await openPage(url) || !mounted) return;
     await Clipboard.setData(ClipboardData(text: url));
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(S.of(context).accountLinkCopied)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      Notice(S.of(context).accountLinkCopied, icon: Icons.link_rounded),
+    );
   }
 
   Future<void> _send() async {
@@ -367,9 +367,9 @@ class _SignInState extends State<_SignIn> {
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: url));
                 if (!context.mounted) return;
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text(s.accountLinkCopied)));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  Notice(s.accountLinkCopied, icon: Icons.link_rounded),
+                );
               },
             ),
           ],

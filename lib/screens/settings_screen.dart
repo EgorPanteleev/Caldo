@@ -978,7 +978,9 @@ Future<void> _makeInvite(BuildContext context) async {
           onPressed: () async {
             await Clipboard.setData(ClipboardData(text: link));
             if (ctx.mounted) Navigator.pop(ctx);
-            if (context.mounted) _say(context, s.syncCopied);
+            if (context.mounted) {
+              _say(context, s.syncCopied, icon: Icons.link_rounded);
+            }
           },
           child: Text(s.syncCopy),
         ),
@@ -1127,8 +1129,11 @@ String _backupProblem(S s, BackupProblem problem) => switch (problem) {
   BackupProblem.unreadable => s.backupUnreadable,
 };
 
-void _say(BuildContext context, String text) =>
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+void _say(
+  BuildContext context,
+  String text, {
+  IconData? icon = Icons.error_outline_rounded,
+}) => ScaffoldMessenger.of(context).showSnackBar(Notice(text, icon: icon));
 
 Future<void> _saveBackup(BuildContext context) async {
   final s = S.of(context);
@@ -1139,7 +1144,7 @@ Future<void> _saveBackup(BuildContext context) async {
     if (context.mounted) _say(context, s.backupNotSaved);
     return;
   }
-  if (saved && context.mounted) _say(context, s.backupSaved);
+  if (saved && context.mounted) _say(context, s.backupSaved, icon: null);
 }
 
 /// Reads the file first and says what is in it before anything is
@@ -1211,7 +1216,9 @@ Future<void> _restoreBackup(BuildContext context) async {
     );
     await vault.reload();
     // In the restored language, which may not be the one the tap was made in.
-    if (context.mounted) _say(context, S.current.restored(opened.taskCount));
+    if (context.mounted) {
+      _say(context, S.current.restored(opened.taskCount), icon: null);
+    }
   } on BackupException catch (e) {
     if (context.mounted) _say(context, _backupProblem(s, e.problem));
   } finally {
@@ -1274,11 +1281,17 @@ Future<void> _importBackup(BuildContext context) async {
     final result = await account.importBackup(copy, destination);
     if (result == BackupCopyResult.copied) await tasks.reloadImported();
     if (context.mounted) {
-      _say(context, switch (result) {
-        BackupCopyResult.copied => s.backupImportDone,
-        BackupCopyResult.alreadyCopied => s.backupImportAlready,
-        BackupCopyResult.wrongAccount => s.backupImportAccount,
-      });
+      _say(
+        context,
+        switch (result) {
+          BackupCopyResult.copied => s.backupImportDone,
+          BackupCopyResult.alreadyCopied => s.backupImportAlready,
+          BackupCopyResult.wrongAccount => s.backupImportAccount,
+        },
+        icon: result == BackupCopyResult.copied
+            ? null
+            : Icons.info_outline_rounded,
+      );
     }
   } on BackupException catch (e) {
     if (context.mounted) _say(context, _backupProblem(s, e.problem));

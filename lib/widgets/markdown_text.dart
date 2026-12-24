@@ -8,6 +8,7 @@ import '../services/agents.dart' show openPage;
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
 import '../utils/chat_markdown.dart';
+import 'popups.dart' show Notice;
 import 'surface_box.dart';
 
 /// An agent's answer, written in Markdown, drawn as it reads: paragraphs,
@@ -438,9 +439,9 @@ class _MarkdownParagraphState extends State<MarkdownParagraph> {
     if (web && await openPage(target)) return;
     await Clipboard.setData(ClipboardData(text: target));
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(SnackBar(content: Text(S.of(context).chatLinkCopied)));
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      Notice(S.of(context).chatLinkCopied, icon: Icons.link_rounded),
+    );
   }
 
   TextSpan _link(String label, String target) {
