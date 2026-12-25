@@ -89,6 +89,7 @@ void main() {
     );
     final rest = tester.getRect(bar);
     expect(rest.height, 44);
+    expect(tester.getCenter(find.text(s.chatMessage)).dy, rest.center.dy);
     expect(tester.getSize(circle), const Size.square(38));
     for (final target in [attach, send]) {
       expect(tester.getSize(target), const Size.square(48));
@@ -99,6 +100,7 @@ void main() {
     await tester.enterText(field, 'Message');
     await tester.pumpAndSettle();
     expect(tester.getRect(bar), rest);
+    expect(tester.getCenter(find.byType(EditableText)).dy, rest.center.dy);
     await tester.tapAt(tester.getCenter(send) + const Offset(0, 22));
     expect(sent, 1);
 
