@@ -574,6 +574,13 @@ class TalkViewState extends State<TalkView>
       if (end < 0) return;
       for (var i = end - 1; i >= 0; i--) {
         final item = items[i];
+        if (target != null &&
+            TranscriptLayout.isRunItem(item) &&
+            target.matches(item)) {
+          final run = TranscriptRun.index(items, feed.gapsBefore)[i];
+          _showOriginal(run?.items.first ?? item);
+          return;
+        }
         if (!TranscriptLayout.isMessage(item)) continue;
         if (target != null
             ? target.matches(item)
@@ -863,9 +870,8 @@ class TalkViewState extends State<TalkView>
       live = -1;
     }
     _trackRead();
-    // Times under the user's words and under the agent's last answer to
-    // them, not under every answer between its tools; the last turn's only
-    // once it has ended, or the time would hop down as it went on.
+    // Stamp the user's words, the lead-in to a tool bubble and the agent's
+    // last answer once the turn ends, so its time stays still while working.
     final stamped = <int>{};
     var answered = !widget.working;
     for (var i = items.length - 1; i >= 0; i--) {
@@ -873,18 +879,20 @@ class TalkViewState extends State<TalkView>
       if (kind == 'user') {
         stamped.add(i);
         answered = true;
-      } else if (kind == 'text' && answered) {
+      } else if (kind == 'text' &&
+          (answered ||
+              (i + 1 < items.length && _layout.runOf[i + 1] != null))) {
         stamped.add(i);
         answered = false;
       }
     }
     // The first and last message now carry their half of the outer gaps.
-    final firstInset = items.isNotEmpty && _messageBand(items.first)
+    final firstInset = items.isNotEmpty && _messageBand(0)
         ? _halfGap(items.first)
         : 0.0;
     final lastInset =
         items.isNotEmpty &&
-            _messageBand(items.last) &&
+            _messageBand(items.length - 1) &&
             _layout.groupAt(items.length - 1, streaming: _streaming).last
         ? 7.0
         : 0.0;
@@ -1023,10 +1031,11 @@ class TalkViewState extends State<TalkView>
             child: content,
           )
         : content;
-    if (_messageBand(item)) {
-      final picked = widget.selected.contains(item.id);
+    if (_messageBand(i)) {
+      final source = run?.items.first ?? item;
+      final picked = widget.selected.contains(source.id);
       final selecting = widget.selected.isNotEmpty;
-      final toggle = selecting ? _toggleAction(item) : null;
+      final toggle = selecting ? _toggleAction(source) : null;
       // Keep the bubble mounted through entry and exit. During selection
       // its whole row, including photos, links and reactions, toggles it.
       tile = Semantics(
@@ -1111,8 +1120,10 @@ class TalkViewState extends State<TalkView>
     );
   }
 
-  bool _messageBand(ChatItem item) =>
-      widget.onToggle != null && TranscriptLayout.isMessage(item);
+  bool _messageBand(int i) =>
+      widget.onToggle != null &&
+      (_layout.runOf[i] != null ||
+          TranscriptLayout.isMessage(_layout.items[i]));
 
   List? _photoFiles(ChatItem item) {
     final files = item.body['files'];
@@ -1133,72 +1144,70 @@ class TalkViewState extends State<TalkView>
     // Split each gap between the two rows even outside selection mode.
     // Neighbouring highlights meet without moving the scroll anchor.
     final group = _layout.groupAt(i, streaming: _streaming);
-    final band = _messageBand(item);
-    final split = above == null ? band : _messageBand(above);
+    final run = _layout.runOf[i];
+    final after = (run?.end ?? i) + 1;
+    final band = _messageBand(i);
+    final split = above == null ? band : _messageBand(i - 1);
     final top = split ? 7.0 : (above == null ? 0.0 : 14.0);
     final joinedTop = split ? ChatBubbleFrame.gap / 2 : ChatBubbleFrame.gap;
     final bottom = !band
         ? 0.0
-        : i + 1 == list.length
+        : after == list.length
         ? (group.last ? 7.0 : 0.0)
         : group.last
-        ? _halfGap(list[i + 1])
+        ? _halfGap(list[after])
         : ChatBubbleFrame.gap / 2;
     final close =
         above != null &&
         TranscriptLayout.isRunItem(above) &&
         TranscriptLayout.isRunItem(item);
     final at = item.at;
-    final layout = _layout;
-    final run = layout.runOf[i];
     if (run != null) {
-      final open = layout.open(run);
-      final shown = _shown(item, i, live);
+      final open = _layout.open(run);
       final first = run.start == i;
-      if (!first) {
-        return _TranscriptColumn(
-          child: _Spaced(
-            top: 4,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(start: 12),
-              child: shown,
-            ),
-          ),
-        );
-      }
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _TranscriptColumn(
-            halfPane: !open,
-            child: _Spaced(
-              top: top,
-              child: _RunHead(
-                key: _toolAnchorKey(item, run: true),
-                items: list.sublist(run.start, run.end + 1),
-                open: open,
-                onTap: (row) {
-                  if (!run.mustOpen) {
-                    _toggleTool(row, item, i, runOpen: open);
-                  }
-                },
-              ),
-            ),
-          ),
-          _TranscriptColumn(
-            child: _RunReveal(
-              motion: _runMotion[run.id],
-              open: open,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 12),
-                  child: shown,
-                ),
-              ),
-            ),
-          ),
-        ],
+      final revealing = open || _runMotion.containsKey(run.id);
+      final last = revealing ? run.end == i : first;
+      final source = run.items.first;
+      final tool = Padding(
+        padding: EdgeInsets.fromLTRB(13, 3, 12, i == run.end ? 9 : 3),
+        child: _shown(item, i, live),
+      );
+      final part = _RunPart(
+        group: group,
+        first: first,
+        last: last,
+        open: revealing,
+        child: first
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _RunHead(
+                    key: _toolAnchorKey(item, run: true),
+                    run: run,
+                    open: open,
+                    onTap: (row) {
+                      if (!run.mustOpen) {
+                        _toggleTool(row, item, i, runOpen: open);
+                      }
+                    },
+                  ),
+                  _RunReveal(
+                    motion: _runMotion[run.id],
+                    open: open,
+                    child: tool,
+                  ),
+                ],
+              )
+            : tool,
+      );
+      return _TranscriptColumn(
+        halfPane: !revealing,
+        child: _Spaced(
+          top: first ? (group.first ? top : joinedTop) : 0,
+          bottom: last ? bottom : 0,
+          child: _messageRow(source, i, part),
+        ),
       );
     }
     if (_photoFiles(item) case final files?) {
@@ -1312,21 +1321,25 @@ class TalkViewState extends State<TalkView>
     // Claim a hold on the bubble before the transcript's SelectionArea.
     // Once selecting, the whole row handles both taps and holds.
     Widget bubble = message;
-    if (TranscriptLayout.isMessage(item)) {
+    final run = _layout.runOf[i];
+    if (run != null || TranscriptLayout.isMessage(item)) {
       final selecting = widget.selected.isNotEmpty;
-      bubble = _SwipeReply(
-        onReply: selecting ? null : widget.replyAction?.call(item),
-        child: GestureDetector(
-          onLongPress: selecting ? null : _toggleAction(item),
-          child: message,
-        ),
+      bubble = GestureDetector(
+        onLongPress: selecting ? null : _toggleAction(item),
+        child: message,
       );
+      if (run == null) {
+        bubble = _SwipeReply(
+          onReply: selecting ? null : widget.replyAction?.call(item),
+          child: bubble,
+        );
+      }
     }
     final sender = item.body['sender'];
     final right = item.kind == 'user' && sender is! Map;
     final reaction = item.reaction?.emoji;
     final chip = reaction == null ? null : _reaction(item, i, reaction, right);
-    if (!TranscriptLayout.isMessage(item) || widget.onToggle == null) {
+    if (!_messageBand(i)) {
       return _withReaction(bubble, chip);
     }
 
@@ -1361,13 +1374,16 @@ class TalkViewState extends State<TalkView>
                   )
                 else
                   child!,
-                if (amount > 0 && _canSelect(item))
+                if (amount > 0 &&
+                    _canSelect(item) &&
+                    (run == null || i == run.start))
                   Positioned(
                     // Keep the ring centred 20pt from the left edge
                     // and 18pt above the bubble foot, clear of reactions.
                     left:
                         4 - MessageCheck.diameter / 2 - dx - 32 * (1 - amount),
-                    bottom: 18 - MessageCheck.diameter / 2,
+                    bottom: run == null ? 18 - MessageCheck.diameter / 2 : null,
+                    top: run == null ? null : 22 - MessageCheck.diameter / 2,
                     child: MessageCheck(
                       picked: widget.selected.contains(item.id),
                     ),
@@ -2601,9 +2617,9 @@ class _RunReveal extends StatelessWidget {
         return ClipRect(
           clipBehavior: amount == 1 ? Clip.none : Clip.hardEdge,
           child: Align(
-            alignment: Alignment.topCenter,
+            alignment: Alignment.topLeft,
             heightFactor: amount,
-            child: child,
+            child: SizedBox(width: double.infinity, child: child),
           ),
         );
       },
@@ -2611,144 +2627,153 @@ class _RunReveal extends StatelessWidget {
   }
 }
 
-/// A tool run summarised by its count, names, and status. Tap to show details.
-class _RunHead extends StatelessWidget {
-  static const _collapsedWidth = 240.0;
+/// Keep long runs lazy. The head and each revealed row paint adjoining
+/// sections of one bubble, with a single check beside the summary.
+class _RunPart extends StatelessWidget {
+  final BubbleGroup group;
+  final bool first;
+  final bool last;
+  final bool open;
+  final Widget child;
 
-  final List<ChatItem> items;
+  const _RunPart({
+    required this.group,
+    required this.first,
+    required this.last,
+    required this.open,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = Desk.wideOf(context);
+    return FractionallySizedBox(
+      alignment: Alignment.centerLeft,
+      widthFactor: wide ? 1 : .94,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: wide && !open ? 240 : double.infinity,
+          ),
+          child: ChatBubbleFrame(
+            right: false,
+            group: group,
+            continuesAbove: !first,
+            continuesBelow: !last,
+            child: SurfaceBox(
+              surface: Surface.chatCards,
+              colour: AppTheme.of(context).panel,
+              child: Padding(
+                padding: ChatBubbleFrame.inset(false),
+                child: child,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RunHead extends StatelessWidget {
+  final TranscriptRun run;
   final bool open;
   final ValueChanged<BuildContext> onTap;
 
   const _RunHead({
     super.key,
-    required this.items,
+    required this.run,
     required this.open,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final s = S.of(context);
     final p = AppTheme.of(context);
-    final tools = [
-      for (final item in items)
-        if (item.kind == 'tool') item.body,
-    ];
-    final going = tools.any((t) => t['done'] != true);
-    final failed = tools.any((t) => t['failed'] == true);
-    // "Read ×4 · Edit ×2 · Bash", in the order first used.
-    final counts = <String, int>{};
-    for (final t in tools) {
-      final name = '${t['name']}';
-      counts[name] = (counts[name] ?? 0) + 1;
-    }
-    final which = [
-      for (final MapEntry(key: name, value: n) in counts.entries)
-        n > 1 ? '$name ×$n' : name,
-    ].join(' · ');
-    final compact = !open && Desk.wideOf(context);
-    final count = going
-        ? s.chatRunningTools(tools.length)
-        : s.chatRanTools(tools.length);
-    final countStyle = TextStyle(
-      color: p.text,
-      fontSize: 13.5,
-      fontWeight: FontWeight.w500,
-    );
-    final toolsStyle = TextStyle(color: p.muted, fontSize: 12.5);
-    final card = SurfaceBox(
-      surface: Surface.chatCards,
-      radius: BorderRadius.circular(12),
-      colour: p.panel,
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => onTap(context),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 9, 12, 9),
-            child: Row(
-              mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
-              children: [
-                Icon(
-                  open
-                      ? Icons.keyboard_arrow_down_rounded
-                      : Icons.keyboard_arrow_right_rounded,
-                  size: 20,
-                  color: p.muted,
-                ),
-                const SizedBox(width: 6),
-                if (compact)
-                  Flexible(
-                    child: LayoutBuilder(
-                      builder: (_, box) => Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          // Reserve room for the count, even when it wraps.
-                          ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: box.maxWidth),
-                            child: Text(count, style: countStyle),
+    final summary = ToolSummary(S.of(context), run);
+    final at = run.items.last.at;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => onTap(context),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 11, 12, 11),
+          child: Row(
+            mainAxisSize: open ? MainAxisSize.max : MainAxisSize.min,
+            children: [
+              Icon(
+                open
+                    ? Icons.keyboard_arrow_down_rounded
+                    : Icons.keyboard_arrow_right_rounded,
+                size: 20,
+                color: p.muted,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                fit: open ? FlexFit.tight : FlexFit.loose,
+                child: LayoutBuilder(
+                  builder: (_, box) => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: box.maxWidth),
+                        child: Text(
+                          summary.count,
+                          style: TextStyle(
+                            color: p.text,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
                           ),
-                          Flexible(
-                            child: Padding(
-                              padding: const EdgeInsetsDirectional.only(
-                                start: 8,
-                              ),
-                              child: Text(
-                                which,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: toolsStyle,
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
-                  )
-                else ...[
-                  Text(count, style: countStyle),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      which,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: toolsStyle,
-                    ),
+                      Flexible(
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 8),
+                          child: Text(
+                            summary.names,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: p.muted, fontSize: 13),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-                if (!compact || going || failed) const SizedBox(width: 8),
-                if (going)
-                  SizedBox.square(
-                    dimension: 12,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 1.6,
-                      color: p.muted,
-                    ),
-                  )
-                else if (failed)
-                  Icon(
-                    Icons.error_outline_rounded,
-                    size: 15,
-                    color: AppColors.danger,
+                ),
+              ),
+              if (run.running || summary.failed) const SizedBox(width: 8),
+              if (run.running)
+                SizedBox.square(
+                  dimension: 12,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.6,
+                    color: p.muted,
                   ),
+                )
+              else if (summary.failed)
+                Icon(
+                  Icons.error_outline_rounded,
+                  size: 15,
+                  color: AppColors.danger,
+                ),
+              if (at != null) ...[
+                const SizedBox(width: 10),
+                SelectionContainer.disabled(
+                  child: Text(
+                    Dates.time(
+                      at,
+                      h24: MediaQuery.alwaysUse24HourFormatOf(context),
+                    ),
+                    style: TextStyle(color: p.faint, fontSize: 11.5),
+                  ),
+                ),
               ],
-            ),
+            ],
           ),
         ),
       ),
     );
-    return compact
-        ? Align(
-            alignment: Alignment.centerLeft,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: _collapsedWidth),
-              child: card,
-            ),
-          )
-        : card;
   }
 }
 

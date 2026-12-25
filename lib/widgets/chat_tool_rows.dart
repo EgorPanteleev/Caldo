@@ -1,11 +1,45 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
+import '../presentation/transcript_layout.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart' show Surface;
-import 'desk.dart';
 import 'markdown_text.dart';
 import 'surface_box.dart';
+
+/// Use the same summary for the bubble, clipboard and quoted reply.
+/// Tool output and thinking stay inside the expanded view.
+class ToolSummary {
+  final String count;
+  final String names;
+  final bool failed;
+
+  String get text => '$count · $names';
+
+  const ToolSummary._(this.count, this.names, this.failed);
+
+  factory ToolSummary(S s, TranscriptRun run) {
+    final counts = <String, int>{};
+    var total = 0;
+    var failed = false;
+    for (final item in run.items) {
+      if (item.kind != 'tool') continue;
+      total++;
+      failed |= item.body['failed'] == true;
+      final name = '${item.body['name']}';
+      counts[name] = (counts[name] ?? 0) + 1;
+    }
+    final names = [
+      for (final MapEntry(key: name, value: n) in counts.entries)
+        n > 1 ? '$name ×$n' : name,
+    ].join(' · ');
+    return ToolSummary._(
+      run.running ? s.chatRunningTools(total) : s.chatRanTools(total),
+      names,
+      failed,
+    );
+  }
+}
 
 class ChatThinkingRow extends StatelessWidget {
   final String text;
@@ -247,16 +281,14 @@ class _Line extends StatelessWidget {
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Desk.wideOf(context)
-            ? LayoutBuilder(
-                builder: (_, box) => row(
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: box.maxWidth * 0.6),
-                    child: label,
-                  ),
-                ),
-              )
-            : row(label),
+        child: LayoutBuilder(
+          builder: (_, box) => row(
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: box.maxWidth * 0.6),
+              child: label,
+            ),
+          ),
+        ),
       ),
     );
   }

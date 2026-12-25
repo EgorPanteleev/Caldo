@@ -212,6 +212,8 @@ Apply `20270102013000_chat_queued_edits.sql` before shipping the app. In a chat 
 
 Apply `20270102016000_chat_queued_deletion.sql` before shipping selection for queued messages. Hold a message to select it. Tap more messages to include them, then choose **Copy**, **Reply** or **Delete**. Confirming deletion withdraws the selected opening and queued messages together. If the worker claimed the chat or another device edited a selected message, the deletion fails without removing any of them. A linked task keeps its details when you delete the instructions.
 
+Apply `20270102017000_chat_tool_deletion.sql` before shipping tool selection. Tap **Ran N tools** to see details or hold it to select the entire run as one message. Copy and Reply use the summary. Deleting a finished run removes all its tool and thinking rows from the chat. It does not undo the actions the tools took.
+
 ### Cloud attachment retention
 
 Caldo tracks attachments from the server's accepted task rows. A full day of grace starts when the last task reference goes away. An upload with no reference gets a day from upload, and a pre-migration orphan gets a day from migration. Undo and re-attach remove the cleanup candidate. The Storage write rechecks eligibility under the account's sync lock. If the file has already been removed at the end of grace, a device that still has the bytes can upload it again.

@@ -20,6 +20,7 @@ import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/widgets/surface_places.dart';
 import 'package:caldo/widgets/chat_composer.dart';
+import 'package:caldo/widgets/chat_bubble_frame.dart';
 import 'package:caldo/widgets/chat_selection.dart';
 import 'package:caldo/widgets/chat_usage.dart';
 import 'package:caldo/widgets/desk.dart';
@@ -3600,6 +3601,146 @@ void main() {
         ),
       );
     }
+
+    testWidgets(
+      'one tool bubble selects, copies, quotes and deletes the whole run',
+      (tester) async {
+        final s = S.forCode('en');
+        const id = 'tool-selection';
+        final requests = <Object?>[];
+        await openBegun(
+          tester,
+          id: id,
+          items: [
+            {...selectionRows.first, 'seq': 6},
+            for (final name in ['Edit', 'Read'])
+              {
+                'id': name,
+                'seq': name == 'Edit' ? 5 : 4,
+                'kind': 'tool',
+                'body': {
+                  'name': name,
+                  'line': '$name file',
+                  'output': 'private',
+                  'done': true,
+                },
+              },
+            {
+              'id': 'thinking',
+              'seq': 3,
+              'kind': 'thinking',
+              'body': {'text': 'plan'},
+            },
+            ...selectionRows.skip(1),
+          ],
+          respond: (request) {
+            if (!request.url.path.endsWith('/rpc/delete_chat_messages')) {
+              return null;
+            }
+            requests.add(jsonDecode(request.body));
+            return http.Response('', 204, request: request);
+          },
+        );
+        final messenger = tester.binding.defaultBinaryMessenger;
+        String? copied;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = call.arguments['text'] as String;
+          }
+          return null;
+        });
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+
+        final header = saidInTalk('Ran 2 tools');
+        final last = saidInTalk('Last reply');
+        Rect frame(Finder child) => tester.getRect(
+          find.ancestor(of: child, matching: find.byType(ChatBubbleFrame)),
+        );
+        final before = frame(saidInTalk('Keep this'));
+        expect(frame(header).left, before.left);
+        expect(frame(header).top - before.bottom, closeTo(2, .01));
+        expect(frame(last).top - frame(header).bottom, closeTo(2, .01));
+
+        Future<void> select(Finder target) async {
+          await tester.longPress(target);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 320));
+          expect(find.text(s.chatSelectedCount(1)), findsOneWidget);
+          expect(
+            find.byWidgetPredicate((w) => w is MessageCheck && w.picked),
+            findsOneWidget,
+          );
+        }
+
+        await select(header);
+        expect(saidInTalk('Edit file'), findsNothing);
+        await tapAction(tester, last);
+        await tapAction(tester, find.byTooltip(s.chatCopy));
+        const summary = 'Ran 2 tools · Read · Edit';
+        expect(copied, '$summary\n\nLast reply');
+        ScaffoldMessenger.of(
+          tester.element(draftField),
+        ).removeCurrentSnackBar();
+        await tapAction(tester, header);
+        final edit = saidInTalk('Edit file');
+        expect(frame(edit).left, frame(header).left);
+        expect(frame(edit).top, frame(saidInTalk('Read file')).bottom);
+        await select(edit);
+        await tapAction(tester, find.byTooltip(s.chatReply));
+        final reply = Agents.instance.replyDraftOf(id).value;
+        expect(reply?.text, summary);
+        expect(reply?.target.id, 'thinking');
+
+        await select(header);
+        await tapAction(tester, find.byTooltip(s.delete));
+        expect(find.text(s.deleteMessagesQuestion(1)), findsOneWidget);
+        await tapAction(tester, find.widgetWithText(FilledButton, s.delete));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump();
+        expect(requests.single, {
+          'p_chat': id,
+          'p_ids': ['thinking', 'Read', 'Edit'],
+        });
+        expect(header, findsNothing);
+        expect(edit, findsNothing);
+        expect(last, findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets('a running tool bubble can be selected but cannot be deleted', (
+      tester,
+    ) async {
+      final s = S.forCode('en');
+      await openBegun(
+        tester,
+        id: 'tool-running',
+        items: [
+          for (final n in [2, 1])
+            {
+              'id': 't$n',
+              'seq': n,
+              'kind': 'tool',
+              'body': {'name': 'Read', 'done': n == 1},
+            },
+        ],
+      );
+      await tester.longPress(saidInTalk('Running 2 tools'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 320));
+      expect(find.text(s.chatSelectedCount(1)), findsOneWidget);
+      await tapAction(tester, find.byTooltip(s.delete));
+      expect(find.text(s.deleteMessagesQuestion(1)), findsNothing);
+      expect(find.text(s.chatSelectedCount(1)), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets('select, quote and withdraw messages before Start', (
       tester,

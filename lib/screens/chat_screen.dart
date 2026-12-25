@@ -16,6 +16,7 @@ import 'package:caldo_worker/models/chat_context.dart'
     show bigContext, roughTokens;
 import '../models/chat_quote.dart';
 import '../models/failed_chat_reply.dart' show restoreFailedChatReply;
+import '../presentation/transcript_layout.dart';
 import 'package:caldo_worker/models/task.dart';
 import '../services/agents.dart';
 import '../services/attachments.dart';
@@ -32,6 +33,7 @@ import '../widgets/chat_attachment_picker.dart';
 import '../widgets/chat_bubbles.dart' show MessageTap;
 import '../widgets/chat_composer.dart';
 import '../widgets/chat_selection.dart';
+import '../widgets/chat_tool_rows.dart' show ToolSummary;
 import '../widgets/chat_usage.dart';
 import '../widgets/choice_sheet.dart';
 import '../widgets/control_motion.dart';
@@ -145,6 +147,8 @@ enum _ChatRequest {
 }
 
 bool _turnActive(String? state) => state == 'running' || state == 'asking';
+
+typedef _SelectedMessage = ({ChatItem item, TranscriptRun? run});
 
 class _ChatScreenState extends State<ChatScreen> {
   final _agents = Agents.instance;
@@ -676,16 +680,38 @@ class _ChatScreenState extends State<ChatScreen> {
     },
   );
 
-  List<ChatItem> get _selectedMessages => [
-    for (final item in _talk!.items)
-      if (_selected.contains(item.id) && _selectable(item)) item,
-  ];
+  List<_SelectedMessage> get _selectedMessages {
+    final feed = _talk!;
+    final items = feed.items;
+    late final runs = TranscriptRun.index(items, feed.gapsBefore);
+    return [
+      for (final (i, item) in items.indexed)
+        if (_selected.contains(item.id) && _selectable(item))
+          if (TranscriptLayout.isMessage(item))
+            (item: item, run: null)
+          else if (runs[i]?.start == i)
+            (item: item, run: runs[i]),
+    ];
+  }
+
+  String _selectionText(
+    List<_SelectedMessage> messages,
+    String Function(ChatItem) words,
+  ) {
+    final s = S.of(context);
+    return [
+      for (final (:item, :run) in messages)
+        run == null ? words(item) : ToolSummary(s, run).text,
+    ].join('\n\n');
+  }
 
   void _checkSelection() {
     if (_selected.isEmpty) return;
     final remaining = _selectedMessages;
-    if (remaining.length != _selected.length) {
-      setState(() => _selected.retainAll(remaining.map((item) => item.id)));
+    // A selected run may finish or acquire a different head during paging.
+    if (remaining.length != _selected.length ||
+        remaining.any((m) => m.run != null)) {
+      setState(() => _selected.retainAll(remaining.map((m) => m.item.id)));
     }
   }
 
@@ -707,14 +733,17 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _deleteMessages() async {
     final s = S.of(context);
-    final messages = _selectedMessages;
+    final selection = _selectedMessages;
+    final messages = [
+      for (final (:item, :run) in selection) ...(run?.items ?? [item]),
+    ];
     final chat = _chat;
     if (chat == null || messages.isEmpty) return;
     final confirmed = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         scrollable: true,
-        title: Text(s.deleteMessagesQuestion(messages.length)),
+        title: Text(s.deleteMessagesQuestion(selection.length)),
         content: Text(s.cannotBeUndone),
         actions: [
           TextButton(
@@ -1765,6 +1794,8 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     final selecting = _selected.isNotEmpty;
+    final runningTool =
+        selecting && _selectedMessages.any((m) => m.run?.running == true);
     final taskDetails =
         heldTalk &&
         (chat.taskUuid != null || chat.preface != null) &&
@@ -1800,9 +1831,10 @@ class _ChatScreenState extends State<ChatScreen> {
                     onCopy: _deleting
                         ? null
                         : () {
-                            final text = _selectedMessages
-                                .map(messageText)
-                                .join('\n\n');
+                            final text = _selectionText(
+                              _selectedMessages,
+                              messageText,
+                            );
                             _clearSelection();
                             _copy(text);
                           },
@@ -1811,13 +1843,16 @@ class _ChatScreenState extends State<ChatScreen> {
                         : () {
                             final messages = _selectedMessages;
                             if (messages.isEmpty) return;
-                            final quote = messages
-                                .map(replyExcerpt)
-                                .join('\n\n');
+                            final quote = _selectionText(
+                              messages,
+                              replyExcerpt,
+                            );
                             _clearSelection();
-                            _replyTo(messages.first, quote);
+                            _replyTo(messages.first.item, quote);
                           },
-                    onDelete: _deleting || taskDetails ? null : _deleteMessages,
+                    onDelete: _deleting || taskDetails || runningTool
+                        ? null
+                        : _deleteMessages,
                   )
                 : null,
           ),

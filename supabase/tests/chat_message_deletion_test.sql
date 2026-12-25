@@ -1,5 +1,5 @@
 begin;
-select plan(8);
+select plan(11);
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'one@caldo.invalid'),
@@ -21,7 +21,7 @@ update public.chat_items set reaction = '👍' where id = 'reply';
 
 select throws_ok($$select public.delete_chat_messages(
   'dddddddd-dddd-4ddd-8ddd-dddddddddddd', array['u1','tool'])$$,
-  '22023', null, 'non-message items cannot be deleted');
+  '22023', null, 'unfinished tools prevent deletion');
 select is((select kind from public.chat_items where id = 'u1'), 'user', 'failure is atomic');
 
 select public.delete_chat_messages('dddddddd-dddd-4ddd-8ddd-dddddddddddd', array['u1','reply']);
@@ -38,6 +38,24 @@ insert into public.chat_items (chat_id, id, seq, kind, body)
 select results_eq($$select seq,kind,body from public.chat_items where id = 'reply'$$,
   $$values (3,'note'::text,'{"deleted":true}'::jsonb)$$, 'worker replay cannot restore content');
 select is((select body->>'text' from public.chat_items where id = 'u2'), 'Next', 'other messages remain');
+
+insert into public.chat_items (chat_id, id, seq, kind, body) values
+  ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'thought', 5, 'thinking', '{"text":"plan"}'),
+  ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'read', 6, 'tool', '{"done":true}'),
+  ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'edit', 7, 'tool', '{"done":true,"failed":true}'),
+  ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'answer', 8, 'text', '{"text":"report"}'),
+  ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'ask', 9, 'ask', '{}');
+select throws_ok($$select public.delete_chat_messages(
+  'dddddddd-dddd-4ddd-8ddd-dddddddddddd', array['read','ask'])$$,
+  '22023', null, 'permission questions cannot be deleted');
+select public.delete_chat_messages('dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+  array['thought','read','edit','answer']);
+select is((select count(*) from public.chat_items where seq between 5 and 8
+  and kind = 'note' and body = '{"deleted":true}'), 4::bigint,
+  'a whole run and a message leave only hidden positions');
+select lives_ok($$select public.delete_chat_messages(
+  'dddddddd-dddd-4ddd-8ddd-dddddddddddd', array['thought','read','edit','answer'])$$,
+  'safe to retry a run');
 
 set local request.jwt.claims =
   '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated"}';
