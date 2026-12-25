@@ -461,6 +461,33 @@ void main() {
     ]);
   });
 
+  test('pending Start is shared per account and clears for retry', () async {
+    final first = SupabaseClient('https://example.invalid', 'anon');
+    final other = SupabaseClient('https://other.invalid', 'anon');
+    addTearDown(first.dispose);
+    addTearDown(other.dispose);
+    var client = first;
+    final queue = ChatSendQueue(
+      currentClient: () => client,
+      ready: (_) async {},
+      openFeeds: (_) => const [],
+      firstTitleChanged: (_) {},
+    );
+    final result = Completer<bool>();
+    final write = queue.start('chat', () => result.future);
+    expect(queue.pendingStart('chat'), same(write));
+    expect(queue.start('chat', () => fail('duplicate Start')), same(write));
+    expect(queue.pendingStart('sibling'), isNull);
+    client = other;
+    expect(queue.pendingStart('chat'), isNull);
+    client = first;
+    result.completeError(StateError('offline'));
+    await expectLater(write, throwsStateError);
+    expect(queue.pendingStart('chat'), isNull);
+    expect(await queue.start('chat', () async => true), isTrue);
+    expect(queue.pendingStart('chat'), isNull);
+  });
+
   test(
     'only the active upload reports progress and earlier turns stay visible',
     () async {

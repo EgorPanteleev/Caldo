@@ -2616,10 +2616,15 @@ class Agents extends ChangeNotifier {
     return _madeFirst(chat);
   }
 
+  Future<bool>? pendingStart(String chat) => _sendQueue.pendingStart(chat);
+
   /// A chat left waiting — for its task's day, or for the user — started
   /// now: asked of its worker as a new one is. Returns whether the server
   /// accepted the transition from waiting.
-  Future<bool> startNow(String chat) async {
+  Future<bool> startNow(String chat) =>
+      _sendQueue.start(chat, () => _startNow(chat));
+
+  Future<bool> _startNow(String chat) async {
     final client = _client!;
     final owner = client.auth.currentUser?.id;
     bool active() =>

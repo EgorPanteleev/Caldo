@@ -597,6 +597,30 @@ class ChatAttachments extends StatelessWidget {
   }
 }
 
+class _UploadIndicator extends StatelessWidget {
+  final String label;
+  final Color color;
+
+  const _UploadIndicator(this.label, this.color);
+
+  @override
+  Widget build(BuildContext context) => MediaQuery.disableAnimationsOf(context)
+      ? Icon(
+          Icons.cloud_upload_outlined,
+          size: 16,
+          color: color,
+          semanticLabel: label,
+        )
+      : SizedBox.square(
+          dimension: 16,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: color,
+            semanticsLabel: label,
+          ),
+        );
+}
+
 class _FileLabel extends StatelessWidget {
   final String name;
   final IconData icon;
@@ -610,7 +634,10 @@ class _FileLabel extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 16, color: p.muted),
+        if (upload case final label?)
+          _UploadIndicator(label, p.muted)
+        else
+          Icon(icon, size: 16, color: p.muted),
         const SizedBox(width: 6),
         Flexible(
           child: Text(
@@ -620,17 +647,6 @@ class _FileLabel extends StatelessWidget {
             style: TextStyle(color: p.text, fontSize: 13.5),
           ),
         ),
-        if (upload case final label?) ...[
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: p.muted, fontSize: 12),
-            ),
-          ),
-        ],
       ],
     );
   }
@@ -831,15 +847,7 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                                 _photoLabel(
                                   Alignment.topLeft,
                                   inset,
-                                  Text(
-                                    label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                    ),
-                                  ),
+                                  _UploadIndicator(label, Colors.white),
                                 ),
                               if (overlayStamp && stamp != null)
                                 _photoLabel(

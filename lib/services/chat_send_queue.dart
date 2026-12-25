@@ -74,6 +74,7 @@ class ChatSendQueue {
   });
 
   final _sends = <String, Future<void>>{};
+  final _starts = <_Owner, Future<bool>>{};
   // At most three UTF-8 bytes per UTF-16 unit, within the worker's 2 KiB
   // grouping limit. Leave a single larger paste intact.
   static const _keyUnits = 2048 ~/ 3;
@@ -215,6 +216,26 @@ class ChatSendQueue {
 
   /// Waits for the submissions already made in this chat to settle.
   Future<void>? pending(String chat) => _sends[chat];
+
+  /// Keep Start visible while earlier uploads and the chat update finish,
+  /// even when the screen that requested it has gone away.
+  Future<bool>? pendingStart(String chat) {
+    final client = currentClient();
+    if (client == null) return null;
+    return _starts[(client, client.auth.currentUser?.id, chat)];
+  }
+
+  Future<bool> start(String chat, Future<bool> Function() release) {
+    final client = currentClient()!;
+    final owner = (client, client.auth.currentUser?.id, chat);
+    if (_starts[owner] case final existing?) return existing;
+    final write = _starts[owner] = release().whenComplete(() {
+      _starts.remove(owner);
+      _changes.value++;
+    });
+    _changes.value++;
+    return write;
+  }
 
   void _track(String chat, Future<void> sent) {
     final settled = _sends[chat] = sent.then((_) {}, onError: (Object _) {});

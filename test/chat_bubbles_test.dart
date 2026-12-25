@@ -321,21 +321,55 @@ void main() {
         ),
       ),
     );
-    final label = find.text('Uploading 1/1…');
-    expect(label, findsOneWidget);
+    final icon = find.byType(CircularProgressIndicator);
+    String? label() =>
+        tester.widget<CircularProgressIndicator>(icon).semanticsLabel;
+    expect(label(), 'Uploading 1/1…');
+    expect(find.text('Uploading 1/1…'), findsNothing);
     expect(
       tester
           .getRect(find.byType(ChatAttachments))
-          .contains(tester.getCenter(label)),
+          .contains(tester.getCenter(icon)),
       isTrue,
     );
     progress.value = 1;
     await tester.pump();
-    expect(label, findsNothing);
-    expect(find.text('Sending…'), findsOneWidget);
+    expect(label(), 'Sending…');
+    expect(find.text('Sending…'), findsNothing);
     progress.value = null;
     await tester.pump();
-    expect(find.text('Sending…'), findsNothing);
+    expect(icon, findsNothing);
+  });
+
+  testWidgets('reduced motion keeps file upload progress still', (
+    tester,
+  ) async {
+    final progress = ValueNotifier<int?>(0);
+    addTearDown(progress.dispose);
+    await tester.pumpWidget(
+      host(
+        MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: ChatAttachments(
+            media: (
+              known: (_) => null,
+              load: (key, {bool refresh = false}) => throw StateError(key),
+            ),
+            uploaded: progress,
+            files: const [
+              {'key': 'chat/video', 'name': 'clip.mp4', 'mime': 'video/mp4'},
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byIcon(Icons.cloud_upload_outlined), findsOneWidget);
+    expect(find.text('Uploading 1/1…'), findsNothing);
+    progress.value = null;
+    await tester.pump();
+    expect(find.byIcon(Icons.cloud_upload_outlined), findsNothing);
+    expect(find.byIcon(Icons.insert_drive_file_outlined), findsOneWidget);
   });
 
   testWidgets('an attached photo reloads when its host cache changes', (
