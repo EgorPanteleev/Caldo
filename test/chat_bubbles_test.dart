@@ -366,6 +366,75 @@ void main() {
     expect(reads, ['first:chat/photo.jpg', 'second:chat/photo.jpg']);
   });
 
+  testWidgets('a tool bubble stays rounded across rows as it folds', (
+    tester,
+  ) async {
+    final feed = TalkFeed.held('tools', [
+      for (var i = 0; i < 2; i++)
+        ChatItem(
+          id: 'tool$i',
+          seq: i,
+          kind: 'tool',
+          body: {'name': 'Shell', 'line': 'Command $i', 'done': true},
+        ),
+      const ChatItem(
+        id: 'reply',
+        seq: 2,
+        kind: 'text',
+        body: {'text': 'Finished.'},
+      ),
+    ]);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      host(
+        TalkView(
+          feed: feed,
+          working: false,
+          padding: const EdgeInsets.only(bottom: 200),
+          onAnswer: (_, _, _) {},
+          onToggle: (_) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final header = find.text('Ran 2 tools');
+    Finder frame(Finder child) =>
+        find.ancestor(of: child, matching: find.byType(ChatBubbleFrame));
+
+    void checkCorner() {
+      final head = tester.getRect(frame(header));
+      final bottom =
+          tester.getTopLeft(frame(find.text('Finished.'))).dy -
+          ChatBubbleFrame.gap;
+      // This point moves from the last tool into the header as the
+      // visible part of each row gets shorter than the corner radius.
+      final point = Offset(head.right - 5, bottom - 4);
+      final parts = tester.renderObjectList<RenderClipPath>(
+        find.byType(ChatBubbleFrame),
+      );
+      final box = parts.singleWhere(
+        (box) => (Offset.zero & box.size).contains(box.globalToLocal(point)),
+      );
+      final clip = box.clipper!.getClip(box.size);
+      final local = box.globalToLocal(point);
+      expect(clip.contains(local), isFalse);
+      expect(clip.contains(local.translate(-4, 0)), isTrue);
+    }
+
+    checkCorner();
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(header);
+      await tester.pump();
+      checkCorner();
+      for (final ms in [8, 24, 48, 80, 20]) {
+        await tester.pump(Duration(milliseconds: ms));
+        checkCorner();
+      }
+      await tester.pumpAndSettle();
+      checkCorner();
+    }
+  });
+
   testWidgets(
     'collapsed Linux tool summaries fit short runs and cap long previews',
     (tester) async {

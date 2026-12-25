@@ -145,7 +145,7 @@ class TalkViewState extends State<TalkView>
   /// their first item's id.
   final _openRuns = <String>{};
   final _shutRuns = <String>{};
-  final _runMotion = <String, AnimationController>{};
+  final _runMotion = <String, _RunMotion>{};
   late final _sendMotion = AnimationController(vsync: this, value: 1);
 
   /// Last item read across devices when this chat opened, if marked.
@@ -721,11 +721,7 @@ class TalkViewState extends State<TalkView>
     if (duration == Duration.zero) return;
     final motion = _runMotion.putIfAbsent(
       id,
-      () => AnimationController(
-        vsync: this,
-        value: open ? 0 : 1,
-        animationBehavior: AnimationBehavior.preserve,
-      ),
+      () => _RunMotion(vsync: this, value: open ? 0 : 1),
     );
     try {
       await motion
@@ -1089,35 +1085,40 @@ class TalkViewState extends State<TalkView>
     // A day's pill, what happened before the item, and the line over what
     // came while the chat was left, above the item they begin with.
     final gap = layout.gapsBefore.contains(i);
-    final row = !gap && day == null && news == 0 && marks.isEmpty
-        ? tile
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (gap)
-                _TranscriptColumn(
-                  child: _HistoryGap(feed: widget.feed, after: list[i - 1].seq),
-                ),
-              if (day != null)
-                _TranscriptColumn(
-                  halfPane: true,
-                  child: _DayPill(day: day, first: i == 0),
-                ),
-              for (final mark in marks)
-                _TranscriptColumn(
-                  key: ValueKey('m${mark.id}'),
-                  child: mark.line,
-                ),
-              if (news > 0) _TranscriptColumn(child: _NewSince(count: news)),
-              KeyedSubtree(key: const ValueKey('item'), child: tile),
-            ],
-          );
-    return KeyedSubtree(
-      key: ValueKey(item.id),
-      child: run == null || i == run.start
-          ? row
-          : _RunReveal(motion: motion, open: layout.open(run), child: row),
-    );
+    if (gap || day != null || news > 0 || marks.isNotEmpty) {
+      final labels = [
+        if (gap)
+          _TranscriptColumn(
+            child: _HistoryGap(feed: widget.feed, after: list[i - 1].seq),
+          ),
+        if (day != null)
+          _TranscriptColumn(
+            halfPane: true,
+            child: _DayPill(day: day, first: i == 0),
+          ),
+        for (final mark in marks)
+          _TranscriptColumn(key: ValueKey('m${mark.id}'), child: mark.line),
+        if (news > 0) _TranscriptColumn(child: _NewSince(count: news)),
+      ];
+      tile = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (run != null && i != run.start)
+            _RunReveal(
+              motion: motion,
+              open: layout.open(run),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: labels,
+              ),
+            )
+          else
+            ...labels,
+          KeyedSubtree(key: const ValueKey('item'), child: tile),
+        ],
+      );
+    }
+    return KeyedSubtree(key: ValueKey(item.id), child: tile);
   }
 
   bool _messageBand(int i) =>
@@ -1165,18 +1166,26 @@ class TalkViewState extends State<TalkView>
     if (run != null) {
       final open = _layout.open(run);
       final first = run.start == i;
-      final revealing = open || _runMotion.containsKey(run.id);
+      final motion = _runMotion[run.id];
+      final revealing = open || motion != null;
       final last = revealing ? run.end == i : first;
       final source = run.items.first;
-      final tool = Padding(
-        padding: EdgeInsets.fromLTRB(13, 3, 12, i == run.end ? 9 : 3),
-        child: _shown(item, i, live),
+      // Shrink the contents inside the frame so the clip follows the
+      // visible bottom and the gap to the next message stays constant.
+      final tool = _RunReveal(
+        motion: motion,
+        open: open,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(13, 3, 12, i == run.end ? 9 : 3),
+          child: _shown(item, i, live),
+        ),
       );
       final part = _RunPart(
         group: group,
         first: first,
         last: last,
         open: revealing,
+        runEnd: motion?.end,
         child: first
             ? Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1192,11 +1201,7 @@ class TalkViewState extends State<TalkView>
                       }
                     },
                   ),
-                  _RunReveal(
-                    motion: _runMotion[run.id],
-                    open: open,
-                    child: tool,
-                  ),
+                  tool,
                 ],
               )
             : tool,
@@ -2582,6 +2587,13 @@ class _Working extends StatelessWidget {
   }
 }
 
+class _RunMotion extends AnimationController {
+  final end = GlobalKey();
+
+  _RunMotion({required super.vsync, required super.value})
+    : super(animationBehavior: AnimationBehavior.preserve);
+}
+
 /// One shared animation clips the run's rows in their lazy list slots.
 class _RunReveal extends StatelessWidget {
   final Animation<double>? motion;
@@ -2630,9 +2642,11 @@ class _RunPart extends StatelessWidget {
   final bool first;
   final bool last;
   final bool open;
+  final GlobalKey? runEnd;
   final Widget child;
 
   const _RunPart({
+    required this.runEnd,
     required this.group,
     required this.first,
     required this.last,
@@ -2653,6 +2667,8 @@ class _RunPart extends StatelessWidget {
             maxWidth: wide && !open ? 240 : double.infinity,
           ),
           child: ChatBubbleFrame(
+            key: last ? runEnd : null,
+            runEnd: runEnd,
             right: false,
             group: group,
             continuesAbove: !first,
