@@ -126,7 +126,7 @@ void main() {
     final kinds = lines.map((l) => l['k']).toList();
     expect(kinds.first, 'start');
     expect(lines.first['model'], 'test');
-    expect(kinds, containsAll(['touch', 'mark', 'stop']));
+    expect(kinds, containsAllInOrder(['touch', 'mark', 'perf', 'stop']));
     final render = lines.where((l) => l['k'] == 'render').toList();
     expect(render, hasLength(2));
     expect(render.first['graphs'], isTrue);

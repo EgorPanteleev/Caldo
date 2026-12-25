@@ -2654,8 +2654,8 @@ class _HistoryProgress extends StatelessWidget {
   );
 }
 
-/// While a turn is under way and nothing is being written: a small spinner
-/// and the word.
+/// A turn can run for minutes. Keep the working marks still so an idle
+/// transcript stops requesting frames, including with a tool open.
 class _Working extends StatelessWidget {
   const _Working();
 
@@ -2664,10 +2664,7 @@ class _Working extends StatelessWidget {
     final p = AppTheme.of(context);
     return Row(
       children: [
-        SizedBox.square(
-          dimension: 12,
-          child: CircularProgressIndicator(strokeWidth: 1.6, color: p.muted),
-        ),
+        Icon(Icons.hourglass_top_rounded, size: 12, color: p.muted),
         const SizedBox(width: 10),
         Text(
           S.of(context).chatWorking,
@@ -2848,13 +2845,7 @@ class _RunHead extends StatelessWidget {
               ),
               if (run.running || summary.failed) const SizedBox(width: 8),
               if (run.running)
-                SizedBox.square(
-                  dimension: 12,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 1.6,
-                    color: p.muted,
-                  ),
-                )
+                Icon(Icons.hourglass_top_rounded, size: 12, color: p.muted)
               else if (summary.failed)
                 Icon(
                   Icons.error_outline_rounded,

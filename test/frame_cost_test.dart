@@ -336,6 +336,13 @@ void main() {
     await open(tester, 'Settings');
     await scroll(settingsPage, 32);
     await open(tester, 'Agents');
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is SurfaceBox && w.surface == Surface.ground,
+      ),
+      findsOneWidget,
+      reason: 'The phone tab already covers the shell.',
+    );
     await scroll(agentsPage, 250);
     final shellCopy = copiesIn(bar).single;
     expect(copiesIn(agentsPage), {shellCopy});

@@ -10,6 +10,15 @@ class ScreenRecordTest {
     @get:Rule val folder = TemporaryFolder()
 
     @Test
+    fun onlyMirrorTheVisibleKeyboardWhileFocused() {
+        assertEquals(0, keyboardRows(true, 0, 0, 2400, 1280))
+        assertEquals(0, keyboardRows(false, 900, 1100, 2400, 1280))
+        assertEquals(480, keyboardRows(true, 900, 0, 2400, 1280))
+        assertEquals(533, keyboardRows(true, 900, 1000, 2400, 1280))
+        assertEquals(1280, keyboardRows(true, 0, 2500, 2400, 1280))
+    }
+
+    @Test
     fun repeatedClockKeepsEarlierVideoAndSkipsOrphanLog() {
         val dir = folder.root
         val now = Date()

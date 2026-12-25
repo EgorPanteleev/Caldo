@@ -45,6 +45,7 @@ void main() {
     String server = 'https://cache.invalid',
     String user = 'me',
     bool closeAtTeardown = true,
+    Future<void>? entrance,
     void Function(SupabaseClient)? onClient,
   }) async {
     final client = SupabaseClient(
@@ -83,10 +84,37 @@ void main() {
       () {},
       photoReady: () async {},
       disk: cache,
+      showHistoryAfter: entrance,
     );
     if (closeAtTeardown) addTearDown(feed.dispose);
     return feed;
   }
+
+  test('large disk history waits for the slide and keeps live edits', () async {
+    final root = await Directory.systemTemp.createTemp('caldo-opening');
+    addTearDown(() => root.delete(recursive: true));
+    final cache = ChatHistoryCache(root: Future.value(root.path));
+    addTearDown(cache.close);
+    final owner = chatCacheKey(['https://cache.invalid/storage/v1', 'me']);
+    final long = 'long output ' * 10000;
+    await cache.rememberItems(owner, 'viewed', [
+      ChatItem.fromJson(row('older', 1, long)),
+      ChatItem.fromJson(row('latest', 2, 'old')),
+    ]);
+    final entrance = Completer<void>();
+    final feed = await open(
+      cache,
+      (_) async => throw const SocketException('offline'),
+      entrance: entrance.future,
+    );
+    await cache.readItems(owner, 'viewed');
+    expect(feed.items, isEmpty);
+    feed.hearItem(row('latest', 2, 'live'));
+    expect(feed.items.single.text, 'live');
+    entrance.complete();
+    await feed.cacheReady;
+    expect(feed.items.map((item) => item.text), [long, 'live']);
+  });
 
   Map<String, dynamic> deleted(String id, int seq) => {
     'id': id,

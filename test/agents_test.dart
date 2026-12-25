@@ -2068,6 +2068,9 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
     scroll.jumpTo(scroll.position.maxScrollExtent);
     await tester.pump();
     expect(find.text('b1.dart').hitTestable(), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.hourglass_top_rounded), findsNWidgets(3));
+    expect(tester.binding.transientCallbackCount, 0);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
     final prefs = await SharedPreferences.getInstance();

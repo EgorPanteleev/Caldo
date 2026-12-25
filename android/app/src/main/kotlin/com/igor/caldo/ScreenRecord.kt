@@ -270,6 +270,14 @@ internal fun nextRecording(dir: File, now: Date = Date()): File {
     }
 }
 
+internal fun keyboardRows(
+    focused: Boolean, inset: Int, sliding: Int, viewHeight: Int, videoHeight: Int,
+): Int {
+    if (!focused || viewHeight <= 0) return 0
+    return (max(inset, sliding).toFloat() / viewHeight * videoHeight)
+        .roundToInt().coerceIn(0, videoHeight)
+}
+
 /**
  * One recording: copies of Flutter's surface, with the keyboard's strip
  * of the screen over them while it is up, drawn onto an H.264 encoder's
@@ -293,8 +301,7 @@ private class Session(
     private val app = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     private val input: Surface
 
-    /** The screen as Android lends it, scaled to the video's size. */
-    private val screen = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+    private var screen: ImageReader? = null
     private val display: VirtualDisplay
 
     /** Flutter's surface's height, which the keyboard's inset is out of. */
@@ -315,8 +322,7 @@ private class Session(
     private var finishing = false
 
     // Read on the main thread, used on the worker.
-    @Volatile private var keyboard = 0
-    @Volatile private var focused = true
+    @Volatile private var strip = 0
 
     // The worker's.
     private var shown: Bitmap? = null
@@ -367,14 +373,13 @@ private class Session(
             },
             main,
         )
-        screen.setOnImageAvailableListener({ took(it) }, worker)
         display = projection.createVirtualDisplay(
             "Caldo recording",
             width,
             height,
             activity.resources.displayMetrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            screen.surface,
+            null,
             null,
             null,
         ) ?: error("No display to mirror the screen into")
@@ -414,15 +419,39 @@ private class Session(
      * the screen is let in.
      */
     private fun look() {
-        focused = activity.hasWindowFocus()
-        keyboard = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val settled = activity.window.decorView.rootWindowInsets
+        val settled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            activity.window.decorView.rootWindowInsets
                 ?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
-            // While the keys slide, all the room they can take: what is
-            // shown there is the screen itself, keys and field alike.
-            max(settled, (activity as? MainActivity)?.keysSliding ?: 0)
-        } else {
-            0
+        } else 0
+        val rows = keyboardRows(
+            activity.hasWindowFocus(), settled,
+            (activity as? MainActivity)?.keysSliding ?: 0, surfaceHeight, height,
+        )
+        val attach = rows > 0
+        val changed = attach != (strip > 0)
+        strip = rows
+        if (changed) worker.post { mirrorKeyboard(attach) }
+    }
+
+    // One projection for the session. With no keyboard there is no second
+    // display to composite into a bitmap beside Flutter's own PixelCopy.
+    private fun mirrorKeyboard(attach: Boolean) {
+        if (ending) return
+        try {
+            if (attach) {
+                val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+                screen = reader
+                reader.setOnImageAvailableListener({ took(it) }, worker)
+                display.surface = reader.surface
+            } else {
+                display.surface = null
+                screen?.close()
+                screen = null
+                shown = null
+                padded = null
+            }
+        } catch (_: IllegalStateException) {
+            main.post { finish() }
         }
     }
 
@@ -452,14 +481,13 @@ private class Session(
         val canvas = input.lockHardwareCanvas()
         canvas.drawBitmap(app, 0f, 0f, null)
         val keys = shown
-        val inset = keyboard
-        if (keys != null && inset > 0 && focused) {
-            val strip = (inset.toFloat() / surfaceHeight * height).roundToInt().coerceIn(0, height)
-            val bottom = min(keys.height, height)
+        val rows = strip
+        if (keys != null && rows > 0) {
+            val count = min(rows, keys.height)
             canvas.drawBitmap(
                 keys,
-                Rect(0, bottom - strip, width, bottom),
-                Rect(0, height - strip, width, height),
+                Rect(0, keys.height - count, width, keys.height),
+                Rect(0, height - count, width, height),
                 null,
             )
         }
@@ -468,21 +496,25 @@ private class Session(
 
     /** A new picture of the screen, kept for the keyboard's strip. */
     private fun took(reader: ImageReader) {
+        if (ending || reader !== screen) return
         val image = try {
             reader.acquireLatestImage()
         } catch (_: IllegalStateException) {
             null
         } ?: return
         try {
+            val rows = strip
+            if (rows == 0) return
             val plane = image.planes[0]
             // Rows may be padded: the bitmap is as wide as a row is long,
             // and only its first [width] columns are drawn.
             val across = plane.rowStride / plane.pixelStride
-            val keys = shown?.takeIf { it.width == across && it.height == image.height }
-                ?: Bitmap.createBitmap(across, image.height, Bitmap.Config.ARGB_8888)
+            val keys = shown?.takeIf { it.width == across && it.height == rows }
+                ?: Bitmap.createBitmap(across, rows, Bitmap.Config.ARGB_8888)
                     .also { shown = it }
-            val needed = plane.rowStride * image.height
+            val needed = plane.rowStride * rows
             val source = plane.buffer
+            source.position((image.height - rows) * plane.rowStride)
             val buffer = if (source.remaining() >= needed) {
                 source
             } else {
@@ -499,7 +531,7 @@ private class Session(
             image.close()
         }
         // The keyboard can change with nothing drawn by Flutter.
-        if (keyboard > 0) main.post { drew() }
+        if (strip > 0) main.post { drew() }
     }
 
     /** One piece of the encoded video, moved onto the video's clock. */
@@ -547,7 +579,7 @@ private class Session(
         codec.release()
         input.release()
         display.release()
-        screen.close()
+        screen?.close()
         if (kept == null) file.delete()
         thread.quitSafely()
         main.post {

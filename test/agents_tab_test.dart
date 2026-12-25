@@ -1886,6 +1886,20 @@ void main() {
         expect(island.surface, Surface.chatIslands);
         expect(island.onGround, isTrue);
       }
+      final firstFilters = [
+        for (final island in find.byType(Island).evaluate())
+          tester.widget<BackdropFilter>(
+            find
+                .descendant(
+                  of: find.byWidget(island.widget),
+                  matching: find.byType(BackdropFilter),
+                )
+                .first,
+          ),
+      ];
+      expect(firstFilters.length, greaterThanOrEqualTo(3));
+      expect(firstFilters.first.backdropGroupKey, isNotNull);
+      expect(firstFilters.map((f) => f.backdropGroupKey).toSet(), hasLength(1));
       final headSurface = find.descendant(
         of: find.ancestor(
           of: find.text('Floating'),

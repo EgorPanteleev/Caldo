@@ -126,13 +126,7 @@ class ChatToolRow extends StatelessWidget {
           onTap: detail.isEmpty && output.isEmpty ? null : () => onTap(context),
           open: open,
           trailing: !done
-              ? SizedBox.square(
-                  dimension: 12,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 1.6,
-                    color: p.muted,
-                  ),
-                )
+              ? Icon(Icons.hourglass_top_rounded, size: 12, color: p.muted)
               : failed
               ? Icon(
                   Icons.error_outline_rounded,

@@ -153,7 +153,10 @@ typedef _SelectedMessage = ({ChatItem item, TranscriptRun? run});
 
 class _ChatScreenState extends State<ChatScreen> {
   final _agents = Agents.instance;
-  final _terminal = Terminal(maxLines: 10000);
+  // A conversation can stay in chat for its entire lifetime.
+  late final _terminal = Terminal(maxLines: 10000)
+    ..onOutput = _typed
+    ..onResize = (cols, rows, _, _) => _sized(cols, rows);
   final _controller = TerminalController();
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
@@ -205,11 +208,9 @@ class _ChatScreenState extends State<ChatScreen> {
     _agents.addListener(_changed);
     _agents.watch();
     Push.looking(widget.chat);
-    _terminal.onOutput = _typed;
-    _terminal.onResize = (cols, rows, _, _) => _sized(cols, rows);
     unawaited(_readLater());
     TerminalFont.read().then((size) {
-      if (mounted) setState(() => _font = size);
+      if (mounted && _font != size) setState(() => _font = size);
     });
   }
 
@@ -1155,7 +1156,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final later = await _agents.laterOf(widget.chat);
       if (!mounted || revision != _laterRevision) return;
       _laterLoaded = true;
-      setState(() => _later = later);
+      if (later.isNotEmpty || _later.isNotEmpty) setState(() => _later = later);
     } catch (_) {
       // Signed out, or offline: what is shown stays.
     }
@@ -1965,7 +1966,9 @@ class _ChatScreenState extends State<ChatScreen> {
                             atTop: true,
                           )
                         : null,
-                    below: controls,
+                    // The header islands are disjoint. Share the transcript
+                    // for their initial blurs, keeping each lens separate.
+                    below: flush ? controls : BackdropGroup(child: controls),
                     body: Builder(
                       builder: (context) {
                         final room = HeadRoom.of(context);
