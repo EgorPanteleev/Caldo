@@ -178,6 +178,12 @@ Older projects keep their paths. To make one portable, open its computer in the 
 
 The app uses the owner-scoped `agent_context_asks` channel for setup and reads readiness from `workers.resources.project_sources`. No new SQL migration is required.
 
+### Pull request subscriptions
+
+Update the worker first. In a chat’s subscriptions, choose **All GitHub repositories in this project** to follow the current project, including repositories added later. Choose a listed GitHub repository or enter an owner/name to follow just one. A role can apply the same choice to each chat’s own project.
+
+Older workers saved automatic chat subscriptions as a single repository. To expand one, edit it and choose **All GitHub repositories in this project**. Changing the selection starts tracking from the time you save it.
+
 ### Task assignment and answer write-back
 
 Apply `20270102008000_task_agent_handoff.sql` before updating the worker and app. The new app uses a local SQLite dispatch queue. Requests stay queued if the server RPC is unavailable. A definitive destination rejection leaves a failed chat and frees the task for reassignment. The updated worker retries checkpointed reports using a stable ID. Assignments from older clients use the same server ordering and recorded reports. Workers fall back to task sync on servers that have yet to add the report RPC.

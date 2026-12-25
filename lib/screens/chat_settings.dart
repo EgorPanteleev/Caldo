@@ -129,7 +129,11 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => SubscriptionScreen(chat: widget.chat, sub: sub),
+        builder: (_) => SubscriptionScreen(
+          chat: widget.chat,
+          project: _agents.project(_agents.chat(widget.chat)?.projectId),
+          sub: sub,
+        ),
       ),
     );
     await _readSubs();

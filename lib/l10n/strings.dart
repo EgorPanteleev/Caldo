@@ -575,6 +575,7 @@ class S {
   String get chatSubOtherRepo => _word('chatSubOtherRepo');
   String get chatSubCreate => _word('chatSubCreate');
   String get chatSubRepoHint => _word('chatSubRepoHint');
+  String get chatSubAllRepos => _word('chatSubAllRepos');
   String get chatSubThisRepo => _word('chatSubThisRepo');
   String get chatSubWhen => _word('chatSubWhen');
   String get chatSubOpened => _word('chatSubOpened');

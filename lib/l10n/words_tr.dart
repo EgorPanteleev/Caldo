@@ -582,7 +582,7 @@ const Map<String, Object> tr = {
   'editKeptSubscriptions': "Abonelikleri düzenle",
   'noKeptSubscriptions': "Henüz abonelik yok",
   'keptSubscriptionHint':
-      "Bir sohbetin haberdar edildiği pull request'ler, roller için saklanır: bunu içeren bir role sahip her sohbet abone olur; başka biri belirtilmedikçe kendi klasörünün deposuna.",
+      "Bu role sahip her sohbet, projesindeki tüm GitHub depolarından veya belirttiğiniz tek bir depodan pull request güncellemeleri alır.",
   'deleteKeptSubscriptionQuestion': "Bu abonelik silinsin mi?",
   'deleteKeptSubscriptionHint':
       "Onu bir rol üzerinden alan sohbetler artık haberdar edilmez.",
@@ -715,6 +715,7 @@ const Map<String, Object> tr = {
   'chatSubOtherRepo': "Başka bir GitHub deposu",
   'chatSubRepo': "Depo",
   'chatSubRepoHint': "owner/repo veya GitHub URL’si",
+  'chatSubAllRepos': "Bu projedeki tüm GitHub depoları",
   'chatSubThisRepo': "Bu klasörün deposu",
   'chatSubWhen': "Bu sohbete bildirilecek olaylar",
   'chatSubOpened': "Açıldı",

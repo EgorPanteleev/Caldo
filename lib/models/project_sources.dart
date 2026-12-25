@@ -39,6 +39,21 @@ class ProjectSources {
       if (s.trim().isNotEmpty) s.trim(),
   }.toList();
 
+  /// Only explicit GitHub sources can be offered by name before a worker
+  /// resolves its local folders. A checkout can have several clone URLs.
+  static List<String> githubRepositories(AgentProject project) {
+    final names = <String, String>{};
+    final github = RegExp(
+      r'^(?:https://github\.com(?::443)?/|ssh://(?:git@)?github\.com(?::22)?/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?$',
+      caseSensitive: false,
+    );
+    for (final source in of(project)) {
+      final name = github.firstMatch(source)?[1];
+      if (name != null) names.putIfAbsent(name.toLowerCase(), () => name);
+    }
+    return names.values.toList();
+  }
+
   static Map<String, Object?> request(
     AgentProject project, {
     Map<String, Object?>? choices,

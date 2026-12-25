@@ -610,7 +610,7 @@ const Map<String, Object> be = {
   'editKeptSubscriptions': "Змяніць падпіскі",
   'noKeptSubscriptions': "Падпісак пакуль няма",
   'keptSubscriptionHint':
-      "Пул-рэквесты, пра якія паведамляюць чату, захаваныя для роляў: кожны чат з такой роляй падпісаны на іх — на рэпазітарый сваёй папкі, калі не названы іншы.",
+      "Кожны чат з гэтай роляй атрымлівае абнаўленні пра пул-рэквесты з усіх рэпазіторыяў GitHub свайго праекта або з аднаго ўказанага рэпазіторыя.",
   'deleteKeptSubscriptionQuestion': "Выдаліць гэтую падпіску?",
   'deleteKeptSubscriptionHint':
       "Чаты, што маюць яе праз ролю, перастануць атрымліваць паведамленні.",
@@ -760,6 +760,7 @@ const Map<String, Object> be = {
   'chatSubOtherRepo': "Іншы рэпазіторый GitHub",
   'chatSubRepo': "Рэпазіторый",
   'chatSubRepoHint': "owner/repo або спасылка GitHub",
+  'chatSubAllRepos': "Усе рэпазіторыі GitHub у гэтым праекце",
   'chatSubThisRepo': "Рэпазіторый гэтай папкі",
   'chatSubWhen': "Пра што паведамляць у чат",
   'chatSubOpened': "Адкрыты",

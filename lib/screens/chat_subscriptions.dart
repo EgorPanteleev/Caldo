@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
 import 'package:caldo_worker/mcp/subscriptions.dart' show Subscription;
+import '../models/project_sources.dart';
 import '../services/agents.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
@@ -72,7 +73,13 @@ class ChatSubscriptionsList extends StatelessWidget {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                sub.target ?? s.chatSubThisRepo,
+                                sub.target ??
+                                    (Agents.instance
+                                                .chat(sub.chat)
+                                                ?.projectId ==
+                                            null
+                                        ? s.chatSubThisRepo
+                                        : s.chatSubAllRepos),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -128,12 +135,12 @@ String subscriptionEventsLine(S s, List<String> events) => [
     if (events.contains(e)) _eventName(s, e),
 ].join(' · ');
 
-/// One subscription, made or changed: the repository (empty for the one
-/// of the chat's folder), what is told, and what is said after. A chat's
+/// One subscription to the project or a specific repository. A chat's
 /// own, or one kept for roles ([KeptSubscription], [SubscriptionScreen.kept]),
 /// which has a name too and no chat.
 class SubscriptionScreen extends StatefulWidget {
   final String? chat;
+  final AgentProject? project;
 
   /// Null for a new one.
   final Subscription? sub;
@@ -142,12 +149,17 @@ class SubscriptionScreen extends StatefulWidget {
   final bool forRoles;
   final KeptSubscription? kept;
 
-  const SubscriptionScreen({super.key, required String this.chat, this.sub})
-    : forRoles = false,
-      kept = null;
+  const SubscriptionScreen({
+    super.key,
+    required String this.chat,
+    this.project,
+    this.sub,
+  }) : forRoles = false,
+       kept = null;
 
   const SubscriptionScreen.kept({super.key, this.kept})
     : chat = null,
+      project = null,
       sub = null,
       forRoles = true;
 
@@ -156,9 +168,20 @@ class SubscriptionScreen extends StatefulWidget {
 }
 
 class _SubscriptionScreenState extends State<SubscriptionScreen> {
-  late bool _useChatRepo = (widget.sub?.target ?? widget.kept?.target) == null;
+  static const _all = 'all';
+  static const _other = 'other';
+  late final _choices = widget.project == null
+      ? const <String>[]
+      : ProjectSources.githubRepositories(widget.project!);
+  String? get _saved => widget.sub?.target ?? widget.kept?.target;
+  late String _choice = _saved == null
+      ? _all
+      : _choices
+                .where((name) => name.toLowerCase() == _saved!.toLowerCase())
+                .firstOrNull ??
+            _other;
   late final _repo = TextEditingController(
-    text: widget.sub?.target ?? widget.kept?.target,
+    text: _choice == _other ? _saved : null,
   );
   late final _note = TextEditingController(
     text: widget.sub?.note ?? widget.kept?.note,
@@ -185,8 +208,12 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   }
 
   Future<void> _save() async {
-    final repo = _useChatRepo ? null : Subscription.repoOf(_repo.text);
-    if (!_useChatRepo && repo == null) {
+    final repo = switch (_choice) {
+      _all => null,
+      _other => Subscription.repoOf(_repo.text),
+      _ => _choice.toLowerCase() == _saved?.toLowerCase() ? _saved : _choice,
+    };
+    if (_choice == _other && repo == null) {
       setState(() => _badRepo = true);
       await _scroll.animateTo(
         0,
@@ -320,24 +347,34 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                       child: Material(
                         color: Colors.transparent,
                         borderRadius: BorderRadius.circular(12),
-                        child: RadioGroup<bool>(
-                          groupValue: _useChatRepo,
+                        child: RadioGroup<String>(
+                          groupValue: _choice,
                           onChanged: (value) {
                             if (value == null) return;
                             setState(() {
-                              _useChatRepo = value;
+                              _choice = value;
                               _badRepo = false;
                             });
                           },
                           child: Column(
                             children: [
-                              RadioListTile<bool>(
-                                value: true,
+                              RadioListTile<String>(
+                                value: _all,
                                 enabled: !_saving,
-                                title: Text(s.chatSubThisRepo),
+                                title: Text(
+                                  widget.forRoles || widget.project != null
+                                      ? s.chatSubAllRepos
+                                      : s.chatSubThisRepo,
+                                ),
                               ),
-                              RadioListTile<bool>(
-                                value: false,
+                              for (final name in _choices)
+                                RadioListTile<String>(
+                                  value: name,
+                                  enabled: !_saving,
+                                  title: Text(name),
+                                ),
+                              RadioListTile<String>(
+                                value: _other,
                                 enabled: !_saving,
                                 title: Text(s.chatSubOtherRepo),
                               ),
@@ -346,7 +383,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                         ),
                       ),
                     ),
-                    if (!_useChatRepo) ...[
+                    if (_choice == _other) ...[
                       const SizedBox(height: 8),
                       AgentFormField(
                         controller: _repo,

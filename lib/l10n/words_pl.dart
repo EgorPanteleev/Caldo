@@ -615,7 +615,7 @@ const Map<String, Object> pl = {
   'editKeptSubscriptions': "Edytuj subskrypcje",
   'noKeptSubscriptions': "Brak subskrypcji",
   'keptSubscriptionHint':
-      "Pull requesty, o których dowiaduje się czat, zachowane dla ról: każdy czat z rolą, która ją ma, jest subskrybowany — repozytorium swojego folderu, chyba że podano inne.",
+      "Każdy czat z tą rolą otrzymuje powiadomienia o pull requestach ze wszystkich repozytoriów GitHub swojego projektu lub z jednego wskazanego repozytorium.",
   'deleteKeptSubscriptionQuestion': "Usunąć tę subskrypcję?",
   'deleteKeptSubscriptionHint':
       "Czaty, które mają ją przez rolę, przestaną dostawać wiadomości.",
@@ -773,6 +773,7 @@ const Map<String, Object> pl = {
   'chatSubOtherRepo': "Inne repozytorium GitHub",
   'chatSubRepo': "Repozytorium",
   'chatSubRepoHint': "owner/repo lub adres URL GitHub",
+  'chatSubAllRepos': "Wszystkie repozytoria GitHub w tym projekcie",
   'chatSubThisRepo': "Repozytorium tego folderu",
   'chatSubWhen': "Powiadamiaj ten czat o",
   'chatSubOpened': "Otwarty",
