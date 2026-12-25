@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
@@ -10,6 +12,11 @@ import 'surface_box.dart';
 
 /// Dialogs and menus use their Appearance surfaces and dim. The messenger
 /// draws notices on the action bars' surface alongside task Undo.
+
+/// Keep the current field connected to an open keyboard. Fields inside the
+/// popup can still take focus. With the keyboard down, use the route default.
+bool? popupRequestFocus(BuildContext context) =>
+    View.of(context).viewInsets.bottom > 0 ? false : null;
 
 /// A dialog, as `showDialog` shows one, with the dim behind it and an
 /// `AlertDialog` or `Dialog` handed back by [builder] drawn on the popups'
@@ -25,6 +32,7 @@ Future<T?> showAppDialog<T>({
   final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
   return navigator.push(
     _DialogRoute<T>(
+      requestFocus: popupRequestFocus(context),
       context: context,
       builder: (context) => asPopup(context, builder(context)),
       themes: InheritedTheme.capture(from: context, to: navigator.context),
@@ -38,7 +46,8 @@ Future<T?> showAppDialog<T>({
 
 /// A sheet from the foot of the screen, as `showModalBottomSheet` shows
 /// one, with the dim behind it. The sheet draws its own ground
-/// (`PickerSheet`).
+/// (`PickerSheet`). Set [handlesKeyboard] if the sheet already lifts itself
+/// above the keyboard, as the calendar day sheet does.
 Future<T?> showDimmedSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -46,13 +55,17 @@ Future<T?> showDimmedSheet<T>({
   bool isScrollControlled = false,
   bool enableDrag = true,
   bool dimEffects = true,
+  bool handlesKeyboard = false,
   AnimationStyle motion = sheetMotion,
   BoxConstraints? constraints,
 }) {
   final navigator = Navigator.of(context);
   final words = MaterialLocalizations.of(context);
+  final requestFocus = popupRequestFocus(context);
   return navigator.push(
     _SheetRoute<T>(
+      requestFocus: requestFocus,
+      aboveKeyboard: requestFocus == false && !handlesKeyboard,
       builder: builder,
       capturedThemes: InheritedTheme.capture(
         from: context,
@@ -230,6 +243,7 @@ mixin _Dims<T> on ModalRoute<T> {
 
 class _DialogRoute<T> extends DialogRoute<T> with _Dims<T> {
   _DialogRoute({
+    super.requestFocus,
     required super.context,
     required super.builder,
     super.themes,
@@ -250,7 +264,11 @@ class _SheetRoute<T> extends ModalBottomSheetRoute<T> with _Dims<T> {
   @override
   final bool drawsDimEffects;
 
+  final bool aboveKeyboard;
+
   _SheetRoute({
+    super.requestFocus,
+    required this.aboveKeyboard,
     required super.builder,
     super.capturedThemes,
     required super.isScrollControlled,
@@ -263,6 +281,27 @@ class _SheetRoute<T> extends ModalBottomSheetRoute<T> with _Dims<T> {
     super.sheetAnimationStyle,
     required this.drawsDimEffects,
   });
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    Widget sheet(BuildContext context) =>
+        super.buildPage(context, animation, secondaryAnimation);
+    if (!aboveKeyboard) return sheet(context);
+    // Apply the sheet's height limit in the remaining space. Fields inside
+    // must not reserve a second gap for the same keyboard.
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: MediaQuery.removeViewInsets(
+        context: context,
+        removeBottom: true,
+        child: Builder(builder: sheet),
+      ),
+    );
+  }
 
   @override
   Color? get builtDim => super.barrierColor;
@@ -291,6 +330,7 @@ Future<T?> showAppMenu<T>({
   required RelativeRect position,
   required List<PopupMenuEntry<T>> items,
 }) => showMenu<T>(
+  requestFocus: popupRequestFocus(context),
   context: context,
   position: position,
   items: onMenuSurface(items),
@@ -319,6 +359,7 @@ Future<T?> showMessageMenu<T>({
         ..addRRect(RRect.fromRectAndRadius(anchor, const Radius.circular(18))));
   return navigator.push(
     _MessageMenuRoute<T>(
+      requestFocus: popupRequestFocus(bubble),
       anchor: anchor,
       outline: outline,
       items: items,
@@ -341,6 +382,7 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
   final bool reduceMotion;
 
   _MessageMenuRoute({
+    super.requestFocus,
     required this.anchor,
     required this.outline,
     required this.items,
@@ -520,6 +562,7 @@ Future<T?> showIslandPopup<T>({
   final navigator = Navigator.of(context);
   return navigator.push(
     _IslandPopupRoute<T>(
+      requestFocus: popupRequestFocus(context),
       anchor: anchor,
       content: InheritedTheme.capture(
         from: context,
@@ -537,6 +580,7 @@ class _IslandPopupRoute<T> extends DimmedPopupRoute<T> {
   final bool reduceMotion;
 
   _IslandPopupRoute({
+    super.requestFocus,
     required this.anchor,
     required this.content,
     required this.barrierLabel,
@@ -566,7 +610,10 @@ class _IslandPopupRoute<T> extends DimmedPopupRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) {
-    final safe = MediaQuery.viewPaddingOf(context);
+    final media = MediaQuery.of(context);
+    final safe = media.viewPadding.copyWith(
+      bottom: max(media.viewPadding.bottom, media.viewInsets.bottom),
+    );
     return LayoutBuilder(
       builder: (context, box) {
         final bounds = PopupPlacement.islandPopup(
@@ -653,6 +700,7 @@ Future<T?> showCornerMenu<T>({
   final navigator = Navigator.of(context);
   return navigator.push(
     _CornerMenuRoute<T>(
+      requestFocus: popupRequestFocus(context),
       anchor: anchor,
       items: items,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
@@ -669,6 +717,7 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
   final bool reduceMotion;
 
   _CornerMenuRoute({
+    super.requestFocus,
     required this.anchor,
     required this.items,
     required this.themes,
@@ -708,7 +757,8 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
   ) {
     final theme = PopupMenuTheme.of(context);
     final card = _chatMenuShape(theme);
-    final padding = MediaQuery.paddingOf(context);
+    final media = MediaQuery.of(context);
+    final padding = media.padding + media.viewInsets;
     return themes.wrap(
       MediaQuery.removePadding(
         context: context,

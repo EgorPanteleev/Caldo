@@ -3717,11 +3717,21 @@ void main() {
           lessThan(tester.getRect(outgoingBubble).left),
         );
 
+        tester.view.viewInsets = FakeViewPadding(
+          bottom: 180 * tester.view.devicePixelRatio,
+        );
+        addTearDown(tester.view.resetViewInsets);
+
         Future<void> reply() async {
           await tester.tap(agent);
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 200));
           expect(find.text(s.chatCopy), findsOneWidget);
+          expect(tester.testTextInput.isVisible, isTrue);
+          expect(
+            tester.widget<TextField>(draftField).focusNode!.hasFocus,
+            isTrue,
+          );
           await tester.tap(find.text(s.chatReply));
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 200));

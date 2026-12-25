@@ -15,7 +15,10 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   tearDown(() => Look.current = Look.defaults);
 
-  Future<BuildContext> pump(WidgetTester tester) async {
+  Future<BuildContext> pump(
+    WidgetTester tester, {
+    Widget child = const SizedBox.expand(),
+  }) async {
     late BuildContext inside;
     await tester.pumpWidget(
       MaterialApp(
@@ -25,7 +28,7 @@ void main() {
           body: Builder(
             builder: (context) {
               inside = context;
-              return const SizedBox.expand();
+              return child;
             },
           ),
         ),
@@ -68,6 +71,96 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('popups leave the keyboard open and fit above it', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 640);
+    addTearDown(tester.view.reset);
+    final context = await pump(tester, child: const TextField());
+    await tester.enterText(find.byType(TextField), 'Draft');
+    final field = FocusManager.instance.primaryFocus!;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await tester.pumpAndSettle();
+    tester.testTextInput.log.clear();
+
+    Future<void> check(Finder popup) async {
+      await tester.pumpAndSettle();
+      expect(field.hasPrimaryFocus, isTrue);
+      expect(tester.getBottomLeft(popup).dy, lessThanOrEqualTo(320));
+      await tester.tapAt(const Offset(2, 2));
+      await tester.pumpAndSettle();
+      expect(popup, findsNothing);
+      expect(field.hasPrimaryFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(
+        tester.testTextInput.log.map((call) => call.method),
+        isNot(contains('TextInput.clearClient')),
+      );
+    }
+
+    const anchor = Rect.fromLTWH(200, 36, 140, 44);
+    showIslandPopup<void>(
+      context: context,
+      anchor: anchor,
+      child: const SizedBox(height: 500),
+    );
+    await check(find.byType(SurfaceBox));
+
+    showCornerMenu<int>(
+      context: context,
+      anchor: anchor,
+      items: [
+        for (var i = 0; i < 10; i++)
+          PopupMenuItem(value: i, child: Text('Item $i')),
+      ],
+    );
+    await check(find.byType(SingleChildScrollView));
+
+    showAppMenu<int>(
+      context: context,
+      position: const RelativeRect.fromLTRB(20, 20, 20, 20),
+      items: const [PopupMenuItem(value: 1, child: Text('Copy'))],
+    );
+    await check(find.text('Copy'));
+
+    showAppDialog<void>(
+      context: context,
+      builder: (_) => const AlertDialog(title: Text('Discard?')),
+    );
+    await check(find.text('Discard?'));
+
+    showDimmedSheet<void>(
+      context: context,
+      constraints: const BoxConstraints(maxHeight: 200),
+      isScrollControlled: true,
+      builder: (context) => Padding(
+        padding: MediaQuery.viewInsetsOf(context),
+        child: const SizedBox(height: 200, child: Text('Choices')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.text('Choices')).height, 200);
+    await check(find.text('Choices'));
+  });
+
+  testWidgets('a dialog can still focus its own field', (tester) async {
+    final context = await pump(tester, child: const TextField());
+    await tester.enterText(find.byType(TextField), 'Draft');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 400);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pump();
+    showAppDialog<void>(
+      context: context,
+      builder: (_) => const AlertDialog(content: TextField(autofocus: true)),
+    );
+    await tester.pumpAndSettle();
+    tester.testTextInput.enterText('New name');
+    await tester.pump();
+    expect(find.text('Draft'), findsOneWidget);
+    expect(find.text('New name'), findsOneWidget);
+  });
 
   testWidgets('a dialog is drawn on the popups, in the panel as built', (
     tester,

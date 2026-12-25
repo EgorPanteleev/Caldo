@@ -106,6 +106,24 @@ void main() {
     expect(flight, findsNothing);
   }
 
+  testWidgets('the gallery fits above an open keyboard and follows it down', (
+    tester,
+  ) async {
+    tester.view.viewInsets = const FakeViewPadding(bottom: 360);
+    await show(
+      tester,
+      (call) async => call.method == 'galleryPage' ? galleryOf(['1']) : null,
+      (_) {},
+    );
+    final footer = find.text(s.attachFile);
+    final grid = find.byKey(chatGalleryGridKey);
+    expect(tester.getBottomLeft(footer).dy, lessThan(340));
+    expect(tester.getSize(grid).height, greaterThan(200));
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(footer).dy, greaterThan(640));
+  });
+
   testWidgets('a Gallery video plays and can still be selected to attach', (
     tester,
   ) async {

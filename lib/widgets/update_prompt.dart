@@ -51,7 +51,7 @@ class _UpdatePromptState extends State<UpdatePrompt> {
         _route = null;
         if (route != null && route.isActive) navigator.removeRoute(route);
       } else if (route == null) {
-        final prompt = _route = _UpdateRoute(update);
+        final prompt = _route = _UpdateRoute(update, navigator.context);
         navigator.push(prompt).then((_) {
           if (!mounted || _route != prompt) return;
           // A background operation may pop the navigator directly.
@@ -70,9 +70,9 @@ class _UpdatePromptState extends State<UpdatePrompt> {
 class _UpdateRoute extends DimmedPopupRoute<void> {
   final Update initialUpdate;
 
-  _UpdateRoute(this.initialUpdate)
+  _UpdateRoute(this.initialUpdate, BuildContext context)
     : super(
-        requestFocus: true,
+        requestFocus: popupRequestFocus(context) ?? true,
         traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
         directionalTraversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
       );

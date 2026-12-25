@@ -984,6 +984,31 @@ void main() {
       expect(updates.offered.value, isNull);
     });
 
+    testWidgets('an update arriving while typing keeps the keyboard open', (
+      tester,
+    ) async {
+      final navigator = GlobalKey<NavigatorState>();
+      await pump(tester, navigator);
+      navigator.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: TextField()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Draft');
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: 250 * tester.view.devicePixelRatio,
+      );
+      addTearDown(tester.view.resetViewInsets);
+      updates.offered.value = Update('2.9.9', file);
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.tap(find.text('Later'));
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(find.text('Draft'), findsOneWidget);
+    });
+
     testWidgets('long notes scroll on a phone with both actions visible', (
       tester,
     ) async {
