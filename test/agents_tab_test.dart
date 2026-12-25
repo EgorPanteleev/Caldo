@@ -12,7 +12,8 @@ import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
-import 'package:caldo/screens/agent_chat_widgets.dart' show ChatLogo;
+import 'package:caldo/screens/agent_chat_widgets.dart'
+    show ChatLogo, chatInfoLine;
 import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/attachments.dart';
@@ -21,6 +22,7 @@ import 'package:caldo/theme/effects.dart' show Effect, EffectKind, Surface;
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/widgets/surface_places.dart';
+import 'package:caldo/widgets/chat_bubbles.dart';
 import 'package:caldo/widgets/chat_composer.dart';
 import 'package:caldo/widgets/chat_bubble_frame.dart';
 import 'package:caldo/widgets/chat_selection.dart';
@@ -3136,6 +3138,9 @@ void main() {
           await pump(tester, 'en', ChatScreen(chat: id));
           await tester.tap(find.byTooltip(s.chatStartNow));
           await tester.pump();
+          await tester.pumpWidget(const SizedBox.shrink());
+          await pump(tester, 'en', ChatScreen(chat: id));
+          expect(find.byTooltip(s.chatStartNow), findsNothing);
           await tester.tap(find.byTooltip(s.chatStop));
           await tester.pump();
           expect(writes, ['new', 'stop']);
@@ -4655,14 +4660,31 @@ void main() {
             await tester.pump();
           }
 
+          final progress = find.descendant(
+            of: find.byType(ChatAttachments),
+            matching: find.byType(CircularProgressIndicator),
+          );
+          void checkProgress(String file, String label) {
+            expect(progress, findsOneWidget);
+            expect(
+              tester.widget<CircularProgressIndicator>(progress).semanticsLabel,
+              label,
+            );
+            expect(
+              tester.getCenter(progress).dy,
+              closeTo(tester.getCenter(saidInTalk(file)).dy, 1),
+            );
+            expect(
+              find.textContaining('Uploading', findRichText: true),
+              findsNothing,
+            );
+            expect(saidInTalk(s.chatSending), findsNothing);
+          }
+
           await waitFor('video');
           expect(requests, ['video']);
           expect(hint(), s.chatMessage);
-          expect(saidInTalk(s.chatUploading(1, 2)), findsOneWidget);
-          expect(
-            find.textContaining('Uploading', findRichText: true),
-            findsOneWidget,
-          );
+          checkProgress('a.mp4', s.chatUploading(1, 2));
           expect(tester.widget<TextField>(draftField).readOnly, isFalse);
           expect(find.byIcon(Icons.stop_rounded), findsNothing);
           final original = message();
@@ -4672,11 +4694,7 @@ void main() {
           expect(message().id, original.id);
           expect(message().at, original.at);
           expect(hint(), s.chatMessage);
-          expect(saidInTalk(s.chatUploading(1, 2)), findsOneWidget);
-          expect(
-            find.textContaining('Uploading', findRichText: true),
-            findsOneWidget,
-          );
+          checkProgress('a.mp4', s.chatUploading(1, 2));
           expect(tester.widget<TextField>(draftField).readOnly, isFalse);
           for (final file in files) {
             expect(saidInTalk(file.name), findsOneWidget);
@@ -4693,27 +4711,44 @@ void main() {
             await tester.tap(find.byKey(const ValueKey('heldStart')));
             await tester.pump();
             expect(find.byTooltip(s.chatStop), findsOneWidget);
+            await tester.pumpWidget(const SizedBox.shrink());
+            await pump(tester, 'en', ChatScreen(chat: id));
+            expect(find.byKey(const ValueKey('heldStart')), findsNothing);
+            expect(find.byTooltip(s.chatStop), findsOneWidget);
+            expect(hint(), s.chatStartRequested);
+            expect(message().id, original.id);
+            checkProgress('a.mp4', s.chatUploading(1, 2));
+            final chat = Agents.instance.chat(id)!;
+            expect(chat.state, ChatState.waiting);
+            expect(
+              chatInfoLine(tester.element(draftField), chat).toPlainText(),
+              contains(s.chatAsked),
+            );
           }
           final expectedHint = state == ChatState.waiting
               ? s.chatStartRequested
               : s.chatMessage;
+          // The upload advances to the next file with no chat screen open.
+          await tester.pumpWidget(const SizedBox.shrink());
           video.complete(http.Response('{"Key":"me/$id/video"}', 200));
           await waitFor('log');
           expect(requests, ['video', 'log']);
+          await pump(tester, 'en', ChatScreen(chat: id));
           expect(hint(), expectedHint);
-          expect(saidInTalk(s.chatUploading(1, 2)), findsNothing);
-          expect(saidInTalk(s.chatUploading(2, 2)), findsOneWidget);
+          checkProgress('a.json', s.chatUploading(2, 2));
           log.complete(http.Response('{"Key":"me/$id/log"}', 200));
           await waitFor('chat_in');
           expect(requests, ['video', 'log', 'chat_in']);
           expect(hint(), expectedHint);
-          expect(saidInTalk(s.chatSending), findsOneWidget);
+          checkProgress('a.json', s.chatSending);
           expect(find.byTooltip(s.chatInterrupt), findsNothing);
 
           inbox.complete();
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 300));
           expect(Agents.instance.uploadOf(id, original.id), isNull);
+          expect(progress, findsNothing);
+          expect(Agents.instance.pendingStart(id), isNull);
           expect(saidInTalk(s.chatSending), findsNothing);
           expect(requests, [
             'video',

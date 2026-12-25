@@ -200,6 +200,10 @@ class _ChatScreenState extends State<ChatScreen> {
     _replyDraft = _agents.replyDraftOf(widget.chat);
     _failedReplies = _agents.failedRepliesOf(widget.chat);
     _lastChat = _chat;
+    if (_agents.pendingStart(widget.chat) case final write?) {
+      _request = _ChatRequest.start;
+      unawaited(_watchStart(write));
+    }
     _restoreDraft();
     _attachmentDraft = _agents.attachmentDraftOf(widget.chat);
     if (widget.files.isNotEmpty) {
@@ -1062,6 +1066,26 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_requestQueued && !_canRequest(_request!)) _clearRequest();
   }
 
+  // A reopened chat joins the same write so Stop can still target it.
+  Future<void> _watchStart(Future<bool> write) async {
+    _startWrite = write;
+    bool queued;
+    try {
+      queued = await write;
+    } catch (_) {
+      queued = false;
+    }
+    if (!mounted || _request != _ChatRequest.start || _startWrite != write) {
+      return;
+    }
+    if (!queued && _canRequest(_ChatRequest.start)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(S.of(context).chatStartRequestFailed)),
+      );
+    }
+    _clearRequest();
+  }
+
   Future<void> _requestChat(_ChatRequest request) async {
     if (_deleting && request == _ChatRequest.start) return;
     final stopStarting = request == _ChatRequest.stop && _startingChat;
@@ -1083,7 +1107,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       switch (request) {
         case _ChatRequest.start:
-          queued = await (_startWrite = _agents.startNow(widget.chat));
+          return _watchStart(_agents.startNow(widget.chat));
         case _ChatRequest.restart:
           final key = _restartKey = newUuid();
           await (_startWrite = _agents
@@ -1109,18 +1133,15 @@ class _ChatScreenState extends State<ChatScreen> {
     final canRetry = _canRequest(request);
     if (queued && !request.startsChat && !stoppedBeforeClaim) {
       messenger.showSnackBar(SnackBar(content: Text(s.chatStopRequested)));
-    } else if (!queued && (canRetry || request != _ChatRequest.start)) {
+    } else if (!queued) {
       final failed = request.startsChat
           ? s.chatStartRequestFailed
           : s.chatStopRequestFailed;
       messenger.showSnackBar(SnackBar(content: Text(failed)));
     }
-    // A held Start is kept on the chat row until claimed. Its queued
-    // status comes from that row, including when the chat is reopened.
     if (queued &&
         !stoppedBeforeClaim &&
-        (canRetry || previous == _ChatRequest.restart) &&
-        request != _ChatRequest.start) {
+        (canRetry || previous == _ChatRequest.restart)) {
       setState(() => _requestQueued = true);
       // A worker can take a request without reporting a new state. Let
       // the user retry if the state still hasn't changed after ten seconds.

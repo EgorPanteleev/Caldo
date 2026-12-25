@@ -55,6 +55,15 @@ ChatSendStatus? _sendStatus(Chat chat, ChatState? heard) =>
     ? null
     : Agents.instance.sendStatus(chat);
 
+ChatState _displayState(Chat chat, ChatState? heard) {
+  final state = heard ?? chat.state;
+  if (state == ChatState.waiting &&
+      Agents.instance.pendingStart(chat.id) != null) {
+    return ChatState.asked;
+  }
+  return state;
+}
+
 /// A chat's state at a glance, [size] across: a dot; a ring while it is
 /// ready and has done nothing yet, a dot with a tick cut out once a turn
 /// has finished, and an amber ring closing towards the reset while the
@@ -81,7 +90,9 @@ class ChatStateMark extends StatelessWidget {
     final p = AppTheme.of(context);
     final agents = Agents.instance;
     final sending = _sendStatus(chat, heard);
-    final state = sending == null ? heard ?? chat.state : ChatState.running;
+    final state = sending == null
+        ? _displayState(chat, heard)
+        : ChatState.running;
     final away = agents.away(chat) != null;
     final colour = away ? p.faint : _stateColour(p, state);
     // The marks below are drawn larger than the dot, to be read at all;
@@ -780,7 +791,7 @@ TextSpan chatInfoLine(
   final name = project ? chatProjectName(chat) : null;
   final away = Agents.instance.away(chat) != null;
   final checking = Agents.instance.checkingWorker(chat);
-  final state = heard ?? chat.state;
+  final state = _displayState(chat, heard);
   final sending = _sendStatus(chat, heard);
   final pending = status ?? (sending == null ? null : s.chatRunning);
   final loud = !away && _loud.contains(state);
