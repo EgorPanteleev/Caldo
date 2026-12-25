@@ -746,6 +746,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(chatLeft(), 0);
       await tester.dragFrom(const Offset(220, 320), const Offset(-140, 0));
+      // The empty space beside the message also starts a reply. Clear it
+      // so reopening with reduced motion starts without a composer quote.
+      expect(agents.replyDraftOf('c').value?.text, startsWith('Reply '));
+      agents.replyDraftOf('c').value = null;
       final returned = await tester.startGesture(edge);
       await returned.moveBy(const Offset(140, 0));
       await tester.pump();
@@ -3877,6 +3881,58 @@ void main() {
       },
     );
 
+    testWidgets('swiping a folded or expanded run quotes only its summary', (
+      tester,
+    ) async {
+      const id = 'swipe-run';
+      await openBegun(
+        tester,
+        id: id,
+        items: [
+          selectionRows.first,
+          for (final n in [2, 1])
+            {
+              'id': 'tool$n',
+              'seq': n,
+              'kind': 'tool',
+              'body': {
+                'name': 'Read',
+                'line': 'file $n',
+                'output': 'private',
+                'done': true,
+              },
+            },
+        ],
+      );
+      final quote = Agents.instance.replyDraftOf(id);
+      final header = saidInTalk('Ran 2 tools');
+      Rect frame(Finder child) => tester.getRect(
+        find.ancestor(of: child, matching: find.byType(ChatBubbleFrame)),
+      );
+      for (final expanded in [false, true]) {
+        if (expanded) await tapAction(tester, header);
+        final target = expanded ? saidInTalk('file 2') : header;
+        final before = frame(header).expandToInclude(frame(target));
+        final drag = await tester.startGesture(tester.getCenter(target));
+        await drag.moveBy(const Offset(-80, 0));
+        await tester.pump();
+        expect(frame(header).left, lessThan(before.left));
+        expect(frame(target).left, frame(header).left);
+        expect(
+          tester.getCenter(find.byIcon(Icons.reply_rounded)).dy,
+          closeTo(before.center.dy, .01),
+        );
+        expect(quote.value, isNull);
+        await drag.up();
+        await tester.pump();
+        expect(quote.value?.text, 'Ran 2 tools · Read ×2');
+        expect(quote.value?.target.id, 'tool1');
+        quote.value = null;
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('a running tool bubble can be selected but cannot be deleted', (
       tester,
     ) async {
@@ -4071,6 +4127,15 @@ void main() {
         ],
       );
       final quote = Agents.instance.replyDraftOf(id);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var vibrations = 0;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') vibrations++;
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
       final message = saidInTalk(words);
       final center = tester.getCenter(message);
       final start = tester.getRect(message).topCenter + const Offset(0, 10);
@@ -4085,18 +4150,64 @@ void main() {
       expect(await pull(6), 0);
       expect(await pull(11), closeTo(3, 0.1));
       expect(await pull(26), closeTo(18, 0.1));
-      expect(await pull(42), greaterThan(30));
-      expect(tester.getCenter(find.byIcon(Icons.reply_rounded)).dy, start.dy);
+      final bubble = find.ancestor(
+        of: message,
+        matching: find.byType(ChatBubbleFrame),
+      );
+      final arrow = find.byIcon(Icons.reply_rounded);
+      expect(tester.getCenter(arrow).dy, tester.getCenter(bubble).dy);
+      expect(await pull(39), closeTo(31, .1));
+      expect(vibrations, 0);
+      expect(await pull(40), closeTo(32, .1));
+      expect(vibrations, 1);
+      expect(await pull(60), greaterThan(32));
+      expect(tester.getCenter(arrow).dy, tester.getCenter(bubble).dy);
+      expect(vibrations, 1);
       expect(quote.value, isNull);
       await finger.up();
       await tester.pump();
       expect(quote.value?.text, words);
+      expect(vibrations, 1);
       await tester.pump(const Duration(milliseconds: 50));
       expect(center.dx - tester.getCenter(message).dx, inExclusiveRange(0, 30));
       await tester.pump(const Duration(milliseconds: 200));
       expect(tester.getCenter(message).dx, center.dx);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    for (final wide in [false, true]) {
+      testWidgets(
+        'swiping beside a bubble replies across the ${wide ? "wide" : "phone"} row',
+        (tester) async {
+          const id = 'reply-beside';
+          await openBegun(tester, id: id, items: selectionRows, wide: wide);
+          final quote = Agents.instance.replyDraftOf(id);
+          for (final words in ['Last reply', 'First message']) {
+            final bubble = find.ancestor(
+              of: saidInTalk(words),
+              matching: find.byType(ChatBubbleFrame),
+            );
+            final frame = tester.getRect(bubble);
+            final pane = tester.getRect(find.byType(TalkView));
+            final start = Offset(
+              frame.center.dx < pane.center.dx
+                  ? pane.right - 8
+                  : pane.left + 64,
+              frame.center.dy,
+            );
+            expect(frame.contains(start), isFalse);
+            await tester.dragFrom(start, const Offset(-60, 0));
+            await tester.pump();
+            expect(quote.value?.text, words);
+            await tester.pump(const Duration(milliseconds: 300));
+          }
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+        variant: TargetPlatformVariant.only(
+          wide ? TargetPlatform.linux : TargetPlatform.android,
+        ),
+      );
+    }
 
     testWidgets('a short left flick replies but pulling back cancels', (
       tester,
