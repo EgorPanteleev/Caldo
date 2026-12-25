@@ -220,9 +220,7 @@ class _DebugRows extends StatelessWidget {
   }
 }
 
-/// The screen recorded with a log beside it (`Recording`), and the last
-/// one sent on again. Greyed while Debug mode is off, as the numbers are;
-/// a recording already going can still be stopped.
+/// Recording controls and the private folder of completed captures.
 class _RecordRows extends StatefulWidget {
   final bool enabled;
 
@@ -233,32 +231,10 @@ class _RecordRows extends StatefulWidget {
 }
 
 class _RecordRowsState extends State<_RecordRows> {
-  /// The size of what was kept, read along with it.
-  int? _bytes;
-
   @override
   void initState() {
     super.initState();
-    Recording.instance.kept.addListener(_weigh);
     Recording.instance.look();
-  }
-
-  @override
-  void dispose() {
-    Recording.instance.kept.removeListener(_weigh);
-    super.dispose();
-  }
-
-  Future<void> _weigh() async {
-    var bytes = 0;
-    for (final path in Recording.instance.kept.value) {
-      try {
-        bytes += await File(path).length();
-      } on FileSystemException {
-        continue;
-      }
-    }
-    if (mounted) setState(() => _bytes = bytes);
   }
 
   Future<void> _start() async {
@@ -278,8 +254,7 @@ class _RecordRowsState extends State<_RecordRows> {
       builder: (context, _) {
         final on = recording.on.value;
         final kept = recording.kept.value;
-        final video = kept.where((f) => f.endsWith('.mp4')).firstOrNull;
-        final bytes = _bytes;
+        final last = kept.firstOrNull;
         return _Group(
           label: 'Recording',
           footnote:
@@ -291,8 +266,9 @@ class _RecordRowsState extends State<_RecordRows> {
               'errors. Android asks first each time, '
               'since only a capture of the screen sees the keyboard; just '
               'its strip is kept, while Caldo is in front. Stop with the '
-              'badge and both files go to a chat with an agent, new or '
-              'recent, or another app. The flag marks '
+              'badge or open Recordings later to attach the video and log '
+              'to a new or recent chat or share them with another app. '
+              'Android can clear cached recordings to free space. The flag marks '
               'a moment in the log. The button and the badge can be '
               'dragged aside.',
           children: [
@@ -325,18 +301,26 @@ class _RecordRowsState extends State<_RecordRows> {
                 onChanged: recording.setButton,
               ),
             ),
-            if (!on && video != null)
+            SettingsRow(
+              icon: Icons.folder_open_rounded,
+              title: 'Recordings',
+              value: kept.isEmpty
+                  ? 'No recordings yet'
+                  : '${kept.length} on this device',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const RecordingsScreen(),
+                ),
+              ),
+            ),
+            if (!on && last != null)
               SettingsRow(
                 icon: Icons.send_rounded,
                 title: 'Send the last recording',
-                value: [
-                  video.split('/').last.replaceFirst('.mp4', ''),
-                  if (bytes != null)
-                    '${(bytes / (1 << 20)).toStringAsFixed(1)} MB',
-                ].join('  ·  '),
+                value: '${last.name}  ·  ${recordingSize(last)}',
                 trailing: const SizedBox.shrink(),
                 onTap: () async {
-                  if (!await sendRecording(context) && context.mounted) {
+                  if (!await sendRecording(context, last) && context.mounted) {
                     _say(context, 'Nothing to send');
                   }
                 },

@@ -89,10 +89,13 @@ void main() async {
   // Whether Debug's record button is over every screen.
   await Recording.instance.load();
   // A recording stopped asks where it goes, over whatever is open.
-  Recording.instance.onKept = () async {
+  Recording.instance.onKept = (saved) async {
     final context = CaldoApp._navigator.currentState?.overlay?.context;
-    if (context == null) return Recording.instance.share().then((_) {});
-    await sendRecording(context);
+    if (context == null) {
+      await saved.share();
+    } else {
+      await sendRecording(context, saved);
+    }
   };
   runApp(CaldoApp(start: start));
   if (acceptance != null) {

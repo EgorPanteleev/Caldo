@@ -9,6 +9,7 @@ import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/chat_attachment_picker.dart';
 import 'package:caldo/widgets/gallery_camera.dart';
 import 'package:caldo/widgets/gallery_placeholder.dart';
+import 'package:caldo/widgets/gallery_video.dart';
 import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -298,6 +299,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(browsed, isTrue);
     expect(find.text(s.attachmentGallery), findsOne);
+  });
+
+  testWidgets('a private recording plays from disk without a gallery preview', (
+    tester,
+  ) async {
+    final oldPlatform = VideoPlayerPlatform.instance;
+    final player = _GalleryPlayer();
+    VideoPlayerPlatform.instance = player;
+    addTearDown(() => VideoPlayerPlatform.instance = oldPlatform);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpWidget(
+      const MaterialApp(localizationsDelegates: [S.delegate], home: Scaffold()),
+    );
+    final uri = Uri.file('/cache/recordings/caldo-test.mp4');
+    unawaited(
+      showGalleryVideo(
+        tester.element(find.byType(Scaffold)),
+        video: () async => uri,
+        name: 'caldo-test',
+        action: const Icon(Icons.send_rounded),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(player.source?.sourceType, DataSourceType.file);
+    expect(player.source?.uri, uri.toString());
+    expect(player.played, isTrue);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(player.disposed, isTrue);
   });
 
   testWidgets('a Gallery video plays and can still be selected to attach', (
