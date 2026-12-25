@@ -45,7 +45,7 @@ export 'package:caldo_worker/caldo_chat.dart' show ChatItem;
 export '../models/agent_catalog.dart';
 export 'package:caldo_worker/models/chat_context.dart' show InfoSize;
 export '../models/failed_chat_reply.dart' show FailedChatReply;
-export 'chat_send_queue.dart' show ChatSendStatus, ChatUpload;
+export 'chat_send_queue.dart' show ChatSendStatus;
 export 'talk_feed.dart' show TalkFeed;
 export 'terminal_feed.dart' show ChatFeed;
 export 'terminal_order.dart' show TermOrder;
@@ -120,8 +120,6 @@ class LaterLine {
     key: json['key'] as String? ?? '',
   );
 }
-
-typedef ChatAttachmentDraft = ({List<Attachment> files, bool sending});
 
 @immutable
 class Chat {
@@ -647,7 +645,7 @@ class Agents extends ChangeNotifier {
   final unread = ChatUnread();
 
   final _drafts = <String, ValueNotifier<String>>{};
-  final _attachmentDrafts = <String, ValueNotifier<ChatAttachmentDraft>>{};
+  final _attachmentDrafts = <String, ValueNotifier<List<Attachment>>>{};
   final _replyDrafts = <String, ValueNotifier<String?>>{};
   final _failedReplies = <String, ValueNotifier<List<FailedChatReply>>>{};
 
@@ -655,11 +653,8 @@ class Agents extends ChangeNotifier {
   ValueNotifier<String> draftOf(String chat) =>
       _drafts.putIfAbsent(chat, () => ValueNotifier(''));
 
-  ValueNotifier<ChatAttachmentDraft> attachmentDraftOf(String chat) =>
-      _attachmentDrafts.putIfAbsent(
-        chat,
-        () => ValueNotifier((files: const [], sending: false)),
-      );
+  ValueNotifier<List<Attachment>> attachmentDraftOf(String chat) =>
+      _attachmentDrafts.putIfAbsent(chat, () => ValueNotifier(const []));
 
   ValueNotifier<String?> replyDraftOf(String chat) =>
       _replyDrafts.putIfAbsent(chat, () => ValueNotifier(null));
@@ -2781,9 +2776,12 @@ class Agents extends ChangeNotifier {
     for (final chat in gone) {
       _uploads.release(_unmade.remove(chat)?.files ?? const []);
       _drafts.remove(chat);
-      _uploads.release(_attachmentDrafts.remove(chat)?.value.files ?? const []);
+      _uploads.release(_attachmentDrafts.remove(chat)?.value ?? const []);
       _replyDrafts.remove(chat);
-      _failedReplies.remove(chat);
+      for (final reply
+          in _failedReplies.remove(chat)?.value ?? const <FailedChatReply>[]) {
+        _uploads.release(reply.files);
+      }
       _forgetChat(chat);
       _chatRows.remove(chat);
       if (!failed.contains(chat)) unawaited(_unput(chat));
@@ -2880,11 +2878,11 @@ class Agents extends ChangeNotifier {
 
   Listenable get sendChanges => _sendQueue.changes;
 
-  ChatUpload? uploadOf(String chat) => _sendQueue.uploadOf(chat);
+  ValueListenable<int?>? uploadOf(String chat, String itemId) =>
+      _sendQueue.uploadOf(chat, itemId);
 
   ChatSendStatus? sendStatus(Chat chat) {
     if (!chat.inChat ||
-        uploadOf(chat.id) != null ||
         !const {
           ChatState.idle,
           ChatState.finished,

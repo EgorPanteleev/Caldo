@@ -28,7 +28,6 @@ typedef _Owner = (SupabaseClient, String?, String);
 typedef _Files = List<Map<String, Object?>>;
 typedef PrepareChatFiles =
     Future<List<Map<String, Object?>>> Function(ValueChanged<int> uploaded);
-typedef ChatUpload = ({int completed, int total});
 
 class _Outgoing {
   final _Owner owner;
@@ -37,9 +36,11 @@ class _Outgoing {
   final at = DateTime.now();
   _Files files;
   bool queued = false;
-  int completed = 0;
+  // Only the active attachment needs to repaint as files finish.
+  final ValueNotifier<int?>? uploaded;
 
-  _Outgoing(this.owner, this.text, this.files);
+  _Outgoing(this.owner, this.text, this.files)
+    : uploaded = files.isEmpty ? null : ValueNotifier<int?>(null);
 
   void show(TalkFeed feed, String key) {
     feed.said(text, key, files: files, at: at, editVersion: editVersion);
@@ -78,7 +79,7 @@ class ChatSendQueue {
   static const _keyUnits = 2048 ~/ 3;
   final _keys =
       <String, ({_Owner owner, StringBuffer text, Future<void> sent})>{};
-  final _saving = <_Owner, int>{};
+  final _saving = <_Owner, Set<String>>{};
   // Echoes confirm the message. The chat row confirms the turn.
   final _awaitingTurn = <_Owner, Map<String, ChatStatusMark>>{};
   final _firstTitles = <_Owner, _FirstMessageTitle>{};
@@ -87,18 +88,18 @@ class ChatSendQueue {
 
   Listenable get changes => _changes;
 
-  ChatUpload? uploadOf(String chat) {
-    final lines = _unheard[chat];
-    if (lines == null) return null;
+  /// Number of uploaded files for this local echo. Null while waiting
+  /// behind another message or once the inbox accepts it.
+  ValueListenable<int?>? uploadOf(String chat, String itemId) {
+    if (!itemId.startsWith('u')) return null;
+    final line = _unheard[chat]?[itemId.substring(1)];
+    if (line == null || line.queued) return null;
     final client = currentClient();
-    if (client == null) return null;
-    final owner = (client, client.auth.currentUser?.id, chat);
-    for (final line in lines.values) {
-      if (line.owner == owner && !line.queued && line.files.isNotEmpty) {
-        return (completed: line.completed, total: line.files.length);
-      }
+    if (client == null ||
+        line.owner != (client, client.auth.currentUser?.id, chat)) {
+      return null;
     }
-    return null;
+    return line.uploaded;
   }
 
   String? firstTitle(String chat, {bool savedOnly = false}) {
@@ -126,9 +127,16 @@ class ChatSendQueue {
     final client = currentClient();
     if (client == null) return null;
     final owner = (client, client.auth.currentUser?.id, chat);
-    if (_saving.containsKey(owner)) return ChatSendStatus.sending;
-    if (_awaitingTurn[owner]?.values.any(
-          (before) => !mark.reportsStateAfter(before),
+    final saving = _saving[owner];
+    // An upload and any lines behind it give the worker no turn to stop.
+    // An earlier accepted line can still be waiting for its turn.
+    if (saving != null && _unheard[chat]?[saving.first]?.uploaded == null) {
+      return ChatSendStatus.sending;
+    }
+    if (_awaitingTurn[owner]?.entries.any(
+          (entry) =>
+              saving?.contains(entry.key) != true &&
+              !mark.reportsStateAfter(entry.value),
         ) ??
         false) {
       return ChatSendStatus.queued;
@@ -319,7 +327,7 @@ class ChatSendQueue {
     final notify = showStatus || kept && files.isNotEmpty;
     if (showStatus) {
       (_awaitingTurn[owner] ??= {})[key] = before;
-      _saving.update(owner, (count) => count + 1, ifAbsent: () => 1);
+      (_saving[owner] ??= {}).add(key);
     }
     if (notify) _changes.value++;
     if (line != null && over != null) {
@@ -346,12 +354,12 @@ class ChatSendQueue {
       try {
         await ready(chat);
         if (!active()) throw StateError('The account changed.');
+        line?.uploaded?.value = 0;
         sentFiles = prepare == null
             ? files
             : await prepare((completed) {
                 if (line == null || !active()) return;
-                line.completed = completed;
-                _changes.value++;
+                line.uploaded?.value = completed;
               });
         if (!active()) throw StateError('The account changed.');
         final command = ChatInput(
@@ -427,13 +435,10 @@ class ChatSendQueue {
     });
     final sent = notify
         ? saved.whenComplete(() {
+            line?.uploaded?.value = null;
             if (showStatus) {
-              final remaining = _saving[owner]! - 1;
-              if (remaining == 0) {
-                _saving.remove(owner);
-              } else {
-                _saving[owner] = remaining;
-              }
+              final saving = _saving[owner]!..remove(key);
+              if (saving.isEmpty) _saving.remove(owner);
             }
             _changes.value++;
           })

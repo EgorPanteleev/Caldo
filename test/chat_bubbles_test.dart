@@ -191,6 +191,47 @@ void main() {
     }
   });
 
+  testWidgets('upload progress stays over the photo until accepted', (
+    tester,
+  ) async {
+    final progress = ValueNotifier<int?>(0);
+    addTearDown(progress.dispose);
+    final loading = Completer<ChatPhoto>();
+    await tester.pumpWidget(
+      host(
+        ChatAttachments(
+          media: (
+            known: (_) => null,
+            load: (key, {bool refresh = false}) => loading.future,
+          ),
+          uploaded: progress,
+          files: const [
+            {
+              'key': 'chat/photo.jpg',
+              'name': 'photo.jpg',
+              'mime': 'image/jpeg',
+            },
+          ],
+        ),
+      ),
+    );
+    final label = find.text('Uploading 1/1…');
+    expect(label, findsOneWidget);
+    expect(
+      tester
+          .getRect(find.byType(ChatAttachments))
+          .contains(tester.getCenter(label)),
+      isTrue,
+    );
+    progress.value = 1;
+    await tester.pump();
+    expect(label, findsNothing);
+    expect(find.text('Sending…'), findsOneWidget);
+    progress.value = null;
+    await tester.pump();
+    expect(find.text('Sending…'), findsNothing);
+  });
+
   testWidgets('an attached photo reloads when its host cache changes', (
     tester,
   ) async {
