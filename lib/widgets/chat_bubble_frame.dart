@@ -1,4 +1,4 @@
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 
 import 'package:flutter/material.dart';
 
@@ -10,12 +10,15 @@ import '../presentation/transcript_layout.dart';
 class ChatBubbleFrame extends StatelessWidget {
   static const tail = 6.0;
   static const gap = 2.0;
+  static const _radius = 18.0;
 
   final BubbleGroup group;
   final bool right;
   // Straight edges let one expanded bubble span independently built rows.
   final bool continuesAbove;
   final bool continuesBelow;
+  // While folding, the bottom curve can span several short rows.
+  final GlobalKey? runEnd;
   final Color? rim;
   final Widget child;
 
@@ -25,6 +28,7 @@ class ChatBubbleFrame extends StatelessWidget {
     required this.right,
     this.continuesAbove = false,
     this.continuesBelow = false,
+    this.runEnd,
     this.rim,
     required this.child,
   });
@@ -33,25 +37,29 @@ class ChatBubbleFrame extends StatelessWidget {
       EdgeInsets.only(left: right ? 0 : tail, right: right ? tail : 0);
 
   bool _sameShape(ChatBubbleFrame old) =>
+      runEnd == old.runEnd &&
       right == old.right &&
       continuesAbove == old.continuesAbove &&
       continuesBelow == old.continuesBelow &&
       group.first == old.group.first &&
       group.last == old.group.last;
 
-  Path outline(Size size) {
+  Path outline(Size size, {double? bottom}) {
     final w = size.width;
-    final h = size.height;
+    final h = bottom ?? size.height;
+    final continuesBelow = this.continuesBelow && bottom == null;
+    // Keep the full curve even when this row only paints its lowest slice.
+    final height = continuesAbove ? max(h, 2 * _radius) : h;
     final tip = min(tail, w / 4);
     final edge = w - tip;
-    final radius = min(18.0, min(h, edge) / 2);
+    final radius = min(_radius, min(height, edge) / 2);
     final join = min(5.0, radius);
     final top = group.first ? radius : join;
     final path = Path();
     if (continuesAbove) {
       path
-        ..moveTo(0, 0)
-        ..lineTo(edge, 0);
+        ..moveTo(0, h - height)
+        ..lineTo(edge, h - height);
     } else {
       path
         ..moveTo(radius, 0)
@@ -63,7 +71,7 @@ class ChatBubbleFrame extends StatelessWidget {
         ..lineTo(edge, h)
         ..lineTo(0, h);
     } else if (group.last) {
-      final rise = min(12.0, h / 2);
+      final rise = min(12.0, height / 2);
       path
         ..lineTo(edge, h - rise)
         ..cubicTo(edge, h - rise * .28, w, h - rise * .18, w, h - .7)
@@ -93,7 +101,7 @@ class ChatBubbleFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ClipPath(
-    clipper: _Outline(this),
+    clipper: _Outline(this, context),
     child: rim == null
         ? child
         : CustomPaint(foregroundPainter: _Rim(this), child: child),
@@ -102,10 +110,26 @@ class ChatBubbleFrame extends StatelessWidget {
 
 class _Outline extends CustomClipper<Path> {
   final ChatBubbleFrame frame;
-  const _Outline(this.frame);
+  final BuildContext context;
+  const _Outline(this.frame, this.context);
 
   @override
-  Path getClip(Size size) => frame.outline(size);
+  Path getClip(Size size) {
+    // A lazy list can detach the last row during layout, before its
+    // element is unmounted. Only measure it while it is still attached.
+    final end = (frame.runEnd?.currentContext as Element?)?.renderObject;
+    if (end is RenderBox && end.attached && end.hasSize) {
+      final transform = end.getTransformTo(context.findRenderObject());
+      final bottom = MatrixUtils.transformPoint(
+        transform,
+        Offset(0, end.size.height),
+      ).dy;
+      if (bottom <= size.height + ChatBubbleFrame._radius) {
+        return frame.outline(size, bottom: bottom);
+      }
+    }
+    return frame.outline(size);
+  }
 
   @override
   bool shouldReclip(_Outline old) => !frame._sameShape(old.frame);
