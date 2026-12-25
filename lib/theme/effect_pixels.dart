@@ -214,6 +214,38 @@ Float64List effectFill(List<double> fill, List<PixelStep> steps) {
   return same;
 }
 
+/// Every colour and noise setting samples the same positions. Keep one
+/// field of doubles for the standard tile so rounding stays pixel-exact.
+const noiseTileSize = 256;
+final _hashes = _noiseHashes();
+
+Float64List _noiseHashes() {
+  final values = Float64List(noiseTileSize * noiseTileSize);
+  for (var y = 0; y < noiseTileSize; y++) {
+    for (var x = 0; x < noiseTileSize; x++) {
+      values[y * noiseTileSize + x] = NoiseStep.hash(x, y);
+    }
+  }
+  return values;
+}
+
+/// With just noise left, alpha is constant and each channel goes straight
+/// into the upload buffer. This also covers noise folded into glass.
+void _grain(Uint8List out, Float64List fill, NoiseStep step) {
+  final low = (step.lightness - 2).clamp(-1.0, 0.0);
+  final range = step.lightness.clamp(0.0, 1.0) - low;
+  final a = fill[3], alpha = (a * 255).round();
+  final hashes = _hashes;
+  for (var i = 0; i < hashes.length; i++) {
+    final by = (low + range * hashes[i]) * step.noise * 0.2;
+    final at = i * 4;
+    for (var c = 0; c < 3; c++) {
+      out[at + c] = ((fill[c] + by).clamp(0.0, 1.0) * a * 255).round();
+    }
+    out[at + 3] = alpha;
+  }
+}
+
 /// [fill] (unpremultiplied red, green, blue, alpha in 0–1) run through
 /// [steps] in a tile [size] pixels square: its pixels, premultiplied
 /// RGBA, a byte each, as `decodeImageFromPixels` takes them.
@@ -225,6 +257,10 @@ Uint8List effectPixels(List<double> fill, List<PixelStep> steps, int size) {
   // the first one's.
   final first = steps.indexWhere((s) => s is NoiseStep);
   final same = effectFill(fill, steps);
+  if (size == noiseTileSize && first >= 0 && first == steps.length - 1) {
+    _grain(out, same, steps.last as NoiseStep);
+    return out;
+  }
   final rest = first < 0 ? const <PixelStep>[] : steps.sublist(first);
   for (var y = 0; y < size; y++) {
     for (var x = 0; x < size; x++) {

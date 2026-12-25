@@ -12,6 +12,7 @@ import '../services/device_calendars.dart';
 import '../providers/task_provider.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
+import '../theme/look.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/carry.dart';
@@ -400,6 +401,7 @@ class _RunOfDays extends StatefulWidget {
 }
 
 class _RunOfDaysState extends State<_RunOfDays> {
+  final _panelCopy = BackdropKey();
   static const _desktopMargin = EdgeInsets.fromLTRB(4, 0, 4, 8);
 
   // A key on each heading, and on the footnote. They are how a card being
@@ -582,6 +584,7 @@ class _RunOfDaysState extends State<_RunOfDays> {
 
   Widget _build(BuildContext context) {
     _openCounts.clear();
+    final copy = Look.current.glassOf(Surface.panel) ? _panelCopy : null;
     final panelMargin = Desk.wideOf(context) ? _desktopMargin : TaskCard.margin;
     final slivers = <Widget>[
       SliverToBoxAdapter(child: SizedBox(height: widget.top + 4)),
@@ -610,6 +613,7 @@ class _RunOfDaysState extends State<_RunOfDays> {
           sliver: SliverSurface(
             surface: Surface.panel,
             colour: widget.panel,
+            backgroundCopy: copy,
             radius: BorderRadius.circular(TaskCard.radius),
             // Holidays and events sit above the reorder targets.
             sliver: SliverPadding(

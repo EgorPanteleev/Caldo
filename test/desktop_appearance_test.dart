@@ -80,6 +80,40 @@ void main() {
     expect(settings.look, saved);
   });
 
+  testWidgets('a covered preview waits until its route returns', (
+    tester,
+  ) async {
+    final settings = SettingsProvider();
+    addTearDown(settings.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: settings,
+        child: MaterialApp(
+          theme: AppTheme.dark(settings.accent),
+          home: const SurfacesPreview(surface: Surface.galleryPlaceholders),
+        ),
+      ),
+    );
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.push(MaterialPageRoute<void>(builder: (_) => const SizedBox()));
+    await tester.pumpAndSettle();
+    final sample = find.byType(GalleryPlaceholder, skipOffstage: false);
+    final covered = tester.widget<GalleryPlaceholder>(sample);
+    const colour = Color(0xFF986334);
+    settings.tryLook(
+      settings.look.withColour(
+        Surface.galleryPlaceholders,
+        Brightness.dark,
+        colour,
+      ),
+    );
+    await tester.pump();
+    expect(tester.widget<GalleryPlaceholder>(sample), same(covered));
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(tester.widget<GalleryPlaceholder>(sample).colour, colour);
+  }, variant: linux);
+
   testWidgets('wide Appearance offers built-ins before its theme controls', (
     tester,
   ) async {

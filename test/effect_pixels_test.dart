@@ -167,6 +167,36 @@ void main() {
     expect(both[3], 255);
   });
 
+  test('a full grain tile matches the ordered steps byte for byte', () {
+    const fill = [0.01, 0.55, 0.99, 0.81];
+    for (final steps in const <List<PixelStep>>[
+      [NoiseStep(0.4, 0.25)],
+      [
+        BlendStep([0.3, 0.6, 0.9, 0.1], PixelBlend.srcOver),
+        NoiseStep(0.8, 1.5),
+      ],
+      [NoiseStep(0.4, 1), NoiseStep(0.1, 0)],
+    ]) {
+      final tile = effectPixels(fill, steps, noiseTileSize);
+      final pixel = Float64List(4);
+      final base = effectFill(fill, steps);
+      final noise = steps.whereType<NoiseStep>().toList();
+      for (var i = 0; i < tile.length; i += 4) {
+        final x = (i ~/ 4) % noiseTileSize, y = i ~/ (4 * noiseTileSize);
+        pixel.setAll(0, base);
+        for (final step in noise) {
+          step.apply(pixel, x, y);
+        }
+        for (var c = 0; c < 4; c++) {
+          final value = c == 3 ? pixel[3] : pixel[c] * pixel[3];
+          if (tile[i + c] != (value * 255).round()) {
+            fail('Wrong channel $c at ($x, $y) for $steps');
+          }
+        }
+      }
+    }
+  });
+
   test('a fill without noise is one colour all over', () {
     final pixels = effectPixels(const [1, 0, 0, 0.5], const [], 4);
     for (var i = 0; i < pixels.length; i += 4) {

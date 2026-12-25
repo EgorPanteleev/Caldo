@@ -43,6 +43,16 @@ class SurfacesPreview extends StatelessWidget {
 
   const SurfacesPreview({super.key, this.surface, this.unusedPipeline});
 
+  /// An editor can sit on top of several more editors and previews.
+  /// Only the visible route needs every slider position. All pages still
+  /// observe the settings provider when the change is saved.
+  static Listenable changesOf(
+    BuildContext context,
+    SettingsProvider settings,
+  ) => ModalRoute.isCurrentOf(context) == false
+      ? const AlwaysStoppedAnimation(0)
+      : settings.tried;
+
   static const _open = Color(0xFF7B61E8);
   static const _done = Color(0xFF35A06A);
   static const _work = Color(0xFFE0A33A);
@@ -59,7 +69,7 @@ class SurfacesPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     return ListenableBuilder(
-      listenable: settings.tried,
+      listenable: changesOf(context, settings),
       builder: (context, _) {
         final theme = Theme.of(context);
         // The palette as the look being tried has it, so a colour is seen

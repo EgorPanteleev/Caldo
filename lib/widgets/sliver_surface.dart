@@ -10,12 +10,17 @@ class SliverSurface extends StatelessWidget {
   final Surface surface;
   final Color? colour;
   final BorderRadius radius;
+
+  /// Only disjoint backgrounds on the same opaque ground may share a copy.
+  /// Descendant cards and controls must sample the finished panel instead.
+  final BackdropKey? backgroundCopy;
   final Widget sliver;
 
   const SliverSurface({
     super.key,
     required this.surface,
     this.colour,
+    this.backgroundCopy,
     required this.radius,
     required this.sliver,
   });
@@ -23,15 +28,21 @@ class SliverSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _SliverBackground(
     background: Builder(
-      builder: (context) => SurfaceBox(
-        surface: surface,
-        colour: colour,
-        radius: radius,
-        grainBounds: () => context
-            .findAncestorRenderObjectOfType<_RenderSliverSurface>()!
-            .visibleBackground,
-        child: const SizedBox.expand(),
-      ),
+      builder: (context) {
+        final background = SurfaceBox(
+          surface: surface,
+          colour: colour,
+          radius: radius,
+          opaqueBackdrop: backgroundCopy != null,
+          grainBounds: () => context
+              .findAncestorRenderObjectOfType<_RenderSliverSurface>()!
+              .visibleBackground,
+          child: const SizedBox.expand(),
+        );
+        return backgroundCopy == null
+            ? background
+            : BackdropGroup(backdropKey: backgroundCopy, child: background);
+      },
     ),
     sliver: sliver,
   );
