@@ -1336,6 +1336,7 @@ class _ChatScreenState extends State<ChatScreen> {
           _agents.line(
             widget.chat,
             line.text,
+            replyTo: line.replyTo,
             over: chat != null && chat.inChat ? _talk : null,
           ),
         );
