@@ -25,7 +25,6 @@ import 'package:caldo_worker/services/chat_files.dart';
 import '../services/push.dart';
 import '../theme/app_theme.dart';
 import '../theme/effects.dart';
-import '../theme/look.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
 import 'package:caldo_worker/utils/uuid.dart';
@@ -33,6 +32,7 @@ import '../widgets/background_surface.dart';
 import '../widgets/chat_attachment_picker.dart';
 import '../widgets/chat_bubbles.dart' show MessageTap;
 import '../widgets/chat_composer.dart';
+import '../widgets/chat_glass_motion.dart';
 import '../widgets/chat_selection.dart';
 import '../widgets/chat_tool_rows.dart' show ToolSummary;
 import '../widgets/chat_usage.dart';
@@ -175,7 +175,6 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _checkedEntrance = false;
   Animation<double>? _entrance;
   Completer<void>? _entered;
-  SnapshotController? _slideImage;
   double _font = TerminalFont.standard;
   Offset? _backSwipeStart;
   AgentChatRoute? _backSwipeRoute;
@@ -236,36 +235,13 @@ class _ChatScreenState extends State<ChatScreen> {
       _entrance = animation..addStatusListener(_entranceChanged);
     }
     _follow();
-    // The incoming page holds history until the slide ends. Rasterize its
-    // glass once while both pages are visible. Live input ends the hold.
-    if (_entered != null &&
-        !onDesktop &&
-        route is AgentChatRoute &&
-        !route.paneRoot &&
-        _chat?.inChat == true &&
-        _talk != null &&
-        Look.current.glassOf(Surface.chatIslands)) {
-      _slideImage = SnapshotController(allowSnapshotting: true);
-      _talk!.addListener(_drawLive);
-      _talk!.pieces.addListener(_drawLive);
-      _inputFocus.addListener(_drawLive);
-    }
-  }
-
-  void _drawLive() {
-    _slideImage?.allowSnapshotting = false;
-    _talk?.removeListener(_drawLive);
-    _talk?.pieces.removeListener(_drawLive);
-    _inputFocus.removeListener(_drawLive);
   }
 
   void _entranceChanged(AnimationStatus status) {
-    if (status == AnimationStatus.reverse) _drawLive();
     if (status == AnimationStatus.completed) _finishEntrance();
   }
 
   void _finishEntrance() {
-    if (_slideImage != null) _drawLive();
     _entrance?.removeStatusListener(_entranceChanged);
     _entrance = null;
     final entered = _entered;
@@ -309,7 +285,6 @@ class _ChatScreenState extends State<ChatScreen> {
     _agents.unwatch();
     _feed?.close();
     _finishEntrance();
-    _slideImage?.dispose();
     _talk?.dispose();
     _sizing?.cancel();
     _laterCheck?.cancel();
@@ -2186,15 +2161,7 @@ class _ChatScreenState extends State<ChatScreen> {
         child: _withBackSwipe(body),
       ),
     );
-    final snapshot = _slideImage;
-    return snapshot == null
-        ? page
-        : SnapshotWidget(
-            controller: snapshot,
-            autoresize: true,
-            mode: SnapshotMode.permissive,
-            child: page,
-          );
+    return ChatGlassMotion(enabled: !onDesktop && !flush, child: page);
   }
 
   /// What is done to the chat, in a menu growing out of the top right

@@ -251,6 +251,20 @@ class TranscriptLayout<Mark> {
       openRuns.contains(run.id) ||
       (run.trailing && working && !shutRuns.contains(run.id));
 
+  /// Slivers need only the header of a folded run. Keep its other rows
+  /// until the closing animation has finished.
+  List<int> rowIndices({required bool Function(String) moving}) {
+    final rows = <int>[];
+    for (var i = 0; i < items.length; i++) {
+      rows.add(i);
+      final run = runOf[i];
+      if (run != null && i == run.start && !open(run) && !moving(run.id)) {
+        i = run.end;
+      }
+    }
+    return rows;
+  }
+
   bool hidden(int i) {
     final run = runOf[i];
     return run != null && run.start != i && !open(run);

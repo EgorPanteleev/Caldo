@@ -180,6 +180,9 @@ class TalkViewState extends State<TalkView>
 
   /// Scrolled far enough up for the button down to be worth showing.
   bool _far = false;
+  // Crossing the jump button thresholds must not rebuild the slivers
+  // or parse the transcript again during a fling.
+  final _downRevision = ValueNotifier(0);
   var _liveStart = GlobalKey();
 
   /// History grows up from this sequence, newer rows down. The split starts
@@ -190,6 +193,7 @@ class TalkViewState extends State<TalkView>
   Timer? _endHighlight;
   int _jump = 0;
   int _split = 0;
+  List<int> _liveThrough = const [];
   int? _historyEnd;
 
   ({String id, GlobalKey key, double top, bool run})? _toolAnchor;
@@ -250,7 +254,8 @@ class TalkViewState extends State<TalkView>
     final seq = unread.knownSeen(widget.feed.chat)?.seq;
     if (seq == null || seq <= _readThrough) return;
     _reported = seq;
-    setState(() => _readThrough = seq);
+    _readThrough = seq;
+    _downRevision.value++;
   }
 
   Future<void> _openUnread() async {
@@ -380,6 +385,7 @@ class TalkViewState extends State<TalkView>
   /// The agent's words and questions said after [seq].
   static int _unreadAfter(TalkFeed feed, int seq) {
     final latest = feed.latestConfirmedSeq;
+    if (seq >= latest) return 0;
     return feed.items
         .where((item) => item.seq > seq && item.seq <= latest)
         .where((item) => item.countsAsUnread)
@@ -389,7 +395,12 @@ class TalkViewState extends State<TalkView>
   /// The latest item whose top has come into view, once this frame is
   /// laid out: what the reader has had the chance to read.
   void _trackRead() {
-    if (!_placed || _waitingForUnreadHistory || _checkingRead) return;
+    if (!_placed ||
+        _waitingForUnreadHistory ||
+        _checkingRead ||
+        _reported >= widget.feed.latestConfirmedSeq) {
+      return;
+    }
     _checkingRead = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkingRead = false;
@@ -412,7 +423,6 @@ class TalkViewState extends State<TalkView>
       if (sliver is! RenderSliverMultiBoxAdaptor) return;
       final viewport = RenderAbstractViewport.of(sliver);
       final bottom = _scroll.position.viewportDimension - widget.bottomOverlap;
-      final items = feed.items;
       final latest = feed.latestConfirmedSeq;
       var through = _readThrough;
       for (
@@ -420,14 +430,17 @@ class TalkViewState extends State<TalkView>
         child != null;
         child = sliver.childAfter(child)
       ) {
-        final index = _split + sliver.indexOf(child);
-        if (index >= items.length) continue;
-        final seq = items[index].seq;
+        final row = sliver.indexOf(child);
+        if (row >= _liveThrough.length) continue;
+        final seq = _liveThrough[row];
         if (seq > latest || seq <= through) continue;
         final top = child.localToGlobal(Offset.zero, ancestor: viewport).dy;
         if (top < bottom) through = seq;
       }
-      if (through != _readThrough) setState(() => _readThrough = through);
+      if (through != _readThrough) {
+        _readThrough = through;
+        _downRevision.value++;
+      }
       _reportRead();
     });
   }
@@ -508,6 +521,7 @@ class TalkViewState extends State<TalkView>
     _clearRunMotion();
     _endHighlight?.cancel();
     _sendMotion.dispose();
+    _downRevision.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -538,10 +552,9 @@ class TalkViewState extends State<TalkView>
     // Reaching the foot hides the count on the button down, so it is drawn
     // again even when the button was not far enough up to change.
     if (foot != _atFoot || far != _far) {
-      setState(() {
-        _atFoot = foot;
-        _far = far;
-      });
+      _atFoot = foot;
+      _far = far;
+      _downRevision.value++;
     }
     _trackRead();
     _nearTop();
@@ -854,9 +867,18 @@ class TalkViewState extends State<TalkView>
     } else {
       _splitSeq = items[firstLive].seq;
     }
-    final split = _split = firstLive < 0 ? items.length : firstLive;
+    _split = firstLive < 0 ? items.length : firstLive;
+    final rows = _layout.rowIndices(moving: _runMotion.containsKey);
+    final firstRow = rows.indexWhere((index) => index >= _split);
+    final split = firstRow < 0 ? rows.length : firstRow;
+    // A folded header represents everything up to the next visible row.
+    // Keep these positions with the sliver even as the feed changes.
+    _liveThrough = [
+      for (var i = split; i < rows.length; i++)
+        items[i + 1 < rows.length ? rows[i + 1] - 1 : items.length - 1].seq,
+    ];
     final indices = {
-      for (var i = 0; i < items.length; i++) ValueKey(items[i].id): i,
+      for (var i = 0; i < rows.length; i++) ValueKey(items[rows[i]].id): i,
     };
     // Only the latest stop at the limit can be ticked, and only until the
     // user writes again: what was said after it stands in for carrying on.
@@ -916,19 +938,19 @@ class TalkViewState extends State<TalkView>
             return i != null && i < split ? split - 1 - i : null;
           },
           itemBuilder: (context, i) {
-            final index = split - 1 - i;
+            final index = rows[split - 1 - i];
             return _tile(items, index, live, stamped.contains(index));
           },
         ),
         SliverList.builder(
           key: _liveStart,
-          itemCount: items.length - split,
+          itemCount: rows.length - split,
           findChildIndexCallback: (key) {
             final i = indices[key];
             return i != null && i >= split ? i - split : null;
           },
           itemBuilder: (context, i) {
-            final index = split + i;
+            final index = rows[split + i];
             return _tile(items, index, live, stamped.contains(index));
           },
         ),
@@ -948,16 +970,21 @@ class TalkViewState extends State<TalkView>
         ),
       ],
     );
-    // What is below what the reader has seen, counted on the button that
-    // takes them down to it, as a messenger's has.
-    final unread = _atFoot || !_placed ? 0 : _unreadAfter(feed, _readThrough);
-    final down = _far || unread > 0
-        ? Positioned(
-            right: 14,
-            bottom: widget.padding.bottom + widget.bottomOverlap + 12,
-            child: _DownButton(count: unread, onTap: _toFoot),
-          )
-        : null;
+    final down = Positioned(
+      right: 14,
+      bottom: widget.padding.bottom + widget.bottomOverlap + 12,
+      child: ListenableBuilder(
+        listenable: _downRevision,
+        builder: (context, _) {
+          final unread = _atFoot || !_placed
+              ? 0
+              : _unreadAfter(feed, _readThrough);
+          return _far || unread > 0
+              ? _DownButton(count: unread, onTap: _toFoot)
+              : const SizedBox.shrink();
+        },
+      ),
+    );
     return LayoutBuilder(
       builder: (context, box) {
         final height = box.maxHeight + widget.bottomOverlap;
@@ -972,7 +999,7 @@ class TalkViewState extends State<TalkView>
                   child: widget.wrapScroll?.call(scroll) ?? scroll,
                 ),
               ),
-              ?down,
+              down,
             ],
           ),
         );
@@ -1017,10 +1044,6 @@ class TalkViewState extends State<TalkView>
     final layout = _layout;
     final run = layout.runOf[i];
     final motion = _runMotion[run?.id];
-    // Folded into the run of tools it is part of: nothing of its own.
-    if (layout.hidden(i) && motion == null) {
-      return SizedBox.shrink(key: ValueKey(item.id));
-    }
     Widget tile = _itemTile(list, i, live, stamp);
     if (_messageBand(i)) {
       final source = run?.items.first ?? item;

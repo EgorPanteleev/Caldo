@@ -5,6 +5,7 @@ import '../theme/app_theme.dart';
 import '../theme/effect_composition.dart';
 import '../theme/effects.dart';
 import '../theme/look.dart';
+import 'chat_glass_motion.dart';
 import 'glass.dart';
 
 /// One of Settings › Appearance › Surfaces' surfaces drawn in place under
@@ -94,6 +95,19 @@ class SurfaceBox extends StatefulWidget {
               ], ground.colour) ??
               ground.colour;
     return Color.alphaBlend(fill, _groundBaseOf(context));
+  }
+
+  /// Sample a floating surface on flat Screens for the edge fades and
+  /// while a list moves. Spatial shaders have no single colour.
+  static Color sample(BuildContext context, SurfaceDrawn drawn) {
+    final ground = groundColourOf(context);
+    final fill = Effects.fillOf([
+      for (final effect in drawn.effects)
+        if (effect.kind.shader == null) effect,
+    ], drawn.glass ? ground : drawn.colour)!;
+    return drawn.glass
+        ? Color.alphaBlend(drawn.colour, fill)
+        : Color.alphaBlend(fill, ground);
   }
 
   /// [surface] as it is drawn in [context] by the look in force: its
@@ -256,14 +270,28 @@ class _SurfaceBoxState extends State<SurfaceBox> {
       at: at,
       opaqueBackdrop: widget.opaqueBackdrop,
     );
+    final moving =
+        drawn.stages.isNotEmpty &&
+        widget.previewLook == null &&
+        ChatGlassMotion.surfaces.contains(widget.surface) &&
+        ChatGlassMotion.of(context);
     final glass = Staged(
       stages: drawn.stages,
-      child: drawn.over.isEmpty && drawn.tile == null
+      enabled: !moving,
+      child: !moving && drawn.over.isEmpty && drawn.tile == null
           ? child
           : CustomPaint(
               painter: _LaidOver(
-                drawn.over,
-                drawn.tile,
+                moving
+                    ? [
+                        SurfaceBox.sample(context, (
+                          colour: colour,
+                          effects: effects,
+                          glass: true,
+                        )),
+                      ]
+                    : drawn.over,
+                moving ? null : drawn.tile,
                 MediaQuery.devicePixelRatioOf(context),
                 widget.grainBounds,
               ),

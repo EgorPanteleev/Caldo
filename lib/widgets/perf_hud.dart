@@ -253,6 +253,12 @@ class _Probe {
   double _budgetMs = 1000 / 60;
 
   _Ticks? _lastTicks;
+  // The process stat already includes every thread. For the breakdown,
+  // always read main, UI, raster and new IDs. Recheck the others in batches
+  // in case a thread changed its name after launch or an ID was reused.
+  Set<String> _others = {};
+  int _batch = 0;
+  static const _batches = 12;
   DateTime? _lastAt;
   String? _gpuPath;
   bool _gpuLooked = false;
@@ -392,8 +398,14 @@ class _Probe {
       int? main;
       var namedUi = false;
       final mainTask = '/$pid';
+      final others = <String>{};
       await for (final task in self.list()) {
         threads++;
+        if (_others.contains(task.path) &&
+            task.path.hashCode % _batches != _batch) {
+          others.add(task.path);
+          continue;
+        }
         final String stat;
         try {
           stat = await File('${task.path}/stat').readAsString();
@@ -404,14 +416,20 @@ class _Probe {
           stat.indexOf('(') + 1,
           stat.lastIndexOf(')'),
         );
-        final ticks = _cpuOf(stat);
-        if (name.endsWith('.raster')) raster += ticks;
-        if (name.endsWith('.ui')) {
-          ui += ticks;
+        final isMain = task.path.endsWith(mainTask);
+        if (name.endsWith('.raster')) {
+          raster += _cpuOf(stat);
+        } else if (name.endsWith('.ui')) {
+          ui += _cpuOf(stat);
           namedUi = true;
+        } else if (isMain) {
+          main = _cpuOf(stat);
+        } else {
+          others.add(task.path);
         }
-        if (task.path.endsWith(mainTask)) main = ticks;
       }
+      _others = others;
+      _batch = (_batch + 1) % _batches;
       return _Ticks(
         process: process,
         ui: namedUi ? ui : (main ?? 0),
