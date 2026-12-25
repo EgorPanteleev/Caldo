@@ -432,8 +432,14 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    for (final reduced in [false, true]) {
-      testWidgets('phone profile motion (reduced $reduced)', (tester) async {
+    for (final (reduced, automatic) in [
+      (false, false),
+      (false, true),
+      (true, false),
+    ]) {
+      final label = automatic ? 'A recording of Caldo from Settings' : 'Plan';
+      final scenario = reduced ? 'reduced' : label;
+      testWidgets('phone profile motion ($scenario)', (tester) async {
         tester.platformDispatcher.accessibilityFeaturesTestValue =
             FakeAccessibilityFeatures(disableAnimations: reduced);
         addTearDown(
@@ -445,7 +451,9 @@ void main() {
           ..chats = [
             Chat(
               id: 'c',
-              title: 'Plan',
+              title: automatic ? '' : label,
+              prompt: automatic ? label : '',
+              projectName: 'Caldo',
               agent: 'codex',
               workerId: 'w',
               state: ChatState.finished,
@@ -472,30 +480,50 @@ void main() {
             ..chats = const [];
         });
         await pump(tester, 'en', const ChatScreen(chat: 'c'));
-        final source = tester.getCenter(find.text('Plan'));
+        final source = tester.getCenter(find.text(label));
         final profile = find.byType(ChatProfileScreen);
         final s = S.forCode('en');
+
+        final name = find.byWidgetPredicate(
+          (w) =>
+              w is TextField &&
+              w.decoration?.semanticCounterText == s.chatTitle,
+        );
+        final info = find.byWidgetPredicate(
+          (w) =>
+              w is Text &&
+              w.textSpan?.toPlainText().contains('Codex') == true &&
+              w.style?.fontSize == 13.5,
+        );
+        final titleText = automatic
+            ? find.descendant(of: name, matching: find.text(label))
+            : find.descendant(of: name, matching: find.byType(EditableText));
+        final header = find.byWidgetPredicate(
+          (w) => w is Text && w.data == label && w.style?.fontSize == 16,
+        );
+        Finder flying(Finder part) =>
+            find.descendant(of: find.byType(FittedBox), matching: part);
+        final headerLayout = tester.getSize(header);
+        Size? titleLayout;
+        Size? infoLayout;
 
         void checkFlight({bool scrolled = false}) {
           final logo = find.byWidgetPredicate(
             (w) => w is ChatLogo && w.size > 36 && w.size < 88,
           );
-          final name = find.byWidgetPredicate(
-            (w) => w is Text && w.data == 'Plan' && w.style!.fontSize! > 16,
-          );
-          final info = find.byWidgetPredicate(
-            (w) =>
-                w is Text &&
-                w.textSpan?.toPlainText().contains('Codex') == true &&
-                w.style!.fontSize! > 12 &&
-                w.style!.fontSize! < 13.5,
-          );
           if (reduced || scrolled) {
             expect(logo, findsNothing);
-            expect(name, findsNothing);
-            expect(info, findsNothing);
+            expect(flying(name), findsNothing);
+            expect(flying(info), findsNothing);
             return;
           }
+          // The painted bounds move, but the available line widths stay
+          // those of the open profile, including its two-line hint.
+          expect(tester.getSize(flying(header)), headerLayout);
+          titleLayout ??= tester.getSize(titleText);
+          infoLayout ??= tester.getSize(info);
+          expect(tester.getSize(titleText), titleLayout);
+          expect(tester.getSize(info), infoLayout);
           final title = tester.getRect(name);
           expect(title.center.dy, greaterThan(source.dy));
           expect(tester.getBottomLeft(logo).dy, lessThan(title.top));
@@ -507,7 +535,7 @@ void main() {
 
         final all = find.text(s.chatAllSettings);
         for (final button in [
-          find.text('Plan'),
+          find.text(label),
           find.byTooltip(s.chatSettings),
           all,
         ]) {
@@ -520,19 +548,27 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 80));
           checkFlight();
+          await tester.pump(const Duration(milliseconds: 80));
+          checkFlight();
+          await tester.pump(const Duration(milliseconds: 40));
+          final landing = tester.getCenter(titleText);
           await tester.pumpAndSettle();
-          final editor = find.descendant(
-            of: profile,
-            matching: find.byType(TextField),
-          );
+          if (!reduced) {
+            expect(tester.getSize(titleText), titleLayout);
+            expect(tester.getSize(info), infoLayout);
+            expect(
+              (tester.getCenter(titleText) - landing).distance,
+              lessThan(1),
+            );
+          }
           expect(
-            tester.widget<TextField>(editor.first).controller!.text,
-            'Plan',
+            tester.widget<TextField>(name).controller!.text,
+            automatic ? '' : label,
           );
           // A scrolled profile closes without bringing the hidden header back.
           final scrolled = button == all;
           if (scrolled) {
-            await tester.drag(editor.first, const Offset(0, -180));
+            await tester.drag(name, const Offset(0, -180));
             await tester.pumpAndSettle();
           }
           Navigator.of(tester.element(profile)).pop();
@@ -540,7 +576,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 80));
           checkFlight(scrolled: scrolled);
           await tester.pumpAndSettle();
-          expect(tester.getCenter(find.text('Plan')), source);
+          expect(tester.getCenter(find.text(label)), source);
         }
         await tester.pumpWidget(const SizedBox.shrink());
       });

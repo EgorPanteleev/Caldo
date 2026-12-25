@@ -7,12 +7,7 @@ enum _ProfilePart {
   title,
   info;
 
-  Widget link(
-    Chat chat,
-    Widget child, {
-    bool profile = false,
-    TextEditingController? editor,
-  }) {
+  Widget link(Chat chat, Widget child, {bool profile = false}) {
     if (onDesktop) return child;
     return Hero(
       tag: (chat.id, this),
@@ -22,65 +17,64 @@ enum _ProfilePart {
         opening: profile,
         logo: this == logo,
       ),
-      // Keep the editable field and the quick settings gesture on their
-      // pages. Only their text belongs in the overlay.
       flightShuttleBuilder: !profile
           ? null
           : (context, animation, direction, from, to) {
-              final name = editor?.text.trim();
-              return AnimatedBuilder(
-                animation: animation,
-                builder: (context, _) =>
-                    _moving(context, chat, animation.value, name),
+              if (this == logo) {
+                return AnimatedBuilder(
+                  animation: animation,
+                  builder: (context, _) =>
+                      ChatLogo(chat: chat, size: 36 + 52 * animation.value),
+                );
+              }
+              final opening = direction == HeroFlightDirection.push;
+              return _movingText(
+                animation,
+                opening ? from : to,
+                opening ? to : from,
               );
             },
       child: child,
     );
   }
 
-  Widget _moving(BuildContext context, Chat chat, double t, String? name) {
-    if (this == logo) return ChatLogo(chat: chat, size: 36 + 52 * t);
-    final p = AppTheme.of(context);
-    final text = Theme.of(context).textTheme;
-    if (this == info) {
-      final arrow = 16 * (1 - Curves.easeOutCubic.transform(t));
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Flexible(
-            child: Text.rich(
-              chatInfoLine(context, chat),
-              textAlign: TextAlign.center,
-              maxLines: t < 0.6 ? 1 : null,
-              overflow: TextOverflow.ellipsis,
-              style: text.bodyMedium!.copyWith(
-                color: p.muted,
-                fontSize: 12 + 1.5 * t,
-              ),
-            ),
+  /// Keep the island's ellipsis and the field's line breaks fixed. Scale
+  /// each layout as a whole and trade them while the text is moving.
+  Widget _movingText(
+    Animation<double> animation,
+    BuildContext island,
+    BuildContext profile,
+  ) {
+    Widget layer(BuildContext hero, Animation<double> opacity) {
+      final box = hero.findRenderObject()! as RenderBox;
+      return FadeTransition(
+        opacity: opacity,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SizedBox.fromSize(
+            size: box.size,
+            child: (hero.widget as Hero).child,
           ),
-          Icon(Icons.expand_more_rounded, size: arrow, color: p.faint),
-        ],
+        ),
       );
     }
-    final automatic = name == null || name.isEmpty;
-    final label = automatic ? chat.automaticTitle : name;
-    final ink = label.isEmpty
-        ? Colors.transparent
-        : automatic
-        ? p.faint
-        : p.text;
-    return Center(
-      child: Text(
-        label.isEmpty ? unnamedChatLabel(chat) : label,
-        textAlign: TextAlign.center,
-        // Wait until the growing field can fit a second line.
-        maxLines: t < 0.6 ? 1 : 2,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle.lerp(text.bodyMedium, text.bodyLarge, t)!.copyWith(
-          fontSize: 16 + 6 * t,
-          fontWeight: FontWeight.w600,
-          color: Color.lerp(p.text, ink, t),
+
+    // Finish fading the short line before the wrapped one appears.
+    const handoff = 0.35;
+    const out = Interval(0, handoff, curve: Curves.easeIn);
+    const enter = Interval(handoff, 0.9, curve: Curves.easeOut);
+    return ExcludeFocus(
+      child: Material(
+        type: MaterialType.transparency,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            layer(
+              island,
+              ReverseAnimation(animation.drive(CurveTween(curve: out))),
+            ),
+            layer(profile, animation.drive(CurveTween(curve: enter))),
+          ],
         ),
       ),
     );
@@ -105,13 +99,9 @@ class _ProfileBounds extends RectTween {
     final a = opening ? begin! : end!;
     final b = opening ? end! : begin!;
     final progress = opening ? t : 1 - t;
+    if (!logo) return Rect.lerp(a, b, Curves.decelerate.transform(progress))!;
     final rect = Rect.lerp(a, b, progress)!;
-    final path = Rect.lerp(
-      a,
-      b,
-      logo ? progress * progress : Curves.easeOutCubic.transform(progress),
-    )!;
-    if (logo) return rect.shift(Offset(path.center.dx - rect.center.dx, 0));
-    return Rect.fromLTRB(rect.left, path.top, rect.right, path.bottom);
+    final path = Rect.lerp(a, b, progress * progress)!;
+    return rect.shift(Offset(path.center.dx - rect.center.dx, 0));
   }
 }
