@@ -12,6 +12,7 @@ import '../theme/tweaks.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/chat_bubble_frame.dart';
+import '../widgets/chat_composer.dart';
 import '../widgets/chat_selection.dart';
 import '../widgets/chat_send_surface.dart';
 import '../widgets/gallery_placeholder.dart';
@@ -1607,8 +1608,10 @@ class SurfacesPreview extends StatelessWidget {
   Widget _messageBar(BuildContext context, AppPalette p) {
     final s = S.of(context);
     final usePlane = ChatSendGlyph.usesPlaneOf(context);
+    final height = usePlane ? 48.0 : ChatComposer.phoneHeight;
+    final inset = usePlane ? 4.0 : 3.0;
     Widget button({IconData? icon, bool written = false}) => SizedBox.square(
-      dimension: 40,
+      dimension: height - 2 * inset,
       child: ChatSendSurface(
         ready: written,
         quiet: !written && icon == null,
@@ -1619,13 +1622,13 @@ class SurfacesPreview extends StatelessWidget {
       ),
     );
     Widget field(String text, Surface role, Widget end) => SizedBox(
-      height: 48,
+      height: height,
       child: _on(
         Surface.messageBar,
-        radius: 24,
+        radius: height / 2,
         rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+          padding: EdgeInsets.fromLTRB(16, inset, inset, inset),
           child: Row(
             children: [
               Expanded(child: _word(p, text, role, size: 14)),

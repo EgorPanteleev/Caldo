@@ -10,6 +10,8 @@ import 'surface_box.dart';
 
 /// The button shared by Send, Stop and Start and their Appearance sample.
 class ChatSendSurface extends StatelessWidget {
+  /// Space between the visible circle and the edge of its tap target.
+  final double inset;
   final bool ready;
   final bool quiet;
   final bool flush;
@@ -18,6 +20,7 @@ class ChatSendSurface extends StatelessWidget {
 
   const ChatSendSurface({
     super.key,
+    this.inset = 0,
     this.ready = false,
     this.quiet = false,
     this.flush = false,
@@ -63,7 +66,14 @@ class ChatSendSurface extends StatelessWidget {
         : custom == null
         ? stockMark
         : ListStyle.markOn(Color.alphaBlend(custom, p.bg));
-    return SurfaceBox(
+    final icon = IconTheme.merge(
+      data: IconThemeData(
+        color: mark,
+        opacity: custom != null && quiet ? 0.65 : 1,
+      ),
+      child: child,
+    );
+    final circle = SurfaceBox(
       surface: surface,
       oval: true,
       colour: tint,
@@ -72,14 +82,17 @@ class ChatSendSurface extends StatelessWidget {
         animateColor: true,
         color: tint == null ? accent ?? Colors.transparent : Colors.transparent,
         shape: const CircleBorder(),
-        child: IconTheme.merge(
-          data: IconThemeData(
-            color: mark,
-            opacity: custom != null && quiet ? 0.65 : 1,
-          ),
-          child: child,
-        ),
+        child: inset == 0 ? icon : const SizedBox.expand(),
       ),
+    );
+    if (inset == 0) return circle;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: Padding(padding: EdgeInsets.all(inset), child: circle),
+        ),
+        Material(type: MaterialType.transparency, child: icon),
+      ],
     );
   }
 }

@@ -5,6 +5,7 @@ import 'package:caldo/theme/effects.dart' show Effect, EffectKind, Surface;
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/widgets/chat_composer.dart';
 import 'package:caldo/widgets/chat_send_surface.dart';
+import 'package:caldo/widgets/surface_box.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +32,7 @@ void main() {
     List<Attachment> files = const [],
     bool sending = false,
     bool flush = false,
+    VoidCallback? onAttach,
     VoidCallback? onStart,
     VoidCallback? onStop,
     required VoidCallback onSend,
@@ -53,6 +55,7 @@ void main() {
           contextBar: contextBar,
           files: files,
           sending: sending,
+          onAttach: onAttach,
           onStart: onStart,
           onStop: onStop,
           stopLabel: s.chatStop,
@@ -63,13 +66,65 @@ void main() {
     ),
   );
 
+  final bar = find.byWidgetPredicate(
+    (w) => w is SurfaceBox && w.surface == Surface.messageBar,
+  );
+
+  testWidgets('phone bar keeps full tap targets and grows with the draft', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(384, 832);
+    addTearDown(tester.view.reset);
+    var attached = 0;
+    var sent = 0;
+    await tester.pumpWidget(
+      host(onAttach: () => attached++, onSend: () => sent++),
+    );
+    final field = find.byKey(inputKey);
+    final send = find.byTooltip(s.chatSendNow);
+    final attach = find.byTooltip(s.chatAttachFiles);
+    final circle = find.byWidgetPredicate(
+      (w) => w is SurfaceBox && w.surface == Surface.sendButton,
+    );
+    final rest = tester.getRect(bar);
+    expect(rest.height, 40);
+    expect(tester.getSize(circle), const Size.square(34));
+    for (final target in [attach, send]) {
+      expect(tester.getSize(target), const Size.square(48));
+      expect(tester.getCenter(target).dy, rest.center.dy);
+    }
+    await tester.tapAt(tester.getCenter(attach) + const Offset(0, -22));
+    expect(attached, 1);
+    await tester.enterText(field, 'Message');
+    await tester.pumpAndSettle();
+    expect(tester.getRect(bar), rest);
+    await tester.tapAt(tester.getCenter(send) + const Offset(0, 22));
+    expect(sent, 1);
+
+    await tester.enterText(field, 'First\nSecond\nThird');
+    await tester.pump();
+    expect(tester.getRect(bar).top, lessThan(rest.top));
+    expect(tester.getRect(bar).bottom, rest.bottom);
+    expect(tester.getCenter(circle).dy, rest.center.dy);
+    expect(find.byTooltip(s.chatExpandComposer), findsOneWidget);
+
+    await tester.enterText(field, 'Message');
+    tester.platformDispatcher.textScaleFactorTestValue = 1.7;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(bar).height, greaterThan(rest.height));
+    expect(tester.getRect(bar).bottom, rest.bottom);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('the floating bar blurs only when set in Surfaces', (
     tester,
   ) async {
     final previous = Look.current;
     addTearDown(() => Look.current = previous);
-    final filters = find.ancestor(
-      of: find.byKey(inputKey),
+    final filters = find.descendant(
+      of: bar,
       matching: find.byType(BackdropFilter),
     );
     Future<void> show(Look look) async {
