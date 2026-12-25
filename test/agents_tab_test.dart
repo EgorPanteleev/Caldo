@@ -430,7 +430,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('a right swipe beside a message goes back', (tester) async {
+    testWidgets('a right swipe on a message goes back', (tester) async {
       final now = DateTime.now();
       Chat chat(String id, String title, {String? parent}) => Chat(
         id: id,
@@ -487,12 +487,11 @@ void main() {
       Finder replyMessage() =>
           find.textContaining(RegExp(r'^Reply \d+$')).hitTestable().first;
 
-      Offset besideMessage() =>
-          tester.getRect(replyMessage()).centerRight + const Offset(22, 0);
-
       Future<void> flickRight() async {
         // Replay the shortest flick that moved the page in the phone recording.
-        final finger = await tester.startGesture(besideMessage());
+        final finger = await tester.startGesture(
+          tester.getCenter(replyMessage()),
+        );
         for (final (ms, delta) in const [
           (7, Offset.zero),
           (16, Offset.zero),
@@ -513,7 +512,9 @@ void main() {
           tester.widget<TalkView>(find.byType(TalkView).last).replyAction,
           isNotNull,
         );
-        final finger = await tester.startGesture(besideMessage());
+        final finger = await tester.startGesture(
+          tester.getCenter(replyMessage()),
+        );
         await finger.moveBy(const Offset(40, 0));
         await tester.pump();
         expect(chatLeft(), closeTo(40 - kTouchSlop, 0.1));
@@ -654,7 +655,7 @@ void main() {
       final message = replyMessage();
       final center = tester.getCenter(message);
       final reply = await tester.startGesture(center);
-      await reply.moveBy(const Offset(90, 0));
+      await reply.moveBy(const Offset(-90, 0));
       await tester.pump();
       expect(tester.getCenter(message), center);
       expect(find.byIcon(Icons.reply_rounded), findsNothing);
@@ -3879,43 +3880,20 @@ void main() {
       },
     );
 
-    testWidgets('a right swipe replies on release and keeps the draft', (
+    testWidgets('a right swipe never quotes either side of the chat', (
       tester,
     ) async {
-      const id = 'right-swipe-reply';
-      const draft = 'Keep writing';
+      const id = 'right-swipe';
       await openBegun(tester, id: id, items: selectionRows);
-      await tester.enterText(draftField, draft);
+      await tester.enterText(draftField, 'Keep writing');
       await tester.pump();
       final quote = Agents.instance.replyDraftOf(id);
-      final message = saidInTalk('Last reply');
-      final center = tester.getCenter(message);
-
-      await tester.drag(message, const Offset(32, 0));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(quote.value, isNull);
-
-      final swipe = await tester.startGesture(center);
-      await swipe.moveBy(const Offset(80, 0));
-      await tester.pump();
-      expect(tester.getCenter(message).dx, greaterThan(center.dx));
-      final icon = tester.getCenter(find.byIcon(Icons.reply_rounded));
-      expect(icon.dx, lessThan(tester.getTopLeft(message).dx));
-      expect(quote.value, isNull);
-      await swipe.cancel();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(tester.getCenter(message), center);
-      expect(quote.value, isNull);
-
-      await tester.drag(message, const Offset(80, 0));
-      await tester.pump();
-      expect(quote.value?.text, 'Last reply');
-      await tester.drag(saidInTalk('First message'), const Offset(80, 0));
-      await tester.pump();
-      expect(quote.value?.text, 'First message');
-      expect(draftOf(tester).text, draft);
+      for (final text in ['Last reply', 'First message']) {
+        await tester.drag(saidInTalk(text), const Offset(80, 0));
+        await tester.pump();
+        expect(quote.value, isNull);
+        expect(draftOf(tester).text, 'Keep writing');
+      }
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
