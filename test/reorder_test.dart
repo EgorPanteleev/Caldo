@@ -34,14 +34,6 @@ void main() {
     for (final task in p.tasksForDay(day)) task.title,
   ];
 
-  /// Just past the moment a ticked card is crossed out, before the run is
-  /// read back.
-  Future<void> untilCrossedOut() => Future<void>.delayed(
-    TaskProvider.settle +
-        TaskProvider.linger +
-        const Duration(milliseconds: 80),
-  );
-
   test(
     'a ticked task is crossed out a beat after its tick, then moves down',
     () async {
@@ -226,13 +218,16 @@ void main() {
       await p.loadTasks();
       final late = p.overdue.single;
 
-      final ticking = p.toggleDone(late);
-      await untilCrossedOut();
-      // Done, it is not overdue any more, so the backlog loses it…
-      expect(p.isLeaving(late, fromOverdue: true), isTrue);
-      // …while its own day, which still lists done tasks, keeps it.
-      expect(p.isLeaving(late), isFalse);
-      await ticking;
+      // Observe the fade after the write, however long SQLite takes.
+      final phases = <(bool, bool)>[];
+      void observe() =>
+          phases.add((p.isLeaving(late, fromOverdue: true), p.isLeaving(late)));
+      p.addTickListener(late.id!, observe);
+      await p.toggleDone(late);
+      p.removeTickListener(late.id!, observe);
+
+      // Only the backlog loses the card. Its own day still shows it.
+      expect(phases, [(false, false), (true, false)]);
       expect(p.overdue, isEmpty);
     },
   );
