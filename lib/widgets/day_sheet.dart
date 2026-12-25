@@ -38,6 +38,7 @@ Future<void> showDaySheet(BuildContext context, DateTime day) {
   return showDimmedSheet(
     context: context,
     isScrollControlled: true,
+    handlesKeyboard: true,
     barrierColor: Colors.black.withValues(alpha: 0.4),
     builder: (_) => SelectionScope(
       child: UndoScope(child: _DaySheet(day: day)),

@@ -401,7 +401,6 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     final s = S.of(context);
-    final short = MediaQuery.sizeOf(context).height < 500;
     final view = View.of(context);
     final safeTop = view.viewPadding.top / view.devicePixelRatio;
     final fill = gallerySheetColourOf(context);
@@ -414,6 +413,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       },
       child: LayoutBuilder(
         builder: (context, bounds) {
+          final short = bounds.maxHeight < 500;
           final initial = bounds.maxHeight * (short ? 0.89 : 0.64);
           final gridWidth = math.max(
             0.0,
