@@ -885,6 +885,8 @@ const Map<String, Object> be = {
   'accountFailed': "Не ўдалося ўвайсці",
   'accountSignIn': "Увайсці",
   'accountSignInAgain': "Увайсці зноў",
+  'accountHide': "Схаваць на гэтай прыладзе",
+  'hiddenAccounts': "Схаваныя акаўнты",
   'accountRename': "Перайменаваць",
   'accountRemoveQuestion': "Выдаліць {name}?",
   'accountRemoveHint':

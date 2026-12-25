@@ -899,6 +899,8 @@ const Map<String, Object> pl = {
   'accountFailed': "Logowanie nie powiodło się",
   'accountSignIn': "Zaloguj się",
   'accountSignInAgain': "Zaloguj ponownie",
+  'accountHide': "Ukryj na tym urządzeniu",
+  'hiddenAccounts': "Ukryte konta",
   'accountRename': "Zmień nazwę",
   'accountRemoveQuestion': "Usunąć {name}?",
   'accountRemoveHint':

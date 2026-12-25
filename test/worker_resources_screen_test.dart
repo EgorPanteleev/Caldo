@@ -5,8 +5,94 @@ import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/widgets/screen_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('hide and restore default and added logins only in Accounts', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final agents = Agents.instance;
+    final now = DateTime.now();
+    agents
+      ..workers = [
+        AgentWorker.fromJson({
+          'id': 'desk',
+          'name': 'Desk',
+          'seen_at': now.toIso8601String(),
+        }),
+      ]
+      ..accounts = [
+        for (final main in [true, false])
+          AgentAccount(
+            id: main ? 'main' : 'added',
+            workerId: 'desk',
+            agent: 'codex',
+            name: main ? 'Default login' : 'Extra login',
+            main: main,
+            state: AccountState.ready,
+            created: now,
+          ),
+      ];
+    addTearDown(() {
+      agents
+        ..workers = const []
+        ..accounts = const [];
+    });
+
+    final s = S.forCode('en');
+    Future<void> open() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          locale: const Locale('en'),
+          localizationsDelegates: const [S.delegate],
+          theme: AppTheme.dark(AppAccent.presets.first),
+          home: const WorkersScreen(),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tap(Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    await tap(find.byIcon(Icons.more_vert).first);
+    expect(find.text(s.delete), findsNothing);
+    await tap(find.text(s.accountHide));
+    expect(find.text('Default login'), findsNothing);
+    expect(find.text('Extra login'), findsOneWidget);
+    await tap(find.byIcon(Icons.more_vert));
+    expect(find.text(s.delete), findsOneWidget);
+    await tap(find.text(s.accountHide));
+    expect(agents.accountsOf('desk', 'codex').map((a) => a.id), [
+      'main',
+      'added',
+    ]);
+
+    await open();
+    expect(find.byIcon(Icons.more_vert), findsNothing);
+    expect(find.text('Desk'), findsOneWidget);
+    expect(find.text(s.accountsReinstall), findsNothing);
+    await tap(find.text(s.hiddenAccounts));
+    await tap(find.byTooltip(s.restore).last);
+
+    await open();
+    expect(find.text('Extra login'), findsOneWidget);
+    expect(find.text('Default login'), findsNothing);
+    await tap(find.text(s.hiddenAccounts));
+    await tap(find.byTooltip(s.restore));
+    expect(find.text(s.hiddenAccounts), findsNothing);
+    expect(find.byIcon(Icons.more_vert), findsNWidgets(2));
+  });
+
   testWidgets('Accounts groups and aligns worker and account cards', (
     tester,
   ) async {

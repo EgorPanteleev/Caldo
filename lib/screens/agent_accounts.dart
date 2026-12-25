@@ -44,8 +44,13 @@ String _accountState(S s, AccountState state) => switch (state) {
 class _AccountCard extends StatelessWidget {
   final AgentAccount account;
   final AgentWorker worker;
+  final VoidCallback onHide;
 
-  const _AccountCard({required this.account, required this.worker});
+  const _AccountCard({
+    required this.account,
+    required this.worker,
+    required this.onHide,
+  });
 
   Future<void> _rename(BuildContext context) async {
     final s = S.of(context);
@@ -181,6 +186,7 @@ class _AccountCard extends StatelessWidget {
                     onSelected: (v) => switch (v) {
                       'rename' => _rename(context),
                       'again' => Agents.instance.signInAgain(a.id),
+                      'hide' => onHide(),
                       'remove' => _remove(context),
                       _ => null,
                     },
@@ -194,6 +200,7 @@ class _AccountCard extends StatelessWidget {
                           value: 'again',
                           child: Text(s.accountSignInAgain),
                         ),
+                      PopupMenuItem(value: 'hide', child: Text(s.accountHide)),
                       if (!a.main)
                         PopupMenuItem(value: 'remove', child: Text(s.delete)),
                     ]),

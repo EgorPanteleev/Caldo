@@ -855,6 +855,8 @@ const Map<String, Object> es = {
   'accountFailed': "Error al iniciar sesión",
   'accountSignIn': "Iniciar sesión",
   'accountSignInAgain': "Volver a iniciar sesión",
+  'accountHide': "Ocultar en este dispositivo",
+  'hiddenAccounts': "Cuentas ocultas",
   'accountRename': "Renombrar",
   'accountRemoveQuestion': "¿Quitar {name}?",
   'accountRemoveHint':

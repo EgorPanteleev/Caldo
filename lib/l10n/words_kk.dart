@@ -840,6 +840,8 @@ const Map<String, Object> kk = {
   'accountFailed': "Кіру сәтсіз",
   'accountSignIn': "Кіру",
   'accountSignInAgain': "Қайта кіру",
+  'accountHide': "Осы құрылғыда жасыру",
+  'hiddenAccounts': "Жасырын аккаунттар",
   'accountRename': "Атын өзгерту",
   'accountRemoveQuestion': "{name} жою керек пе?",
   'accountRemoveHint':

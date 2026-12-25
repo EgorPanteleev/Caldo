@@ -829,6 +829,8 @@ const Map<String, Object> en = {
   'accountFailed': "Sign-in failed",
   'accountSignIn': "Sign in",
   'accountSignInAgain': "Sign in again",
+  'accountHide': "Hide on this device",
+  'hiddenAccounts': "Hidden accounts",
   'accountRename': "Rename",
   'accountRemoveQuestion': "Remove {name}?",
   'accountRemoveHint':

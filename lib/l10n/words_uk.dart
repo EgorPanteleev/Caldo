@@ -891,6 +891,8 @@ const Map<String, Object> uk = {
   'accountFailed': "Не вдалося увійти",
   'accountSignIn': "Увійти",
   'accountSignInAgain': "Увійти знову",
+  'accountHide': "Приховати на цьому пристрої",
+  'hiddenAccounts': "Приховані акаунти",
   'accountRename': "Перейменувати",
   'accountRemoveQuestion': "Видалити {name}?",
   'accountRemoveHint':
