@@ -1726,7 +1726,12 @@ class _SwipeReplyState extends State<_SwipeReply>
   @override
   void initState() {
     super.initState();
-    _pull = AnimationController(vsync: this, upperBound: _maxPull);
+    _pull = AnimationController(
+      vsync: this,
+      lowerBound: -_maxPull,
+      upperBound: _maxPull,
+      value: 0,
+    );
   }
 
   @override
@@ -1744,12 +1749,12 @@ class _SwipeReplyState extends State<_SwipeReply>
   void _update(DragUpdateDetails details) {
     final start = _start;
     if (start == null || MediaQuery.disableAnimationsOf(context)) return;
-    final travel = start - details.globalPosition;
+    final travel = details.globalPosition - start;
     final slop = computeHitSlop(
       details.kind ?? PointerDeviceKind.touch,
       MediaQuery.maybeGestureSettingsOf(context),
     );
-    _pull.value = (travel.dx - slop).clamp(0, _maxPull);
+    _pull.value = travel.dx.sign * (travel.dx.abs() - slop).clamp(0, _maxPull);
   }
 
   void _settle() {
@@ -1766,12 +1771,12 @@ class _SwipeReplyState extends State<_SwipeReply>
   void _end(DragEndDetails details) {
     final start = _start;
     if (start == null) return;
-    final travel = start - details.globalPosition;
+    final travel = details.globalPosition - start;
     _settle();
     final reply = widget.onReply;
     if (reply != null &&
-        travel.dx >= _commitDistance &&
-        travel.dx > travel.dy.abs()) {
+        travel.dx.abs() >= _commitDistance &&
+        travel.dx.abs() > travel.dy.abs()) {
       unawaited(HapticFeedback.selectionClick());
       reply();
     }
@@ -1781,6 +1786,7 @@ class _SwipeReplyState extends State<_SwipeReply>
   Widget build(BuildContext context) => Listener(
     // Flutter ends an accepted drag even when its pointer is cancelled.
     onPointerCancel: (_) => _settle(),
+    // Defer to the bubble so a right swipe beside it still goes Back.
     child: RawGestureDetector(
       excludeFromSemantics: true,
       gestures: {
@@ -1801,17 +1807,19 @@ class _SwipeReplyState extends State<_SwipeReply>
         animation: _pull,
         child: widget.child,
         builder: (context, child) {
-          final pull = _pull.value;
+          final dx = _pull.value;
+          final pull = dx.abs();
           return ClipRect(
             clipBehavior: pull == 0 ? Clip.none : Clip.hardEdge,
             child: Stack(
               alignment: Alignment.centerRight,
               fit: StackFit.passthrough,
               children: [
-                Transform.translate(offset: Offset(-pull, 0), child: child),
+                Transform.translate(offset: Offset(dx, 0), child: child),
                 if (pull > 0)
                   Positioned(
-                    right: (pull - 24) / 2,
+                    left: dx > 0 ? (pull - 24) / 2 : null,
+                    right: dx < 0 ? (pull - 24) / 2 : null,
                     child: ExcludeSemantics(
                       child: Transform.scale(
                         scale: pull / _maxPull,
@@ -1844,18 +1852,6 @@ class _ReplyDrag extends HorizontalDragGestureRecognizer {
     dragStartBehavior = DragStartBehavior.down;
     onlyAcceptDragOnThreshold = true;
   }
-
-  // The enclosing chat can still claim a swipe to the right for Back.
-  @override
-  bool hasSufficientGlobalDistanceToAccept(
-    PointerDeviceKind pointerDeviceKind,
-    double? deviceTouchSlop,
-  ) =>
-      globalDistanceMoved < 0 &&
-      super.hasSufficientGlobalDistanceToAccept(
-        pointerDeviceKind,
-        deviceTouchSlop,
-      );
 }
 
 /// A question of permission: what the agent wants to do, and the buttons
