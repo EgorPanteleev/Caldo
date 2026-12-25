@@ -677,6 +677,7 @@ class ChatMessageContextBar extends StatelessWidget {
   final String? details;
   final Widget? action;
   final VoidCallback? onCancel;
+  final VoidCallback? onJump;
   final bool flush;
 
   const ChatMessageContextBar({
@@ -685,6 +686,7 @@ class ChatMessageContextBar extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.onCancel,
+    this.onJump,
     this.details,
     this.action,
     this.flush = false,
@@ -700,15 +702,17 @@ class ChatMessageContextBar extends StatelessWidget {
       style: TextStyle(color: p.text, fontSize: 14),
     );
     final details = this.details;
+    final accent = AppTheme.accentOf(context).color;
+    final ink = onJump == null ? p.muted : Color.lerp(accent, p.text, 0.4)!;
     final row = Row(
       children: [
         const SizedBox(width: 12),
-        Icon(icon, size: 16, color: p.muted),
+        Icon(icon, size: 16, color: ink),
         const SizedBox(width: 8),
         Text(
           label,
           style: TextStyle(
-            color: p.muted,
+            color: ink,
             fontSize: 12.5,
             fontWeight: FontWeight.w600,
           ),
@@ -729,16 +733,35 @@ class ChatMessageContextBar extends StatelessWidget {
         ),
       ],
     );
+    final bar = SizedBox(
+      height: 40,
+      child: onJump == null
+          ? row
+          : Semantics(
+              label: S.of(context).chatJumpToOriginal,
+              button: true,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: onJump,
+                  child: ColoredBox(
+                    color: accent.withValues(alpha: 0.12),
+                    child: row,
+                  ),
+                ),
+              ),
+            ),
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
       child: flush
-          ? SizedBox(height: 40, child: row)
+          ? bar
           : SurfaceBox(
               surface: Surface.actionBars,
               radius: BorderRadius.circular(14),
               colour: p.field,
               rim: BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth),
-              child: SizedBox(height: 40, child: row),
+              child: bar,
             ),
     );
   }

@@ -663,6 +663,8 @@ const Map<String, Object> ru = {
     "{n} новых с вашего ухода",
     "{n} новых с вашего ухода",
   ],
+  'chatJumpToOriginal': "Перейти к исходному сообщению",
+  'chatOriginalUnavailable': "Исходное сообщение недоступно",
   'chatJumpDown': "К последним",
   'chatTask': "Задача",
   'chatSubchat': "Подчат",

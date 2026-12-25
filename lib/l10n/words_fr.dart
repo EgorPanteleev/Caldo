@@ -640,6 +640,8 @@ const Map<String, Object> fr = {
     "{n} nouveau depuis votre départ",
     "{n} nouveaux depuis votre départ",
   ],
+  'chatJumpToOriginal': "Aller au message d’origine",
+  'chatOriginalUnavailable': "Message d’origine indisponible",
   'chatJumpDown': "Aller aux derniers",
   'chatTask': "Tâche",
   'chatSubchat': "Sous-chat",

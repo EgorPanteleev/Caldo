@@ -618,6 +618,8 @@ const Map<String, Object> en = {
   'chatRanTools': ["Ran {n} tool", "Ran {n} tools"],
   'chatRunningTools': ["Running {n} tool", "Running {n} tools"],
   'chatNewSince': ["{n} new since you left"],
+  'chatJumpToOriginal': "Go to original message",
+  'chatOriginalUnavailable': "Original message unavailable",
   'chatJumpDown': "Go to the latest",
   'chatTask': "Task",
   'chatSubchat': "Subchat",

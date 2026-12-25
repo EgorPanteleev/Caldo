@@ -468,6 +468,8 @@ class S {
   String chatRanTools(int n) => _count('chatRanTools', n);
   String chatRunningTools(int n) => _count('chatRunningTools', n);
   String chatNewSince(int n) => _count('chatNewSince', n);
+  String get chatJumpToOriginal => _word('chatJumpToOriginal');
+  String get chatOriginalUnavailable => _word('chatOriginalUnavailable');
   String get chatJumpDown => _word('chatJumpDown');
   String get chatTask => _word('chatTask');
   String get chatSubchat => _word('chatSubchat');

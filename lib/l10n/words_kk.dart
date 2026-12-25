@@ -626,6 +626,8 @@ const Map<String, Object> kk = {
   'chatRanTools': ["{n} құрал қолданылды"],
   'chatRunningTools': ["{n} құрал жұмыс істеп тұр"],
   'chatNewSince': ["Сіз кеткеннен бері {n} жаңа"],
+  'chatJumpToOriginal': "Бастапқы хабарға өту",
+  'chatOriginalUnavailable': "Бастапқы хабар қолжетімсіз",
   'chatJumpDown': "Соңғыларына",
   'chatTask': "Тапсырма",
   'chatSubchat': "Ішкі чат",

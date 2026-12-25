@@ -21,7 +21,10 @@ class MarkdownText extends StatelessWidget {
   final String text;
   final double size;
 
-  const MarkdownText(this.text, {super.key, this.size = 15});
+  /// Only a leading quote in a reply links back into the transcript.
+  final ValueChanged<String>? onQuote;
+
+  const MarkdownText(this.text, {super.key, this.size = 15, this.onQuote});
 
   static const mono = 'JetBrains Mono';
 
@@ -38,7 +41,9 @@ class MarkdownText extends StatelessWidget {
         for (final (i, b) in blocks.indexed)
           Padding(
             padding: EdgeInsets.only(top: i == 0 ? 0 : b.gapAbove(size)),
-            child: b.build(context, p, size),
+            child: i == 0 && b is _Quote && onQuote != null
+                ? b.reply(context, p, size, onQuote!)
+                : b.build(context, p, size),
           ),
       ],
     );
@@ -233,6 +238,43 @@ class _Item extends _Block {
 class _Quote extends _Block {
   final String text;
   const _Quote(this.text);
+
+  Widget reply(
+    BuildContext context,
+    AppPalette p,
+    double size,
+    ValueChanged<String> jump,
+  ) {
+    final accent = AppTheme.accentOf(context).color;
+    return Semantics(
+      button: true,
+      label: S.of(context).chatJumpToOriginal,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => jump(text),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.14),
+              border: BorderDirectional(
+                start: BorderSide(color: accent, width: 3),
+              ),
+              borderRadius: BorderRadius.circular(7),
+            ),
+            // Links in the original remain reachable after jumping.
+            child: IgnorePointer(
+              child: MarkdownParagraph(
+                text,
+                TextStyle(color: p.text, fontSize: size, height: 1.4),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, AppPalette p, double size) => Container(

@@ -637,6 +637,8 @@ const Map<String, Object> nl = {
   'chatRanTools': ["{n} tool gebruikt", "{n} tools gebruikt"],
   'chatRunningTools': ["{n} tool bezig", "{n} tools bezig"],
   'chatNewSince': ["{n} nieuw sinds je weg was", "{n} nieuw sinds je weg was"],
+  'chatJumpToOriginal': "Ga naar het oorspronkelijke bericht",
+  'chatOriginalUnavailable': "Oorspronkelijk bericht niet beschikbaar",
   'chatJumpDown': "Naar het nieuwste",
   'chatTask': "Taak",
   'chatSubchat': "Subchat",

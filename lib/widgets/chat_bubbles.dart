@@ -153,6 +153,7 @@ class OutgoingChatBubble extends StatelessWidget {
   final ChatBubbleMedia media;
   final Object? sender;
   final ChatSendLift? lift;
+  final ValueChanged<String>? onQuote;
 
   /// Where the user's own bubble sits in the transcript row.
   final Alignment alignment;
@@ -181,6 +182,7 @@ class OutgoingChatBubble extends StatelessWidget {
     this.uploaded,
     this.sender,
     this.lift,
+    this.onQuote,
     this.alignment = Alignment.centerRight,
     this.at,
     this.read = false,
@@ -309,7 +311,7 @@ class OutgoingChatBubble extends StatelessWidget {
       );
 
   Widget _content({required bool right, Widget? stamp}) {
-    final words = _MessageWords(text: text, stamp: stamp);
+    final words = _MessageWords(text: text, stamp: stamp, onQuote: onQuote);
     final sent = files;
     if (sent is! List || sent.isEmpty) {
       return text.isEmpty && stamp != null ? stamp : words;
@@ -340,14 +342,16 @@ class _MessageWords extends StatelessWidget {
   final String text;
   final Widget? stamp;
 
-  const _MessageWords({required this.text, this.stamp});
+  final ValueChanged<String>? onQuote;
+
+  const _MessageWords({required this.text, this.stamp, this.onQuote});
 
   @override
   Widget build(BuildContext context) {
     final stamp = this.stamp;
     final size = Desk.chatTextSizeOf(context);
     if (MarkdownText.hasBlockFormatting(text)) {
-      final message = MarkdownText(text, size: size);
+      final message = MarkdownText(text, size: size, onQuote: onQuote);
       if (stamp == null) return message;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -491,6 +495,7 @@ class ChatAttachments extends StatelessWidget {
   /// inside the enclosing message.
   final BubbleGroup? group;
   final String caption;
+  final ValueChanged<String>? onQuote;
   final DateTime? at;
   final bool stamp;
   final ValueChanged<MessageTap>? onActions;
@@ -507,6 +512,7 @@ class ChatAttachments extends StatelessWidget {
     this.alignLeft = false,
     this.group,
     this.caption = '',
+    this.onQuote,
     this.at,
     this.stamp = false,
     this.holdForMenu = true,
@@ -572,6 +578,7 @@ class ChatAttachments extends StatelessWidget {
                     tailRight: right && !alignLeft,
                     group: _photoGroup(i),
                     caption: identical(file, files.last) ? caption : '',
+                    onQuote: onQuote,
                     at: at,
                     stamp: stamp && identical(file, files.last),
                     onActions: onActions,
@@ -639,6 +646,7 @@ class _ChatPhoto extends StatefulWidget {
   final BubbleGroup? group;
   final bool right;
   final String caption;
+  final ValueChanged<String>? onQuote;
   final DateTime? at;
   final bool stamp;
   final ValueChanged<MessageTap>? onActions;
@@ -655,6 +663,7 @@ class _ChatPhoto extends StatefulWidget {
     required this.group,
     required this.right,
     required this.caption,
+    this.onQuote,
     required this.at,
     required this.stamp,
     required this.holdForMenu,
@@ -849,7 +858,11 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              if (hasCaption) _MessageWords(text: caption),
+                              if (hasCaption)
+                                _MessageWords(
+                                  text: caption,
+                                  onQuote: widget.onQuote,
+                                ),
                               if (stamp != null)
                                 Align(
                                   alignment: Alignment.centerRight,

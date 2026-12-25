@@ -16,6 +16,7 @@ import '../models/agent_catalog.dart';
 import '../models/project_sources.dart';
 import 'package:caldo_worker/models/chat_context.dart';
 import 'package:caldo_worker/models/context_file.dart';
+import '../models/chat_quote.dart';
 import '../models/failed_chat_reply.dart';
 import 'package:caldo_worker/models/task.dart';
 import 'package:caldo_worker/utils/chat_title.dart';
@@ -646,7 +647,7 @@ class Agents extends ChangeNotifier {
 
   final _drafts = <String, ValueNotifier<String>>{};
   final _attachmentDrafts = <String, ValueNotifier<List<Attachment>>>{};
-  final _replyDrafts = <String, ValueNotifier<String?>>{};
+  final _replyDrafts = <String, ValueNotifier<ChatQuote?>>{};
   final _failedReplies = <String, ValueNotifier<List<FailedChatReply>>>{};
 
   /// Unsent text kept on this device while the app is open.
@@ -656,7 +657,7 @@ class Agents extends ChangeNotifier {
   ValueNotifier<List<Attachment>> attachmentDraftOf(String chat) =>
       _attachmentDrafts.putIfAbsent(chat, () => ValueNotifier(const []));
 
-  ValueNotifier<String?> replyDraftOf(String chat) =>
+  ValueNotifier<ChatQuote?> replyDraftOf(String chat) =>
       _replyDrafts.putIfAbsent(chat, () => ValueNotifier(null));
 
   ValueNotifier<List<FailedChatReply>> failedRepliesOf(String chat) =>
@@ -2233,6 +2234,7 @@ class Agents extends ChangeNotifier {
     String chat,
     String text, {
     TalkFeed? over,
+    ReplyTarget? replyTo,
     List<Attachment> files = const [],
     ValueChanged<String>? onLocalMessage,
   }) async {
@@ -2241,6 +2243,7 @@ class Agents extends ChangeNotifier {
     final sent = _in(
       chat,
       'line',
+      key: replyTo?.key(_key()),
       data: text,
       over: over,
       onLocalMessage: onLocalMessage,
@@ -2354,6 +2357,7 @@ class Agents extends ChangeNotifier {
     String chat,
     String text,
     DateTime at, {
+    ReplyTarget? replyTo,
     bool carryOn = false,
   }) async {
     await _madeFirst(chat);
@@ -2363,7 +2367,8 @@ class Agents extends ChangeNotifier {
           'chat_id': chat,
           'data': text,
           'send_at': at.toUtc().toIso8601String(),
-          'key': '${carryOn ? CarryOn.key : ''}${_key()}',
+          'key':
+              replyTo?.key(_key()) ?? '${carryOn ? CarryOn.key : ''}${_key()}',
         })
         .select('id, data, send_at, key')
         .single();

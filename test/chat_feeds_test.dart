@@ -264,6 +264,27 @@ void main() {
     },
   );
 
+  test(
+    'reply jumps fetch older pages on demand and stop on a failed read',
+    () async {
+      var offline = true;
+      final feed = await open(ChatHistoryCache(), (query) async {
+        if (query['seq'] == 'lt.2') {
+          if (offline) throw const SocketException('offline');
+          return [row('source', 1, 'Original')];
+        }
+        return [for (var seq = 17; seq >= 2; seq--) row('m$seq', seq, 'Later')];
+      });
+      await feed.readBack(pages: 0);
+      expect(feed.items.first.seq, 2);
+      expect(await feed.loadOlderForReply(), isFalse);
+      offline = false;
+      expect(await feed.loadOlderForReply(), isTrue);
+      expect(feed.items.first.id, 'source');
+      expect(await feed.loadOlderForReply(), isFalse);
+    },
+  );
+
   test('a page of deleted messages still reaches older history', () async {
     final feed = await open(ChatHistoryCache(), (query) async {
       if (query['seq'] == 'lt.2') return [row('kept', 1, 'Visible')];

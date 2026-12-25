@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
 import 'package:caldo_worker/mcp/allows.dart' show refusedByAuto;
+import '../models/chat_quote.dart';
 import '../presentation/transcript_layout.dart';
 import '../services/agents.dart';
 import 'package:caldo_worker/services/chat_files.dart';
@@ -123,10 +124,10 @@ class TalkView extends StatefulWidget {
   });
 
   @override
-  State<TalkView> createState() => _TalkViewState();
+  State<TalkView> createState() => TalkViewState();
 }
 
-class _TalkViewState extends State<TalkView>
+class TalkViewState extends State<TalkView>
     with WidgetsBindingObserver, TickerProviderStateMixin {
   late final _scroll = _TalkScrollController(
     () => _atFoot,
@@ -183,6 +184,10 @@ class _TalkViewState extends State<TalkView>
   /// History grows up from this sequence, newer rows down. The split starts
   /// at the unread marker or the foot, and can move to a tapped tool in history.
   int? _splitSeq;
+  String? _replyBoundary;
+  String? _highlighted;
+  Timer? _endHighlight;
+  int _jump = 0;
   int _split = 0;
   int? _historyEnd;
 
@@ -281,7 +286,7 @@ class _TalkViewState extends State<TalkView>
       setState(() {
         if (_waitingForUnreadHistory) {
           _historyEnd = null;
-          _splitSeq = null;
+          if (_replyBoundary == null) _splitSeq = null;
         }
         _waitingForUnreadHistory = !reached;
         _placeAtSeen(feed, latest);
@@ -448,18 +453,24 @@ class _TalkViewState extends State<TalkView>
   }
 
   @override
-  void didUpdateWidget(TalkView old) {
-    super.didUpdateWidget(old);
-    if (old.feed != widget.feed) {
-      _keepSeen(old.feed);
-      old.unread?.removeListener(_readElsewhere);
-      if (old.unread?.owner == _readOwner) old.unread?.closed(old.feed.chat);
-      old.feed.removeListener(_changed);
-      old.feed.pieces.removeListener(_streamChanged);
+  void didUpdateWidget(TalkView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.feed != widget.feed) {
+      _keepSeen(oldWidget.feed);
+      oldWidget.unread?.removeListener(_readElsewhere);
+      if (oldWidget.unread?.owner == _readOwner) {
+        oldWidget.unread?.closed(oldWidget.feed.chat);
+      }
+      oldWidget.feed.removeListener(_changed);
+      oldWidget.feed.pieces.removeListener(_streamChanged);
       _watchStream();
       widget.feed.addListener(_changed);
       _historyEnd = null;
       _splitSeq = null;
+      _replyBoundary = null;
+      _jump++;
+      _endHighlight?.cancel();
+      _highlighted = null;
       _seen = null;
       _openingSeen = null;
       _placed = false;
@@ -472,7 +483,7 @@ class _TalkViewState extends State<TalkView>
       _readThrough = -1;
       _atFoot = true;
       _place();
-    } else if (old.sentFrom != widget.sentFrom) {
+    } else if (oldWidget.sentFrom != widget.sentFrom) {
       if (widget.sentFrom != null &&
           _atFoot &&
           _sendMotion.duration != Duration.zero) {
@@ -494,6 +505,7 @@ class _TalkViewState extends State<TalkView>
     widget.feed.removeListener(_changed);
     widget.feed.pieces.removeListener(_streamChanged);
     _clearRunMotion();
+    _endHighlight?.cancel();
     _sendMotion.dispose();
     _scroll.dispose();
     super.dispose();
@@ -532,6 +544,80 @@ class _TalkViewState extends State<TalkView>
     }
     _trackRead();
     _nearTop();
+  }
+
+  ValueChanged<String>? _quoteAction(ChatItem item) {
+    if (item.kind != 'user' ||
+        item.body['sender'] is Map ||
+        !item.text.startsWith('> ')) {
+      return null;
+    }
+    return (excerpt) =>
+        jumpToReply(ReplyTarget.fromId(item.id), reply: item, excerpt: excerpt);
+  }
+
+  /// Legacy replies contain only the quoted Markdown. Only consider earlier
+  /// messages, and never fall back to matching words for a known ID.
+  Future<void> jumpToReply(
+    ReplyTarget? target, {
+    ChatItem? reply,
+    String? excerpt,
+  }) async {
+    final request = ++_jump;
+    final feed = widget.feed;
+    var pages = 0;
+    while (mounted && request == _jump && _scroll.hasClients) {
+      final items = feed.items;
+      final end = reply == null
+          ? items.length
+          : items.indexWhere((item) => item.id == reply.id);
+      if (end < 0) return;
+      for (var i = end - 1; i >= 0; i--) {
+        final item = items[i];
+        if (!TranscriptLayout.isMessage(item)) continue;
+        if (target != null
+            ? target.matches(item)
+            : replyExcerpt(item) == excerpt) {
+          _showOriginal(item);
+          return;
+        }
+      }
+      final seq = target?.seq;
+      if ((seq != null && feed.reaches(seq: seq - 1)) ||
+          (seq == null && pages++ >= 5) ||
+          !await feed.loadOlderForReply()) {
+        if (!mounted || request != _jump) return;
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          Notice(
+            S.of(context).chatOriginalUnavailable,
+            icon: Icons.info_outline,
+          ),
+        );
+        return;
+      }
+    }
+  }
+
+  void _showOriginal(ChatItem item) {
+    // The opening boundary places even an unbuilt row below the header in
+    // one layout. Keep the read marker and the unread divider independent.
+    _endHighlight?.cancel();
+    setState(() {
+      _splitSeq = item.seq;
+      _replyBoundary = item.id;
+      _liveStart = GlobalKey();
+      _atFoot = false;
+      _placing = true;
+      _highlighted = item.id;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _placing = false;
+      _scrolled();
+    });
+    _endHighlight = Timer(const Duration(milliseconds: 1500), () {
+      setState(() => _highlighted = null);
+    });
   }
 
   /// Down to the newest, a long way jumped most of, the rest glided.
@@ -600,6 +686,7 @@ class _TalkViewState extends State<TalkView>
       // row so even a long run can open below it without laying out its end.
       if (index < _split && _splitSeq != null) {
         _splitSeq = item.seq;
+        _replyBoundary = null;
         _liveStart = GlobalKey();
         _movingBoundary = true;
       }
@@ -753,7 +840,16 @@ class _TalkViewState extends State<TalkView>
     // Keep the boundary through feed updates so paging above it and receiving
     // messages below it preserve the scroll offsets on both sides.
     final boundary = _splitSeq ?? end + 1;
-    final firstLive = items.indexWhere((item) => item.seq >= boundary);
+    // A queued original can acquire a different sequence on confirmation.
+    var firstLive = _replyBoundary == null
+        ? -1
+        : items.indexWhere((item) => item.id == _replyBoundary);
+    if (firstLive < 0) {
+      _replyBoundary = null;
+      firstLive = items.indexWhere((item) => item.seq >= boundary);
+    } else {
+      _splitSeq = items[firstLive].seq;
+    }
     final split = _split = firstLive < 0 ? items.length : firstLive;
     final indices = {
       for (var i = 0; i < items.length; i++) ValueKey(items[i].id): i,
@@ -963,6 +1059,21 @@ class _TalkViewState extends State<TalkView>
         ),
       );
     }
+    if (item.id == _replyBoundary) {
+      // Fade just the paint so an original photo stays mounted.
+      final active = item.id == _highlighted && widget.selected.isEmpty;
+      final accent = AppTheme.accentOf(context).color;
+      tile = TweenAnimationBuilder<double>(
+        duration: controlMotionOf(context),
+        tween: Tween(end: active ? 0.22 : 0),
+        child: tile,
+        builder: (_, alpha, child) => ColoredBox(
+          key: ValueKey(('reply', item.id)),
+          color: accent.withValues(alpha: alpha),
+          child: child,
+        ),
+      );
+    }
     final day = layout.dayAt[i];
     final news = layout.newAt == i ? layout.newCount : 0;
     final marks = layout.marksAt[i] ?? const <TalkMark>[];
@@ -1099,6 +1210,7 @@ class _TalkViewState extends State<TalkView>
         alignLeft: Desk.wideOf(context),
         group: group,
         caption: item.text,
+        onQuote: _quoteAction(item),
         at: at,
         stamp: stamp,
         holdForMenu: !_canSelect(item),
@@ -1331,6 +1443,7 @@ class _TalkViewState extends State<TalkView>
       edited: item.body['edited'] == true,
       lift: _liftFor(item.id),
       onTap: _messageActions(item, i),
+      onQuote: _quoteAction(item),
     ),
     'thinking' => ChatThinkingRow(
       text: item.text,

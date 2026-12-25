@@ -639,6 +639,8 @@ const Map<String, Object> es = {
     "{n} nuevo desde que te fuiste",
     "{n} nuevos desde que te fuiste",
   ],
+  'chatJumpToOriginal': "Ir al mensaje original",
+  'chatOriginalUnavailable': "El mensaje original no está disponible",
   'chatJumpDown': "Ir a lo último",
   'chatTask': "Tarea",
   'chatSubchat': "Subchat",
