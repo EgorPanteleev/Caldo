@@ -739,10 +739,25 @@ class _Glass extends StatelessWidget {
     }
     final ratio = MediaQuery.devicePixelRatioOf(context);
     final most = EffectComposition.mostBlur(effects);
-    final all = Effects.stages(effects, ratio: ratio, at: at);
-    if (all.isEmpty) return const [];
+    // Square tab headers read the opaque shell, just like the bar. Paint
+    // normal tints and dimming in one coat over a plain Gaussian.
+    final squareTab = lead == 0 && ShellCopy.of(context) != null;
+    var coats = const <Color>[];
+    if (squareTab && most > 0) {
+      final plan = EffectComposition.glassLayers(
+        effects,
+        Colors.transparent,
+        opaqueBackdrop: true,
+      );
+      if (EffectComposition.plainBlur(plan.run)) {
+        effects = plan.run;
+        coats = plan.over;
+      }
+    }
     // Nothing to fade by: the effects over the whole glass, square.
     if (most <= 0) {
+      final all = Effects.stages(effects, ratio: ratio, at: at);
+      if (all.isEmpty) return const [];
       return [
         Positioned.fill(
           child: ClipRect(
@@ -765,8 +780,7 @@ class _Glass extends StatelessWidget {
     // On the opaque tab backdrop, multiply just scales each destination
     // channel. Paint that scale over the blur without taking a copy.
     final multiply =
-        lead == 0 &&
-            ShellCopy.of(context) != null &&
+        squareTab &&
             first != null &&
             first.kind == EffectKind.color &&
             blendModes[first['blend'] as int] == 'multiply'
@@ -832,6 +846,7 @@ class _Glass extends StatelessWidget {
             ),
           ),
         ),
+      for (final colour in coats) over(ColoredBox(color: colour)),
       for (final colour in after?.over ?? const <Color>[])
         over(ColoredBox(color: colour)),
       if (lead > 0)

@@ -44,6 +44,7 @@ import '../widgets/quick_add_bar.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/settings_panel.dart';
 import '../widgets/sign_in_sheet.dart';
+import '../widgets/sliver_surface.dart';
 import '../widgets/special_days.dart';
 import '../widgets/task_card.dart' show CheckMark;
 import '../widgets/theme_switcher.dart';
@@ -310,13 +311,11 @@ class _Page extends StatelessWidget {
   /// Named in the language in force, which the page itself can change.
   final String Function(S s) title;
   final _Rows rows;
-  final SurfacesPreview? preview;
   final bool limitDesktopWidth;
 
   const _Page({
     required this.title,
     required this.rows,
-    this.preview,
     this.limitDesktopWidth = false,
   });
 
@@ -325,19 +324,10 @@ class _Page extends StatelessWidget {
     final settings = context.watch<SettingsProvider>();
     return AppScaffold(
       body: SafeArea(
-        // A look being tried is drawn here alone (`tryLook`).
-        child: ListenableBuilder(
-          listenable: settings.tried,
-          builder: (context, _) {
+        child: Builder(
+          builder: (context) {
             final s = S.of(context);
             final pageRows = rows(context, settings, s);
-            if (preview case final sample?) {
-              return _AppearanceControls(
-                title: title(s),
-                preview: sample,
-                children: pageRows,
-              );
-            }
             final list = ListView(
               padding: const EdgeInsets.only(bottom: 24),
               children: [
@@ -557,13 +547,7 @@ List<Widget> _appearance(BuildContext context, SettingsProvider settings, S s) {
           title: s.surfaces,
           value: s.surfacesHint,
           onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => _Page(
-                title: (s) => s.surfaces,
-                rows: _surfaces,
-                preview: const SurfacesPreview(),
-              ),
-            ),
+            MaterialPageRoute<void>(builder: (_) => const _SurfacesPage()),
           ),
         ),
         if (!wide) presets,

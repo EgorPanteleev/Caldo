@@ -138,6 +138,7 @@ class NavigationPill extends StatelessWidget {
       context,
       SurfaceBox(
         surface: Surface.bar,
+        opaqueBackdrop: true,
         radius: BorderRadius.circular(BarRoom.pill / 2),
         colour: BarRoom.tint(p),
         child: pill,

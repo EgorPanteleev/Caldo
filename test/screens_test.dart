@@ -478,14 +478,32 @@ void main() {
     },
   );
 
+  testWidgets('an opaque day panel hides its blur completely', (tester) async {
+    final previousLook = Look.current;
+    addTearDown(() => Look.current = previousLook);
+    Look.current = Look.defaults
+        .withColour(Surface.panel, Brightness.dark, const Color(0xFF202020))
+        .withEffects(Surface.panel, [Effect(EffectKind.blur)]);
+    await pumpScreen(tester, const TasksScreen(), size: narrow);
+    expect(find.text('Ship'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(SliverSurface),
+        matching: find.byType(BackdropFilter),
+      ),
+      findsNothing,
+    );
+    await drainDatabase(tester);
+  });
+
   testWidgets('Schedule uses one configured blur behind a day of tasks', (
     tester,
   ) async {
     final previousLook = Look.current;
     addTearDown(() => Look.current = previousLook);
-    Look.current = Look.defaults.withEffects(Surface.panel, [
-      Effect(EffectKind.blur),
-    ]);
+    Look.current = Look.defaults
+        .withColour(Surface.panel, Brightness.dark, const Color(0x80202020))
+        .withEffects(Surface.panel, [Effect(EffectKind.blur)]);
     await pumpScreen(tester, const TasksScreen(), size: narrow);
 
     final panel = find.ancestor(
@@ -1174,6 +1192,40 @@ void main() {
 
     final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
     expect(SettingsPreferences.appearance(prefs).look, settings.look);
+  });
+
+  testWidgets('Surfaces builds only nearby pipeline rows while scrolling', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    await pumpScreen(tester, const SettingsScreen(), size: narrow);
+    final settings = tester
+        .element(find.byType(SettingsScreen))
+        .read<SettingsProvider>();
+    final look = Look(
+      pipelines: [
+        for (var i = 1; i <= 100; i++) Pipeline(id: i, name: 'Saved effect $i'),
+      ],
+    );
+    await tester.runAsync(() => settings.update(look: look));
+    await tester.pump();
+    for (final title in ['Appearance', 'Surfaces']) {
+      await tester.tap(find.text(title));
+      await tester.pumpAndSettle();
+    }
+    final first = find.text('Saved effect 1');
+    await tester.scrollUntilVisible(first, 250);
+    await tester.pumpAndSettle();
+    final rows = find.textContaining('Saved effect ');
+    expect(rows.evaluate().length, lessThan(25));
+    final last = find.text('Saved effect 100');
+    await tester.scrollUntilVisible(last, 300);
+    await tester.pumpAndSettle();
+    expect(first, findsNothing);
+    expect(rows.evaluate().length, lessThan(25));
+    await tester.tap(last);
+    await tester.pumpAndSettle();
+    expect(find.text('Rename pipeline'), findsOneWidget);
   });
 
   testWidgets('a pipeline can be duplicated and edited independently', (

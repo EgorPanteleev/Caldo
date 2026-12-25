@@ -1011,6 +1011,7 @@ class _AddButton extends StatelessWidget {
         context,
         SurfaceBox(
           surface: Surface.bar,
+          opaqueBackdrop: true,
           blurShare: Effects.plusApart,
           oval: true,
           radius: BorderRadius.circular(28),

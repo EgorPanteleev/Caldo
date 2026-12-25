@@ -6,6 +6,54 @@ part of 'settings_screen.dart';
 /// on a slider shown as it moves and kept when let go, under a little
 /// screen drawn with them — the page itself has no glass over it to judge
 /// a blur by.
+class _SurfacesPage extends StatelessWidget {
+  const _SurfacesPage();
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<SettingsProvider>();
+    final s = S.of(context);
+    return AppScaffold(
+      body: SafeArea(
+        child: ListenableBuilder(
+          listenable: SurfacesPreview.changesOf(context, settings),
+          builder: (context, _) {
+            final look = settings.shownLook;
+            final base = settings.baseLook;
+            return _AppearanceControls.scrollable(
+              title: s.surfaces,
+              preview: const SurfacesPreview(),
+              controls: CustomScrollView(
+                slivers: [
+                  SliverList.list(children: _surfaces(context, settings, s)),
+                  ..._pipelines(context, settings, s),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 24),
+                      child: _Group(
+                        children: [
+                          SettingsRow(
+                            icon: Icons.restart_alt_rounded,
+                            title: _backTo(settings, s),
+                            onTap: look == look.resetTo(base)
+                                ? null
+                                : () =>
+                                      settings.update(look: look.resetTo(base)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
 List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
   final look = settings.shownLook;
   final base = settings.baseLook;
@@ -89,18 +137,6 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
         ),
       ],
     ),
-    ..._pipelines(context, settings, s),
-    _Group(
-      children: [
-        SettingsRow(
-          icon: Icons.restart_alt_rounded,
-          title: _backTo(settings, s),
-          onTap: look == look.resetTo(base)
-              ? null
-              : () => settings.update(look: look.resetTo(base)),
-        ),
-      ],
-    ),
   ];
 }
 
@@ -163,44 +199,80 @@ String _backTo(SettingsProvider settings, S s) => switch (settings.basePreset) {
 List<Widget> _pipelines(BuildContext context, SettingsProvider settings, S s) {
   final look = settings.shownLook;
   final brightness = Theme.of(context).brightness;
+  Widget row(int index) {
+    if (index == look.pipelines.length) {
+      return SettingsRow(
+        icon: Icons.add_rounded,
+        title: s.fx('pipeNew'),
+        onTap: () async {
+          final name = await _namePipeline(context);
+          if (name == null || !context.mounted) return;
+          final look = settings.shownLook;
+          final pipeline = Pipeline.create(
+            id: look.nextPipelineId(base: settings.baseLook),
+            name: name,
+          );
+          await settings.update(look: look.withPipeline(pipeline));
+          if (context.mounted) _openPipeline(context, pipeline);
+        },
+      );
+    }
+    final pipeline = look.pipelines[index];
+    return SettingsRow(
+      icon: _pipelineIcon,
+      title: pipeline.name,
+      value: [
+        _effectsLine(s, pipeline.effects),
+        switch (look.usersOf(pipeline)) {
+          [] => s.fx('pipeUnused'),
+          final users => users.map((u) => u.label(s)).join(', '),
+        },
+      ].join(' · '),
+      trailing: switch (pipeline.baseOf(brightness)) {
+        final colour? => _SurfaceSwatch(colour),
+        null => null,
+      },
+      onTap: () => _openPipeline(context, pipeline),
+    );
+  }
+
+  // One continuous panel, including for grain or glass, with lazy rows.
   return [
-    _Group(
-      label: s.fx('pipelines').toUpperCase(),
-      footnote: s.fx('pipesHint'),
-      children: [
-        for (final pipeline in look.pipelines)
-          SettingsRow(
-            icon: _pipelineIcon,
-            title: pipeline.name,
-            value: [
-              _effectsLine(s, pipeline.effects),
-              switch (look.usersOf(pipeline)) {
-                [] => s.fx('pipeUnused'),
-                final users => users.map((u) => u.label(s)).join(', '),
-              },
-            ].join(' · '),
-            trailing: switch (pipeline.baseOf(brightness)) {
-              final colour? => _SurfaceSwatch(colour),
-              null => null,
-            },
-            onTap: () => _openPipeline(context, pipeline),
+    SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 16, 0),
+        child: SectionLabel(s.fx('pipelines').toUpperCase()),
+      ),
+    ),
+    SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      sliver: SliverSurface(
+        surface: Surface.panel,
+        colour: AppTheme.of(context).panel,
+        radius: SettingsPanel.radius,
+        sliver: SliverList.builder(
+          itemCount: look.pipelines.length + 1,
+          itemBuilder: (_, index) => Material(
+            type: MaterialType.transparency,
+            borderRadius: BorderRadius.vertical(
+              top: index == 0 ? SettingsPanel.radius.topLeft : Radius.zero,
+              bottom: index == look.pipelines.length
+                  ? SettingsPanel.radius.bottomLeft
+                  : Radius.zero,
+            ),
+            clipBehavior: index == 0 || index == look.pipelines.length
+                ? Clip.antiAlias
+                : Clip.none,
+            child: row(index),
           ),
-        SettingsRow(
-          icon: Icons.add_rounded,
-          title: s.fx('pipeNew'),
-          onTap: () async {
-            final name = await _namePipeline(context);
-            if (name == null || !context.mounted) return;
-            final look = settings.shownLook;
-            final pipeline = Pipeline.create(
-              id: look.nextPipelineId(base: settings.baseLook),
-              name: name,
-            );
-            await settings.update(look: look.withPipeline(pipeline));
-            if (context.mounted) _openPipeline(context, pipeline);
-          },
         ),
-      ],
+      ),
+    ),
+    SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+        child: SettingsPanel.note(context, s.fx('pipesHint')),
+      ),
     ),
   ];
 }
@@ -254,12 +326,21 @@ class _SurfaceSwatch extends StatelessWidget {
 class _AppearanceControls extends StatelessWidget {
   final String title;
   final SurfacesPreview? preview;
-  final List<Widget> children;
+  final Widget controls;
 
-  const _AppearanceControls({
+  _AppearanceControls({
     required this.title,
     required this.preview,
-    required this.children,
+    required List<Widget> children,
+  }) : controls = ListView(
+         padding: const EdgeInsets.only(bottom: 24),
+         children: children,
+       );
+
+  const _AppearanceControls.scrollable({
+    required this.title,
+    required this.preview,
+    required this.controls,
   });
 
   @override
@@ -285,12 +366,7 @@ class _AppearanceControls extends StatelessWidget {
                         child: SizedBox(width: box.maxWidth, child: sample),
                       ),
                     ),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.only(bottom: 24),
-                    children: children,
-                  ),
-                ),
+                Expanded(child: controls),
               ],
             );
           },
@@ -377,7 +453,7 @@ class _SurfacePage extends StatelessWidget {
         surface == Surface.islandSelection;
     return ListenableBuilder(
       // A look being tried is drawn here alone (`tryLook`).
-      listenable: settings.tried,
+      listenable: SurfacesPreview.changesOf(context, settings),
       builder: (context, _) => AppScaffold(
         body: SafeArea(
           child: _AppearanceControls(
@@ -819,7 +895,7 @@ class _PipelinePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     return ListenableBuilder(
-      listenable: settings.tried,
+      listenable: SurfacesPreview.changesOf(context, settings),
       builder: (context, _) {
         final s = S.of(context);
         final look = settings.shownLook;

@@ -24,6 +24,18 @@ class SettingsPanel extends StatelessWidget {
 
   static const radius = BorderRadius.all(Radius.circular(16));
 
+  static Widget note(BuildContext context, String text) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+    child: Text(
+      text,
+      style: TextStyle(
+        color: AppTheme.of(context).faint,
+        fontSize: 12.5,
+        height: 1.4,
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
@@ -49,14 +61,7 @@ class SettingsPanel extends StatelessWidget {
             ),
           ),
         ),
-        if (footnote case final footnote?)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-            child: Text(
-              footnote,
-              style: TextStyle(color: p.faint, fontSize: 12.5, height: 1.4),
-            ),
-          ),
+        if (footnote case final footnote?) note(context, footnote),
       ],
     );
   }

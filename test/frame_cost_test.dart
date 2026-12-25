@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:caldo/db/database.dart';
 import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/providers/settings_provider.dart';
@@ -9,6 +11,7 @@ import 'package:caldo/services/agents.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
+import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -189,6 +192,52 @@ void main() {
     // once for them all ([Effects.apart]).
     final filters = {for (final b in still.backdrops) b.filter};
     expect(filters.length, still.backdrops.length);
+    await drain(tester);
+  });
+
+  testWidgets('glass days share one backdrop apart from the shell', (
+    tester,
+  ) async {
+    final blur = Effect(EffectKind.blur);
+    Look.current = Look.defaults
+        .withEffects(Surface.panel, [blur])
+        .withColour(Surface.panel, Brightness.dark, const Color(0x80202020))
+        .withEffects(Surface.bar, [blur]);
+    await pumpHome(tester);
+    final bar = tester
+        .widget<BackdropFilter>(
+          find.descendant(
+            of: find.byKey(tabBarKey),
+            matching: find.byType(BackdropFilter),
+          ),
+        )
+        .backdropGroupKey;
+    expect(bar, isNotNull);
+    for (final frame in await scrolled(tester)) {
+      final days = frame.backdrops.where((b) => b.backdropKey != bar);
+      expect(days.length, greaterThan(1));
+      expect(days.first.backdropKey, isNotNull);
+      expect(days.map((b) => b.backdropKey).toSet(), hasLength(1));
+    }
+    await drain(tester);
+  });
+
+  testWidgets('Midnight Glass scrolls under plain shell blurs', (tester) async {
+    final look = Look.current = LookPreset.builtIn
+        .singleWhere((preset) => preset.name == 'Midnight Glass')
+        .look;
+    await pumpHome(tester);
+    final ratio = tester.view.devicePixelRatio;
+    final head = look.effectsOf(Surface.head).last.withValue('brightness', 1.0);
+    final bar = look.effectsOf(Surface.bar).last.withValue('brightness', 1.0);
+    final [_, still] = await scrolled(tester);
+    final filters = still.backdrops.map((b) => b.filter);
+    ImageFilter gaussian(Effect blur, double share) =>
+        Effects.stages([blur], ratio: ratio, blurShare: share).single;
+    expect(filters, contains(gaussian(head, Effects.headApart)));
+    expect(filters, contains(gaussian(bar, Effects.plusApart)));
+    final tabs = {for (var i = 0; i < 8; i++) gaussian(bar, Effects.apart(i))};
+    expect(filters.any(tabs.contains), isTrue);
     await drain(tester);
   });
 

@@ -16,7 +16,7 @@ abstract final class EffectTiles {
   }
 
   /// The slot kept for this effect run and colour; else a new one, and [colour] run through
-  /// [steps] into a tile [_noiseTile] pixels square begun for it. Its
+  /// [steps] into a tile [noiseTileSize] pixels square begun for it. Its
   /// pixels are worked out here ([effectPixels]) and uploaded as a
   /// picture's are, with rows to spare above and below ([paddedTile]).
   static TileSlot slot(
@@ -35,7 +35,7 @@ abstract final class EffectTiles {
     _letGo(slot);
     _making++;
     _begun++;
-    const size = _noiseTile, pad = EffectTile.pad;
+    const size = noiseTileSize, pad = EffectTile.pad;
     ui.decodeImageFromPixels(
       paddedTile(
         effectPixels([colour.r, colour.g, colour.b, colour.a], steps(), size),
@@ -113,9 +113,6 @@ abstract final class EffectTiles {
   /// fifty colours drawn again on each tile's coming in, letting go of
   /// another to draw it, made them again and again (asked 2026-12-08).
   static const _keptTiles = 48;
-
-  /// A noisy tile's side, in pixels.
-  static const _noiseTile = 256;
 }
 
 /// What an [EffectTile] was drawn from: [effects] over [colour], or, as a
@@ -172,7 +169,7 @@ class TileSlot extends ChangeNotifier {
 }
 
 /// A fill with its effects drawn over it, a pixel of the screen to a pixel
-/// of [image], to be laid edge to edge: [EffectTiles._noiseTile] square,
+/// of [image], to be laid edge to edge: [noiseTileSize] square,
 /// between [pad] rows above and below ([paddedTile]).
 class EffectTile {
   final ui.Image image;
