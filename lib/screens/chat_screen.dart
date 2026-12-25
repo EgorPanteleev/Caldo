@@ -796,7 +796,6 @@ class _ChatScreenState extends State<ChatScreen> {
     final reactions = talk.canReact(item);
     final excerpt = canReply ? _replyExcerpt(item) : '';
     final canCopy = item.text.trim().isNotEmpty;
-    final selectable = _selectable(item);
     final opening = held && item.id == 'u${Wire.openingKey}';
     PopupMenuItem<String> action(String value, IconData icon, String label) =>
         PopupMenuItem(
@@ -850,8 +849,6 @@ class _ChatScreenState extends State<ChatScreen> {
         if (canCopy) action('copy', Icons.copy_outlined, s.chatCopy),
         if (outgoing && canEdit && (opening || canCopy))
           action('edit', Icons.edit_outlined, s.chatEdit),
-        if (selectable)
-          action('select', Icons.check_circle_outline_rounded, s.select),
       ],
     );
     if (what == null || !mounted) return;
@@ -876,10 +873,6 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     if (what == 'copy') {
       await _copy(item.text);
-      return;
-    }
-    if (what == 'select') {
-      _toggleMessage(item);
       return;
     }
     if (_savingEdit) return;

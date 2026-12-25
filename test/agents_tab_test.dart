@@ -2680,6 +2680,7 @@ void main() {
         await tester.tap(said(text));
         await tester.pumpAndSettle();
         expect(find.text(s.chatCopy), findsOneWidget);
+        expect(find.text(s.select), findsNothing);
         await tester.tap(find.text(s.chatEdit));
         await tester.pumpAndSettle();
       }
@@ -3320,8 +3321,9 @@ void main() {
 
     Future<void> pickMessages(WidgetTester tester) async {
       final s = S.forCode('en');
-      await tapAction(tester, saidInTalk('Last reply'));
-      await tapAction(tester, find.text(s.select));
+      await tester.longPress(saidInTalk('Last reply'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 320));
       expect(find.text(s.chatSelectedCount(1)), findsOneWidget);
       await tapAction(tester, saidInTalk('First message'));
       expect(find.text(s.chatSelectedCount(2)), findsOneWidget);
@@ -3512,7 +3514,7 @@ void main() {
           expect(find.text(s.chatSelectedCount(1)), findsOneWidget);
           await tapAction(tester, outgoing);
           await tapAction(tester, incoming);
-          expect(find.text(s.select), findsOneWidget);
+          expect(find.text(s.select), findsNothing);
           expect(find.text(s.chatCopy), findsOneWidget);
           expect(find.text(s.chatReply), findsOneWidget);
           await tester.pumpWidget(const SizedBox.shrink());
@@ -3619,8 +3621,8 @@ void main() {
       );
       final agents = Agents.instance;
       await tester.pumpAndSettle();
-      await tapAction(tester, saidInTalk('Revised'));
-      await tapAction(tester, find.text(s.select));
+      await tester.longPress(saidInTalk('Revised'));
+      await tester.pumpAndSettle();
       await tapAction(tester, saidInTalk('Do it'));
       expect(find.text(s.chatSelectedCount(2)), findsOneWidget);
       expect(find.byTooltip(s.chatCopy), findsOneWidget);
