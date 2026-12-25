@@ -37,6 +37,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
 
   /// Scrolled past its large head: the small one shows in the bar.
   bool _small = false;
+  bool _atTop = true;
 
   _ProfileTab _tab = _ProfileTab.subchats;
 
@@ -70,7 +71,13 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
 
   void _scrolled() {
     final small = _scroll.offset > 190;
-    if (small != _small) setState(() => _small = small);
+    final atTop = _scroll.offset <= 4;
+    if (small != _small || atTop != _atTop) {
+      setState(() {
+        _small = small;
+        _atTop = atTop;
+      });
+    }
   }
 
   /// The chat as last saved: what is saved is told against it.
@@ -411,7 +418,14 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                     ),
                     children: [
                       if (chat != null) ...[
-                        ..._top(context, chat),
+                        // Do not fly an offscreen logo back through the bar.
+                        HeroMode(
+                          enabled: _atTop,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: _top(context, chat),
+                          ),
+                        ),
                         const SizedBox(height: 20),
                         _ActionTiles(tiles: _tiles(s, chat)),
                         if (chat.taskUuid case final task?)
@@ -534,46 +548,61 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final begun = chat.createdAt;
     return [
       const SizedBox(height: 4),
-      Center(child: ChatLogo(chat: chat, size: 88)),
+      Center(
+        child: _ProfilePart.logo.link(
+          chat,
+          ChatLogo(chat: chat, size: 88),
+          profile: true,
+        ),
+      ),
       const SizedBox(height: 14),
-      Focus(
-        onFocusChange: (on) {
-          if (!on) unawaited(_apply());
-        },
-        child: TextField(
-          controller: _title,
-          textAlign: TextAlign.center,
-          minLines: 1,
-          maxLines: 2,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _apply(),
-          style: TextStyle(
-            color: p.text,
-            fontSize: 22,
-            fontWeight: FontWeight.w600,
-          ),
-          // Bare, as a name is: none of the fields' frame.
-          decoration: InputDecoration(
-            isCollapsed: true,
-            filled: false,
-            border: InputBorder.none,
-            enabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
-            semanticCounterText: s.chatTitle,
-            hintText: chat.automaticTitle,
-            hintStyle: TextStyle(
-              color: p.faint,
+      _ProfilePart.title.link(
+        chat,
+        Focus(
+          onFocusChange: (on) {
+            if (!on) unawaited(_apply());
+          },
+          child: TextField(
+            controller: _title,
+            textAlign: TextAlign.center,
+            minLines: 1,
+            maxLines: 2,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _apply(),
+            style: TextStyle(
+              color: p.text,
               fontSize: 22,
               fontWeight: FontWeight.w600,
             ),
+            // Bare, as a name is: none of the fields' frame.
+            decoration: InputDecoration(
+              isCollapsed: true,
+              filled: false,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              semanticCounterText: s.chatTitle,
+              hintText: chat.automaticTitle,
+              hintStyle: TextStyle(
+                color: p.faint,
+                fontSize: 22,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ),
+        profile: true,
+        editor: _title,
       ),
       const SizedBox(height: 6),
-      Text.rich(
-        chatInfoLine(context, chat),
-        textAlign: TextAlign.center,
-        style: TextStyle(color: p.muted, fontSize: 13.5),
+      _ProfilePart.info.link(
+        chat,
+        Text.rich(
+          chatInfoLine(context, chat),
+          textAlign: TextAlign.center,
+          style: TextStyle(color: p.muted, fontSize: 13.5),
+        ),
+        profile: true,
       ),
       const SizedBox(height: 4),
       Text(
