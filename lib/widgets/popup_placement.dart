@@ -9,22 +9,30 @@ import 'package:flutter/rendering.dart' show BoxConstraints;
 abstract final class PopupPlacement {
   static const _edge = 8.0;
 
+  static const messageWidth = 216.0;
+  static const reactionHeight = 64.0;
+  static const reactionGap = 8.0;
+
   static BoxConstraints messageMenuConstraints(
     BoxConstraints constraints,
-    EdgeInsets insets,
-  ) {
+    EdgeInsets insets, {
+    required bool reactions,
+  }) {
     final room = constraints.deflate(insets + const EdgeInsets.all(_edge));
     return BoxConstraints.tightFor(
-      width: math.min(216, room.maxWidth),
+      width: math.min(reactions ? 256 : messageWidth, room.maxWidth),
     ).copyWith(maxHeight: room.maxHeight, minHeight: 0);
   }
 
+  /// Centre the actions beside the tapped line. The wider reaction strip
+  /// reaches towards the message and moves with the actions at either edge.
   static Offset messageMenu({
     required Size size,
     required Size child,
     required Rect anchor,
+    required Offset tap,
     required EdgeInsets insets,
-    required double progress,
+    required bool reactions,
     required bool alignRight,
   }) {
     final margins = insets + const EdgeInsets.all(_edge);
@@ -36,52 +44,20 @@ abstract final class PopupPlacement {
       margins.top,
       size.height - margins.bottom - child.height,
     );
-    final below = anchor.bottom + 6;
-    final above = anchor.top - 6 - child.height;
-    final opensBelow = below <= bottom || above < margins.top;
-    final y =
-        (opensBelow ? below : above) + (opensBelow ? -8 : 8) * (1 - progress);
-    return Offset(
-      (alignRight ? anchor.right - child.width : anchor.left).clamp(
-        margins.left,
-        right,
-      ),
-      y.clamp(margins.top, bottom),
-    );
-  }
-
-  /// Put reactions above the bubble and actions below it. Near an edge,
-  /// keep the two panels together on the side with room.
-  static ({Offset actions, Offset? strip}) messagePanels({
-    required Size size,
-    required Size actions,
-    required Size? strip,
-    required Rect anchor,
-    required EdgeInsets insets,
-    required double progress,
-    required bool alignRight,
-  }) {
-    Offset place(Size child) => messageMenu(
-      size: size,
-      child: child,
-      anchor: anchor,
-      insets: insets,
-      progress: progress,
-      alignRight: alignRight,
-    );
-    if (strip == null) return (actions: place(actions), strip: null);
-    final extent = strip.height + 6;
-    if (anchor.top - extent >= insets.top + _edge &&
-        anchor.bottom + 6 + actions.height <=
-            size.height - insets.bottom - _edge) {
-      final below = place(actions);
-      return (
-        actions: below,
-        strip: Offset(below.dx, anchor.top - extent + 8 * (1 - progress)),
-      );
-    }
-    final start = place(Size(actions.width, actions.height + extent));
-    return (actions: start.translate(0, extent), strip: start);
+    final width = math.min(messageWidth, child.width);
+    final beside = alignRight
+        ? anchor.left - 8 - width
+        : anchor.right + 8 + width - child.width;
+    // Minimise overlap on short messages. For longer ones, keep the menu
+    // near the touched words when it cannot fit beside the bubble.
+    final nearTap = alignRight
+        ? tap.dx - 32 - width
+        : tap.dx + 32 + width - child.width;
+    final fits = beside >= margins.left && beside <= right;
+    final x = fits || anchor.width <= width ? beside : nearTap;
+    final strip = reactions ? reactionHeight + reactionGap : 0.0;
+    final y = tap.dy - (child.height + strip) / 2;
+    return Offset(x.clamp(margins.left, right), y.clamp(margins.top, bottom));
   }
 
   /// The fitted island popup, including its maximum scrollable height.

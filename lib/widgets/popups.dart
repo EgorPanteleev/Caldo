@@ -350,10 +350,10 @@ Future<T?> showAppMenu<T>({
   );
 }
 
-/// Message actions beside their bubble, with room above it when it is
-/// near the foot of the chat.
+/// Message actions beside the bubble at the global [position] of the tap.
 Future<T?> showMessageMenu<T>({
   required BuildContext bubble,
+  Offset? position,
   required List<PopupMenuEntry<T>> items,
   PopupMenuEntry<T>? reactions,
   bool alignRight = true,
@@ -371,6 +371,7 @@ Future<T?> showMessageMenu<T>({
     _MessageMenuRoute<T>(
       requestFocus: popupRequestFocus(bubble),
       anchor: anchor,
+      tap: position == null ? anchor.center : overlay.globalToLocal(position),
       outline: outline,
       items: items,
       reactions: reactions,
@@ -384,6 +385,7 @@ Future<T?> showMessageMenu<T>({
 
 class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
   final Rect anchor;
+  final Offset tap;
   final Path outline;
   final List<PopupMenuEntry<T>> items;
   final PopupMenuEntry<T>? reactions;
@@ -394,6 +396,7 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
   _MessageMenuRoute({
     super.requestFocus,
     required this.anchor,
+    required this.tap,
     required this.outline,
     required this.items,
     required this.reactions,
@@ -451,22 +454,16 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
       Builder(
         builder: (context) {
           final theme = PopupMenuTheme.of(context);
-          Widget panel(List<PopupMenuEntry<T>> entries) => ScaleTransition(
-            scale: motion.drive(Tween(begin: 0.65, end: 1.0)),
-            alignment: alignRight
-                ? Alignment.centerRight
-                : Alignment.centerLeft,
-            child: Material(
-              type: MaterialType.card,
-              color: Colors.transparent,
-              elevation: theme.elevation ?? 8,
-              shape: _chatMenuShape(theme),
-              shadowColor: theme.shadowColor,
-              clipBehavior: Clip.antiAlias,
-              child: SingleChildScrollView(
-                primary: false,
-                child: _MenuSurface<T>(entries, radius: _chatPopupCorners),
-              ),
+          Widget panel(List<PopupMenuEntry<T>> entries) => Material(
+            type: MaterialType.card,
+            color: Colors.transparent,
+            elevation: theme.elevation ?? 8,
+            shape: _chatMenuShape(theme),
+            shadowColor: theme.shadowColor,
+            clipBehavior: Clip.antiAlias,
+            child: SingleChildScrollView(
+              primary: false,
+              child: _MenuSurface<T>(entries, radius: _chatPopupCorners),
             ),
           );
           // Keep the whole menu scrollable together in a very short window.
@@ -478,16 +475,43 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
             namesRoute: true,
             explicitChildNodes: true,
             label: MaterialLocalizations.of(context).popupMenuLabel,
-            child: CustomMultiChildLayout(
-              delegate: _MessageMenuLayout(anchor, insets, motion, alignRight),
-              children: [
-                if (separate)
-                  LayoutId(id: _Panel.reactions, child: panel([reactions!])),
-                LayoutId(
-                  id: _Panel.actions,
-                  child: panel([if (!separate) ?reactions, ...items]),
+            child: CustomSingleChildLayout(
+              delegate: _MessageMenuLayout(
+                anchor,
+                tap,
+                insets,
+                separate,
+                alignRight,
+              ),
+              child: ScaleTransition(
+                scale: motion.drive(Tween(begin: 0.65, end: 1.0)),
+                alignment: alignRight
+                    ? Alignment.centerRight
+                    : Alignment.centerLeft,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  textDirection: TextDirection.ltr,
+                  crossAxisAlignment: alignRight
+                      ? CrossAxisAlignment.start
+                      : CrossAxisAlignment.end,
+                  children: [
+                    if (separate) ...[
+                      SizedBox(
+                        height: PopupPlacement.reactionHeight,
+                        width: double.infinity,
+                        child: panel([reactions!]),
+                      ),
+                      const SizedBox(height: PopupPlacement.reactionGap),
+                    ],
+                    Flexible(
+                      child: SizedBox(
+                        width: PopupPlacement.messageWidth,
+                        child: panel([if (!separate) ?reactions, ...items]),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           );
         },
@@ -510,56 +534,47 @@ class _AroundMessage extends CustomClipper<Path> {
   bool shouldReclip(_AroundMessage old) => outline != old.outline;
 }
 
-enum _Panel { reactions, actions }
-
-class _MessageMenuLayout extends MultiChildLayoutDelegate {
+class _MessageMenuLayout extends SingleChildLayoutDelegate {
   final Rect anchor;
+  final Offset tap;
   final EdgeInsets insets;
-  final Animation<double> motion;
+  final bool reactions;
   final bool alignRight;
 
-  _MessageMenuLayout(this.anchor, this.insets, this.motion, this.alignRight)
-    : super(relayout: motion);
+  const _MessageMenuLayout(
+    this.anchor,
+    this.tap,
+    this.insets,
+    this.reactions,
+    this.alignRight,
+  );
 
   @override
-  void performLayout(Size size) {
-    final constraints = PopupPlacement.messageMenuConstraints(
-      BoxConstraints.tight(size),
-      insets,
-    );
-    final strip = hasChild(_Panel.reactions)
-        ? layoutChild(
-            _Panel.reactions,
-            constraints.copyWith(
-              maxHeight: (constraints.maxHeight - 60).clamp(0, 64),
-            ),
-          )
-        : null;
-    final actions = layoutChild(
-      _Panel.actions,
-      constraints.copyWith(
-        maxHeight:
-            constraints.maxHeight - (strip == null ? 0 : strip.height + 6),
-      ),
-    );
-    final positions = PopupPlacement.messagePanels(
-      size: size,
-      actions: actions,
-      strip: strip,
-      anchor: anchor,
-      insets: insets,
-      progress: motion.value,
-      alignRight: alignRight,
-    );
-    positionChild(_Panel.actions, positions.actions);
-    if (positions.strip case final at?) positionChild(_Panel.reactions, at);
-  }
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      PopupPlacement.messageMenuConstraints(
+        constraints,
+        insets,
+        reactions: reactions,
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) =>
+      PopupPlacement.messageMenu(
+        size: size,
+        child: childSize,
+        anchor: anchor,
+        tap: tap,
+        insets: insets,
+        reactions: reactions,
+        alignRight: alignRight,
+      );
 
   @override
   bool shouldRelayout(_MessageMenuLayout old) =>
       anchor != old.anchor ||
+      tap != old.tap ||
       insets != old.insets ||
-      motion != old.motion ||
+      reactions != old.reactions ||
       alignRight != old.alignRight;
 }
 

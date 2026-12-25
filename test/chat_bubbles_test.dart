@@ -149,7 +149,7 @@ void main() {
   testWidgets('a text bubble can show its message and actions without a feed', (
     tester,
   ) async {
-    var taps = 0;
+    final taps = <Offset?>[];
     final ChatBubbleMedia media = (
       known: (String _) => null,
       load: (String key, {bool refresh = false}) => throw StateError(key),
@@ -160,13 +160,16 @@ void main() {
           media: media,
           text: '**Ready**',
           at: DateTime(2026, 12, 21, 14),
-          onActions: (_) => taps++,
+          onActions: (tap) => taps.add(tap.position),
         ),
       ),
     );
     expect(find.text('Ready', findRichText: true), findsOneWidget);
-    await tester.tap(find.text('Ready', findRichText: true));
-    expect(taps, 1);
+    final point =
+        tester.getTopLeft(find.text('Ready', findRichText: true)) +
+        const Offset(4, 6);
+    await tester.tapAt(point);
+    expect(taps, [point]);
   });
 
   testWidgets('plain and quoted messages shrink together in split view', (

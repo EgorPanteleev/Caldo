@@ -89,7 +89,7 @@ class TalkView extends StatefulWidget {
   final VoidCallback? Function(ChatItem item)? replyAction;
 
   /// Opens the actions for a message.
-  final void Function(ChatItem item, BuildContext bubble, bool read)? onMessage;
+  final void Function(ChatItem item, MessageTap tap, bool read)? onMessage;
 
   final Set<String> selected;
   final ValueChanged<ChatItem>? onToggle;
@@ -1183,7 +1183,7 @@ class _TalkViewState extends State<TalkView>
   VoidCallback? _toggleAction(ChatItem item) =>
       _canSelect(item) ? () => widget.onToggle!(item) : null;
 
-  ValueChanged<BuildContext>? _messageActions(ChatItem item, int i) =>
+  ValueChanged<MessageTap>? _messageActions(ChatItem item, int i) =>
       widget.onMessage != null &&
           TranscriptLayout.isMessage(item) &&
           (_canSelect(item) ||
@@ -1193,7 +1193,7 @@ class _TalkViewState extends State<TalkView>
               (item.kind == 'user' &&
                   item.body['sender'] is! Map &&
                   item.at != null))
-      ? (bubble) => widget.onMessage!(item, bubble, _layout.answered(i))
+      ? (tap) => widget.onMessage!(item, tap, _layout.answered(i))
       : null;
 
   Widget _messageRow(ChatItem item, int i, Widget message) {
@@ -1288,7 +1288,9 @@ class _TalkViewState extends State<TalkView>
               backgroundColor: AppTheme.of(context).panelHi,
               padding: const EdgeInsets.symmetric(horizontal: 10),
             ),
-            onPressed: actions == null ? null : () => actions(context),
+            onPressed: actions == null
+                ? null
+                : () => actions((bubble: context, position: null)),
             icon: Text(emoji, style: const TextStyle(fontSize: 16)),
           ),
         ),
