@@ -73,11 +73,12 @@ class _DebugRows extends StatelessWidget {
             _Group(
               label: 'Performance',
               footnote:
-                  'Only while Debug mode is on. Judge them on a release build only. Frame times are of '
-                  'the last two seconds, average/longest; CPU is of one core '
-                  '(two busy cores are 200%). GPU shows where the system '
-                  'lets an app read it, which most phones do not; raster '
-                  'time stands for it then. The box can be dragged.',
+                  'Drag the panel to move it. Tap to collapse or expand. '
+                  'The dashed line marks the frame budget. Red marks show '
+                  'times above it. Averages, peaks and slow frames cover '
+                  'the last two seconds. CPU is per core (two busy cores are '
+                  '200%). GPU load depends on device support. '
+                  'Measure performance in a release build with Debug mode on.',
               children: [
                 // Greyed, not switched off, while Debug mode is: each
                 // keeps its place for when it comes back on.
@@ -93,7 +94,7 @@ class _DebugRows extends StatelessWidget {
                   _SwitchRow(
                     icon: Icons.stacked_line_chart_rounded,
                     title: 'Frame graphs',
-                    hint: "Flutter's own, UI and raster threads",
+                    hint: 'UI and raster times against the frame budget',
                     value: PerfHud.graphs.value,
                     enabled: tweaks.on,
                     onChanged: (on) => PerfHud.graphs.value = on,

@@ -1,0 +1,123 @@
+import 'package:caldo/theme/tweaks.dart';
+import 'package:caldo/widgets/frame_graph.dart';
+import 'package:caldo/widgets/perf_hud.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+FrameTiming frame(int ui, int raster) => FrameTiming(
+  vsyncStart: 0,
+  buildStart: 0,
+  buildFinish: ui,
+  rasterStart: ui,
+  rasterFinish: ui + raster,
+  rasterFinishWallTime: ui + raster,
+);
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    Tweaks.instance.clear();
+  });
+
+  tearDown(() {
+    PerfHud.graphs.value = false;
+    PerfHud.shown.value = false;
+    Tweaks.instance.clear();
+  });
+
+  final plots = find.byWidgetPredicate(
+    (w) => w is CustomPaint && w.painter is FrameGraph,
+  );
+  final fps = find.text(' FPS');
+  const app = MaterialApp(home: PerfHud(child: SizedBox.expand()));
+
+  testWidgets(
+    'one panel keeps separate histories and counts slow frames once',
+    (tester) async {
+      tester.view.display.refreshRate = 120;
+      addTearDown(tester.view.display.resetRefreshRate);
+      PerfHud.graphs.value = true;
+      await tester.pumpWidget(app);
+      expect(plots, findsNothing);
+      await tester.runAsync(() => Tweaks.instance.setOn(true));
+      await tester.pump();
+
+      tester.platformDispatcher.onReportTimings!([
+        for (var i = 0; i < FrameGraph.capacity; i++) frame(1000, 3000),
+        frame(9000, 11000),
+        frame(2000, 4000),
+      ]);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.text('1 slow'), findsOneWidget);
+      expect(find.text('8.3 ms'), findsNWidgets(2));
+      expect(find.textContaining('CPU'), findsNothing);
+      final graphs = tester
+          .widgetList<CustomPaint>(plots)
+          .map((w) => w.painter as FrameGraph)
+          .toList();
+      expect(graphs, hasLength(2));
+      expect(graphs.first.samples, hasLength(FrameGraph.capacity));
+      expect(graphs.first.samples.sublist(FrameGraph.capacity - 2), [9, 2]);
+      expect(graphs.last.samples.sublist(FrameGraph.capacity - 2), [11, 4]);
+
+      PerfHud.shown.value = true;
+      await tester.pump();
+      expect(fps, findsOneWidget);
+      expect(find.textContaining('CPU'), findsOneWidget);
+      expect(plots, findsNWidgets(2));
+      PerfHud.graphs.value = false;
+      await tester.pump();
+      expect(
+        (tester.widget<CustomPaint>(plots).painter as FrameGraph).samples.last,
+        6,
+      );
+      PerfHud.shown.value = false;
+      await tester.pump();
+      expect(fps, findsNothing);
+    },
+  );
+
+  testWidgets('drag, collapse and resize stay inside the usable screen', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.padding = const FakeViewPadding(top: 32, bottom: 20);
+    addTearDown(tester.view.reset);
+    PerfHud.graphs.value = true;
+    PerfHud.shown.value = true;
+    await tester.runAsync(() => Tweaks.instance.setOn(true));
+    await tester.pumpWidget(app);
+    final panel = find
+        .ancestor(of: fps, matching: find.byType(GestureDetector))
+        .first;
+    final start = tester.getRect(panel);
+    expect(start.bottom, lessThan(760));
+    await tester.drag(panel, const Offset(100, -700));
+    await tester.pump();
+    final dragged = tester.getRect(panel);
+    expect(dragged.top, greaterThanOrEqualTo(32));
+    expect(dragged.top, lessThan(start.top));
+    expect(dragged.right, lessThanOrEqualTo(360));
+    await tester.tap(panel);
+    await tester.pump();
+    expect(plots, findsNothing);
+    expect(tester.getSize(panel).width, lessThan(start.width));
+    tester.view.physicalSize = const Size(240, 440);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 220);
+    await tester.pump();
+    await tester.tap(panel);
+    await tester.pump();
+    expect(plots, findsNWidgets(2));
+    final resized = tester.getRect(panel);
+    expect(resized.top, greaterThanOrEqualTo(32));
+    expect(resized.bottom, lessThanOrEqualTo(220));
+    expect(resized.right, lessThanOrEqualTo(240));
+    await tester.runAsync(() => Tweaks.instance.setOn(false));
+    await tester.pump();
+    expect(fps, findsNothing);
+  });
+}

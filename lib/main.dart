@@ -145,7 +145,7 @@ class CaldoApp extends StatelessWidget {
         ),
       ],
       child: ListenableBuilder(
-        listenable: Listenable.merge([Tweaks.instance, PerfHud.graphs]),
+        listenable: Tweaks.instance,
         // Only what the app as a whole is drawn with: a Consumer here had
         // every switch in Settings rebuild every screen there is.
         builder: (context, _) =>
@@ -169,7 +169,6 @@ class CaldoApp extends StatelessWidget {
               builder: (context, settings, _) => MaterialApp(
                 title: 'Caldo',
                 debugShowCheckedModeBanner: false,
-                showPerformanceOverlay: PerfHud.graphsDrawn,
                 theme: AppTheme.light(settings.accent, look: settings.look),
                 darkTheme: AppTheme.dark(settings.accent, look: settings.look),
                 themeMode: settings.themeMode,

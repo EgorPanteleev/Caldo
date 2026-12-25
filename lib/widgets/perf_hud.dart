@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../theme/tweaks.dart';
+import 'frame_graph.dart';
+
+part 'perf_panel.dart';
 
 /// Settings › Debug's numbers on how hard the app is working: frames a
 /// second against the display's rate, how long frames take to build and to
@@ -22,7 +25,7 @@ class PerfHud extends StatelessWidget {
   /// Whether the numbers are on screen.
   static final shown = ValueNotifier<bool>(false);
 
-  /// Whether Flutter's own frame graphs are (`showPerformanceOverlay`).
+  /// Whether to plot UI and raster times separately.
   static final graphs = ValueNotifier<bool>(false);
 
   /// Whether the graphs are drawn: switched on, and Debug mode on.
@@ -37,10 +40,14 @@ class PerfHud extends StatelessWidget {
     // Always the same Stack, so switching the numbers on or off never
     // remounts the app beneath them.
     return ListenableBuilder(
-      listenable: Listenable.merge([shown, Tweaks.instance]),
+      listenable: Listenable.merge([shown, graphs, Tweaks.instance]),
       builder: (context, _) => Stack(
         fit: StackFit.expand,
-        children: [child, if (shown.value && Tweaks.instance.on) const _Hud()],
+        children: [
+          child,
+          if (graphsDrawn || (shown.value && Tweaks.instance.on))
+            _Hud(numbers: shown.value, graphs: graphsDrawn),
+        ],
       ),
     );
   }
@@ -59,7 +66,10 @@ class PerfReadings {
 }
 
 class _Hud extends StatefulWidget {
-  const _Hud();
+  final bool numbers;
+  final bool graphs;
+
+  const _Hud({required this.numbers, required this.graphs});
 
   @override
   State<_Hud> createState() => _HudState();
@@ -70,9 +80,7 @@ class _HudState extends State<_Hud> {
   late final Timer _timer;
   _Reading? _reading;
 
-  /// Where the box stands, from the top left, once dragged out of the way.
-  /// Until then it stands just above the tab bar: the top is where
-  /// Flutter's own graphs go.
+  bool _collapsed = false;
   Offset? _at;
   final _box = GlobalKey();
 
@@ -84,7 +92,7 @@ class _HudState extends State<_Hud> {
   }
 
   Future<void> _read() async {
-    final reading = await _probe.read();
+    final reading = await _probe.read(system: widget.numbers);
     if (mounted) setState(() => _reading = reading);
   }
 
@@ -97,189 +105,46 @@ class _HudState extends State<_Hud> {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final at = _at;
-    final hz = View.of(context).display.refreshRate;
-    return Positioned(
-      left: at?.dx ?? 8,
-      top: at?.dy,
-      bottom: at == null ? MediaQuery.paddingOf(context).bottom + 100 : null,
-      child: GestureDetector(
-        onPanUpdate: (d) => setState(() {
-          final box = _box.currentContext?.findRenderObject() as RenderBox?;
-          if (box == null) return;
-          final next = (at ?? box.localToGlobal(Offset.zero)) + d.delta;
-          _at = Offset(
-            next.dx.clamp(0, math.max(0, size.width - box.size.width)),
-            next.dy.clamp(0, math.max(0, size.height - box.size.height)),
-          );
-        }),
-        child: RepaintBoundary(
-          key: _box,
-          // No Material above the navigator's builder: without a text
-          // style of its own the text is underlined in yellow.
-          child: DefaultTextStyle(
-            style: const TextStyle(decoration: TextDecoration.none),
-            child: _Box(reading: _reading, hz: hz),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Box extends StatelessWidget {
-  final _Reading? reading;
-  final double hz;
-
-  const _Box({required this.reading, required this.hz});
-
-  static const _green = Color(0xFF7CFF9B);
-  static const _amber = Color(0xFFFFD166);
-  static const _red = Color(0xFFFF6B6B);
-
-  @override
-  Widget build(BuildContext context) {
-    final r = reading;
-    final budget = 1000 / hz;
-    String ms(double v) => v.toStringAsFixed(1);
-    String pc(double? v) => v == null ? '—' : '${v.round()}%';
-    String mb(int? bytes) => bytes == null
-        ? '—'
-        : bytes >= 1 << 30
-        ? '${(bytes / (1 << 30)).toStringAsFixed(1)}G'
-        : '${(bytes / (1 << 20)).round()}M';
-    // A frame over the display's budget is a frame dropped.
-    Color over(double v) => v > budget
-        ? _red
-        : v > budget * 0.75
-        ? _amber
-        : _green;
-
-    final lines = <InlineSpan>[];
-    void line(List<(String, Color)> parts) {
-      if (lines.isNotEmpty) lines.add(const TextSpan(text: '\n'));
-      for (final (text, colour) in parts) {
-        lines.add(
-          TextSpan(
-            text: text,
-            style: TextStyle(color: colour),
-          ),
-        );
-      }
-    }
-
-    if (r == null) {
-      line([('reading…', _green)]);
-    } else {
-      final f = r.frames;
-      line([
-        ('${r.fps.toString().padLeft(3)} fps', _green),
-        (' / ${hz.round()} Hz', _green),
-        ('  slow ${f.janky}', f.janky > 0 ? _red : _green),
-        ('  (${r.jankSince} all)', _green),
-      ]);
-      line([
-        ('tickers ${r.tickers}', r.tickers > 0 ? _amber : _green),
-        ('  ${r.threads ?? '—'} threads', _green),
-      ]);
-      if (f.count == 0) {
-        line([('build   —      raster   —', _green)]);
-      } else {
-        line([
-          ('build ', _green),
-          (ms(f.buildAvg), over(f.buildAvg)),
-          ('/', _green),
-          (ms(f.buildMax), over(f.buildMax)),
-          ('  raster ', _green),
-          (ms(f.rasterAvg), over(f.rasterAvg)),
-          ('/', _green),
-          (ms(f.rasterMax), over(f.rasterMax)),
-          (' ms', _green),
-        ]);
-      }
-      line([
-        ('cpu ${pc(r.cpu)}', _green),
-        ('  ui ${pc(r.ui)}', _green),
-        ('  raster ${pc(r.raster)}', _green),
-        ('  ${r.cores}c', _green),
-      ]);
-      line([
-        ('gpu ${pc(r.gpu)}', _green),
-        ('  mem ${mb(r.rss)}', _green),
-        ('  free ${mb(r.available)}', _green),
-        if (r.temp != null) ('  ${r.temp!.toStringAsFixed(0)}°C', _green),
-      ]);
-    }
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: const Color(0xD9000000),
-        borderRadius: BorderRadius.circular(6),
-      ),
+    final padding =
+        MediaQuery.paddingOf(context) +
+        MediaQuery.viewInsetsOf(context) +
+        const EdgeInsets.all(10);
+    final rate = View.of(context).display.refreshRate;
+    return Positioned.fill(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(6, 4, 6, 5),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text.rich(
-              TextSpan(children: lines),
-              style: const TextStyle(
-                fontSize: 10,
-                height: 1.3,
-                fontFamily: 'monospace',
-                fontFeatures: [FontFeature.tabularFigures()],
+        padding: padding,
+        child: CustomSingleChildLayout(
+          delegate: _Placement(_at),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _collapsed = !_collapsed),
+            onPanUpdate: (d) {
+              final box = _box.currentContext?.findRenderObject() as RenderBox?;
+              if (box == null) return;
+              final origin = box.localToGlobal(Offset.zero) - padding.topLeft;
+              setState(() => _at = origin + d.delta);
+            },
+            child: RepaintBoundary(
+              key: _box,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: _Panel(
+                    reading: _reading,
+                    hz: rate > 0 ? rate : 60,
+                    numbers: widget.numbers,
+                    graphs: widget.graphs,
+                    collapsed: _collapsed,
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 3),
-            // The last frames' total time, bar by bar, against the budget.
-            CustomPaint(
-              size: const Size(200, 22),
-              painter: _Bars(totals: r?.recent ?? const [], budget: budget),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
-}
-
-/// The last frames as bars, tallest at twice the budget; the budget is the
-/// line across.
-class _Bars extends CustomPainter {
-  final List<double> totals;
-  final double budget;
-
-  _Bars({required this.totals, required this.budget});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final ceiling = budget * 2;
-    final width = size.width / _Probe.kept;
-    final paint = Paint();
-    for (var i = 0; i < totals.length; i++) {
-      final v = totals[i];
-      final h = size.height * math.min(1.0, v / ceiling);
-      paint.color = v > budget ? _Box._red : _Box._green.withValues(alpha: 0.7);
-      final x = size.width - (totals.length - i) * width;
-      canvas.drawRect(
-        Rect.fromLTWH(x, size.height - h, math.max(1, width - 0.5), h),
-        paint,
-      );
-    }
-    final y = size.height - size.height * (budget / ceiling);
-    canvas.drawLine(
-      Offset(0, y),
-      Offset(size.width, y),
-      Paint()
-        ..color = const Color(0x99FFFFFF)
-        ..strokeWidth = 0.5,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_Bars old) => true;
 }
 
 /// One second's worth of numbers.
@@ -291,7 +156,7 @@ class _Reading {
   final int tickers;
   final _FrameStats frames;
   final int jankSince;
-  final List<double> recent;
+  final List<FrameTiming> recent;
 
   /// Of one core, as `top` counts: two busy cores are 200%.
   final double? cpu;
@@ -322,7 +187,7 @@ class _Reading {
   });
 
   /// Rounded to what is worth reading; frame by frame times are logged
-  /// apart, so the bars are left out.
+  /// apart, so the graphs are left out.
   Map<String, Object?> toJson() {
     double? one(double? v) => v == null ? null : (v * 10).round() / 10;
     return {
@@ -365,16 +230,13 @@ class _FrameStats {
 /// system won't let an app read (most GPUs on Android, often temperatures)
 /// comes back null and shows as a dash.
 class _Probe {
-  /// How many frames the bars keep.
-  static const kept = 90;
-
   /// The engine hands timings over in batches — in release, about once a
   /// second — so the times shown are of the frames reported in the last
   /// two seconds, not of exactly the last one.
   static const _window = Duration(seconds: 2);
 
   final _timings = <(DateTime, FrameTiming)>[];
-  final _recent = <double>[];
+  final _recent = <FrameTiming>[];
   int _jankSince = 0;
   double _budgetMs = 1000 / 60;
 
@@ -385,6 +247,7 @@ class _Probe {
   List<String>? _thermal;
 
   void start() {
+    _updateBudget();
     SchedulerBinding.instance.addTimingsCallback(_onTimings);
     _countFrames();
     _framesSeen = _frames;
@@ -412,28 +275,33 @@ class _Probe {
     final now = DateTime.now();
     for (final t in timings) {
       _timings.add((now, t));
-      final total = t.totalSpan.inMicroseconds / 1000;
-      _recent.add(total);
+      _recent.add(t);
       if (_overBudget(t)) _jankSince++;
     }
-    if (_recent.length > kept) _recent.removeRange(0, _recent.length - kept);
+    if (_recent.length > FrameGraph.capacity) {
+      _recent.removeRange(0, _recent.length - FrameGraph.capacity);
+    }
   }
 
   bool _overBudget(FrameTiming t) =>
       t.buildDuration.inMicroseconds / 1000 > _budgetMs ||
       t.rasterDuration.inMicroseconds / 1000 > _budgetMs;
 
-  Future<_Reading> read() async {
-    final display = SchedulerBinding.instance.platformDispatcher.displays;
-    if (display.isNotEmpty && display.first.refreshRate > 0) {
-      _budgetMs = 1000 / display.first.refreshRate;
-    }
+  void _updateBudget() {
+    final dispatcher = SchedulerBinding.instance.platformDispatcher;
+    final view = dispatcher.implicitView ?? dispatcher.views.firstOrNull;
+    final hz = view?.display.refreshRate ?? 0;
+    _budgetMs = 1000 / (hz > 0 ? hz : 60);
+  }
+
+  Future<_Reading> read({bool system = true}) async {
+    _updateBudget();
     final now = DateTime.now();
     _timings.removeWhere((e) => now.difference(e.$1) > _window);
     final fps = _frames - _framesSeen;
     _framesSeen = _frames;
 
-    final ticks = await _readTicks();
+    final ticks = system ? await _readTicks() : null;
     double? cpu, ui, raster;
     final last = _lastTicks, lastAt = _lastAt;
     if (ticks != null && last != null && lastAt != null) {
@@ -459,11 +327,11 @@ class _Probe {
       ui: ui,
       raster: raster,
       cores: Platform.numberOfProcessors,
-      gpu: await _readGpu(),
-      rss: ProcessInfo.currentRss,
-      available: await _readAvailable(),
+      gpu: system ? await _readGpu() : null,
+      rss: system ? ProcessInfo.currentRss : null,
+      available: system ? await _readAvailable() : null,
       threads: ticks?.threads,
-      temp: await _readTemp(),
+      temp: system ? await _readTemp() : null,
     );
   }
 
