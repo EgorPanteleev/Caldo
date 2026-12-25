@@ -9,6 +9,7 @@ import 'chat_cache.dart';
 import 'package:caldo_worker/services/chat_files.dart';
 import 'chat_line.dart' show chatBroadcastPayload;
 import 'chat_photos.dart';
+import 'local_chat.dart';
 
 /// A chat's items, read from the newest page back and kept up by realtime; and the
 /// words of an answer as they are written, heard on the chat's private
@@ -105,6 +106,7 @@ class TalkFeed extends ChangeNotifier {
   final usage = ValueNotifier<ChatUsage?>(null);
 
   RealtimeChannel? _rows;
+  VoidCallback? _detachLocal;
 
   /// Whether realtime is bringing [_rows]' changes as they happen.
   bool _heard = false;
@@ -209,6 +211,7 @@ class TalkFeed extends ChangeNotifier {
     RealtimeChannel line,
     VoidCallback release, {
     required Future<void> Function() photoReady,
+    LocalChat? local,
     bool hasUnread = false,
     bool held = false,
     Future<void>? showHistoryAfter,
@@ -298,6 +301,9 @@ class TalkFeed extends ChangeNotifier {
         .subscribe(
           (status, _) => _heard = status == RealtimeSubscribeStatus.subscribed,
         );
+    _detachLocal = local?.listen((output) {
+      if (output['delta'] case final Map<String, dynamic> delta) _piece(delta);
+    });
     line
         .onBroadcast(event: 'delta', callback: _piece)
         .onBroadcast(
@@ -970,7 +976,10 @@ class TalkFeed extends ChangeNotifier {
     final id = p['id'], at = p['at'], text = p['text'];
     if (id is! String || at is! int || text is! String) return;
     if (_deleted.contains(id)) return;
+    // TLS and Realtime carry the same offsets. Only repaint a new suffix.
+    final previous = _transcript.pieces;
     _transcript.piece(id, at, text);
+    if (identical(previous, _transcript.pieces)) return;
     if (_transcript.pieces.containsKey(id)) _openingLive?.add(id);
     _showPieces();
   }
@@ -1005,6 +1014,7 @@ class TalkFeed extends ChangeNotifier {
     }
     final rows = _rows;
     if (rows != null) unawaited(_client?.removeChannel(rows));
+    _detachLocal?.call();
     _release?.call();
     pieces.dispose();
     state.dispose();
