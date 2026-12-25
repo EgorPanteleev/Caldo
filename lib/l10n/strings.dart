@@ -457,6 +457,7 @@ class S {
       _fill('chatAwayHint', {'name': name, 'when': when});
   String chatAwaySent(String name) => _fill('chatAwaySent', {'name': name});
   String get chatRetrySend => _word('chatRetrySend');
+  String get chatUnconfirmed => _word('chatUnconfirmed');
   String get chatSendFailed => _word('chatSendFailed');
   String get chatSending => _word('chatSending');
   String chatUploading(int current, int total) =>

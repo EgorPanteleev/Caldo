@@ -285,6 +285,8 @@ class ChatSendQueue {
     void Function(String)? onLocalMessage,
     PrepareChatFiles? prepare,
     void Function(Map<String, dynamic>)? broadcast,
+    // True for a local receipt, false after enqueueing in the cloud.
+    Future<bool> Function(ChatInput, Future<void> Function())? deliver,
   }) {
     final ChatInput(:chat, :kind, :key, :data, :cols, :rows, :files) = input;
     final client = currentClient()!;
@@ -340,6 +342,7 @@ class ChatSendQueue {
       }
       final payload = keys?.toString() ?? data;
       _Files sentFiles;
+      var local = false;
       try {
         await ready(chat);
         if (!active()) throw StateError('The account changed.');
@@ -351,17 +354,25 @@ class ChatSendQueue {
                 _changes.value++;
               });
         if (!active()) throw StateError('The account changed.');
-        await SupabaseChats(client).enqueue(
-          ChatInput(
-            chat: chat,
-            kind: kind,
-            key: key,
-            data: payload,
-            cols: cols,
-            rows: rows,
-            files: sentFiles,
-          ),
+        final command = ChatInput(
+          chat: chat,
+          kind: kind,
+          key: key,
+          data: payload,
+          cols: cols,
+          rows: rows,
+          files: sentFiles,
         );
+        Future<void> enqueue() async {
+          if (!active()) throw StateError('The account changed.');
+          await SupabaseChats(client).enqueue(command);
+        }
+
+        if (deliver == null) {
+          await enqueue();
+        } else {
+          local = await deliver(command, enqueue);
+        }
       } catch (_) {
         if (showStatus) _retireTurn(owner, key);
         if (line != null) {
@@ -400,12 +411,13 @@ class ChatSendQueue {
           acknowledge(chat, key);
         } else {
           line.files = sentFiles;
-          line.queued = true;
+          line.queued = !local;
           for (final feed in feeds) {
             line.show(feed, key);
           }
         }
       }
+      if (local) return;
       broadcast?.call({
         'kind': kind,
         'data': payload,
