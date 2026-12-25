@@ -2047,7 +2047,13 @@ class _ChatScreenState extends State<ChatScreen> {
                                     // no longer show the limit spent once it resets.
                                     usage: talk.usage.value ?? chat.usage,
                                     replyAction: canReply
-                                        ? (item) {
+                                        ? (item, run) {
+                                            if (run != null) {
+                                              return () => _replyTo(
+                                                item,
+                                                ToolSummary(s, run).text,
+                                              );
+                                            }
                                             if (heldTalk &&
                                                 item.id ==
                                                     'u${Wire.openingKey}') {

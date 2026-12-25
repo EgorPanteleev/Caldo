@@ -87,7 +87,7 @@ class TalkView extends StatefulWidget {
   final List<TalkMark> marks;
 
   /// The composer action for a swipe on this message, when it can be quoted.
-  final VoidCallback? Function(ChatItem item)? replyAction;
+  final VoidCallback? Function(ChatItem item, TranscriptRun? run)? replyAction;
 
   /// Opens the actions for a message.
   final void Function(ChatItem item, MessageTap tap, bool read)? onMessage;
@@ -146,6 +146,7 @@ class TalkViewState extends State<TalkView>
   final _openRuns = <String>{};
   final _shutRuns = <String>{};
   final _runMotion = <String, _RunMotion>{};
+  final _runPulls = <String, _RunPull>{};
   late final _sendMotion = AnimationController(vsync: this, value: 1);
 
   /// Last item read across devices when this chat opened, if marked.
@@ -1020,13 +1021,7 @@ class TalkViewState extends State<TalkView>
     if (layout.hidden(i) && motion == null) {
       return SizedBox.shrink(key: ValueKey(item.id));
     }
-    final content = _itemTile(list, i, live, stamp);
-    Widget tile = run == null
-        ? _TranscriptColumn(
-            halfPane: TranscriptLayout.isMessage(item),
-            child: content,
-          )
-        : content;
+    Widget tile = _itemTile(list, i, live, stamp);
     if (_messageBand(i)) {
       final source = run?.items.first ?? item;
       final picked = widget.selected.contains(source.id);
@@ -1206,13 +1201,12 @@ class TalkViewState extends State<TalkView>
               )
             : tool,
       );
-      return _TranscriptColumn(
-        halfPane: !revealing,
-        child: _Spaced(
+      return Padding(
+        padding: EdgeInsets.only(
           top: first ? (group.first ? top : joinedTop) : 0,
           bottom: last ? bottom : 0,
-          child: _messageRow(source, i, part),
         ),
+        child: _messageRow(source, i, part, halfPane: !revealing),
       );
     }
     if (_photoFiles(item) case final files?) {
@@ -1230,14 +1224,16 @@ class TalkViewState extends State<TalkView>
         holdForMenu: !_canSelect(item),
         onActions: _messageActions(item, i),
       );
-      return _Spaced(
+      return Padding(
         key: ValueKey(item.id),
-        top: !group.first
-            ? joinedTop
-            : split
-            ? 4
-            : (above == null ? 0 : 8),
-        bottom: bottom,
+        padding: EdgeInsets.only(
+          top: !group.first
+              ? joinedTop
+              : split
+              ? 4
+              : (above == null ? 0 : 8),
+          bottom: bottom,
+        ),
         child: _messageRow(
           item,
           i,
@@ -1263,14 +1259,16 @@ class TalkViewState extends State<TalkView>
             onActions: _messageActions(item, i),
           )
         : _shown(item, i, live, group: group);
-    return _Spaced(
+    return Padding(
       key: ValueKey(item.id),
-      top: !group.first
-          ? joinedTop
-          : close
-          ? 4
-          : top,
-      bottom: bottom,
+      padding: EdgeInsets.only(
+        top: !group.first
+            ? joinedTop
+            : close
+            ? 4
+            : top,
+        bottom: bottom,
+      ),
       child: _messageRow(
         item,
         i,
@@ -1322,28 +1320,43 @@ class TalkViewState extends State<TalkView>
       ? (tap) => widget.onMessage!(item, tap, _layout.answered(i))
       : null;
 
-  Widget _messageRow(ChatItem item, int i, Widget message) {
+  Widget _messageRow(
+    ChatItem item,
+    int i,
+    Widget message, {
+    bool halfPane = true,
+  }) {
+    final run = _layout.runOf[i];
+    final canSwipe = run != null || TranscriptLayout.isMessage(item);
+    // Keep the entire row touchable, including the gutters and the space
+    // beside a narrow bubble. Leave reactions outside the swipe.
+    Widget column(Widget child) => _TranscriptColumn(
+      halfPane: canSwipe && halfPane,
+      child: _Spaced(top: 0, child: child),
+    );
+
     // Claim a hold on the bubble before the transcript's SelectionArea.
     // Once selecting, the whole row handles both taps and holds.
-    Widget bubble = message;
-    final run = _layout.runOf[i];
-    if (run != null || TranscriptLayout.isMessage(item)) {
-      final selecting = widget.selected.isNotEmpty;
-      bubble = GestureDetector(
-        onLongPress: selecting ? null : _toggleAction(item),
-        child: message,
-      );
-      if (run == null) {
-        bubble = _SwipeReply(
-          onReply: selecting ? null : widget.replyAction?.call(item),
-          child: bubble,
-        );
-      }
-    }
+    final selecting = widget.selected.isNotEmpty;
+    final bubble = canSwipe
+        ? _SwipeReply(
+            key: ValueKey(run?.id),
+            run: run == null ? null : (view: this, id: run.id),
+            onReply: selecting ? null : widget.replyAction?.call(item, run),
+            child: column(
+              GestureDetector(
+                onLongPress: selecting ? null : _toggleAction(item),
+                child: message,
+              ),
+            ),
+          )
+        : column(message);
     final sender = item.body['sender'];
     final right = item.kind == 'user' && sender is! Map;
     final reaction = item.reaction?.emoji;
-    final chip = reaction == null ? null : _reaction(item, i, reaction, right);
+    final chip = reaction == null
+        ? null
+        : column(_reaction(item, i, reaction, right));
     if (!_messageBand(i)) {
       return _withReaction(bubble, chip);
     }
@@ -1386,7 +1399,7 @@ class TalkViewState extends State<TalkView>
                     // Keep the ring centred 20pt from the left edge
                     // and 18pt above the bubble foot, clear of reactions.
                     left:
-                        4 - MessageCheck.diameter / 2 - dx - 32 * (1 - amount),
+                        20 - MessageCheck.diameter / 2 - dx - 32 * (1 - amount),
                     bottom: run == null ? 18 - MessageCheck.diameter / 2 : null,
                     top: run == null ? null : 22 - MessageCheck.diameter / 2,
                     child: MessageCheck(
@@ -1696,26 +1709,56 @@ class _TranscriptColumn extends StatelessWidget {
 
 class _Spaced extends StatelessWidget {
   final double top;
-  final double bottom;
   final Widget child;
 
-  const _Spaced({
-    super.key,
-    required this.top,
-    this.bottom = 0,
-    required this.child,
-  });
+  const _Spaced({required this.top, required this.child});
 
   @override
   Widget build(BuildContext context) =>
-      Padding(padding: EdgeInsets.fromLTRB(16, top, 16, bottom), child: child);
+      Padding(padding: EdgeInsets.fromLTRB(16, top, 16, 0), child: child);
+}
+
+// An expanded run is one bubble spread across lazy rows. Move its mounted
+// parts together and draw a single arrow in the row containing their centre.
+class _RunPull extends AnimationController {
+  final rows = <BuildContext>{};
+  BuildContext? arrow;
+  double? top;
+
+  _RunPull({required super.vsync, required super.upperBound});
+
+  void centreArrow() {
+    final bounds = <BuildContext, Rect>{};
+    for (final row in rows) {
+      final box = row.findRenderObject()! as RenderBox;
+      if (!box.attached || !box.hasSize || box.size.isEmpty) continue;
+      bounds[row] = box.localToGlobal(Offset.zero) & box.size;
+    }
+    if (bounds.isEmpty) return;
+    final middle = bounds.values
+        .reduce((a, b) => a.expandToInclude(b))
+        .center
+        .dy;
+    final host = bounds.entries.firstWhere(
+      (e) => e.value.bottom >= middle && e.value.top <= middle,
+      orElse: () => bounds.entries.first,
+    );
+    arrow = host.key;
+    top = middle - host.value.top - 12;
+  }
 }
 
 class _SwipeReply extends StatefulWidget {
+  final ({TalkViewState view, String id})? run;
   final VoidCallback? onReply;
   final Widget child;
 
-  const _SwipeReply({required this.onReply, required this.child});
+  const _SwipeReply({
+    super.key,
+    required this.run,
+    required this.onReply,
+    required this.child,
+  });
 
   @override
   State<_SwipeReply> createState() => _SwipeReplyState();
@@ -1728,12 +1771,21 @@ class _SwipeReplyState extends State<_SwipeReply>
   static const _stretch = 24.0;
   late final AnimationController _pull;
   Offset? _start;
-  double? _iconTop;
+  bool _didVibrate = false;
 
   @override
   void initState() {
     super.initState();
-    _pull = AnimationController(vsync: this, upperBound: _reveal + _stretch);
+    const limit = _reveal + _stretch;
+    final run = widget.run;
+    if (run == null) {
+      _pull = AnimationController(vsync: this, upperBound: limit);
+    } else {
+      _pull = run.view._runPulls.putIfAbsent(
+        run.id,
+        () => _RunPull(vsync: run.view, upperBound: limit),
+      )..rows.add(context);
+    }
   }
 
   @override
@@ -1744,13 +1796,26 @@ class _SwipeReplyState extends State<_SwipeReply>
 
   @override
   void dispose() {
-    _pull.dispose();
+    final pull = _pull;
+    if (pull is _RunPull) {
+      pull.rows.remove(context);
+      if (pull.rows.isEmpty) {
+        final run = widget.run!;
+        run.view._runPulls.remove(run.id);
+        pull.dispose();
+      } else {
+        if (pull.arrow == context) pull.arrow = null;
+        if (_start != null && pull.value > 0) pull.animateTo(0);
+      }
+    } else {
+      pull.dispose();
+    }
     super.dispose();
   }
 
   void _update(DragUpdateDetails details) {
     final start = _start;
-    if (start == null || MediaQuery.disableAnimationsOf(context)) return;
+    if (start == null) return;
     final travel = start - details.globalPosition;
     final slop = computeHitSlop(
       details.kind ?? PointerDeviceKind.touch,
@@ -1759,6 +1824,11 @@ class _SwipeReplyState extends State<_SwipeReply>
     // Follow the finger until the arrow is visible, then ease into resistance.
     final pull = max(0.0, travel.dx - slop);
     final extra = pull - _reveal;
+    if (extra >= 0 && !_didVibrate) {
+      _didVibrate = true;
+      unawaited(HapticFeedback.selectionClick());
+    }
+    if (MediaQuery.disableAnimationsOf(context)) return;
     _pull.value = extra <= 0
         ? pull
         : _reveal + _stretch * extra / (_stretch + extra);
@@ -1786,7 +1856,6 @@ class _SwipeReplyState extends State<_SwipeReply>
     if (reply != null &&
         (travel.dx >= _commitDistance || flick) &&
         travel.dx > travel.dy.abs()) {
-      unawaited(HapticFeedback.selectionClick());
       reply();
     }
   }
@@ -1796,6 +1865,7 @@ class _SwipeReplyState extends State<_SwipeReply>
     // Flutter ends an accepted drag even when its pointer is cancelled.
     onPointerCancel: (_) => _settle(),
     child: RawGestureDetector(
+      behavior: HitTestBehavior.opaque,
       excludeFromSemantics: true,
       gestures: {
         if (widget.onReply != null)
@@ -1807,12 +1877,12 @@ class _SwipeReplyState extends State<_SwipeReply>
               ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context)
               ..onStart = (details) {
                 _pull.stop();
+                if (_pull case final _RunPull run) {
+                  run.duration = controlMotionOf(context);
+                  run.centreArrow();
+                }
                 _start = details.globalPosition;
-                // The middle of a long reply can be off screen.
-                final height = context.size!.height;
-                _iconTop = height > 64
-                    ? (details.localPosition.dy - 12).clamp(0.0, height - 24)
-                    : null;
+                _didVibrate = false;
               }
               ..onUpdate = _update
               ..onEnd = _end
@@ -1824,16 +1894,17 @@ class _SwipeReplyState extends State<_SwipeReply>
         child: widget.child,
         builder: (context, child) {
           final pull = _pull.value;
+          final run = _pull is _RunPull ? _pull : null;
           return Stack(
             alignment: Alignment.centerRight,
             fit: StackFit.passthrough,
             clipBehavior: Clip.none,
             children: [
               Transform.translate(offset: Offset(-pull, 0), child: child),
-              if (pull > 0)
+              if (pull > 0 && (run == null || run.arrow == this.context))
                 Positioned(
-                  top: _iconTop,
-                  right: (pull - 24) / 2,
+                  top: run?.top,
+                  right: 16 + (pull - 24) / 2,
                   child: ExcludeSemantics(
                     child: Transform.scale(
                       scale: min(1.0, pull / _reveal),
