@@ -43,8 +43,20 @@ class ChatListSource {
     project: page.project,
   );
 
-  Future<List<ChatListRow>> readHistory(List<String> ids) => _chats.readList(
-    _chatColumns,
+  Future<PostgrestList> _read(
+    Future<PostgrestList> Function(PostgrestFilterBuilder<PostgrestList>) query,
+  ) async {
+    try {
+      return await _chats.readList('$_chatColumns, read_seq', query);
+    } on PostgrestException catch (error) {
+      if (error.code != '42703' || !error.message.contains('read_seq')) {
+        rethrow;
+      }
+      return _chats.readList(_chatColumns, query);
+    }
+  }
+
+  Future<List<ChatListRow>> readHistory(List<String> ids) => _read(
     (query) async =>
         query.inFilter('id', ids).limit(1, referencedTable: 'chat_pulls'),
   );
@@ -55,7 +67,7 @@ class ChatListSource {
     ChatListKey? until,
     bool open = false,
     String? project,
-  }) => _chats.readList(_chatColumns, (rows) async {
+  }) => _read((rows) async {
     var query = rows;
     if (open) query = query.not('state', 'in', '(ended,failed)');
     if (project != null) query = query.eq('project_id', project);

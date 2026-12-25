@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:caldo/services/agents.dart';
+import 'package:caldo/services/chat_list_source.dart';
 import 'package:caldo/services/chat_unread.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -9,12 +10,14 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase/supabase.dart';
 
-Chat _chat(String id, {String at = '2026-11-25T10:00:00Z'}) => Chat.fromJson({
-  'id': id,
-  'agent': 'codex',
-  'state': 'finished',
-  'updated_at': at,
-});
+Chat _chat(String id, {int? seq, String at = '2026-11-25T10:00:00Z'}) =>
+    Chat.fromJson({
+      'id': id,
+      'read_seq': seq,
+      'agent': 'codex',
+      'state': 'finished',
+      'updated_at': at,
+    });
 
 SupabaseClient _client(Future<http.Response> Function(http.Request) reply) =>
     SupabaseClient(
@@ -27,6 +30,19 @@ SupabaseClient _client(Future<http.Response> Function(http.Request) reply) =>
 List<Map<String, dynamic>> _anchors(http.Request request) =>
     ((jsonDecode(request.body) as Map)['p_anchors'] as List)
         .cast<Map<String, dynamic>>();
+
+Future<void> _signIn(SupabaseClient client, [String user = 'me']) async {
+  await client.auth.recoverSession(
+    jsonEncode({
+      'access_token': 'token',
+      'token_type': 'bearer',
+      'user': {'id': user},
+    }),
+  );
+}
+
+http.Response _reply(http.Request request, Object value) =>
+    http.Response(jsonEncode(value), 200, request: request);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -114,7 +130,7 @@ void main() {
 
     expect(unread.of('c0'), 1);
     expect(unread.of('c1'), 3);
-    expect((await ChatUnread.seenOf('c0')).seq, 20);
+    expect((await unread.seen('c0')).seq, 20);
   });
 
   test(
@@ -167,6 +183,155 @@ void main() {
       expect(unread.of('other'), 1);
     },
   );
+
+  test(
+    'a second device moves the badge and opening point without activity',
+    () async {
+      final anchors = <Map<String, dynamic>>[];
+      final writes = <List>[];
+      final counting = Completer<void>();
+      final reply = Completer<void>();
+      final client = _client((request) async {
+        if (request.url.path.endsWith('/sync_chat_reads')) {
+          final body = jsonDecode(request.body) as Map;
+          writes.add(body['p_reads'] as List);
+          return _reply(request, {'since': body['p_since'], 'reads': {}});
+        }
+        final anchor = _anchors(request).single;
+        anchors.add(anchor);
+        if (anchors.length == 1) {
+          counting.complete();
+          await reply.future;
+        }
+        return _reply(request, [
+          {'chat_id': 'a', 'unread': 12 - (anchor['after_seq'] as int)},
+        ]);
+      });
+      addTearDown(client.dispose);
+      await _signIn(client);
+      final unread = ChatUnread();
+      final pending = unread.update(client, [_chat('a', seq: 4)]);
+      await counting.future;
+      final next = _chat('a', seq: 10);
+      await unread.update(client, [next], changed: {'a': next});
+      reply.complete();
+      await pending;
+      await pumpEventQueue();
+      expect(anchors.map((a) => a['after_seq']), [4, 10]);
+      expect(unread.of('a'), 2);
+      expect(unread.knownSeen('a')?.seq, 10);
+
+      // Closing an older view and receiving an older snapshot cannot rewind.
+      await unread.read('a', 8, left: 4);
+      await unread.update(client, [_chat('a', seq: 6)]);
+      expect(unread.of('a'), 2);
+      expect(unread.knownSeen('a')?.seq, 10);
+      expect(writes, [isEmpty]);
+      expect(anchors, hasLength(2));
+    },
+  );
+
+  test(
+    'import local progress and retry a failed advance after restart',
+    () async {
+      final writes = <Map>[];
+      final client = _client((request) async {
+        if (!request.url.path.endsWith('/sync_chat_reads')) {
+          return _reply(request, [
+            {'chat_id': 'c0', 'unread': 3},
+          ]);
+        }
+        final body = jsonDecode(request.body) as Map;
+        writes.add(body);
+        if (writes.length == 2) throw http.ClientException('offline');
+        return _reply(request, {
+          'since': body['p_since'],
+          'reads': {'c0': writes.length == 1 ? 17 : 22},
+        });
+      });
+      addTearDown(client.dispose);
+      await _signIn(client);
+      final unread = ChatUnread();
+      await unread.update(client, [_chat('c0', seq: -1)]);
+      await pumpEventQueue();
+      await unread.read('c0', 20);
+      await pumpEventQueue();
+      expect(unread.of('c0'), 0);
+      final again = ChatUnread();
+      await again.update(client, [_chat('c0', seq: 17)]);
+      await pumpEventQueue();
+      expect(writes.map((w) => w['p_user']), everyElement('me'));
+      expect(writes.map((w) => (w['p_reads'] as List).single), [
+        {'chat_id': 'c0', 'seq': 17},
+        {'chat_id': 'c0', 'seq': 20},
+        {'chat_id': 'c0', 'seq': 20},
+      ]);
+      expect(again.knownSeen('c0')?.seq, 22);
+    },
+  );
+
+  test(
+    'unopened chats use the account start and a late reply stays scoped',
+    () async {
+      final anchors = <Map<String, dynamic>>[];
+      final first = Completer<void>();
+      final client = _client((request) async {
+        if (request.url.path.endsWith('/sync_chat_reads')) {
+          final body = jsonDecode(request.body) as Map;
+          if ((body['p_reads'] as List).isNotEmpty) await first.future;
+          return _reply(request, {
+            'since': '2026-10-12T00:00:00Z',
+            'reads': {'a': 70},
+          });
+        }
+        anchors.addAll(_anchors(request));
+        return _reply(request, [
+          {'chat_id': 'a', 'unread': 2},
+        ]);
+      });
+      addTearDown(client.dispose);
+      await _signIn(client);
+      final unread = ChatUnread();
+      await unread.update(client, [_chat('a', seq: -1)]);
+      await pumpEventQueue();
+      expect(anchors.last['after_at'], '2026-10-12T00:00:00.000Z');
+      expect(unread.knownSeen('a')?.since, DateTime.utc(2026, 10, 12));
+      await unread.read('a', 45);
+      await _signIn(client, 'other');
+      unread.bind(client);
+      first.complete();
+      await pumpEventQueue();
+      expect((await unread.seen('a')).seq, isNull);
+      expect(unread.of('a'), 0);
+      await _signIn(client);
+      unread.bind(client);
+      expect((await unread.seen('a')).seq, 45);
+    },
+  );
+
+  test('a server without read_seq can still list chats', () async {
+    final columns = <String>[];
+    final client = _client((request) async {
+      final select = request.url.queryParameters['select']!;
+      columns.add(select);
+      if (select.contains('read_seq')) {
+        return http.Response(
+          '{"code":"42703","message":"column chats.read_seq does not exist"}',
+          400,
+          request: request,
+        );
+      }
+      return _reply(request, [
+        {'id': 'a'},
+      ]);
+    });
+    addTearDown(client.dispose);
+    final rows = await ChatListSource(client).readHead();
+    expect(rows.recent.single['id'], 'a');
+    expect(columns, hasLength(2));
+    expect(columns.first, contains('read_seq'));
+    expect(columns.last, isNot(contains('read_seq')));
+  });
 
   test('an old server falls back to the same per-chat anchors', () async {
     final asked = <Uri>[];

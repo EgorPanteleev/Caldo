@@ -160,6 +160,9 @@ class Chat {
   final String? session;
   final DateTime updatedAt;
 
+  /// Furthest read on the account, -1 before opening, absent on old servers.
+  final int? readSeq;
+
   /// When it was begun; null from a row read without it. A subchat is
   /// shown begun at this time in its parent's talk.
   final DateTime? createdAt;
@@ -209,6 +212,7 @@ class Chat {
     required this.agent,
     required this.state,
     required this.updatedAt,
+    this.readSeq,
     this.createdAt,
     this.workerId,
     this.title = '',
@@ -323,6 +327,7 @@ class Chat {
         rows: c.rows,
         session: c.session,
         updatedAt: c.updatedAt,
+        readSeq: c.readSeq,
         createdAt: c.createdAt,
         inChat: toChat,
         usage: c.usage,
@@ -364,6 +369,7 @@ class Chat {
         rows: c.rows,
         session: c.session,
         updatedAt: c.updatedAt,
+        readSeq: c.readSeq,
         createdAt: c.createdAt,
         inChat: c.inChat,
         usage: c.usage,
@@ -405,6 +411,7 @@ class Chat {
         rows: c.rows,
         session: c.session,
         updatedAt: c.updatedAt,
+        readSeq: c.readSeq,
         createdAt: c.createdAt,
         inChat: c.inChat,
         usage: c.usage,
@@ -463,6 +470,7 @@ class Chat {
       rows: json['rows'] as int? ?? 24,
       session: json['session'] as String?,
       updatedAt: DateTime.parse(json['updated_at'] as String).toLocal(),
+      readSeq: json['read_seq'] as int?,
       createdAt: switch (json['created_at']) {
         final String at => DateTime.parse(at).toLocal(),
         _ => null,
@@ -635,7 +643,7 @@ class Agents extends ChangeNotifier {
   bool get recheckingWorkers => _checkingWorkers;
   int _loadRevision = 0;
 
-  /// How much of each chat is unread on this device, for the list.
+  /// How much of each chat is unread on this account, for the list.
   final unread = ChatUnread();
 
   final _drafts = <String, ValueNotifier<String>>{};
@@ -1044,6 +1052,7 @@ class Agents extends ChangeNotifier {
       }
       _listClient = client;
       _listAccount = account;
+      unread.bind(client);
       _history = ChatListHistory();
       _cacheListRead = null;
       _cacheListLoaded = false;
