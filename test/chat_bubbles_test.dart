@@ -366,7 +366,7 @@ void main() {
     expect(reads, ['first:chat/photo.jpg', 'second:chat/photo.jpg']);
   });
 
-  testWidgets('a tool bubble stays rounded across rows as it folds', (
+  testWidgets('a phone tool bubble keeps its width and corners as it folds', (
     tester,
   ) async {
     final feed = TalkFeed.held('tools', [
@@ -375,6 +375,7 @@ void main() {
           id: 'tool$i',
           seq: i,
           kind: 'tool',
+          at: DateTime(2026, 12, 26, 0, 19),
           body: {'name': 'Shell', 'line': 'Command $i', 'done': true},
         ),
       const ChatItem(
@@ -401,8 +402,14 @@ void main() {
     Finder frame(Finder child) =>
         find.ancestor(of: child, matching: find.byType(ChatBubbleFrame));
 
-    void checkCorner() {
+    final width = tester.getSize(frame(header)).width;
+    final time = find.text('12:19 AM');
+    final timeRight = tester.getTopRight(time).dx;
+
+    void checkShape() {
       final head = tester.getRect(frame(header));
+      expect(head.width, closeTo(width, .01));
+      expect(tester.getTopRight(time).dx, closeTo(timeRight, .01));
       final bottom =
           tester.getTopLeft(frame(find.text('Finished.'))).dy -
           ChatBubbleFrame.gap;
@@ -421,17 +428,17 @@ void main() {
       expect(clip.contains(local.translate(-4, 0)), isTrue);
     }
 
-    checkCorner();
+    checkShape();
     for (var i = 0; i < 2; i++) {
       await tester.tap(header);
       await tester.pump();
-      checkCorner();
+      checkShape();
       for (final ms in [8, 24, 48, 80, 20]) {
         await tester.pump(Duration(milliseconds: ms));
-        checkCorner();
+        checkShape();
       }
       await tester.pumpAndSettle();
-      checkCorner();
+      checkShape();
     }
   });
 
@@ -552,7 +559,7 @@ void main() {
       await tester.pumpWidget(transcript(wide: false));
       await tester.pumpAndSettle();
       expect(find.text('Ran 2 tools'), findsNWidgets(2));
-      expect(tester.getSize(card(shortPreview)).width, lessThan(348 * .94));
+      expect(tester.getSize(card(shortPreview)).width, closeTo(348 * .94, .1));
       expect(tester.getSize(card(longPreview)).width, closeTo(348 * .94, .1));
       await tester.tap(longPreview);
       await tester.pumpAndSettle();

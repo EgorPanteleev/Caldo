@@ -2709,6 +2709,7 @@ class _RunHead extends StatelessWidget {
     final p = AppTheme.of(context);
     final summary = ToolSummary(S.of(context), run);
     final at = run.items.last.at;
+    final compact = !open && Desk.wideOf(context);
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -2716,7 +2717,7 @@ class _RunHead extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 11, 12, 11),
           child: Row(
-            mainAxisSize: open ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
             children: [
               Icon(
                 open
@@ -2727,7 +2728,7 @@ class _RunHead extends StatelessWidget {
               ),
               const SizedBox(width: 4),
               Flexible(
-                fit: open ? FlexFit.tight : FlexFit.loose,
+                fit: compact ? FlexFit.loose : FlexFit.tight,
                 child: LayoutBuilder(
                   builder: (_, box) => Row(
                     mainAxisSize: MainAxisSize.min,
