@@ -63,6 +63,35 @@ void main() {
     expect(marked.streamGroup(0, 1).first, isTrue);
   });
 
+  test(
+    'a run shares both edges with incoming messages, including streaming',
+    () {
+      final items = [
+        item(0, 'text'),
+        item(1, 'thinking'),
+        item(2, 'tool'),
+        item(3, 'tool'),
+      ];
+      final table = layout([...items, item(4, 'text')]);
+      expect(table.groupAt(0, streaming: false).last, isFalse);
+      expect(table.groupAt(1, streaming: false).first, isFalse);
+      expect(table.groupAt(1, streaming: false).last, isFalse);
+      expect(table.groupAt(4, streaming: false).first, isFalse);
+      for (final open in [true, false]) {
+        final tail = layout(items, working: open);
+        expect(tail.hidden(3), !open);
+        expect(tail.groupAt(1, streaming: false).last, isTrue);
+        expect(tail.groupAt(1, streaming: true).last, isFalse);
+        expect(tail.streamGroup(0, 1).first, isFalse);
+      }
+      final separated = layout([...items, item(4, 'user')], gapsBefore: {1});
+      expect(separated.groupAt(0, streaming: false).last, isTrue);
+      expect(separated.groupAt(1, streaming: false).first, isTrue);
+      expect(separated.groupAt(1, streaming: false).last, isTrue);
+      expect(separated.groupAt(4, streaming: false).first, isTrue);
+    },
+  );
+
   test('a folded run keeps its unread position and intervening marks', () {
     final night = DateTime(2026, 12, 21, 23);
     final midnight = DateTime(2026, 12, 22);

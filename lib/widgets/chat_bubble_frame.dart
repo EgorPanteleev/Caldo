@@ -13,6 +13,9 @@ class ChatBubbleFrame extends StatelessWidget {
 
   final BubbleGroup group;
   final bool right;
+  // Straight edges let one expanded bubble span independently built rows.
+  final bool continuesAbove;
+  final bool continuesBelow;
   final Color? rim;
   final Widget child;
 
@@ -20,6 +23,8 @@ class ChatBubbleFrame extends StatelessWidget {
     super.key,
     this.group = const BubbleGroup(),
     required this.right,
+    this.continuesAbove = false,
+    this.continuesBelow = false,
     this.rim,
     required this.child,
   });
@@ -29,6 +34,8 @@ class ChatBubbleFrame extends StatelessWidget {
 
   bool _sameShape(ChatBubbleFrame old) =>
       right == old.right &&
+      continuesAbove == old.continuesAbove &&
+      continuesBelow == old.continuesBelow &&
       group.first == old.group.first &&
       group.last == old.group.last;
 
@@ -40,11 +47,22 @@ class ChatBubbleFrame extends StatelessWidget {
     final radius = min(18.0, min(h, edge) / 2);
     final join = min(5.0, radius);
     final top = group.first ? radius : join;
-    final path = Path()
-      ..moveTo(radius, 0)
-      ..lineTo(edge - top, 0)
-      ..arcToPoint(Offset(edge, top), radius: Radius.circular(top));
-    if (group.last) {
+    final path = Path();
+    if (continuesAbove) {
+      path
+        ..moveTo(0, 0)
+        ..lineTo(edge, 0);
+    } else {
+      path
+        ..moveTo(radius, 0)
+        ..lineTo(edge - top, 0)
+        ..arcToPoint(Offset(edge, top), radius: Radius.circular(top));
+    }
+    if (continuesBelow) {
+      path
+        ..lineTo(edge, h)
+        ..lineTo(0, h);
+    } else if (group.last) {
       final rise = min(12.0, h / 2);
       path
         ..lineTo(edge, h - rise)
@@ -55,12 +73,17 @@ class ChatBubbleFrame extends StatelessWidget {
         ..lineTo(edge, h - join)
         ..arcToPoint(Offset(edge - join, h), radius: Radius.circular(join));
     }
-    path
-      ..lineTo(radius, h)
-      ..arcToPoint(Offset(0, h - radius), radius: Radius.circular(radius))
-      ..lineTo(0, radius)
-      ..arcToPoint(Offset(radius, 0), radius: Radius.circular(radius))
-      ..close();
+    if (!continuesBelow) {
+      path
+        ..lineTo(radius, h)
+        ..arcToPoint(Offset(0, h - radius), radius: Radius.circular(radius));
+    }
+    if (!continuesAbove) {
+      path
+        ..lineTo(0, radius)
+        ..arcToPoint(Offset(radius, 0), radius: Radius.circular(radius));
+    }
+    path.close();
     if (right) return path;
     final mirror = Matrix4.identity()
       ..translateByDouble(w, 0, 0, 1)

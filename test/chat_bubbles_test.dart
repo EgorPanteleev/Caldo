@@ -483,10 +483,46 @@ void main() {
       await tester.pumpWidget(transcript(wide: false));
       await tester.pumpAndSettle();
       expect(find.text('Ran 2 tools'), findsNWidgets(2));
-      expect(tester.getSize(card(shortPreview)).width, 348);
+      expect(tester.getSize(card(shortPreview)).width, lessThan(348 * .94));
+      expect(tester.getSize(card(longPreview)).width, closeTo(348 * .94, .1));
+      await tester.tap(longPreview);
+      await tester.pumpAndSettle();
+      expect(paragraph(find.text(longName).first).didExceedMaxLines, isTrue);
+      expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
+
+  testWidgets('a quoted tool leads to the head even after older tools load', (
+    tester,
+  ) async {
+    const target = ReplyTarget('tool2', 2);
+    final feed = TalkFeed.held('run-reply', [
+      for (final seq in [1, 2, 3])
+        ChatItem(
+          id: 'tool$seq',
+          seq: seq,
+          kind: 'tool',
+          body: const {'name': 'Read', 'done': true},
+        ),
+      ChatItem(
+        id: 'u${target.key('0123456789ab')}',
+        seq: 4,
+        kind: 'user',
+        body: const {'text': '> Ran 2 tools · Read ×2\n\nReply'},
+      ),
+    ]);
+    addTearDown(feed.dispose);
+    await tester.pumpWidget(
+      host(TalkView(feed: feed, working: false, onAnswer: (_, _, _) {})),
+    );
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getCenter(find.text('Ran 2 tools · Read ×2')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey(('reply', 'tool1'))), findsOneWidget);
+    expect(find.text('Ran 3 tools'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('a tool row renders details and invokes its host toggle', (
     tester,

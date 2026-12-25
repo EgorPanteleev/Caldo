@@ -15,15 +15,53 @@ class TranscriptRun {
   final int end;
   final bool trailing;
   final bool mustOpen;
-  final String id;
+  final List<ChatItem> items;
+
+  String get id => items.first.id;
+  bool get running =>
+      items.any((i) => i.kind == 'tool' && i.body['done'] != true);
 
   const TranscriptRun({
     required this.start,
     required this.end,
     required this.trailing,
     required this.mustOpen,
-    required this.id,
+    required this.items,
   });
+
+  /// Selection and layout must agree on which rows form a single bubble.
+  static List<TranscriptRun?> index(
+    List<ChatItem> items,
+    Set<int> gapsBefore, {
+    bool Function(ChatItem)? mustOpen,
+  }) {
+    final runOf = List<TranscriptRun?>.filled(items.length, null);
+    for (var i = 0; i < items.length; i++) {
+      if (!TranscriptLayout.isRunItem(items[i])) continue;
+      var j = i;
+      while (j + 1 < items.length &&
+          !gapsBefore.contains(j + 1) &&
+          TranscriptLayout.isRunItem(items[j + 1])) {
+        j++;
+      }
+      final run = items.sublist(i, j + 1);
+      // Folded only where there are tools enough to be worth a line.
+      if (run.where((item) => item.kind == 'tool').length >= 2) {
+        final r = TranscriptRun(
+          start: i,
+          end: j,
+          trailing: j == items.length - 1,
+          mustOpen: mustOpen != null && run.any(mustOpen),
+          items: run,
+        );
+        for (var k = i; k <= j; k++) {
+          runOf[k] = r;
+        }
+      }
+      i = j;
+    }
+    return runOf;
+  }
 }
 
 /// What a chat's items are laid out with, besides themselves: their runs
@@ -76,31 +114,7 @@ class TranscriptLayout<Mark> {
     required DateTime Function(Mark) markTime,
     required bool Function(ChatItem) mustOpen,
   }) {
-    final runOf = List<TranscriptRun?>.filled(items.length, null);
-    for (var i = 0; i < items.length; i++) {
-      if (!isRunItem(items[i])) continue;
-      var j = i;
-      while (j + 1 < items.length &&
-          !gapsBefore.contains(j + 1) &&
-          isRunItem(items[j + 1])) {
-        j++;
-      }
-      final run = items.sublist(i, j + 1);
-      // Folded only where there are tools enough to be worth a line.
-      if (run.where((item) => item.kind == 'tool').length >= 2) {
-        final r = TranscriptRun(
-          start: i,
-          end: j,
-          trailing: j == items.length - 1,
-          mustOpen: run.any(mustOpen),
-          id: items[i].id,
-        );
-        for (var k = i; k <= j; k++) {
-          runOf[k] = r;
-        }
-      }
-      i = j;
-    }
+    final runOf = TranscriptRun.index(items, gapsBefore, mustOpen: mustOpen);
     final layout = TranscriptLayout<Mark>._(
       items,
       working: working,
@@ -185,11 +199,15 @@ class TranscriptLayout<Mark> {
   bool _joins(int i) {
     if (i == 0) return false;
     final above = items[i - 1];
-    if (!isMessage(above) || above.reaction?.emoji != null) return false;
-    if (i == items.length) return footMarks.isEmpty && above.kind == 'text';
+    if ((runOf[i - 1] == null && !isMessage(above)) ||
+        above.reaction?.emoji != null) {
+      return false;
+    }
+    final outgoing = above.kind == 'user';
+    if (i == items.length) return footMarks.isEmpty && !outgoing;
     final item = items[i];
-    if (above.kind != item.kind ||
-        !isMessage(item) ||
+    if (outgoing != (item.kind == 'user') ||
+        (runOf[i] == null && !isMessage(item)) ||
         dayAt.containsKey(i) ||
         (newAt == i && newCount > 0) ||
         marksAt.containsKey(i) ||
@@ -208,10 +226,14 @@ class TranscriptLayout<Mark> {
     return above.body['sender'] is! Map && item.body['sender'] is! Map;
   }
 
-  BubbleGroup groupAt(int i, {required bool streaming}) => BubbleGroup(
-    first: !_joins(i),
-    last: (i + 1 == items.length && !streaming) || !_joins(i + 1),
-  );
+  BubbleGroup groupAt(int i, {required bool streaming}) {
+    final run = runOf[i];
+    final after = (run?.end ?? i) + 1;
+    return BubbleGroup(
+      first: !_joins(run?.start ?? i),
+      last: (after == items.length && !streaming) || !_joins(after),
+    );
+  }
 
   BubbleGroup streamGroup(int index, int count) => BubbleGroup(
     first: index == 0 && !_joins(items.length),
