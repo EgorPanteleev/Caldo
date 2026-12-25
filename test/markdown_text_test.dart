@@ -72,6 +72,16 @@ void main() {
     expect(copied, isEmpty);
   });
 
+  testWidgets('links survive a paragraph being evicted and rebuilt', (
+    tester,
+  ) async {
+    const url = 'https://example.com/scroll';
+    await tapLink(tester, '[Open]($url)');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tapLink(tester, '[Open]($url)');
+    expect(opened.map((call) => call.arguments['url']), [url, url]);
+  });
+
   testWidgets('a failed browser launch copies the address', (tester) async {
     canOpen = false;
     const url = 'https://example.com/';

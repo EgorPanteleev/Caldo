@@ -113,6 +113,15 @@ void main() {
     expect(table.runOf[3], same(table.runOf[1]));
     expect(table.hidden(1), isFalse);
     expect(table.hidden(3), isTrue);
+    expect(table.rowIndices(moving: (_) => false), [0, 1, 4, 5]);
+    expect(table.rowIndices(moving: (id) => id == 'item-1'), [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+    ]);
     expect(table.dayAt, {0: night, 4: midnight});
     expect(table.marksAt, {
       1: [night],
@@ -130,6 +139,7 @@ void main() {
     expect(table.runOf[0]?.end, 1);
     expect(table.runOf[2]?.start, 2);
     expect(table.hidden(2), isFalse);
+    expect(table.rowIndices(moving: (_) => false), [0, 2]);
   });
 
   test('a pending decision keeps a manually shut tool run visible', () {

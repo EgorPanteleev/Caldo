@@ -462,7 +462,12 @@ void main() {
       expect(clip.contains(local.translate(-4, 0)), isTrue);
     }
 
+    int rowCount() => tester
+        .widgetList<SliverList>(find.byType(SliverList))
+        .fold(0, (total, list) => total + list.delegate.estimatedChildCount!);
+
     checkShape();
+    expect(rowCount(), 2);
     for (var i = 0; i < 2; i++) {
       await tester.tap(header);
       await tester.pump();
@@ -473,6 +478,7 @@ void main() {
       }
       await tester.pumpAndSettle();
       checkShape();
+      expect(rowCount(), i == 0 ? 3 : 2);
     }
   });
 

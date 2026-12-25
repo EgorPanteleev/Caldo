@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:caldo/theme/tweaks.dart';
@@ -31,6 +32,54 @@ final class _NoSystemFiles extends IOOverrides {
   @override
   Directory createDirectory(String path) =>
       throw FileSystemException('Unavailable', path);
+}
+
+class _Stat extends Fake implements File {
+  final String name;
+  final int ticks;
+  _Stat(this.name, this.ticks);
+
+  @override
+  Future<String> readAsString({Encoding encoding = utf8}) async =>
+      '1 ($name) S 0 0 0 0 0 0 0 0 0 0 $ticks 0';
+}
+
+class _Tasks extends Fake implements Directory {
+  final List<String> paths;
+  @override
+  final String path;
+  _Tasks(this.path, [this.paths = const []]);
+
+  @override
+  Stream<FileSystemEntity> list({
+    bool recursive = false,
+    bool followLinks = true,
+  }) => Stream.fromIterable(paths.map((path) => _Tasks(path)));
+}
+
+final class _Process extends IOOverrides {
+  final names = {
+    '/proc/self/task/$pid': 'caldo',
+    '/proc/self/task/${pid + 1}': '1.raster',
+    for (var i = 2; i < 73; i++) '/proc/self/task/${pid + i}': 'other',
+  };
+  final reads = <String>{};
+  int tick = 0;
+
+  @override
+  File createFile(String path) {
+    if (path == '/proc/self/stat') return _Stat('caldo', 10 * tick);
+    if (!path.startsWith('/proc/self/task/')) throw FileSystemException();
+    final task = path.substring(0, path.lastIndexOf('/'));
+    reads.add(task);
+    return _Stat(names[task]!, tick);
+  }
+
+  @override
+  Directory createDirectory(String path) {
+    if (path != '/proc/self/task') throw FileSystemException();
+    return _Tasks(path, names.keys.toList());
+  }
 }
 
 void main() {
@@ -133,6 +182,55 @@ void main() {
     capture.cancel();
     await tick();
     expect(files.processReads, 2);
+  });
+
+  testWidgets('thread breakdown skips known workers and discovers new IDs', (
+    tester,
+  ) async {
+    final files = _Process();
+    final log = <Map<String, Object?>>[];
+    final capture = PerfReadings.log.listen(log.add);
+    addTearDown(capture.cancel);
+    Future<void> tick() async {
+      files.tick++;
+      files.reads.clear();
+      IOOverrides.global = files;
+      try {
+        await tester.pump(const Duration(seconds: 1));
+      } finally {
+        IOOverrides.global = null;
+      }
+      expect(log.last['threads'], files.names.length);
+    }
+
+    await tick();
+    expect(files.reads, hasLength(73));
+    await tick();
+    expect(files.reads, containsAll(files.names.keys.take(2)));
+    expect(log.last['ui'], log.last['raster']);
+    expect(
+      log.last['cpu'] as double,
+      closeTo(10 * (log.last['ui'] as double), 1),
+    );
+
+    final worker = files.names.keys.last;
+    files.names.remove(worker);
+    await tick();
+    files.names[worker] = '2.ui';
+    await tick();
+    expect(files.reads, contains(worker));
+    final revisited = <String>{};
+    var reads = 0;
+    for (var i = 0; i < 12; i++) {
+      await tick();
+      expect(files.reads, contains(worker));
+      revisited.addAll(files.reads);
+      reads += files.reads.length;
+    }
+    capture.cancel();
+    await tester.pump();
+    expect(revisited, files.names.keys.toSet());
+    expect(reads, 3 * 12 + 70);
   });
 
   testWidgets('drag, collapse and resize stay inside the usable screen', (

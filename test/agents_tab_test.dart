@@ -1771,13 +1771,13 @@ void main() {
       await tester.tap(find.text('Open chat'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      final slide = tester.widget<SnapshotWidget>(
+      expect(
         find.descendant(
           of: find.byType(ChatScreen),
           matching: find.byType(SnapshotWidget),
         ),
+        findsNothing,
       );
-      expect(slide.controller.allowSnapshotting, isTrue);
       expect(requestedHistory, isTrue);
       expect(find.text('Fetched reply'), findsNothing);
       final talk = tester.widget<TalkView>(find.byType(TalkView));
@@ -1796,7 +1796,6 @@ void main() {
           'body': {'text': 'New version of the reply'},
         });
       await tester.pump();
-      expect(slide.controller.allowSnapshotting, isFalse);
       expect(find.text('Local message'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pump();

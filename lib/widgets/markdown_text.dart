@@ -441,7 +441,21 @@ class MarkdownParagraph extends StatefulWidget {
 
 class _MarkdownParagraphState extends State<MarkdownParagraph> {
   final _taps = <String, TapGestureRecognizer>{};
-  late var _nodes = parseChatInline(widget.text);
+  late var _nodes = _nodesOf(widget.text);
+
+  // A fling back through a long answer remounts paragraphs. Keep only the
+  // parsed markup here. Links and their recognizers belong to this state.
+  static final _recent = <String, List<md.Node>>{};
+
+  static List<md.Node> _nodesOf(String text) {
+    if (text.length > 4096) return parseChatInline(text);
+    final nodes = _recent.remove(text) ?? parseChatInline(text);
+    if (nodes.any((node) => node is md.Element)) {
+      _recent[text] = nodes;
+      if (_recent.length > 128) _recent.remove(_recent.keys.first);
+    }
+    return nodes;
+  }
 
   void _disposeTaps() {
     for (final tap in _taps.values) {
@@ -454,7 +468,7 @@ class _MarkdownParagraphState extends State<MarkdownParagraph> {
   void didUpdateWidget(covariant MarkdownParagraph oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.text != oldWidget.text) {
-      _nodes = parseChatInline(widget.text);
+      _nodes = _nodesOf(widget.text);
       _disposeTaps();
     }
   }

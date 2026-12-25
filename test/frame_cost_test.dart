@@ -335,43 +335,42 @@ void main() {
       await open(tester, 'Agents');
       await tester.pumpAndSettle();
       expect(find.text('Caldo'), findsWidgets);
-      for (final frame in await scrolled(tester)) {
-        if (name == 'Dark') {
-          expect(frame.backdrops, isEmpty);
-        } else {
-          expect(frame.backdrops, hasLength(4));
-          final copies = frame.backdrops.map((b) => b.backdropKey).toSet();
-          expect(copies, hasLength(1));
-          expect(copies.single, isNotNull);
-        }
+      final [moving, still] = await scrolled(tester);
+      expect(moving.backdrops, isEmpty);
+      if (name == 'Dark') {
+        expect(still.backdrops, isEmpty);
+      } else {
+        expect(still.backdrops, hasLength(4));
+        final copies = still.backdrops.map((b) => b.backdropKey).toSet();
+        expect(copies, hasLength(1));
+        expect(copies.single, isNotNull);
       }
       await tester.tapAt(const Offset(195, 384));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      final snapshots = find.descendant(
-        of: find.byType(ChatScreen),
-        matching: find.byType(SnapshotWidget),
-      );
       expect(find.byType(ChatScreen), findsOneWidget);
-      if (name == 'Dark') {
-        expect(snapshots, findsNothing);
-      } else {
-        expect(
-          tester.widget<SnapshotWidget>(snapshots).controller.allowSnapshotting,
-          isTrue,
-        );
-      }
+      expect(_costOf(tester).backdrops, isEmpty, reason: 'Opening chat');
       await tester.pump(const Duration(milliseconds: 200));
       await tester.pump();
-      if (name == 'Dark') {
-        expect(_costOf(tester).backdrops, isEmpty);
-      } else {
-        expect(
-          tester.widget<SnapshotWidget>(snapshots).controller.allowSnapshotting,
-          isFalse,
-        );
-        expect(_costOf(tester).backdrops, isNotEmpty);
+      expect(_costOf(tester).backdrops, name == 'Dark' ? isEmpty : isNotEmpty);
+
+      final transcript = find.descendant(
+        of: find.byType(ChatScreen),
+        matching: find.byType(CustomScrollView),
+      );
+      final before = tester.widget<CustomScrollView>(transcript);
+      final gesture = await tester.startGesture(const Offset(195, 155));
+      for (var i = 0; i < 12; i++) {
+        await gesture.moveBy(const Offset(0, 40));
+        await tester.pump(const Duration(milliseconds: 16));
       }
+      expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsWidgets);
+      expect(tester.widget<CustomScrollView>(transcript), same(before));
+      expect(_costOf(tester).backdrops, isEmpty, reason: 'Moving transcript');
+      await gesture.up();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(_costOf(tester).backdrops, name == 'Dark' ? isEmpty : isNotEmpty);
       await drain(tester);
     });
   }
