@@ -818,10 +818,13 @@ class Agents extends ChangeNotifier {
     final updated = [...chats];
     final old = updated.indexWhere((chat) => chat.id == id);
     if (next != null &&
-        next.agent == 'shell' &&
         next.live &&
-        (old < 0 || !updated[old].live)) {
-      _lines[id]?.local.shellStarted();
+        (next.agent == 'shell' || next.inChat && next.talks) &&
+        (old < 0 ||
+            !updated[old].live ||
+            next.state == ChatState.running &&
+                updated[old].state != ChatState.running)) {
+      _lines[id]?.local.programStarted();
     }
     if (old >= 0) {
       if (next != null && Chat._compareListOrder(updated[old], next) == 0) {
@@ -3045,6 +3048,7 @@ class Agents extends ChangeNotifier {
         if (feeds?.isEmpty ?? false) _talking.remove(chat);
         _release(chat, line);
       },
+      local: line.local,
       photoReady: () => _madeFirst(chat),
       hasUnread: unread.unreadOf(chat) > 0,
       held: this.chat(chat)?.canEditFirstMessage == true,

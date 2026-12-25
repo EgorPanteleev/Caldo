@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:caldo/services/chat_send_queue.dart';
 import 'package:caldo/services/local_chat.dart';
 import 'package:caldo/services/local_connection.dart';
+import 'package:caldo/services/talk_feed.dart';
 import 'package:caldo/services/terminal_order.dart';
 import 'package:caldo_worker/caldo_chat.dart' show ChatInput;
 import 'package:caldo_worker/utils/uuid.dart';
@@ -38,6 +39,7 @@ class _Server {
   final arrived = Completer<void>();
   late final SecureServerSocket server;
   late final String certificate;
+  Map<String, Object> output = piece;
   bool accept = true;
   bool drop = false;
   Completer<void>? hold;
@@ -115,7 +117,7 @@ class _Server {
         return;
       }
       if (accept) {
-        socket.writeln(jsonEncode({'out': piece}));
+        socket.writeln(jsonEncode({'out': output}));
       }
       socket.writeln(jsonEncode({'seq': command['seq'], 'accepted': accept}));
     }
@@ -194,6 +196,38 @@ void main() {
     },
   );
 
+  test('local reply fragments and Realtime paint each suffix once', () async {
+    final client = SupabaseClient(
+      'http://localhost:54321',
+      'test',
+      realtimeClientOptions: RealtimeClientOptions(
+        transport: (_, _) => throw StateError('Realtime unavailable'),
+      ),
+      httpClient: MockClient((r) async => http.Response('[]', 200, request: r)),
+    );
+    addTearDown(client.dispose);
+    final feed = TalkFeed(
+      client,
+      'a',
+      client.channel('chat:a'),
+      () {},
+      local: local,
+      photoReady: () async {},
+    );
+    addTearDown(feed.dispose);
+    final updates = <String?>[];
+    feed.pieces.addListener(() => updates.add(feed.pieces.value['answer']));
+    const first = {'id': 'answer', 'at': 0, 'text': 'one'};
+    server.output = {'delta': first};
+    await local.offer(server.offer(nonce));
+    await send(_line);
+    expect(updates, ['one']);
+    feed.hear(first);
+    feed.hear({'id': 'answer', 'at': 3, 'text': ' two'});
+    expect(updates, ['one', 'one two']);
+    expect(inbox, isEmpty);
+  });
+
   test('a resize and the next key use one negotiated shell in order', () async {
     await local.offer({...server.offer(nonce), 'resize': true});
     server.hold = Completer();
@@ -219,10 +253,10 @@ void main() {
   });
 
   test(
-    'a shell starting after the first request can answer immediately',
+    'a program starting after the first request can answer immediately',
     () async {
       final missed = nonce;
-      local.shellStarted();
+      local.programStarted();
       expect(nonce, isNot(missed));
       await local.offer({...server.offer(missed), 'resize': true});
       expect(server.tickets, isEmpty);
@@ -262,6 +296,30 @@ void main() {
       expect(broadcasts, isEmpty);
     },
   );
+
+  test('a stalled handshake does not delay a reachable interface', () async {
+    final stalled = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(stalled.close);
+    final connected = Completer<void>();
+    stalled.listen((socket) {
+      addTearDown(socket.destroy);
+      connected.complete();
+    });
+    final offer = server.offer(nonce);
+    (offer['endpoints'] as List).insert(0, {
+      'ip': '127.0.0.1',
+      'port': stalled.port,
+    });
+    final watch = Stopwatch()..start();
+    await local.offer(offer);
+    watch.stop();
+    await connected.future;
+    expect(watch.elapsedMilliseconds, lessThan(650));
+    await send(_line);
+    expect(server.tickets, [server.ticket]);
+    expect(server.keys, [_line.key]);
+    expect(inbox, isEmpty);
+  });
 
   test('a mismatched certificate receives no ticket or input', () async {
     await local.offer({...server.offer(nonce), 'certificate': 'wrong'});

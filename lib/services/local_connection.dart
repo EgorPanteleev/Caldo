@@ -38,8 +38,9 @@ class LocalConnection {
   bool get alive =>
       !_closed && _lastHeard.elapsed < const Duration(seconds: 25);
 
-  /// Discovery is accepted only from the private chat channel. Try the
-  /// loopback address first and only dial literal private IPv4 addresses.
+  /// Discovery is accepted only from the private chat channel. Race the
+  /// advertised private interfaces so a blocked one cannot delay the LAN.
+  /// Only the first verified socket receives the single-use ticket.
   static Future<LocalConnection?> connect(
     Map offer, {
     required bool Function() current,
@@ -55,54 +56,76 @@ class LocalConnection {
         endpoints is! List) {
       return null;
     }
-    const timeout = Duration(milliseconds: 650);
+    if (!current()) return null;
+    final targets = <(InternetAddress, int)>{};
     for (final endpoint in endpoints.take(6)) {
-      if (!current()) return null;
       if (endpoint is! Map) continue;
       final ip = endpoint['ip'], port = endpoint['port'];
       if (ip is! String || port is! int || port < 1024 || port > 65535) {
         continue;
       }
       final address = InternetAddress.tryParse(ip);
-      if (address == null || !_local(address)) continue;
-      SecureSocket? socket;
-      LocalConnection? peer;
+      if (address != null && _local(address)) targets.add((address, port));
+    }
+    if (targets.isEmpty) return null;
+
+    final found = Completer<SecureSocket?>();
+    final pending = <ConnectionTask<SecureSocket>>{};
+    final context = SecurityContext(withTrustedRoots: false);
+    bool pinned(X509Certificate certificate) =>
+        base64Encode(certificate.der) == pin;
+    var left = targets.length;
+    Future<void> dial(InternetAddress address, int port) async {
       try {
-        bool pinned(X509Certificate certificate) =>
-            base64Encode(certificate.der) == pin;
         final task = await SecureSocket.startConnect(
           address,
           port,
-          context: SecurityContext(withTrustedRoots: false),
+          context: context,
           onBadCertificate: pinned,
         );
-        // Bound both TCP and TLS, even if a different device has the
-        // offered address and accepts TCP without answering the handshake.
-        socket = await task.socket.timeout(
-          timeout,
-          onTimeout: () {
-            task.cancel();
-            unawaited(
-              task.socket.then(
-                (socket) => socket.destroy(),
-                onError: (Object _) {},
-              ),
-            );
-            throw TimeoutException('Local connection');
-          },
-        );
+        pending.add(task);
+        if (found.isCompleted) task.cancel();
+        final socket = await task.socket;
+        pending.remove(task);
         final certificate = socket.peerCertificate;
-        if (certificate != null && pinned(certificate) && current()) {
-          peer = LocalConnection._(socket, offer['resize'] == true);
-          socket.writeln(ticket);
-          if (await peer._ready.future.timeout(timeout)) return peer;
+        if (!found.isCompleted &&
+            certificate != null &&
+            pinned(certificate) &&
+            current()) {
+          found.complete(socket);
+        } else {
+          socket.destroy();
         }
       } catch (_) {
-        // A different interface may still be reachable.
+        // Other interfaces may still be reachable.
+      } finally {
+        if (--left == 0 && !found.isCompleted) found.complete(null);
       }
-      peer?.close();
-      socket?.destroy();
     }
+
+    const timeout = Duration(milliseconds: 650);
+    final deadline = Timer(timeout, () => found.complete(null));
+    for (final (address, port) in targets) {
+      unawaited(dial(address, port));
+    }
+    final socket = await found.future;
+    deadline.cancel();
+    for (final task in pending) {
+      task.cancel();
+    }
+    if (socket == null) return null;
+    LocalConnection? peer;
+    try {
+      if (current()) {
+        peer = LocalConnection._(socket, offer['resize'] == true);
+        socket.writeln(ticket);
+        if (await peer._ready.future.timeout(timeout)) return peer;
+      }
+    } catch (_) {
+      // No input has been sent. The inbox is still available.
+    }
+    peer?.close();
+    socket.destroy();
     return null;
   }
 
