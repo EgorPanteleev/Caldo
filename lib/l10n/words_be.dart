@@ -664,6 +664,8 @@ const Map<String, Object> be = {
     "{n} новыя з вашага сыходу",
     "{n} новых з вашага сыходу",
   ],
+  'chatJumpToOriginal': "Перайсці да зыходнага паведамлення",
+  'chatOriginalUnavailable': "Зыходнае паведамленне недаступнае",
   'chatJumpDown': "Да апошніх",
   'chatTask': "Задача",
   'chatSubchat': "Падчат",

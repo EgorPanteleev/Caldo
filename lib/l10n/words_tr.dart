@@ -623,6 +623,8 @@ const Map<String, Object> tr = {
   'chatRanTools': ["{n} araç kullanıldı"],
   'chatRunningTools': ["{n} araç çalışıyor"],
   'chatNewSince': ["Siz yokken {n} yeni"],
+  'chatJumpToOriginal': "Orijinal mesaja git",
+  'chatOriginalUnavailable': "Orijinal mesaj kullanılamıyor",
   'chatJumpDown': "En yeniye git",
   'chatTask': "Görev",
   'chatSubchat': "Alt sohbet",

@@ -670,6 +670,8 @@ const Map<String, Object> uk = {
     "{n} нові відтоді, як ви пішли",
     "{n} нових відтоді, як ви пішли",
   ],
+  'chatJumpToOriginal': "Перейти до початкового повідомлення",
+  'chatOriginalUnavailable': "Початкове повідомлення недоступне",
   'chatJumpDown': "До останніх",
   'chatTask': "Завдання",
   'chatSubchat': "Підчат",

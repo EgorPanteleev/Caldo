@@ -642,6 +642,8 @@ const Map<String, Object> de = {
   'chatRanTools': ["{n} Werkzeug benutzt", "{n} Werkzeuge benutzt"],
   'chatRunningTools': ["{n} Werkzeug läuft", "{n} Werkzeuge laufen"],
   'chatNewSince': ["{n} neu, seit du weg warst"],
+  'chatJumpToOriginal': "Zur ursprünglichen Nachricht",
+  'chatOriginalUnavailable': "Ursprüngliche Nachricht nicht verfügbar",
   'chatJumpDown': "Zum Neuesten",
   'chatTask': "Aufgabe",
   'chatSubchat': "Subchat",

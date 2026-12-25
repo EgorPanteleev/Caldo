@@ -149,6 +149,19 @@ class TalkFeed extends ChangeNotifier {
     unawaited(_readHistory());
   }
 
+  /// Use the same pages and cursors as scrolling, including offline reads.
+  /// A failed read must leave the next attempt to the reader.
+  Future<bool> loadOlderForReply() async {
+    if (_closed || _historyComplete || _client == null) return false;
+    final previous = _before;
+    final first = _transcript.items.firstOrNull;
+    wantOlder();
+    await cacheReady;
+    if (_transcript.items.firstOrNull != first) return true;
+    await _readHistory();
+    return !_closed && (_before != previous || _historyComplete);
+  }
+
   /// [items] as they are, heard from nothing: for tests.
   @visibleForTesting
   TalkFeed.held(this.chat, List<ChatItem> items, {SupabaseClient? client})

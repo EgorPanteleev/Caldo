@@ -14,6 +14,7 @@ import 'package:caldo_worker/mcp/allows.dart';
 import 'package:caldo_worker/mcp/subscriptions.dart' show Subscription;
 import 'package:caldo_worker/models/chat_context.dart'
     show bigContext, roughTokens;
+import '../models/chat_quote.dart';
 import '../models/failed_chat_reply.dart' show restoreFailedChatReply;
 import 'package:caldo_worker/models/task.dart';
 import '../services/agents.dart';
@@ -157,7 +158,8 @@ class _ChatScreenState extends State<ChatScreen> {
   ({String id, Offset origin})? _sentFrom;
   double? _compactComposerHeight;
   late final ValueNotifier<String> _draft;
-  late final ValueNotifier<String?> _replyDraft;
+  final _transcript = GlobalKey<TalkViewState>();
+  late final ValueNotifier<ChatQuote?> _replyDraft;
   late final ValueNotifier<List<FailedChatReply>> _failedReplies;
   ChatFeed? _feed;
   TalkFeed? _talk;
@@ -535,9 +537,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// Send the excerpt as ordinary Markdown so it follows the message through
   /// history and gives the agent the same context that the user can see.
-  static String _withQuote(String text, String? quote) {
+  static String _withQuote(String text, ChatQuote? quote) {
     if (quote == null) return text;
-    final block = quote.split('\n').map((line) => '> $line').join('\n');
+    final block = quote.text.split('\n').map((line) => '> $line').join('\n');
     return text.isEmpty ? block : '$block\n\n$text';
   }
 
@@ -555,7 +557,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<bool> _sendLine(
     String text, {
-    String? quote,
+    ChatQuote? quote,
     TalkFeed? over,
     List<Attachment> files = const [],
     ValueChanged<String>? onLocalMessage,
@@ -576,6 +578,7 @@ class _ChatScreenState extends State<ChatScreen> {
       await _agents.line(
         widget.chat,
         _withQuote(text.trimRight(), quote),
+        replyTo: quote?.target,
         over: over,
         files: files,
         onLocalMessage: onLocalMessage,
@@ -601,7 +604,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _restoreFailedLine(
     String text,
-    String? quote, {
+    ChatQuote? quote, {
     DateTime? at,
     List<Attachment> files = const [],
   }) {
@@ -634,7 +637,7 @@ class _ChatScreenState extends State<ChatScreen> {
             over: _talk,
             files: reply.files,
           )
-        : await _saveLater(_withQuote(reply.text.trim(), reply.quote), at);
+        : await _saveLater(reply.text.trim(), reply.quote, at);
     if (sent) {
       reply.files.forEach(Attachments.instance.discardChatCopy);
     } else {
@@ -755,30 +758,10 @@ class _ChatScreenState extends State<ChatScreen> {
     )?.showSnackBar(Notice(S.of(context).chatCopied, icon: Icons.copy_rounded));
   }
 
-  String _messageText(ChatItem item) {
-    var text = item.text;
-    final files = item.body['files'];
-    if (text.trim().isEmpty && files is List) {
-      text = files
-          .whereType<Map>()
-          .map((file) => file['name'])
-          .whereType<String>()
-          .where((name) => name.isNotEmpty)
-          .join(', ');
-    }
-    return text;
-  }
-
-  String _replyExcerpt(ChatItem item) {
-    final text = _messageText(item).trim();
-    final excerpt = text.characters.take(600).toString();
-    return excerpt == text ? excerpt : '${excerpt.trimRight()}…';
-  }
-
-  void _replyTo(String excerpt) {
+  void _replyTo(ChatItem source, String excerpt) {
     if (_savingEdit) return;
     _stopEditing();
-    _replyDraft.value = excerpt;
+    _replyDraft.value = (text: excerpt, target: ReplyTarget.of(source));
     _inputFocus.requestFocus();
   }
 
@@ -795,7 +778,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final at = item.at;
     final outgoing = item.kind == 'user' && item.body['sender'] is! Map;
     final reactions = talk.canReact(item);
-    final excerpt = canReply ? _replyExcerpt(item) : '';
+    final excerpt = canReply ? replyExcerpt(item) : '';
     final canCopy = item.text.trim().isNotEmpty;
     final opening = held && item.id == 'u${Wire.openingKey}';
     PopupMenuItem<String> action(String value, IconData icon, String label) =>
@@ -870,7 +853,7 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     if (what == 'reply') {
-      _replyTo(excerpt);
+      _replyTo(item, excerpt);
       return;
     }
     if (what == 'copy') {
@@ -1170,16 +1153,21 @@ class _ChatScreenState extends State<ChatScreen> {
       if (quote != null) _replyDraft.value = null;
       _input.clear();
     }
-    if (await _saveLater(_withQuote(text, quote), at)) {
+    if (await _saveLater(text, quote, at)) {
       if (mounted) _closeComposerAfterSend();
     } else {
       _restoreFailedLine(draft, quote, at: at);
     }
   }
 
-  Future<bool> _saveLater(String text, DateTime at) async {
+  Future<bool> _saveLater(String text, ChatQuote? quote, DateTime at) async {
     try {
-      final line = await _agents.later(widget.chat, text, at);
+      final line = await _agents.later(
+        widget.chat,
+        _withQuote(text, quote),
+        at,
+        replyTo: quote?.target,
+      );
       if (mounted) {
         setState(
           () =>
@@ -1695,7 +1683,9 @@ class _ChatScreenState extends State<ChatScreen> {
                         builder: (context, quote, _) => quote == null
                             ? const SizedBox.shrink()
                             : ChatMessageContextBar(
-                                text: quote,
+                                text: quote.text,
+                                onJump: () => _transcript.currentState
+                                    ?.jumpToReply(quote.target),
                                 label: s.chatReply,
                                 icon: Icons.reply_rounded,
                                 flush: flush,
@@ -1810,7 +1800,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         ? null
                         : () {
                             final text = _selectedMessages
-                                .map(_messageText)
+                                .map(messageText)
                                 .join('\n\n');
                             _clearSelection();
                             _copy(text);
@@ -1818,11 +1808,13 @@ class _ChatScreenState extends State<ChatScreen> {
                     onReply: !canReply || _deleting
                         ? null
                         : () {
-                            final quote = _selectedMessages
-                                .map(_replyExcerpt)
+                            final messages = _selectedMessages;
+                            if (messages.isEmpty) return;
+                            final quote = messages
+                                .map(replyExcerpt)
                                 .join('\n\n');
                             _clearSelection();
-                            _replyTo(quote);
+                            _replyTo(messages.first, quote);
                           },
                     onDelete: _deleting || taskDetails ? null : _deleteMessages,
                   )
@@ -1965,6 +1957,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               ? ValueListenableBuilder(
                                   valueListenable: talk.state,
                                   builder: (context, heard, _) => TalkView(
+                                    key: _transcript,
                                     feed: talk,
                                     sentFrom: _sentFrom,
                                     wrapScroll: _withBackSwipe,
@@ -2023,10 +2016,10 @@ class _ChatScreenState extends State<ChatScreen> {
                                                     'u${Wire.openingKey}') {
                                               return null;
                                             }
-                                            final excerpt = _replyExcerpt(item);
+                                            final excerpt = replyExcerpt(item);
                                             return excerpt.isEmpty
                                                 ? null
-                                                : () => _replyTo(excerpt);
+                                                : () => _replyTo(item, excerpt);
                                           }
                                         : null,
                                     onMessage: (item, tap, read) =>

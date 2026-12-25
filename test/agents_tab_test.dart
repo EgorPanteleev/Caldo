@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:caldo/l10n/strings.dart';
+import 'package:caldo/models/chat_quote.dart';
 import 'package:caldo_worker/mcp/reach.dart';
 import 'package:caldo_worker/mcp/usage.dart';
 import 'package:caldo_worker/models/chat_context.dart';
@@ -3583,7 +3584,7 @@ void main() {
           ).removeCurrentSnackBar();
           await pickMessages(tester);
           await tapAction(tester, find.byTooltip(s.chatReply));
-          expect(Agents.instance.replyDraftOf(id).value, ordered);
+          expect(Agents.instance.replyDraftOf(id).value?.text, ordered);
           expect(draftOf(tester).text, 'Still writing');
           await pickMessages(tester);
           await tapAction(tester, saidInTalk('Last reply'));
@@ -3642,8 +3643,8 @@ void main() {
       expect(find.text(s.chatSelectedCount(2)), findsOneWidget);
       expect(find.byTooltip(s.chatCopy), findsOneWidget);
       await tapAction(tester, find.byTooltip(s.chatReply));
-      expect(agents.replyDraftOf(id).value, 'Do it\n\nRevised');
-      agents.replyDraftOf(id).value = '';
+      expect(agents.replyDraftOf(id).value?.text, 'Do it\n\nRevised');
+      agents.replyDraftOf(id).value = null;
       await tester.pumpAndSettle();
       await tester.longPress(saidInTalk('Do it'));
       await tester.pumpAndSettle();
@@ -3796,14 +3797,14 @@ void main() {
       await tester.enterText(draftField, draft);
       await tester.drag(saidInTalk(outgoing), const Offset(-80, 0));
       await tester.pump();
-      expect(quote.value, outgoing);
+      expect(quote.value?.text, outgoing);
       expect(draftOf(tester).text, draft);
 
       tester.widget<TextField>(draftField).focusNode!.unfocus();
       await tester.pump();
       await tester.drag(agent, const Offset(-80, 0));
       await tester.pump();
-      expect(quote.value, incoming);
+      expect(quote.value?.text, incoming);
       expect(draftOf(tester).text, draft);
       expect(tester.widget<TextField>(draftField).focusNode!.hasFocus, isTrue);
       await sendDraft(tester);
@@ -3892,6 +3893,9 @@ void main() {
 
         await tester.enterText(draftField, response);
         await reply();
+        await tester.tap(find.text(question));
+        await tester.pump();
+        expect(find.byKey(const ValueKey(('reply', 'a1'))), findsOneWidget);
         expect(draftOf(tester).text, response);
         final cancel = MaterialLocalizations.of(
           tester.element(draftField),
@@ -3978,7 +3982,10 @@ void main() {
       });
       await tester.pump();
       expect(draftOf(tester).text, answerB);
-      expect(Agents.instance.replyDraftOf('delayed-reply-failure').value, b);
+      expect(
+        Agents.instance.replyDraftOf('delayed-reply-failure').value?.text,
+        b,
+      );
       expect(find.text(answerA), findsOneWidget);
       expect(find.text(s.chatSendFailed), findsOneWidget);
 
@@ -3993,7 +4000,10 @@ void main() {
       expect(sent, [first, first]);
       expect(find.byTooltip(s.chatRetrySend), findsNothing);
       expect(draftOf(tester).text, answerB);
-      expect(Agents.instance.replyDraftOf('delayed-reply-failure').value, b);
+      expect(
+        Agents.instance.replyDraftOf('delayed-reply-failure').value?.text,
+        b,
+      );
 
       await sendDraft(tester);
       expect(sent, [first, first, second]);
@@ -4300,7 +4310,7 @@ void main() {
             await tester.pump();
             await tester.enterText(draftField, 'New caption');
             await tester.pump();
-            expect(Agents.instance.replyDraftOf(id).value, b);
+            expect(Agents.instance.replyDraftOf(id).value?.text, b);
           }
 
           await tester.runAsync(() async {
@@ -4318,7 +4328,7 @@ void main() {
             newer ? findsNothing : findsOneWidget,
           );
           expect(draftOf(tester).text, newer ? 'New caption' : caption);
-          expect(Agents.instance.replyDraftOf(id).value, newer ? b : a);
+          expect(Agents.instance.replyDraftOf(id).value?.text, newer ? b : a);
           expect(cancelButton, findsNWidgets(newer ? 2 : 1));
           for (final button in tester.widgetList<IconButton>(cancelButton)) {
             expect(button.onPressed, isNotNull);
@@ -4344,6 +4354,9 @@ void main() {
           });
           await tester.pump();
           expect(deliveries.single['data'], '> $a\n\n$caption');
+          final target = ReplyTarget.fromId('u${deliveries.single['key']}');
+          expect(target?.id, 'message-0');
+          expect(target?.seq, 1);
           expect(deliveries.single['files'], [
             {
               'key': '$id/picked',
@@ -4354,7 +4367,10 @@ void main() {
           ]);
           expect(find.byTooltip(s.delete), findsNothing);
           expect(draftOf(tester).text, newer ? 'New caption' : '');
-          expect(Agents.instance.replyDraftOf(id).value, newer ? b : null);
+          expect(
+            Agents.instance.replyDraftOf(id).value?.text,
+            newer ? b : null,
+          );
           await tester.pumpWidget(const SizedBox.shrink());
         },
       );

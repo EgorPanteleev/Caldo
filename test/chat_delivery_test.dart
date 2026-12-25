@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:caldo/models/chat_quote.dart';
 import 'package:caldo/models/failed_chat_reply.dart';
 import 'package:caldo_worker/models/task.dart' show Attachment;
 import 'package:caldo/services/chat_openings.dart';
@@ -8,7 +9,7 @@ import 'package:caldo/services/chat_photos.dart';
 import 'package:caldo/services/chat_uploads.dart';
 import 'package:caldo/services/chat_send_queue.dart';
 import 'package:caldo/services/talk_feed.dart';
-import 'package:caldo_worker/caldo_chat.dart' show ChatInput;
+import 'package:caldo_worker/caldo_chat.dart' show ChatInput, ChatItem;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -43,6 +44,38 @@ class _Uploads extends ChatUploads {
 }
 
 void main() {
+  test(
+    'a reply chain keeps a bounded key and follows a queued source through confirmation',
+    () {
+      const source = ReplyTarget('agent:устал? / 42', 17);
+      final queued = ChatItem(
+        id: 'u${source.key('0123456789ab')}',
+        seq: 0x80000001,
+        kind: 'user',
+        body: const {'text': 'First reply'},
+      );
+      expect(ReplyTarget.fromId(queued.id)?.id, source.id);
+      final next = ReplyTarget.of(queued);
+      final key = next.key('bb1234567890');
+      final restored = ReplyTarget.fromId('u$key')!;
+      expect(restored.seq, isNull);
+      expect(restored.id, 'u0123456789ab');
+      expect(
+        restored.matches(
+          ChatItem(
+            id: queued.id,
+            seq: 20,
+            kind: 'user',
+            body: const {'text': 'Edited reply'},
+          ),
+        ),
+        isTrue,
+      );
+      expect(ReplyTarget.fromId('u0123456789ab'), isNull);
+      expect(ReplyTarget.fromId('u0123456789ab.r42.a'), isNull);
+    },
+  );
+
   test(
     'keys send immediately and only adjacent unsent bytes combine',
     () async {
@@ -605,9 +638,10 @@ void main() {
   );
 
   test('a failed quoted reply stays separate from a newer draft', () {
+    const quote = (text: 'original quote', target: ReplyTarget('message', 2));
     const failed = (
       text: 'first',
-      quote: 'original quote',
+      quote: quote,
       at: null,
       files: <Attachment>[],
     );
@@ -629,7 +663,7 @@ void main() {
         busy: false,
         hasFiles: false,
       ),
-      (text: 'first', quote: 'original quote'),
+      (text: 'first', quote: quote),
     );
     expect(
       restoreFailedChatReply(

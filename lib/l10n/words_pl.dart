@@ -677,6 +677,8 @@ const Map<String, Object> pl = {
     "{n} nowe od twojego wyjścia",
     "{n} nowych od twojego wyjścia",
   ],
+  'chatJumpToOriginal': "Przejdź do oryginalnej wiadomości",
+  'chatOriginalUnavailable': "Oryginalna wiadomość jest niedostępna",
   'chatJumpDown': "Do najnowszych",
   'chatTask': "Zadanie",
   'chatSubchat': "Podczat",

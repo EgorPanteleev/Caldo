@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caldo/models/chat_quote.dart';
 import 'package:caldo/services/agents.dart' show ChatItem, TalkFeed;
 import 'package:caldo/services/chat_photos.dart';
 import 'package:caldo/theme/app_theme.dart';
@@ -19,6 +20,108 @@ void main() {
     theme: AppTheme.dark(AppAccent.presets.first),
     locale: const Locale('en'),
     home: Scaffold(body: child),
+  );
+
+  testWidgets(
+    'tap a sent quote to reveal the exact older bubble and briefly highlight it',
+    (tester) async {
+      const target = ReplyTarget('m20', 20);
+      final feed = TalkFeed.held('reply', [
+        for (var i = 1; i < 120; i++)
+          ChatItem(
+            id: 'm$i',
+            seq: i,
+            kind: 'text',
+            body: {'text': i == 20 || i == 60 ? 'Same words' : 'Message $i'},
+          ),
+        ChatItem(
+          id: 'u${target.key('0123456789ab')}',
+          seq: 120,
+          kind: 'user',
+          body: const {'text': '> Same words\n\nReply'},
+        ),
+      ]);
+      addTearDown(feed.dispose);
+      var menus = 0;
+      await tester.pumpWidget(
+        host(
+          TalkView(
+            feed: feed,
+            working: false,
+            padding: const EdgeInsets.only(top: 80),
+            onAnswer: (_, _, _) {},
+            onToggle: (_) {},
+            onMessage: (_, _, _) => menus++,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final source = find.byKey(const ValueKey('m20'));
+      final highlight = find.byKey(const ValueKey(('reply', 'm20')));
+      expect(source, findsNothing);
+      await tester.tap(find.text('Reply'));
+      expect(menus, 1);
+      await tester.tapAt(tester.getCenter(find.text('Same words')));
+      await tester.pumpAndSettle();
+      expect(menus, 1);
+      expect(highlight, findsOneWidget);
+      expect(tester.getTopLeft(source.first).dy, closeTo(88, 1));
+      expect(tester.widget<ColoredBox>(highlight).color.a, greaterThan(0));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ColoredBox>(highlight).color.a, 0);
+      expect(tester.getTopLeft(source.first).dy, closeTo(88, 1));
+      await tester.tap(find.byTooltip('Go to the latest'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reply').hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'legacy quotes match earlier text but a deleted target never redirects to a duplicate',
+    (tester) async {
+      const target = ReplyTarget('gone', 2);
+      final feed = TalkFeed.held('reply', [
+        const ChatItem(
+          id: 'a',
+          seq: 1,
+          kind: 'text',
+          body: {'text': 'Original'},
+        ),
+        const ChatItem(
+          id: 'old',
+          seq: 3,
+          kind: 'user',
+          body: {'text': '> Original\n\nOld reply'},
+        ),
+        ChatItem(
+          id: 'u${target.key('abcdefghijkl')}',
+          seq: 4,
+          kind: 'user',
+          body: const {'text': '> Original\n\nNew reply'},
+        ),
+      ]);
+      addTearDown(feed.dispose);
+      await tester.pumpWidget(
+        host(TalkView(feed: feed, working: false, onAnswer: (_, _, _) {})),
+      );
+      await tester.pumpAndSettle();
+      Finder quote(String reply) => find.descendant(
+        of: find.ancestor(
+          of: find.text(reply),
+          matching: find.byType(OutgoingChatBubble),
+        ),
+        matching: find.text('Original'),
+      );
+      await tester.tapAt(tester.getCenter(quote('New reply')));
+      await tester.pumpAndSettle();
+      expect(find.text('Original message unavailable'), findsOneWidget);
+      final highlight = find.byKey(const ValueKey(('reply', 'a')));
+      expect(highlight, findsNothing);
+      await tester.tapAt(tester.getCenter(quote('Old reply')));
+      await tester.pump();
+      expect(highlight, findsOneWidget);
+    },
   );
 
   testWidgets('tight corners and one mirrored tail follow the last bubble', (
