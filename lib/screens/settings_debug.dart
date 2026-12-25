@@ -28,7 +28,6 @@ class _DebugRows extends StatelessWidget {
         tweaks,
         KeyboardGap.showNumbers,
         PerfHud.shown,
-        PerfHud.graphs,
       ]),
       builder: (context, _) {
         // The theme on screen first: the other's colours are set blind.
@@ -71,36 +70,26 @@ class _DebugRows extends StatelessWidget {
               ],
             ),
             _Group(
-              label: 'Performance',
               footnote:
-                  'Drag the panel to move it. Tap to collapse or expand. '
-                  'The dashed line marks the frame budget. Red marks show '
-                  'times above it. Averages, peaks and slow frames cover '
-                  'the last two seconds. CPU is per core (two busy cores are '
-                  '200%). GPU load depends on device support. '
+                  'Drag to move the panel. Tap to collapse or expand. '
+                  'UI shows how long Flutter takes to build a frame. '
+                  'Raster shows how long it takes to draw it. '
+                  'Red dots mark times above the dashed budget line. '
+                  'Averages, peaks and slow frames cover the last two seconds. '
+                  'CPU is per core. GPU load depends on device support. '
                   'Measure performance in a release build with Debug mode on.',
               children: [
-                // Greyed, not switched off, while Debug mode is: each
-                // keeps its place for when it comes back on.
-                for (final row in [
-                  _SwitchRow(
+                Opacity(
+                  opacity: tweaks.on ? 1 : 0.4,
+                  child: _SwitchRow(
                     icon: Icons.speed_rounded,
-                    title: 'Performance numbers',
-                    hint: 'FPS, frame times, CPU, memory, GPU',
+                    title: 'Performance monitor',
+                    hint: 'FPS, frame graphs, CPU, GPU and memory',
                     value: PerfHud.shown.value,
                     enabled: tweaks.on,
                     onChanged: (on) => PerfHud.shown.value = on,
                   ),
-                  _SwitchRow(
-                    icon: Icons.stacked_line_chart_rounded,
-                    title: 'Frame graphs',
-                    hint: 'UI and raster times against the frame budget',
-                    value: PerfHud.graphs.value,
-                    enabled: tweaks.on,
-                    onChanged: (on) => PerfHud.graphs.value = on,
-                  ),
-                ])
-                  Opacity(opacity: tweaks.on ? 1 : 0.4, child: row),
+                ),
               ],
             ),
             if (Recording.instance.available) _RecordRows(enabled: tweaks.on),

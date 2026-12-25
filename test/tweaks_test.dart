@@ -62,15 +62,15 @@ void main() {
     expect(await t.paste('not json'), isFalse);
   });
 
-  test('the frame graphs are drawn only while debug mode is on', () async {
-    PerfHud.graphs.value = true;
-    expect(PerfHud.graphsDrawn, isFalse);
+  test('the performance monitor appears only while debug mode is on', () async {
+    PerfHud.shown.value = true;
+    expect(PerfHud.visible, isFalse);
     await Tweaks.instance.setOn(true);
-    expect(PerfHud.graphsDrawn, isTrue);
+    expect(PerfHud.visible, isTrue);
     // Off again, the switch keeps its place for next time.
     await Tweaks.instance.setOn(false);
-    expect(PerfHud.graphsDrawn, isFalse);
-    expect(PerfHud.graphs.value, isTrue);
-    PerfHud.graphs.value = false;
+    expect(PerfHud.visible, isFalse);
+    expect(PerfHud.shown.value, isTrue);
+    PerfHud.shown.value = false;
   });
 }

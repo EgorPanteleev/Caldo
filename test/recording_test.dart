@@ -75,11 +75,11 @@ void main() {
     final debugBefore = Tweaks.instance.on;
     addTearDown(() async {
       Look.current = oldLook;
-      PerfHud.graphs.value = false;
+      PerfHud.shown.value = false;
       await Tweaks.instance.setOn(debugBefore);
     });
     await Tweaks.instance.setOn(true);
-    PerfHud.graphs.value = true;
+    PerfHud.shown.value = true;
     Look.current = Look.defaults
         .withEffects(Surface.head, [
           Effect(EffectKind.blur, {'radius': 12}),
@@ -110,7 +110,7 @@ void main() {
       ),
     );
     recording.mark();
-    PerfHud.graphs.value = false;
+    PerfHud.shown.value = false;
     Look.current = Look.defaults;
     await Future<void>.delayed(const Duration(milliseconds: 1100));
     await recording.stop();
@@ -130,7 +130,7 @@ void main() {
     final render = lines.where((l) => l['k'] == 'render').toList();
     expect(render, hasLength(2));
     expect(render.first['graphs'], isTrue);
-    expect(render.first['numbers'], isFalse);
+    expect(render.first['numbers'], isTrue);
     expect(
       render.first['hz'],
       lines.first['screen'] is Map
@@ -145,6 +145,7 @@ void main() {
       {'kind': 'image'},
     ]);
     expect(render.last['graphs'], isFalse);
+    expect(render.last['numbers'], isFalse);
     expect(render.last['effects'], isEmpty);
     final frame = lines.singleWhere((l) => l['k'] == 'frame' && l['n'] == 123);
     expect(frame['vsyncOverhead'], 1.0);
