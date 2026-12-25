@@ -193,16 +193,16 @@ class ChatComposer extends StatelessWidget {
         expands: expanded,
         minLines: expanded ? null : 1,
         maxLines: expanded ? null : 5,
-        textAlignVertical: phone
-            ? TextAlignVertical.center
-            : TextAlignVertical.top,
+        textAlignVertical: TextAlignVertical.top,
         textInputAction: TextInputAction.newline,
         keyboardAppearance: Brightness.dark,
         style: style,
         decoration: InputDecoration(
           hintText: status ?? s.chatMessage,
           hintStyle: TextStyle(color: p.muted),
-          isDense: true,
+          // A dense field leaves the extra height of a 48pt tap target
+          // below the text. Let the phone field split it above and below.
+          isDense: !phone,
           filled: false,
           constraints: const BoxConstraints(minHeight: _buttonSize),
           contentPadding: expanded
