@@ -85,6 +85,52 @@ void main() {
     expect(_bottomGap(tester), 0);
   });
 
+  testWidgets('a hidden keyboard clears stale space and can reopen', (
+    tester,
+  ) async {
+    final gap = KeyboardGap.instance;
+    addTearDown(gap.forget);
+    await tester.pumpWidget(_harness(0));
+    _rest = tester.getBottomLeft(find.byKey(_bar)).dy;
+
+    void report(double reach, {bool sliding = false}) => gap.take({
+      'reach': reach,
+      'ime': reach,
+      'nav': 0,
+      'below': 0,
+      'sliding': sliding,
+      'visible': !sliding && reach > 0,
+    });
+    void check(double height) {
+      expect(_bottomGap(tester), height);
+      expect(tester.getSize(find.byKey(_foot)).height, height);
+      expect(KeyboardGap.up(tester.element(find.byKey(_bar))), height > 0);
+    }
+
+    // Flutter still has the last inset from before dismissal. The first
+    // platform report can already be hidden, with no change in height.
+    await tester.pumpWidget(_harness(260));
+    check(260);
+    report(0);
+    await tester.pump();
+    check(0);
+
+    // Visibility can already describe the destination during a slide.
+    report(120, sliding: true);
+    await tester.pump();
+    check(120);
+    report(280);
+    await tester.pump();
+    check(280);
+    report(0);
+    await tester.pump();
+    check(0);
+    await tester.pumpWidget(_harness(0));
+    report(240);
+    await tester.pump();
+    check(240);
+  });
+
   testWidgets('in a slide the platform is followed alone', (tester) async {
     await tester.pumpWidget(_harness(0));
     _rest = tester.getBottomLeft(find.byKey(_bar)).dy;

@@ -110,8 +110,15 @@ class MainActivity : FlutterActivity() {
         super.onPause()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // The keyboard may have gone while another window had focus.
+        if (hasFocus) window.decorView.requestApplyInsets()
+    }
+
     override fun onStop() {
         super.onStop()
+        keyboard.stopped()
         overLock(false)
         if (leftForGood()) LauncherIcon.pick(this)
     }

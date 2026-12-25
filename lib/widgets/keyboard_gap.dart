@@ -10,8 +10,27 @@ import 'keyboard_motion.dart';
 /// Native field-picture lifecycle during a keyboard slide.
 const keyboardCarryChannel = MethodChannel('caldo/carry');
 
+/// Flutter may still have the last inset of an interrupted animation when
+/// Android reports the keyboard hidden. That changes the lift even if the
+/// last native height was already zero.
+class _Coverage extends ValueNotifier<double> {
+  _Coverage() : super(0);
+
+  bool hidden = false;
+
+  void report(double reach, {bool hidden = false}) {
+    final changed = this.hidden != hidden;
+    this.hidden = hidden;
+    if (changed && reach == value) {
+      notifyListeners();
+    } else {
+      value = reach;
+    }
+  }
+}
+
 /// Where the keyboard is, as Android measures it, kept beside what
-/// `MediaQuery` says and used whenever it is the larger of the two.
+/// `MediaQuery` says. A confirmed dismissal clears both readings.
 ///
 /// `viewInsets.bottom` is not one measurement. On a window drawn edge to
 /// edge it leaves the system bar strip at the foot of the screen out of a
@@ -30,7 +49,7 @@ const keyboardCarryChannel = MethodChannel('caldo/carry');
 ///
 /// So the activity reports where the keyboard is instead (`MainActivity`),
 /// which cannot disagree with itself, and the two are reconciled by taking
-/// whichever says the keys reach further. That way neither a platform
+/// whichever says the visible keys reach further. That way neither a platform
 /// message that arrives a frame late nor an inset that is a strip short can
 /// put the bar over the keyboard; the worst either can do is hold it where
 /// the keys were a frame ago.
@@ -51,7 +70,8 @@ class KeyboardGap {
   /// a platform that never reports — an Android older than 11, or a test —
   /// where `MediaQuery` is left to say it alone, as it did before any of
   /// this.
-  final ValueNotifier<double> covered = ValueNotifier<double>(0);
+  final _coverage = _Coverage();
+  ValueNotifier<double> get covered => _coverage;
 
   /// What Android reported it from, for the numbers on screen: the raw IME
   /// inset, the navigation bar, and how much of the display it takes this
@@ -109,7 +129,7 @@ class KeyboardGap {
       take,
       // Nothing to do but carry on with Flutter's number, which is what the
       // app ran on before and is right wherever this cannot be reported.
-      onError: (_) => covered.value = 0,
+      onError: (_) => take(0),
     );
   }
 
@@ -120,7 +140,7 @@ class KeyboardGap {
       _motion.rest();
       sliding = false;
       how = 'reported';
-      covered.value = value.toDouble();
+      _coverage.report(value.toDouble());
     } else if (value is Map) {
       // Android is taking the field onto the keys for the slide that is
       // about to start: Flutter's copy is left undrawn until it is over.
@@ -129,8 +149,10 @@ class KeyboardGap {
         return;
       }
       if (value['carries'] == true) carries = true;
-      if (value['sliding'] != true) {
-        final reach = (value['reach'] as num).toDouble();
+      final moving = value['sliding'] == true;
+      final hidden = !moving && value['visible'] == false;
+      final reach = hidden ? 0.0 : (value['reach'] as num).toDouble();
+      if (!moving) {
         if (reach > 0 || carried.value) _stopRaising();
         // At rest: the field is drawn where it now is, and once that is
         // on its way to the screen Android puts its picture away.
@@ -149,13 +171,12 @@ class KeyboardGap {
           'nav ${(value['nav'] as num).toStringAsFixed(1)} '
           'below ${(value['below'] as num).toStringAsFixed(1)}';
       // Before the number, so whoever it wakes reads the two together.
-      sliding = value['sliding'] == true;
-      final reach = (value['reach'] as num).toDouble();
+      sliding = moving;
       final at = value['at'];
       if (!sliding || at is! num) {
         _motion.rest();
         how = 'reported';
-        covered.value = reach;
+        _coverage.report(reach, hidden: hidden);
         return;
       }
       how = _motion.follow(value, at: at.toInt(), reach: reach);
@@ -178,7 +199,7 @@ class KeyboardGap {
       );
       if (frame == null) return;
       final (reach, done) = frame;
-      covered.value = reach;
+      _coverage.report(reach);
       // Past its end it holds there until the slide's own end is
       // reported, which puts the window's insets in its place.
       if (!done) _book();
@@ -223,6 +244,7 @@ class KeyboardGap {
   static double of(BuildContext context) {
     // Subscribes either way, so the end of a slide is seen.
     final inset = MediaQuery.viewInsetsOf(context).bottom;
+    if (instance._coverage.hidden && !instance.sliding) return 0;
     final covered = KeyboardMotion.covered(
       inset: inset,
       reported: instance.covered.value,
@@ -258,7 +280,7 @@ class KeyboardGap {
     _motion.rest(forgetCurves: true);
     how = 'reported';
     sliding = false;
-    covered.value = 0;
+    _coverage.report(0);
     _writers.clear();
     writing.value = false;
     carries = false;

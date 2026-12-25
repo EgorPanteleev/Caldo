@@ -26,7 +26,8 @@ import 'package:caldo/widgets/glass.dart';
 import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/limit_ring.dart';
 import 'package:caldo/widgets/markdown_text.dart' show MarkdownText;
-import 'package:caldo/widgets/quick_add_bar.dart' show BarFoot, BarRoom;
+import 'package:caldo/widgets/quick_add_bar.dart'
+    show BarFoot, BarRoom, KeyboardGap;
 import 'package:caldo/widgets/selection.dart';
 import 'package:caldo/widgets/settings_glyph.dart';
 import 'package:caldo/widgets/surface_box.dart';
@@ -1791,6 +1792,20 @@ void main() {
       expect(lift, closeTo(176, 1));
       expect(tester.getRect(bottomFade), bottomBounds.translate(0, -lift));
       expect(tester.getRect(topFade), topBounds);
+
+      // Dismissed during an interruption, before Flutter drops its inset.
+      addTearDown(KeyboardGap.instance.forget);
+      KeyboardGap.instance.take({
+        'visible': false,
+        'sliding': false,
+        'reach': 0,
+        'ime': 0,
+        'nav': 24,
+        'below': 0,
+      });
+      await tester.pump();
+      expect(tester.getRect(field), fieldBounds);
+      expect(tester.getRect(bottomFade), bottomBounds);
       tester.view.resetViewInsets();
       tester.view.padding = insets;
       await tester.pump();

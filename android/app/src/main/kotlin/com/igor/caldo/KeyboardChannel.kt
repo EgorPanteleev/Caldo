@@ -3,6 +3,7 @@ package com.igor.caldo
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.os.Build
+import android.os.SystemClock
 import android.view.Choreographer
 import android.view.View
 import android.view.WindowInsets
@@ -36,11 +37,11 @@ internal class KeyboardChannel(private val activity: Activity, private val carry
     private var contentNav = -1
 
     /**
-     * The keyboard's slides now running, each null until it has started
-     * and then its [Slide]. While any is here the window's own insets are
+     * The keyboard's slides now running, each with its [Slide] clock
+     * once it starts. While any is here the window's own insets are
      * the slide's end, not where the keys are.
      */
-    private val slides = HashMap<Any, Slide?>()
+    private val slides = HashMap<Any, KeyboardSlide<Slide>>()
 
     /**
      * One slide of the keyboard as Dart is told it: which it is, the IME
@@ -170,7 +171,9 @@ internal class KeyboardChannel(private val activity: Activity, private val carry
             else -> 0
         }
         val off = below
-        val reach = (keys - off).coerceAtLeast(0)
+        // Visibility can already describe the destination during a slide.
+        val visible = insets.isVisible(WindowInsets.Type.ime())
+        val reach = if (sliding || visible) (keys - off).coerceAtLeast(0) else 0
         lastReach = reach
         val sink = imeSink ?: return
         val density = activity.resources.displayMetrics.density
@@ -185,6 +188,7 @@ internal class KeyboardChannel(private val activity: Activity, private val carry
             "nav" to nav / density,
             "below" to off / density,
             "sliding" to sliding,
+            "visible" to visible,
             // Android 11 and later carry the add field on the keys.
             "carries" to true,
         )
@@ -245,7 +249,7 @@ internal class KeyboardChannel(private val activity: Activity, private val carry
         val scale = ValueAnimator.getDurationScale()
         for (animation in running) {
             if (animation.typeMask and WindowInsets.Type.ime() == 0) continue
-            val slide = slides[animation] ?: continue
+            val slide = slides[animation]?.clock ?: continue
             val length = animation.durationMillis * scale
             if (length <= 0) continue
             if (Math.abs(slide.along(animation.fraction) - keys) > near) continue
@@ -281,6 +285,27 @@ internal class KeyboardChannel(private val activity: Activity, private val carry
         carry.settle(lastReach)
     }
 
+    // An interrupted slide can miss onEnd even after it started. Release
+    // just that slide, so a newer one can still finish on its own clock.
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun checkSlide(animation: WindowInsetsAnimation) {
+        val slide = slides[animation] ?: return
+        val left = slide.remaining(SystemClock.uptimeMillis(), animation.durationMillis) ?: return
+        if (left > 0) {
+            activity.window.decorView.postDelayed({ checkSlide(animation) }, left)
+            return
+        }
+        slides.remove(animation)
+        if (slides.isEmpty()) rested()
+    }
+
+    fun stopped() {
+        // No slide can continue across a stopped Activity.
+        slides.clear()
+        lastReach = 0
+        carry.settle(0)
+    }
+
     private fun watchIme() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val back = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -296,19 +321,14 @@ internal class KeyboardChannel(private val activity: Activity, private val carry
                 WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
                 override fun onPrepare(animation: WindowInsetsAnimation) {
                     if (animation.typeMask and WindowInsets.Type.ime() != 0) {
-                        slides[animation] = null
+                        slides[animation] = KeyboardSlide(SystemClock.uptimeMillis())
                         if (!clockRunning) {
                             clockRunning = true
                             Choreographer.getInstance().postFrameCallback(clock)
                         }
-                        // One prepared and then dropped before it starts
-                        // gets no end, and must not hold the reports up.
-                        activity.window.decorView.postDelayed({
-                            if (slides.containsKey(animation) && slides[animation] == null) {
-                                slides.remove(animation)
-                                if (slides.isEmpty()) rested()
-                            }
-                        }, 500)
+                        activity.window.decorView.postDelayed(
+                            { checkSlide(animation) }, KeyboardSlide.IDLE_MS,
+                        )
                         // The field goes up over Flutter's where it stands,
                         // before anything moves, and Dart is told to leave
                         // its own undrawn.
@@ -321,6 +341,7 @@ internal class KeyboardChannel(private val activity: Activity, private val carry
                     bounds: WindowInsetsAnimation.Bounds,
                 ): WindowInsetsAnimation.Bounds {
                     if (animation.typeMask and WindowInsets.Type.ime() != 0) {
+                        val slide = slides[animation] ?: return bounds
                         // The window's insets are already the slide's end,
                         // so they say which way it goes.
                         val opening = activity.window.decorView.rootWindowInsets
@@ -329,7 +350,8 @@ internal class KeyboardChannel(private val activity: Activity, private val carry
                         val open = bounds.upperBound.bottom
                         if (open > 0) keysOpen = open
                         val curve = animation.interpolator
-                        slides[animation] = Slide(
+                        slide.lastProgress = SystemClock.uptimeMillis()
+                        slide.clock = Slide(
                             ++slideIds,
                             if (opening) shut else open,
                             if (opening) open else shut,
@@ -346,6 +368,9 @@ internal class KeyboardChannel(private val activity: Activity, private val carry
                     insets: WindowInsets,
                     running: MutableList<WindowInsetsAnimation>,
                 ): WindowInsets {
+                    for (animation in running) {
+                        slides[animation]?.lastProgress = SystemClock.uptimeMillis()
+                    }
                     // Where Android says the keys are, with the slide as a
                     // clock for Dart to read at its own frames ([clockOf]).
                     send(insets, sliding = slides.isNotEmpty(), running = running)
@@ -393,6 +418,21 @@ internal class KeyboardChannel(private val activity: Activity, private val carry
     private companion object {
         /** The keyboard's curve is sampled every 1/128 of its slide. */
         const val CURVE_STEPS = 128
+    }
+}
+
+/** A timed slide can be slow, but should keep reporting progress. */
+internal class KeyboardSlide<T : Any>(var lastProgress: Long) {
+    var clock: T? = null
+
+    fun remaining(now: Long, duration: Long): Long? {
+        // A finger can hold an interactive slide still indefinitely.
+        if (clock != null && duration < 0) return null
+        return (IDLE_MS - (now - lastProgress)).coerceAtLeast(0)
+    }
+
+    companion object {
+        const val IDLE_MS = 500L
     }
 }
 
