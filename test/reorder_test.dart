@@ -251,14 +251,15 @@ void main() {
     await p.loadMonth(day);
     final daily = p.tasksForDay(day).firstWhere((t) => t.title == 'daily');
 
-    final ticking = p.toggleDone(daily);
-    await Future<void>.delayed(const Duration(milliseconds: 40));
-    // Shown ticked where it stands, though what was written is its next date.
-    expect(p.isTicking(daily), isTrue);
+    // The tick starts after the database write, then the card leaves as
+    // the repeat rolls on to tomorrow.
+    final phases = <(bool, bool)>[];
+    void observe() => phases.add((p.isTicking(daily), p.isLeaving(daily)));
+    p.addTickListener(daily.id!, observe);
+    await p.toggleDone(daily);
+    p.removeTickListener(daily.id!, observe);
 
-    await untilCrossedOut();
-    expect(p.isLeaving(daily), isTrue, reason: 'it rolls on to tomorrow');
-    await ticking;
+    expect(phases, [(true, false), (false, true)]);
     expect(p.tasksForDay(day).where((t) => t.title == 'daily'), isEmpty);
   });
 
