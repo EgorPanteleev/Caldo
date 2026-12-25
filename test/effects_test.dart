@@ -185,13 +185,21 @@ void main() {
     );
   });
 
-  test('the original presets draw what floats as glass', () {
+  test('Dark is solid and its previous Frost pipeline remains available', () {
     final originals = LookPreset.builtIn.take(2);
     expect(originals.map((p) => (p.name, p.themeMode, p.accent.id)), [
       ('Dark', ThemeMode.dark, 'violet'),
       ('Light', ThemeMode.light, 'violet'),
     ]);
-    for (final preset in originals) {
+    for (final surface in Surface.withEffects) {
+      expect(
+        originals.first.look.effectsOf(surface),
+        isEmpty,
+        reason: '$surface',
+      );
+    }
+    expect(LookPreset.builtIn, contains(LookPreset.darkFrost));
+    for (final preset in [LookPreset.darkFrost, originals.last]) {
       final brightness = preset.themeMode == ThemeMode.light
           ? Brightness.light
           : Brightness.dark;

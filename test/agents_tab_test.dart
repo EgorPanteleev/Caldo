@@ -1684,6 +1684,11 @@ void main() {
     testWidgets('fetched history waits for the chat to finish sliding in', (
       tester,
     ) async {
+      final previous = Look.current;
+      Look.current = LookPreset.builtIn
+          .singleWhere((p) => p.name == 'Midnight Glass')
+          .look;
+      addTearDown(() => Look.current = previous);
       final now = DateTime.now();
       final row = {
         'id': 'sliding-chat',
@@ -1764,6 +1769,13 @@ void main() {
       await tester.tap(find.text('Open chat'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
+      final slide = tester.widget<SnapshotWidget>(
+        find.descendant(
+          of: find.byType(ChatScreen),
+          matching: find.byType(SnapshotWidget),
+        ),
+      );
+      expect(slide.controller.allowSnapshotting, isTrue);
       expect(requestedHistory, isTrue);
       expect(find.text('Fetched reply'), findsNothing);
       final talk = tester.widget<TalkView>(find.byType(TalkView));
@@ -1782,6 +1794,7 @@ void main() {
           'body': {'text': 'New version of the reply'},
         });
       await tester.pump();
+      expect(slide.controller.allowSnapshotting, isFalse);
       expect(find.text('Local message'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pump();

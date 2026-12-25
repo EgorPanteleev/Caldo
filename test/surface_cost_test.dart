@@ -623,6 +623,51 @@ void main() {
     expect(fade, findsOneWidget);
   }, skip: !Effects.shaders);
 
+  test('a placed Midnight lens takes the tint after a plain Gaussian', () {
+    final look = LookPreset.builtIn
+        .singleWhere((p) => p.name == 'Midnight Glass')
+        .look;
+    final run = look.effectsOf(Surface.chatIslands);
+    final lens = run.last;
+    final at = (rect: const Rect.fromLTWH(0, 0, 160, 80), radius: 40.0);
+    final glass = Effects.glassOf(
+      run,
+      Colors.transparent,
+      ratio: 2,
+      at: at,
+      opaqueBackdrop: true,
+    );
+    if (!Effects.shaders) {
+      expect(glass.stages, Effects.stages(run, ratio: 2, at: at));
+      return;
+    }
+    final tinted = lens
+        .withValue('tint', 1.0)
+        .withValue('tintColour', run.first['colour']);
+    expect(glass.stages, Effects.stages([tinted], ratio: 2, at: at));
+    expect(glass.stages.first, Effects.stages([lens], ratio: 2).single);
+    expect(glass.stages, hasLength(2));
+    // Keep the original colour filter until the shader is placed, and
+    // when it already uses its tint or the backdrop can be translucent.
+    for (final (effects, placed, opaque) in [
+      (run, null, true),
+      (run, at, false),
+      ([run.first, tinted], at, true),
+      ([tint, lens], at, true),
+    ]) {
+      expect(
+        Effects.glassOf(
+          effects,
+          Colors.transparent,
+          ratio: 2,
+          at: placed,
+          opaqueBackdrop: opaque,
+        ).stages,
+        Effects.stages(effects, ratio: 2, at: placed),
+      );
+    }
+  });
+
   testWidgets('liquid glass softens a sharp backdrop across the lens', (
     tester,
   ) async {
@@ -632,11 +677,15 @@ void main() {
     addTearDown(tester.view.reset);
     final boundary = GlobalKey();
 
-    Future<List<int>> samples(Effect effect) async {
+    Future<List<int>> samples(
+      Effect effect, {
+      Effect? colour,
+      bool opaque = false,
+    }) async {
       await pumpIn(
         tester,
         Look.defaults
-            .withEffects(Surface.bubble, [effect])
+            .withEffects(Surface.bubble, [?colour, effect])
             .withColour(Surface.bubble, Brightness.dark, Colors.transparent),
         () => RepaintBoundary(
           key: boundary,
@@ -658,6 +707,7 @@ void main() {
                 height: 70,
                 child: SurfaceBox(
                   surface: Surface.bubble,
+                  opaqueBackdrop: opaque,
                   radius: BorderRadius.circular(12),
                   child: const SizedBox.expand(),
                 ),
@@ -707,6 +757,20 @@ void main() {
     expect(blurred[2], inExclusiveRange(125, 165));
     expect(blurred[3], inExclusiveRange(165, 235));
     expect(blurred.sublist(4), [0, 255]);
+
+    final midnight = LookPreset.builtIn
+        .singleWhere((p) => p.name == 'Midnight Glass')
+        .look
+        .effectsOf(Surface.chatIslands);
+    final original = await samples(midnight.last, colour: midnight.first);
+    final fused = await samples(
+      midnight.last,
+      colour: midnight.first,
+      opaque: true,
+    );
+    for (final (i, value) in original.indexed) {
+      expect(fused[i], closeTo(value, 3), reason: 'Lens sample $i');
+    }
   });
 
   testWidgets(

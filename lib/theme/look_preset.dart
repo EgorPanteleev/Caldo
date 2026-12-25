@@ -35,7 +35,12 @@ class LookPreset {
       name: 'Dark',
       themeMode: ThemeMode.dark,
       accent: AppAccent.byId('violet'),
-      look: _frosted,
+      // Keep the island grey over its solid ground. The head and bar
+      // use their opaque stock fills without a blur.
+      look: const Look(
+        showTabBarOutline: false,
+        colours: {'dark.islands': 0x8C2C2C31, 'dark.chatIslands': 0x8C2C2C31},
+      ),
     ),
     LookPreset(
       name: 'Light',
@@ -44,6 +49,7 @@ class LookPreset {
       look: _frosted,
     ),
     ..._builtInCollection,
+    darkFrost,
   ]);
 
   /// Whether it is one the app comes with ([builtIn]).
@@ -61,7 +67,15 @@ class LookPreset {
     Surface.popups,
   ];
 
-  /// Dark's and Light's: a plain blur on a pipeline without a colour of its
+  /// The original Dark remains available with its Frost pipeline.
+  static final darkFrost = LookPreset(
+    name: 'Dark Frost',
+    themeMode: ThemeMode.dark,
+    accent: AppAccent.byId('violet'),
+    look: _frosted,
+  );
+
+  /// Dark Frost's and Light's: a plain blur on a pipeline without a colour of its
   /// own, so each surface is laid in its own grey, let through enough to
   /// see what passes under — the menus and popups least, as words stand
   /// on them. The grey of a surface that lays its own over the palette

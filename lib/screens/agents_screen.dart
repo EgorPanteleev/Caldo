@@ -1169,8 +1169,9 @@ class _ProjectTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 2, bottom: 8),
+    const inset = EdgeInsets.only(top: 2, bottom: 8);
+    final tabs = Padding(
+      padding: inset,
       child: Island(
         onGround: true,
         child: IslandRow(
@@ -1190,6 +1191,19 @@ class _ProjectTabs extends StatelessWidget {
           ],
         ),
       ),
+    );
+
+    // GlassTop gives us the space below the title. Only share its copy
+    // when the track clears both the navigation pill and the plus.
+    return LayoutBuilder(
+      builder: (context, box) {
+        final space = box.maxHeight - Island.heightOf(context) - inset.vertical;
+        final foot = BarRoom.of(context) + BarRoom.pill + 10;
+        return BackdropGroup(
+          backdropKey: space >= foot ? ShellCopy.of(context) : null,
+          child: tabs,
+        );
+      },
     );
   }
 }

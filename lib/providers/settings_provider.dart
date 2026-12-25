@@ -400,6 +400,7 @@ class SettingsProvider extends ChangeNotifier {
     }
     await SettingsMigrations.taskColourToGroup(prefs);
     await SettingsMigrations.retireBackground(prefs);
+    await _upgradeDark(prefs);
     await _holdBase();
     S.use(languageInForce);
     Dates.use24Hour = use24Hour;
@@ -411,6 +412,20 @@ class SettingsProvider extends ChangeNotifier {
     if (_reminders) await Reminders.instance.requestPermission();
     _loaded = true;
     notifyListeners();
+  }
+
+  // Only an untouched built-in Dark follows the change to solid surfaces.
+  // Named copies (even one called Dark) and edited pipelines stay as saved.
+  Future<void> _upgradeDark(SharedPreferences prefs) async {
+    final base = _namedBase;
+    if (base == null ||
+        !base.isBuiltIn ||
+        base.name != 'Dark' ||
+        !_matchesAppearance(LookPreset.darkFrost)) {
+      return;
+    }
+    _look = Look.current = base.look;
+    await SettingsPreferences.saveLook(prefs, _look);
   }
 
   void _read(SharedPreferences prefs) {
@@ -487,6 +502,7 @@ class SettingsProvider extends ChangeNotifier {
     await SettingsPreferences.restorePortable(prefs, values);
     _read(prefs);
     await SettingsMigrations.retireBackground(prefs);
+    await _upgradeDark(prefs);
     await _holdBase();
     S.use(languageInForce);
     Dates.use24Hour = use24Hour;

@@ -120,6 +120,36 @@ void main() {
     },
   );
 
+  test('only untouched built-in Dark drops Frost on upgrade', () async {
+    addTearDown(() => Look.current = Look.defaults);
+    final dark = LookPreset.builtIn.singleWhere((p) => p.name == 'Dark');
+    final old = LookPreset.darkFrost.named('Dark');
+    final edited = old.look.copyWith(corners: 23);
+    for (final (source, before, after) in [
+      ('built-in', old.look, dark.look),
+      ('built-in', edited, edited),
+      ('saved', old.look, old.look),
+    ]) {
+      SharedPreferences.setMockInitialValues({
+        'look_presets': LookPreset.toStorage([old]),
+        'look_preset_base_selection': [source, 'Dark'],
+        'theme_mode': 'dark',
+        'accent_id': old.accent.id,
+        'app_look': before.toStorage(),
+      });
+      final settings = SettingsProvider();
+      addTearDown(settings.dispose);
+      await settings.load();
+      expect(settings.look, after);
+      expect(settings.presets.single.look, old.look);
+      final prefs = await SharedPreferences.getInstance();
+      expect(SettingsPreferences.appearance(prefs).look, after);
+      await settings.applyPreset(LookPreset.darkFrost);
+      await settings.load();
+      expect(settings.presetInForce, same(LookPreset.darkFrost));
+    }
+  });
+
   test(
     'legacy built-in base stays selected when a saved name is imported',
     () async {

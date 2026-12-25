@@ -61,6 +61,14 @@ void main() {
     await tester.runAsync(() => Tweaks.instance.setOn(true));
     await tester.pump();
 
+    final snapshot = tester.widget<SnapshotWidget>(
+      find.ancestor(of: fps, matching: find.byType(SnapshotWidget)).first,
+    );
+    expect(snapshot.controller.allowSnapshotting, isTrue);
+    var clears = 0;
+    snapshot.controller.addListener(() => clears++);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(clears, 0);
     tester.platformDispatcher.onReportTimings!([
       for (var i = 0; i < FrameGraph.capacity; i++) frame(1000, 3000),
       frame(9000, 11000),
@@ -73,6 +81,7 @@ void main() {
       IOOverrides.global = null;
     }
     await tester.pump();
+    expect(clears, 1);
     expect(find.text('1 slow'), findsOneWidget);
     expect(find.text('8.3 ms'), findsNWidgets(2));
     expect(fps, findsOneWidget);
