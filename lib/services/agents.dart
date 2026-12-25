@@ -114,6 +114,8 @@ class LaterLine {
   /// The chat carrying on after the usage limit, as the user asked.
   bool get carriesOn => key.startsWith(CarryOn.key);
 
+  ReplyTarget? get replyTo => ReplyTarget.fromId('u$key');
+
   factory LaterLine.fromJson(Map json) => LaterLine(
     id: json['id'] as int,
     text: json['data'] as String? ?? '',

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:caldo/models/chat_quote.dart';
 import 'package:caldo/models/failed_chat_reply.dart';
 import 'package:caldo_worker/models/task.dart' show Attachment;
+import 'package:caldo/services/agents.dart' show LaterLine;
 import 'package:caldo/services/chat_openings.dart';
 import 'package:caldo/services/chat_photos.dart';
 import 'package:caldo/services/chat_uploads.dart';
@@ -44,6 +45,18 @@ class _Uploads extends ChatUploads {
 }
 
 void main() {
+  test('sending a scheduled reply now keeps its target with a fresh key', () {
+    final line = LaterLine.fromJson({
+      'id': 42,
+      'data': '> Original\n\nReply',
+      'send_at': '2026-12-25T00:00:00Z',
+      'key': const ReplyTarget('m20', 20).key('0123456789ab'),
+    });
+    final next = ReplyTarget.fromId('u${line.replyTo!.key('abcdefghijkl')}');
+    expect(next?.id, 'm20');
+    expect(next?.seq, 20);
+  });
+
   test(
     'a reply chain keeps a bounded key and follows a queued source through confirmation',
     () {
