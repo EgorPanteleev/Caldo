@@ -225,6 +225,8 @@ const Map<String, Object> nl = {
   'attachCamera': "Camera",
   'attachFile': "Bestand",
   'attachmentGallery': "Galerij",
+  'attachmentAllMedia': "Alle media",
+  'attachmentAllVideos': "Alle video’s",
   'attachmentBrowsePhotos': "Blader door foto’s en video’s",
   'attachmentPhotoAccess': "Geef toegang tot media",
   'attachmentMorePhotos': "Sta meer foto’s en video’s toe",

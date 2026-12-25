@@ -31,8 +31,11 @@ class AttachmentGallery(
         when (call.method) {
             "galleryPage" -> {
                 val offset = call.argument<Int>("offset") ?: 0
-                read(result) { page(offset) }
+                val bucket = call.argument<String>("bucket")
+                val videos = call.argument<Boolean>("videos") == true
+                read(result) { page(offset, bucket, videos) }
             }
+            "galleryAlbums" -> read(result) { albums() }
             "galleryAccess" -> requestAccess(result)
             "galleryThumbnail" -> {
                 val id = call.argument<String>("id")
@@ -101,9 +104,32 @@ class AttachmentGallery(
         else -> "none"
     }
 
-    private fun page(offset: Int): Map<String, Any> {
+    private val mediaTypes = "${FileColumns.MEDIA_TYPE} IN (${FileColumns.MEDIA_TYPE_IMAGE}, ${FileColumns.MEDIA_TYPE_VIDEO})"
+
+    private fun albums(): List<Map<String, Any>>? {
+        if (access() !in listOf("full", "partial")) return null
+        val media = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        val fields = arrayOf(
+            MediaColumns._ID, FileColumns.MEDIA_TYPE, MediaColumns.DATE_TAKEN,
+            MediaColumns.DATE_MODIFIED, MediaColumns.BUCKET_ID, MediaColumns.BUCKET_DISPLAY_NAME,
+        )
+        return activity.contentResolver.query(media, fields, mediaTypes, null, null)?.use { cursor ->
+            val albums = GalleryAlbums()
+            while (cursor.moveToNext()) {
+                val taken = cursor.getLong(2)
+                albums.add(
+                    cursor.getLong(0), cursor.getInt(1) == FileColumns.MEDIA_TYPE_VIDEO,
+                    if (taken > 0) taken else cursor.getLong(3) * 1_000,
+                    cursor.getString(4), cursor.getString(5),
+                )
+            }
+            albums.rows()
+        }
+    }
+
+    private fun page(offset: Int, bucket: String?, videos: Boolean): Map<String, Any> {
         val access = access()
-        val photos = if (access == "full" || access == "partial") newest(offset) else emptyList()
+        val photos = if (access == "full" || access == "partial") newest(offset, bucket, videos) else emptyList()
         return mapOf("access" to access, "photos" to photos.take(PAGE_SIZE), "more" to (photos.size > PAGE_SIZE))
     }
 
@@ -114,12 +140,19 @@ class AttachmentGallery(
      * with no capture time (many downloads) go by when they were last
      * written instead, merged in before paging so each lands among the rest.
      */
-    private fun newest(offset: Int): List<Map<String, Any>> {
+    private fun newest(offset: Int, bucket: String?, videos: Boolean): List<Map<String, Any>> {
         val taken = MediaColumns.DATE_TAKEN
         val limit = offset + PAGE_SIZE + 1
+        val filter = when {
+            videos -> "${FileColumns.MEDIA_TYPE} = ${FileColumns.MEDIA_TYPE_VIDEO}"
+            bucket != null -> "$mediaTypes AND ${MediaColumns.BUCKET_ID} = ?"
+            else -> mediaTypes
+        }
+        fun query(date: String, condition: String) =
+            dated(date, "($condition) AND $filter", limit, if (videos) null else bucket)
         val photos = mutableListOf<Map<String, Any>>()
-        dated(taken, "$taken > 0", limit)?.use { byTaken ->
-            dated(MediaColumns.DATE_MODIFIED, "$taken IS NULL OR $taken <= 0", limit)?.use { byModified ->
+        query(taken, "$taken > 0")?.use { byTaken ->
+            query(MediaColumns.DATE_MODIFIED, "$taken IS NULL OR $taken <= 0")?.use { byModified ->
                 var hasTaken = byTaken.moveToNext()
                 var hasModified = byModified.moveToNext()
                 var skipped = 0
@@ -135,6 +168,8 @@ class AttachmentGallery(
                             put("id", if (video) "video:$id" else id)
                             put("name", row.getString(1).orEmpty())
                             put("video", video)
+                            val date = row.getLong(2) * if (useTaken) 1L else 1_000L
+                            if (date > 0) put("dateMs", date)
                             if (video) {
                                 val duration = row.getLong(4)
                                 if (duration > 0) put("durationMs", duration)
@@ -148,7 +183,7 @@ class AttachmentGallery(
         return photos
     }
 
-    private fun dated(date: String, selection: String, limit: Int): Cursor? {
+    private fun dated(date: String, selection: String, limit: Int, bucket: String?): Cursor? {
         val media = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
         val fields = arrayOf(
             MediaColumns._ID,
@@ -157,9 +192,9 @@ class AttachmentGallery(
             FileColumns.MEDIA_TYPE,
             MediaColumns.DURATION,
         )
-        val types = "${FileColumns.MEDIA_TYPE} IN (${FileColumns.MEDIA_TYPE_IMAGE}, ${FileColumns.MEDIA_TYPE_VIDEO})"
         val args = Bundle().apply {
-            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "($selection) AND $types")
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+            if (bucket != null) putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(bucket))
             // A direction on each column: some providers apply a single
             // QUERY_ARG_SORT_DIRECTION to the last column only.
             putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "$date DESC, ${MediaColumns._ID} DESC")

@@ -13,9 +13,11 @@ import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 void main() {
+  setUpAll(() => initializeDateFormatting());
   const channel = MethodChannel('caldo/attachments');
   final s = S.forCode('en');
 
@@ -122,6 +124,180 @@ void main() {
     tester.view.resetViewInsets();
     await tester.pumpAndSettle();
     expect(tester.getBottomLeft(footer).dy, greaterThan(640));
+  });
+
+  testWidgets(
+    'album covers and counts open real filters without losing picks',
+    (tester) async {
+      final reads = <String>{};
+      final pages = <Map>[];
+      List<String>? copied;
+      await show(tester, (call) async {
+        switch (call.method) {
+          case 'galleryPage':
+            pages.add(call.arguments as Map);
+            return galleryOf(switch (call.arguments['bucket']) {
+              '-45' => ['62', '63'],
+              _ => call.arguments['videos'] == true ? ['video:77'] : ['1', '2'],
+            }, access: 'partial');
+          case 'galleryAlbums':
+            return [
+              {'name': '', 'cover': '1', 'count': 3027},
+              {'name': '', 'cover': 'video:77', 'count': 169, 'videos': true},
+              {
+                'name': 'Screenshots',
+                'cover': '62',
+                'count': 869,
+                'bucket': '-45',
+              },
+            ];
+          case 'galleryThumbnail':
+            if (call.arguments['side'] == 32) {
+              reads.add(call.arguments['id'] as String);
+            }
+            return null;
+          case 'galleryPick':
+            copied = List<String>.from(call.arguments['ids'] as List);
+            return null;
+        }
+        return null;
+      }, (_) {});
+      final title = find.text(s.attachmentGallery);
+      await tester.tap(markIn(tile('1')));
+      await tester.pumpAndSettle();
+      await tester.tap(title);
+      await tester.pumpAndSettle();
+      expect(find.text(s.attachmentAllMedia), findsOne);
+      expect(find.text('3027'), findsOne);
+      expect(find.text('169'), findsOne);
+      expect(find.text('869'), findsOne);
+      expect(reads, {'1', 'video:77', '62'});
+      await tester.tap(find.text('Screenshots'));
+      await tester.pumpAndSettle();
+      expect(pages.last, {'offset': 0, 'bucket': '-45'});
+      expect(tile('1'), findsNothing);
+      expect(tile('62'), findsOne);
+      await tester.tap(markIn(tile('62')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Screenshots'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(s.attachmentAllVideos));
+      await tester.pumpAndSettle();
+      expect(pages.last, {'offset': 0, 'videos': true});
+      await tester.tap(markIn(tile('video:77')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(s.attachmentAllVideos));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(s.attachmentAllMedia));
+      await tester.pumpAndSettle();
+      expect(pages.last, {'offset': 0});
+      expect(title, findsOne);
+      await tester.tap(find.text('${s.chatAttachFiles} (3)'));
+      await tester.pumpAndSettle();
+      expect(copied, ['1', '62', 'video:77']);
+    },
+  );
+
+  testWidgets(
+    'a late page from the previous album cannot replace the new grid',
+    (tester) async {
+      final latePage = Completer<Object?>();
+      int? offset;
+      await show(tester, (call) async {
+        switch (call.method) {
+          case 'galleryPage':
+            if (call.arguments['bucket'] == '42') return galleryOf(['saved']);
+            if (call.arguments['offset'] == 0) {
+              return {
+                ...galleryOf(List.generate(30, (i) => '$i')),
+                'more': true,
+              };
+            }
+            offset = call.arguments['offset'] as int;
+            return latePage.future;
+          case 'galleryAlbums':
+            return [
+              {'name': 'Saved', 'cover': 'saved', 'count': 1, 'bucket': '42'},
+            ];
+        }
+        return null;
+      }, (_) {});
+      final grid = tester.widget<CustomScrollView>(
+        find.byKey(chatGalleryGridKey),
+      );
+      grid.controller!.jumpTo(grid.controller!.position.maxScrollExtent);
+      await tester.pump();
+      expect(offset, 30);
+      await tester.tap(find.text(s.attachmentGallery));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.text('Saved'));
+      await tester.pumpAndSettle();
+      latePage.complete(galleryOf(['stale']));
+      await tester.pumpAndSettle();
+      expect(grid.controller!.offset, 0);
+      expect(tile('saved'), findsOne);
+      expect(tile('stale'), findsNothing);
+    },
+  );
+
+  testWidgets('expanded Gallery tracks the month while dragging the edge', (
+    tester,
+  ) async {
+    await show(tester, (call) async {
+      if (call.method != 'galleryPage') return null;
+      return {
+        'access': 'full',
+        'more': false,
+        'photos': [
+          for (var i = 0; i < 60; i++)
+            {
+              'id': '$i',
+              'name': '$i.jpg',
+              'dateMs': DateTime(
+                2026,
+                i < 15 ? 12 : 11,
+                12,
+              ).millisecondsSinceEpoch,
+            },
+        ],
+      };
+    }, (_) {});
+    final heading = find.text(s.attachmentGallery);
+    await tester.drag(heading, const Offset(0, -252));
+    await tester.pumpAndSettle();
+    expect(find.text('December 2026'), findsOne);
+    expect(
+      tester.getCenter(find.byIcon(Icons.arrow_drop_down)).dx,
+      greaterThan(180),
+    );
+    await tester.dragFrom(
+      tester.getCenter(find.byIcon(Icons.unfold_more)),
+      const Offset(0, 360),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('November 2026'), findsOne);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.unfold_more), findsNothing);
+  });
+
+  testWidgets('gallery overflow opens the system media picker', (tester) async {
+    var browsed = false;
+    await show(tester, (call) async {
+      if (call.method == 'galleryPage') return galleryOf(['1']);
+      if (call.method == 'pick') {
+        expect(call.arguments['from'], 'media');
+        browsed = true;
+      }
+      return null;
+    }, (_) {});
+    await tester.tap(find.byTooltip(s.chatMore));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(s.attachmentBrowsePhotos));
+    await tester.pumpAndSettle();
+    expect(browsed, isTrue);
+    expect(find.text(s.attachmentGallery), findsOne);
   });
 
   testWidgets('a Gallery video plays and can still be selected to attach', (

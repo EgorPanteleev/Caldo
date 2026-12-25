@@ -6,6 +6,7 @@ import 'package:flutter/semantics.dart';
 import '../theme/effects.dart';
 import '../theme/look.dart';
 import 'chat_bubble_frame.dart';
+import 'keyboard_gap.dart';
 import 'notice_bar.dart';
 import 'popup_placement.dart';
 import 'surface_box.dart';
@@ -16,7 +17,10 @@ import 'surface_box.dart';
 /// Keep the current field connected to an open keyboard. Fields inside the
 /// popup can still take focus. With the keyboard down, use the route default.
 bool? popupRequestFocus(BuildContext context) =>
-    View.of(context).viewInsets.bottom > 0 ? false : null;
+    View.of(context).viewInsets.bottom > 0 ||
+        KeyboardGap.instance.covered.value > 0
+    ? false
+    : null;
 
 /// A dialog, as `showDialog` shows one, with the dim behind it and an
 /// `AlertDialog` or `Dialog` handed back by [builder] drawn on the popups'
@@ -293,8 +297,12 @@ class _SheetRoute<T> extends ModalBottomSheetRoute<T> with _Dims<T> {
     if (!aboveKeyboard) return sheet(context);
     // Apply the sheet's height limit in the remaining space. Fields inside
     // must not reserve a second gap for the same keyboard.
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    return ListenableBuilder(
+      listenable: KeyboardGap.instance.covered,
+      builder: (context, child) => Padding(
+        padding: EdgeInsets.only(bottom: KeyboardGap.coverageOf(context)),
+        child: child,
+      ),
       child: MediaQuery.removeViewInsets(
         context: context,
         removeBottom: true,
@@ -583,16 +591,29 @@ Future<T?> showIslandPopup<T>({
   required BuildContext context,
   required Rect anchor,
   required Widget child,
+  bool scrollsItself = false,
+  Color? colour,
+  List<Effect>? effects,
 }) {
   final navigator = Navigator.of(context);
+  final content = InheritedTheme.capture(
+    from: context,
+    to: navigator.context,
+  ).wrap(child);
   return navigator.push(
     _IslandPopupRoute<T>(
       requestFocus: popupRequestFocus(context),
       anchor: anchor,
-      content: InheritedTheme.capture(
-        from: context,
-        to: navigator.context,
-      ).wrap(child),
+      content: SurfaceBox(
+        surface: Surface.popups,
+        colour: colour,
+        effects: effects,
+        child: _Inked(
+          child: scrollsItself
+              ? content
+              : SingleChildScrollView(child: content),
+        ),
+      ),
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       reduceMotion: MediaQuery.disableAnimationsOf(context),
     ),
@@ -635,9 +656,16 @@ class _IslandPopupRoute<T> extends DimmedPopupRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) {
+    return ListenableBuilder(
+      listenable: KeyboardGap.instance.covered,
+      builder: (context, _) => _popup(context, animation),
+    );
+  }
+
+  Widget _popup(BuildContext context, Animation<double> animation) {
     final media = MediaQuery.of(context);
     final safe = media.viewPadding.copyWith(
-      bottom: max(media.viewPadding.bottom, media.viewInsets.bottom),
+      bottom: max(media.viewPadding.bottom, KeyboardGap.coverageOf(context)),
     );
     return LayoutBuilder(
       builder: (context, box) {
@@ -664,10 +692,7 @@ class _IslandPopupRoute<T> extends DimmedPopupRoute<T> {
                     ),
                     child: child,
                   ),
-                  child: SurfaceBox(
-                    surface: Surface.popups,
-                    child: _Inked(child: SingleChildScrollView(child: content)),
-                  ),
+                  child: content,
                 ),
               ),
             ),

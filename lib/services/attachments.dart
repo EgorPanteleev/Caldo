@@ -47,6 +47,14 @@ typedef GalleryPhoto = ({
   String name,
   bool video,
   Duration? duration,
+  DateTime? date,
+});
+typedef GalleryAlbum = ({
+  String? bucket,
+  String name,
+  int count,
+  bool videos,
+  String cover,
 });
 typedef GalleryPage = ({
   GalleryAccess access,
@@ -181,9 +189,26 @@ class Attachments {
     );
   }
 
-  Future<GalleryPage?> galleryPage(int offset) async {
+  Future<List<GalleryAlbum>?> galleryAlbums() async {
+    final rows = await _ask<List<Object?>>('galleryAlbums');
+    if (rows == null) return null;
+    return [
+      for (final row in rows.cast<Map>())
+        (
+          bucket: row['bucket'] as String?,
+          name: row['name'] as String,
+          count: row['count'] as int,
+          videos: row['videos'] == true,
+          cover: row['cover'] as String,
+        ),
+    ];
+  }
+
+  Future<GalleryPage?> galleryPage(int offset, {GalleryAlbum? album}) async {
     final page = await _ask<Map<Object?, Object?>>('galleryPage', {
       'offset': offset,
+      'bucket': ?album?.bucket,
+      if (album?.videos == true) 'videos': true,
     });
     if (page == null) return null;
     return (
@@ -194,6 +219,11 @@ class Attachments {
             id: photo['id'] as String,
             name: photo['name'] as String,
             video: photo['video'] == true,
+            date: switch (photo['dateMs']) {
+              final int ms when ms > 0 && ms <= 8640000000000000 =>
+                DateTime.fromMillisecondsSinceEpoch(ms),
+              _ => null,
+            },
             duration: switch (photo['durationMs']) {
               final int ms when ms > 0 => Duration(milliseconds: ms),
               _ => null,
@@ -209,12 +239,12 @@ class Attachments {
   Future<bool> cameraAccess({required bool request}) async =>
       await _ask<bool>('cameraAccess', {'request': request}) ?? false;
 
-  Future<Uint8List?> thumbnailOf(GalleryPhoto photo, int side) =>
-      _ask<Uint8List>('galleryThumbnail', {'id': photo.id, 'side': side});
+  Future<Uint8List?> thumbnailOf(String id, int side) =>
+      _ask<Uint8List>('galleryThumbnail', {'id': id, 'side': side});
 
   /// The photo itself, its longer side at most [side] pixels.
-  Future<Uint8List?> imageOf(GalleryPhoto photo, int side) =>
-      _ask<Uint8List>('galleryImage', {'id': photo.id, 'side': side});
+  Future<Uint8List?> imageOf(String id, int side) =>
+      _ask<Uint8List>('galleryImage', {'id': id, 'side': side});
 
   Future<Uri?> videoOf(GalleryPhoto video) async {
     final uri = await _ask<String>('galleryVideo', {'id': video.id});
