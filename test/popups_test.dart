@@ -125,6 +125,28 @@ void main() {
     );
     await check(find.text('Copy'));
 
+    showMessageMenu<int>(
+      bubble: tester.element(find.byType(TextField)),
+      position: const Offset(310, 40),
+      reactions: const PopupMenuItem(value: -1, child: Text('React')),
+      items: [
+        for (var i = 0; i < 10; i++)
+          PopupMenuItem(value: i, child: Text('Item $i')),
+      ],
+    );
+    await tester.pumpAndSettle();
+    final actions = find.ancestor(
+      of: find.text('Item 9'),
+      matching: find.byType(SingleChildScrollView),
+    );
+    expect(tester.getBottomLeft(actions).dy, 312);
+    expect(tester.getTopLeft(actions).dx, 62);
+    await tester.drag(actions, const Offset(0, -350));
+    await tester.pumpAndSettle();
+    expect(find.text('Item 9').hitTestable(), findsOneWidget);
+    expect(find.text('React').hitTestable(), findsOneWidget);
+    await check(actions);
+
     showAppDialog<void>(
       context: context,
       builder: (_) => const AlertDialog(title: Text('Discard?')),
@@ -279,8 +301,8 @@ void main() {
 
     await openAt(580);
     expect(boxOf(tester, Surface.menus).radius, BorderRadius.circular(28));
-    expect(tester.getRect(menu).bottom, lessThan(580));
-    expect(tester.getRect(menu).right, 348);
+    expect(tester.getRect(menu).center.dy, 600);
+    expect(tester.getRect(menu).right, 240);
     await tester.tapAt(const Offset(20, 100));
     await tester.pumpAndSettle();
     expect(await chosen, isNull);
@@ -288,13 +310,13 @@ void main() {
     await tester.pumpAndSettle();
 
     await openAt(80);
-    expect(tester.getRect(menu).top, greaterThan(120));
+    expect(tester.getRect(menu).center.dy, 100);
     await tester.tap(find.text('Copy'));
     await tester.pumpAndSettle();
     expect(await chosen, 1);
   });
 
-  testWidgets('message reactions and actions frame the undimmed bubble', (
+  testWidgets('message panels stack beside the undimmed bubble', (
     tester,
   ) async {
     final context = await pump(tester);
@@ -326,13 +348,17 @@ void main() {
     final start = tester.getRect(actions);
     await tester.pumpAndSettle();
     expect(tester.getRect(actions).width, greaterThan(start.width));
-    expect(tester.getRect(actions).top, greaterThan(anchor.bottom));
-    expect(tester.getRect(actions).left, anchor.left);
+    expect(tester.getRect(actions).center.dy, anchor.center.dy);
+    expect(tester.getRect(actions).left, anchor.right + 8);
     final strip = find
         .ancestor(of: find.text('React'), matching: find.byType(SurfaceBox))
         .first;
-    expect(tester.getRect(strip).bottom, lessThan(anchor.top));
-    expect(tester.getRect(strip).left, anchor.left);
+    expect(tester.getRect(strip).bottom, tester.getRect(actions).top - 8);
+    expect(tester.getRect(strip).right, tester.getRect(actions).right);
+    expect(
+      tester.getRect(strip).width,
+      greaterThan(tester.getRect(actions).width),
+    );
     final clip = tester.widget<ClipPath>(
       find
           .byWidgetPredicate(

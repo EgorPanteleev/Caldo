@@ -37,8 +37,12 @@ String chatTimeLabel(BuildContext context, DateTime at) {
 String _time(BuildContext context, DateTime at) =>
     Dates.time(at, h24: MediaQuery.alwaysUse24HourFormatOf(context));
 
+/// The point in the transcript that opened the menu, in global coordinates.
+/// Reaction buttons and accessibility actions can use the bubble centre.
+typedef MessageTap = ({BuildContext bubble, Offset? position});
+
 class _MessageActions extends StatelessWidget {
-  final ValueChanged<BuildContext> onActions;
+  final ValueChanged<MessageTap> onActions;
   final Widget child;
 
   final bool holdForMenu;
@@ -52,9 +56,14 @@ class _MessageActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GestureDetector(
     behavior: HitTestBehavior.opaque,
-    onTap: () => onActions(context),
-    onLongPress: holdForMenu ? () => onActions(context) : null,
-    onSecondaryTapUp: (_) => onActions(context),
+    onTapUp: (tap) =>
+        onActions((bubble: context, position: tap.globalPosition)),
+    onLongPressStart: holdForMenu
+        ? (press) =>
+              onActions((bubble: context, position: press.globalPosition))
+        : null,
+    onSecondaryTapUp: (tap) =>
+        onActions((bubble: context, position: tap.globalPosition)),
     child: child,
   );
 }
@@ -161,7 +170,7 @@ class OutgoingChatBubble extends StatelessWidget {
   final bool edited;
 
   /// A tap on the user's own bubble: what can be done to it.
-  final ValueChanged<BuildContext>? onTap;
+  final ValueChanged<MessageTap>? onTap;
 
   const OutgoingChatBubble({
     super.key,
@@ -484,7 +493,7 @@ class ChatAttachments extends StatelessWidget {
   final String caption;
   final DateTime? at;
   final bool stamp;
-  final ValueChanged<BuildContext>? onActions;
+  final ValueChanged<MessageTap>? onActions;
 
   /// A selectable message handles the hold around the whole attachment.
   final bool holdForMenu;
@@ -632,7 +641,7 @@ class _ChatPhoto extends StatefulWidget {
   final String caption;
   final DateTime? at;
   final bool stamp;
-  final ValueChanged<BuildContext>? onActions;
+  final ValueChanged<MessageTap>? onActions;
   final bool holdForMenu;
 
   const _ChatPhoto({
@@ -916,7 +925,7 @@ class IncomingChatBubble extends StatelessWidget {
   final String text;
   final Object? files;
   final DateTime? at;
-  final ValueChanged<BuildContext>? onActions;
+  final ValueChanged<MessageTap>? onActions;
 
   const IncomingChatBubble({
     super.key,

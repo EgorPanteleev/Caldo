@@ -28,6 +28,7 @@ import '../utils/platform.dart';
 import 'package:caldo_worker/utils/uuid.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/chat_attachment_picker.dart';
+import '../widgets/chat_bubbles.dart' show MessageTap;
 import '../widgets/chat_composer.dart';
 import '../widgets/chat_selection.dart';
 import '../widgets/chat_usage.dart';
@@ -107,7 +108,7 @@ class _ReactionChoices extends PopupMenuEntry<String> {
 class _ReactionChoicesState extends State<_ReactionChoices> {
   @override
   Widget build(BuildContext context) => Wrap(
-    alignment: WrapAlignment.center,
+    alignment: WrapAlignment.spaceEvenly,
     children: [
       for (final emoji in ChatItem.reactionChoices)
         SizedBox(
@@ -783,7 +784,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _messageTapped(
     ChatItem item,
-    BuildContext bubble, {
+    MessageTap tap, {
     required TalkFeed talk,
     required bool read,
     required bool canEdit,
@@ -810,7 +811,8 @@ class _ChatScreenState extends State<ChatScreen> {
         );
 
     final what = await showMessageMenu<String>(
-      bubble: bubble,
+      bubble: tap.bubble,
+      position: tap.position,
       alignRight: outgoing && !Desk.wideOf(context),
       reactions: reactions
           ? _ReactionChoices(selected: item.reaction?.emoji)
@@ -2027,10 +2029,10 @@ class _ChatScreenState extends State<ChatScreen> {
                                                 : () => _replyTo(excerpt);
                                           }
                                         : null,
-                                    onMessage: (item, bubble, read) =>
+                                    onMessage: (item, tap, read) =>
                                         _messageTapped(
                                           item,
-                                          bubble,
+                                          tap,
                                           talk: talk,
                                           read: read,
                                           held: heldTalk,
