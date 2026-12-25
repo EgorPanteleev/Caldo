@@ -120,7 +120,7 @@ void main() {
 
     showAppMenu<int>(
       context: context,
-      position: const RelativeRect.fromLTRB(20, 20, 20, 20),
+      position: const RelativeRect.fromLTRB(20, 300, 340, 340),
       items: const [PopupMenuItem(value: 1, child: Text('Copy'))],
     );
     await check(find.text('Copy'));

@@ -329,16 +329,26 @@ Future<T?> showAppMenu<T>({
   required BuildContext context,
   required RelativeRect position,
   required List<PopupMenuEntry<T>> items,
-}) => showMenu<T>(
-  requestFocus: popupRequestFocus(context),
-  context: context,
-  position: position,
-  items: onMenuSurface(items),
-  color: MenuOnSurface.color,
-  menuPadding: MenuOnSurface.padding,
-  clipBehavior: MenuOnSurface.clip,
-  popUpAnimationStyle: menuMotion,
-);
+}) {
+  // Material positions menus using safe padding alone. While typing, use
+  // the scrollable menu that also tracks the keyboard edge.
+  if (popupRequestFocus(context) == false) {
+    return showCornerMenu<T>(
+      context: context,
+      anchor: Offset(position.left, position.top) & Size.zero,
+      items: items,
+    );
+  }
+  return showMenu<T>(
+    context: context,
+    position: position,
+    items: onMenuSurface(items),
+    color: MenuOnSurface.color,
+    menuPadding: MenuOnSurface.padding,
+    clipBehavior: MenuOnSurface.clip,
+    popUpAnimationStyle: menuMotion,
+  );
+}
 
 /// Message actions beside their bubble, with room above it when it is
 /// near the foot of the chat.
