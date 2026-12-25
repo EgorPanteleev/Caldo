@@ -885,6 +885,8 @@ const Map<String, Object> ru = {
   'accountFailed': "Не удалось войти",
   'accountSignIn': "Войти",
   'accountSignInAgain': "Войти заново",
+  'accountHide': "Скрыть на этом устройстве",
+  'hiddenAccounts': "Скрытые аккаунты",
   'accountRename': "Переименовать",
   'accountRemoveQuestion': "Удалить {name}?",
   'accountRemoveHint':

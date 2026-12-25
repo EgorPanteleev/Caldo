@@ -859,6 +859,8 @@ const Map<String, Object> de = {
   'accountFailed': "Anmeldung fehlgeschlagen",
   'accountSignIn': "Anmelden",
   'accountSignInAgain': "Erneut anmelden",
+  'accountHide': "Auf diesem Gerät ausblenden",
+  'hiddenAccounts': "Ausgeblendete Konten",
   'accountRename': "Umbenennen",
   'accountRemoveQuestion': "{name} entfernen?",
   'accountRemoveHint':

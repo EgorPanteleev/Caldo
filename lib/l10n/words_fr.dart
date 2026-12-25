@@ -857,6 +857,8 @@ const Map<String, Object> fr = {
   'accountFailed': "Échec de la connexion",
   'accountSignIn': "Se connecter",
   'accountSignInAgain': "Se reconnecter",
+  'accountHide': "Masquer sur cet appareil",
+  'hiddenAccounts': "Comptes masqués",
   'accountRename': "Renommer",
   'accountRemoveQuestion': "Retirer {name} ?",
   'accountRemoveHint':

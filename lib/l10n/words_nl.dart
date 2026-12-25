@@ -855,6 +855,8 @@ const Map<String, Object> nl = {
   'accountFailed': "Aanmelden mislukt",
   'accountSignIn': "Aanmelden",
   'accountSignInAgain': "Opnieuw aanmelden",
+  'accountHide': "Verbergen op dit apparaat",
+  'hiddenAccounts': "Verborgen accounts",
   'accountRename': "Hernoemen",
   'accountRemoveQuestion': "{name} verwijderen?",
   'accountRemoveHint':

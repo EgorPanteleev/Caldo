@@ -856,6 +856,8 @@ const Map<String, Object> it = {
   'accountFailed': "Accesso non riuscito",
   'accountSignIn': "Accedi",
   'accountSignInAgain': "Accedi di nuovo",
+  'accountHide': "Nascondi su questo dispositivo",
+  'hiddenAccounts': "Account nascosti",
   'accountRename': "Rinomina",
   'accountRemoveQuestion': "Rimuovere {name}?",
   'accountRemoveHint':

@@ -833,6 +833,8 @@ const Map<String, Object> tr = {
   'accountFailed': "Giriş başarısız",
   'accountSignIn': "Giriş yap",
   'accountSignInAgain': "Yeniden giriş yap",
+  'accountHide': "Bu cihazda gizle",
+  'hiddenAccounts': "Gizli hesaplar",
   'accountRename': "Yeniden adlandır",
   'accountRemoveQuestion': "{name} kaldırılsın mı?",
   'accountRemoveHint':

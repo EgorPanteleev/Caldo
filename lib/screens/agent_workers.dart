@@ -13,6 +13,8 @@ class WorkersScreen extends StatefulWidget {
 class _WorkersScreenState extends State<WorkersScreen> {
   final _agents = Agents.instance;
   final _accountAnchors = <String, GlobalKey>{};
+  static const _hiddenKey = 'hiddenAgentAccounts';
+  Set<String>? _hidden;
   Timer? _tick;
 
   @override
@@ -20,9 +22,9 @@ class _WorkersScreenState extends State<WorkersScreen> {
     super.initState();
     _agents.addListener(_changed);
     _agents.watch();
+    _readHidden();
     // An account limit can reset without a new reading.
     _tick = Timer.periodic(const Duration(minutes: 1), (_) => _changed());
-    if (widget.accountId case final id?) _revealAccount(id);
   }
 
   @override
@@ -34,6 +36,28 @@ class _WorkersScreenState extends State<WorkersScreen> {
   }
 
   void _changed() => setState(() {});
+
+  // Keep the worker's default login and all chat choices intact.
+  Future<void> _readHidden() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() => _hidden = {...?prefs.getStringList(_hiddenKey)});
+    if (widget.accountId case final id?) _revealAccount(id);
+  }
+
+  Future<void> _setHidden(String id, bool hide) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final ids = {...?prefs.getStringList(_hiddenKey)};
+    if (hide) {
+      ids.add(id);
+    } else {
+      ids.remove(id);
+    }
+    setState(() => _hidden = ids);
+    if (!hide) _revealAccount(id);
+    await prefs.setStringList(_hiddenKey, ids.toList());
+  }
 
   Future<void> _addAccount() async {
     final id = await openNewAccount(context);
@@ -49,14 +73,43 @@ class _WorkersScreenState extends State<WorkersScreen> {
     });
   }
 
+  Widget _hiddenAccounts(S s, List<AgentAccount> accounts) => ExpansionTile(
+    leading: const Icon(Icons.visibility_off_outlined),
+    title: Text(s.hiddenAccounts),
+    children: [
+      for (final account in accounts)
+        ListTile(
+          title: Text(
+            accountTitle(account),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: accountTitle(account) == _agentLabel(account.agent)
+              ? null
+              : Text(_agentLabel(account.agent)),
+          trailing: IconButton(
+            tooltip: s.restore,
+            icon: const Icon(Icons.visibility_outlined),
+            onPressed: () => _setHidden(account.id, false),
+          ),
+        ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final canAdd = _accountWorkers(_agents).isNotEmpty;
     final accountsByWorker = <String, List<AgentAccount>>{};
-    for (final account in _agents.accounts) {
-      (accountsByWorker[account.workerId] ??= []).add(account);
+    final hiddenByWorker = <String, List<AgentAccount>>{};
+    if (_hidden case final hidden?) {
+      for (final account in _agents.accounts) {
+        final byWorker = hidden.contains(account.id)
+            ? hiddenByWorker
+            : accountsByWorker;
+        (byWorker[account.workerId] ??= []).add(account);
+      }
     }
 
     return AppScaffold(
@@ -117,12 +170,17 @@ class _WorkersScreenState extends State<WorkersScreen> {
                                         child: _AccountCard(
                                           account: account,
                                           worker: worker,
+                                          onHide: () =>
+                                              _setHidden(account.id, true),
                                         ),
                                       ),
+                                    if (hiddenByWorker[worker.id]
+                                        case final hidden?)
+                                      _hiddenAccounts(s, hidden),
                                   ],
                                 ),
                               ),
-                            if (!canAdd && accountsByWorker.isEmpty)
+                            if (!canAdd && _agents.accounts.isEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 16),
                                 child: Text(

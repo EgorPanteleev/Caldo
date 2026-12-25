@@ -681,6 +681,8 @@ class S {
   String get accountFailed => _word('accountFailed');
   String get accountSignIn => _word('accountSignIn');
   String get accountSignInAgain => _word('accountSignInAgain');
+  String get accountHide => _word('accountHide');
+  String get hiddenAccounts => _word('hiddenAccounts');
   String get accountRename => _word('accountRename');
   String accountRemoveQuestion(String name) =>
       _fill('accountRemoveQuestion', {'name': name});
