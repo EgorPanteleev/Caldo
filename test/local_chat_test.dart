@@ -1,0 +1,267 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:caldo/services/chat_send_queue.dart';
+import 'package:caldo/services/local_chat.dart';
+import 'package:caldo/services/local_connection.dart';
+import 'package:caldo/services/terminal_order.dart';
+import 'package:caldo_worker/caldo_chat.dart' show ChatInput;
+import 'package:caldo_worker/utils/uuid.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:supabase/supabase.dart';
+
+const _key = ChatInput(chat: 'a', kind: 'keys', key: '123456789abc', data: 'λ');
+const _line = ChatInput(
+  chat: 'a',
+  kind: 'line',
+  key: '123456789xyz',
+  data: 'pwd',
+);
+
+/// A pinned worker on loopback. Nothing is written to a real account.
+class _Server {
+  final clients = <SecureSocket>[];
+  final keys = <String>[];
+  final tickets = <String>[];
+  final ticket = newUuid();
+  final arrived = Completer<void>();
+  late final SecureServerSocket server;
+  late final String certificate;
+  bool accept = true;
+  bool drop = false;
+  Completer<void>? hold;
+
+  Future<void> start() async {
+    final result = await Process.run('openssl', [
+      'req',
+      '-x509',
+      '-newkey',
+      'ec',
+      '-pkeyopt',
+      'ec_paramgen_curve:prime256v1',
+      '-nodes',
+      '-days',
+      '1',
+      '-subj',
+      '/CN=test',
+      '-keyout',
+      '-',
+      '-out',
+      '-',
+    ]);
+    expect(result.exitCode, 0);
+    final pem = result.stdout as String;
+    final start = pem.indexOf('-----BEGIN CERTIFICATE-----');
+    certificate = pem
+        .substring(start)
+        .split('-----')[2]
+        .replaceAll(RegExp(r'\s'), '');
+    final context = SecurityContext()
+      ..usePrivateKeyBytes(ascii.encode(pem.substring(0, start)))
+      ..useCertificateChainBytes(ascii.encode(pem.substring(start)));
+    server = await SecureServerSocket.bind(
+      InternetAddress.loopbackIPv4,
+      0,
+      context,
+    );
+    server.listen(serve, onError: (Object _) {});
+    addTearDown(() async {
+      for (final client in clients) {
+        client.destroy();
+      }
+      await server.close();
+    });
+  }
+
+  Map offer(String nonce) => {
+    'nonce': nonce,
+    'certificate': certificate,
+    'ticket': ticket,
+    'endpoints': [
+      {'ip': '127.0.0.1', 'port': server.port},
+    ],
+  };
+
+  Future<void> serve(SecureSocket socket) async {
+    clients.add(socket);
+    await for (final line
+        in socket
+            .cast<List<int>>()
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())) {
+      if (line == ticket) {
+        tickets.add(line);
+        socket.writeln('ready');
+        continue;
+      }
+      final command = jsonDecode(line) as Map;
+      keys.add(command['key'] as String);
+      if (!arrived.isCompleted) arrived.complete();
+      await hold?.future;
+      if (drop) {
+        socket.destroy();
+        return;
+      }
+      if (accept) {
+        socket.writeln(jsonEncode({'out': piece}));
+      }
+      socket.writeln(jsonEncode({'seq': command['seq'], 'accepted': accept}));
+    }
+  }
+
+  static const piece = {
+    'life': 1,
+    'seq': 0,
+    'at': 0,
+    'start': 0,
+    'data': 'echo',
+  };
+}
+
+void main() {
+  late _Server server;
+  late LocalChat local;
+  late String nonce;
+  late List<String> inbox, broadcasts;
+  late ChatSendQueue queue;
+  var active = true;
+  Future<void> send(ChatInput input) => queue.send(
+    input,
+    deliver: local.deliver,
+    broadcast: (m) => broadcasts.add(m['key'] as String),
+  );
+
+  setUp(() async {
+    inbox = [];
+    broadcasts = [];
+    final db = SupabaseClient(
+      'http://localhost:54321',
+      'test',
+      httpClient: MockClient((request) async {
+        inbox.add(jsonDecode(request.body)['key'] as String);
+        return http.Response('', 201, request: request);
+      }),
+    );
+    addTearDown(db.dispose);
+    queue = ChatSendQueue(
+      currentClient: () => db,
+      ready: (_) async {},
+      openFeeds: (_) => const [],
+      firstTitleChanged: (_) {},
+    );
+    server = _Server();
+    await server.start();
+    active = true;
+    local = LocalChat(active: () => active, request: (n) => nonce = n)
+      ..subscribed(true);
+    addTearDown(local.close);
+  });
+
+  test(
+    'live input skips the queue insert and terminal echo draws once',
+    () async {
+      final output = <String>[];
+      final order = TermOrder(output.add);
+      final detach = local.listen(order.piece);
+      await local.offer(server.offer(nonce));
+      server.hold = Completer();
+      final a = send(_key);
+      final b = send(_line);
+      await server.arrived.future;
+      expect(server.keys, [_key.key]);
+      server.hold!.complete();
+      await Future.wait([a, b]);
+      expect(server.keys, [_key.key, _line.key]);
+      expect(inbox, isEmpty);
+      expect(broadcasts, isEmpty);
+      expect(output, ['echo']);
+      order.piece(_Server.piece);
+      order.row(0, 'echo');
+      expect(output, ['echo']);
+      detach();
+    },
+  );
+
+  test('an explicit pre-handoff refusal can enqueue and wake once', () async {
+    server.accept = false;
+    await local.offer(server.offer(nonce));
+    await send(_line);
+    expect(server.keys, [_line.key]);
+    expect(inbox, [_line.key]);
+    expect(broadcasts, [_line.key]);
+  });
+
+  test(
+    'losing an acknowledgement never replays input into the inbox',
+    () async {
+      server.drop = true;
+      await local.offer(server.offer(nonce));
+      await expectLater(send(_line), throwsA(isA<LocalDeliveryUnconfirmed>()));
+      expect(server.keys, [_line.key]);
+      expect(inbox, isEmpty);
+      expect(broadcasts, isEmpty);
+    },
+  );
+
+  test('a mismatched certificate receives no ticket or input', () async {
+    await local.offer({...server.offer(nonce), 'certificate': 'wrong'});
+    await send(_key);
+    expect(server.tickets, isEmpty);
+    expect(server.keys, isEmpty);
+    expect(inbox, [_key.key]);
+  });
+
+  test('a cloud control invalidates old offers before later typing', () async {
+    await local.offer(server.offer(nonce));
+    const control = ChatInput(
+      chat: 'a',
+      kind: 'size',
+      key: '123456789ctl',
+      cols: 81,
+    );
+    await send(control);
+    await local.offer(server.offer(nonce));
+    await send(_line);
+    expect(server.keys, isEmpty);
+    expect(inbox, [control.key, _line.key]);
+  });
+
+  test(
+    'account changes and attachments stay off the local connection',
+    () async {
+      await local.offer(server.offer(nonce));
+      active = false;
+      await send(_key);
+      active = true;
+      local.subscribed(true);
+      await local.offer(server.offer(nonce));
+      const files = ChatInput(
+        chat: 'a',
+        kind: 'line',
+        key: '123456789pic',
+        data: 'picture',
+        files: [
+          {'key': 'a/image'},
+        ],
+      );
+      await send(files);
+      expect(server.keys, isEmpty);
+      expect(inbox, [_key.key, files.key]);
+    },
+  );
+
+  test('leaving a chat allows a pending receipt to finish', () async {
+    await local.offer(server.offer(nonce));
+    server.hold = Completer();
+    final sent = send(_line);
+    await server.arrived.future;
+    local.close();
+    server.hold!.complete();
+    await sent;
+    expect(server.keys, [_line.key]);
+    expect(inbox, isEmpty);
+  });
+}

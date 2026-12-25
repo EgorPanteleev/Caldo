@@ -20,14 +20,17 @@ class ChatFeed {
   final _early = <Map<String, dynamic>>[];
   bool _closed = false;
   Timer? _poll;
+  VoidCallback? _detach;
 
   ChatFeed(
     this._client,
     this.chat,
     void Function(String data) onData,
     RealtimeChannel line,
-    this._release,
-  ) : _order = TermOrder(onData) {
+    this._release, {
+    VoidCallback Function(void Function(Map<String, dynamic>))? local,
+  }) : _order = TermOrder(onData) {
+    _detach = local?.call(_order.piece);
     line.onBroadcast(
       event: 'out',
       callback: (message) {
@@ -134,6 +137,7 @@ class ChatFeed {
     if (_closed) return;
     _closed = true;
     _poll?.cancel();
+    _detach?.call();
     final channel = _channel;
     if (channel != null) unawaited(_client.removeChannel(channel));
     _release();

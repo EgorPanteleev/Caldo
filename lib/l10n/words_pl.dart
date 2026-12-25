@@ -656,6 +656,8 @@ const Map<String, Object> pl = {
   'chatAwaySent':
       "{name} jest offline. Wiadomość trafi do agenta, gdy jego worker znów ruszy.",
   'chatRetrySend': "Ponów wysyłanie",
+  'chatUnconfirmed':
+      "Brak potwierdzenia dostarczenia. Przed ponownym wysłaniem sprawdź, co dotarło.",
   'chatSendFailed':
       "Nie udało się wysłać wiadomości. Sprawdź połączenie i spróbuj ponownie.",
   'chatOther': "Inny…",

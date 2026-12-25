@@ -946,6 +946,7 @@ class Agents extends ChangeNotifier {
   }
 
   void _forgetChat(String id) {
+    _lines[id]?.local.close();
     _sendQueue.forget(id);
     _history.forget(id);
     if (ChatHistoryCache.instance.enabled && !_cacheListLoaded) {
@@ -1022,6 +1023,11 @@ class Agents extends ChangeNotifier {
     final account = client?.auth.currentUser?.id;
     if (!_isListClient(client)) {
       _sendQueue.retireOtherAccounts();
+      for (final line in _lines.values) {
+        if (!identical(line.client, client) || !line.sameAccount) {
+          line.local.close();
+        }
+      }
       if (_listClient != null) {
         final owner = _taskDelivery.scope?.owner;
         _chatRows.removeWhere(
@@ -2909,6 +2915,17 @@ class Agents extends ChangeNotifier {
       over: over,
       onLocalMessage: onLocalMessage,
       prepare: prepare,
+      deliver: (input, enqueue) async {
+        final held = _lines[chat];
+        if (held != null &&
+            identical(held.client, _client) &&
+            held.sameAccount &&
+            this.chat(chat)?.live == true) {
+          return held.local.deliver(input, enqueue);
+        }
+        await enqueue();
+        return false;
+      },
       broadcast: _typed.contains(kind) ? line?.cast : null,
     );
   }
@@ -2923,23 +2940,33 @@ class Agents extends ChangeNotifier {
   /// What [chat]'s terminal has written, from its latest snapshot on, then
   /// each piece as it comes. A piece is handed over once, in order; a
   /// snapshot after the first is the screen as it already is, and skipped.
-  ChatFeed feed(String chat, void Function(String data) onData) =>
-      ChatFeed(_client!, chat, onData, _hold(chat), () => _release(chat));
+  ChatFeed feed(String chat, void Function(String data) onData) {
+    final line = _hold(chat);
+    return ChatFeed(
+      _client!,
+      chat,
+      onData,
+      line.channel,
+      () => _release(chat, line),
+      local: line.local.listen,
+    );
+  }
 
   /// What [chat] has said as a chat, kept up as it says more.
   TalkFeed talk(String chat, {Future<void>? showHistoryAfter}) {
     if (talksForTest?.call(chat) case final feed?) return feed;
     _rememberChat(chat);
     late final TalkFeed feed;
+    final line = _hold(chat);
     feed = TalkFeed(
       _client!,
       chat,
-      _hold(chat),
+      line.channel,
       () {
         final feeds = _talking[chat];
         feeds?.remove(feed);
         if (feeds?.isEmpty ?? false) _talking.remove(chat);
-        _release(chat);
+        _release(chat, line);
       },
       photoReady: () => _madeFirst(chat),
       hasUnread: unread.unreadOf(chat) > 0,
@@ -2965,25 +2992,36 @@ class Agents extends ChangeNotifier {
   /// to one topic from one socket, the server keeps only the later.
   final _lines = <String, ChatLine>{};
 
-  RealtimeChannel _hold(String chat) {
-    final line = _lines[chat] ??= ChatLine(_client!, chat);
+  ChatLine _hold(String chat) {
+    final client = _client!;
+    final old = _lines[chat];
+    if (old != null &&
+        (!identical(old.client, client) ||
+            client.auth.currentUser != null && !old.sameAccount)) {
+      _lines.remove(chat);
+      old.close();
+    }
+    final line = _lines[chat] ??= ChatLine(
+      client,
+      chat,
+      current: () => identical(_client, client),
+    );
     // A chat begun here joins once its row is on the server ([_send]):
     // the server lets a device in by that row, and a join it refuses is
     // never tried again, so the newly opened chat heard nothing live.
     if (!_unmade.containsKey(chat)) line.join();
     line.holders++;
-    return line.channel;
+    return line;
   }
 
   /// Whether [chat]'s private channel has been joined: for tests.
   @visibleForTesting
   bool? lineJoined(String chat) => _lines[chat]?.joined;
 
-  void _release(String chat) {
-    final line = _lines[chat];
-    if (line == null || --line.holders > 0) return;
+  void _release(String chat, ChatLine line) {
+    if (!identical(_lines[chat], line) || --line.holders > 0) return;
     _lines.remove(chat);
-    unawaited(line.client.removeChannel(line.channel));
+    line.close();
   }
 }
 

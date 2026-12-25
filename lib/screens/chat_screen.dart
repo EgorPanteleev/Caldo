@@ -18,6 +18,7 @@ import '../models/failed_chat_reply.dart' show restoreFailedChatReply;
 import 'package:caldo_worker/models/task.dart';
 import '../services/agents.dart';
 import '../services/attachments.dart';
+import '../services/local_connection.dart';
 import 'package:caldo_worker/services/chat_files.dart';
 import '../services/push.dart';
 import '../theme/app_theme.dart';
@@ -411,7 +412,25 @@ class _ChatScreenState extends State<ChatScreen> {
   void _typed(String data) {
     if (_drawing) return;
     final keys = TermSwipe.wheelFixed(data);
-    if (keys.isNotEmpty) unawaited(_agents.keys(widget.chat, keys));
+    if (keys.isNotEmpty) unawaited(_sendKeys(keys));
+  }
+
+  Future<void> _sendKeys(String keys) async {
+    try {
+      await _agents.keys(widget.chat, keys);
+    } catch (error) {
+      if (!mounted) return;
+      final s = S.of(context);
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            error is LocalDeliveryUnconfirmed
+                ? s.chatUnconfirmed
+                : s.chatSendFailed,
+          ),
+        ),
+      );
+    }
   }
 
   /// The terminal laid out at a new size: told to the worker once it has
@@ -568,11 +587,17 @@ class _ChatScreenState extends State<ChatScreen> {
         files: files,
         onLocalMessage: onLocalMessage,
       );
-    } catch (_) {
+    } catch (error) {
       if (messenger?.mounted ?? false) {
         messenger!.showSnackBar(
           SnackBar(
-            content: Text(files.isEmpty ? s.chatSendFailed : s.chatFilesFailed),
+            content: Text(
+              error is LocalDeliveryUnconfirmed
+                  ? s.chatUnconfirmed
+                  : files.isEmpty
+                  ? s.chatSendFailed
+                  : s.chatFilesFailed,
+            ),
           ),
         );
       }

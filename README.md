@@ -143,6 +143,14 @@ dbus-run-session -- python3 -B linux/caldo_update_startup_test.py build/linux/x6
 
 Keep verification local and use test data. Releases and cloud operations use their existing approval process.
 
+### Local shell and chat input
+
+With a compatible Linux worker and OpenSSL, Caldo can send shell keys and plain messages to a running program over a direct TLS connection. Discovery runs in the background on the private chat channel. Caldo tries loopback first, then the worker’s private IPv4 addresses. It verifies the advertised certificate before sending a one-use ticket. The phone needs a network that permits devices to reach each other. A blocked connection, older worker or pending inbox commands leave delivery on Supabase.
+
+Caldo orders local input with queued sends. The terminal merges local output with the same positioned pieces from Realtime and saved history. Agent messages still go into the transcript. If a local acknowledgement is lost, check what reached the program before resending. Caldo never automatically submits that input a second time.
+
+Update the worker and app independently. The local route needs both versions and the existing signed-in connection for setup. Attachments, scheduled sends, startup and controls continue through Supabase.
+
 ### Interactive terminal input
 
 Apply `20270102014000_chat_inbox_take.sql` before updating the worker. The new `chat_inbox_take` RPC combines booking promotion and inbox claims. Ready terminals can accept raw keys and plain lines in the response. A run of up to 32 adjacent key rows and 2 KiB can travel together. Controls, retries and lines keep their place. Files and ordinary agent messages still have a separate handoff after preparation.
