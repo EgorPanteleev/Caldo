@@ -218,6 +218,8 @@ const Map<String, Object> kk = {
   'attachCamera': "Камера",
   'attachFile': "Файл",
   'attachmentGallery': "Галерея",
+  'attachmentAllMedia': "Барлық медиа",
+  'attachmentAllVideos': "Барлық бейне",
   'attachmentBrowsePhotos': "Фотолар мен бейнелерді шолу",
   'attachmentPhotoAccess': "Медиаға рұқсат беру",
   'attachmentMorePhotos': "Басқа фотолар мен бейнелерге рұқсат беру",

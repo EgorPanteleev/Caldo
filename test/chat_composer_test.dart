@@ -3,7 +3,9 @@ import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/theme/app_theme.dart';
 import 'package:caldo/theme/effects.dart' show Effect, EffectKind, Surface;
 import 'package:caldo/theme/look.dart';
+import 'package:caldo/widgets/chat_attachment_picker.dart';
 import 'package:caldo/widgets/chat_composer.dart';
+import 'package:caldo/widgets/keyboard_gap.dart';
 import 'package:caldo/widgets/chat_send_surface.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:flutter/material.dart';
@@ -69,6 +71,85 @@ void main() {
   final bar = find.byWidgetPredicate(
     (w) => w is SurfaceBox && w.surface == Surface.messageBar,
   );
+
+  for (final native in [true, false]) {
+    testWidgets(
+      'Gallery and albums keep the draft above the ${native ? "Android" : "Flutter"} keyboard',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(384, 832);
+        addTearDown(tester.view.reset);
+        addTearDown(KeyboardGap.instance.forget);
+        const channel = MethodChannel('caldo/attachments');
+        final messenger = tester.binding.defaultBinaryMessenger;
+        final requests = <bool>[];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          switch (call.method) {
+            case 'galleryPage':
+              return {
+                'access': 'full',
+                'photos': [
+                  {'id': '1', 'name': '1.jpg'},
+                ],
+                'more': false,
+              };
+            case 'cameraAccess':
+              requests.add(call.arguments['request'] as bool);
+              return false;
+            case 'galleryAlbums':
+              return [
+                for (var i = 0; i < 50; i++)
+                  {
+                    'name': 'Folder $i',
+                    'count': 12,
+                    'bucket': '$i',
+                    'cover': '$i',
+                  },
+              ];
+          }
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        await tester.pumpWidget(
+          host(
+            onSend: () {},
+            onAttach: () =>
+                showChatAttachmentPicker(tester.element(find.byKey(inputKey))),
+          ),
+        );
+        await tester.enterText(find.byKey(inputKey), 'Draft');
+        if (native) {
+          KeyboardGap.instance.covered.value = 352;
+        } else {
+          tester.view.viewInsets = const FakeViewPadding(bottom: 352);
+        }
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip(s.chatAttachFiles));
+        await tester.pumpAndSettle();
+        expect(focus.hasPrimaryFocus, isTrue);
+        expect(requests, [false]);
+        expect(
+          tester.getBottomLeft(find.text(s.attachFile)).dy,
+          inInclusiveRange(440, 480),
+        );
+        await tester.tap(find.text(s.attachmentGallery));
+        await tester.pumpAndSettle();
+        final albums = find.byType(ListView);
+        expect(tester.getBottomLeft(albums).dy, lessThanOrEqualTo(480));
+        expect(find.text('Folder 49'), findsNothing);
+        await tester.drag(albums, const Offset(0, -250));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Folder 6'));
+        await tester.pumpAndSettle();
+        expect(find.text('Folder 6'), findsOne);
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+        expect(focus.hasPrimaryFocus, isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+        expect(input.text, 'Draft');
+      },
+    );
+  }
 
   testWidgets('phone bar keeps full tap targets and grows with the draft', (
     tester,

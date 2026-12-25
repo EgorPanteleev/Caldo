@@ -240,16 +240,21 @@ class KeyboardGap {
   static bool up(BuildContext context) =>
       instance.writing.value || instance.raising.value || of(context) > 0;
 
-  /// How far to lift whatever is glued to the keyboard.
-  static double of(BuildContext context) {
+  /// Full window coverage for overlays that include the gesture strip.
+  static double coverageOf(BuildContext context) {
     // Subscribes either way, so the end of a slide is seen.
     final inset = MediaQuery.viewInsetsOf(context).bottom;
     if (instance._coverage.hidden && !instance.sliding) return 0;
-    final covered = KeyboardMotion.covered(
+    return KeyboardMotion.covered(
       inset: inset,
       reported: instance.covered.value,
       sliding: instance.sliding,
     );
+  }
+
+  /// How far to lift whatever is glued to the keyboard.
+  static double of(BuildContext context) {
+    final covered = coverageOf(context);
     if (covered <= 0) return 0;
     // Less the strip at the foot of the window the layout never had: the
     // screens sit in a `SafeArea` that keeps the gesture bar reserved

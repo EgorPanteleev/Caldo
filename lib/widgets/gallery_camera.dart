@@ -8,8 +8,10 @@ import '../services/attachments.dart';
 
 /// One preview shared across the life of the sheet, even if its tile is recycled.
 class GalleryCamera extends ValueNotifier<CameraController?> {
-  GalleryCamera() : super(null);
+  GalleryCamera({this.requestPermission = true}) : super(null);
 
+  // A system prompt on opening would take the keyboard from the composer.
+  final bool requestPermission;
   bool _active = false;
   bool _asked = false;
   bool _closed = false;
@@ -37,7 +39,7 @@ class GalleryCamera extends ValueNotifier<CameraController?> {
 
   Future<void> _open() async {
     if (value != null) return;
-    final request = !_asked;
+    final request = requestPermission && !_asked;
     _asked = true;
     final allowed = await Attachments.instance.cameraAccess(request: request);
     if (!allowed || !_active) return;

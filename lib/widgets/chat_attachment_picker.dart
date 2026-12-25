@@ -9,20 +9,21 @@ import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../services/attachments.dart';
 import '../theme/app_theme.dart';
-import '../theme/effect_settings.dart';
 import 'gallery_camera.dart';
+import 'gallery_header.dart';
+import 'gallery_month.dart';
 import 'gallery_placeholder.dart';
 import 'gallery_scroll.dart';
 import 'gallery_sheet_motion.dart';
 import 'gallery_thumbnail_queue.dart';
 import 'gallery_video.dart';
-import 'islands.dart';
 import 'photo_viewer.dart';
 import 'popups.dart';
 
 const chatGalleryGridKey = Key('chat-gallery-grid');
 
 Future<Picked?> showChatAttachmentPicker(BuildContext context) {
+  final requestCamera = popupRequestFocus(context) != false;
   return showDimmedSheet<Picked>(
     context: context,
     isScrollControlled: true,
@@ -34,12 +35,14 @@ Future<Picked?> showChatAttachmentPicker(BuildContext context) {
             duration: Duration(milliseconds: 320),
             reverseDuration: Duration(milliseconds: 300),
           ),
-    builder: (_) => const _ChatAttachmentPicker(),
+    builder: (_) => _ChatAttachmentPicker(requestCamera: requestCamera),
   );
 }
 
 class _ChatAttachmentPicker extends StatefulWidget {
-  const _ChatAttachmentPicker();
+  const _ChatAttachmentPicker({required this.requestCamera});
+
+  final bool requestCamera;
 
   @override
   State<_ChatAttachmentPicker> createState() => _ChatAttachmentPickerState();
@@ -62,7 +65,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   final _thumbnails = <_GalleryImage>{};
   final _thumbnailReads = GalleryThumbnailQueue<_GalleryImage, Uint8List?>(
     indexOf: (image) => image.gridIndex,
-    load: (image) => Attachments.instance.thumbnailOf(image.photo, image.side),
+    load: (image) => Attachments.instance.thumbnailOf(image.id, image.side),
     afterLayout: (retry) {
       final binding = WidgetsBinding.instance;
       binding.scheduleFrameCallback((_) {
@@ -70,7 +73,9 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       });
     },
   );
-  final _camera = GalleryCamera();
+  late final _camera = GalleryCamera(requestPermission: widget.requestCamera);
+  GalleryAlbum? _album;
+  final _month = ValueNotifier<DateTime?>(null);
   bool _cameraInView = false;
   bool _viewing = false;
   GalleryAccess? _access;
@@ -114,6 +119,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     _scroll.dispose();
     _canGoBack.dispose();
     _selection.dispose();
+    _month.dispose();
     _camera.dispose();
     for (final thumbnail in _thumbnails) {
       thumbnail.evict();
@@ -142,8 +148,9 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     );
   }
 
-  bool get _showCameraTile =>
-      _access != null && _access != GalleryAccess.unsupported;
+  bool get _showCameraTile => _album == null && _inline;
+
+  bool get _inline => _access != null && _access != GalleryAccess.unsupported;
 
   void _cameraVisibility(bool visible, int generation) {
     if (generation != _generation || visible == _cameraInView) return;
@@ -154,7 +161,14 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     });
   }
 
-  Future<void> _refresh() {
+  void _switchAlbum(GalleryAlbum album) {
+    if (_busy || _closing || _viewing) return;
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _album = album.bucket == null && !album.videos ? null : album;
+    unawaited(_refresh(switching: true));
+  }
+
+  Future<void> _refresh({bool switching = false}) {
     setState(() {
       _generation++;
       _cameraInView = false;
@@ -163,28 +177,33 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       _loading = false;
       _photos.clear();
       _listedIds.clear();
-      if (_access != GalleryAccess.full) _selection.value = const [];
+      _month.value = null;
+      if (!switching && _access != GalleryAccess.full) {
+        _selection.value = const [];
+      }
       _access = null;
     });
     unawaited(_updateCamera());
-    return _loadPage();
+    return _loadPage(switching: switching);
   }
 
-  Future<void> _loadPage() async {
+  Future<void> _loadPage({bool switching = false}) async {
     if (_loading || !_more) return;
     setState(() => _loading = true);
     final generation = _generation;
-    final page = await _attachments.galleryPage(_offset);
+    final page = await _attachments.galleryPage(_offset, album: _album);
     if (!mounted || generation != _generation) return;
     setState(() {
       _loading = false;
       _more = page?.more ?? false;
       if (page == null) {
-        if (_offset == 0) _selection.value = const [];
+        if (!switching && _offset == 0) _selection.value = const [];
         return;
       }
       _access = page.access;
-      if (_offset == 0 && page.access != GalleryAccess.full) {
+      if (_offset == 0 &&
+          page.access != GalleryAccess.full &&
+          !(switching && page.access == GalleryAccess.partial)) {
         _selection.value = const [];
       }
       _photos.addAll(page.photos.where((photo) => _listedIds.add(photo.id)));
@@ -246,7 +265,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       }
       final screen = MediaQuery.sizeOf(context).longestSide;
       final image = _GalleryImage(
-        photo,
+        photo.id,
         (screen * MediaQuery.devicePixelRatioOf(context)).round(),
       );
       await showPhotoViewer(
@@ -456,7 +475,18 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                           _updateBack();
                           return false;
                         },
-                        child: _gallery(p, s, fill, gridWidth),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            _gallery(p, s, fill, gridWidth),
+                            GalleryMonth(
+                              scroll: _scroll,
+                              month: _month,
+                              expanded: _canGoBack,
+                              fill: fill,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     ValueListenableBuilder(
@@ -476,101 +506,51 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
 
   static const _corners = BorderRadius.vertical(top: Radius.circular(24));
 
-  Widget _header(AppPalette p, S s, Color fill) => ColoredBox(
-    color: fill,
-    child: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Container(
-            width: 32,
-            height: 3,
-            decoration: BoxDecoration(
-              color: p.faint,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsetsDirectional.only(start: 16, end: 4),
-          child: Row(
-            children: [
-              ValueListenableBuilder(
-                valueListenable: _canGoBack,
-                builder: (context, visible, child) => AnimatedSize(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 230),
-                  alignment: AlignmentDirectional.centerStart,
-                  child: visible && !_busy ? child! : const SizedBox.shrink(),
-                ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 8),
-                  child: Material(
-                    color: Island.colourOver(
-                      context,
-                      fill,
-                      surface: Surface.chatIslands,
-                    ),
-                    shape: CircleBorder(side: BorderSide(color: p.border)),
-                    child: IconButton(
-                      onPressed: _backToCompact,
-                      tooltip: MaterialLocalizations.of(
-                        context,
-                      ).backButtonTooltip,
-                      icon: Icon(
-                        Icons.arrow_back_rounded,
-                        color: p.text,
-                        size: 20,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  s.attachmentGallery,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: p.text,
-                    fontSize: 19,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              if (_busy)
-                const Padding(
-                  padding: EdgeInsets.all(14),
-                  child: SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                )
-              else
-                IconButton(
-                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: Icon(Icons.close, color: p.muted, size: 20),
-                ),
-            ],
-          ),
-        ),
-      ],
+  Widget _header(Color fill) => ValueListenableBuilder(
+    valueListenable: _canGoBack,
+    builder: (context, expanded, _) => GalleryHeader(
+      fill: fill,
+      album: _album,
+      expanded: expanded,
+      busy: _busy,
+      onBack: _backToCompact,
+      onClose: _dismiss,
+      onBrowse: () => _pick(AttachFrom.media),
+      onAlbum:
+          _album != null ||
+              _access == GalleryAccess.full ||
+              _access == GalleryAccess.partial
+          ? _switchAlbum
+          : null,
+      cover: (id) {
+        final image = _GalleryImage(
+          id,
+          (32 * MediaQuery.devicePixelRatioOf(context)).ceil(),
+          thumbnails: _thumbnailReads,
+        );
+        _thumbnails.add(image);
+        return Image(
+          image: image,
+          fit: BoxFit.cover,
+          excludeFromSemantics: true,
+          errorBuilder: (_, _, _) => const Icon(Icons.image_outlined, size: 18),
+        );
+      },
     ),
   );
 
   Widget _gallery(AppPalette p, S s, Color fill, double width) {
-    const inset = 8.0;
-    const spacing = 4.0;
+    const inset = 2.0;
+    const spacing = 2.0;
     final gridWidth = math.max(0.0, width - 2 * inset);
-    final columns = math.max(1, (gridWidth / (145 + spacing)).ceil());
+    final columns = math.max(3, (gridWidth / (145 + spacing)).ceil());
     final tileWidth = (gridWidth - (columns - 1) * spacing) / columns;
     final stride = tileWidth + spacing;
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final pixels = (tileWidth * dpr).ceil().clamp(1, 384);
     final generation = _generation;
     final placeholderColour = GalleryPlaceholder.colourOver(context, fill);
+    final cameraTiles = _showCameraTile ? 1 : 0;
     final grid = SliverGrid.builder(
       addAutomaticKeepAlives: false,
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -578,17 +558,17 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
         mainAxisSpacing: spacing,
         crossAxisSpacing: spacing,
       ),
-      itemCount: _photos.length + 1,
+      itemCount: _photos.length + cameraTiles,
       itemBuilder: (context, index) {
-        if (index == 0) {
+        if (index < cameraTiles) {
           return _CameraTile(
             camera: _camera,
             onTap: _busy ? null : () => _pick(AttachFrom.camera),
           );
         }
-        final photo = _photos[index - 1];
+        final photo = _photos[index - cameraTiles];
         final thumbnail = _GalleryImage(
-          photo,
+          photo.id,
           pixels,
           thumbnails: _thumbnailReads,
           gridIndex: index,
@@ -631,7 +611,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
               onVerticalDragUpdate: (details) => _handleDrag?.update(details),
               onVerticalDragEnd: (details) => _handleDrag?.end(details),
               onVerticalDragCancel: () => _handleDrag?.cancel(),
-              child: RepaintBoundary(child: _header(p, s, fill)),
+              child: RepaintBoundary(child: _header(fill)),
             ),
           ),
           if (_access == GalleryAccess.partial && _photos.isNotEmpty)
@@ -648,7 +628,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                 ),
               ),
             ),
-          if (_showCameraTile)
+          if (_inline)
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: inset),
               sliver: SliverLayoutBuilder(
@@ -667,8 +647,24 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                     first * columns,
                     math.max(first, last + 1) * columns,
                   );
+                  if (_photos.isNotEmpty) {
+                    final index = (first * columns - cameraTiles).clamp(
+                      0,
+                      _photos.length - 1,
+                    );
+                    final date = _photos[index].date;
+                    if (date?.month != _month.value?.month ||
+                        date?.year != _month.value?.year) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted && generation == _generation) {
+                          _month.value = date;
+                        }
+                      });
+                    }
+                  }
                   _cameraVisibility(
-                    offset + covered < tileWidth &&
+                    _showCameraTile &&
+                        offset + covered < tileWidth &&
                         constraints.remainingPaintExtent > 0,
                     generation,
                   );
@@ -732,7 +728,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                     Icons.collections_outlined,
                     AttachFrom.media,
                   ),
-                if (!_showCameraTile)
+                if (!_inline)
                   _source(
                     s.attachCamera,
                     Icons.photo_camera_outlined,
@@ -788,7 +784,7 @@ class _CameraTile extends StatelessWidget {
     final label = S.of(context).attachCamera;
     return Material(
       color: p.field,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(2),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -907,7 +903,7 @@ class _PhotoTileState extends State<_PhotoTile> {
     if (order != _order) setState(() => _order = order);
   }
 
-  static const _corners = BorderRadius.all(Radius.circular(8));
+  static const _corners = BorderRadius.all(Radius.circular(2));
 
   @override
   Widget build(BuildContext context) {
@@ -1072,13 +1068,13 @@ class _PickMark extends StatelessWidget {
 /// whole for the viewer, or Android's own thumbnail of it for the grid.
 @immutable
 class _GalleryImage extends ImageProvider<_GalleryImage> {
-  final GalleryPhoto photo;
+  final String id;
   final int side;
   final GalleryThumbnailQueue<_GalleryImage, Uint8List?>? thumbnails;
   final int gridIndex;
 
   const _GalleryImage(
-    this.photo,
+    this.id,
     this.side, {
     this.thumbnails,
     this.gridIndex = 0,
@@ -1108,22 +1104,22 @@ class _GalleryImage extends ImageProvider<_GalleryImage> {
   Future<ui.Codec> _load(ImageDecoderCallback decode) async {
     final reads = thumbnails;
     final bytes = reads == null
-        ? await Attachments.instance.imageOf(photo, side)
+        ? await Attachments.instance.imageOf(id, side)
         : await reads.read(this);
     // Gone, or access taken back, since the gallery was read.
-    if (bytes == null) throw StateError('${photo.name} could not be read');
+    if (bytes == null) throw StateError('Media could not be read');
     return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
   }
 
   @override
   bool operator ==(Object other) =>
       other is _GalleryImage &&
-      other.photo.id == photo.id &&
+      other.id == id &&
       other.side == side &&
       other.thumbnails == thumbnails;
 
   @override
-  int get hashCode => Object.hash(photo.id, side, thumbnails);
+  int get hashCode => Object.hash(id, side, thumbnails);
 }
 
 class _GalleryImageStream extends MultiFrameImageStreamCompleter {
