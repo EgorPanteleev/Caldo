@@ -196,6 +196,12 @@ Older workers saved automatic chat subscriptions as a single repository. To expa
 
 Apply `20270102008000_task_agent_handoff.sql` before updating the worker and app. The new app uses a local SQLite dispatch queue. Requests stay queued if the server RPC is unavailable. A definitive destination rejection leaves a failed chat and frees the task for reassignment. The updated worker retries checkpointed reports using a stable ID. Assignments from older clients use the same server ordering and recorded reports. Workers fall back to task sync on servers that have yet to add the report RPC.
 
+### Unread messages across devices
+
+Apply `20270102015000_chat_reads.sql` before shipping the app. Update Caldo on both devices and sign in to the same account. Reading part of a chat on either device leaves the replies below the visible messages unread on both. Reading a chat preserves its position in the chat list.
+
+Caldo keeps the furthest read position for each chat. Each device contributes its existing positions as the chats load and retries unsent progress when the list refreshes. For chats never opened, the first device to sync supplies the date when counting began. Older servers keep device-local counts until upgraded.
+
 ### Editing messages before Start
 
 Apply `20270102013000_chat_queued_edits.sql` before shipping the app. In a chat waiting for Start, tap a message and choose **Edit**. The opening still uses its task editor. Later messages update the queued text or caption in place. If the worker has claimed the chat or another device has changed the message, the editor keeps the unsaved text.

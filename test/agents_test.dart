@@ -2649,7 +2649,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           await tester.pumpWidget(const SizedBox());
           await tester.pump();
           final prefs = await SharedPreferences.getInstance();
-          expect(prefs.getInt(seenKey), 9);
+          expect(prefs.getInt('$seenKey.${counts.owner}'), 9);
           if (scenario.large != null) return;
 
           // On a warm reopen the badge and marker are already available.
@@ -2696,7 +2696,7 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
             if (!scenario.retry) {
               await tester.pumpWidget(const SizedBox());
               await tester.pump();
-              expect(prefs.getInt(seenKey), 9);
+              expect(prefs.getInt('$seenKey.${counts.owner}'), 9);
               return;
             }
 
@@ -2728,10 +2728,87 @@ case "$start" in *'"method":"turn/start"'*) exit 7 ;; *) exit 1 ;; esac
           );
           await tester.pumpWidget(const SizedBox());
           await tester.pump();
-          expect(prefs.getInt(seenKey), inInclusiveRange(10, 20));
+          expect(
+            prefs.getInt('$seenKey.${counts.owner}'),
+            inInclusiveRange(10, 20),
+          );
         },
       );
     }
+
+    testWidgets('a visible conversation shares only the items in view', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final writes = <int>[];
+      late SupabaseClient client;
+      await tester.runAsync(() async {
+        client = SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          httpClient: MockClient((request) async {
+            final body = jsonDecode(request.body) as Map;
+            if (body['p_reads'] case final List reads) {
+              for (final read in reads) {
+                writes.add(read['seq'] as int);
+              }
+              return http.Response(
+                jsonEncode({
+                  'since': body['p_since'],
+                  'reads': {if (writes.isNotEmpty) 'c': writes.last},
+                }),
+                200,
+                request: request,
+              );
+            }
+            final anchor = (body['p_anchors'] as List).single as Map;
+            return http.Response(
+              jsonEncode([
+                {'chat_id': 'c', 'unread': 39 - (anchor['after_seq'] as int)},
+              ]),
+              200,
+              request: request,
+            );
+          }),
+        );
+        addTearDown(client.dispose);
+        await client.auth.recoverSession(
+          jsonEncode({
+            'access_token': 'token',
+            'token_type': 'bearer',
+            'user': {'id': 'me'},
+          }),
+        );
+      });
+      final counts = ChatUnread();
+      Chat row(int seq) => Chat(
+        id: 'c',
+        agent: 'claude',
+        state: ChatState.finished,
+        updatedAt: DateTime.utc(2026, 12, 8),
+        readSeq: seq,
+      );
+      await tester.runAsync(() => counts.update(client, [row(9)]));
+      final feed = TalkFeed.held('c', [for (var i = 0; i < 40; i++) said(i)]);
+      addTearDown(feed.dispose);
+      await open(tester, feed, unread: 30, counts: counts);
+      final first = find.textContaining('Message 10');
+      final top = tester.getTopLeft(first);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(writes.single, inInclusiveRange(10, 20));
+      expect(find.text('${39 - writes.single}'), findsOneWidget);
+
+      // Reading the rest on another device clears the jump badge in place.
+      await tester.runAsync(() => counts.update(client, [row(39)]));
+      await tester.pump();
+      expect(tester.getTopLeft(first), top);
+      expect(find.text('${39 - writes.single}'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect(counts.of('c'), 0);
+      expect(writes, hasLength(1));
+    });
 
     testWidgets('a chat opens at its first unread message', (tester) async {
       SharedPreferences.setMockInitialValues({'chatSeen.c': 9});

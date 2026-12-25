@@ -7,22 +7,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase/supabase.dart';
 
 import 'agents.dart' show Chat, ChatState;
+import 'chat_read_markers.dart';
 
-/// Where the user last read a chat on this device: through an item, or,
-/// for a chat never opened here, everything said before [ChatUnread]
-/// began counting.
+/// Through a confirmed item, or since counting began for unopened chats.
 typedef ChatSeen = ({int? seq, DateTime? since});
 
-typedef _UnreadRequest = ({Chat chat, int read, int? seq});
+typedef _Stamp = ({int activity, int anchor});
+typedef _UnreadRequest = ({Chat chat, int? seq, _Stamp stamp});
 
-/// How many of the agent's words and questions in each chat have come
-/// since the user last read it on this device, for the list's badges.
-///
-/// A count is read again from the server only when its chat's row has
-/// changed since it was counted — saving a reply or question stamps it —
-/// or, while the chat is running, as the list is read afresh. A batch
-/// carries this device's own read point for each chat. Counts are kept on
-/// the device too, so the badges are there as soon as the list is.
+/// Count replies and questions again when activity or the read position
+/// changes. Keep the last counts available while the list reconnects.
 class ChatUnread extends ChangeNotifier {
   ChatUnread([VoidCallback? told]) {
     if (told != null) addListener(told);
@@ -41,26 +35,23 @@ class ChatUnread extends ChangeNotifier {
     });
   }
 
-  /// The item read through, by chat, as the conversation keeps it.
+  /// Legacy preference imported on the first list read for this account.
+  @visibleForTesting
   static String seenKey(String chat) => 'chatSeen.$chat';
 
-  /// When counting began on this device: a chat never opened here counts
-  /// only what was said after, or every old chat would be all unread.
-  static const _sinceKey = 'chatSeenSince';
-  static const _keptKey = 'chatUnread';
+  ChatReadMarkers _markers = ChatReadMarkers(null);
+  String? get owner => _markers.owner;
 
   final _counts = <String, int>{};
 
-  /// Each chat's row as it stood when counted (its `updated_at`).
-  final _stamps = <String, String>{};
+  /// Activity time and read point used for the last count.
+  final _stamps = <String, _Stamp>{};
 
-  /// Bumped as a chat is read, so a count asked for before is not laid
-  /// over the newer one.
-  final _reads = <String, int>{};
+  /// A local read already supplies the count below the last visible item.
+  final _localReads = <String, int>{};
   final _asking = <String>{};
   Future<void>? _ready;
-  SharedPreferences? _prefs;
-  DateTime? _since;
+  bool _loaded = false;
   List<Chat> _latest = const [];
   SupabaseClient? _client;
   bool _legacy = false;
@@ -88,36 +79,63 @@ class ChatUnread extends ChangeNotifier {
     if (before != of(chat)) _changed();
   }
 
-  /// Where [chat] was last read on this device.
-  static Future<ChatSeen> seenOf(String chat) async {
-    final prefs = await SharedPreferences.getInstance();
-    return (seq: prefs.getInt(seenKey(chat)), since: await _sinceOf(prefs));
+  ChatSeen? knownSeen(String chat) =>
+      !_loaded ? null : (seq: _markers.seq(chat), since: _markers.since);
+
+  Future<ChatSeen> seen(String chat) async {
+    final markers = _markers;
+    await (_ready ??= _readKept(markers));
+    return (seq: markers.seq(chat), since: markers.since);
   }
 
-  /// The list has usually loaded the device markers before a chat opens.
-  /// Read the current preference so a quick reopen includes the last exit.
-  ChatSeen? knownSeen(String chat) => _prefs == null
-      ? null
-      : (seq: _prefs!.getInt(seenKey(chat)), since: _since);
-
-  static Future<DateTime> _sinceOf(SharedPreferences prefs) async {
-    final kept = DateTime.tryParse(prefs.getString(_sinceKey) ?? '');
-    if (kept != null) return kept;
-    final now = DateTime.now().toUtc();
-    await prefs.setString(_sinceKey, now.toIso8601String());
-    return now;
+  /// Retire the previous account before showing even the offline chat list.
+  void bind(SupabaseClient? client) {
+    if (_markers.matches(client)) return;
+    _markers = ChatReadMarkers(client);
+    _client = client;
+    _ready = null;
+    _loaded = false;
+    _latest = const [];
+    _asking.clear();
+    _pending.clear();
+    _localReads.clear();
+    _stamps.clear();
+    _open.clear();
+    _allPending = false;
+    _livePending = false;
+    _legacy = false;
+    _keepAgain = false;
+    if (_counts.isNotEmpty) {
+      _counts.clear();
+      _changed();
+    }
   }
 
-  Future<void> _readKept() async {
-    final prefs = await SharedPreferences.getInstance();
-    _since = await _sinceOf(prefs);
-    _prefs = prefs;
+  bool _current(ChatReadMarkers markers) =>
+      identical(markers, _markers) && markers.matches(_client);
+
+  void _sync(ChatReadMarkers markers) {
+    unawaited(
+      markers.sync(() => _current(markers), () {
+        if (_open.isNotEmpty) _changed();
+        unawaited(update(_client, _latest));
+      }),
+    );
+  }
+
+  Future<void> _readKept(ChatReadMarkers markers) async {
+    await markers.load();
+    if (!_current(markers)) return;
+    _loaded = true;
     try {
-      final kept = jsonDecode(prefs.getString(_keptKey) ?? '{}') as Map;
+      final kept =
+          jsonDecode(markers.prefs.getString(markers.key('chatUnread')) ?? '{}')
+              as Map;
       for (final MapEntry(key: id, value: v) in kept.entries) {
-        if (id is! String || v is! List || v.length != 2) continue;
-        if (v[0] case final int count) _counts.putIfAbsent(id, () => count);
-        if (v[1] case final String stamp) _stamps.putIfAbsent(id, () => stamp);
+        if (id is String && v is List && v.length == 3) {
+          _counts[id] = v[0] as int;
+          _stamps[id] = (activity: v[1] as int, anchor: v[2] as int);
+        }
       }
     } catch (_) {
       // Unreadable: each chat is counted afresh.
@@ -142,10 +160,11 @@ class ChatUnread extends ChangeNotifier {
         // Before the list is read, keep every chat counted so far.
         final there = _latest.isEmpty ? _stamps.keys : _latest.map((c) => c.id);
         await prefs.setString(
-          _keptKey,
+          _markers.key('chatUnread'),
           jsonEncode({
             for (final id in there)
-              if (_stamps[id] case final stamp?) id: [_counts[id] ?? 0, stamp],
+              if (_stamps[id] case final stamp?)
+                id: [_counts[id] ?? 0, stamp.activity, stamp.anchor],
           }),
         );
       }
@@ -167,14 +186,8 @@ class ChatUnread extends ChangeNotifier {
     bool live = false,
     Map<String, Chat?>? changed,
   }) async {
-    if (!identical(client, _client)) {
-      _client = client;
-      _asking.clear();
-      _pending.clear();
-      _allPending = false;
-      _livePending = false;
-      _legacy = false;
-    }
+    bind(client);
+    final markers = _markers;
     if (changed == null) {
       _allPending = true;
       _pending.clear();
@@ -184,11 +197,19 @@ class ChatUnread extends ChangeNotifier {
     _livePending |= live;
     _latest = chats;
     if (client == null) return;
-    await (_ready ??= _readKept());
-    final prefs = await SharedPreferences.getInstance();
-    if (!identical(client, _client) || !identical(chats, _latest)) return;
+    await (_ready ??= _readKept(markers));
+    if (!_current(markers) || !identical(chats, _latest)) return;
     final liveRefresh = _livePending;
     final candidates = _allPending ? chats : _pending.values.nonNulls;
+    for (final chat in candidates) {
+      final before = markers.seq(chat.id);
+      markers.observe(chat.id, chat.readSeq);
+      if (_open.containsKey(chat.id) && before != markers.seq(chat.id)) {
+        _changed();
+      }
+    }
+    // Establish the account baseline even if the first chat is yet to come.
+    _sync(markers);
     final due = [
       for (final chat in candidates)
         if (!_asking.contains(chat.id) &&
@@ -203,11 +224,7 @@ class ChatUnread extends ChangeNotifier {
     _asking.addAll(due.map((c) => c.id));
     final requests = [
       for (final chat in due)
-        (
-          chat: chat,
-          read: _reads[chat.id] ?? 0,
-          seq: prefs.getInt(seenKey(chat.id)),
-        ),
+        (chat: chat, seq: markers.seq(chat.id), stamp: _stampOf(chat)),
     ];
     final cacheRevision = _cacheRevision;
     var badgesChanged = false;
@@ -216,40 +233,50 @@ class ChatUnread extends ChangeNotifier {
       // this device stayed signed in.
       if (liveRefresh) _legacy = false;
       for (var start = 0; start < requests.length; start += _batchSize) {
-        if (!identical(client, _client)) return;
+        if (!_current(markers)) return;
         final end = (start + _batchSize).clamp(0, requests.length);
         badgesChanged |= await _countBatch(
-          client,
+          markers,
           requests.sublist(start, end),
         );
       }
     } finally {
-      if (identical(client, _client)) _asking.removeAll(due.map((c) => c.id));
+      if (_current(markers)) _asking.removeAll(due.map((c) => c.id));
     }
-    if (!identical(client, _client)) return;
+    if (!_current(markers)) return;
     if (badgesChanged) _changed();
     // Keep successful stamps even when none of the counts changed.
     if (cacheRevision != _cacheRevision) unawaited(_keep());
     // A change heard while its chat was being counted is counted now. One
     // that could not be counted waits for its next change, or the next
     // read of the list: asked again at once, it would be asked forever.
-    if (identical(chats, _latest)) return;
-    final askedAt = {for (final c in due) c.id: c.updatedAt};
-    final changedWhileCounting = {
-      for (final c in _latest)
-        if (askedAt.containsKey(c.id) && askedAt[c.id] != c.updatedAt) c.id: c,
-    };
+    final asked = {for (final request in requests) request.chat.id: request};
+    final changedWhileCounting = <String, Chat>{};
+    for (final chat in _latest) {
+      final request = asked[chat.id];
+      if (request == null) continue;
+      final now = _stampOf(chat);
+      if (now.activity != request.stamp.activity ||
+          (now.anchor != request.stamp.anchor &&
+              now.anchor != _localReads[chat.id])) {
+        changedWhileCounting[chat.id] = chat;
+      }
+    }
     if (changedWhileCounting.isNotEmpty) {
       unawaited(update(client, _latest, changed: changedWhileCounting));
     }
   }
 
-  static String _stampOf(Chat chat) => chat.updatedAt.toIso8601String();
+  _Stamp _stampOf(Chat chat) => (
+    activity: chat.updatedAt.microsecondsSinceEpoch,
+    anchor: _markers.seq(chat.id) ?? _markers.since.microsecondsSinceEpoch,
+  );
 
   Future<bool> _countBatch(
-    SupabaseClient client,
+    ChatReadMarkers markers,
     List<_UnreadRequest> requests,
   ) async {
+    final client = markers.client!;
     if (!_legacy) {
       try {
         final rows = await client.rpc<List<dynamic>>(
@@ -262,7 +289,7 @@ class ChatUnread extends ChangeNotifier {
                   if (request.seq case final seq?)
                     'after_seq': seq
                   else
-                    'after_at': _since!.toUtc().toIso8601String(),
+                    'after_at': markers.since.toUtc().toIso8601String(),
                 },
             ],
           },
@@ -274,12 +301,12 @@ class ChatUnread extends ChangeNotifier {
         var changed = false;
         for (final request in requests) {
           if (counts[request.chat.id] case final count?) {
-            changed |= _apply(client, request, count);
+            changed |= _apply(markers, request, count);
           }
         }
         return changed;
       } on PostgrestException catch (error) {
-        if (error.code != 'PGRST202' || !identical(client, _client)) {
+        if (error.code != 'PGRST202' || !_current(markers)) {
           return false;
         }
         _legacy = true;
@@ -292,7 +319,7 @@ class ChatUnread extends ChangeNotifier {
     var changed = false;
     var at = 0;
     Future<void> worker() async {
-      while (at < requests.length && identical(client, _client)) {
+      while (at < requests.length && _current(markers)) {
         final request = requests[at++];
         try {
           var query = client
@@ -303,8 +330,8 @@ class ChatUnread extends ChangeNotifier {
           final seq = request.seq;
           query = seq != null
               ? query.gt('seq', seq)
-              : query.gt('at', _since!.toUtc().toIso8601String());
-          changed |= _apply(client, request, await query);
+              : query.gt('at', markers.since.toUtc().toIso8601String());
+          changed |= _apply(markers, request, await query);
         } catch (_) {
           // A legacy count can fail without holding up the others.
         }
@@ -316,12 +343,12 @@ class ChatUnread extends ChangeNotifier {
   }
 
   /// A conversation read while this request was in flight owns its count.
-  bool _apply(SupabaseClient client, _UnreadRequest request, int count) {
+  bool _apply(ChatReadMarkers markers, _UnreadRequest request, int count) {
     final chat = request.chat;
-    if ((_reads[chat.id] ?? 0) != request.read || !identical(client, _client)) {
+    if (!_current(markers) || request.stamp != _stampOf(chat)) {
       return false;
     }
-    final stamp = _stampOf(chat);
+    final stamp = request.stamp;
     if (_stamps[chat.id] != stamp || _counts[chat.id] != count) {
       _cacheRevision++;
     }
@@ -334,12 +361,20 @@ class ChatUnread extends ChangeNotifier {
   /// [chat] read through [seq] in its conversation, [left] still unread
   /// below it.
   Future<void> read(String chat, int seq, {int left = 0}) async {
-    _reads[chat] = (_reads[chat] ?? 0) + 1;
+    final markers = _markers;
+    if (!_loaded) await (_ready ??= _readKept(markers));
+    if (!_current(markers) || seq <= (markers.seq(chat) ?? -1)) return;
+    _localReads[chat] = seq;
     final before = of(chat);
     _counts[chat] = left;
     if (before != of(chat)) _changed();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(seenKey(chat), seq);
+    final saved = markers.save(chat, seq);
+    if (_stamps[chat] case final stamp?) {
+      _stamps[chat] = (activity: stamp.activity, anchor: seq);
+    }
+    _sync(markers);
+    await saved;
+    if (!_current(markers)) return;
     await _keep();
   }
 

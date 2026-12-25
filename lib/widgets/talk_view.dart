@@ -1,4 +1,4 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show Timer, unawaited;
 import 'dart:math' show max, min;
 
 import 'package:caldo_worker/caldo_chat.dart' show CarryOn, ChatUsage, CutOff;
@@ -75,7 +75,7 @@ class TalkView extends StatefulWidget {
   /// reserved in the scroll extent so the latest message settles above it.
   final double bottomOverlap;
 
-  /// Where the chat was last read on the device, so it opens at what came
+  /// Where the chat was last read on the account, so it opens at what came
   /// while it was left, marked, and keeps how far it is read now; null to
   /// open at the foot and mark nothing.
   final ChatUnread? unread;
@@ -144,8 +144,7 @@ class _TalkViewState extends State<TalkView>
   final _runMotion = <String, AnimationController>{};
   late final _sendMotion = AnimationController(vsync: this, value: 1);
 
-  /// The last item read when the chat was left before, as kept on the
-  /// device; null for a chat opened at its foot, unmarked.
+  /// Last item read across devices when this chat opened, if marked.
   int? _seen;
 
   /// Whether the opening read has settled enough to place the unread marker.
@@ -153,7 +152,7 @@ class _TalkViewState extends State<TalkView>
   TalkFeed? _opening;
   ChatSeen? _openingSeen;
   // After a bounded read fails to reach the marker, the available history
-  // can be shown, but it cannot advance the device's read marker yet.
+  // can be shown, but it cannot advance the account's read marker yet.
   bool _waitingForUnreadHistory = false;
 
   bool get _loadingHistory {
@@ -169,6 +168,10 @@ class _TalkViewState extends State<TalkView>
   /// counted on the button down and left unread on leaving.
   int _readThrough = -1;
   bool _checkingRead = false;
+  String? _readOwner;
+  Timer? _saveRead;
+  int _reported = -1;
+  bool _visible = true;
 
   /// Scrolled far enough up for the button down to be worth showing.
   bool _far = false;
@@ -215,17 +218,30 @@ class _TalkViewState extends State<TalkView>
   void _place() {
     final unread = widget.unread;
     final feed = widget.feed;
+    _readOwner = unread?.owner;
+    _reported = -1;
     unread?.opened(feed.chat);
+    unread?.addListener(_readElsewhere);
     if (unread == null ||
         (feed.loaded &&
             !feed.openedFromCache &&
             unread.unreadOf(feed.chat) == 0)) {
       _placed = true;
-      _readThrough = feed.latestConfirmedSeq;
       if (!feed.loadingLatest) feed.finishOpening();
       return;
     }
     unawaited(_openUnread());
+  }
+
+  /// Leave the scroll position and the opening divider where they were.
+  /// Only the number still unread on the jump button follows another device.
+  void _readElsewhere() {
+    final unread = widget.unread;
+    if (unread == null || unread.owner != _readOwner || !_placed) return;
+    final seq = unread.knownSeen(widget.feed.chat)?.seq;
+    if (seq == null || seq <= _readThrough) return;
+    _reported = seq;
+    setState(() => _readThrough = seq);
   }
 
   Future<void> _openUnread() async {
@@ -235,7 +251,7 @@ class _TalkViewState extends State<TalkView>
     try {
       final seen =
           widget.unread?.knownSeen(feed.chat) ??
-          await ChatUnread.seenOf(feed.chat);
+          await widget.unread!.seen(feed.chat);
       if (!mounted || feed != widget.feed) return;
       Future<void>? cached;
       if (!_placed) {
@@ -255,7 +271,8 @@ class _TalkViewState extends State<TalkView>
       }
       // Not read at all yet: tried again as the first page comes.
       if (!mounted || feed != widget.feed || !feed.loaded) return;
-      final reached = feed.reaches(seq: seen.seq, since: seen.since);
+      final latest = widget.unread?.knownSeen(feed.chat) ?? seen;
+      final reached = feed.reaches(seq: latest.seq, since: latest.since);
       if (_placed && !reached) return;
       feed.finishOpening();
       setState(() {
@@ -264,7 +281,7 @@ class _TalkViewState extends State<TalkView>
           _splitSeq = null;
         }
         _waitingForUnreadHistory = !reached;
-        _placeAtSeen(feed, seen);
+        _placeAtSeen(feed, latest);
       });
     } finally {
       if (_opening == feed) _opening = null;
@@ -310,10 +327,11 @@ class _TalkViewState extends State<TalkView>
   void _placeAtSeen(TalkFeed feed, ChatSeen seen) {
     _seen = seen.seq ?? _seenBy(feed, seen.since);
     _readThrough = _seen!;
+    _reported = seen.seq ?? -1;
     _placed = true;
   }
 
-  /// For a chat never read here, the last item said by [since].
+  /// For a chat never read, the last item said by [since].
   static int _seenBy(TalkFeed feed, DateTime? since) {
     final items = feed.items;
     final last = items.lastWhere(
@@ -325,14 +343,26 @@ class _TalkViewState extends State<TalkView>
     return items.first.seq - 1;
   }
 
-  /// What the reader has had in view kept as read: on leaving the chat, or
-  /// the app. What is below it stays unread, counted in the list.
+  /// Coalesce scrolling, but publish progress even if the chat stays open.
+  void _reportRead() {
+    if (_readOwner == null || _readThrough <= _reported) return;
+    _saveRead ??= Timer(const Duration(milliseconds: 500), _keepSeen);
+  }
+
   void _keepSeen([TalkFeed? left]) {
+    _saveRead?.cancel();
+    _saveRead = null;
     final unread = widget.unread;
-    if (unread == null || !_placed || _waitingForUnreadHistory) return;
+    if (unread == null ||
+        unread.owner != _readOwner ||
+        !_placed ||
+        _waitingForUnreadHistory) {
+      return;
+    }
     final feed = left ?? widget.feed;
-    final through = max(_readThrough, _seen ?? -1);
-    if (through < 0) return;
+    final through = _readThrough;
+    if (through <= _reported) return;
+    _reported = through;
     unawaited(
       unread.read(feed.chat, through, left: _unreadAfter(feed, through)),
     );
@@ -354,10 +384,19 @@ class _TalkViewState extends State<TalkView>
     _checkingRead = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkingRead = false;
-      if (!mounted || !_scroll.hasClients) return;
+      if (!mounted ||
+          !_scroll.hasClients ||
+          !_visible ||
+          !_placed ||
+          _waitingForUnreadHistory) {
+        return;
+      }
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state != null && state != AppLifecycleState.resumed) return;
       final feed = widget.feed;
       if (_atFoot) {
         _readThrough = max(_readThrough, feed.latestConfirmedSeq);
+        _reportRead();
         return;
       }
       final sliver = _liveStart.currentContext?.findRenderObject();
@@ -380,17 +419,24 @@ class _TalkViewState extends State<TalkView>
         if (top < bottom) through = seq;
       }
       if (through != _readThrough) setState(() => _readThrough = through);
+      _reportRead();
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) _keepSeen();
+    if (state == AppLifecycleState.resumed) {
+      _trackRead();
+    } else {
+      _keepSeen();
+    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _visible =
+        TickerMode.of(context) && ModalRoute.isCurrentOf(context) != false;
     _sendMotion.duration = controlMotionOf(context);
     if (_sendMotion.duration == Duration.zero) {
       _clearRunMotion();
@@ -403,7 +449,8 @@ class _TalkViewState extends State<TalkView>
     super.didUpdateWidget(old);
     if (old.feed != widget.feed) {
       _keepSeen(old.feed);
-      old.unread?.closed(old.feed.chat);
+      old.unread?.removeListener(_readElsewhere);
+      if (old.unread?.owner == _readOwner) old.unread?.closed(old.feed.chat);
       old.feed.removeListener(_changed);
       old.feed.pieces.removeListener(_streamChanged);
       _watchStream();
@@ -436,7 +483,10 @@ class _TalkViewState extends State<TalkView>
   @override
   void dispose() {
     _keepSeen();
-    widget.unread?.closed(widget.feed.chat);
+    widget.unread?.removeListener(_readElsewhere);
+    if (widget.unread?.owner == _readOwner) {
+      widget.unread?.closed(widget.feed.chat);
+    }
     WidgetsBinding.instance.removeObserver(this);
     widget.feed.removeListener(_changed);
     widget.feed.pieces.removeListener(_streamChanged);

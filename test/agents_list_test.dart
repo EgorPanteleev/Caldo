@@ -323,7 +323,25 @@ void main() {
     // not its name and colour.
     expect(columns, isNot(contains('*')));
     expect(columns, contains('project_name:project->>name'));
+    expect(columns, contains('read_seq'));
     expect(columns.split(',').map((c) => c.trim()), isNot(contains('project')));
+  });
+
+  test('a read-only Realtime change reaches the unread marker', () async {
+    latest = 3;
+    final agents = Agents.instance;
+    await agents.load();
+    await pumpEventQueue();
+    final order = agents.chats.map((c) => c.id).toList();
+    final activity = agents.chat('new')!.updatedAt;
+    agents.heard(
+      'chats',
+      _change(PostgresChangeEvent.update, row: {'id': 'new', 'read_seq': 42}),
+    );
+    await pumpEventQueue();
+    expect(agents.unread.knownSeen('new')?.seq, 42);
+    expect(agents.chat('new')!.updatedAt, activity);
+    expect(agents.chats.map((c) => c.id), order);
   });
 
   test('whether workers are there is known before the chats are', () async {
