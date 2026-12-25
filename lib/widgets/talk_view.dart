@@ -1723,15 +1723,17 @@ class _SwipeReply extends StatefulWidget {
 
 class _SwipeReplyState extends State<_SwipeReply>
     with SingleTickerProviderStateMixin {
-  static const _commitDistance = 56.0;
-  static const _maxPull = 52.0;
+  static const _commitDistance = 40.0;
+  static const _reveal = 32.0;
+  static const _stretch = 24.0;
   late final AnimationController _pull;
   Offset? _start;
+  double? _iconTop;
 
   @override
   void initState() {
     super.initState();
-    _pull = AnimationController(vsync: this, upperBound: _maxPull);
+    _pull = AnimationController(vsync: this, upperBound: _reveal + _stretch);
   }
 
   @override
@@ -1754,7 +1756,12 @@ class _SwipeReplyState extends State<_SwipeReply>
       details.kind ?? PointerDeviceKind.touch,
       MediaQuery.maybeGestureSettingsOf(context),
     );
-    _pull.value = (travel.dx - slop).clamp(0, _maxPull);
+    // Follow the finger until the arrow is visible, then ease into resistance.
+    final pull = max(0.0, travel.dx - slop);
+    final extra = pull - _reveal;
+    _pull.value = extra <= 0
+        ? pull
+        : _reveal + _stretch * extra / (_stretch + extra);
   }
 
   void _settle() {
@@ -1774,8 +1781,10 @@ class _SwipeReplyState extends State<_SwipeReply>
     final travel = start - details.globalPosition;
     _settle();
     final reply = widget.onReply;
+    // Match the chat's Back flick in the opposite direction.
+    final flick = travel.dx >= 20 && (details.primaryVelocity ?? 0) <= -400;
     if (reply != null &&
-        travel.dx >= _commitDistance &&
+        (travel.dx >= _commitDistance || flick) &&
         travel.dx > travel.dy.abs()) {
       unawaited(HapticFeedback.selectionClick());
       reply();
@@ -1792,10 +1801,18 @@ class _SwipeReplyState extends State<_SwipeReply>
         if (widget.onReply != null)
           _ReplyDrag: GestureRecognizerFactoryWithHandlers<_ReplyDrag>(
             _ReplyDrag.new,
+            // Match Back's touch slop or it can win a gradual left drag
+            // before this recognizer reaches Flutter's default threshold.
             (drag) => drag
+              ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context)
               ..onStart = (details) {
                 _pull.stop();
                 _start = details.globalPosition;
+                // The middle of a long reply can be off screen.
+                final height = context.size!.height;
+                _iconTop = height > 64
+                    ? (details.localPosition.dy - 12).clamp(0.0, height - 24)
+                    : null;
               }
               ..onUpdate = _update
               ..onEnd = _end
@@ -1807,29 +1824,28 @@ class _SwipeReplyState extends State<_SwipeReply>
         child: widget.child,
         builder: (context, child) {
           final pull = _pull.value;
-          return ClipRect(
-            clipBehavior: pull == 0 ? Clip.none : Clip.hardEdge,
-            child: Stack(
-              alignment: Alignment.centerRight,
-              fit: StackFit.passthrough,
-              children: [
-                Transform.translate(offset: Offset(-pull, 0), child: child),
-                if (pull > 0)
-                  Positioned(
-                    right: (pull - 24) / 2,
-                    child: ExcludeSemantics(
-                      child: Transform.scale(
-                        scale: pull / _maxPull,
-                        child: Icon(
-                          Icons.reply_rounded,
-                          size: 24,
-                          color: AppTheme.of(context).muted,
-                        ),
+          return Stack(
+            alignment: Alignment.centerRight,
+            fit: StackFit.passthrough,
+            clipBehavior: Clip.none,
+            children: [
+              Transform.translate(offset: Offset(-pull, 0), child: child),
+              if (pull > 0)
+                Positioned(
+                  top: _iconTop,
+                  right: (pull - 24) / 2,
+                  child: ExcludeSemantics(
+                    child: Transform.scale(
+                      scale: min(1.0, pull / _reveal),
+                      child: Icon(
+                        Icons.reply_rounded,
+                        size: 24,
+                        color: AppTheme.of(context).muted,
                       ),
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
           );
         },
       ),
