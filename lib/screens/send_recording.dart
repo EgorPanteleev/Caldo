@@ -1,18 +1,20 @@
 import 'package:flutter/material.dart';
 
 import '../services/agents.dart';
+import '../services/attachments.dart';
 import '../services/recording.dart';
 import '../widgets/choice_sheet.dart';
 import 'agents_screen.dart';
 
-/// Where Debug's last recording goes, asked as it stops and from Debug's
-/// row: a new chat, one of the latest that take files — opened with the
+/// Where a recording goes, asked on stop or from the Recordings folder.
+/// Choose a new chat, one of the latest that take files — opened with the
 /// video and the log in its field, for the user to say what went wrong —
-/// or another app, through the share sheet. Signed out, or with no agents,
-/// the share sheet alone. False when there was nothing to send.
-Future<bool> sendRecording(BuildContext context) async {
-  final recording = Recording.instance;
-  if (recording.kept.value.isEmpty) return false;
+/// or another app through the share sheet. Signed out, the share sheet
+/// alone. False when there was nothing to send.
+Future<bool> sendRecording(
+  BuildContext context,
+  SavedRecording recording,
+) async {
   final agents = Agents.instance;
   if (!agents.signedIn) return recording.share();
   if (!agents.loaded) {
@@ -30,11 +32,13 @@ Future<bool> sendRecording(BuildContext context) async {
     title: 'Send the recording',
     selected: null,
     options: [
-      const Option(
+      Option(
         newChat,
         'New chat',
         icon: Icons.add_comment_outlined,
-        detail: 'The video and its log attached',
+        detail: recording.log == null
+            ? 'Video attached'
+            : 'Video and log attached',
       ),
       for (final c in chats)
         Option(
@@ -54,7 +58,12 @@ Future<bool> sendRecording(BuildContext context) async {
   if (to == null || !context.mounted) return true;
   if (to == elsewhere) return recording.share();
   final made = await recording.attachments(limit: Agents.largestFile);
-  if (!context.mounted) return true;
+  if (!context.mounted ||
+      made.attached.length + made.tooBig.length != recording.files.length) {
+    // The cache may have been cleared while the chooser was open.
+    made.attached.forEach(Attachments.instance.discardChatCopy);
+    return false;
+  }
   if (made.tooBig.isNotEmpty) {
     // A long recording outgrows the bucket; its log still says a lot.
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -71,7 +80,11 @@ Future<bool> sendRecording(BuildContext context) async {
     context,
     to == newChat ? null : to,
     made.attached,
-    draft: Recording.sentWith,
+    draft: made.attached.length == 2
+        ? Recording.sentWith
+        : made.attached.single.name.endsWith('.mp4')
+        ? 'A video of Caldo from Settings › Debug. '
+        : 'A recording log from Settings › Debug (tool/recording.py reads it). ',
   );
   return true;
 }

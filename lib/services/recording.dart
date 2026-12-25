@@ -9,6 +9,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:caldo_worker/models/task.dart';
@@ -21,6 +22,40 @@ import '../widgets/keys_carry.dart';
 import '../widgets/quick_add_bar.dart';
 import 'attachments.dart';
 import 'desktop.dart';
+
+/// One capture in the Android cache. Keep this identity through the picker
+/// even if another recording finishes while the user is choosing a chat.
+class SavedRecording {
+  final String video;
+  final String? log;
+  final DateTime modified;
+  final int bytes;
+
+  const SavedRecording._(this.video, this.log, this.modified, this.bytes);
+
+  String get name => path.basenameWithoutExtension(video);
+  List<String> get files => [video, ?log];
+
+  Future<({List<Attachment> attached, List<String> tooBig})> attachments({
+    required int limit,
+  }) => Desktop.attach(files, into: Attachments.instance.dir, limit: limit);
+
+  Future<bool> share() async {
+    try {
+      final available = <String>[
+        for (final file in files)
+          if (await File(file).exists()) file,
+      ];
+      if (!available.contains(video)) return false;
+      return await Recording._channel.invokeMethod<bool>('share', {
+            'files': available,
+          }) ??
+          false;
+    } on PlatformException {
+      return false;
+    }
+  }
+}
 
 /// Settings › Debug's recording: a video of Caldo and its keyboard alone —
 /// the app copied out of Flutter's own surface, the keyboard's strip from
@@ -82,8 +117,10 @@ class Recording {
     await prefs.setBool(_buttonKey, on);
   }
 
-  /// The last recording's files, its video and its log, while kept.
-  final kept = ValueNotifier<List<String>>(const []);
+  /// Finished captures, newest first. Android may reclaim cache files.
+  final kept = ValueNotifier<List<SavedRecording>>(const []);
+  String? _writing;
+  int _scan = 0;
 
   bool get available => !onDesktop;
 
@@ -109,21 +146,46 @@ class Recording {
   Duration get elapsed =>
       Duration(microseconds: on.value ? Timeline.now - _startUs : 0);
 
-  /// Finds what the last recording left.
-  Future<void> look() async {
-    if (!available) return;
+  Future<List<SavedRecording>> look() async {
+    if (!available) return const [];
+    final scan = ++_scan;
+    final recordings = <SavedRecording>[];
     try {
-      final files = await _channel.invokeListMethod<String>('files');
-      kept.value = files ?? const [];
+      final files =
+          await _channel.invokeListMethod<String>('files') ?? const [];
+      for (final video in files) {
+        if (video == _writing ||
+            !video.endsWith('.mp4') ||
+            !path.basename(video).startsWith('caldo-')) {
+          continue;
+        }
+        final stat = await FileStat.stat(video);
+        if (stat.type != FileSystemEntityType.file || stat.size == 0) continue;
+        final log = path.setExtension(video, '.log.jsonl');
+        final sidecar = await FileStat.stat(log);
+        final hasLog = sidecar.type == FileSystemEntityType.file;
+        recordings.add(
+          SavedRecording._(
+            video,
+            hasLog ? log : null,
+            stat.modified,
+            stat.size + (hasLog ? sidecar.size : 0),
+          ),
+        );
+      }
     } on MissingPluginException {
-      kept.value = const [];
+      return const [];
     }
+    recordings.sort((a, b) => b.modified.compareTo(a.modified));
+    if (scan == _scan) kept.value = recordings;
+    return recordings;
   }
 
   /// Asks Android to lend the screen, for the keyboard, and starts once it
   /// does. Null when going or backed out of; otherwise why it could not.
   Future<String?> start() async {
     if (!available || on.value) return null;
+    if (_writing != null) return 'Finishing the previous recording';
     try {
       final started = await _channel.invokeMapMethod<String, Object?>('start');
       if (started == null) return null;
@@ -148,36 +210,13 @@ class Recording {
   /// What follows a recording stopped from within the app: the app's
   /// choice of where to send it (`sendRecording`), set in `main`; the
   /// share sheet while unset.
-  Future<void> Function()? onKept;
+  Future<void> Function(SavedRecording)? onKept;
 
   /// The words a recording goes to an agent with, for the user to say
   /// what went wrong after.
   static const sentWith =
       'A recording of Caldo from Settings › Debug: the video and its log '
       '(tool/recording.py reads them). ';
-
-  /// The last recording copied in among the attachments, to be sent to an
-  /// agent as a picked file is; any over [limit] left out by name.
-  Future<({List<Attachment> attached, List<String> tooBig})> attachments({
-    required int limit,
-  }) => Desktop.attach(
-    // The video first, the log after.
-    [...kept.value]..sort((a, b) => b.compareTo(a)),
-    into: Attachments.instance.dir,
-    limit: limit,
-  );
-
-  /// Hands the last recording to the share sheet.
-  Future<bool> share() async {
-    final files = kept.value;
-    if (files.isEmpty) return false;
-    try {
-      return await _channel.invokeMethod<bool>('share', {'files': files}) ??
-          false;
-    } on PlatformException {
-      return false;
-    }
-  }
 
   Future<void> _heard(MethodCall call) async {
     if (call.method == 'stopped') await _close(call.arguments as String?);
@@ -188,9 +227,14 @@ class Recording {
     _stopUs = null;
     final video = started['path']! as String;
     _pending.clear();
-    _file = File(
-      video.replaceFirst(RegExp(r'\.mp4$'), '.log.jsonl'),
-    ).openSync(mode: FileMode.write);
+    _writing = video;
+    try {
+      _file = File(
+        path.setExtension(video, '.log.jsonl'),
+      ).openSync(mode: FileMode.write);
+    } on FileSystemException {
+      // The video can still be useful when the log cannot be opened.
+    }
     Map<String, Object?> device = const {};
     try {
       device = await _channel.invokeMapMethod<String, Object?>('device') ?? {};
@@ -318,12 +362,18 @@ class Recording {
     _flush();
     _file?.closeSync();
     _file = null;
-    await look();
+    _writing = null;
+    final recordings = await look();
+    final saved = recordings.where((r) => r.video == video).firstOrNull;
     // Straight on to where it goes, unless the notification stopped it
     // from over another app.
-    if (video != null &&
+    if (saved != null &&
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-      await (onKept ?? share)();
+      if (onKept case final send?) {
+        await send(saved);
+      } else {
+        await saved.share();
+      }
     }
   }
 

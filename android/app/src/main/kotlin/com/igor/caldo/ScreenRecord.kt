@@ -63,8 +63,8 @@ import kotlin.math.roundToInt
  * app's copy, while Caldo has the focus. A frame is made only after Dart
  * says one was drawn (`drew`) or the screen changed with the keyboard up,
  * at most [FPS] a second, so an idle app costs nothing. At most 1280 on
- * its long side, without sound; one recording is kept, in the cache, and
- * the next clears it.
+ * its long side, without sound. Recordings stay in the private cache
+ * so Debug can offer earlier videos with their own logs.
  */
 class ScreenRecord(private val activity: Activity, private val channel: MethodChannel) {
     private var session: Session? = null
@@ -166,9 +166,7 @@ class ScreenRecord(private val activity: Activity, private val channel: MethodCh
             result.error("unavailable", "Nothing drawn to record", null)
             return
         }
-        dir.listFiles()?.forEach { it.delete() }
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val file = File(dir, "caldo-$stamp.mp4")
+        val file = nextRecording(dir)
         val (width, height) = videoSize(view.width, view.height)
         try {
             val started = Session(activity, view, projection, file, width, height) { kept ->
@@ -257,6 +255,18 @@ class ScreenRecord(private val activity: Activity, private val channel: MethodCh
         private const val ASK = 13
         private const val LONG = 1280.0
         const val FPS = 30
+    }
+}
+
+/** Never overwrite an earlier video or reuse a detached log, even if the clock repeats. */
+internal fun nextRecording(dir: File, now: Date = Date()): File {
+    val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(now)
+    var suffix = 0
+    while (true) {
+        val name = if (suffix == 0) "caldo-$stamp" else "caldo-$stamp-$suffix"
+        val video = File(dir, "$name.mp4")
+        if (!video.exists() && !File(dir, "$name.log.jsonl").exists()) return video
+        suffix++
     }
 }
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,7 +11,7 @@ import 'photo_viewer.dart';
 Future<void> showGalleryVideo(
   BuildContext context, {
   required Future<Uri?> Function() video,
-  required ImageProvider preview,
+  ImageProvider? preview,
   required String name,
   required Widget action,
   MediaOpening? opening,
@@ -32,7 +33,7 @@ String galleryVideoTime(Duration duration) {
 
 class _GalleryVideo extends StatefulWidget {
   final Future<Uri?> Function() video;
-  final ImageProvider preview;
+  final ImageProvider? preview;
   final String name;
   final Widget action;
 
@@ -59,7 +60,9 @@ class _GalleryVideoState extends State<_GalleryVideo> {
       setState(() => _failed = true);
       return;
     }
-    final player = VideoPlayerController.contentUri(uri);
+    final player = uri.isScheme('file')
+        ? VideoPlayerController.file(File.fromUri(uri))
+        : VideoPlayerController.contentUri(uri);
     setState(() => _player = player);
     try {
       await player.initialize();
@@ -195,11 +198,12 @@ class _GalleryVideoState extends State<_GalleryVideo> {
   Widget _placeholder({required bool failed}) => Stack(
     fit: StackFit.expand,
     children: [
-      Image(
-        image: widget.preview,
-        fit: BoxFit.contain,
-        errorBuilder: (_, _, _) => const SizedBox.shrink(),
-      ),
+      if (widget.preview case final preview?)
+        Image(
+          image: preview,
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        ),
       Center(
         child: DecoratedBox(
           decoration: const BoxDecoration(
