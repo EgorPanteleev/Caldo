@@ -131,6 +131,79 @@ void main() {
   });
 
   test(
+    'withdrawal waits for upload and prevents replay or late reads',
+    () async {
+      final uploaded = Completer<List<Map<String, Object?>>>();
+      final deleting = Completer<void>();
+      final finish = Completer<void>();
+      final client = SupabaseClient(
+        'https://example.invalid',
+        'anon',
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/chat_in')) {
+            return http.Response('', 201, request: request);
+          }
+          expect(request.url.pathSegments.last, 'delete_queued_messages');
+          deleting.complete();
+          await finish.future;
+          return http.Response(
+            '{"first_message_excerpt":null}',
+            200,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final feed = TalkFeed.held('chat', const []);
+      final other = TalkFeed.held('chat', const []);
+      addTearDown(feed.dispose);
+      addTearDown(other.dispose);
+      final queue = ChatSendQueue(
+        currentClient: () => client,
+        ready: (_) async {},
+        openFeeds: (_) => [other],
+        firstTitleChanged: (_) {},
+      );
+      const files = [
+        {'name': 'picture.png', 'key': 'chat/photo'},
+      ];
+      final sent = queue.send(
+        const ChatInput(chat: 'chat', kind: 'line', key: 'a', files: files),
+        prepare: (_) => uploaded.future,
+        over: feed,
+      );
+      final removed = queue.deleteQueued(
+        'chat',
+        feed.items,
+        over: feed,
+        prompt: '',
+        preface: null,
+        onSaved: (_) {},
+      );
+      var canStart = false;
+      final start = queue.pending('chat')!.then((_) => canStart = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(deleting.isCompleted, isFalse);
+      uploaded.complete(files);
+      await sent;
+      await deleting.future;
+      expect(canStart, isFalse);
+      expect(other.items.single.id, 'ua');
+      finish.complete();
+      await removed;
+      await start;
+      expect(other.items, isEmpty);
+      feed.said('late', 'a', editVersion: 1);
+      expect(feed.items, isEmpty);
+      final reopened = TalkFeed.held('chat', const []);
+      addTearDown(reopened.dispose);
+      queue.replay('chat', reopened);
+      expect(reopened.items, isEmpty);
+    },
+  );
+
+  test(
     'a queued edit waits for insert, holds Start and survives replay',
     () async {
       final inserted = Completer<void>();

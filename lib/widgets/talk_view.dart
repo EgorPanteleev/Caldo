@@ -93,6 +93,7 @@ class TalkView extends StatefulWidget {
 
   final Set<String> selected;
   final ValueChanged<ChatItem>? onToggle;
+  final bool selectQueued;
 
   /// Route gestures sit inside text selection so they can claim a drag
   /// before selection, while horizontal scroll views can still claim it first.
@@ -116,6 +117,7 @@ class TalkView extends StatefulWidget {
     this.onMessage,
     this.selected = const {},
     this.onToggle,
+    this.selectQueued = false,
     this.replyAction,
     this.wrapScroll,
   });
@@ -1175,7 +1177,8 @@ class _TalkViewState extends State<TalkView>
   }
 
   bool _canSelect(ChatItem item) =>
-      widget.onToggle != null && !TalkFeed.pending(item);
+      widget.onToggle != null &&
+      (widget.selectQueued || !TalkFeed.pending(item));
 
   VoidCallback? _toggleAction(ChatItem item) =>
       _canSelect(item) ? () => widget.onToggle!(item) : null;

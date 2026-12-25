@@ -2309,6 +2309,52 @@ void main() {
         more.dispose();
       });
 
+      test(
+        'a held chat drops withdrawals from another device on reopen and refresh',
+        () async {
+          const id = 'removed-elsewhere';
+          final agents = Agents.instance;
+          final row = {
+            'id': id,
+            'mode': 'chat',
+            'agent': 'codex',
+            'state': 'waiting',
+            'updated_at': DateTime.now().toIso8601String(),
+          };
+          void heard(PostgresChangeEvent event) => agents.heard(
+            'chats',
+            PostgresChangePayload(
+              schema: 'public',
+              table: 'chats',
+              eventType: event,
+              commitTimestamp: DateTime.now(),
+              newRecord: row,
+              oldRecord: const {},
+              errors: null,
+            ),
+          );
+          heard(PostgresChangeEvent.insert);
+          final feed = agents.talk(id);
+          await agents.line(id, 'Remove on reopen', over: feed);
+          feed.dispose();
+          queued = [
+            {'key': 'two', 'data': 'Remove on refresh'},
+          ];
+          final reopened = agents.talk(id);
+          await pumpEventQueue();
+          expect(reopened.items.single.text, 'Remove on refresh');
+          queued = [];
+          reopened.said('Still uploading', 'three');
+          heard(PostgresChangeEvent.update);
+          await pumpEventQueue();
+          expect(reopened.items.single.text, 'Still uploading');
+          reopened.dispose();
+          final again = agents.talk(id);
+          expect(again.items, isEmpty);
+          again.dispose();
+        },
+      );
+
       test('still waiting is shown again when the chat is reopened', () async {
         final feed = Agents.instance.talk('c-away');
         await Agents.instance.line('c-away', 'Hi', over: feed);
@@ -2552,6 +2598,17 @@ void main() {
               sent.add('${fields['kind']} ${fields['data']}');
               if (fields['data'] == 'Two more') await secondSaved.future;
               return http.Response('', 201, request: request);
+            }
+            if (table == 'chat_in' && firstKey != null) {
+              // The line is still queued. A stale read must not undo the
+              // acknowledged edit when the chat reopens.
+              return http.Response(
+                jsonEncode([
+                  {'key': firstKey, 'data': 'One more'},
+                ]),
+                200,
+                request: request,
+              );
             }
             if (table == 'edit_queued_message') {
               edits.add(jsonDecode(request.body) as Map);
@@ -3088,6 +3145,7 @@ void main() {
       WidgetTester tester, {
       List<Map<String, dynamic>> items = const [],
       String id = 'begun-chat',
+      String title = 'Begun chat',
       String state = 'running',
       List<String>? sent,
       FutureOr<bool> Function()? refuseSend,
@@ -3108,7 +3166,7 @@ void main() {
       };
       final row = {
         'id': id,
-        'title': 'Begun chat',
+        'title': title,
         'agent': 'codex',
         if (acceptsFiles) 'worker_id': 'w',
         'mode': 'chat',
@@ -3524,6 +3582,79 @@ void main() {
         ),
       );
     }
+
+    testWidgets('select, quote and withdraw messages before Start', (
+      tester,
+    ) async {
+      final s = S.forCode('en');
+      const id = 'select-before-start';
+      final requests = <Object?>[];
+      await openBegun(
+        tester,
+        id: id,
+        state: 'waiting',
+        title: '',
+        respond: (request) {
+          if (request.url.path.endsWith('/chat_in')) {
+            return http.Response(
+              jsonEncode([
+                {'key': 'a', 'data': 'Revised', 'edit_version': 2},
+                {'key': 'b', 'data': 'Keep this'},
+              ]),
+              200,
+              request: request,
+            );
+          }
+          if (!request.url.path.endsWith('/rpc/delete_queued_messages')) {
+            return null;
+          }
+          requests.add(jsonDecode(request.body));
+          return http.Response(
+            '{"prompt":"","preface":null,"first_message_excerpt":"Keep this"}',
+            200,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+        },
+      );
+      final agents = Agents.instance;
+      await tester.pumpAndSettle();
+      await tapAction(tester, saidInTalk('Revised'));
+      await tapAction(tester, find.text(s.select));
+      await tapAction(tester, saidInTalk('Do it'));
+      expect(find.text(s.chatSelectedCount(2)), findsOneWidget);
+      expect(find.byTooltip(s.chatCopy), findsOneWidget);
+      await tapAction(tester, find.byTooltip(s.chatReply));
+      expect(agents.replyDraftOf(id).value, 'Do it\n\nRevised');
+      agents.replyDraftOf(id).value = '';
+      await tester.pumpAndSettle();
+      await tester.longPress(saidInTalk('Do it'));
+      await tester.pumpAndSettle();
+      await tapAction(tester, saidInTalk('Revised'));
+      await tapAction(tester, find.byTooltip(s.delete));
+      expect(find.text(s.deleteMessagesQuestion(2)), findsOneWidget);
+      expect(requests, isEmpty);
+      await tapAction(tester, find.widgetWithText(FilledButton, s.delete));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pumpAndSettle();
+      expect(requests.single, {
+        'p_chat': id,
+        'p_opening': {'prompt': 'Do it', 'preface': null, 'keys': []},
+        'p_lines': [
+          {'key': 'a', 'data': 'Revised', 'version': 2},
+        ],
+        'p_ids': [],
+      });
+      expect(agents.chat(id)?.name, 'Keep this');
+      expect(saidInTalk('Do it'), findsNothing);
+      expect(saidInTalk('Revised'), findsNothing);
+      expect(saidInTalk('Keep this'), findsOneWidget);
+      expect(find.byKey(const ValueKey('heldStart')), findsOneWidget);
+      expect(find.byTooltip(s.chatMore), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets(
       'deletion asks first, keeps selection on failure and removes only selected IDs',
