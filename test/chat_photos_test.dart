@@ -136,14 +136,14 @@ void main() {
     addTearDown(feed.dispose);
     expect(feed.items.single.id, pending.id);
     expect(feed.items.single.body['files'], pending.body['files']);
-    expect(agents.uploadOf('outgoing'), (completed: 0, total: 1));
+    expect(agents.uploadOf('outgoing', pending.id), isNotNull);
     final showing = await feed.photo('outgoing/one');
     expect(showing.size, const Size(20, 40));
     expect(showing.image, isA<FileImage>());
     expect(deliveries, isEmpty);
     uploads[0].complete(http.Response('{"message":"unavailable"}', 500));
     await failure;
-    expect(agents.uploadOf('outgoing'), isNull);
+    expect(agents.uploadOf('outgoing', pending.id), isNull);
     expect(feed.items, isEmpty);
     final afterFailure = agents.talk('outgoing');
     expect(afterFailure.items, isEmpty);

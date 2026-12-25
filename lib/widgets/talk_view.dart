@@ -2,6 +2,7 @@ import 'dart:async' show Timer, unawaited;
 import 'dart:math' show max, min;
 
 import 'package:caldo_worker/caldo_chat.dart' show CarryOn, ChatUsage, CutOff;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
@@ -1091,6 +1092,7 @@ class _TalkViewState extends State<TalkView>
       final attachments = ChatAttachments(
         media: _bubbleMedia,
         files: files,
+        uploaded: _uploadOf(item),
         right: item.kind == 'user',
         alignLeft: Desk.wideOf(context),
         group: group,
@@ -1157,6 +1159,11 @@ class _TalkViewState extends State<TalkView>
 
   Alignment get _outgoingAlignment =>
       Desk.wideOf(context) ? Alignment.centerLeft : Alignment.centerRight;
+
+  ValueListenable<int?>? _uploadOf(ChatItem item) =>
+      TalkFeed.pending(item) && item.body['files'] is List
+      ? Agents.instance.uploadOf(widget.feed.chat, item.id)
+      : null;
 
   ChatBubbleMedia get _bubbleMedia =>
       (load: widget.feed.photo, known: widget.feed.knownPhoto);
@@ -1315,6 +1322,7 @@ class _TalkViewState extends State<TalkView>
       at: item.at,
       read: _layout.answered(i),
       pending: TalkFeed.pending(item),
+      uploaded: _uploadOf(item),
       edited: item.body['edited'] == true,
       lift: _liftFor(item.id),
       onTap: _messageActions(item, i),

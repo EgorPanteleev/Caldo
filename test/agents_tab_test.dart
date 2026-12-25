@@ -3900,9 +3900,32 @@ void main() {
             files: files,
             acceptsFiles: true,
             respond: (request) {
+              if (request.method == 'PATCH' &&
+                  jsonDecode(request.body)['state'] == 'new') {
+                requests.add('start');
+                return http.Response(
+                  jsonEncode([
+                    {
+                      'id': id,
+                      'agent': 'codex',
+                      'mode': 'chat',
+                      'state': 'new',
+                      'prompt': 'Do it',
+                      'worker_id': 'w',
+                      'updated_at': DateTime.now().toIso8601String(),
+                    },
+                  ]),
+                  200,
+                  request: request,
+                );
+              }
               if (request.method != 'POST') return null;
               final name = request.url.pathSegments.last;
               if (!started.containsKey(name)) return null;
+              if (name == 'chat_in' && started[name]!.isCompleted) {
+                requests.add(jsonDecode(request.body)['data'] as String);
+                return http.Response('', 201, request: request);
+              }
               requests.add(name);
               started[name]!.complete();
               return switch (name) {
@@ -3935,7 +3958,13 @@ void main() {
 
           await waitFor('video');
           expect(requests, ['video']);
-          expect(hint(), s.chatUploading(1, 2));
+          expect(hint(), s.chatMessage);
+          expect(saidInTalk(s.chatUploading(1, 2)), findsOneWidget);
+          expect(
+            find.textContaining('Uploading', findRichText: true),
+            findsOneWidget,
+          );
+          expect(tester.widget<TextField>(draftField).readOnly, isFalse);
           expect(find.byIcon(Icons.stop_rounded), findsNothing);
           final original = message();
 
@@ -3943,36 +3972,60 @@ void main() {
           await pump(tester, 'en', ChatScreen(chat: id));
           expect(message().id, original.id);
           expect(message().at, original.at);
-          expect(hint(), s.chatUploading(1, 2));
+          expect(hint(), s.chatMessage);
+          expect(saidInTalk(s.chatUploading(1, 2)), findsOneWidget);
+          expect(
+            find.textContaining('Uploading', findRichText: true),
+            findsOneWidget,
+          );
+          expect(tester.widget<TextField>(draftField).readOnly, isFalse);
           for (final file in files) {
             expect(saidInTalk(file.name), findsOneWidget);
           }
 
+          const followUp = 'Check both files';
+          await tester.enterText(draftField, followUp);
+          await tester.pump();
+          await sendDraft(tester);
+          expect(saidInTalk(followUp), findsOneWidget);
+          expect(draftOf(tester).text, isEmpty);
+          expect(requests, ['video']);
+          if (state == ChatState.waiting) {
+            await tester.tap(find.byKey(const ValueKey('heldStart')));
+            await tester.pump();
+            expect(find.byTooltip(s.chatStop), findsOneWidget);
+          }
+          final expectedHint = state == ChatState.waiting
+              ? s.chatStartRequested
+              : s.chatMessage;
           video.complete(http.Response('{"Key":"me/$id/video"}', 200));
           await waitFor('log');
           expect(requests, ['video', 'log']);
-          expect(hint(), s.chatUploading(2, 2));
-          expect(
-            find.textContaining(
-              '${s.chatUploading(2, 2)} · ',
-              findRichText: true,
-            ),
-            findsOneWidget,
-          );
+          expect(hint(), expectedHint);
+          expect(saidInTalk(s.chatUploading(1, 2)), findsNothing);
+          expect(saidInTalk(s.chatUploading(2, 2)), findsOneWidget);
           log.complete(http.Response('{"Key":"me/$id/log"}', 200));
           await waitFor('chat_in');
           expect(requests, ['video', 'log', 'chat_in']);
-          expect(hint(), s.chatSending);
+          expect(hint(), expectedHint);
+          expect(saidInTalk(s.chatSending), findsOneWidget);
           expect(find.byTooltip(s.chatInterrupt), findsNothing);
 
           inbox.complete();
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 300));
-          expect(Agents.instance.uploadOf(id), isNull);
+          expect(Agents.instance.uploadOf(id, original.id), isNull);
+          expect(saidInTalk(s.chatSending), findsNothing);
+          expect(requests, [
+            'video',
+            'log',
+            'chat_in',
+            followUp,
+            if (state == ChatState.waiting) 'start',
+          ]);
           expect(message().id, original.id);
-          expect(Agents.instance.chat(id)?.state, state);
           if (state == ChatState.waiting) {
-            expect(find.byKey(const ValueKey('heldStart')), findsOneWidget);
+            expect(Agents.instance.chat(id)?.state, ChatState.asked);
           } else {
             expect(hint(), s.chatRunning);
             expect(find.byTooltip(s.chatInterrupt), findsOneWidget);
@@ -3982,153 +4035,182 @@ void main() {
       );
     }
 
-    testWidgets('Send clears attachments and restores a failed draft', (
-      tester,
-    ) async {
-      final s = S.forCode('en');
-      const id = 'delayed-attachment-reply';
-      const a = 'Attach the first file';
-      const b = 'Attach the second file';
-      const caption = 'Here is the first file.';
-      const attachment = Attachment(
-        file: 'picked/example.txt',
-        name: 'example.txt',
-        mime: 'text/plain',
-        size: 7,
-      );
-      final files = Attachments.instance;
-      final originalDir = files.dir;
-      final temp = Directory.systemTemp.createTempSync('caldo_reply_upload');
-      files.dir = temp.path;
-      final copy = files.fileOf(attachment)!
-        ..createSync(recursive: true)
-        ..writeAsStringSync('example');
-      addTearDown(() {
-        files.dir = originalDir;
-        if (copy.existsSync()) copy.deleteSync();
-        if (copy.parent.existsSync()) copy.parent.deleteSync();
-        temp.deleteSync();
-      });
+    for (final newer in [false, true]) {
+      testWidgets(
+        'Failed upload keeps files with their quote and caption (new draft: $newer)',
+        (tester) async {
+          final s = S.forCode('en');
+          final id = 'delayed-attachment-reply-$newer';
+          const a = 'Attach the first file';
+          const b = 'Attach the second file';
+          const caption = 'Here is the first file.';
+          const attachment = Attachment(
+            file: 'picked/example.txt',
+            name: 'example.txt',
+            mime: 'text/plain',
+            size: 7,
+          );
+          final files = Attachments.instance;
+          final originalDir = files.dir;
+          final temp = Directory.systemTemp.createTempSync(
+            'caldo_reply_upload',
+          );
+          files.dir = temp.path;
+          final copy = files.fileOf(attachment)!
+            ..createSync(recursive: true)
+            ..writeAsStringSync('example');
+          addTearDown(() {
+            files.dir = originalDir;
+            if (copy.existsSync()) copy.deleteSync();
+            if (copy.parent.existsSync()) copy.parent.deleteSync();
+            temp.deleteSync();
+          });
 
-      final uploads = [Completer<http.Response>(), Completer<http.Response>()];
-      final started = [Completer<void>(), Completer<void>()];
-      final deliveries = <Map<String, dynamic>>[];
-      var attempts = 0;
-      const storagePath = '/storage/v1/object/chat-files/me/$id/picked';
-      await openBegun(
-        tester,
-        id: id,
-        files: const [attachment],
-        items: [
-          for (final (i, question) in [a, b].indexed)
-            {
-              'id': 'message-$i',
-              'seq': i + 1,
-              'kind': 'text',
-              'body': {'text': question},
+          final uploads = [
+            Completer<http.Response>(),
+            Completer<http.Response>(),
+          ];
+          final started = [Completer<void>(), Completer<void>()];
+          final deliveries = <Map<String, dynamic>>[];
+          var attempts = 0;
+          final storagePath = '/storage/v1/object/chat-files/me/$id/picked';
+          await openBegun(
+            tester,
+            id: id,
+            files: const [attachment],
+            items: [
+              for (final (i, question) in [a, b].indexed)
+                {
+                  'id': 'message-$i',
+                  'seq': i + 1,
+                  'kind': 'text',
+                  'body': {'text': question},
+                },
+            ],
+            respond: (request) {
+              if (request.method == 'POST' && request.url.path == storagePath) {
+                final i = attempts++;
+                started[i].complete();
+                return uploads[i].future;
+              }
+              if (request.method == 'POST' &&
+                  request.url.path == '/rest/v1/chat_in') {
+                deliveries.add(
+                  jsonDecode(request.body) as Map<String, dynamic>,
+                );
+              }
+              return null;
             },
-        ],
-        respond: (request) {
-          if (request.method == 'POST' && request.url.path == storagePath) {
-            final i = attempts++;
-            started[i].complete();
-            return uploads[i].future;
+          );
+
+          Future<void> openMenu(String message) async {
+            await tester.tap(saidInTalk(message));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
           }
-          if (request.method == 'POST' &&
-              request.url.path == '/rest/v1/chat_in') {
-            deliveries.add(jsonDecode(request.body) as Map<String, dynamic>);
+
+          await openMenu(a);
+          await tester.tap(find.text(s.chatReply));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          await tester.enterText(draftField, caption);
+          await tester.pump();
+          final cancel = find.byTooltip(
+            MaterialLocalizations.of(
+              tester.element(draftField),
+            ).cancelButtonLabel,
+          );
+          final cancelButton = find.ancestor(
+            of: cancel,
+            matching: find.byType(IconButton),
+          );
+
+          await sendDraft(tester);
+          await tester.runAsync(
+            () => started[0].future.timeout(const Duration(seconds: 5)),
+          );
+          expect(deliveries, isEmpty);
+          expect(cancelButton, findsNothing);
+          expect(
+            find.descendant(
+              of: find.byType(ChatComposer),
+              matching: find.text(attachment.name),
+            ),
+            findsNothing,
+          );
+          expect(draftOf(tester).text, isEmpty);
+          expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
+          expect(find.byIcon(Icons.schedule_rounded), findsNothing);
+          await openMenu(b);
+          expect(find.text(s.chatCopy), findsOneWidget);
+          expect(find.text(s.chatReply), findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          if (newer) {
+            await tester.drag(saidInTalk(b), const Offset(-80, 0));
+            await tester.pump();
+            await tester.enterText(draftField, 'New caption');
+            await tester.pump();
+            expect(Agents.instance.replyDraftOf(id).value, b);
           }
-          return null;
+
+          await tester.runAsync(() async {
+            uploads[0].complete(
+              http.Response('{"message":"Unavailable"}', 500),
+            );
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          });
+          await tester.pump();
+          expect(find.text(s.chatFilesFailed), findsOneWidget);
+          expect(deliveries, isEmpty);
+          expect(copy.existsSync(), isTrue);
+          expect(
+            find.text(attachment.name),
+            newer ? findsNothing : findsOneWidget,
+          );
+          expect(draftOf(tester).text, newer ? 'New caption' : caption);
+          expect(Agents.instance.replyDraftOf(id).value, newer ? b : a);
+          expect(cancelButton, findsNWidgets(newer ? 2 : 1));
+          for (final button in tester.widgetList<IconButton>(cancelButton)) {
+            expect(button.onPressed, isNotNull);
+          }
+          ScaffoldMessenger.of(
+            tester.element(draftField),
+          ).hideCurrentSnackBar();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+
+          if (newer) {
+            await tester.tap(find.byTooltip(s.chatRetrySend));
+            await tester.pump();
+          } else {
+            await sendDraft(tester);
+          }
+          await tester.runAsync(
+            () => started[1].future.timeout(const Duration(seconds: 5)),
+          );
+          await tester.runAsync(() async {
+            uploads[1].complete(http.Response('{"Key":"me/$id/picked"}', 200));
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          });
+          await tester.pump();
+          expect(deliveries.single['data'], '> $a\n\n$caption');
+          expect(deliveries.single['files'], [
+            {
+              'key': '$id/picked',
+              'name': attachment.name,
+              'mime': attachment.mime,
+              'size': attachment.size,
+            },
+          ]);
+          expect(find.byTooltip(s.delete), findsNothing);
+          expect(draftOf(tester).text, newer ? 'New caption' : '');
+          expect(Agents.instance.replyDraftOf(id).value, newer ? b : null);
+          await tester.pumpWidget(const SizedBox.shrink());
         },
       );
-
-      Future<void> openMenu(String message) async {
-        await tester.tap(saidInTalk(message));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 200));
-      }
-
-      await openMenu(a);
-      await tester.tap(find.text(s.chatReply));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.enterText(draftField, caption);
-      await tester.pump();
-      final cancel = find.byTooltip(
-        MaterialLocalizations.of(tester.element(draftField)).cancelButtonLabel,
-      );
-      final cancelButton = find.ancestor(
-        of: cancel,
-        matching: find.byType(IconButton),
-      );
-
-      await sendDraft(tester);
-      await tester.runAsync(
-        () => started[0].future.timeout(const Duration(seconds: 5)),
-      );
-      expect(deliveries, isEmpty);
-      expect(cancelButton, findsNothing);
-      expect(
-        find.descendant(
-          of: find.byType(ChatComposer),
-          matching: find.text(attachment.name),
-        ),
-        findsNothing,
-      );
-      expect(draftOf(tester).text, isEmpty);
-      expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.schedule_rounded), findsNothing);
-      await openMenu(b);
-      expect(find.text(s.chatCopy), findsOneWidget);
-      // A new quote cannot replace the one being sent.
-      expect(find.text(s.chatReply), findsNothing);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.drag(saidInTalk(b), const Offset(-80, 0));
-      await tester.pump();
-      expect(Agents.instance.replyDraftOf(id).value, isNull);
-
-      await tester.runAsync(() async {
-        uploads[0].complete(http.Response('{"message":"Unavailable"}', 500));
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      });
-      await tester.pump();
-      expect(find.text(s.chatFilesFailed), findsOneWidget);
-      expect(deliveries, isEmpty);
-      expect(copy.existsSync(), isTrue);
-      expect(find.text(attachment.name), findsOneWidget);
-      expect(draftOf(tester).text, caption);
-      expect(Agents.instance.replyDraftOf(id).value, a);
-      expect(tester.widget<IconButton>(cancelButton).onPressed, isNotNull);
-      ScaffoldMessenger.of(tester.element(draftField)).hideCurrentSnackBar();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-
-      await sendDraft(tester);
-      await tester.runAsync(
-        () => started[1].future.timeout(const Duration(seconds: 5)),
-      );
-      await tester.runAsync(() async {
-        uploads[1].complete(http.Response('{"Key":"me/$id/picked"}', 200));
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      });
-      await tester.pump();
-      expect(deliveries.single['data'], '> $a\n\n$caption');
-      expect(deliveries.single['files'], [
-        {
-          'key': '$id/picked',
-          'name': attachment.name,
-          'mime': attachment.mime,
-          'size': attachment.size,
-        },
-      ]);
-      expect(find.byTooltip(s.delete), findsNothing);
-      expect(draftOf(tester).text, isEmpty);
-      expect(Agents.instance.replyDraftOf(id).value, isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
-
+    }
     testWidgets(
       'Linux clipboard images stage for Send and text still pastes normally',
       (tester) async {
@@ -4202,14 +4284,14 @@ void main() {
         await paste();
         expect(imageReads, 1);
         // The channel is mocked, while the staged copy uses real file I/O.
-        for (var i = 0; i < 50 && draft.value.files.isEmpty; i++) {
+        for (var i = 0; i < 50 && draft.value.isEmpty; i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 20)),
           );
           await tester.pump();
         }
-        expect(draft.value.files, hasLength(1));
-        copy = attachments.fileOf(draft.value.files.single)!;
+        expect(draft.value, hasLength(1));
+        copy = attachments.fileOf(draft.value.single)!;
         expect(copy.readAsBytesSync(), png);
         final preview = find.widgetWithText(ChatAttachmentChip, name);
         expect(
@@ -4234,11 +4316,11 @@ void main() {
         await paste();
         await tester.pump();
         expect(find.text(S.forCode('en').chatFileTooBig(name)), findsOneWidget);
-        expect(draft.value.files, hasLength(1));
+        expect(draft.value, hasLength(1));
         expect(textReads, 1);
 
         await sendDraft(tester);
-        expect(draft.value.files, isEmpty);
+        expect(draft.value, isEmpty);
         expect(inbox.single['data'], 'Caption plus text');
         expect(
           (inbox.single['files'] as List).single,

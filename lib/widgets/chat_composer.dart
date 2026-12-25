@@ -264,7 +264,6 @@ class ChatComposer extends StatelessWidget {
             ),
           );
         }
-        // Uploading a file alone doesn't give the worker a turn to stop.
         if (sending && (editing || onStop == null && !stopping)) {
           return ChatSendSurface(
             inset: sendInset,

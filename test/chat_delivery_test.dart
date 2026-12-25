@@ -343,6 +343,66 @@ void main() {
   });
 
   test(
+    'only the active upload reports progress and earlier turns stay visible',
+    () async {
+      final client = SupabaseClient(
+        'https://example.invalid',
+        'anon',
+        httpClient: MockClient(
+          (request) async => http.Response('', 201, request: request),
+        ),
+      );
+      addTearDown(client.dispose);
+      final queue = ChatSendQueue(
+        currentClient: () => client,
+        ready: (_) async {},
+        openFeeds: (_) => const [],
+        firstTitleChanged: (_) {},
+      );
+      final mark = (
+        state: 'idle',
+        updatedAt: DateTime.utc(2026),
+        title: '',
+        note: null,
+      );
+      final first = Completer<void>();
+      final second = Completer<void>();
+      Future<void> attach(String key, Completer<void> gate) {
+        final files = [
+          {'key': 'chat/$key'},
+        ];
+        return queue.send(
+          ChatInput(chat: 'chat', kind: 'line', key: key, files: files),
+          before: mark,
+          prepare: (uploaded) async {
+            await gate.future;
+            uploaded(1);
+            return files;
+          },
+        );
+      }
+
+      final a = attach('a', first);
+      final b = attach('b', second);
+      final left = queue.uploadOf('chat', 'ua')!;
+      final right = queue.uploadOf('chat', 'ub')!;
+      await Future<void>.delayed(Duration.zero);
+      expect(left.value, 0);
+      expect(right.value, isNull);
+      expect(queue.status('chat', mark), isNull);
+      first.complete();
+      await a;
+      await Future<void>.delayed(Duration.zero);
+      expect(left.value, isNull);
+      expect(right.value, 0);
+      expect(queue.status('chat', mark), ChatSendStatus.queued);
+      second.complete();
+      await b;
+      expect(right.value, isNull);
+    },
+  );
+
+  test(
     'the next queued message supplies the chat title if the first upload fails',
     () async {
       final writes = <String>[];
@@ -452,11 +512,11 @@ void main() {
       );
       final failure = expectLater(sent, throwsStateError);
       expect(queue.firstTitle('chat'), 'text');
-      expect(queue.uploadOf('chat'), (completed: 0, total: 1));
+      expect(queue.uploadOf('chat', 'upending'), isNotNull);
       current = null;
       queue.retireOtherAccounts();
       current = client;
-      expect(queue.uploadOf('chat'), isNull);
+      expect(queue.uploadOf('chat', 'upending'), isNull);
       final reopened = TalkFeed.held('chat', const []);
       addTearDown(reopened.dispose);
       queue.replay('chat', reopened);
@@ -472,7 +532,12 @@ void main() {
   );
 
   test('a failed quoted reply stays separate from a newer draft', () {
-    const failed = (text: 'first', quote: 'original quote', at: null);
+    const failed = (
+      text: 'first',
+      quote: 'original quote',
+      at: null,
+      files: <Attachment>[],
+    );
     expect(
       restoreFailedChatReply(
         failed,
@@ -495,7 +560,7 @@ void main() {
     );
     expect(
       restoreFailedChatReply(
-        (text: 'first', quote: null, at: null),
+        (text: 'first', quote: null, at: null, files: const <Attachment>[]),
         draft: 'first\nnewer',
         quote: null,
         busy: false,

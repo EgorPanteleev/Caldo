@@ -1,6 +1,7 @@
 import 'dart:math' show max;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -139,6 +140,7 @@ class OutgoingChatBubble extends StatelessWidget {
   final BubbleGroup group;
   final String text;
   final Object? files;
+  final ValueListenable<int?>? uploaded;
   final ChatBubbleMedia media;
   final Object? sender;
   final ChatSendLift? lift;
@@ -167,6 +169,7 @@ class OutgoingChatBubble extends StatelessWidget {
     required this.text,
     required this.media,
     this.files,
+    this.uploaded,
     this.sender,
     this.lift,
     this.alignment = Alignment.centerRight,
@@ -308,7 +311,12 @@ class OutgoingChatBubble extends StatelessWidget {
           ? CrossAxisAlignment.end
           : CrossAxisAlignment.start,
       children: [
-        ChatAttachments(media: media, files: sent, right: right),
+        ChatAttachments(
+          media: media,
+          files: sent,
+          right: right,
+          uploaded: uploaded,
+        ),
         if (text.trim().isNotEmpty) ...[const SizedBox(height: 2), words],
         if (text.trim().isEmpty && stamp != null) ...[
           const SizedBox(height: 2),
@@ -464,6 +472,7 @@ class _RenderStampLayout extends RenderBox
 class ChatAttachments extends StatelessWidget {
   final ChatBubbleMedia media;
   final List files;
+  final ValueListenable<int?>? uploaded;
   final bool right;
 
   /// Start the attachment stack at the left of the conversation.
@@ -484,6 +493,7 @@ class ChatAttachments extends StatelessWidget {
     super.key,
     required this.media,
     required this.files,
+    this.uploaded,
     this.right = false,
     this.alignLeft = false,
     this.group,
@@ -506,52 +516,77 @@ class ChatAttachments extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: right && !alignLeft
-        ? CrossAxisAlignment.end
-        : CrossAxisAlignment.start,
-    children: [
-      for (final (i, file) in files.whereType<Map>().indexed)
-        Padding(
-          padding: EdgeInsets.only(
-            top: i == 0
-                ? 0
-                : group == null
-                ? 5
-                : ChatBubbleFrame.gap,
+  Widget build(BuildContext context) {
+    final progress = uploaded;
+    if (progress == null) return _attachments(context, null);
+    return ValueListenableBuilder(
+      valueListenable: progress,
+      builder: (context, completed, _) => _attachments(context, completed),
+    );
+  }
+
+  Widget _attachments(BuildContext context, int? completed) {
+    final s = S.of(context);
+    String? label(int index) {
+      if (completed == null) return null;
+      if (completed == files.length) {
+        return index == files.length - 1 ? s.chatSending : null;
+      }
+      return index == completed
+          ? s.chatUploading(index + 1, files.length)
+          : null;
+    }
+
+    return Column(
+      crossAxisAlignment: right && !alignLeft
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      children: [
+        for (final (i, file) in files.whereType<Map>().indexed)
+          Padding(
+            padding: EdgeInsets.only(
+              top: i == 0
+                  ? 0
+                  : group == null
+                  ? 5
+                  : ChatBubbleFrame.gap,
+            ),
+            child: ChatFiles.isPhotoReference(file)
+                ? _ChatPhoto(
+                    key: ValueKey((i, file['key'])),
+                    media: media,
+                    object: file['key'],
+                    upload: label(i),
+                    name: '${file['name']}',
+                    shape: ChatFiles.shapeIn(file),
+                    right: right,
+                    tailRight: right && !alignLeft,
+                    group: _photoGroup(i),
+                    caption: identical(file, files.last) ? caption : '',
+                    at: at,
+                    stamp: stamp && identical(file, files.last),
+                    onActions: onActions,
+                    holdForMenu: holdForMenu,
+                  )
+                : _FileLabel(
+                    upload: label(i),
+                    name: '${file['name']}',
+                    icon: '${file['mime']}'.startsWith('image/')
+                        ? Icons.image_outlined
+                        : Icons.insert_drive_file_outlined,
+                  ),
           ),
-          child: ChatFiles.isPhotoReference(file)
-              ? _ChatPhoto(
-                  key: ValueKey((i, file['key'])),
-                  media: media,
-                  object: file['key'],
-                  name: '${file['name']}',
-                  shape: ChatFiles.shapeIn(file),
-                  right: right,
-                  tailRight: right && !alignLeft,
-                  group: _photoGroup(i),
-                  caption: identical(file, files.last) ? caption : '',
-                  at: at,
-                  stamp: stamp && identical(file, files.last),
-                  onActions: onActions,
-                  holdForMenu: holdForMenu,
-                )
-              : _FileLabel(
-                  name: '${file['name']}',
-                  icon: '${file['mime']}'.startsWith('image/')
-                      ? Icons.image_outlined
-                      : Icons.insert_drive_file_outlined,
-                ),
-        ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 class _FileLabel extends StatelessWidget {
   final String name;
   final IconData icon;
+  final String? upload;
 
-  const _FileLabel({required this.name, required this.icon});
+  const _FileLabel({required this.name, required this.icon, this.upload});
 
   @override
   Widget build(BuildContext context) {
@@ -569,6 +604,17 @@ class _FileLabel extends StatelessWidget {
             style: TextStyle(color: p.text, fontSize: 13.5),
           ),
         ),
+        if (upload case final label?) ...[
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: p.muted, fontSize: 12),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -577,6 +623,7 @@ class _FileLabel extends StatelessWidget {
 class _ChatPhoto extends StatefulWidget {
   final ChatBubbleMedia media;
   final String object;
+  final String? upload;
   final String name;
   final ChatFileShape? shape;
   final bool tailRight;
@@ -592,6 +639,7 @@ class _ChatPhoto extends StatefulWidget {
     super.key,
     required this.media,
     required this.object,
+    required this.upload,
     required this.name,
     required this.shape,
     required this.tailRight,
@@ -761,29 +809,25 @@ class _ChatPhotoState extends State<_ChatPhoto> {
                             fit: StackFit.expand,
                             children: [
                               preview,
-                              if (overlayStamp && stamp != null)
-                                Positioned(
-                                  right: 6 + inset.right,
-                                  bottom: 6,
-                                  child: ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxWidth: (width - 12 - inset.horizontal)
-                                          .clamp(0, double.infinity),
-                                    ),
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        color: Colors.black54,
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 7,
-                                          vertical: 3,
-                                        ),
-                                        child: stamp,
-                                      ),
+                              if (widget.upload case final label?)
+                                _photoLabel(
+                                  Alignment.topLeft,
+                                  inset,
+                                  Text(
+                                    label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
                                     ),
                                   ),
+                                ),
+                              if (overlayStamp && stamp != null)
+                                _photoLabel(
+                                  Alignment.bottomRight,
+                                  inset,
+                                  stamp,
                                 ),
                             ],
                           ),
@@ -830,6 +874,26 @@ class _ChatPhotoState extends State<_ChatPhoto> {
       },
     );
   }
+
+  Widget _photoLabel(Alignment alignment, EdgeInsets inset, Widget child) =>
+      IgnorePointer(
+        child: Padding(
+          padding: const EdgeInsets.all(6) + inset,
+          child: Align(
+            alignment: alignment,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.black54,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                child: child,
+              ),
+            ),
+          ),
+        ),
+      );
 
   ImageProvider _thumbnail(ChatPhoto photo, Size frame, double dpr) {
     // Decode at the scale of the visible crop while retaining the whole

@@ -1,6 +1,13 @@
-typedef FailedChatReply = ({String text, String? quote, DateTime? at});
+import 'package:caldo_worker/models/task.dart' show Attachment;
 
-/// A quote belongs to its original draft. If restoring it would change
+typedef FailedChatReply = ({
+  String text,
+  String? quote,
+  DateTime? at,
+  List<Attachment> files,
+});
+
+/// A quote or attachment belongs to its original draft. If restoring it would change
 /// another draft's meaning, keep the failed reply available on its own.
 ({String text, String? quote})? restoreFailedChatReply(
   FailedChatReply failed, {
@@ -11,7 +18,8 @@ typedef FailedChatReply = ({String text, String? quote, DateTime? at});
 }) {
   if (busy ||
       quote != null ||
-      (failed.quote != null && (draft.isNotEmpty || hasFiles))) {
+      hasFiles ||
+      (draft.isNotEmpty && (failed.quote != null || failed.files.isNotEmpty))) {
     return null;
   }
   final text = failed.text;

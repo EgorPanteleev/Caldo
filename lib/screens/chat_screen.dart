@@ -190,10 +190,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _restoreDraft();
     _attachmentDraft = _agents.attachmentDraftOf(widget.chat);
     if (widget.files.isNotEmpty) {
-      _attachmentDraft.value = (
-        files: [..._files, ...widget.files],
-        sending: _sending,
-      );
+      _attachmentDraft.value = [..._files, ...widget.files];
     }
     _attachmentDraft.addListener(_attachmentsChanged);
     _input.addListener(_saveDraft);
@@ -459,7 +456,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _send() async {
-    if (_sending) return;
+    if (_savingEdit) return;
     if (_editing case final item?) {
       final text = _input.text.trimRight();
       if (text.trim().isEmpty) return;
@@ -502,9 +499,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final onLocalMessage = _liftFromInput(over);
     final quote = over == null ? null : _replyDraft.value;
     if (quote != null) _replyDraft.value = null;
-    if (files.isNotEmpty) {
-      _attachmentDraft.value = (files: const [], sending: true);
-    }
+    if (files.isNotEmpty) _attachmentDraft.value = const [];
     _input.clear();
     _closeComposerAfterSend();
     if (files.isEmpty &&
@@ -529,18 +524,10 @@ class _ChatScreenState extends State<ChatScreen> {
       files: files,
       onLocalMessage: onLocalMessage,
     );
-    if (files.isEmpty) {
-      if (!sent) _restoreFailedLine(text, quote);
-      return;
-    }
-    if (sent) files.forEach(Attachments.instance.discardChatCopy);
-    _attachmentDraft.value = (
-      files: sent ? _files : [...files, ..._files],
-      sending: false,
-    );
-    if (!sent && _draft.value.isEmpty && _replyDraft.value == null) {
-      _draft.value = text;
-      _replyDraft.value = quote;
+    if (sent) {
+      files.forEach(Attachments.instance.discardChatCopy);
+    } else {
+      _restoreFailedLine(text, quote, files: files);
     }
   }
 
@@ -610,19 +597,25 @@ class _ChatScreenState extends State<ChatScreen> {
     return true;
   }
 
-  void _restoreFailedLine(String text, String? quote, {DateTime? at}) {
-    final failed = (text: text, quote: quote, at: at);
+  void _restoreFailedLine(
+    String text,
+    String? quote, {
+    DateTime? at,
+    List<Attachment> files = const [],
+  }) {
+    final failed = (text: text, quote: quote, at: at, files: files);
     final restored = restoreFailedChatReply(
       failed,
       draft: _draft.value,
       quote: _replyDraft.value,
-      busy: _editing != null || _sending,
+      busy: _editing != null || _savingEdit,
       hasFiles: _files.isNotEmpty,
     );
     if (restored == null) {
       _failedReplies.value = [..._failedReplies.value, failed];
       return;
     }
+    if (files.isNotEmpty) _attachmentDraft.value = files;
     if (restored.quote != null) _replyDraft.value = restored.quote;
     _draft.value = restored.text;
   }
@@ -633,9 +626,18 @@ class _ChatScreenState extends State<ChatScreen> {
     _failedReplies.value = displayed.sublist(1);
     final at = reply.at;
     final sent = at == null
-        ? await _sendLine(reply.text, quote: reply.quote, over: _talk)
+        ? await _sendLine(
+            reply.text,
+            quote: reply.quote,
+            over: _talk,
+            files: reply.files,
+          )
         : await _saveLater(_withQuote(reply.text.trim(), reply.quote), at);
-    if (!sent) _failedReplies.value = [reply, ..._failedReplies.value];
+    if (sent) {
+      reply.files.forEach(Attachments.instance.discardChatCopy);
+    } else {
+      _failedReplies.value = [reply, ..._failedReplies.value];
+    }
   }
 
   Widget _failedReplyBar(S s, {required bool flush}) => ValueListenableBuilder(
@@ -643,12 +645,17 @@ class _ChatScreenState extends State<ChatScreen> {
     builder: (context, replies, _) {
       if (replies.isEmpty) return const SizedBox.shrink();
       final reply = replies.first;
+      final preview = [
+        if (reply.files.isNotEmpty)
+          reply.files.map((file) => file.name).join(', '),
+        if (reply.text.isNotEmpty) reply.text,
+      ].join(' · ');
       return ChatMessageContextBar(
-        text: reply.text,
+        text: preview,
         label: s.chatFailed,
         icon: Icons.error_outline_rounded,
         flush: flush,
-        details: _withQuote(reply.text, reply.quote),
+        details: _withQuote(preview, reply.quote),
         action: IconButton(
           tooltip: s.chatRetrySend,
           icon: const Icon(Icons.refresh_rounded, size: 18),
@@ -657,6 +664,7 @@ class _ChatScreenState extends State<ChatScreen> {
         onCancel: () {
           if (identical(_failedReplies.value, replies)) {
             _failedReplies.value = replies.sublist(1);
+            reply.files.forEach(Attachments.instance.discardChatCopy);
           }
         },
       );
@@ -758,7 +766,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _replyTo(String excerpt) {
-    if (_sending) return;
+    if (_savingEdit) return;
     _stopEditing();
     _replyDraft.value = excerpt;
     _inputFocus.requestFocus();
@@ -865,7 +873,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _toggleMessage(item);
       return;
     }
-    if (_sending) return;
+    if (_savingEdit) return;
     if (opening) {
       final chat = _chat;
       if (chat != null && _held(chat)) _editHeld(chat);
@@ -909,9 +917,8 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   /// Photos and files to go with the next message, copies on this device.
-  late final ValueNotifier<ChatAttachmentDraft> _attachmentDraft;
-  List<Attachment> get _files => _attachmentDraft.value.files;
-  bool get _sending => _savingEdit || _attachmentDraft.value.sending;
+  late final ValueNotifier<List<Attachment>> _attachmentDraft;
+  List<Attachment> get _files => _attachmentDraft.value;
 
   /// Whether the chat's worker takes files: one not reinstalled since
   /// would say the words and leave the files on the server.
@@ -1091,7 +1098,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (!mounted ||
         !_inputFocus.hasFocus ||
         !_canAttach ||
-        _sending ||
+        _savingEdit ||
         _editing != null) {
       picked.attached.forEach(attachments.discardChatCopy);
       return true;
@@ -1102,11 +1109,11 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _appendFiles(List<Attachment> fits) {
     if (fits.isEmpty) return;
-    _attachmentDraft.value = (files: [..._files, ...fits], sending: _sending);
+    _attachmentDraft.value = [..._files, ...fits];
   }
 
   void _unattach(Attachment a) {
-    _attachmentDraft.value = (files: [..._files]..remove(a), sending: _sending);
+    _attachmentDraft.value = [..._files]..remove(a);
     Attachments.instance.discardChatCopy(a);
   }
 
@@ -1648,7 +1655,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 _agents.canStartAgain(widget.chat)) ||
         live && !(talks && chat.inChat);
     final expanded = canCompose && _compactComposerHeight != null;
-    final canReply = canCompose && !_sending;
+    final canReply = canCompose && !_savingEdit;
     Widget composer() => ListenableBuilder(
       listenable: statusChanges,
       builder: (context, _) {
@@ -1658,7 +1665,6 @@ class _ChatScreenState extends State<ChatScreen> {
         final send = chat != null && !_turnActive(state)
             ? _agents.sendStatus(chat)
             : null;
-        final upload = chatUploadLabel(s, widget.chat);
         return ChatComposer(
           key: _composerKey,
           inputKey: _inputKey,
@@ -1688,11 +1694,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                 label: s.chatReply,
                                 icon: Icons.reply_rounded,
                                 flush: flush,
-                                onCancel: _sending
-                                    ? null
-                                    : () {
-                                        if (!_sending) _replyDraft.value = null;
-                                      },
+                                onCancel: () => _replyDraft.value = null,
                               ),
                       ),
                   ],
@@ -1723,12 +1725,11 @@ class _ChatScreenState extends State<ChatScreen> {
               : null,
           status: stopping
               ? s.chatStopping
-              : upload ??
-                    (starting
-                        ? s.chatStartRequested
-                        : send != null || _turnActive(state)
-                        ? s.chatRunning
-                        : null),
+              : starting
+              ? s.chatStartRequested
+              : send != null || _turnActive(state)
+              ? s.chatRunning
+              : null,
           stopping: stopping,
           starting: starting && !stopping,
           // A pending opening can be stopped even when its worker is away.
@@ -1742,7 +1743,7 @@ class _ChatScreenState extends State<ChatScreen> {
           onPasteImage: _canAttach && _editing == null ? _pasteImage : null,
           attachmentImage: onDesktop ? _attachmentImage : null,
           files: _editing == null ? _files : const [],
-          sending: _sending,
+          sending: _savingEdit,
           onUnattach: _unattach,
         );
       },
@@ -2027,7 +2028,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                           canReply: canReply,
                                           canEdit:
                                               canCompose &&
-                                              !_sending &&
+                                              !_savingEdit &&
                                               (!heldTalk ||
                                                   TalkFeed.pending(item)),
                                         ),

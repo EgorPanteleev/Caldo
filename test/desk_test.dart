@@ -1412,17 +1412,14 @@ void main() {
         final draft = agents.attachmentDraftOf(
           'working-chat-${brightness.name}',
         );
-        addTearDown(() => draft.value = (files: [], sending: false));
-        draft.value = (
-          files: const [
-            Attachment(
-              file: 'sample/example.txt',
-              name: 'example.txt',
-              mime: 'text/plain',
-            ),
-          ],
-          sending: false,
-        );
+        addTearDown(() => draft.value = const []);
+        draft.value = const [
+          Attachment(
+            file: 'sample/example.txt',
+            name: 'example.txt',
+            mime: 'text/plain',
+          ),
+        ];
         await tester.pumpAndSettle();
         expect(
           inComposer(find.widgetWithText(ChatAttachmentChip, 'example.txt')),
