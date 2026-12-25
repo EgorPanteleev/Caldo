@@ -71,6 +71,7 @@
              tapped in, and the recent apps showed the app twice. -->
         <activity
             android:name=".MainActivity"
+            android:enableOnBackInvokedCallback="true"
             android:exported="true"
             android:launchMode="singleTop"
             android:theme="@style/LaunchTheme"

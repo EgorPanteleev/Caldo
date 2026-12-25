@@ -603,15 +603,32 @@ void main() {
       await tester.pumpAndSettle();
       expect(chatLeft(), 0);
 
-      final cancelled = await tester.startGesture(const Offset(65, 320));
+      await tester.enterText(find.byType(TextField), 'Still writing');
+      await tester.pumpAndSettle();
+      final keyboard = tester.testTextInput;
+      expect(keyboard.isVisible, isTrue);
+      const edge = Offset(1, 320);
+      final cancelled = await tester.startGesture(edge);
       await cancelled.moveBy(const Offset(140, 0));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(chatLeft(), closeTo(140 - kTouchSlop, 0.1));
+      expect(keyboard.isVisible, isTrue);
       await cancelled.cancel();
       await tester.pumpAndSettle();
       expect(shownChat(), 'c');
       expect(chatLeft(), 0);
-      await swipeRight(list);
+      expect(keyboard.isVisible, isTrue);
+      expect(find.text('Still writing'), findsOneWidget);
+
+      final committed = await tester.startGesture(edge);
+      await committed.moveBy(const Offset(140, 0));
+      await tester.pumpAndSettle();
+      expect(keyboard.isVisible, isTrue);
+      await committed.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(keyboard.isVisible, isFalse);
+      await tester.pumpAndSettle();
       expect(find.byType(AgentsScreen), findsOneWidget);
 
       await open('Parent');
