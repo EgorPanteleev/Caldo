@@ -4146,6 +4146,33 @@ void main() {
     await drainDatabase(tester);
   });
 
+  testWidgets('large phone tab labels fit below the icons', (tester) async {
+    await pumpScreen(
+      tester,
+      Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(2)),
+          child: const HomeScreen(),
+        ),
+      ),
+      size: const Size(1800, 2700),
+    );
+    final bar = find.byKey(tabBarKey);
+    final label = find.descendant(of: bar, matching: find.text('Tasks'));
+    final icon = find.descendant(of: bar, matching: find.byType(TasksGlyph));
+    expect(
+      tester.getTopLeft(label).dy,
+      greaterThan(tester.getBottomLeft(icon).dy),
+    );
+    expect(
+      tester.getBottomLeft(label).dy,
+      lessThan(tester.getBottomLeft(bar).dy),
+    );
+    await drainDatabase(tester);
+  });
+
   testWidgets('phone tab labels share the colour of their icons', (
     tester,
   ) async {
@@ -4512,6 +4539,7 @@ void main() {
     tester,
   ) async {
     await pumpScreen(tester, const HomeScreen());
+    await tester.pumpAndSettle();
     // The field rests in the bar's room, out of sight and out of reach.
     expect(find.byType(TextField).hitTestable(), findsNothing);
     final field = tester.getRect(find.byType(QuickAddBar));
@@ -4520,6 +4548,8 @@ void main() {
     expect(field.bottom, greaterThanOrEqualTo(bar.bottom));
     // The plus is above the bar, not in its row.
     final plus = tester.getRect(find.byKey(barAddKey));
+    expect(bar.height, 56);
+    expect(plus.height, bar.height);
     expect(plus.bottom, lessThanOrEqualTo(bar.top));
 
     await tester.tap(find.byKey(barAddKey));

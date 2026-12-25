@@ -952,7 +952,7 @@ void main() {
       expect(tile, tester.getRect(inSidebar('Agents')));
       expect(tile.left, all.left);
       expect(tile.right, all.right);
-      expect(tile.width, 62);
+      expect(tile.size, const Size.square(62));
       expect(
         tester.widget<SurfaceBox>(selection).radius,
         BorderRadius.circular(16),

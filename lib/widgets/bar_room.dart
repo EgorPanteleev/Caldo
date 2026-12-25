@@ -41,7 +41,7 @@ class BarRoom extends InheritedWidget {
   });
 
   /// The bar's pill, and the room around it.
-  static const pill = 62.0;
+  static const pill = 56.0;
   static const above = 4.0;
   static const below = 8.0;
   static const side = 12.0;

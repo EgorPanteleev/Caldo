@@ -117,11 +117,8 @@ class NavigationPill extends StatelessWidget {
     );
     if (vertical) {
       // Draw the same inset tile as the projects under the menu.
-      return SizedBox(
-        width: Desk.sidebar - 2 * Desk.sidebarInset,
-        height: BarRoom.pill * tabs.length,
-        child: track,
-      );
+      const tile = Desk.sidebar - 2 * Desk.sidebarInset;
+      return SizedBox(width: tile, height: tile * tabs.length, child: track);
     }
 
     // Keep a seam of the bar's fill around the picked tab's pill.
@@ -201,17 +198,18 @@ class _Tab extends StatelessWidget {
           children: [
             marked,
             const SizedBox(height: 3),
-            // Shrunk rather than cut: four to a phone's width is about
-            // eleven letters each, and "Einstellungen" has thirteen.
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                label,
-                maxLines: 1,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 11.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            // Fit long names and large type in the space below the icon.
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 11.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
                 ),
               ),
             ),
