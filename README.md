@@ -147,9 +147,13 @@ Keep verification local and use test data. Releases and cloud operations use the
 
 With a compatible Linux worker and OpenSSL, Caldo can send shell keys and plain messages to a running program over a direct TLS connection. Discovery runs in the background on the private chat channel. Caldo tries loopback first, then the worker’s private IPv4 addresses. It verifies the advertised certificate before sending a one-use ticket. The phone needs a network that permits devices to reach each other. A blocked connection, older worker or pending inbox commands leave delivery on Supabase.
 
+While the Agents tab is visible, the list prepares private connections for up to two live shells on online workers. Opening a prepared shell reuses its connection. The list does not fetch terminal history. If a shell starts after the channel joins, Caldo asks for a fresh connection as soon as the worker reports it running.
+
+A worker advertising `resize: true` accepts shell dimensions over the same connection in order with keystrokes. It acknowledges the change after resizing tmux and saves the dimensions in the background. Older workers still receive sizes through the inbox.
+
 Caldo orders local input with queued sends. The terminal merges local output with the same positioned pieces from Realtime and saved history. Agent messages still go into the transcript. If a local acknowledgement is lost, check what reached the program before resending. Caldo never automatically submits that input a second time.
 
-Update the worker and app independently. The local route needs both versions and the existing signed-in connection for setup. Attachments, scheduled sends, startup and controls continue through Supabase.
+Update the worker and app independently. The local route needs both versions and the existing signed-in connection for setup. Attachments, scheduled sends, startup and other controls continue through Supabase.
 
 ### Interactive terminal input
 

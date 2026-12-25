@@ -412,12 +412,14 @@ class _ChatScreenState extends State<ChatScreen> {
   void _typed(String data) {
     if (_drawing) return;
     final keys = TermSwipe.wheelFixed(data);
-    if (keys.isNotEmpty) unawaited(_sendKeys(keys));
+    if (keys.isNotEmpty) {
+      unawaited(_sendTerminal(() => _agents.keys(widget.chat, keys)));
+    }
   }
 
-  Future<void> _sendKeys(String keys) async {
+  Future<void> _sendTerminal(Future<void> Function() send) async {
     try {
-      await _agents.keys(widget.chat, keys);
+      await send();
     } catch (error) {
       if (!mounted) return;
       final s = S.of(context);
@@ -448,9 +450,11 @@ class _ChatScreenState extends State<ChatScreen> {
     _sizing = Timer(const Duration(milliseconds: 400), () {
       final chat = _chat;
       if (_toldSize == (cols, rows) || chat == null || !chat.live) return;
+      // After a local resize the saved dimensions can lag behind tmux.
+      final first = _toldSize == null;
       _toldSize = (cols, rows);
-      if (chat.cols == cols && chat.rows == rows) return;
-      unawaited(_agents.resize(widget.chat, cols, rows));
+      if (first && chat.cols == cols && chat.rows == rows) return;
+      unawaited(_sendTerminal(() => _agents.resize(widget.chat, cols, rows)));
     });
   }
 

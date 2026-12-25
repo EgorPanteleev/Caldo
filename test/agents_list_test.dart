@@ -211,6 +211,75 @@ void main() {
     await client.dispose();
   });
 
+  test(
+    'the list prepares two live shells and shares their private channels',
+    () async {
+      latest = 2;
+      final agents = Agents.instance;
+      await agents.load();
+      addTearDown(() => agents.prepareShells(const []));
+      for (final id in ['ended', 'one', 'two', 'three']) {
+        agents.heard(
+          'chats',
+          _change(
+            PostgresChangeEvent.insert,
+            row: {
+              ..._chat(id, state: id == 'ended' ? 'ended' : 'running'),
+              'agent': 'shell',
+              'mode': 'terminal',
+            },
+          ),
+        );
+      }
+      final listed = [
+        for (final id in ['new', 'ended', 'one', 'two', 'three'])
+          agents.chat(id)!,
+      ];
+      agents.prepareShells(listed);
+      expect(agents.lineJoined('one'), isNull, reason: 'worker offline');
+      agents.heard(
+        'workers',
+        _change(
+          PostgresChangeEvent.update,
+          row: {
+            'id': 'pc',
+            'seen_at': DateTime.now().toUtc().toIso8601String(),
+          },
+        ),
+      );
+      agents.prepareShells([agents.chat('one')!]);
+      final channel = client.getChannels().single;
+      agents.prepareShells(listed);
+      expect(agents.lineJoined('new'), isNull);
+      expect(agents.lineJoined('ended'), isNull);
+      expect(agents.lineJoined('one'), isTrue);
+      expect(agents.lineJoined('two'), isTrue);
+      expect(agents.lineJoined('three'), isNull);
+      expect(asked.where((u) => u.contains('/chat_out')), isEmpty);
+      final first = <String>[], second = <String>[];
+      final feed = agents.feed('one', first.add);
+      feed.close();
+      agents.prepareShells(listed);
+      final reopened = agents.feed('one', second.add);
+      expect(client.getChannels(), contains(channel));
+      agents.prepareShells([listed.last]);
+      expect(agents.lineJoined('two'), isNull);
+      expect(agents.lineJoined('three'), isTrue);
+      expect(agents.lineJoined('one'), isTrue, reason: 'still open');
+      channel.trigger('broadcast', {
+        'event': 'out',
+        'payload': {'life': 1, 'seq': 0, 'at': 0, 'start': 0, 'data': 'ready'},
+      });
+      expect(first, isEmpty);
+      expect(second, ['ready']);
+      reopened.close();
+      expect(agents.lineJoined('one'), isNull);
+      agents.prepareShells(const []);
+      expect(agents.lineJoined('three'), isNull);
+      await pumpEventQueue();
+    },
+  );
+
   test('a chat still going is listed however old', () async {
     final agents = Agents.instance;
     await agents.load();

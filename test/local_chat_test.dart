@@ -14,6 +14,13 @@ import 'package:http/testing.dart';
 import 'package:supabase/supabase.dart';
 
 const _key = ChatInput(chat: 'a', kind: 'keys', key: '123456789abc', data: 'λ');
+const _size = ChatInput(
+  chat: 'a',
+  kind: 'size',
+  key: '123456789siz',
+  cols: 81,
+  rows: 27,
+);
 const _line = ChatInput(
   chat: 'a',
   kind: 'line',
@@ -25,6 +32,7 @@ const _line = ChatInput(
 class _Server {
   final clients = <SecureSocket>[];
   final keys = <String>[];
+  final frames = <Map>[];
   final tickets = <String>[];
   final ticket = newUuid();
   final arrived = Completer<void>();
@@ -98,6 +106,7 @@ class _Server {
         continue;
       }
       final command = jsonDecode(line) as Map;
+      frames.add(command);
       keys.add(command['key'] as String);
       if (!arrived.isCompleted) arrived.complete();
       await hold?.future;
@@ -184,6 +193,54 @@ void main() {
       detach();
     },
   );
+
+  test('a resize and the next key use one negotiated shell in order', () async {
+    await local.offer({...server.offer(nonce), 'resize': true});
+    server.hold = Completer();
+    final size = send(_size);
+    final key = send(_key);
+    await server.arrived.future;
+    expect(server.frames, [
+      {'seq': 1, 'kind': 'size', 'key': _size.key, 'cols': 81, 'rows': 27},
+    ]);
+    server.hold!.complete();
+    await Future.wait([size, key]);
+    expect(server.keys, [_size.key, _key.key]);
+    expect(server.tickets, hasLength(1));
+    expect(inbox, isEmpty);
+  });
+
+  test('a worker without resize support never receives a size frame', () async {
+    await local.offer(server.offer(nonce));
+    await send(_size);
+    await send(_key);
+    expect(server.keys, isEmpty);
+    expect(inbox, [_size.key, _key.key]);
+  });
+
+  test(
+    'a shell starting after the first request can answer immediately',
+    () async {
+      final missed = nonce;
+      local.shellStarted();
+      expect(nonce, isNot(missed));
+      await local.offer({...server.offer(missed), 'resize': true});
+      expect(server.tickets, isEmpty);
+      await local.offer({...server.offer(nonce), 'resize': true});
+      await send(_key);
+      expect(server.keys, [_key.key]);
+      expect(inbox, isEmpty);
+    },
+  );
+
+  test('an uncertain resize leaves later input to the queue', () async {
+    server.drop = true;
+    await local.offer({...server.offer(nonce), 'resize': true});
+    await expectLater(send(_size), throwsA(isA<LocalDeliveryUnconfirmed>()));
+    await send(_key);
+    expect(server.keys, [_size.key]);
+    expect(inbox, [_key.key]);
+  });
 
   test('an explicit pre-handoff refusal can enqueue and wake once', () async {
     server.accept = false;

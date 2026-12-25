@@ -38,6 +38,14 @@ class LocalChat {
     }
   }
 
+  /// A new shell can join its channel before the worker starts listening.
+  /// Ask again when it starts instead of waiting for the discovery retry.
+  void shellStarted() {
+    if (!_enabled || _peer?.alive == true) return;
+    _attempt = 0;
+    _check();
+  }
+
   bool get _enabled => !_closed && _online && !_queued && active();
 
   void _again(Duration delay) {

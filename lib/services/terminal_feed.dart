@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:supabase/supabase.dart';
 
-import 'chat_line.dart' show chatBroadcastPayload;
+import 'chat_line.dart' show ChatLine;
 import 'terminal_order.dart';
 
 /// A chat's output as it is read back and comes in.
@@ -20,23 +20,16 @@ class ChatFeed {
   final _early = <Map<String, dynamic>>[];
   bool _closed = false;
   Timer? _poll;
-  VoidCallback? _detach;
+  late final VoidCallback _detach;
 
   ChatFeed(
     this._client,
     this.chat,
     void Function(String data) onData,
-    RealtimeChannel line,
-    this._release, {
-    VoidCallback Function(void Function(Map<String, dynamic>))? local,
-  }) : _order = TermOrder(onData) {
-    _detach = local?.call(_order.piece);
-    line.onBroadcast(
-      event: 'out',
-      callback: (message) {
-        if (!_closed) _order.piece(chatBroadcastPayload(message));
-      },
-    );
+    ChatLine line,
+    this._release,
+  ) : _order = TermOrder(onData) {
+    _detach = line.terminal(_order.piece);
     _channel = _client
         .channel('caldo-chat-$chat')
         .onPostgresChanges(
@@ -137,7 +130,7 @@ class ChatFeed {
     if (_closed) return;
     _closed = true;
     _poll?.cancel();
-    _detach?.call();
+    _detach();
     final channel = _channel;
     if (channel != null) unawaited(_client.removeChannel(channel));
     _release();

@@ -66,6 +66,17 @@ class AgentsScreen extends StatefulWidget {
 class AgentsScreenState extends State<AgentsScreen> {
   final _agents = Agents.instance;
   bool _watching = false;
+  late final AppLifecycleListener _lifecycle;
+
+  void _prepareShells() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    final shown =
+        _watching &&
+        state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.paused &&
+        state != AppLifecycleState.detached;
+    _agents.prepareShells(shown ? _visible?.shells ?? const [] : const []);
+  }
 
   final _chatPane = GlobalKey<NavigatorState>();
   final _chatListScroll = ScrollController();
@@ -147,6 +158,7 @@ class AgentsScreenState extends State<AgentsScreen> {
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onStateChange: (_) => _prepareShells());
     widget.shown?.addListener(_follow);
     Account.instance.email.addListener(_signedInOrOut);
     _agents.addListener(_changed);
@@ -157,6 +169,8 @@ class AgentsScreenState extends State<AgentsScreen> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
+    _agents.prepareShells(const []);
     widget.shown?.removeListener(_follow);
     Account.instance.email.removeListener(_signedInOrOut);
     _agents.removeListener(_changed);
@@ -212,6 +226,7 @@ class AgentsScreenState extends State<AgentsScreen> {
       if (!shown) _picked.clear();
     });
     shown ? _agents.watch() : _agents.unwatch();
+    if (!shown) _agents.prepareShells(const []);
   }
 
   void _pick(Chat chat) {
@@ -508,6 +523,11 @@ class AgentsScreenState extends State<AgentsScreen> {
     _lendPlus(lend: _canStart && !wide && _picked.isEmpty);
     final only = _agents.project(_only);
     final rows = _rowsOf(only?.id);
+    if (_watching) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _watching) _prepareShells();
+      });
+    }
     final hasOlder = _agents.hasOlderChats(project: only?.id);
     final Widget body;
     if (!_agents.signedIn) {

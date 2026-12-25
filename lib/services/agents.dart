@@ -806,6 +806,12 @@ class Agents extends ChangeNotifier {
   void _replaceChat(String id, Chat? next) {
     final updated = [...chats];
     final old = updated.indexWhere((chat) => chat.id == id);
+    if (next != null &&
+        next.agent == 'shell' &&
+        next.live &&
+        (old < 0 || !updated[old].live)) {
+      _lines[id]?.local.shellStarted();
+    }
     if (old >= 0) {
       if (next != null && Chat._compareListOrder(updated[old], next) == 0) {
         updated[old] = next;
@@ -954,6 +960,7 @@ class Agents extends ChangeNotifier {
   }
 
   void _forgetChat(String id) {
+    if (_prepared.remove(id) case final line?) _release(id, line);
     _lines[id]?.local.close();
     _sendQueue.forget(id);
     _history.forget(id);
@@ -1030,6 +1037,7 @@ class Agents extends ChangeNotifier {
     final client = _client;
     final account = client?.auth.currentUser?.id;
     if (!_isListClient(client)) {
+      prepareShells(const []);
       _sendQueue.retireOtherAccounts();
       for (final line in _lines.values) {
         if (!identical(line.client, client) || !line.sameAccount) {
@@ -2951,14 +2959,7 @@ class Agents extends ChangeNotifier {
   /// snapshot after the first is the screen as it already is, and skipped.
   ChatFeed feed(String chat, void Function(String data) onData) {
     final line = _hold(chat);
-    return ChatFeed(
-      _client!,
-      chat,
-      onData,
-      line.channel,
-      () => _release(chat, line),
-      local: line.local.listen,
-    );
+    return ChatFeed(_client!, chat, onData, line, () => _release(chat, line));
   }
 
   /// What [chat] has said as a chat, kept up as it says more.
@@ -2996,6 +2997,37 @@ class Agents extends ChangeNotifier {
   /// A chat's feed made by a test, in place of the server's.
   @visibleForTesting
   TalkFeed Function(String chat)? talksForTest;
+
+  // The list holds a small number of private lines without fetching
+  // terminal history. Opening the shell adds a holder on the same line.
+  final _prepared = <String, ChatLine>{};
+
+  void prepareShells(Iterable<Chat> listed) {
+    final client = _client;
+    final wanted = <String>{};
+    if (client != null &&
+        _isListClient(client) &&
+        client.auth.currentUser != null) {
+      for (final shell in listed) {
+        if (shell.agent != 'shell' ||
+            shell.inChat ||
+            !shell.live ||
+            !identical(chat(shell.id), shell) ||
+            _unmade.containsKey(shell.id) ||
+            worker(shell.workerId)?.online != true) {
+          continue;
+        }
+        wanted.add(shell.id);
+        if (wanted.length == 2) break;
+      }
+    }
+    for (final id in _prepared.keys.toList()) {
+      if (!wanted.contains(id)) _release(id, _prepared.remove(id)!);
+    }
+    for (final id in wanted) {
+      _prepared.putIfAbsent(id, () => _hold(id));
+    }
+  }
 
   /// Each open chat's private channel, shared by its feeds: of two joins
   /// to one topic from one socket, the server keeps only the later.
