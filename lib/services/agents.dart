@@ -2334,7 +2334,7 @@ class Agents extends ChangeNotifier {
     return [for (final row in rows) Subscription.fromJson(row)];
   }
 
-  /// [chat] subscribed to [repo]'s pull requests (null: its folder's), or
+  /// [chat] subscribed to [repo]'s pull requests (null for all project repos), or
   /// subscription [id] changed — its repository with it, which starts
   /// what it has seen afresh.
   Future<void> subscribe(

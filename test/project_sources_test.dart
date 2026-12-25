@@ -44,6 +44,28 @@ void main() {
     for (final row in rows) {...row, 'browse': true},
   ]);
 
+  test('GitHub choices preserve order and deduplicate clone URLs', () {
+    const mixed = AgentProject(
+      id: 'p',
+      name: 'Team',
+      sources: [
+        app,
+        api,
+        docs,
+        '~/code',
+        'git@github.com:Team/App',
+        'ssh://git@github.com:22/team/worker.git/',
+        'https://github.com/team/other/',
+        'https://github.com.example/team/wrong',
+      ],
+    );
+    expect(ProjectSources.githubRepositories(mixed), [
+      'team/app',
+      'team/worker',
+      'team/other',
+    ]);
+  });
+
   test('only known matches and unused destinations get automatic actions', () {
     final old = ProjectFolder.decode(project, rows);
     expect(old.first.name, 'app');

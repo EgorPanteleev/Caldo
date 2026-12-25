@@ -254,7 +254,7 @@ class KeptSubscription {
   final String id;
   final String name;
 
-  /// "owner/name"; null for the repository of each chat's folder.
+  /// "owner/name"; null for all GitHub repositories in each chat's project.
   final String? target;
 
   /// Of `Subscription.kinds`.

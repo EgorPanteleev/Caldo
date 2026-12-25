@@ -2,6 +2,7 @@ import 'package:caldo/l10n/strings.dart';
 import 'package:caldo_worker/mcp/subscriptions.dart';
 import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/services/agents.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -9,7 +10,21 @@ void main() {
   final s = S.forCode('en');
   final scrollable = find.byType(Scrollable).first;
 
-  Future<void> show(WidgetTester tester, {Subscription? sub}) async {
+  const project = AgentProject(
+    id: 'p',
+    name: 'Team',
+    sources: [
+      'https://github.com/team/app.git',
+      'git@github.com:team/worker',
+      'folder:Notes',
+    ],
+  );
+  Future<void> show(
+    WidgetTester tester, {
+    Subscription? sub,
+    AgentProject? project,
+    bool role = false,
+  }) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -18,7 +33,9 @@ void main() {
         locale: const Locale('en'),
         localizationsDelegates: const [S.delegate],
         theme: AppTheme.dark(AppAccent.presets.first),
-        home: SubscriptionScreen(chat: 'reviewer', sub: sub),
+        home: role
+            ? const SubscriptionScreen.kept()
+            : SubscriptionScreen(chat: 'reviewer', sub: sub, project: project),
       ),
     );
     await tester.pumpAndSettle();
@@ -29,10 +46,10 @@ void main() {
   ) async {
     await show(tester);
 
-    final source = tester.widget<RadioGroup<bool>>(
-      find.byType(RadioGroup<bool>),
+    final source = tester.widget<RadioGroup<String>>(
+      find.byType(RadioGroup<String>),
     );
-    expect(source.groupValue, isTrue);
+    expect(source.groupValue, 'all');
     expect(find.text(s.chatSubRepoHint), findsNothing);
     expect(
       tester
@@ -69,6 +86,58 @@ void main() {
     expect(find.text(s.chatSubBadRepo), findsNothing);
   });
 
+  testWidgets('project subscriptions offer all and each GitHub repository', (
+    tester,
+  ) async {
+    await show(tester, project: project);
+    String? selected() => tester
+        .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
+        .groupValue;
+    expect(selected(), 'all');
+    expect(find.text(s.chatSubAllRepos), findsOneWidget);
+    expect(find.text('team/app'), findsOneWidget);
+    expect(find.text('team/worker'), findsOneWidget);
+    expect(find.text('folder:Notes'), findsNothing);
+    await tester.tap(find.text('team/worker'));
+    await tester.pumpAndSettle();
+    expect(selected(), 'team/worker');
+    expect(find.text(s.chatSubRepoHint), findsNothing);
+    await tester.tap(find.text(s.chatSubAllRepos));
+    await tester.pumpAndSettle();
+    expect(selected(), 'all');
+  });
+
+  testWidgets('an older explicit choice stays selected until changed', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      project: project,
+      sub: Subscription(
+        id: 1,
+        chat: 'reviewer',
+        target: 'Team/App',
+        created: DateTime.utc(2026),
+      ),
+    );
+    expect(
+      tester
+          .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
+          .groupValue,
+      'team/app',
+    );
+    expect(find.text(s.chatSubRepoHint), findsNothing);
+  });
+
+  testWidgets('a role defaults to the repositories of each chat', (
+    tester,
+  ) async {
+    await show(tester, role: true);
+    expect(find.text(s.chatSubAllRepos), findsOneWidget);
+    expect(find.text(s.chatSubThisRepo), findsNothing);
+    expect(find.text(s.chatSubRepoHint), findsNothing);
+  });
+
   testWidgets('editing keeps the saved repository and selected events', (
     tester,
   ) async {
@@ -85,8 +154,10 @@ void main() {
 
     expect(find.text('caldo/app'), findsOneWidget);
     expect(
-      tester.widget<RadioGroup<bool>>(find.byType(RadioGroup<bool>)).groupValue,
-      isFalse,
+      tester
+          .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
+          .groupValue,
+      'other',
     );
     for (final label in [s.chatSubPushed, s.chatSubClosed]) {
       final tile = find.widgetWithText(CheckboxListTile, label);

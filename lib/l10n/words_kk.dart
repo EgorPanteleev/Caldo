@@ -583,7 +583,7 @@ const Map<String, Object> kk = {
   'editKeptSubscriptions': "Жазылымдарды өзгерту",
   'noKeptSubscriptions': "Әзірге жазылым жоқ",
   'keptSubscriptionHint':
-      "Чатқа хабарланатын pull request-тер, рөлдер үшін сақталған: оны қамтитын рөлі бар әр чат жазылады — басқасы аталмаса, өз қалтасының репозиторийіне.",
+      "Осы рөл берілген әр чат өз жобасындағы барлық GitHub репозиторийлерінен немесе көрсетілген бір репозиторийден pull request туралы хабарламалар алады.",
   'deleteKeptSubscriptionQuestion': "Бұл жазылымды жою керек пе?",
   'deleteKeptSubscriptionHint':
       "Оны рөл арқылы алған чаттар енді хабар алмайды.",
@@ -718,6 +718,7 @@ const Map<String, Object> kk = {
   'chatSubOtherRepo': "Басқа GitHub репозиторийі",
   'chatSubRepo': "Репозиторий",
   'chatSubRepoHint': "owner/repo немесе GitHub сілтемесі",
+  'chatSubAllRepos': "Осы жобадағы барлық GitHub репозиторийлері",
   'chatSubThisRepo': "Осы қалтаның репозиторийі",
   'chatSubWhen': "Осы чатқа хабарланатын оқиғалар",
   'chatSubOpened': "Ашылды",

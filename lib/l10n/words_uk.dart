@@ -615,7 +615,7 @@ const Map<String, Object> uk = {
   'editKeptSubscriptions': "Змінити підписки",
   'noKeptSubscriptions': "Підписок поки немає",
   'keptSubscriptionHint':
-      "Пул-реквести, про які повідомляють чату, збережені для ролей: кожен чат із такою роллю підписаний на них — на репозиторій своєї теки, якщо не вказано інший.",
+      "Кожен чат із цією роллю отримує сповіщення про пул-реквести з усіх репозиторіїв GitHub свого проєкту або з одного вказаного репозиторію.",
   'deleteKeptSubscriptionQuestion': "Видалити цю підписку?",
   'deleteKeptSubscriptionHint':
       "Чати, що мають її через роль, перестануть отримувати повідомлення.",
@@ -766,6 +766,7 @@ const Map<String, Object> uk = {
   'chatSubOtherRepo': "Інший репозиторій GitHub",
   'chatSubRepo': "Репозиторій",
   'chatSubRepoHint': "owner/repo або посилання GitHub",
+  'chatSubAllRepos': "Усі репозиторії GitHub у цьому проєкті",
   'chatSubThisRepo': "Репозиторій цієї теки",
   'chatSubWhen': "Про що повідомляти в чат",
   'chatSubOpened': "Відкрито",

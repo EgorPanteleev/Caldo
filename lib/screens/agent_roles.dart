@@ -508,7 +508,7 @@ class _KeptSubscriptionsScreenState extends State<KeptSubscriptionsScreen> {
                         itemBuilder: (context, i) => _NamedRow(
                           name: kept[i].name,
                           what: [
-                            kept[i].target ?? s.chatSubThisRepo,
+                            kept[i].target ?? s.chatSubAllRepos,
                             subscriptionEventsLine(s, kept[i].events),
                           ].join(' · '),
                           onTap: () => openKeptSubscription(context, kept[i]),

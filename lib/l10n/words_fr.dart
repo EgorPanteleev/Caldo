@@ -595,7 +595,7 @@ const Map<String, Object> fr = {
   'editKeptSubscriptions': "Modifier les abonnements",
   'noKeptSubscriptions': "Aucun abonnement pour l'instant",
   'keptSubscriptionHint':
-      "Pull requests dont un chat est informé, gardées pour les rôles : chaque chat ayant un rôle qui en a une y est abonné, au dépôt de son dossier sauf si un autre est indiqué.",
+      "Chaque chat ayant ce rôle reçoit les mises à jour des pull requests de tous les dépôts GitHub de son projet ou d’un seul dépôt de votre choix.",
   'deleteKeptSubscriptionQuestion': "Supprimer cet abonnement ?",
   'deleteKeptSubscriptionHint':
       "Les chats qui l'ont par un rôle ne sont plus informés.",
@@ -733,6 +733,7 @@ const Map<String, Object> fr = {
   'chatSubOtherRepo': "Autre dépôt GitHub",
   'chatSubRepo': "Dépôt",
   'chatSubRepoHint': "owner/repo ou URL GitHub",
+  'chatSubAllRepos': "Tous les dépôts GitHub de ce projet",
   'chatSubThisRepo': "Dépôt de ce dossier",
   'chatSubWhen': "Événements à signaler dans ce chat",
   'chatSubOpened': "Ouverte",
