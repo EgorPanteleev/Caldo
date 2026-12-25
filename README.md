@@ -206,9 +206,11 @@ Apply `20270102015000_chat_reads.sql` before shipping the app. Update Caldo on b
 
 Caldo keeps the furthest read position for each chat. Each device contributes its existing positions as the chats load and retries unsent progress when the list refreshes. For chats never opened, the first device to sync supplies the date when counting began. Older servers keep device-local counts until upgraded.
 
-### Editing messages before Start
+### Editing and deleting messages before Start
 
 Apply `20270102013000_chat_queued_edits.sql` before shipping the app. In a chat waiting for Start, tap a message and choose **Edit**. The opening still uses its task editor. Later messages update the queued text or caption in place. If the worker has claimed the chat or another device has changed the message, the editor keeps the unsaved text.
+
+Apply `20270102016000_chat_queued_deletion.sql` before shipping selection for queued messages. Hold a message or tap it and choose **Select**. Tap more messages to include them, then choose **Copy**, **Reply** or **Delete**. Confirming deletion withdraws the selected opening and queued messages together. If the worker claimed the chat or another device edited a selected message, the deletion fails without removing any of them. A linked task keeps its details when you delete the instructions.
 
 ### Cloud attachment retention
 

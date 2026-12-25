@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:caldo_worker/caldo_chat.dart'
-    show ChatItem, ChatTranscript, ChatUsage;
+    show ChatItem, ChatTranscript, ChatUsage, Wire;
 import 'package:flutter/foundation.dart';
 import 'package:supabase/supabase.dart';
 
@@ -49,6 +49,8 @@ class TalkFeed extends ChangeNotifier {
   // Keep deleted positions in history and on disk for pagination, replay
   // and pending-send reconciliation. Only the visible list skips them.
   final _deleted = <String>{};
+  // A read of chat_in can arrive after the deletion response.
+  final _retracted = <String>{};
   List<ChatItem>? _lastHistory;
   List<ChatItem> _visible = const [];
 
@@ -195,6 +197,7 @@ class TalkFeed extends ChangeNotifier {
     VoidCallback release, {
     required Future<void> Function() photoReady,
     bool hasUnread = false,
+    bool held = false,
     Future<void>? showHistoryAfter,
     void Function(String key)? writtenBack,
     void Function(String key)? deliveryFailed,
@@ -305,7 +308,8 @@ class TalkFeed extends ChangeNotifier {
           },
         );
     unawaited(_readHistory());
-    unawaited(_readQueued());
+    // Include accepted lines replayed by the caller in this read.
+    scheduleMicrotask(() => readQueued(held: held));
     // Realtime can drop a change; the last few are read again now and then.
     // Every six seconds that was half a megabyte a minute of tools' output
     // read again, with realtime there all along: then only every thirty.
@@ -666,7 +670,7 @@ class TalkFeed extends ChangeNotifier {
     DateTime? at,
     int editVersion = 0,
   }) {
-    if (_closed) return;
+    if (_closed || _retracted.contains(key)) return;
     var changed = _transcript.said(text, key, files: files, at: at);
     if (editVersion > 0) {
       final was = items.where((item) => item.id == 'u$key').firstOrNull;
@@ -719,11 +723,22 @@ class TalkFeed extends ChangeNotifier {
     opening(text, files: files, at: at);
   }
 
+  int _queueRead = 0;
+
   /// Lines sent and still waiting in `chat_in` for a worker that is away:
   /// shown as on their way, as they were when sent, after the app has been
   /// closed in between. Each keeps its key, so the worker's item replaces
   /// it.
-  Future<void> _readQueued() async {
+  Future<void> readQueued({required bool held}) async {
+    if (_closed) return;
+    final read = ++_queueRead;
+    // A held chat cannot consume lines. Only reconcile previously accepted
+    // sends, never an upload or the opening (which lives on chats).
+    final missing = <String>{
+      if (held)
+        for (final item in _transcript.recent(0))
+          if (item.id != 'u${Wire.openingKey}') item.id.substring(1),
+    };
     try {
       final rows = await _client!
           .from('chat_in')
@@ -732,7 +747,13 @@ class TalkFeed extends ChangeNotifier {
           .eq('kind', 'line')
           .not('key', 'is', null)
           .order('id', ascending: true);
+      if (_closed ||
+          read != _queueRead ||
+          _client.auth.currentUser?.id != _photoUser) {
+        return;
+      }
       for (final row in rows) {
+        missing.remove(row['key']);
         if (row['delivery_issue'] != null) {
           final key = row['key'] as String;
           _deliveryFailed?.call(key);
@@ -740,6 +761,14 @@ class TalkFeed extends ChangeNotifier {
           continue;
         }
         _queuedLine(row);
+      }
+      // A full PostgREST page can omit later messages.
+      if (rows.length < 1000) {
+        for (final key in missing) {
+          _deliveryFailed?.call(key);
+          _retracted.add(key);
+          unsaid(key);
+        }
       }
     } catch (_) {
       // Shown when the worker writes them back.
@@ -791,8 +820,26 @@ class TalkFeed extends ChangeNotifier {
       'delete_chat_messages',
       params: {'p_chat': chat, 'p_ids': ids.toList()},
     );
+    await applyDeletion(messages);
+  }
+
+  /// Apply only after the server committed the entire selection. Inbox
+  /// messages have no transcript position to preserve.
+  Future<void> applyDeletion(List<ChatItem> messages) async {
+    _cache?.remove(chat);
+    final confirmed = <ChatItem>[];
+    var changed = false;
+    for (final item in messages) {
+      if (!pending(item)) {
+        confirmed.add(item);
+        continue;
+      }
+      final key = item.id.substring(1);
+      if (key != Wire.openingKey) _retracted.add(key);
+      if (!_closed) changed |= _transcript.unsaid(key);
+    }
     final deleted = [
-      for (final item in messages)
+      for (final item in confirmed)
         ChatItem(
           id: item.id,
           seq: item.seq,
@@ -802,13 +849,15 @@ class TalkFeed extends ChangeNotifier {
         ),
     ];
     // The route may have closed while the server was confirming deletion.
-    _cache?.remove(chat);
     if (!_closed) {
+      final ids = confirmed.map((item) => item.id);
       _liveDuringHistory?.addAll(ids);
       _unconfirmedBroadcasts.removeAll(ids);
-      if (_transcript.take(_accepted(deleted))) _changed();
+      if (_transcript.take(_accepted(deleted)) || changed) _changed();
     }
-    if (_canCache) await _disk!.rememberItems(_cacheOwner!, chat, deleted);
+    if (_canCache && deleted.isNotEmpty) {
+      await _disk!.rememberItems(_cacheOwner!, chat, deleted);
+    }
   }
 
   bool canReact(ChatItem item) =>

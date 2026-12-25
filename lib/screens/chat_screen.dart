@@ -339,6 +339,7 @@ class _ChatScreenState extends State<ChatScreen> {
       unawaited(_readLater());
     }
     _follow();
+    _checkSelection();
     // Started again: it takes the size it is shown at.
     final view = _viewSize;
     if ((_chat?.live ?? false) && view != null && _toldSize != view) {
@@ -673,7 +674,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   List<ChatItem> get _selectedMessages => [
     for (final item in _talk!.items)
-      if (_selected.contains(item.id)) item,
+      if (_selected.contains(item.id) && _selectable(item)) item,
   ];
 
   void _checkSelection() {
@@ -684,8 +685,10 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  bool _selectable(ChatItem item) => !TalkFeed.pending(item) || _held(_chat);
+
   void _toggleMessage(ChatItem item) {
-    if (_deleting || TalkFeed.pending(item)) return;
+    if (_deleting || !_selectable(item)) return;
     if (_selected.isEmpty) {
       _inputFocus.unfocus();
       if (!_talk!.items.any((current) => current.id == item.id)) return;
@@ -701,6 +704,8 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _deleteMessages() async {
     final s = S.of(context);
     final messages = _selectedMessages;
+    final chat = _chat;
+    if (chat == null || messages.isEmpty) return;
     final confirmed = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -722,7 +727,11 @@ class _ChatScreenState extends State<ChatScreen> {
     if (!mounted || confirmed != true) return;
     setState(() => _deleting = true);
     try {
-      await _talk!.deleteMessages(messages);
+      if (messages.any(TalkFeed.pending)) {
+        await _agents.deleteQueued(chat, messages, _talk!);
+      } else {
+        await _talk!.deleteMessages(messages);
+      }
       if (mounted && messages.any((item) => item.id == _editing?.id)) {
         _stopEditing();
       }
@@ -787,7 +796,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final reactions = talk.canReact(item);
     final excerpt = canReply ? _replyExcerpt(item) : '';
     final canCopy = item.text.trim().isNotEmpty;
-    final selectable = !TalkFeed.pending(item);
+    final selectable = _selectable(item);
     final opening = held && item.id == 'u${Wire.openingKey}';
     PopupMenuItem<String> action(String value, IconData icon, String label) =>
         PopupMenuItem(
@@ -970,7 +979,7 @@ class _ChatScreenState extends State<ChatScreen> {
     // A task's chat given no words of its own is told its task.
     final text = said.isNotEmpty ? said : chat.prompt.trim();
     _agents.firstFiles(chat.id).then((files) {
-      if (!mounted || _talk != talk) return;
+      if (!mounted || _talk != talk || _chat != chat) return;
       final shown = [for (final f in files) f.cast<String, Object?>()];
       if (_held(_chat)) {
         talk.opening(text, files: shown, at: chat.createdAt);
@@ -1019,6 +1028,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _requestChat(_ChatRequest request) async {
+    if (_deleting && request == _ChatRequest.start) return;
     final stopStarting = request == _ChatRequest.stop && _startingChat;
     final previous = _request;
     if ((previous != null && !(stopStarting && previous.startsChat)) ||
@@ -1769,6 +1779,11 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     final selecting = _selected.isNotEmpty;
+    final taskDetails =
+        heldTalk &&
+        (chat.taskUuid != null || chat.preface != null) &&
+        (chat.preface?.trim().isEmpty ?? true) &&
+        _selected.contains('u${Wire.openingKey}');
     // In split view leave the scaffold's Screens texture visible behind
     // both bars, just as it is behind the chat list.
     final controls = Column(
@@ -1814,7 +1829,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             _clearSelection();
                             _replyTo(quote);
                           },
-                    onDelete: _deleting ? null : _deleteMessages,
+                    onDelete: _deleting || taskDetails ? null : _deleteMessages,
                   )
                 : null,
           ),
@@ -1960,6 +1975,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                     wrapScroll: _withBackSwipe,
                                     selected: _selected,
                                     onToggle: _toggleMessage,
+                                    selectQueued: heldTalk,
                                     padding: EdgeInsets.only(top: room),
                                     unread: _agents.unread,
                                     marks: [

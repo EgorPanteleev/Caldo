@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:caldo_worker/caldo_chat.dart' show ChatInput, ChatItem;
+import 'package:caldo_worker/caldo_chat.dart' show ChatInput, ChatItem, Wire;
 import 'package:flutter/foundation.dart';
 import 'package:supabase/supabase.dart';
 
@@ -225,6 +225,83 @@ class ChatSendQueue {
     );
   }
 
+  Future<T> _afterSends<T>(
+    String chat,
+    Future<T> Function(_Owner owner, bool Function() active) write,
+  ) {
+    final client = currentClient()!;
+    final owner = (client, client.auth.currentUser?.id, chat);
+    bool active() =>
+        identical(client, currentClient()) &&
+        client.auth.currentUser?.id == owner.$2;
+    _keys.remove(chat);
+    final saved = (_sends[chat] ?? Future<void>.value()).then((_) async {
+      await ready(chat);
+      return write(owner, active);
+    });
+    _track(chat, saved);
+    return saved;
+  }
+
+  /// Withdraw inbox messages after uploads settle and before Start can
+  /// release the chat. The opening lives on the chat itself.
+  Future<void> deleteQueued(
+    String chat,
+    List<ChatItem> messages, {
+    required TalkFeed over,
+    required String prompt,
+    required String? preface,
+    required void Function(Map<String, dynamic>) onSaved,
+  }) => _afterSends(chat, (owner, active) async {
+    final pending = messages.where(TalkFeed.pending);
+    final lines = <Map<String, Object?>>[];
+    Map<String, Object?>? opening;
+    for (final item in pending) {
+      final key = item.id.substring(1);
+      if (key == Wire.openingKey) {
+        opening = {
+          'prompt': prompt,
+          'preface': preface,
+          'keys': [
+            for (final file
+                in (item.body['files'] as List? ?? const []).whereType<Map>())
+              file['key'],
+          ],
+        };
+      } else {
+        lines.add({
+          'key': key,
+          'data': item.text,
+          'version': item.body['edit_version'] ?? 0,
+        });
+      }
+    }
+    if (!active()) throw StateError('The account changed.');
+    final result = await owner.$1.rpc<Map<String, dynamic>>(
+      'delete_queued_messages',
+      params: {
+        'p_chat': chat,
+        'p_opening': opening,
+        'p_lines': lines,
+        'p_ids': [
+          for (final item in messages)
+            if (!TalkFeed.pending(item)) item.id,
+        ],
+      },
+    );
+    if (!active()) return;
+    for (final item in pending) {
+      deliveryFailed(chat, item.id.substring(1));
+    }
+    _firstTitles.remove(owner);
+    final applied = [
+      for (final feed in {over, ...openFeeds(chat)})
+        feed.applyDeletion(messages),
+    ];
+    onSaved(result);
+    await Future.wait(applied);
+  });
+
   /// Replace an inbox line after its original insert and before Start.
   /// A worker claim or an edit on another device can win the race.
   Future<bool> editQueued(
@@ -232,58 +309,48 @@ class ChatSendQueue {
     ChatItem item,
     String text, {
     required void Function(String) onExcerpt,
-  }) {
-    final client = currentClient()!;
-    final owner = (client, client.auth.currentUser?.id, chat);
-    bool active() =>
-        identical(client, currentClient()) &&
-        client.auth.currentUser?.id == owner.$2;
-    _keys.remove(chat);
+  }) => _afterSends(chat, (owner, active) async {
+    if (!active()) return false;
+    final client = owner.$1;
     final key = item.id.substring(1);
-    final saved = (_sends[chat] ?? Future<void>.value()).then((_) async {
-      await ready(chat);
-      if (!active()) return false;
-      final result = await client.rpc<Map<String, dynamic>?>(
-        'edit_queued_message',
-        params: {
-          'p_chat': chat,
-          'p_key': key,
-          'p_before': item.text,
-          'p_version': item.body['edit_version'] ?? 0,
-          'p_text': text,
-        },
+    final result = await client.rpc<Map<String, dynamic>?>(
+      'edit_queued_message',
+      params: {
+        'p_chat': chat,
+        'p_key': key,
+        'p_before': item.text,
+        'p_version': item.body['edit_version'] ?? 0,
+        'p_text': text,
+      },
+    );
+    if (result == null || !active()) return false;
+    final version = result['edit_version'] as int;
+    final line = _unheard[chat]?[key];
+    if (line != null && line.owner == owner) {
+      line.text = text;
+      line.editVersion = version;
+    }
+    for (final feed in openFeeds(chat)) {
+      feed.said(
+        text,
+        key,
+        files: item.body['files'] is List
+            ? [
+                for (final file
+                    in (item.body['files'] as List).whereType<Map>())
+                  file.cast(),
+              ]
+            : const [],
+        at: item.at,
+        editVersion: version,
       );
-      if (result == null || !active()) return false;
-      final version = result['edit_version'] as int;
-      final line = _unheard[chat]?[key];
-      if (line != null && line.owner == owner) {
-        line.text = text;
-        line.editVersion = version;
-      }
-      for (final feed in openFeeds(chat)) {
-        feed.said(
-          text,
-          key,
-          files: item.body['files'] is List
-              ? [
-                  for (final file
-                      in (item.body['files'] as List).whereType<Map>())
-                    file.cast(),
-                ]
-              : const [],
-          at: item.at,
-          editVersion: version,
-        );
-        feed.queued(key);
-      }
-      if (result['excerpt'] case final String excerpt) {
-        onExcerpt(excerpt);
-      }
-      return true;
-    });
-    _track(chat, saved);
-    return saved;
-  }
+      feed.queued(key);
+    }
+    if (result['excerpt'] case final String excerpt) {
+      onExcerpt(excerpt);
+    }
+    return true;
+  });
 
   Future<void> send(
     ChatInput input, {

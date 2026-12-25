@@ -775,6 +775,19 @@ class Agents extends ChangeNotifier {
           return _watch.refreshSoon();
         }
         final merged = {...?was, ...row};
+        // Realtime DELETE lacks the inbox key. The same transaction
+        // updates the held chat even when its title stays the same.
+        if (isChat &&
+            (merged['state'] == 'waiting' || merged['state'] == 'new')) {
+          if (row.containsKey('files') && _firstFiles.containsKey(id)) {
+            _firstFiles[id] = Future.value(
+              (row['files'] as List? ?? const []).whereType<Map>().toList(),
+            );
+          }
+          for (final feed in _talking[id] ?? const <TalkFeed>{}) {
+            unawaited(feed.readQueued(held: true));
+          }
+        }
         if (mapEquals(was, merged)) return;
         rows[id] = merged;
       }
@@ -2246,6 +2259,61 @@ class Agents extends ChangeNotifier {
     await sent;
   }
 
+  Future<void> deleteQueued(Chat chat, List<ChatItem> messages, TalkFeed over) {
+    final client = _client!;
+    final id = chat.id;
+    final opening = messages.any(
+      (item) => TalkFeed.pending(item) && item.id == 'u${Wire.openingKey}',
+    );
+    return _sendQueue.deleteQueued(
+      id,
+      messages,
+      over: over,
+      prompt: chat.prompt,
+      preface: chat.preface,
+      onSaved: (result) {
+        _discardFiles(client, id, [
+          for (final item in messages.where(TalkFeed.pending))
+            ...(item.body['files'] as List? ?? const []).whereType<Map>(),
+        ]);
+        if (opening) _firstFiles[id] = Future.value(const []);
+        final row = _chatRows[id];
+        if (row == null || this.chat(id)?.canEditFirstMessage != true) return;
+        final updated = {
+          ...row,
+          if (opening) ...{
+            'prompt': result['prompt'],
+            'preface': result['preface'],
+            'files': null,
+          },
+          'first_message_excerpt': result['first_message_excerpt'],
+        };
+        _chatRows[id] = updated;
+        _replaceChat(id, _chatFromRow(updated));
+        _rememberChat(id);
+        notifyListeners();
+      },
+    );
+  }
+
+  void _discardFiles(SupabaseClient client, String chat, Iterable<Map> files) {
+    final user = client.auth.currentUser?.id;
+    if (user == null) return;
+    final gone = [
+      for (final file in files)
+        if (ChatFiles.objectId(chat, file['key']) != null)
+          '$user/${file['key']}',
+    ];
+    if (gone.isNotEmpty) {
+      unawaited(
+        client.storage
+            .from(ChatFiles.bucket)
+            .remove(gone)
+            .then((_) {}, onError: (Object _) {}),
+      );
+    }
+  }
+
   Future<bool> editQueued(String chat, ChatItem item, String text) =>
       _sendQueue.editQueued(
         chat,
@@ -2606,21 +2674,10 @@ class Agents extends ChangeNotifier {
       _firstFiles[chat.id] = Future.value(files);
       // Those left out are no one's now.
       final left = {for (final f in files) f['key']};
-      final user = _client!.auth.currentUser?.id;
-      final gone = [
+      _discardFiles(_client!, chat.id, [
         for (final f in had ?? const <Map>[])
-          if (!left.contains(f['key']) &&
-              ChatFiles.objectId(chat.id, f['key']) != null)
-            '$user/${f['key']}',
-      ];
-      if (user != null && gone.isNotEmpty) {
-        unawaited(
-          _client!.storage
-              .from(ChatFiles.bucket)
-              .remove(gone)
-              .then((_) {}, onError: (Object _) {}),
-        );
-      }
+          if (!left.contains(f['key'])) f,
+      ]);
     }
     final changed = _chatFromRow(row);
     // Realtime may have already shown the worker claiming the chat.
@@ -2978,6 +3035,7 @@ class Agents extends ChangeNotifier {
       },
       photoReady: () => _madeFirst(chat),
       hasUnread: unread.unreadOf(chat) > 0,
+      held: this.chat(chat)?.canEditFirstMessage == true,
       showHistoryAfter: showHistoryAfter,
       writtenBack: (key) => _sendQueue.acknowledge(chat, key),
       deliveryFailed: (key) => _sendQueue.deliveryFailed(chat, key),
