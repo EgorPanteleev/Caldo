@@ -90,7 +90,7 @@ class ChatComposer extends StatelessWidget {
     this.onUnattach,
   });
 
-  static const phoneHeight = 40.0;
+  static const phoneHeight = 44.0;
   static const _buttonSize = 48.0;
   static const _phoneInset = (_buttonSize - phoneHeight) / 2;
   static const _inset = 3.0;

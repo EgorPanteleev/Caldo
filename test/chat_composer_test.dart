@@ -88,8 +88,8 @@ void main() {
       (w) => w is SurfaceBox && w.surface == Surface.sendButton,
     );
     final rest = tester.getRect(bar);
-    expect(rest.height, 40);
-    expect(tester.getSize(circle), const Size.square(34));
+    expect(rest.height, 44);
+    expect(tester.getSize(circle), const Size.square(38));
     for (final target in [attach, send]) {
       expect(tester.getSize(target), const Size.square(48));
       expect(tester.getCenter(target).dy, rest.center.dy);
