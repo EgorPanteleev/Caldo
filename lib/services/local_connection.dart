@@ -11,7 +11,7 @@ class LocalDeliveryUnconfirmed implements Exception {
 }
 
 class LocalConnection {
-  LocalConnection._(this._socket) {
+  LocalConnection._(this._socket, this._resize) {
     unawaited(_socket.done.catchError((_) {}));
     _socket.setOption(SocketOption.tcpNoDelay, true);
     _socket
@@ -27,6 +27,7 @@ class LocalConnection {
   }
 
   final SecureSocket _socket;
+  final bool _resize;
   final _ready = Completer<bool>();
   final _lastHeard = Stopwatch()..start();
   bool _closed = false;
@@ -92,7 +93,7 @@ class LocalConnection {
         );
         final certificate = socket.peerCertificate;
         if (certificate != null && pinned(certificate) && current()) {
-          peer = LocalConnection._(socket);
+          peer = LocalConnection._(socket, offer['resize'] == true);
           socket.writeln(ticket);
           if (await peer._ready.future.timeout(timeout)) return peer;
         }
@@ -154,16 +155,30 @@ class LocalConnection {
   /// ChatSendQueue serializes writes, including the transition to the
   /// cloud inbox. Only an explicit refusal can fall back after this write.
   Future<bool> send(ChatInput input) async {
-    final data = input.data;
     if (!alive ||
+        input.files.isNotEmpty ||
+        input.sender != null ||
+        !RegExp(r'^[a-z0-9]{12}$').hasMatch(input.key)) {
+      return false;
+    }
+    final ChatInput(:kind, :data, :cols, :rows) = input;
+    if (kind == 'size') {
+      // Older workers close on unknown frames, leaving delivery uncertain.
+      if (!_resize ||
+          data != null ||
+          cols == null ||
+          cols < 10 ||
+          cols > 500 ||
+          rows == null ||
+          rows < 5 ||
+          rows > 300) {
+        return false;
+      }
+    } else if ((kind != 'keys' && kind != 'line') ||
         data == null ||
         data.isEmpty ||
         data.length > 16384 ||
-        data.contains('\u0000') ||
-        input.files.isNotEmpty ||
-        input.sender != null ||
-        !const {'keys', 'line'}.contains(input.kind) ||
-        !RegExp(r'^[a-z0-9]{12}$').hasMatch(input.key)) {
+        data.contains('\u0000')) {
       return false;
     }
     if (busy) throw StateError('A previous command is still in flight.');
@@ -173,12 +188,12 @@ class LocalConnection {
         jsonEncode({
           'seq': ++_seq,
           'key': input.key,
-          'kind': input.kind,
-          'data': data,
+          'kind': kind,
+          if (kind == 'size') ...{'cols': cols, 'rows': rows} else 'data': data,
         }),
       );
       return await reply.future.timeout(
-        Duration(seconds: input.kind == 'keys' ? 3 : 45),
+        Duration(seconds: kind == 'line' ? 45 : 3),
       );
     } catch (_) {
       _reply = null;

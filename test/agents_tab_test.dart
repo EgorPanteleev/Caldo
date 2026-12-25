@@ -1284,6 +1284,78 @@ void main() {
       expect(find.text('Ended · Shell · Desk'), findsOneWidget);
     });
 
+    testWidgets('prepares a live shell only while visible', (tester) async {
+      final agents = Agents.instance;
+      final wasLoaded = agents.loaded;
+      final now = DateTime.now().toUtc().toIso8601String();
+      final client = (await tester.runAsync(() async {
+        final db = SupabaseClient(
+          'https://example.invalid',
+          'anon',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          realtimeClientOptions: RealtimeClientOptions(
+            disconnectOnEmptyChannelsAfter: Duration.zero,
+            transport: (_, _) => throw StateError('Realtime unavailable'),
+          ),
+          httpClient: MockClient((request) async {
+            final rows = switch (request.url.pathSegments.last) {
+              'workers' => [
+                {'id': 'desk', 'name': 'Desk', 'seen_at': now},
+              ],
+              'chats' => [
+                {
+                  'id': 'ready-shell',
+                  'agent': 'shell',
+                  'mode': 'terminal',
+                  'state': 'running',
+                  'worker_id': 'desk',
+                  'updated_at': now,
+                },
+              ],
+              _ => const [],
+            };
+            return http.Response(jsonEncode(rows), 200, request: request);
+          }),
+        );
+        await db.auth.recoverSession(
+          jsonEncode({
+            'access_token': 'token',
+            'token_type': 'bearer',
+            'user': {'id': 'me'},
+          }),
+        );
+        return db;
+      }))!;
+      final shown = ValueNotifier(true);
+      agents.clientForTest = client;
+      addTearDown(() async {
+        agents.clientForTest = null;
+        await agents.load();
+        agents.loaded = wasLoaded;
+        shown.dispose();
+        await client.dispose();
+      });
+      await pump(tester, 'en', AgentsScreen(shown: shown));
+      await tester.pump();
+      expect(agents.lineJoined('ready-shell'), isTrue);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      expect(agents.lineJoined('ready-shell'), isNull);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(agents.lineJoined('ready-shell'), isTrue);
+      shown.value = false;
+      await tester.pump();
+      expect(agents.lineJoined('ready-shell'), isNull);
+      shown.value = true;
+      await tester.pump();
+      await tester.pump();
+      expect(agents.lineJoined('ready-shell'), isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(agents.lineJoined('ready-shell'), isNull);
+    });
+
     testWidgets('checks a stale heartbeat before showing a chat as offline', (
       tester,
     ) async {

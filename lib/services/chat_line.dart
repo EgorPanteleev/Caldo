@@ -36,6 +36,16 @@ class ChatLine {
       ),
     );
     channel.onBroadcast(
+      event: 'out',
+      callback: (message) {
+        if (_terminals.isEmpty) return;
+        final piece = chatBroadcastPayload(message);
+        for (final output in _terminals.toList()) {
+          output(piece);
+        }
+      },
+    );
+    channel.onBroadcast(
       event: 'local_offer_v1',
       callback: (message) {
         unawaited(local.offer(chatBroadcastPayload(message)));
@@ -43,10 +53,24 @@ class ChatLine {
     );
   }
 
+  // A prepared shell can outlive several terminal views. Keep just one
+  // broadcast handler on the channel and detach each view on close.
+  final _terminals = <void Function(Map<String, dynamic>)>{};
+
+  void Function() terminal(void Function(Map<String, dynamic>) output) {
+    _terminals.add(output);
+    final detach = local.listen(output);
+    return () {
+      detach();
+      _terminals.remove(output);
+    };
+  }
+
   bool get sameAccount =>
       _owner != null && client.auth.currentUser?.id == _owner;
 
   void close() {
+    _terminals.clear();
     local.close();
     unawaited(client.removeChannel(channel));
   }

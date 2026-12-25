@@ -886,6 +886,7 @@ class ChatFamilyFold extends StatelessWidget {
 
 /// Adapts the visible family to themed rows for the lazy list.
 class AgentChatListRows {
+  final shells = <Chat>[];
   final items =
       <
         ({Chat chat, ChatFamilyLines lines, int descendants, Color? foldColour})
@@ -896,6 +897,7 @@ class AgentChatListRows {
     : indices = visible.indices {
     Color? colour;
     for (final row in visible.rows) {
+      if (row.item.agent == 'shell' && row.item.live) shells.add(row.item);
       if (row.depth == 0) colour = chatProjectColour(row.item);
       items.add((
         chat: row.item,
