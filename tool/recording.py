@@ -42,6 +42,12 @@ def clock(ms):
     return f"{int(s // 60)}:{s % 60:06.3f}"
 
 
+def slowest_stage(frame):
+    # A late start or queued raster can dwarf both drawing durations.
+    return max(frame["build"], frame["raster"],
+               frame.get("vsyncOverhead", 0), frame.get("rasterWait", 0))
+
+
 def describe(e):
     k = e["k"]
     rest = {key: v for key, v in e.items() if key not in ("t", "k")}
@@ -173,7 +179,7 @@ def main():
         over = [f for f in frames if max(f["build"], f["raster"]) > budget]
         print(f"— frames — {len(frames)} drawn, {len(over)} over {budget:.1f}ms "
               f"({100 * len(over) / len(frames):.1f}%)")
-        worst = sorted(frames, key=lambda f: -max(f["build"], f["raster"]))[:12]
+        worst = sorted(frames, key=slowest_stage, reverse=True)[:12]
         for f in sorted(worst, key=lambda f: f["t"]):
             waits = (f"  vsync wait {f['vsyncOverhead']:5.1f}  raster wait {f['rasterWait']:5.1f}"
                      if "vsyncOverhead" in f and "rasterWait" in f else "")
@@ -190,7 +196,7 @@ def main():
 
     shots = list(args.frames)
     if args.slow and frames:
-        worst = sorted(frames, key=lambda f: -max(f["build"], f["raster"]))[: args.slow]
+        worst = sorted(frames, key=slowest_stage, reverse=True)[: args.slow]
         shots += [f["t"] / 1000 for f in worst]
     if shots:
         if not os.path.exists(video):

@@ -134,8 +134,9 @@ class Recording {
   /// loses a second at most.
   RandomAccessFile? _file;
   final _pending = StringBuffer();
-  final _perf = PerfReadings();
-  Timer? _second;
+  StreamSubscription<Map<String, Object?>>? _readings;
+  Future<void> _writes = Future.value();
+  int _lastSignal = 0;
   AppLifecycleListener? _life;
   _Insets? _insets;
   FlutterExceptionHandler? _errorsBefore;
@@ -223,6 +224,7 @@ class Recording {
   }
 
   Future<void> _open(Map<String, Object?> started) async {
+    _lastSignal = 0;
     _startUs = (started['startedUs']! as num).toInt();
     _stopUs = null;
     final video = started['path']! as String;
@@ -272,12 +274,10 @@ class Recording {
 
     _tellOfFrames();
     SchedulerBinding.instance.addTimingsCallback(_frames);
-    _perf.start();
-    _second = Timer.periodic(const Duration(seconds: 1), (_) async {
+    _readings = PerfReadings.log.listen((reading) {
       _writeRenderSettings();
-      _flush();
-      final reading = await _perf.read();
       _write('perf', reading);
+      _flush();
     });
     _life = AppLifecycleListener(
       onStateChange: (state) {
@@ -330,8 +330,8 @@ class Recording {
     });
   }
 
-  /// Tells Android each frame Dart draws while recording, which is when
-  /// it copies the surface: nothing is copied while nothing changes. A
+  /// Android follows a signal for 80 ms. A short pulse during motion
+  /// keeps capture active without crossing the channel at display Hz. A
   /// persistent callback asks for no frame of its own, but can't be taken
   /// off again, so there is one for the app's life.
   static bool _telling = false;
@@ -341,6 +341,9 @@ class Recording {
     _telling = true;
     SchedulerBinding.instance.addPersistentFrameCallback((_) {
       if (!instance.on.value) return;
+      final now = Timeline.now;
+      if (now - instance._lastSignal < 32000) return;
+      instance._lastSignal = now;
       _channel.invokeMethod<void>('drew').catchError((_) {});
     });
   }
@@ -350,8 +353,7 @@ class Recording {
     _stopUs = Timeline.now;
     _write('stop', {'video': video != null});
     on.value = false;
-    _second?.cancel();
-    _perf.stop();
+    _readings?.cancel();
     _life?.dispose();
     _insets?.detach();
     FlutterError.onError = _errorsBefore;
@@ -360,8 +362,10 @@ class Recording {
     await Future<void>.delayed(const Duration(milliseconds: 1500));
     SchedulerBinding.instance.removeTimingsCallback(_frames);
     _flush();
-    _file?.closeSync();
+    final file = _file;
     _file = null;
+    await _writes;
+    await file?.close();
     _writing = null;
     final recordings = await look();
     final saved = recordings.where((r) => r.video == video).firstOrNull;
@@ -401,12 +405,15 @@ class Recording {
   void _flush() {
     final file = _file;
     if (file == null || _pending.isEmpty) return;
-    try {
-      file.writeStringSync(_pending.toString());
-    } on FileSystemException {
-      // Out of room: the video goes on without the log.
-    }
+    final batch = _pending.toString();
     _pending.clear();
+    _writes = _writes.then((_) async {
+      try {
+        await file.writeString(batch);
+      } on FileSystemException {
+        // Out of room: the video goes on without the log.
+      }
+    });
   }
 
   /// One pointer event, from the overlay over the whole app.

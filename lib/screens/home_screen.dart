@@ -774,13 +774,20 @@ class _HomeScreenState extends State<HomeScreen>
         // it on its own.
         if (!didPop && !Selection.anyActive) _select(home);
       },
-      child: AppScaffold(
-        backgroundColor: p.bg,
-        // Each screen decides for itself what the keyboard does to it. Resize
-        // here and the shell shortens all of them before any of them is asked.
-        resizeToAvoidBottomInset: false,
-        body: screen,
-      ),
+      // Every phone tab already paints an opaque Screens surface all
+      // the way under the gesture area. Keep the shell's texture only
+      // where a banner or a side inset can expose it.
+      child: offerFullScreen || MediaQuery.paddingOf(context).horizontal > 0
+          ? AppScaffold(
+              backgroundColor: p.bg,
+              resizeToAvoidBottomInset: false,
+              body: screen,
+            )
+          : Scaffold(
+              backgroundColor: Colors.transparent,
+              resizeToAvoidBottomInset: false,
+              body: screen,
+            ),
     );
   }
 

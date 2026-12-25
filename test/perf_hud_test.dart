@@ -20,9 +20,13 @@ FrameTiming frame(int ui, int raster) => FrameTiming(
 // Exercise unavailable system readings without real filesystem I/O on the
 // widget test clock.
 final class _NoSystemFiles extends IOOverrides {
+  int processReads = 0;
+
   @override
-  File createFile(String path) =>
-      throw FileSystemException('Unavailable', path);
+  File createFile(String path) {
+    if (path == '/proc/self/stat') processReads++;
+    throw FileSystemException('Unavailable', path);
+  }
 
   @override
   Directory createDirectory(String path) =>
@@ -89,6 +93,37 @@ void main() {
     expect(fps, findsNothing);
     expect(plots, findsNothing);
     expect(find.textContaining('CPU'), findsNothing);
+  });
+
+  testWidgets('monitor and recording share one probe until both stop', (
+    tester,
+  ) async {
+    final files = _NoSystemFiles();
+    PerfHud.shown.value = true;
+    await tester.runAsync(() => Tweaks.instance.setOn(true));
+    await tester.pumpWidget(app);
+    final log = <Map<String, Object?>>[];
+    final capture = PerfReadings.log.listen(log.add);
+    addTearDown(capture.cancel);
+    Future<void> tick() async {
+      IOOverrides.global = files;
+      try {
+        await tester.pump(const Duration(seconds: 1));
+      } finally {
+        IOOverrides.global = null;
+      }
+    }
+
+    await tick();
+    expect(files.processReads, 1);
+    expect(log, hasLength(1));
+    PerfHud.shown.value = false;
+    await tester.pump();
+    await tick();
+    expect(log, hasLength(2));
+    capture.cancel();
+    await tick();
+    expect(files.processReads, 2);
   });
 
   testWidgets('drag, collapse and resize stay inside the usable screen', (

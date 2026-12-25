@@ -373,12 +373,16 @@ class TalkFeed extends ChangeNotifier {
   Future<void> _readCachedHistory({ChatItem? before}) async {
     _readingCache = true;
     final serverCursor = _before;
+    final entrance = _showHistoryAfter;
     final saved = await _disk!.readItems(
       _cacheOwner!,
       chat,
       before: before,
       limit: _recentCount,
     );
+    // The disk page can beat the network by a full slide. Hold its
+    // layout too, rechecking live rows and server coverage on arrival.
+    if (entrance != null) await entrance;
     _readingCache = false;
     if (_closed || !_canCache || _before != serverCursor || _historyComplete) {
       return;

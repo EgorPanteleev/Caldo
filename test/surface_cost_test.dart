@@ -496,7 +496,7 @@ void main() {
     expect(filters.last.backdropGroupKey, isNull);
   });
 
-  testWidgets('Midnight Glass paints the wide track tint over a plain blur', (
+  testWidgets('Midnight Glass paints phone and wide tracks over a plain blur', (
     tester,
   ) async {
     final look = LookPreset.builtIn
@@ -527,7 +527,7 @@ void main() {
         isIn([
           for (var i = 0; i < 8; i++)
             Effects.stages(
-              wide ? [plainBlur] : run,
+              [plainBlur],
               ratio: ratio,
               blurShare: Effects.apart(i),
             ).single,

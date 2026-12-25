@@ -36,16 +36,40 @@ class PerfHud extends StatelessWidget {
   }
 }
 
-/// The HUD's numbers without the HUD, for a recording's log
-/// (`services/recording.dart`): read once a second as the HUD reads them.
-class PerfReadings {
-  final _probe = _Probe();
+/// One set of /proc and GPU reads even when recording with the HUD open.
+/// Dropping the last subscription discards that session's frame history.
+abstract final class PerfReadings {
+  static final _samples = StreamController<_Reading>.broadcast(
+    onListen: _start,
+    onCancel: _stop,
+  );
+  static Timer? _timer;
+  static _Probe? _probe;
 
-  void start() => _probe.start();
+  static Stream<Map<String, Object?>> get log =>
+      _samples.stream.map((reading) => reading.toJson());
 
-  void stop() => _probe.stop();
+  static void _start() {
+    final probe = _probe = _Probe()..start();
+    var busy = false;
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) async {
+      if (busy) return;
+      busy = true;
+      try {
+        final reading = await probe.read();
+        if (probe == _probe) _samples.add(reading);
+      } finally {
+        busy = false;
+      }
+    });
+  }
 
-  Future<Map<String, Object?>> read() async => (await _probe.read()).toJson();
+  static void _stop() {
+    _timer?.cancel();
+    _timer = null;
+    _probe?.stop();
+    _probe = null;
+  }
 }
 
 class _Hud extends StatefulWidget {
@@ -56,8 +80,7 @@ class _Hud extends StatefulWidget {
 }
 
 class _HudState extends State<_Hud> {
-  final _probe = _Probe();
-  late final Timer _timer;
+  late final StreamSubscription<_Reading> _subscription;
   _Reading? _reading;
 
   bool _collapsed = false;
@@ -67,19 +90,14 @@ class _HudState extends State<_Hud> {
   @override
   void initState() {
     super.initState();
-    _probe.start();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _read());
-  }
-
-  Future<void> _read() async {
-    final reading = await _probe.read();
-    if (mounted) setState(() => _reading = reading);
+    _subscription = PerfReadings._samples.stream.listen((reading) {
+      setState(() => _reading = reading);
+    });
   }
 
   @override
   void dispose() {
-    _timer.cancel();
-    _probe.stop();
+    _subscription.cancel();
     super.dispose();
   }
 

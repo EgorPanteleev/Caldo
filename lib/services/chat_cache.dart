@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:caldo_worker/caldo_chat.dart' show ChatItem, ChatTranscript;
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:pointycastle/digests/sha256.dart';
@@ -136,7 +137,7 @@ class ChatHistoryCache {
         where: 'owner = ?',
         whereArgs: [owner],
       );
-      return _decode(rows, (row) => row);
+      return _decode(rows.map((row) => row['data']), (row) => row);
     });
   }
 
@@ -164,20 +165,29 @@ class ChatHistoryCache {
         orderBy: 'seq DESC, id DESC',
         limit: limit,
       );
-      return _decode(rows.reversed, ChatItem.fromJson);
+      // A single tool result can outweigh the whole page of text. Keep
+      // large JSON parses off the UI isolate during navigation and scroll.
+      final data = [for (final row in rows.reversed) row['data']];
+      final size = data.whereType<String>().fold<int>(
+        0,
+        (n, s) => n + s.length,
+      );
+      if (size >= 64 * 1024) return compute(_decodeItems, data);
+      return _decodeItems(data);
     });
   }
 
-  List<T> _decode<T>(
-    Iterable<Map<String, Object?>> rows,
+  static List<ChatItem> _decodeItems(List<Object?> data) =>
+      _decode(data, ChatItem.fromJson);
+
+  static List<T> _decode<T>(
+    Iterable<Object?> rows,
     T Function(Map<String, dynamic>) read,
   ) {
     final result = <T>[];
     for (final row in rows) {
       try {
-        result.add(
-          read(jsonDecode(row['data'] as String) as Map<String, dynamic>),
-        );
+        result.add(read(jsonDecode(row as String) as Map<String, dynamic>));
       } on FormatException {
         continue;
       } on TypeError {
