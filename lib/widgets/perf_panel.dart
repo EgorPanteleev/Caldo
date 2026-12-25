@@ -1,6 +1,6 @@
 part of 'perf_hud.dart';
 
-/// Clamp after layout, including when a switch, the keyboard or a window
+/// Clamp after layout, including when collapsing, the keyboard or a window
 /// resize changes the room the panel needs.
 class _Placement extends SingleChildLayoutDelegate {
   final Offset? at;
@@ -25,15 +25,11 @@ class _Placement extends SingleChildLayoutDelegate {
 class _Panel extends StatelessWidget {
   final _Reading? reading;
   final double hz;
-  final bool numbers;
-  final bool graphs;
   final bool collapsed;
 
   const _Panel({
     required this.reading,
     required this.hz,
-    required this.numbers,
-    required this.graphs,
     required this.collapsed,
   });
 
@@ -55,7 +51,6 @@ class _Panel extends StatelessWidget {
       padding: const EdgeInsets.only(top: 5, bottom: 4),
       child: Row(
         children: [
-          if (!graphs) const Text('Total  ', style: _label),
           Expanded(
             child: CustomPaint(
               size: const Size.fromHeight(32),
@@ -136,16 +131,11 @@ class _Panel extends StatelessWidget {
             if (!collapsed) ...[
               const Divider(height: 12, thickness: 1, color: _rule),
               timing('UI', _mint, f?.buildAvg, f?.buildMax),
-              if (graphs) graph(_mint, (t) => t.buildDuration),
+              graph(_mint, (t) => t.buildDuration),
               timing('Raster', _blue, f?.rasterAvg, f?.rasterMax),
-              if (graphs)
-                graph(_blue, (t) => t.rasterDuration)
-              else
-                graph(_muted, (t) => t.totalSpan),
-              if (numbers) ...[
-                const Divider(height: 14, thickness: 1, color: _rule),
-                _resources(r),
-              ],
+              graph(_blue, (t) => t.rasterDuration),
+              const Divider(height: 14, thickness: 1, color: _rule),
+              _resources(r),
             ],
           ],
         ),

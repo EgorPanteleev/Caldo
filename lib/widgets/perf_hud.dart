@@ -10,26 +10,13 @@ import 'frame_graph.dart';
 
 part 'perf_panel.dart';
 
-/// Settings › Debug's numbers on how hard the app is working: frames a
-/// second against the display's rate, how long frames take to build and to
-/// raster, the CPU the process and its two busiest threads use, memory, and
-/// the GPU's load where the system lets an app read it.
-///
-/// Measured on a release build these are the real thing; a debug build
-/// draws at half rate here and its numbers say nothing. Read once a second
-/// and drawn once a second, so with nothing else moving the HUD's own frame
-/// is the one frame a second it shows. Not stored, like the keyboard's
-/// numbers: on until the app is closed. Part of Debug mode: while it is
-/// off neither switch does anything, though each keeps where it was.
+/// Settings › Debug's performance monitor. Sample and draw once a second
+/// so the panel itself only asks for one frame per second while idle.
 class PerfHud extends StatelessWidget {
-  /// Whether the numbers are on screen.
+  /// Keep the switch for this session, even while Debug mode is off.
   static final shown = ValueNotifier<bool>(false);
 
-  /// Whether to plot UI and raster times separately.
-  static final graphs = ValueNotifier<bool>(false);
-
-  /// Whether the graphs are drawn: switched on, and Debug mode on.
-  static bool get graphsDrawn => graphs.value && Tweaks.instance.on;
+  static bool get visible => shown.value && Tweaks.instance.on;
 
   final Widget child;
 
@@ -37,17 +24,13 @@ class PerfHud extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Always the same Stack, so switching the numbers on or off never
+    // Always the same Stack, so switching the monitor on or off never
     // remounts the app beneath them.
     return ListenableBuilder(
-      listenable: Listenable.merge([shown, graphs, Tweaks.instance]),
+      listenable: Listenable.merge([shown, Tweaks.instance]),
       builder: (context, _) => Stack(
         fit: StackFit.expand,
-        children: [
-          child,
-          if (graphsDrawn || (shown.value && Tweaks.instance.on))
-            _Hud(numbers: shown.value, graphs: graphsDrawn),
-        ],
+        children: [child, if (visible) const _Hud()],
       ),
     );
   }
@@ -66,10 +49,7 @@ class PerfReadings {
 }
 
 class _Hud extends StatefulWidget {
-  final bool numbers;
-  final bool graphs;
-
-  const _Hud({required this.numbers, required this.graphs});
+  const _Hud();
 
   @override
   State<_Hud> createState() => _HudState();
@@ -92,7 +72,7 @@ class _HudState extends State<_Hud> {
   }
 
   Future<void> _read() async {
-    final reading = await _probe.read(system: widget.numbers);
+    final reading = await _probe.read();
     if (mounted) setState(() => _reading = reading);
   }
 
@@ -133,8 +113,6 @@ class _HudState extends State<_Hud> {
                   child: _Panel(
                     reading: _reading,
                     hz: rate > 0 ? rate : 60,
-                    numbers: widget.numbers,
-                    graphs: widget.graphs,
                     collapsed: _collapsed,
                   ),
                 ),
@@ -294,14 +272,14 @@ class _Probe {
     _budgetMs = 1000 / (hz > 0 ? hz : 60);
   }
 
-  Future<_Reading> read({bool system = true}) async {
+  Future<_Reading> read() async {
     _updateBudget();
     final now = DateTime.now();
     _timings.removeWhere((e) => now.difference(e.$1) > _window);
     final fps = _frames - _framesSeen;
     _framesSeen = _frames;
 
-    final ticks = system ? await _readTicks() : null;
+    final ticks = await _readTicks();
     double? cpu, ui, raster;
     final last = _lastTicks, lastAt = _lastAt;
     if (ticks != null && last != null && lastAt != null) {
@@ -327,11 +305,11 @@ class _Probe {
       ui: ui,
       raster: raster,
       cores: Platform.numberOfProcessors,
-      gpu: system ? await _readGpu() : null,
-      rss: system ? ProcessInfo.currentRss : null,
-      available: system ? await _readAvailable() : null,
+      gpu: await _readGpu(),
+      rss: ProcessInfo.currentRss,
+      available: await _readAvailable(),
       threads: ticks?.threads,
-      temp: system ? await _readTemp() : null,
+      temp: await _readTemp(),
     );
   }
 

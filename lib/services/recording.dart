@@ -140,7 +140,7 @@ class Recording {
   _Insets? _insets;
   FlutterExceptionHandler? _errorsBefore;
   DebugPrintCallback? _printBefore;
-  ({Look look, double hz, bool numbers, bool graphs})? _renderSettings;
+  ({Look look, double hz, bool monitor})? _renderSettings;
 
   /// How long the recording has been going.
   Duration get elapsed =>
@@ -310,15 +310,15 @@ class Recording {
     final current = (
       look: Look.current,
       hz: view.display.refreshRate,
-      numbers: PerfHud.shown.value && Tweaks.instance.on,
-      graphs: PerfHud.graphsDrawn,
+      monitor: PerfHud.visible,
     );
     if (current == _renderSettings) return;
     _renderSettings = current;
     _write('render', {
       'hz': current.hz,
-      'numbers': current.numbers,
-      'graphs': current.graphs,
+      // Keep both fields for readers of earlier recording logs.
+      'numbers': current.monitor,
+      'graphs': current.monitor,
       'effects': {
         for (final surface in Surface.values)
           if (current.look.effectsOf(surface) case final effects

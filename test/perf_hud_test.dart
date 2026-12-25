@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:caldo/theme/tweaks.dart';
 import 'package:caldo/widgets/frame_graph.dart';
 import 'package:caldo/widgets/perf_hud.dart';
@@ -15,6 +17,18 @@ FrameTiming frame(int ui, int raster) => FrameTiming(
   rasterFinishWallTime: ui + raster,
 );
 
+// Exercise unavailable system readings without real filesystem I/O on the
+// widget test clock.
+final class _NoSystemFiles extends IOOverrides {
+  @override
+  File createFile(String path) =>
+      throw FileSystemException('Unavailable', path);
+
+  @override
+  Directory createDirectory(String path) =>
+      throw FileSystemException('Unavailable', path);
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -22,7 +36,6 @@ void main() {
   });
 
   tearDown(() {
-    PerfHud.graphs.value = false;
     PerfHud.shown.value = false;
     Tweaks.instance.clear();
   });
@@ -33,52 +46,50 @@ void main() {
   final fps = find.text(' FPS');
   const app = MaterialApp(home: PerfHud(child: SizedBox.expand()));
 
-  testWidgets(
-    'one panel keeps separate histories and counts slow frames once',
-    (tester) async {
-      tester.view.display.refreshRate = 120;
-      addTearDown(tester.view.display.resetRefreshRate);
-      PerfHud.graphs.value = true;
-      await tester.pumpWidget(app);
-      expect(plots, findsNothing);
-      await tester.runAsync(() => Tweaks.instance.setOn(true));
-      await tester.pump();
+  testWidgets('one switch shows system readings and both frame histories', (
+    tester,
+  ) async {
+    tester.view.display.refreshRate = 120;
+    addTearDown(tester.view.display.resetRefreshRate);
+    PerfHud.shown.value = true;
+    await tester.pumpWidget(app);
+    expect(plots, findsNothing);
+    await tester.runAsync(() => Tweaks.instance.setOn(true));
+    await tester.pump();
 
-      tester.platformDispatcher.onReportTimings!([
-        for (var i = 0; i < FrameGraph.capacity; i++) frame(1000, 3000),
-        frame(9000, 11000),
-        frame(2000, 4000),
-      ]);
+    tester.platformDispatcher.onReportTimings!([
+      for (var i = 0; i < FrameGraph.capacity; i++) frame(1000, 3000),
+      frame(9000, 11000),
+      frame(2000, 4000),
+    ]);
+    IOOverrides.global = _NoSystemFiles();
+    try {
       await tester.pump(const Duration(seconds: 1));
-      await tester.pump();
-      expect(find.text('1 slow'), findsOneWidget);
-      expect(find.text('8.3 ms'), findsNWidgets(2));
-      expect(find.textContaining('CPU'), findsNothing);
-      final graphs = tester
-          .widgetList<CustomPaint>(plots)
-          .map((w) => w.painter as FrameGraph)
-          .toList();
-      expect(graphs, hasLength(2));
-      expect(graphs.first.samples, hasLength(FrameGraph.capacity));
-      expect(graphs.first.samples.sublist(FrameGraph.capacity - 2), [9, 2]);
-      expect(graphs.last.samples.sublist(FrameGraph.capacity - 2), [11, 4]);
+    } finally {
+      IOOverrides.global = null;
+    }
+    await tester.pump();
+    expect(find.text('1 slow'), findsOneWidget);
+    expect(find.text('8.3 ms'), findsNWidgets(2));
+    expect(fps, findsOneWidget);
+    for (final label in ['CPU', 'GPU', 'RAM']) {
+      expect(find.textContaining(label), findsOneWidget);
+    }
+    final graphs = tester
+        .widgetList<CustomPaint>(plots)
+        .map((w) => w.painter as FrameGraph)
+        .toList();
+    expect(graphs, hasLength(2));
+    expect(graphs.first.samples, hasLength(FrameGraph.capacity));
+    expect(graphs.first.samples.sublist(FrameGraph.capacity - 2), [9, 2]);
+    expect(graphs.last.samples.sublist(FrameGraph.capacity - 2), [11, 4]);
 
-      PerfHud.shown.value = true;
-      await tester.pump();
-      expect(fps, findsOneWidget);
-      expect(find.textContaining('CPU'), findsOneWidget);
-      expect(plots, findsNWidgets(2));
-      PerfHud.graphs.value = false;
-      await tester.pump();
-      expect(
-        (tester.widget<CustomPaint>(plots).painter as FrameGraph).samples.last,
-        6,
-      );
-      PerfHud.shown.value = false;
-      await tester.pump();
-      expect(fps, findsNothing);
-    },
-  );
+    PerfHud.shown.value = false;
+    await tester.pump();
+    expect(fps, findsNothing);
+    expect(plots, findsNothing);
+    expect(find.textContaining('CPU'), findsNothing);
+  });
 
   testWidgets('drag, collapse and resize stay inside the usable screen', (
     tester,
@@ -87,7 +98,6 @@ void main() {
     tester.view.physicalSize = const Size(360, 780);
     tester.view.padding = const FakeViewPadding(top: 32, bottom: 20);
     addTearDown(tester.view.reset);
-    PerfHud.graphs.value = true;
     PerfHud.shown.value = true;
     await tester.runAsync(() => Tweaks.instance.setOn(true));
     await tester.pumpWidget(app);
