@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show GestureSettings;
 
 import 'package:caldo/l10n/strings.dart';
 import 'package:caldo/models/chat_quote.dart';
@@ -3894,6 +3895,89 @@ void main() {
         expect(quote.value, isNull);
         expect(draftOf(tester).text, 'Keep writing');
       }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a gradual left swipe tracks the finger at phone touch slop', (
+      tester,
+    ) async {
+      const id = 'gradual-swipe';
+      // At 3x density the route starts dragging after 8 logical pixels.
+      tester.view.gestureSettings = const GestureSettings(
+        physicalTouchSlop: 24,
+      );
+      const words = 'A message that wraps across several lines in the chat.';
+      await openBegun(
+        tester,
+        id: id,
+        items: [
+          {
+            'id': 'a1',
+            'seq': 1,
+            'kind': 'text',
+            'body': {'text': words},
+          },
+        ],
+      );
+      final quote = Agents.instance.replyDraftOf(id);
+      final message = saidInTalk(words);
+      final center = tester.getCenter(message);
+      final start = tester.getRect(message).topCenter + const Offset(0, 10);
+      final finger = await tester.startGesture(start);
+
+      Future<double> pull(double distance) async {
+        await finger.moveTo(start - Offset(distance, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+        return center.dx - tester.getCenter(message).dx;
+      }
+
+      expect(await pull(6), 0);
+      expect(await pull(11), closeTo(3, 0.1));
+      expect(await pull(26), closeTo(18, 0.1));
+      expect(await pull(42), greaterThan(30));
+      expect(tester.getCenter(find.byIcon(Icons.reply_rounded)).dy, start.dy);
+      expect(quote.value, isNull);
+      await finger.up();
+      await tester.pump();
+      expect(quote.value?.text, words);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(center.dx - tester.getCenter(message).dx, inExclusiveRange(0, 30));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.getCenter(message).dx, center.dx);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a short left flick replies but pulling back cancels', (
+      tester,
+    ) async {
+      const id = 'reply-flick';
+      await openBegun(tester, id: id, items: selectionRows);
+      final quote = Agents.instance.replyDraftOf(id);
+      final message = saidInTalk('First message');
+      final center = tester.getCenter(message);
+      final drag = await tester.startGesture(center);
+      await drag.moveBy(const Offset(-80, 0));
+      await tester.pump();
+      final first = tester.getCenter(message).dx;
+      await drag.moveBy(const Offset(-40, 0));
+      await tester.pump();
+      expect(first - tester.getCenter(message).dx, inExclusiveRange(0, 40));
+      await drag.moveTo(center - const Offset(12, 0));
+      await drag.up();
+      await tester.pump();
+      expect(quote.value, isNull);
+
+      final flick = await tester.startGesture(center);
+      for (var i = 1; i <= 4; i++) {
+        await flick.moveBy(
+          const Offset(-7, 1),
+          timeStamp: Duration(milliseconds: 8 * i),
+        );
+        await tester.pump(const Duration(milliseconds: 8));
+      }
+      await flick.up(timeStamp: const Duration(milliseconds: 40));
+      await tester.pump();
+      expect(quote.value?.text, 'First message');
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
