@@ -4486,6 +4486,52 @@ void main() {
     await drainDatabase(tester);
   });
 
+  testWidgets('a dismissed keyboard gives the Agents tabs and plus back', (
+    tester,
+  ) async {
+    final agents = Agents.instance
+      ..signedInForTest = true
+      ..workers = [
+        AgentWorker(
+          id: 'keyboard-worker',
+          name: 'Desk',
+          seenAt: DateTime.now(),
+          dirs: const [],
+          agents: const [AgentKind(id: 'codex', label: 'Codex')],
+        ),
+      ];
+    addTearDown(() {
+      KeyboardGap.instance.forget();
+      agents
+        ..signedInForTest = null
+        ..workers = const [];
+    });
+    await pumpScreen(tester, const HomeScreen(start: AppScreen.agents));
+    await tester.pump(const Duration(milliseconds: 250));
+    final tabs = find.byKey(tabBarKey).hitTestable();
+    final plus = find.byKey(barAddKey).hitTestable();
+    expect(tabs, findsOneWidget);
+    expect(plus, findsOneWidget);
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 720);
+    await tester.pump();
+    expect(tabs, findsNothing);
+    expect(plus, findsNothing);
+
+    KeyboardGap.instance.take({
+      'visible': false,
+      'sliding': false,
+      'reach': 0,
+      'ime': 0,
+      'below': 0,
+      'nav': 24,
+    });
+    await tester.pump();
+    expect(tabs, findsOneWidget);
+    expect(plus, findsOneWidget);
+    await drainDatabase(tester);
+  });
+
   for (final screen in [
     ...AppScreen.values.where((screen) => screen != AppScreen.agents),
     null, // Settings is always shown and cannot be the start screen.
