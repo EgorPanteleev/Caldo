@@ -11,6 +11,7 @@ import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
+import 'package:caldo/screens/agent_chat_widgets.dart' show ChatLogo;
 import 'package:caldo/screens/agents_screen.dart';
 import 'package:caldo/services/agents.dart';
 import 'package:caldo/services/attachments.dart';
@@ -429,6 +430,120 @@ void main() {
       expect(writes, hasLength(2));
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    for (final reduced in [false, true]) {
+      testWidgets('phone profile motion (reduced $reduced)', (tester) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(disableAnimations: reduced);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        final now = DateTime.now();
+        final agents = Agents.instance
+          ..signedInForTest = true
+          ..chats = [
+            Chat(
+              id: 'c',
+              title: 'Plan',
+              agent: 'codex',
+              workerId: 'w',
+              state: ChatState.finished,
+              updatedAt: now,
+              inChat: true,
+            ),
+          ]
+          ..workers = [
+            AgentWorker(
+              id: 'w',
+              name: 'Desk',
+              seenAt: now,
+              dirs: const [],
+              agents: const [
+                AgentKind(id: 'codex', label: 'Codex', settings: true),
+              ],
+            ),
+          ]
+          ..talksForTest = (id) => TalkFeed.held(id, const []);
+        addTearDown(() {
+          agents
+            ..signedInForTest = null
+            ..talksForTest = null
+            ..chats = const [];
+        });
+        await pump(tester, 'en', const ChatScreen(chat: 'c'));
+        final source = tester.getCenter(find.text('Plan'));
+        final profile = find.byType(ChatProfileScreen);
+        final s = S.forCode('en');
+
+        void checkFlight({bool scrolled = false}) {
+          final logo = find.byWidgetPredicate(
+            (w) => w is ChatLogo && w.size > 36 && w.size < 88,
+          );
+          final name = find.byWidgetPredicate(
+            (w) => w is Text && w.data == 'Plan' && w.style!.fontSize! > 16,
+          );
+          final info = find.byWidgetPredicate(
+            (w) =>
+                w is Text &&
+                w.textSpan?.toPlainText().contains('Codex') == true &&
+                w.style!.fontSize! > 12 &&
+                w.style!.fontSize! < 13.5,
+          );
+          if (reduced || scrolled) {
+            expect(logo, findsNothing);
+            expect(name, findsNothing);
+            expect(info, findsNothing);
+            return;
+          }
+          final title = tester.getRect(name);
+          expect(title.center.dy, greaterThan(source.dy));
+          expect(tester.getBottomLeft(logo).dy, lessThan(title.top));
+          expect(
+            tester.getTopLeft(info).dy,
+            greaterThanOrEqualTo(title.bottom),
+          );
+        }
+
+        final all = find.text(s.chatAllSettings);
+        for (final button in [
+          find.text('Plan'),
+          find.byTooltip(s.chatSettings),
+          all,
+        ]) {
+          if (button == all) {
+            await tester.tap(find.byIcon(Icons.expand_more_rounded));
+            await tester.pumpAndSettle();
+          }
+          await tester.tap(button);
+          await tester.pump();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 80));
+          checkFlight();
+          await tester.pumpAndSettle();
+          final editor = find.descendant(
+            of: profile,
+            matching: find.byType(TextField),
+          );
+          expect(
+            tester.widget<TextField>(editor.first).controller!.text,
+            'Plan',
+          );
+          // A scrolled profile closes without bringing the hidden header back.
+          final scrolled = button == all;
+          if (scrolled) {
+            await tester.drag(editor.first, const Offset(0, -180));
+            await tester.pumpAndSettle();
+          }
+          Navigator.of(tester.element(profile)).pop();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 80));
+          checkFlight(scrolled: scrolled);
+          await tester.pumpAndSettle();
+          expect(tester.getCenter(find.text('Plan')), source);
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
 
     testWidgets('a right swipe on a message goes back', (tester) async {
       final now = DateTime.now();

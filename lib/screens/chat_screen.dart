@@ -60,6 +60,7 @@ import 'chat_subscriptions.dart';
 import 'chat_terminal.dart';
 import 'new_chat_screen.dart';
 
+part 'chat_profile_motion.dart';
 part 'chat_settings.dart';
 
 /// One chat: Claude's or Codex's as a chat ([TalkView]), and beside it its
@@ -2782,14 +2783,17 @@ class _HeadName extends StatelessWidget {
           padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 16, 4),
           child: Row(
             children: [
-              ChatLogo(
-                chat: chat,
-                size: 36,
-                heard: heard,
-                ground: Island.colourOver(
-                  context,
-                  p.bg,
-                  surface: Surface.chatIslands,
+              _ProfilePart.logo.link(
+                chat,
+                ChatLogo(
+                  chat: chat,
+                  size: 36,
+                  heard: heard,
+                  ground: Island.colourOver(
+                    context,
+                    p.bg,
+                    surface: Surface.chatIslands,
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
@@ -2798,14 +2802,17 @@ class _HeadName extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      chat.name.isEmpty ? unnamedChatLabel(chat) : chat.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: p.text,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
+                    _ProfilePart.title.link(
+                      chat,
+                      Text(
+                        chat.name.isEmpty ? unnamedChatLabel(chat) : chat.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.text,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                     GestureDetector(
@@ -2815,27 +2822,37 @@ class _HeadName extends StatelessWidget {
                         chat.id,
                         () => onSettings(context),
                       ),
-                      child: Row(
-                        children: [
-                          Flexible(
-                            child: Text.rich(
-                              chatInfoLine(
-                                context,
-                                chat,
-                                status: status,
-                                heard: heard,
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: _ProfilePart.info.link(
+                          chat,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text.rich(
+                                  chatInfoLine(
+                                    context,
+                                    chat,
+                                    status: status,
+                                    heard: heard,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: p.muted,
+                                    fontSize: 12,
+                                  ),
+                                ),
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: p.muted, fontSize: 12),
-                            ),
+                              Icon(
+                                Icons.expand_more_rounded,
+                                size: 16,
+                                color: p.faint,
+                              ),
+                            ],
                           ),
-                          Icon(
-                            Icons.expand_more_rounded,
-                            size: 16,
-                            color: p.faint,
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ],
