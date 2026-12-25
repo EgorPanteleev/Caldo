@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import 'package:caldo_worker/models/task.dart';
@@ -54,19 +52,22 @@ class AgentChatRoute extends MaterialPageRoute<void> {
   Duration get transitionDuration =>
       paneRoot ? Duration.zero : super.transitionDuration;
 
-  NavigatorState? _swipeNavigator;
+  // Navigator.didStartUserGesture takes focus from the composer immediately.
+  // Keep the preview on this route until release actually pops it.
+  bool _swiping = false;
+
+  @override
+  bool get popGestureInProgress => _swiping || super.popGestureInProgress;
 
   // Keep the covered page in place so the swipe reveals it without a jump.
   @override
   bool canTransitionFrom(TransitionRoute<dynamic> previousRoute) => false;
 
   bool startSwipe() {
-    final nav = navigator!;
-    if (!isCurrent || nav.userGestureInProgress || !popGestureEnabled) {
+    if (!isCurrent || popGestureInProgress || !popGestureEnabled) {
       return false;
     }
-    _swipeNavigator = nav;
-    nav.didStartUserGesture();
+    _swiping = true;
     return true;
   }
 
@@ -75,13 +76,12 @@ class AgentChatRoute extends MaterialPageRoute<void> {
   }
 
   void endSwipe({required bool commit}) {
-    final nav = _swipeNavigator!;
     final slide = controller!;
     if (isCurrent &&
         commit &&
         !willHandlePopInternally &&
         popDisposition == RoutePopDisposition.pop) {
-      nav.pop();
+      navigator!.pop();
     }
     final restoring = isActive;
     final remaining = restoring ? 1 - slide.value : slide.value;
@@ -102,20 +102,9 @@ class AgentChatRoute extends MaterialPageRoute<void> {
   void _swipeSettled(AnimationStatus status) {
     if (status.isAnimating) return;
     controller!.removeStatusListener(_swipeSettled);
-    final nav = _swipeNavigator;
-    _swipeNavigator = null;
-    nav?.didStopUserGesture();
-  }
-
-  @override
-  void dispose() {
-    final nav = _swipeNavigator;
-    if (nav != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (nav.mounted) nav.didStopUserGesture();
-      });
-    }
-    super.dispose();
+    _swiping = false;
+    // A drag reversed all the way has no last animation frame to unblock taps.
+    if (isActive) changedInternalState();
   }
 }
 

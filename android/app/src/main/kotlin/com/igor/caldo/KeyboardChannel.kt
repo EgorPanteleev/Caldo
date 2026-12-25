@@ -8,6 +8,8 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
 import android.view.animation.AnimationUtils
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.annotation.RequiresApi
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
@@ -281,6 +283,11 @@ internal class KeyboardChannel(private val activity: Activity, private val carry
 
     private fun watchIme() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val back = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            KeyboardBack(activity.onBackInvokedDispatcher) {
+                activity.window.insetsController?.hide(WindowInsets.Type.ime())
+            }
+        } else null
         // Every frame of a slide. Attached to the decor view and passed on
         // through the subtree, so the engine's own inset handling runs
         // exactly as it did — this listens, it does not take over.
@@ -362,6 +369,9 @@ internal class KeyboardChannel(private val activity: Activity, private val carry
         // without animating at all. Not during a slide: the insets applied
         // then are where it will end, handed over before it starts.
         activity.window.decorView.setOnApplyWindowInsetsListener { view: View, insets: WindowInsets ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                back?.visible = insets.isVisible(WindowInsets.Type.ime())
+            }
             if (slides.isEmpty()) send(insets)
             view.onApplyWindowInsets(insets)
         }
@@ -384,4 +394,27 @@ internal class KeyboardChannel(private val activity: Activity, private val carry
         /** The keyboard's curve is sampled every 1/128 of its slide. */
         const val CURVE_STEPS = 128
     }
+}
+
+/** Take Back ahead of the IME's predictive slide only while the keys are up.
+ * A plain callback runs on commit, so cancelling never moves the keyboard. */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+internal class KeyboardBack(
+    private val dispatcher: OnBackInvokedDispatcher,
+    hide: () -> Unit,
+) {
+    private val callback = OnBackInvokedCallback { if (visible) hide() }
+
+    var visible = false
+        set(value) {
+            if (value == field) return
+            field = value
+            if (value) {
+                dispatcher.registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback,
+                )
+            } else {
+                dispatcher.unregisterOnBackInvokedCallback(callback)
+            }
+        }
 }

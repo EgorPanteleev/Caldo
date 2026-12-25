@@ -22,12 +22,15 @@ class PageSlide extends PageTransitionsBuilder {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) => _Slide(
-    animation: animation,
-    secondaryAnimation: secondaryAnimation,
-    linear: route.navigator?.userGestureInProgress ?? false,
-    child: child,
-  );
+  ) {
+    final dragging = route.navigator != null && route.popGestureInProgress;
+    return _Slide(
+      animation: animation,
+      secondaryAnimation: secondaryAnimation,
+      linear: dragging,
+      child: IgnorePointer(ignoring: dragging, child: child),
+    );
+  }
 
   /// For every platform.
   static final theme = PageTransitionsTheme(
