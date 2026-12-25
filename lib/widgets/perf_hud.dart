@@ -87,16 +87,28 @@ class _HudState extends State<_Hud> {
   Offset? _at;
   final _box = GlobalKey();
 
+  // A repaint boundary retains drawing commands. Keep the pixels too,
+  // so a scroll doesn't rasterize both plots and all the labels at 120 Hz.
+  final _snapshot = SnapshotController(allowSnapshotting: true);
+
   @override
   void initState() {
     super.initState();
     _subscription = PerfReadings._samples.stream.listen((reading) {
+      _snapshot.clear();
       setState(() => _reading = reading);
     });
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _snapshot.clear();
+  }
+
+  @override
   void dispose() {
+    _snapshot.dispose();
     _subscription.cancel();
     super.dispose();
   }
@@ -124,14 +136,18 @@ class _HudState extends State<_Hud> {
             },
             child: RepaintBoundary(
               key: _box,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: _Panel(
-                    reading: _reading,
-                    hz: rate > 0 ? rate : 60,
-                    collapsed: _collapsed,
+              child: SnapshotWidget(
+                controller: _snapshot,
+                autoresize: true,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: _Panel(
+                      reading: _reading,
+                      hz: rate > 0 ? rate : 60,
+                      collapsed: _collapsed,
+                    ),
                   ),
                 ),
               ),

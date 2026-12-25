@@ -107,13 +107,6 @@ class _Panel extends StatelessWidget {
         color: const Color(0xFF151B26),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: _rule),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x33000000),
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
       ),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       child: DefaultTextStyle(

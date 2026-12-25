@@ -277,16 +277,22 @@ void main() {
     await drain(tester);
   });
 
-  testWidgets('the glass tab bar samples both pages during a tab slide', (
-    tester,
-  ) async {
-    Look.current = Look.defaults
-        .withEffects(Surface.head, [Effect(EffectKind.blur)])
-        .withEffects(Surface.bar, [Effect(EffectKind.blur)]);
+  void seedAgents() {
     final now = DateTime.now();
     final agents = Agents.instance
       ..signedInForTest = true
       ..loaded = true
+      ..projects = const [AgentProject(id: 'project', name: 'Caldo')]
+      ..talksForTest = ((id) => TalkFeed.held(id, [
+        for (var i = 0; i < 30; i++)
+          ChatItem(
+            id: 'item-$i',
+            seq: i + 1,
+            kind: 'text',
+            body: {'text': 'A message to scroll past. $i'},
+            at: now,
+          ),
+      ]))
       ..workers = [
         AgentWorker(
           id: 'desk',
@@ -312,10 +318,72 @@ void main() {
       agents
         ..signedInForTest = null
         ..loaded = false
+        ..projects = const []
+        ..talksForTest = null
         ..workers = const []
         ..chats = const [];
     });
+  }
 
+  for (final name in ['Dark', 'Dark Frost', 'Midnight Glass']) {
+    testWidgets('$name limits backdrop copies while scrolling Agents', (
+      tester,
+    ) async {
+      Look.current = LookPreset.builtIn.singleWhere((p) => p.name == name).look;
+      seedAgents();
+      await pumpHome(tester);
+      await open(tester, 'Agents');
+      await tester.pumpAndSettle();
+      expect(find.text('Caldo'), findsWidgets);
+      for (final frame in await scrolled(tester)) {
+        if (name == 'Dark') {
+          expect(frame.backdrops, isEmpty);
+        } else {
+          expect(frame.backdrops, hasLength(4));
+          final copies = frame.backdrops.map((b) => b.backdropKey).toSet();
+          expect(copies, hasLength(1));
+          expect(copies.single, isNotNull);
+        }
+      }
+      await tester.tapAt(const Offset(195, 384));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final snapshots = find.descendant(
+        of: find.byType(ChatScreen),
+        matching: find.byType(SnapshotWidget),
+      );
+      expect(find.byType(ChatScreen), findsOneWidget);
+      if (name == 'Dark') {
+        expect(snapshots, findsNothing);
+      } else {
+        expect(
+          tester.widget<SnapshotWidget>(snapshots).controller.allowSnapshotting,
+          isTrue,
+        );
+      }
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
+      if (name == 'Dark') {
+        expect(_costOf(tester).backdrops, isEmpty);
+      } else {
+        expect(
+          tester.widget<SnapshotWidget>(snapshots).controller.allowSnapshotting,
+          isFalse,
+        );
+        expect(_costOf(tester).backdrops, isNotEmpty);
+      }
+      await drain(tester);
+    });
+  }
+
+  testWidgets('the glass tab bar samples both pages during a tab slide', (
+    tester,
+  ) async {
+    Look.current = Look.defaults
+        .withEffects(Surface.head, [Effect(EffectKind.blur)])
+        .withEffects(Surface.islands, [Effect(EffectKind.blur)])
+        .withEffects(Surface.bar, [Effect(EffectKind.blur)]);
+    seedAgents();
     await pumpHome(tester);
     final bar = find.byKey(tabBarKey);
     final agentsPage = find.byType(AgentsScreen);
@@ -329,7 +397,11 @@ void main() {
         .toSet();
     Future<void> scroll(Finder page, double pixels) async {
       final list = find.descendant(of: page, matching: find.byType(Scrollable));
-      tester.state<ScrollableState>(list).position.jumpTo(pixels);
+      final positions = tester.stateList<ScrollableState>(list);
+      positions
+          .singleWhere((s) => s.axisDirection == AxisDirection.down)
+          .position
+          .jumpTo(pixels);
       await tester.pumpAndSettle();
     }
 

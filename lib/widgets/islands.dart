@@ -243,10 +243,14 @@ class _IslandTrackState extends State<_IslandTrack>
         if (_to != null)
           ListenableBuilder(
             listenable: Listenable.merge([_slide, _scroll]),
-            child: const IgnorePointer(
-              child: PillSurface(
-                surface: Surface.islandSelection,
-                child: SizedBox.expand(),
+            // The selection overlaps the track. Read the finished track,
+            // even when it shares its own backdrop with the shell.
+            child: BackdropGroup(
+              child: const IgnorePointer(
+                child: PillSurface(
+                  surface: Surface.islandSelection,
+                  child: SizedBox.expand(),
+                ),
               ),
             ),
             builder: (_, child) => Positioned.fromRect(

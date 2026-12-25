@@ -250,8 +250,8 @@ class _FadingBlurState extends State<FadingBlur> {
 }
 
 /// The backdrop the shell's own glass reads ([sharingCopy]). At rest the
-/// head, tab bar and plus share it. Sliding pages give their heads their
-/// own copies so the bar reads the scene after all the pages have painted.
+/// head, project track, tab bar and plus share it. Sliding pages give
+/// their heads their own copies so the bar reads the finished scene.
 /// Each copy is the screen drawn so far set aside and drawn back, and on
 /// a phone's GPU each was a quarter of what a frame cost.
 ///
@@ -272,7 +272,7 @@ class ShellCopy extends InheritedWidget {
 }
 
 /// [child]'s blurs reading one copy of the screen between them: the
-/// shell's, for its head, bar and plus, which alone may call this inside
+/// shell's, for its head, bar and plus, which may call this inside
 /// it ([ShellCopy]); else the group's they already stand in, if any, or
 /// one of their own.
 Widget sharingCopy(BuildContext context, Widget child) {

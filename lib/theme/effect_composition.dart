@@ -293,8 +293,25 @@ abstract final class EffectComposition {
     List<Effect> effects,
     Color own, {
     required bool opaqueBackdrop,
+    bool lensReady = false,
   }) {
     final (:run, :over) = laidOver(effects);
+    if (opaqueBackdrop &&
+        lensReady &&
+        run.length == 2 &&
+        _laidOver(run.first) &&
+        run.last.kind == EffectKind.refraction &&
+        run.last.number('blurRadius') > 0 &&
+        run.last.number('tint') == 0 &&
+        hasShaderWork(run.last)) {
+      // A constant tint commutes with the Gaussian and lens sampling.
+      // Let the lens apply it before lighting, saving a full-size colour
+      // filter ahead of each chat island's blur.
+      final lens = run.last
+          .withValue('tint', 1.0)
+          .withValue('tintColour', run.first['colour']);
+      return (run: [lens], over: [...over, if (own.a > 0) own]);
+    }
     if (opaqueBackdrop && run.isNotEmpty && run.last.kind == EffectKind.blur) {
       final blur = run.last;
       final brightness = blur.number('brightness');

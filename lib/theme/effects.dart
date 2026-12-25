@@ -417,6 +417,8 @@ abstract final class Effects {
       rest,
       tile == null ? colour : const Color(0x00000000),
       opaqueBackdrop: opaqueBackdrop,
+      lensReady:
+          at != null && _programs.containsKey(EffectKind.refraction.shader),
     );
     return (
       stages: stages(run, ratio: ratio, blurShare: blurShare, at: at),
