@@ -556,13 +556,13 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         ),
       ),
       const SizedBox(height: 14),
-      _ProfilePart.title.link(
-        chat,
-        Focus(
-          onFocusChange: (on) {
-            if (!on) unawaited(_apply());
-          },
-          child: TextField(
+      Focus(
+        onFocusChange: (on) {
+          if (!on) unawaited(_apply());
+        },
+        child: _ProfilePart.title.link(
+          chat,
+          TextField(
             controller: _title,
             textAlign: TextAlign.center,
             minLines: 1,
@@ -590,9 +590,8 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
               ),
             ),
           ),
+          profile: true,
         ),
-        profile: true,
-        editor: _title,
       ),
       const SizedBox(height: 6),
       _ProfilePart.info.link(
