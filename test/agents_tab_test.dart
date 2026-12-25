@@ -1543,6 +1543,14 @@ void main() {
       expect(tool.body, {'name': 'Shell', 'done': true, 'output': 'Finished'});
     });
 
+    final messageBarSurface = find.byWidgetPredicate(
+      (w) => w is SurfaceBox && w.surface == Surface.messageBar,
+    );
+    final messageBarFilters = find.descendant(
+      of: messageBarSurface,
+      matching: find.byType(BackdropFilter),
+    );
+
     testWidgets('the chat fades behind its floating islands and message field', (
       tester,
     ) async {
@@ -1649,10 +1657,8 @@ void main() {
       final fieldBounds = tester.getRect(field);
       expect(fieldBounds.bottom, lessThan(bottom - 24));
       // The selected tint is fully opaque, so no blur can show through.
-      expect(
-        find.ancestor(of: field, matching: find.byType(BackdropFilter)),
-        findsNothing,
-      );
+      expect(messageBarSurface, findsOneWidget);
+      expect(messageBarFilters, findsNothing);
 
       final topFade = find.byWidgetPredicate((w) => w is EdgeFade && w.atTop);
       final bottomFade = find.byWidgetPredicate(
@@ -4674,10 +4680,8 @@ void main() {
 
       await open(ids.first);
       // Frosted as built, by a frost that reads nothing of the screen.
-      expect(
-        find.ancestor(of: field, matching: find.byType(BackdropFilter)),
-        findsNothing,
-      );
+      expect(messageBarSurface, findsOneWidget);
+      expect(messageBarFilters, findsNothing);
       await tester.enterText(field, 'first line\nsecond line  ');
       await leave();
       await open(ids.last);
@@ -4743,11 +4747,6 @@ void main() {
         agents.chats = previous;
         Look.current = Look.defaults;
       });
-      final frosted = find.ancestor(
-        of: find.byType(TextField),
-        matching: find.byType(BackdropFilter),
-      );
-
       const fieldColour = Color(0xFF556015);
       const messageColour = Color(0xFF25405C);
       final fields = Look.defaults
@@ -4755,19 +4754,13 @@ void main() {
           .withEffects(Surface.field, const []);
       Look.current = fields;
       await pump(tester, 'en', const ChatScreen(chat: id));
-      expect(frosted, findsNothing);
-      final composer = find
-          .ancestor(
-            of: find.byType(TextField),
-            matching: find.byWidgetPredicate(
-              (w) => w is SurfaceBox && w.surface == Surface.messageBar,
-            ),
-          )
-          .first;
+      expect(messageBarFilters, findsNothing);
       SurfaceDrawn drawn() => SurfaceBox.drawnOf(
-        tester.element(composer),
+        tester.element(messageBarSurface),
         Surface.messageBar,
-        frostOnGround: tester.widget<SurfaceBox>(composer).frostOnGround,
+        frostOnGround: tester
+            .widget<SurfaceBox>(messageBarSurface)
+            .frostOnGround,
       );
       expect(drawn().glass, isFalse);
       expect(drawn().effects, Surface.messageBar.stock);
@@ -4791,7 +4784,7 @@ void main() {
       ]) {
         Look.current = Look.fromStorage(kept);
         await pump(tester, 'en', const ChatScreen(chat: id));
-        expect(frosted, findsNothing, reason: kept);
+        expect(messageBarFilters, findsNothing, reason: kept);
         expect(drawn().effects, isEmpty, reason: kept);
         await tester.pumpWidget(const SizedBox.shrink());
       }
@@ -4803,7 +4796,7 @@ void main() {
         '[{"kind":"blur","radius":12}]}],"uses":{"field":1}}',
       );
       await pump(tester, 'en', const ChatScreen(chat: id));
-      expect(frosted, findsNothing);
+      expect(messageBarFilters, findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 

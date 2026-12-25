@@ -90,14 +90,13 @@ class ChatComposer extends StatelessWidget {
     this.onUnattach,
   });
 
+  static const phoneHeight = 40.0;
   static const _buttonSize = 48.0;
+  static const _phoneInset = (_buttonSize - phoneHeight) / 2;
   static const _inset = 3.0;
   static const _top = 2.0;
-  EdgeInsets get _textPadding => flush
-      ? EdgeInsets.fromLTRB(onAttach == null ? 16 : 4, 11, 6, 11)
-      : const EdgeInsets.fromLTRB(16, 14, 6, 14);
 
-  bool _canExpand(BuildContext context, TextStyle style, double fieldWidth) {
+  bool _canExpand(BuildContext context, TextStyle style, double textWidth) {
     if (controller.text.isEmpty) return false;
     final painter = TextPainter(
       text: TextSpan(text: controller.text, style: style),
@@ -107,12 +106,7 @@ class ChatComposer extends StatelessWidget {
       maxLines: 3,
     );
     // The editable keeps a 2pt cursor and a 1pt gap at the end of a line.
-    painter.layout(
-      maxWidth: (fieldWidth - _textPadding.horizontal - 3).clamp(
-        0.0,
-        double.infinity,
-      ),
-    );
+    painter.layout(maxWidth: (textWidth - 3).clamp(0.0, double.infinity));
     final threeLines = painter.computeLineMetrics().length == 3;
     painter.dispose();
     return threeLines;
@@ -150,6 +144,11 @@ class ChatComposer extends StatelessWidget {
                 : theme.textTheme.titleMedium!)
             .copyWith(color: p.text, fontSize: Desk.chatTextSizeOf(context));
     final expanded = onCollapse != null;
+    final phone = !flush && !expanded && !usePlane;
+    final padding = flush
+        ? EdgeInsets.fromLTRB(onAttach == null ? 16 : 4, 11, 6, 11)
+        : EdgeInsets.fromLTRB(16, phone ? 12 : 14, 6, phone ? 12 : 14);
+    final sendInset = phone ? _phoneInset + _inset : 0.0;
     final editor = CallbackShortcuts(
       bindings: {
         if (richText && !sending)
@@ -194,7 +193,9 @@ class ChatComposer extends StatelessWidget {
         expands: expanded,
         minLines: expanded ? null : 1,
         maxLines: expanded ? null : 5,
-        textAlignVertical: TextAlignVertical.top,
+        textAlignVertical: phone
+            ? TextAlignVertical.center
+            : TextAlignVertical.top,
         textInputAction: TextInputAction.newline,
         keyboardAppearance: Brightness.dark,
         style: style,
@@ -206,7 +207,7 @@ class ChatComposer extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: _buttonSize),
           contentPadding: expanded
               ? const EdgeInsets.symmetric(horizontal: 16, vertical: 14)
-              : _textPadding,
+              : padding,
           border: InputBorder.none,
           enabledBorder: InputBorder.none,
           focusedBorder: InputBorder.none,
@@ -247,6 +248,7 @@ class ChatComposer extends StatelessWidget {
         if (onStart case final onStart?
             when !editing && !ready && !starting && !stopping && !sending) {
           return ChatSendSurface(
+            inset: sendInset,
             flush: flush,
             child: InkWell(
               key: const ValueKey('heldStart'),
@@ -265,6 +267,7 @@ class ChatComposer extends StatelessWidget {
         // Uploading a file alone doesn't give the worker a turn to stop.
         if (sending && (editing || onStop == null && !stopping)) {
           return ChatSendSurface(
+            inset: sendInset,
             flush: flush,
             child: SizedBox.square(
               dimension: _buttonSize,
@@ -292,6 +295,7 @@ class ChatComposer extends StatelessWidget {
               }
             : null;
         return ChatSendSurface(
+          inset: sendInset,
           flush: flush,
           ready: emphasized,
           quiet: !emphasized && !stop,
@@ -433,8 +437,9 @@ class ChatComposer extends StatelessWidget {
               listenable: controller,
               builder: (context, _) {
                 final buttons = 1 + (attach == null ? 0 : 1);
-                final fieldWidth = box.maxWidth - buttons * _buttonSize;
-                if (!_canExpand(context, style, fieldWidth)) {
+                final textWidth =
+                    box.maxWidth - buttons * _buttonSize - padding.horizontal;
+                if (!_canExpand(context, style, textWidth)) {
                   return const SizedBox.shrink();
                 }
                 return Align(
@@ -461,7 +466,27 @@ class ChatComposer extends StatelessWidget {
         ),
       );
     }
-    final radius = BorderRadius.circular(28);
+    final radius = BorderRadius.circular(phone ? phoneHeight / 2 : 28);
+    final rim = BorderSide(color: BarRoom.rim(p), width: BarRoom.rimWidth);
+    final bar = SurfaceBox(
+      surface: Surface.messageBar,
+      frostOnGround: !floating,
+      opaqueBackdrop: true,
+      radius: radius,
+      rim: phone ? rim : null,
+      child: phone
+          ? const SizedBox.expand()
+          : Material(
+              color: Colors.transparent,
+              shape: RoundedRectangleBorder(borderRadius: radius, side: rim),
+              child: Padding(
+                padding: const EdgeInsets.all(_inset),
+                child: compact,
+              ),
+            ),
+    );
+    // On phones let the 48pt tap targets extend past the painted pill.
+    final overhang = phone ? _phoneInset : 0.0;
     return TextFieldTapRegion(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -469,27 +494,20 @@ class ChatComposer extends StatelessWidget {
           ?contextBar,
           ?attachments,
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, _top, 10, 8),
-            child: SurfaceBox(
-              surface: Surface.messageBar,
-              frostOnGround: !floating,
-              opaqueBackdrop: true,
-              radius: radius,
-              child: Material(
-                color: Colors.transparent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: radius,
-                  side: BorderSide(
-                    color: BarRoom.rim(p),
-                    width: BarRoom.rimWidth,
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(_inset),
-                  child: compact,
-                ),
-              ),
-            ),
+            padding: EdgeInsets.fromLTRB(10, _top, 10 - overhang, 8 - overhang),
+            child: phone
+                ? Stack(
+                    children: [
+                      Positioned.fill(
+                        top: overhang,
+                        bottom: overhang,
+                        right: overhang,
+                        child: bar,
+                      ),
+                      Material(type: MaterialType.transparency, child: compact),
+                    ],
+                  )
+                : bar,
           ),
         ],
       ),
