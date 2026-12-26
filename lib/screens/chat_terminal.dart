@@ -20,9 +20,8 @@ class ShellTerminal extends Terminal {
 
   @override
   void textInput(String text) {
-    if (text == '\n' || text == '\r') {
-      keyInput(TerminalKey.enter);
-    } else if (plain(text)) {
+    // Enter arrives via keyInput. Even a lone pasted newline can submit.
+    if (plain(text)) {
       super.textInput(text);
     } else {
       onBlockedPaste();
