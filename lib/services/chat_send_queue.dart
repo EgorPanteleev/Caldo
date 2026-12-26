@@ -77,7 +77,7 @@ class ChatSendQueue {
 
   final _sends = <String, Future<void>>{};
   final _direct = <_Owner, Future<void>>{};
-  final _starts = <_Owner, Future<bool>>{};
+  final _starts = <_Owner, ({Future<bool> write, String? restartKey})>{};
   // At most three UTF-8 bytes per UTF-16 unit, within the worker's 2 KiB
   // grouping limit. Leave a single larger paste intact.
   static const _keyUnits = 2048 ~/ 3;
@@ -244,20 +244,29 @@ class ChatSendQueue {
 
   /// Keep Start visible while earlier uploads and the chat update finish,
   /// even when the screen that requested it has gone away.
-  Future<bool>? pendingStart(String chat) {
+  Future<bool>? pendingStart(String chat) => _pendingStart(chat)?.write;
+
+  String? pendingRestartKey(String chat) => _pendingStart(chat)?.restartKey;
+
+  ({Future<bool> write, String? restartKey})? _pendingStart(String chat) {
     final client = currentClient();
     if (client == null) return null;
     return _starts[(client, client.auth.currentUser?.id, chat)];
   }
 
-  Future<bool> start(String chat, Future<bool> Function() release) {
+  Future<bool> start(
+    String chat,
+    Future<bool> Function() release, {
+    String? restartKey,
+  }) {
     final client = currentClient()!;
     final owner = (client, client.auth.currentUser?.id, chat);
-    if (_starts[owner] case final existing?) return existing;
-    final write = _starts[owner] = release().whenComplete(() {
+    if (_starts[owner] case final existing?) return existing.write;
+    final write = release().whenComplete(() {
       _starts.remove(owner);
       _changes.value++;
     });
+    _starts[owner] = (write: write, restartKey: restartKey);
     _changes.value++;
     return write;
   }
@@ -579,6 +588,9 @@ class ChatSendQueue {
         }
       }
       if (local || !accepted) return;
+      if (submission != null && !submission.retry) {
+        submission.post.accepted = true;
+      }
       broadcast?.call({
         'kind': kind,
         'data': payload,

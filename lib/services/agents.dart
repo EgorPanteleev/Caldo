@@ -769,6 +769,7 @@ class Agents extends ChangeNotifier {
   }
 
   void _retireMessages() {
+    _wakes.clear();
     _box?.close();
     _box = null;
     _restoringBox = null;
@@ -1130,6 +1131,7 @@ class Agents extends ChangeNotifier {
   }
 
   void _forgetChat(String id) {
+    _cancelWake(id);
     if (_prepared.remove(id) case final line?) _release(id, line);
     _lines[id]?.local.close();
     _sendQueue.forget(id);
@@ -2481,6 +2483,7 @@ class Agents extends ChangeNotifier {
     List<Attachment> files = const [],
     ValueChanged<String>? onLocalMessage,
     bool releaseFiles = false,
+    bool wakeAfterSend = false,
   }) async {
     await _sendLine(
       chat,
@@ -2489,6 +2492,7 @@ class Agents extends ChangeNotifier {
       replyTo: replyTo,
       files: files,
       releaseFiles: releaseFiles,
+      wakeAfterSend: wakeAfterSend,
       onLocalMessage: onLocalMessage,
     );
   }
@@ -2502,6 +2506,7 @@ class Agents extends ChangeNotifier {
     ValueChanged<String>? onLocalMessage,
     ChatPost? retry,
     bool releaseFiles = true,
+    bool wakeAfterSend = false,
   }) async {
     final current = this.chat(chat);
     final box = _outbox;
@@ -2517,6 +2522,12 @@ class Agents extends ChangeNotifier {
               )
             : null);
     final client = _client!;
+    if (wakeAfterSend &&
+        post != null &&
+        retry == null &&
+        pendingStart(chat) == null) {
+      _wakes.add(post);
+    }
     final copies = _uploads.remember(client, chat, files);
     final sent = _in(
       chat,
@@ -2539,11 +2550,42 @@ class Agents extends ChangeNotifier {
             ),
     );
     _uploads.sending(client, chat, files, sent);
-    await sent;
+    try {
+      await sent;
+    } finally {
+      if (post != null && _wakes.remove(post) && post.accepted && box!.active) {
+        _wakeOnce(current!);
+      }
+    }
     if (releaseFiles && (post == null || !box!.contains(post))) {
       _uploads.release(files);
     }
     if (post != null && box!.active && box.has(chat)) notifyListeners();
+  }
+
+  // Only an original online send owns a wake. Explicit Start or Stop
+  // supersedes all outstanding sends, including those from a closed route.
+  final _wakes = <ChatPost>{};
+
+  void _cancelWake(String chat) =>
+      _wakes.removeWhere((post) => post.chat == chat);
+
+  void _wakeOnce(Chat before) {
+    final id = before.id;
+    final current = chat(id);
+    if (current == null ||
+        current.state != before.state ||
+        !current.inChat ||
+        current.reportsStateAfter(before) ||
+        pendingStart(id) != null ||
+        !canLaunch(id)) {
+      return;
+    }
+    if (current.state == ChatState.ended) {
+      again(id, key: Sealing.uuid()).ignore();
+    } else if (current.state == ChatState.waiting && current.taskUuid != null) {
+      startNow(id).ignore();
+    }
   }
 
   Future<void> deleteQueued(Chat chat, List<ChatItem> messages, TalkFeed over) {
@@ -2749,7 +2791,10 @@ class Agents extends ChangeNotifier {
   Future<void> resize(String chat, int cols, int rows) =>
       _in(chat, 'size', cols: cols.clamp(10, 500), rows: rows.clamp(5, 300));
 
-  Future<void> stop(String chat) => _in(chat, 'stop');
+  Future<void> stop(String chat) {
+    _cancelWake(chat);
+    return _in(chat, 'stop');
+  }
 
   /// Cancels an opening that is still pending. If the worker already took
   /// it, a startup stop can be read before the program is launched.
@@ -2759,6 +2804,7 @@ class Agents extends ChangeNotifier {
     Future<bool>? startWrite,
     String? restartKey,
   }) async {
+    _cancelWake(chat);
     final client = _client!;
     final owner = client.auth.currentUser?.id;
     bool active() =>
@@ -2880,9 +2926,18 @@ class Agents extends ChangeNotifier {
 
   /// Started again; begun here and never sent, sent again ([_make]).
   Future<void> again(String chat, {String? key}) async {
+    _cancelWake(chat);
     if (!canLaunch(chat)) return;
     final unmade = _unmade[chat];
-    if (unmade == null) return _in(chat, 'start', key: key);
+    if (unmade == null) {
+      final restart = key ?? _key();
+      await _sendQueue.start(
+        chat,
+        () => _in(chat, 'start', key: restart).then((_) => true),
+        restartKey: restart,
+      );
+      return;
+    }
     if (_openings.writing(chat) &&
         (_taskRequests.containsKey(chat) || unmade.row['state'] != 'failed')) {
       return _madeFirst(chat);
@@ -2899,12 +2954,15 @@ class Agents extends ChangeNotifier {
   }
 
   Future<bool>? pendingStart(String chat) => _sendQueue.pendingStart(chat);
+  String? pendingRestartKey(String chat) => _sendQueue.pendingRestartKey(chat);
 
   /// A chat left waiting — for its task's day, or for the user — started
   /// now: asked of its worker as a new one is. Returns whether the server
   /// accepted the transition from waiting.
-  Future<bool> startNow(String chat) =>
-      _sendQueue.start(chat, () => _startNow(chat));
+  Future<bool> startNow(String chat) {
+    _cancelWake(chat);
+    return _sendQueue.start(chat, () => _startNow(chat));
+  }
 
   Future<bool> _startNow(String chat) async {
     final client = _client!;

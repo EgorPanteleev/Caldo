@@ -48,6 +48,10 @@ void main() {
     'state': 'waiting',
     'updated_at': worker['seen_at'],
   };
+  final ended = {...chat, 'id': 'ended', 'state': 'ended'};
+  final finished = {...chat, 'id': 'finished', 'state': 'finished'};
+  Completer<void>? sendReply;
+  Completer<void>? startReply;
   late bool online;
   late bool loseReceipt;
   late List<Map<String, dynamic>> attempts;
@@ -75,6 +79,7 @@ void main() {
         if (endpoint == 'send_chat_line') {
           final input = jsonDecode(req.body) as Map<String, dynamic>;
           attempts.add(input);
+          if (sendReply case final reply?) await reply.future;
           if (!online) throw http.ClientException('No internet');
           if (input['p_text'] == 'Refused') {
             return http.Response(
@@ -93,6 +98,7 @@ void main() {
         if (req.method == 'PATCH' ||
             endpoint == 'chat_in' && req.method == 'POST') {
           controls.add(req.body);
+          if (jsonDecode(req.body)['kind'] == 'start') await startReply?.future;
         }
         if (!online) throw http.ClientException('No internet');
         if (req.url.path.startsWith('/storage/v1/object/')) {
@@ -108,7 +114,7 @@ void main() {
             openings.add(row);
             return reply(row);
           }
-          return reply([chat, ...openings]);
+          return reply([chat, ended, finished, ...openings]);
         }
         return reply([]);
       }),
@@ -134,6 +140,8 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     online = true;
+    sendReply = null;
+    startReply = null;
     loseReceipt = false;
     attempts = [];
     receipts = {};
@@ -153,6 +161,117 @@ void main() {
       await client.dispose();
     }
   });
+
+  Future<void> pumpUntil(WidgetTester tester, bool Function() check) async {
+    for (var i = 0; i < 100 && !check(); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(check(), isTrue);
+  }
+
+  Future<void> showEnded(WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [S.delegate],
+        theme: AppTheme.dark(AppAccent.presets.first),
+        home: const ChatScreen(chat: 'ended'),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+
+  testWidgets(
+    'Back before the inbox reply still wakes a stopped chat once and Stop targets that restart',
+    (tester) async {
+      final s = S.forCode('en');
+      sendReply = Completer<void>();
+      startReply = Completer<void>();
+      await showEnded(tester);
+      await tester.enterText(find.byType(TextField), 'Resume');
+      await tester.pump();
+      await tester.tap(find.byTooltip(s.chatSendNow));
+      await pumpUntil(tester, () => attempts.isNotEmpty);
+      expect(controls, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      sendReply!.complete();
+      await pumpUntil(tester, () => controls.isNotEmpty);
+      final restart = jsonDecode(controls.single) as Map;
+      expect(restart['chat_id'], 'ended');
+      expect(restart['kind'], 'start');
+      expect(agents.pendingStart('ended'), isNotNull);
+      await showEnded(tester);
+      await tester.tap(find.byTooltip(s.chatStop));
+      await tester.pump();
+      expect(jsonDecode(controls.last)['data'], 'startup/${restart['key']}');
+      startReply!.complete();
+      await tester.pumpAndSettle();
+      expect(controls.map(jsonDecode).map((row) => row['kind']), [
+        'start',
+        'stop',
+        'stop',
+      ]);
+      expect(agents.pendingStart('ended'), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  test('a deferred line in a stopped chat never wakes it on retry', () async {
+    online = false;
+    await agents.line('ended', 'Later', wakeAfterSend: true);
+    expect(controls, isEmpty);
+    online = true;
+    await agents.load();
+    await waitFor(() => agents.canLaunch('ended'));
+    expect(receipts, hasLength(1));
+    expect(controls, isEmpty);
+  });
+
+  test(
+    'a late receipt cannot wake the same chat ID on another account',
+    () async {
+      sendReply = Completer<void>();
+      final sent = agents.line('ended', 'Original', wakeAfterSend: true);
+      await waitFor(() => attempts.isNotEmpty);
+      agents.clientForTest = await signIn(user: 'other');
+      await agents.load();
+      sendReply!.complete();
+      await sent;
+      expect(receipts, hasLength(1));
+      expect(controls, isEmpty);
+      expect(agents.pendingStart('ended'), isNull);
+    },
+  );
+
+  test(
+    'overlapping online sends share a restart and a live finished turn needs none',
+    () async {
+      await agents.line('finished', 'Next turn', wakeAfterSend: true);
+      expect(controls, isEmpty);
+      await Future.wait([
+        agents.line('ended', 'First', wakeAfterSend: true),
+        agents.line('ended', 'Second', wakeAfterSend: true),
+      ]);
+      await agents.pendingStart('ended');
+      expect(receipts, hasLength(3));
+      expect(jsonDecode(controls.single)['kind'], 'start');
+    },
+  );
+
+  test(
+    'explicit Stop supersedes the wake while the inbox reply is pending',
+    () async {
+      sendReply = Completer<void>();
+      final sent = agents.line('ended', 'Resume', wakeAfterSend: true);
+      await waitFor(() => attempts.isNotEmpty);
+      final stopped = agents.stop('ended');
+      sendReply!.complete();
+      await Future.wait([sent, stopped]);
+      expect(jsonDecode(controls.single)['kind'], 'stop');
+    },
+  );
 
   testWidgets('the regular field sends offline with no setup, retry or Start', (
     tester,
