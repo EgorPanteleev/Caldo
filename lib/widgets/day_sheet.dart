@@ -31,7 +31,7 @@ const daySheetKey = Key('day-sheet');
 /// it. The card stood out from both edges to well past half the height, a
 /// panel inside a panel with two lines to every task, and a day of six of
 /// them filled the screen: "too big and inconvenient to use". The sheet
-/// sizes to the day, one line a task, and stops at a little over half the
+/// sizes to the day and stops at a little over half the
 /// screen, so the top of the month is still there above it; its field is
 /// where the thumb already is.
 Future<void> showDaySheet(BuildContext context, DateTime day) {
@@ -203,7 +203,6 @@ class _DaySheetState extends State<_DaySheet> {
                       p.panel,
                       ReorderableTaskList(
                         shrinkWrap: true,
-                        dense: true,
                         ground: p.panel,
                         padding: const EdgeInsets.only(top: 2, bottom: 4),
                         holidays: holidays,
@@ -212,9 +211,6 @@ class _DaySheetState extends State<_DaySheet> {
                         tasks: tasks,
                         listOf: (t) => provider.listById(t.listId),
                         onOpen: _openEditor,
-                        onToggle: (task) => tickOff(context, task),
-                        isLeaving: provider.isLeaving,
-                        isTicking: provider.isTicking,
                         rearranging: provider.rearranging,
                         scope: 'sheet',
                         onReorder: provider.reorder,

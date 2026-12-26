@@ -16,6 +16,7 @@ void main() {
     task: Task(id: 1, listId: 1, title: title, createdAt: 0),
     leftOnly: true,
     child: TaskCard(
+      schedule: true,
       task: Task(id: 1, listId: 1, title: title, createdAt: 0),
       list: list,
       onTap: () {},

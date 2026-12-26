@@ -8,6 +8,8 @@ import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/month_grid.dart';
 import 'package:caldo/widgets/quick_add_bar.dart';
+import 'package:caldo/widgets/reorderable_task_list.dart';
+import 'package:caldo/widgets/task_card.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -98,6 +100,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(tab(tester, label).selected, isTrue);
   }
+
+  testWidgets('the side pane uses the wide Schedule row spacing', (
+    tester,
+  ) async {
+    await pumpCalendar(tester);
+    final list = tester.getRect(find.byType(ReorderableTaskList));
+    final row = find.widgetWithText(TaskCard, 'Ship');
+    expect(tester.getTopLeft(row).dx, list.left + 4);
+    expect(tester.getTopRight(row).dx, list.right - 4);
+    expect(
+      find.descendant(of: row, matching: find.byKey(taskCardTintKey)),
+      findsOneWidget,
+    );
+    await drainReads(tester);
+  }, variant: linux);
 
   testWidgets('the three wide views retain the same day pane and add field', (
     tester,

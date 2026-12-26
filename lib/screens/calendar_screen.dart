@@ -840,9 +840,6 @@ class _CalendarScreenState extends State<CalendarScreen>
       physics: moves ? _dayListPhysics : null,
       controller: moves ? _dayLists : null,
       onOpen: _openEditor,
-      onToggle: (task) => tickOff(context, task),
-      isLeaving: provider.isLeaving,
-      isTicking: provider.isTicking,
       rearranging: provider.rearranging,
       onReorder: provider.reorder,
       carry: _carry,
@@ -1861,9 +1858,6 @@ class _DayPanel extends StatelessWidget {
   final ScrollPhysics? physics;
   final ScrollController? controller;
   final ValueChanged<Task> onOpen;
-  final ValueChanged<Task> onToggle;
-  final bool Function(Task) isLeaving;
-  final bool Function(Task) isTicking;
   final Listenable rearranging;
   final ValueChanged<List<Task>> onReorder;
   final Carry<DateTime> carry;
@@ -1892,9 +1886,6 @@ class _DayPanel extends StatelessWidget {
     this.physics,
     this.controller,
     required this.onOpen,
-    required this.onToggle,
-    required this.isLeaving,
-    required this.isTicking,
     required this.rearranging,
     required this.onReorder,
     required this.carry,
@@ -1966,9 +1957,6 @@ class _DayPanel extends StatelessWidget {
                     events: events,
                     lists: lists,
                     onOpen: onOpen,
-                    onToggle: onToggle,
-                    isTicking: isTicking,
-                    isLeaving: isLeaving,
                   )
                 : tasks.isEmpty && holidays.isEmpty && events.isEmpty
                 ? GestureDetector(
@@ -2010,9 +1998,6 @@ class _DayPanel extends StatelessWidget {
                     tasks: tasks,
                     listOf: _listOf,
                     onOpen: onOpen,
-                    onToggle: onToggle,
-                    isLeaving: isLeaving,
-                    isTicking: isTicking,
                     rearranging: rearranging,
                     scope: 'calendar',
                     onReorder: onReorder,
@@ -2020,9 +2005,6 @@ class _DayPanel extends StatelessWidget {
                     // Held inside the calendar instead, grid and all: the
                     // month above is where it can be carried to.
                     penned: false,
-                    // A finger's gesture; a desktop's right click has the
-                    // same in a menu.
-                    swipes: !Desk.wideOf(context),
                   ),
           ),
         ),

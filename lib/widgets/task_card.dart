@@ -18,19 +18,21 @@ import '../theme/tweaks.dart';
 import '../utils/dates.dart';
 import '../utils/platform.dart';
 import 'attachments_field.dart' show AttachmentMark;
+import 'desk.dart';
 import 'selection.dart';
 import 'special_days.dart';
 import 'surface_box.dart';
 import 'task_menu.dart';
 
-/// A task's checkbox, title and details. On Schedule the rows share a
-/// day panel. Elsewhere each card's glass is tinted over the surface
+/// A task's checkbox, title and details. Schedule and Calendar share
+/// one panel per day. Elsewhere each card's glass is tinted over the surface
 /// it sits on.
 class TaskCard extends StatelessWidget {
-  /// The room a card leaves around itself, and the corners it is cut to.
-  /// Out here because a card being carried is backed in its own shape, and
-  /// two places guessing at the same rectangle would drift.
+  /// The room around a standalone card or a whole day's rows.
   static const margin = EdgeInsets.fromLTRB(12, 0, 12, 8);
+
+  static EdgeInsets dayMarginOf(BuildContext context) =>
+      Desk.wideOf(context) ? const EdgeInsets.fromLTRB(4, 0, 4, 8) : margin;
 
   /// As Settings › Appearance › Surfaces cuts them; 14 as built.
   static double get radius => Look.current.corners;
@@ -59,8 +61,7 @@ class TaskCard extends StatelessWidget {
         .clamp(0, 1),
   );
 
-  /// Fill and rim for a card that is not a task's (a holiday, a phone
-  /// event), so it stands among them as one of them.
+  /// Standalone card fill and rim for the Appearance preview.
   static CardPane paneOf(Color colour) =>
       CardPane(ink: colour.withValues(alpha: inkOf(ink)));
   static BoxDecoration rimDecoration(Color colour) => BoxDecoration(
@@ -88,13 +89,7 @@ class TaskCard extends StatelessWidget {
   /// (`TaskProvider.toggleDone`).
   final bool leaving;
 
-  /// One line instead of two: the title, and when it is due at the far end
-  /// of it. For the day card over the opened month, which has half a screen
-  /// to say a day in, and at two lines a card a day of six tasks filled all
-  /// of it.
-  final bool dense;
-
-  /// A row on the Schedule panel, which paints the shared background.
+  /// A row on a day panel, which paints the shared background.
   final bool schedule;
 
   const TaskCard({
@@ -106,13 +101,10 @@ class TaskCard extends StatelessWidget {
     required this.onToggle,
     this.ticking = false,
     this.leaving = false,
-    this.dense = false,
     this.schedule = false,
   });
 
-  /// The padding inside a card, and a dense one's.
   static const _inside = EdgeInsets.fromLTRB(14, 12, 14, 12);
-  static const _insideDense = EdgeInsets.fromLTRB(14, 9, 14, 9);
 
   String _when(S s, bool h24) {
     final due = task.due;
@@ -164,16 +156,12 @@ class TaskCard extends StatelessWidget {
       curve: Curves.easeOut,
       style: TextStyle(
         color: faded ? p.faint : p.text,
-        fontSize: schedule ? _ScheduleRow.titleSize : (dense ? 15 : 15.5),
+        fontSize: schedule ? _ScheduleRow.titleSize : 15.5,
         fontWeight: FontWeight.w500,
         decoration: faded ? TextDecoration.lineThrough : null,
         decorationColor: p.faint,
       ),
-      child: Text(
-        task.title,
-        maxLines: dense ? 1 : 2,
-        overflow: TextOverflow.ellipsis,
-      ),
+      child: Text(task.title, maxLines: 2, overflow: TextOverflow.ellipsis),
     );
     final flag = task.priority == Priority.none
         ? null
@@ -184,7 +172,7 @@ class TaskCard extends StatelessWidget {
         ? const InProgressBadge()
         : null;
 
-    Widget fullHead(Widget tick, Widget? count) {
+    Widget buildHead(Widget tick, Widget? count) {
       final s = S.of(context);
       final h24 = MediaQuery.alwaysUse24HourFormatOf(context);
       // A single time lines up on the right. Keep ranges and larger
@@ -293,53 +281,7 @@ class TaskCard extends StatelessWidget {
       // out, which leaves nothing for its steps to hold back.
       holdsBack: !selecting,
       schedule: schedule,
-      head: (tick, count) => dense
-          ? Row(
-              children: [
-                tick,
-                const SizedBox(width: 14),
-                Expanded(child: title),
-                if (started != null) ...[const SizedBox(width: 8), started],
-                if (count != null) ...[const SizedBox(width: 8), count],
-                const SizedBox(width: 10),
-                // The time alone: the repeat rule is a mark, not
-                // words, so a long rule cannot eat into the title.
-                if (task.repeat != Repeat.none) ...[
-                  Icon(Icons.repeat, size: 14, color: p.faint),
-                  const SizedBox(width: 4),
-                ],
-                if (task.attachments.isNotEmpty) ...[
-                  AttachmentMark(
-                    count: task.attachments.length,
-                    color: p.faint,
-                  ),
-                  const SizedBox(width: 4),
-                ],
-                if (task.claude != null || task.agent != null) ...[
-                  Icon(
-                    Icons.auto_awesome,
-                    size: 14,
-                    color: agentStands == null
-                        ? p.faint
-                        : ClaudeMark.colourOf(p, agentStands),
-                  ),
-                  const SizedBox(width: 4),
-                ],
-                Text(
-                  _when(
-                    S.of(context),
-                    MediaQuery.alwaysUse24HourFormatOf(context),
-                  ),
-                  maxLines: 1,
-                  style: TextStyle(
-                    color: task.isOverdue ? AppColors.overdue : p.muted,
-                    fontSize: 12.5,
-                  ),
-                ),
-                if (flag != null) ...[const SizedBox(width: 8), flag],
-              ],
-            )
-          : fullHead(tick, count),
+      head: buildHead,
     );
 
     final surface = schedule
@@ -358,7 +300,7 @@ class TaskCard extends StatelessWidget {
             // frames: the point of the gesture is seeing it happen.
             duration: _settle,
             curve: Curves.easeOut,
-            padding: dense ? _insideDense : _inside,
+            padding: _inside,
             decoration: CardPane(
               // A done task sinks most of the way back into the ground rather
               // than keeping its place in the run.
@@ -1134,115 +1076,31 @@ const taskCardTintKey = Key('task-card-tint');
 class HolidayCard extends StatelessWidget {
   final Holiday holiday;
 
-  /// On one line, as [TaskCard.dense] is.
-  final bool dense;
-
-  /// A row on the Schedule panel, which paints the shared background.
-  final bool schedule;
-
-  const HolidayCard({
-    super.key,
-    required this.holiday,
-    this.dense = false,
-    this.schedule = false,
-  });
+  const HolidayCard({super.key, required this.holiday});
 
   @override
   Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
     final s = S.of(context);
     final special = holiday.special;
-    final color = holiday.color;
-    final line = special == null
-        ? s.publicHoliday
-        : s.specialLine(special.kind, special.yearsIn(holiday.date.year));
-    final mark = Icon(
-      special?.icon ?? Icons.celebration_outlined,
-      color: color,
-      size: dense ? 20 : 22,
-    );
-    if (schedule) {
-      return _ScheduleCalendarRow(
-        icon: mark,
-        title: holiday.name,
-        subtitle: line,
-        color: color,
-        onTap: special == null
-            ? null
-            : () => showSpecialDaySheet(context, day: special),
-      );
-    }
-
-    final body = Padding(
-      padding: dense ? TaskCard._insideDense : TaskCard._inside,
-      child: Row(
-        children: [
-          mark,
-          const SizedBox(width: 14),
-          Expanded(
-            child: dense
-                // The mark says what it is; the words saying so are left to
-                // the full card.
-                ? Text(
-                    holiday.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: p.text,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        holiday.name,
-                        style: TextStyle(
-                          color: p.text,
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        line,
-                        style: TextStyle(color: p.muted, fontSize: 12.5),
-                      ),
-                    ],
-                  ),
-          ),
-        ],
+    return _ScheduleCalendarRow(
+      icon: Icon(
+        special?.icon ?? Icons.celebration_outlined,
+        color: holiday.color,
+        size: 22,
       ),
-    );
-    return Padding(
-      padding: TaskCard.margin,
-      child: CardGlass(
-        child: Container(
-          foregroundDecoration: TaskCard.rimDecoration(color),
-          child: special == null
-              ? DecoratedBox(decoration: TaskCard.paneOf(color), child: body)
-              : Material(
-                  type: MaterialType.transparency,
-                  child: Ink(
-                    decoration: TaskCard.paneOf(color),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(TaskCard.radius),
-                      onTap: () => showSpecialDaySheet(context, day: special),
-                      child: body,
-                    ),
-                  ),
-                ),
-        ),
-      ),
+      title: holiday.name,
+      subtitle: special == null
+          ? s.publicHoliday
+          : s.specialLine(special.kind, special.yearsIn(holiday.date.year)),
+      color: holiday.color,
+      onTap: special == null
+          ? null
+          : () => showSpecialDaySheet(context, day: special),
     );
   }
 }
 
-/// An event from the phone's own calendars beside a day's tasks: the same
-/// card again, inked in the event's colour, with a calendar where the tick
-/// would be. Nothing on it can be ticked or dragged — it belongs to the
-/// calendar app, which a tap opens it in.
+/// An event beside a day's tasks opens in the phone's calendar app.
 class EventCard extends StatelessWidget {
   final CalendarEvent event;
 
@@ -1250,19 +1108,7 @@ class EventCard extends StatelessWidget {
   /// which of them this is.
   final DateTime day;
 
-  /// On one line, as [TaskCard.dense] is.
-  final bool dense;
-
-  /// A row on the Schedule panel, which paints the shared background.
-  final bool schedule;
-
-  const EventCard({
-    super.key,
-    required this.event,
-    required this.day,
-    this.dense = false,
-    this.schedule = false,
-  });
+  const EventCard({super.key, required this.event, required this.day});
 
   String _when(S s, bool h24) {
     if (event.allDay) return s.allDay;
@@ -1278,7 +1124,6 @@ class EventCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
     final when = _when(
       S.of(context),
       MediaQuery.alwaysUse24HourFormatOf(context),
@@ -1286,109 +1131,24 @@ class EventCard extends StatelessWidget {
     final subtitle = event.calendarName.isEmpty
         ? when
         : '$when · ${event.calendarName}';
-    final mark = Icon(
-      Icons.event_outlined,
+    return _ScheduleCalendarRow(
+      icon: Icon(Icons.event_outlined, color: event.color, size: 22),
+      title: event.title,
+      subtitle: subtitle,
       color: event.color,
-      size: dense ? 20 : 22,
-    );
-    void open() => DeviceCalendars.open(event);
-    if (schedule) {
-      return _ScheduleCalendarRow(
-        icon: mark,
-        title: event.title,
-        subtitle: subtitle,
-        color: event.color,
-        onTap: open,
-      );
-    }
-
-    return Padding(
-      padding: TaskCard.margin,
-      child: CardGlass(
-        child: Container(
-          foregroundDecoration: TaskCard.rimDecoration(event.color),
-          child: Material(
-            type: MaterialType.transparency,
-            child: Ink(
-              decoration: TaskCard.paneOf(event.color),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(TaskCard.radius),
-                onTap: open,
-                child: Padding(
-                  padding: dense ? TaskCard._insideDense : TaskCard._inside,
-                  child: Row(
-                    children: [
-                      mark,
-                      const SizedBox(width: 14),
-                      if (dense) ...[
-                        Expanded(
-                          child: Text(
-                            event.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: p.text,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          when,
-                          maxLines: 1,
-                          style: TextStyle(color: p.muted, fontSize: 12.5),
-                        ),
-                      ] else
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                event.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: p.text,
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                subtitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: p.muted,
-                                  fontSize: 12.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+      onTap: () => DeviceCalendars.open(event),
     );
   }
 }
 
-/// The read-only cards a day carries above its tasks: its holidays, then
-/// the events from the phone's calendars.
+/// The read-only rows above a Calendar day's tasks.
 List<Widget> fixedCards(
   DateTime day,
   List<Holiday> holidays,
-  List<CalendarEvent> events, {
-  bool dense = false,
-}) => [
-  for (final holiday in holidays) HolidayCard(holiday: holiday, dense: dense),
-  for (final event in events) EventCard(event: event, day: day, dense: dense),
+  List<CalendarEvent> events,
+) => [
+  for (final holiday in holidays) HolidayCard(holiday: holiday),
+  for (final event in events) EventCard(event: event, day: day),
 ];
 
 /// The line between a day's open tasks and the ones done, with how many
@@ -1400,15 +1160,9 @@ List<Widget> fixedCards(
 /// Not in a lazy list, where it is built again each time it is scrolled to.
 class DoneDivider extends StatefulWidget {
   final int count;
-  final bool dense;
   final bool fadesIn;
 
-  const DoneDivider({
-    super.key,
-    required this.count,
-    this.dense = false,
-    this.fadesIn = true,
-  });
+  const DoneDivider({super.key, required this.count, this.fadesIn = true});
 
   @override
   State<DoneDivider> createState() => _DoneDividerState();
@@ -1443,9 +1197,7 @@ class _DoneDividerState extends State<DoneDivider>
       child: Padding(
         // In line with the cards' titles' side, a little more room above
         // than below so it reads as the head of what follows.
-        padding: widget.dense
-            ? const EdgeInsets.fromLTRB(20, 4, 20, 8)
-            : const EdgeInsets.fromLTRB(20, 8, 20, 10),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
         child: Row(
           children: [
             Text(S.of(context).done, style: style),
