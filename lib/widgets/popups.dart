@@ -484,20 +484,18 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
             namesRoute: true,
             explicitChildNodes: true,
             label: MaterialLocalizations.of(context).popupMenuLabel,
-            child: CustomSingleChildLayout(
+            child: Flow(
+              clipBehavior: Clip.none,
               delegate: _MessageMenuLayout(
                 anchor,
                 tap,
                 insets,
                 separate,
                 alignRight,
+                motion,
               ),
-              child: ScaleTransition(
-                scale: motion.drive(Tween(begin: 0.65, end: 1.0)),
-                alignment: alignRight
-                    ? Alignment.centerRight
-                    : Alignment.centerLeft,
-                child: Column(
+              children: [
+                Column(
                   mainAxisSize: MainAxisSize.min,
                   textDirection: TextDirection.ltr,
                   crossAxisAlignment: alignRight
@@ -520,7 +518,7 @@ class _MessageMenuRoute<T> extends DimmedPopupRoute<T> {
                     ),
                   ],
                 ),
-              ),
+              ],
             ),
           );
         },
@@ -543,23 +541,26 @@ class _AroundMessage extends CustomClipper<Path> {
   bool shouldReclip(_AroundMessage old) => outline != old.outline;
 }
 
-class _MessageMenuLayout extends SingleChildLayoutDelegate {
+/// Transform the two panels as one retained child while the menu grows.
+class _MessageMenuLayout extends FlowDelegate {
   final Rect anchor;
   final Offset tap;
   final EdgeInsets insets;
   final bool reactions;
   final bool alignRight;
+  final Animation<double> motion;
 
-  const _MessageMenuLayout(
+  _MessageMenuLayout(
     this.anchor,
     this.tap,
     this.insets,
     this.reactions,
     this.alignRight,
-  );
+    this.motion,
+  ) : super(repaint: motion);
 
   @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) =>
       PopupPlacement.messageMenuConstraints(
         constraints,
         insets,
@@ -567,24 +568,39 @@ class _MessageMenuLayout extends SingleChildLayoutDelegate {
       );
 
   @override
-  Offset getPositionForChild(Size size, Size childSize) =>
-      PopupPlacement.messageMenu(
-        size: size,
-        child: childSize,
-        anchor: anchor,
-        tap: tap,
-        insets: insets,
-        reactions: reactions,
-        alignRight: alignRight,
-      );
+  void paintChildren(FlowPaintingContext context) {
+    final child = context.getChildSize(0)!;
+    final at = PopupPlacement.messageMenu(
+      size: context.size,
+      child: child,
+      anchor: anchor,
+      tap: tap,
+      insets: insets,
+      reactions: reactions,
+      alignRight: alignRight,
+    );
+    final scale = 0.65 + 0.35 * motion.value;
+    final pivot = alignRight
+        ? child.centerRight(Offset.zero)
+        : child.centerLeft(Offset.zero);
+    final origin = at + pivot * (1 - scale);
+    context.paintChild(
+      0,
+      transform: Matrix4.translationValues(origin.dx, origin.dy, 0)
+        ..scaleByDouble(scale, scale, 1, 1),
+    );
+  }
 
   @override
   bool shouldRelayout(_MessageMenuLayout old) =>
+      insets != old.insets || reactions != old.reactions;
+
+  @override
+  bool shouldRepaint(_MessageMenuLayout old) =>
       anchor != old.anchor ||
       tap != old.tap ||
-      insets != old.insets ||
-      reactions != old.reactions ||
-      alignRight != old.alignRight;
+      alignRight != old.alignRight ||
+      motion != old.motion;
 }
 
 /// A scrollable popup growing down from the island in the navigator overlay.
@@ -683,17 +699,13 @@ class _IslandPopupRoute<T> extends DimmedPopupRoute<T> {
               width: bounds.width,
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: bounds.height),
-                child: AnimatedBuilder(
-                  animation: animation,
-                  builder: (context, child) => ClipRRect(
-                    clipper: IslandReveal(
-                      anchor.shift(-bounds.topLeft),
-                      Curves.easeOutCubic.transform(animation.value),
-                      radius: _chatPopupCorners.topLeft,
-                    ),
-                    child: child,
+                child: ClipRRect(
+                  clipper: IslandReveal(
+                    anchor.shift(-bounds.topLeft),
+                    animation.drive(CurveTween(curve: Curves.easeOutCubic)),
+                    radius: _chatPopupCorners.topLeft,
                   ),
-                  child: content,
+                  child: RepaintBoundary(child: content),
                 ),
               ),
             ),
@@ -708,7 +720,7 @@ class _IslandPopupRoute<T> extends DimmedPopupRoute<T> {
 /// The child keeps its layout throughout the transition.
 class IslandReveal extends CustomClipper<RRect> {
   final Rect anchor;
-  final double progress;
+  final Animation<double> progress;
   final Rect? Function()? closingBounds;
   final Radius radius;
 
@@ -717,7 +729,7 @@ class IslandReveal extends CustomClipper<RRect> {
     this.progress, {
     this.closingBounds,
     this.radius = Radius.zero,
-  });
+  }) : super(reclip: progress);
 
   @override
   RRect getClip(Size size) {
@@ -727,7 +739,7 @@ class IslandReveal extends CustomClipper<RRect> {
     return RRect.lerp(
       RRect.fromRectAndRadius(island, Radius.circular(island.shortestSide / 2)),
       RRect.fromRectAndRadius(Offset.zero & size, radius),
-      progress,
+      progress.value,
     )!;
   }
 
@@ -808,6 +820,8 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
   ) {
     final theme = PopupMenuTheme.of(context);
     final card = _chatMenuShape(theme);
+    final motion = reduceMotion ? kAlwaysCompleteAnimation : animation;
+    final clip = _CornerClip(anchor.size, motion);
     final media = MediaQuery.of(context);
     final padding = media.padding + media.viewInsets;
     return themes.wrap(
@@ -817,131 +831,155 @@ class _CornerMenuRoute<T> extends PopupRoute<T> {
         removeBottom: true,
         removeLeft: true,
         removeRight: true,
-        child: AnimatedBuilder(
-          animation: animation,
-          builder: (context, child) {
-            final progress = reduceMotion ? 1.0 : animation.value;
-            return CustomSingleChildLayout(
-              delegate: _CornerLayout(anchor, padding, progress),
-              child: Material(
-                color: Colors.transparent,
-                type: MaterialType.card,
-                shape: progress == 1
-                    ? card
-                    : _CornerMenuShape(anchor.size, card, progress),
-                elevation: (theme.elevation ?? 8) * progress,
-                shadowColor: theme.shadowColor,
-                surfaceTintColor: Colors.transparent,
-                animationDuration: Duration.zero,
-                clipBehavior: Clip.antiAlias,
-                child: child,
+        child: Flow.unwrapped(
+          clipBehavior: Clip.none,
+          delegate: _CornerLayout(anchor, padding, motion),
+          children: [
+            CustomPaint(
+              painter: _CornerShadow(
+                clip,
+                theme.shadowColor ?? Colors.black,
+                theme.elevation ?? 8,
               ),
-            );
-          },
-          // Keep the content laid out at its final size as the shape grows.
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 112, maxWidth: 280),
-            child: IntrinsicWidth(
-              stepWidth: 56,
-              child: Semantics(
-                role: SemanticsRole.menu,
-                scopesRoute: true,
-                namesRoute: true,
-                explicitChildNodes: true,
-                label: MaterialLocalizations.of(context).popupMenuLabel,
-                child: SingleChildScrollView(
-                  child: _MenuSurface<T>(items, radius: BorderRadius.zero),
+              foregroundPainter: _CornerRim(clip, card.side),
+              child: ClipRRect(
+                clipper: clip,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 112,
+                    maxWidth: 280,
+                  ),
+                  child: IntrinsicWidth(
+                    stepWidth: 56,
+                    child: Semantics(
+                      role: SemanticsRole.menu,
+                      scopesRoute: true,
+                      namesRoute: true,
+                      explicitChildNodes: true,
+                      label: MaterialLocalizations.of(context).popupMenuLabel,
+                      child: SingleChildScrollView(
+                        child: _MenuSurface<T>(
+                          items,
+                          radius: BorderRadius.zero,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// The material's outline moves while its contents keep their layout.
-class _CornerMenuShape extends ShapeBorder {
+/// Follow the island with the clip, shadow and rim. Keep the scroll view
+/// at its final size so only the outline needs painting on each tick.
+class _CornerClip extends CustomClipper<RRect> {
   final Size island;
-  final RoundedRectangleBorder card;
-  final double progress;
+  final Animation<double> motion;
 
-  const _CornerMenuShape(this.island, this.card, this.progress);
+  _CornerClip(this.island, this.motion) : super(reclip: motion);
 
-  Rect _bounds(Rect rect) => Rect.lerp(
-    Rect.fromLTWH(
-      rect.right - island.width,
-      rect.top,
-      island.width,
-      island.height,
+  @override
+  RRect getClip(Size size) => RRect.lerp(
+    RRect.fromRectAndRadius(
+      Offset(size.width - island.width, 0) & island,
+      Radius.circular(island.shortestSide / 2),
     ),
-    rect,
-    progress,
+    _chatPopupCorners.toRRect(Offset.zero & size),
+    motion.value,
   )!;
 
-  RoundedRectangleBorder get _shape => RoundedRectangleBorder(
-    borderRadius: BorderRadiusGeometry.lerp(
-      BorderRadius.circular(island.shortestSide / 2),
-      card.borderRadius,
-      progress,
-    )!,
-    side: card.side.scale(progress),
-  );
-
   @override
-  EdgeInsetsGeometry get dimensions => _shape.dimensions;
-
-  @override
-  Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
-      _shape.getOuterPath(_bounds(rect), textDirection: textDirection);
-
-  @override
-  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
-      _shape.getInnerPath(_bounds(rect), textDirection: textDirection);
-
-  @override
-  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) =>
-      _shape.paint(canvas, _bounds(rect), textDirection: textDirection);
-
-  @override
-  ShapeBorder scale(double t) => _CornerMenuShape(
-    island,
-    card.scale(t) as RoundedRectangleBorder,
-    progress,
-  );
+  bool shouldReclip(_CornerClip old) =>
+      island != old.island || motion != old.motion;
 }
 
-/// A menu's top right corner on its anchor's, kept on the screen clear of
-/// its sides and foot and below the status bar.
-class _CornerLayout extends SingleChildLayoutDelegate {
-  final Rect anchor;
-  final EdgeInsets padding;
+class _CornerShadow extends CustomPainter {
+  final _CornerClip clip;
+  final Color colour;
+  final double elevation;
 
-  final double progress;
-
-  _CornerLayout(this.anchor, this.padding, this.progress);
+  _CornerShadow(this.clip, this.colour, this.elevation) : super(repaint: clip);
 
   @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+  void paint(Canvas canvas, Size size) {
+    final depth = elevation * clip.motion.value;
+    if (depth > 0) {
+      canvas.drawShadow(
+        Path()..addRRect(clip.getClip(size)),
+        colour,
+        depth,
+        true,
+      );
+    }
+  }
+
+  @override
+  bool hitTest(Offset position) => false;
+
+  @override
+  bool shouldRepaint(_CornerShadow old) =>
+      clip.shouldReclip(old.clip) ||
+      colour != old.colour ||
+      elevation != old.elevation;
+}
+
+class _CornerRim extends CustomPainter {
+  final _CornerClip clip;
+  final BorderSide side;
+
+  _CornerRim(this.clip, this.side) : super(repaint: clip);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rim = side.scale(clip.motion.value);
+    if (rim.style == BorderStyle.none) return;
+    final shape = clip.getClip(size);
+    canvas.drawRRect(shape.deflate(rim.width / 2), rim.toPaint());
+  }
+
+  @override
+  bool shouldRepaint(_CornerRim old) =>
+      clip.shouldReclip(old.clip) || side != old.side;
+}
+
+class _CornerLayout extends FlowDelegate {
+  final Rect anchor;
+  final EdgeInsets padding;
+  final Animation<double> motion;
+
+  _CornerLayout(this.anchor, this.padding, this.motion)
+    : super(repaint: motion);
+
+  @override
+  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) =>
       PopupPlacement.cornerMenuConstraints(constraints, padding);
 
   @override
-  Offset getPositionForChild(Size size, Size child) {
-    return PopupPlacement.cornerMenu(
-      size: size,
-      child: child,
+  void paintChildren(FlowPaintingContext context) {
+    final at = PopupPlacement.cornerMenu(
+      size: context.size,
+      child: context.getChildSize(0)!,
       anchor: anchor,
       padding: padding,
-      progress: progress,
+      progress: motion.value,
+    );
+    context.paintChild(
+      0,
+      transform: Matrix4.translationValues(at.dx, at.dy, 0),
     );
   }
 
   @override
-  bool shouldRelayout(_CornerLayout old) =>
-      anchor != old.anchor ||
-      padding != old.padding ||
-      progress != old.progress;
+  bool shouldRelayout(_CornerLayout old) => padding != old.padding;
+
+  @override
+  bool shouldRepaint(_CornerLayout old) =>
+      anchor != old.anchor || motion != old.motion;
 }
 
 /// [items] as one entry of a Material menu (`showMenu`, `PopupMenuButton`)

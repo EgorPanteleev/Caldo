@@ -2577,7 +2577,7 @@ void _openFromIsland(
         clipBehavior: animation.isCompleted ? Clip.none : Clip.antiAlias,
         clipper: IslandReveal(
           openedAt,
-          Curves.easeOutCubic.transform(animation.value),
+          animation.drive(CurveTween(curve: Curves.easeOutCubic)),
           closingBounds: animation.status == AnimationStatus.reverse
               ? anchor.bounds
               : null,
