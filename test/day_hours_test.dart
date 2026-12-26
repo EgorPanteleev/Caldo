@@ -2,7 +2,9 @@ import 'package:caldo_worker/models/task.dart';
 import 'package:caldo/models/task_list.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart';
 import 'package:caldo/widgets/day_hours.dart';
+import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/task_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -101,6 +103,17 @@ void main() {
       find
           .ancestor(of: find.text('Gym'), matching: find.byType(Material))
           .first,
+    );
+    final panel = find.byWidgetPredicate(
+      (w) => w is SurfaceBox && w.surface == Surface.panel,
+    );
+    expect(
+      tester.widget<SurfaceBox>(panel).radius,
+      BorderRadius.circular(TaskCard.radius),
+    );
+    expect(
+      tester.getRect(panel),
+      const EdgeInsets.symmetric(vertical: 4).inflateRect(card),
     );
     expect(card.left, 12);
     expect(card.right, tester.getSize(find.byType(DayHours)).width - 12);

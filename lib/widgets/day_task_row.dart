@@ -4,10 +4,73 @@ import 'package:provider/provider.dart';
 
 import '../models/task_list.dart';
 import '../providers/task_provider.dart';
+import '../theme/app_theme.dart';
+import '../theme/effects.dart';
 import 'desk.dart';
 import 'put_off.dart';
+import 'sliver_surface.dart';
+import 'surface_box.dart';
 import 'task_card.dart';
 import 'tick_off.dart';
+
+/// One rounded panel behind the day's rows. The heading and the space
+/// below the rows stay on the screen background.
+class DayTaskPanel extends StatelessWidget {
+  final List<Widget> rows;
+  final bool _slivers;
+  final BackdropKey? backgroundCopy;
+  final double bottom;
+
+  const DayTaskPanel.slivers({
+    super.key,
+    required this.rows,
+    this.backgroundCopy,
+    this.bottom = 0,
+  }) : _slivers = true;
+
+  const DayTaskPanel({super.key, required this.rows})
+    : _slivers = false,
+      backgroundCopy = null,
+      bottom = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final margin = TaskCard.dayMarginOf(context);
+    final radius = BorderRadius.circular(TaskCard.radius);
+    final colour = AppTheme.of(context).panel;
+    const inset = EdgeInsets.symmetric(vertical: 4);
+    if (_slivers) {
+      return SliverPadding(
+        padding: margin.copyWith(bottom: margin.bottom + bottom),
+        sliver: SliverSurface(
+          surface: Surface.panel,
+          colour: colour,
+          radius: radius,
+          backgroundCopy: backgroundCopy,
+          sliver: SliverPadding(
+            padding: inset,
+            sliver: SliverMainAxisGroup(slivers: rows),
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: margin,
+      child: SurfaceBox(
+        surface: Surface.panel,
+        colour: colour,
+        radius: radius,
+        child: Padding(
+          padding: inset,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: rows,
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// The same task on Schedule, in a Calendar day or above its hours.
 class DayTaskRow extends StatelessWidget {

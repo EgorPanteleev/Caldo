@@ -9,7 +9,6 @@ import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../screens/task_edit_screen.dart';
 import '../theme/app_theme.dart';
-import '../theme/effects.dart';
 import '../utils/dates.dart';
 import 'background_surface.dart';
 import 'groups.dart';
@@ -166,7 +165,6 @@ class _DaySheetState extends State<_DaySheet> {
       borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
       clipBehavior: Clip.antiAlias,
       child: SurfaceBox(
-        surface: Surface.panel,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -200,11 +198,10 @@ class _DaySheetState extends State<_DaySheet> {
                       ),
                     )
                   : _faded(
-                      p.panel,
+                      SurfaceBox.groundColourOf(context),
                       ReorderableTaskList(
                         shrinkWrap: true,
                         ground: p.panel,
-                        padding: const EdgeInsets.only(top: 2, bottom: 4),
                         holidays: holidays,
                         events: events,
                         day: day,

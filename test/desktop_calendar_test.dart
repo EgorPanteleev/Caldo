@@ -3,12 +3,14 @@ import 'package:caldo/providers/settings_provider.dart';
 import 'package:caldo/providers/task_provider.dart';
 import 'package:caldo/screens/calendar_screen.dart';
 import 'package:caldo/theme/app_theme.dart';
+import 'package:caldo/theme/effects.dart';
 import 'package:caldo/widgets/day_hours.dart';
 import 'package:caldo/widgets/desk.dart';
 import 'package:caldo/widgets/islands.dart';
 import 'package:caldo/widgets/month_grid.dart';
 import 'package:caldo/widgets/quick_add_bar.dart';
 import 'package:caldo/widgets/reorderable_task_list.dart';
+import 'package:caldo/widgets/surface_box.dart';
 import 'package:caldo/widgets/task_card.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -107,6 +109,14 @@ void main() {
     await pumpCalendar(tester);
     final list = tester.getRect(find.byType(ReorderableTaskList));
     final row = find.widgetWithText(TaskCard, 'Ship');
+    final panel = tester.getRect(
+      find.byWidgetPredicate(
+        (w) => w is SurfaceBox && w.surface == Surface.panel,
+      ),
+    );
+    expect(panel.left, list.left + 4);
+    expect(panel.right, list.right - 4);
+    expect(panel.bottom, tester.getBottomLeft(row).dy + 4);
     expect(tester.getTopLeft(row).dx, list.left + 4);
     expect(tester.getTopRight(row).dx, list.right - 4);
     expect(
