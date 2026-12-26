@@ -29,6 +29,7 @@ class ChatPost {
   final DateTime at;
   bool get opening => key.isEmpty;
   bool deferred = false;
+  bool accepted = false;
 
   factory ChatPost.fromRow(Map<String, Object?> row) => ChatPost(
     row['chat'] as String,

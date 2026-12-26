@@ -205,10 +205,8 @@ class _ChatScreenState extends State<ChatScreen> {
     _replyDraft = _agents.replyDraftOf(widget.chat);
     _failedReplies = _agents.failedRepliesOf(widget.chat);
     _lastChat = _chat;
-    if (_agents.pendingStart(widget.chat) case final write?) {
-      _request = _ChatRequest.start;
-      unawaited(_watchStart(write));
-    }
+    _joinStart();
+    _agents.sendChanges.addListener(_joinStart);
     _restoreDraft();
     _attachmentDraft = _agents.attachmentDraftOf(widget.chat);
     if (widget.files.isNotEmpty) {
@@ -288,6 +286,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void dispose() {
     Push.left(widget.chat);
     _agents.removeListener(_changed);
+    _agents.sendChanges.removeListener(_joinStart);
     _agents.unwatch();
     _feed?.close();
     _finishEntrance();
@@ -608,27 +607,24 @@ class _ChatScreenState extends State<ChatScreen> {
         chat != null &&
         _agents.queuesMessages(chat) &&
         chat.state != ChatState.failed;
-    void wakeChat() {
-      if (!mounted || !wake || !_agents.canLaunch(widget.chat)) return;
+    if (wake && !afterDelivery) {
       if (chat.state != ChatState.waiting) {
         unawaited(_requestChat(_ChatRequest.restart));
       } else if (chat.taskUuid != null) {
         unawaited(_requestChat(_ChatRequest.start));
       }
     }
-
-    if (!afterDelivery) wakeChat();
     try {
       await _agents.line(
         widget.chat,
         _withQuote(chat?.agent == 'shell' ? text : text.trimRight(), quote),
         replyTo: quote?.target,
         releaseFiles: true,
+        wakeAfterSend: wake && afterDelivery && !_deleting && _request == null,
         over: over,
         files: files,
         onLocalMessage: onLocalMessage,
       );
-      if (afterDelivery) wakeChat();
     } catch (error) {
       if (messenger?.mounted ?? false) {
         messenger!.showSnackBar(
@@ -1079,7 +1075,21 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   // A reopened chat joins the same write so Stop can still target it.
+  void _joinStart() {
+    if (_request != null) return;
+    final write = _agents.pendingStart(widget.chat);
+    if (write == null) return;
+    setState(() {
+      _restartKey = _agents.pendingRestartKey(widget.chat);
+      _request = _restartKey == null
+          ? _ChatRequest.start
+          : _ChatRequest.restart;
+    });
+    unawaited(_watchStart(write));
+  }
+
   Future<void> _watchStart(Future<bool> write) async {
+    final request = _request!;
     _startWrite = write;
     bool queued;
     try {
@@ -1087,10 +1097,15 @@ class _ChatScreenState extends State<ChatScreen> {
     } catch (_) {
       queued = false;
     }
-    if (!mounted || _request != _ChatRequest.start || _startWrite != write) {
+    if (!mounted || _request != request || _startWrite != write) {
       return;
     }
-    if (!queued && _canRequest(_ChatRequest.start)) {
+    if (queued && request == _ChatRequest.restart && _canRequest(request)) {
+      setState(() => _requestQueued = true);
+      _requestFeedback = Timer(const Duration(seconds: 10), _clearRequest);
+      return;
+    }
+    if (!queued && _canRequest(request)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(S.of(context).chatStartRequestFailed)),
       );
