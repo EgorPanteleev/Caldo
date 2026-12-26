@@ -660,6 +660,9 @@ const Map<String, Object> nl = {
       "Het bericht kon niet worden verzonden. Controleer de verbinding en probeer het opnieuw.",
   'chatOther': "Ander…",
   'chatMessage': "Bericht",
+  'shellCommand': "Opdracht",
+  'shellPlainLine':
+      "Gebruik voor deze toets één regel zonder stuurtekens of bijlagen.",
   'chatRanTools': ["{n} tool gebruikt", "{n} tools gebruikt"],
   'chatRunningTools': ["{n} tool bezig", "{n} tools bezig"],
   'chatNewSince': ["{n} nieuw sinds je weg was", "{n} nieuw sinds je weg was"],

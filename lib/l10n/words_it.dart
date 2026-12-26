@@ -661,6 +661,9 @@ const Map<String, Object> it = {
       "Impossibile inviare il messaggio. Controlla la connessione e riprova.",
   'chatOther': "Altro…",
   'chatMessage': "Messaggio",
+  'shellCommand': "Comando",
+  'shellPlainLine':
+      "Per questo tasto usa una sola riga senza caratteri di controllo o allegati.",
   'chatRanTools': ["{n} strumento usato", "{n} strumenti usati"],
   'chatRunningTools': ["{n} strumento in corso", "{n} strumenti in corso"],
   'chatNewSince': [

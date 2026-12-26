@@ -33,6 +33,9 @@ class ChatComposer extends StatelessWidget {
   final VoidCallback? onCollapse;
   final VoidCallback onSend;
 
+  /// A live shell can keep editing the prompt after the field has cleared.
+  final KeyEventResult Function(KeyEvent)? onShellKey;
+
   /// While a turn is under way: the button, with nothing written, stops it.
   final VoidCallback? onStop;
   final String? stopLabel;
@@ -74,6 +77,7 @@ class ChatComposer extends StatelessWidget {
     required this.onExpand,
     required this.onCollapse,
     required this.onSend,
+    this.onShellKey,
     this.onStop,
     this.stopLabel,
     this.onLater,
@@ -121,6 +125,9 @@ class ChatComposer extends StatelessWidget {
           LogicalKeyboardKey.numpadEnter,
         ).accepts(event, keyboard)) {
       // Shift+Enter stays with the multiline editor.
+      if (onCollapse == null && !sending && onShellKey != null) {
+        return onShellKey!(event);
+      }
       return KeyEventResult.ignored;
     }
     final value = controller.value;
@@ -137,12 +144,17 @@ class ChatComposer extends StatelessWidget {
     final s = S.of(context);
     final p = AppTheme.of(context);
     final theme = Theme.of(context);
+    final shell = onShellKey != null;
     final usePlane = ChatSendGlyph.usesPlaneOf(context);
     final style =
         (theme.useMaterial3
                 ? theme.textTheme.bodyLarge!
                 : theme.textTheme.titleMedium!)
-            .copyWith(color: p.text, fontSize: Desk.chatTextSizeOf(context));
+            .copyWith(
+              color: p.text,
+              fontSize: Desk.chatTextSizeOf(context),
+              fontFamily: shell ? 'JetBrains Mono' : null,
+            );
     final expanded = onCollapse != null;
     final phone = !flush && !expanded && !usePlane;
     final padding = flush
@@ -194,11 +206,21 @@ class ChatComposer extends StatelessWidget {
         minLines: expanded ? null : 1,
         maxLines: expanded ? null : 5,
         textAlignVertical: TextAlignVertical.top,
-        textInputAction: TextInputAction.newline,
+        autocorrect: !shell,
+        enableSuggestions: !shell,
+        enableIMEPersonalizedLearning: !shell,
+        textInputAction: shell && !expanded
+            ? TextInputAction.send
+            : TextInputAction.newline,
+        // Keep the keyboard up for the next command.
+        onEditingComplete: shell && !expanded
+            ? controller.clearComposing
+            : null,
+        onSubmitted: shell && !expanded && !sending ? (_) => onSend() : null,
         keyboardAppearance: Brightness.dark,
         style: style,
         decoration: InputDecoration(
-          hintText: status ?? s.chatMessage,
+          hintText: status ?? (shell ? s.shellCommand : s.chatMessage),
           hintStyle: TextStyle(color: p.muted),
           // A dense field leaves the extra height of a 48pt tap target
           // below the text. Let the phone field split it above and below.
@@ -214,7 +236,7 @@ class ChatComposer extends StatelessWidget {
         ),
       ),
     );
-    final field = onDesktop
+    final field = onDesktop || shell && !expanded
         ? Focus(
             canRequestFocus: false,
             skipTraversal: true,
@@ -242,7 +264,7 @@ class ChatComposer extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final written = controller.text.trim().isNotEmpty;
-        final ready = !sending && (written || files.isNotEmpty);
+        final ready = !sending && (shell || written || files.isNotEmpty);
         // A chat not begun has one button: Start while the field is
         // empty, Send once something is in it.
         if (onStart case final onStart?
@@ -325,6 +347,8 @@ class ChatComposer extends StatelessWidget {
                     ? const Icon(Icons.stop_rounded)
                     : editing
                     ? const Icon(Icons.check_rounded)
+                    : shell
+                    ? const Icon(Icons.keyboard_return_rounded)
                     : usePlane
                     ? const ChatSendGlyph()
                     : const Icon(Icons.arrow_upward_rounded),

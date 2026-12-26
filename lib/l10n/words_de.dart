@@ -665,6 +665,9 @@ const Map<String, Object> de = {
       "Die Nachricht konnte nicht gesendet werden. Prüfe die Verbindung und versuche es erneut.",
   'chatOther': "Andere…",
   'chatMessage': "Nachricht",
+  'shellCommand': "Befehl",
+  'shellPlainLine':
+      "Für diese Taste eine Zeile ohne Steuerzeichen oder Anhänge verwenden.",
   'chatRanTools': ["{n} Werkzeug benutzt", "{n} Werkzeuge benutzt"],
   'chatRunningTools': ["{n} Werkzeug läuft", "{n} Werkzeuge laufen"],
   'chatNewSince': ["{n} neu, seit du weg warst"],
