@@ -368,20 +368,29 @@ void main() {
     GlassProfile profile,
     double dy,
   ) async {
-    expect(
-      find.descendant(
-        of: list,
-        matching: find.byType(GlowingOverscrollIndicator),
-      ),
-      findsWidgets,
-    );
+    final position = tester
+        .state<ScrollableState>(
+          find.descendant(of: list, matching: find.byType(Scrollable)).first,
+        )
+        .position;
+    final edge = dy > 0 ? position.minScrollExtent : position.maxScrollExtent;
     final gesture = await tester.startGesture(const Offset(190, 400));
     await gesture.moveBy(Offset(0, dy));
     await tester.pump();
+    for (final indicator in [
+      GlowingOverscrollIndicator,
+      StretchingOverscrollIndicator,
+    ]) {
+      expect(
+        find.descendant(of: list, matching: find.byType(indicator)),
+        findsNothing,
+      );
+    }
     final count = profile.strips;
     for (var i = 0; i < 4; i++) {
       await gesture.moveBy(Offset(0, dy));
       await tester.pump(const Duration(milliseconds: 16));
+      expect(position.pixels, edge);
       expect(profile.strips, count);
     }
     await gesture.up();
