@@ -121,6 +121,11 @@ void main() {
       Agents.instance.accounts = const [];
     });
 
+    Future<void> showCommandField(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('Message bar'));
+      await tester.pump();
+    }
+
     Future<void> pump(
       WidgetTester tester,
       String code,
@@ -2682,6 +2687,7 @@ void main() {
         agents.clientForTest = null;
         await client.dispose();
       });
+      await showCommandField(tester);
       await tester.tap(find.byTooltip(s.chatAttachFiles));
       await tester.pumpAndSettle();
       await tester.tap(find.text(s.attachFile));
@@ -5707,7 +5713,10 @@ void main() {
       final field = find.byType(TextField);
       String input() => tester.widget<TextField>(field).controller!.text;
 
-      Future<void> open(String id) => pump(tester, 'en', ChatScreen(chat: id));
+      Future<void> open(String id) async {
+        await pump(tester, 'en', ChatScreen(chat: id));
+        if (agents.draftOf(id).value.isEmpty) await showCommandField(tester);
+      }
 
       Future<void> leave() async {
         await tester.pumpWidget(const SizedBox.shrink());
@@ -5775,10 +5784,7 @@ void main() {
       final agents = Agents.instance;
       final sent = <(String, String)>[];
 
-      Future<TextEditingController> open(
-        WidgetTester tester, {
-        int status = 201,
-      }) async {
+      Future<void> openShell(WidgetTester tester, {int status = 201}) async {
         sent.clear();
         final previous = agents.chats;
         agents.chats = [
@@ -5812,8 +5818,147 @@ void main() {
           agents.draftOf(id).value = '';
           await client.dispose();
         });
+      }
+
+      Future<TextEditingController> open(
+        WidgetTester tester, {
+        int status = 201,
+      }) async {
+        await openShell(tester, status: status);
+        await showCommandField(tester);
         return tester.widget<TextField>(field).controller!;
       }
+
+      final view = find.byType(TerminalView);
+
+      testWidgets('types at the prompt without submitting a line', (
+        tester,
+      ) async {
+        await openShell(tester);
+        expect(field, findsNothing);
+        final ime = tester.testTextInput;
+        expect(ime.isVisible, isTrue);
+        // xterm leaves two spaces so IMEs can report Backspace.
+        ime.enterText('  c');
+        await tester.pump();
+        expect(sent, [('keys', 'c')]);
+        ime.enterText('  d ');
+        await tester.pump();
+        await tester.tap(find.byIcon(Icons.code_rounded));
+        await tester.pump();
+        await tester.tap(find.text('/'));
+        await tester.pump();
+        await tester.tap(find.byIcon(Icons.keyboard_alt_outlined));
+        await tester.pump();
+        await tester.tap(tab);
+        await tester.pump();
+        ime.enterText(' ');
+        await tester.pump();
+        await ime.receiveAction(TextInputAction.done);
+        await tester.pump();
+        expect(sent.skip(1), [
+          ('keys', 'd '),
+          ('keys', '/'),
+          ('keys', '\t'),
+          ('keys', '\x7f'),
+          ('keys', '\r'),
+        ]);
+        expect(agents.draftOf(id).value, isEmpty);
+        expect(ime.isVisible, isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+
+      testWidgets('sends only committed text and disconnects on exit', (
+        tester,
+      ) async {
+        await openShell(tester);
+        final ime = tester.testTextInput;
+        ime.updateEditingValue(
+          const TextEditingValue(
+            text: '  e',
+            composing: TextRange(start: 2, end: 3),
+          ),
+        );
+        await tester.pump();
+        expect(sent, isEmpty);
+        ime.enterText('  é');
+        await tester.pump();
+        expect(sent, [('keys', 'é')]);
+
+        agents
+          ..clientForTest = null
+          ..chats = [
+            Chat(
+              id: id,
+              agent: 'shell',
+              state: ChatState.ended,
+              updatedAt: DateTime.now(),
+            ),
+          ];
+        await agents.load();
+        await tester.pump();
+        await tester.pump();
+        expect(tester.widget<TerminalView>(view).readOnly, isTrue);
+        expect(ime.hasAnyClients, isFalse);
+        expect(tab, findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+
+      testWidgets('switching back never hands off a hidden draft', (
+        tester,
+      ) async {
+        final input = await open(tester);
+        await tester.enterText(field, 'keep this');
+        await tester.tap(find.byTooltip('Terminal'));
+        await tester.pump();
+        expect(field, findsNothing);
+        expect(
+          tester.state<TerminalViewState>(view).hasInputConnection,
+          isTrue,
+        );
+        tester.testTextInput.enterText('  x');
+        await tester.pump();
+        await tester.tap(tab);
+        await tester.pump();
+        await tester.tap(enter);
+        await tester.pump();
+        expect(sent, [('keys', 'x'), ('keys', '\t'), ('keys', '\r')]);
+        await showCommandField(tester);
+        expect(input.text, 'keep this');
+        expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+
+      testWidgets('direct paste cannot submit a command', (tester) async {
+        await openShell(tester);
+        await tester.tap(view);
+        await tester.pump(kDoubleTapTimeout);
+        tester.testTextInput.enterText('  one\ntwo');
+        await tester.pump();
+        final terminal = tester.widget<TerminalView>(view).terminal;
+        terminal.paste('one\r');
+        await tester.pump();
+        expect(sent, isEmpty);
+        expect(find.text(S.forCode('en').shellPlainLine), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+
+      testWidgets(
+        'the Linux shell accepts keys immediately',
+        (tester) async {
+          await openShell(tester);
+          expect(field, findsNothing);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyA, character: 'a');
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pump();
+          expect(sent, [('keys', 'a'), ('keys', '\x1b[D'), ('keys', '\r')]);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.linux),
+      );
 
       testWidgets(
         'Tab hands off the prefix once and Enter accepts the completion',
@@ -5946,6 +6091,7 @@ void main() {
       ];
       await pump(tester, 'en', const ChatScreen(chat: 'shell'));
 
+      expect(messageBarSurface, findsNothing);
       final screen = tester.getRect(find.byType(ChatScreen));
       final view = find.byType(TerminalView);
       expect(tester.getRect(view), screen);
@@ -5966,20 +6112,6 @@ void main() {
         isTrue,
       );
       expect(tester.getRect(footer).bottom, screen.bottom);
-      expect(messageBarFilters, findsOneWidget);
-      final filters = tester.widgetList<BackdropFilter>(
-        find.descendant(of: keys, matching: find.byType(BackdropFilter)),
-      );
-      expect(filters, hasLength(9));
-      final copy = tester
-          .widget<BackdropFilter>(messageBarFilters)
-          .backdropGroupKey;
-      expect(copy, isNotNull);
-      expect(
-        filters.every((filter) => filter.backdropGroupKey == copy),
-        isTrue,
-      );
-
       final state = tester.state<TerminalViewState>(view);
       final terminal = state.widget.terminal;
       final scroll = state.widget.scrollController!;
@@ -6007,6 +6139,22 @@ void main() {
       expect(terminal.viewHeight, lessThan(rows));
       expect(promptBottom(), closeTo(bottom - 176, 1));
       expect(promptBottom(), lessThan(tester.getTopLeft(keys.first).dy));
+      await showCommandField(tester);
+      expect(promptBottom(), lessThan(tester.getTopLeft(keys.first).dy));
+      expect(messageBarFilters, findsOneWidget);
+      final filters = tester.widgetList<BackdropFilter>(
+        find.descendant(of: keys, matching: find.byType(BackdropFilter)),
+      );
+      expect(filters, hasLength(10));
+      final copy = tester
+          .widget<BackdropFilter>(messageBarFilters)
+          .backdropGroupKey;
+      expect(copy, isNotNull);
+      expect(
+        filters.every((filter) => filter.backdropGroupKey == copy),
+        isTrue,
+      );
+
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -6036,6 +6184,7 @@ void main() {
           .withEffects(Surface.field, const []);
       Look.current = fields;
       await pump(tester, 'en', const ChatScreen(chat: id));
+      await showCommandField(tester);
       expect(messageBarFilters, findsNothing);
       SurfaceDrawn drawn() => SurfaceBox.drawnOf(
         tester.element(messageBarSurface),
@@ -6054,6 +6203,7 @@ void main() {
           .withEffects(Surface.messageBar, const []);
       Look.current = Look.fromStorage(picked.toStorage());
       await pump(tester, 'en', const ChatScreen(chat: id));
+      await showCommandField(tester);
       expect(drawn().colour, messageColour);
       expect(drawn().effects, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -6066,6 +6216,7 @@ void main() {
       ]) {
         Look.current = Look.fromStorage(kept);
         await pump(tester, 'en', const ChatScreen(chat: id));
+        await showCommandField(tester);
         expect(messageBarFilters, findsNothing, reason: kept);
         expect(drawn().effects, isEmpty, reason: kept);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -6077,6 +6228,7 @@ void main() {
         '[{"kind":"blur","radius":12}]}],"uses":{"field":1}}',
       );
       await pump(tester, 'en', const ChatScreen(chat: id));
+      await showCommandField(tester);
       expect(drawn().glass, isTrue);
       expect(messageBarFilters, findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
