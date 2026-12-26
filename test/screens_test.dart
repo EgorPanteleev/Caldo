@@ -1854,6 +1854,7 @@ void main() {
     (Surface.buttons, 2),
     (Surface.islands, 1),
     (Surface.islandSelection, 1),
+    (Surface.dayViewSelection, 2),
     (Surface.chatIslands, 3),
   ]) {
     testWidgets('Appearance previews, saves and resets ${surface.name}', (
@@ -1870,9 +1871,12 @@ void main() {
       }
       final buttons = surface == Surface.buttons;
       final selection = surface == Surface.islandSelection;
-      final islands = !buttons;
+      final dayView = surface == Surface.dayViewSelection;
+      final islands = !buttons && !dayView;
       final s = S.forCode('en');
-      final row = find.text(islands ? 'Islands' : surface.label(s));
+      final row = find.text(
+        islands ? 'Islands' : (dayView ? Surface.pills : surface).label(s),
+      );
       await tester.scrollUntilVisible(
         row,
         160,
@@ -1894,8 +1898,12 @@ void main() {
         );
         await tester.pumpAndSettle();
       }
-      if (selection) {
-        await tester.tap(find.text('Selected pill'));
+      if (dayView) {
+        expect(find.byIcon(Icons.view_agenda_outlined), findsWidgets);
+        expect(find.byTooltip('Hours'), findsOneWidget);
+      }
+      if (selection || dayView) {
+        await tester.tap(find.text(surface.label(s)));
         await tester.pumpAndSettle();
       }
       final samples = find.byWidgetPredicate(
@@ -1950,6 +1958,7 @@ void main() {
       expect(reloaded.colourOf(surface, Brightness.light), isNull);
       for (final other in [
         Surface.pills,
+        Surface.dayViewSelection,
         Surface.chips,
         Surface.islands,
         Surface.islandSelection,
@@ -2055,7 +2064,10 @@ void main() {
     await tester.pumpAndSettle();
     // In the order they are listed, so each is found scrolling down.
     for (final surface in Surface.values.where(
-      (s) => s != Surface.islandSelection && s != Surface.chatIslands,
+      (s) =>
+          s != Surface.islandSelection &&
+          s != Surface.dayViewSelection &&
+          s != Surface.chatIslands,
     )) {
       final islands = surface == Surface.islands;
       final row = find.text(islands ? 'Islands' : surface.label(s));
@@ -2685,13 +2697,14 @@ void main() {
     final track = find.ancestor(of: hours, matching: find.byType(Stack)).first;
     final indicator = find.descendant(
       of: track,
-      matching: find.byType(AnimatedAlign),
+      matching: find.byWidgetPredicate(
+        (w) => w is SurfaceBox && w.surface == Surface.dayViewSelection,
+      ),
     );
-    double pillX() => tester
-        .getCenter(
-          find.descendant(of: indicator, matching: find.byType(DecoratedBox)),
-        )
-        .dx;
+    double pillX() => tester.getCenter(indicator).dx;
+    final context = tester.element(indicator);
+    final colour = SurfaceBox.drawnOf(context, Surface.dayViewSelection).colour;
+    expect(colour, AppTheme.of(context).text.withValues(alpha: 0.16));
     final start = tester.getCenter(list).dx;
     final end = tester.getCenter(hours).dx;
     expect(pillX(), start);
@@ -2707,6 +2720,28 @@ void main() {
     await tester.tap(find.byTooltip('List').first);
     await tester.pumpAndSettle();
     expect(find.byType(DayHours), findsNothing);
+    await drainDatabase(tester);
+  });
+
+  testWidgets('a light List/Hours highlight keeps the selected icon visible', (
+    tester,
+  ) async {
+    addTearDown(() => Look.current = Look.defaults);
+    Look.current = Look.defaults
+        .withColour(Surface.pills, Brightness.dark, const Color(0xFF2E4355))
+        .withColour(Surface.dayViewSelection, Brightness.dark, Colors.white);
+    await pumpScreen(tester, const CalendarScreen(), reduceMotion: true);
+    final list = find.byTooltip('List').hitTestable().first;
+    final hours = find.byTooltip('Hours').hitTestable().first;
+    Color? icon(Finder tab) => tester
+        .widget<Icon>(find.descendant(of: tab, matching: find.byType(Icon)))
+        .color;
+    expect(icon(list), Colors.black);
+    final idle = icon(hours);
+    await tester.tap(hours);
+    await tester.pump();
+    expect(icon(hours), Colors.black);
+    expect(icon(list), idle);
     await drainDatabase(tester);
   });
 

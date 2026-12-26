@@ -23,7 +23,7 @@ import '../theme/look.dart';
 import '../utils/dates.dart';
 import '../widgets/background_surface.dart';
 import '../widgets/carry.dart';
-import '../widgets/control_motion.dart';
+import '../widgets/day_view_switch.dart';
 import '../widgets/day_sheet.dart';
 import '../widgets/desk.dart';
 import '../widgets/groups.dart';
@@ -2047,79 +2047,8 @@ class _DayBar extends StatelessWidget {
             ),
           ),
           const Spacer(),
-          _ViewSwitch(hours: hours, onChanged: onHours),
+          DayViewSwitch(hours: hours, onChanged: onHours),
         ],
-      ),
-    );
-  }
-}
-
-/// The day as a list or as hours: two icons in one pill, the one in force
-/// lifted. Neutral, as the app's other controls are.
-class _ViewSwitch extends StatelessWidget {
-  final bool hours;
-  final ValueChanged<bool> onChanged;
-
-  const _ViewSwitch({required this.hours, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.of(context);
-    final s = S.of(context);
-    Widget half(IconData icon, String label, bool on, bool value) => Tooltip(
-      message: label,
-      child: Semantics(
-        button: true,
-        selected: on,
-        label: label,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => onChanged(value),
-          // As tall as the date beside it, so the bar keeps its height.
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: SizedBox(
-              width: 38,
-              height: 24,
-              child: Icon(icon, size: 16, color: on ? p.text : p.faint),
-            ),
-          ),
-        ),
-      ),
-    );
-    return SurfaceBox(
-      surface: Surface.pills,
-      colour: p.field,
-      radius: BorderRadius.circular(13),
-      child: Padding(
-        padding: const EdgeInsets.all(1),
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: AnimatedAlign(
-                duration: controlMotionOf(context),
-                curve: Curves.easeOutCubic,
-                alignment: hours
-                    ? AlignmentDirectional.centerEnd
-                    : AlignmentDirectional.centerStart,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: p.panelHi,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const SizedBox(width: 38, height: 24),
-                ),
-              ),
-            ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                half(Icons.view_agenda_outlined, s.dayAsList, !hours, false),
-                half(Icons.schedule, s.dayAsHours, hours, true),
-              ],
-            ),
-          ],
-        ),
       ),
     );
   }

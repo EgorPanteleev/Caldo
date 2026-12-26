@@ -1130,6 +1130,7 @@ const Map<String, Object> uk = {
   'fx_surface_islandSelection': "Плашка вибору",
   'fx_surface_buttons': "Кнопки",
   'fx_surface_pills': "Плашки",
+  'fx_surface_dayViewSelection': "Виділення «Список / По годинах»",
   'fx_surface_actionBars': "Панелі дій та сповіщення",
   'fx_surface_messageBar': "Рядок повідомлення",
   'fx_surface_usageLimit': "Картка ліміту використання",

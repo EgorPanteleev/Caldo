@@ -1067,6 +1067,7 @@ const Map<String, Object> tr = {
   'fx_surface_islandSelection': "Seçim göstergesi",
   'fx_surface_buttons': "Düğmeler",
   'fx_surface_pills': "Rozetler",
+  'fx_surface_dayViewSelection': "Liste/Saatler vurgusu",
   'fx_surface_actionBars': "Eylem çubukları ve bildirimler",
   'fx_surface_messageBar': "Mesaj çubuğu",
   'fx_surface_usageLimit': "Kullanım sınırı kartı",

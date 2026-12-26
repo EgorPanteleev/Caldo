@@ -15,6 +15,7 @@ import '../widgets/chat_bubble_frame.dart';
 import '../widgets/chat_composer.dart';
 import '../widgets/chat_selection.dart';
 import '../widgets/chat_send_surface.dart';
+import '../widgets/day_view_switch.dart';
 import '../widgets/gallery_placeholder.dart';
 import '../widgets/glass.dart';
 import '../widgets/islands.dart';
@@ -112,6 +113,18 @@ class SurfacesPreview extends StatelessWidget {
     Surface.messageSelection => _messageSelection(context, p),
     Surface.buttons => _buttons(context),
     Surface.pills => _pills(context, p),
+    Surface.dayViewSelection => _ground(
+      Center(
+        child: Wrap(
+          spacing: 16,
+          runSpacing: 12,
+          children: [
+            for (final hours in [false, true])
+              DayViewSwitch(hours: hours, onChanged: (_) {}),
+          ],
+        ),
+      ),
+    ),
     Surface.actionBars => _actionBars(context, p),
     Surface.messageBar || Surface.sendButton => _messageBar(context, p),
     Surface.usageLimit => _usageLimit(context, p),
@@ -1019,17 +1032,7 @@ class SurfacesPreview extends StatelessWidget {
               height: 34,
               edge: rim,
             ),
-            pill(
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _word(p, s.dayAsList, Surface.text, size: 12.5),
-                  const SizedBox(width: 14),
-                  _word(p, s.dayAsHours, Surface.muted, size: 12.5),
-                ],
-              ),
-              colour: p.field,
-            ),
+            DayViewSwitch(hours: false, onChanged: (_) {}),
           ],
         ),
       ),

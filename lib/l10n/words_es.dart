@@ -1091,6 +1091,7 @@ const Map<String, Object> es = {
   'fx_surface_islandSelection': "Indicador de selección",
   'fx_surface_buttons': "Botones",
   'fx_surface_pills': "Pastillas",
+  'fx_surface_dayViewSelection': "Resaltado de Lista/Horas",
   'fx_surface_actionBars': "Barras de acción y avisos",
   'fx_surface_messageBar': "Barra de mensajes",
   'fx_surface_usageLimit': "Tarjeta del límite de uso",

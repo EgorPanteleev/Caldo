@@ -95,6 +95,7 @@ List<Widget> _surfaces(BuildContext context, SettingsProvider settings, S s) {
             if (surface == Surface.islands)
               _islandsRow(context, s)
             else if (surface != Surface.islandSelection &&
+                surface != Surface.dayViewSelection &&
                 surface != Surface.chatIslands)
               _surfaceRow(context, look, surface),
         ],
@@ -395,6 +396,7 @@ const _surfaceIcons = {
   Surface.islandSelection: Icons.radio_button_checked_rounded,
   Surface.buttons: Icons.smart_button_outlined,
   Surface.pills: Icons.label_outline_rounded,
+  Surface.dayViewSelection: Icons.view_agenda_outlined,
   Surface.actionBars: Icons.undo_rounded,
   Surface.messageBar: Icons.chat_bubble_outline_rounded,
   Surface.sendButton: Icons.arrow_circle_up_rounded,
@@ -449,6 +451,7 @@ class _SurfacePage extends StatelessWidget {
         surface.group == SurfaceGroup.chat ||
         surface == Surface.buttons ||
         surface == Surface.pills ||
+        surface == Surface.dayViewSelection ||
         surface == Surface.islands ||
         surface == Surface.islandSelection;
     return ListenableBuilder(
@@ -464,13 +467,15 @@ class _SurfacePage extends StatelessWidget {
             children: [
               if (surface == Surface.selectedTabIcons)
                 _tabIconStyle(context, settings),
-              if (surface == Surface.islands)
+              if (surface == Surface.islands || surface == Surface.pills)
                 _Group(
                   children: [
                     _surfaceRow(
                       context,
                       settings.shownLook,
-                      Surface.islandSelection,
+                      surface == Surface.islands
+                          ? Surface.islandSelection
+                          : Surface.dayViewSelection,
                     ),
                   ],
                 ),
