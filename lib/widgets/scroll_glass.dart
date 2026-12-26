@@ -157,35 +157,37 @@ class _BodyLayer extends ContainerLayer {
     addChildrenToScene(builder);
     builder.pop();
     ready = true;
-    final visible = <_RowLayer>{};
+    var visible = 0;
     for (final row in source._rows) {
-      if (!row.attached || !row.box.attached) continue;
-      if (row.image == null && row.picture == null) {
-        ready = false;
+      if (!row.available) {
+        if (row.attached && row.box.attached) ready = false;
         continue;
       }
-      visible.add(row);
+      visible++;
       final pos = row.box.position;
       strips.pos = pos;
-      final at = row.box.localToGlobal(Offset.zero, ancestor: box);
+      final at = row.originIn(this);
       final top = at.dy + strips.scroll;
       if (at.dx.abs() > 0.01 ||
           (row.size.width - box.size.width).abs() > 0.01) {
         ready = false;
       }
-      if (!strips.rows.contains(row) || (row.top! - top).abs() > 0.01) {
+      if (strips.rows.add(row) || (row.top! - top).abs() > 0.01) {
         strips.invalidate(row);
         row.top = top;
         strips.invalidate(row);
       }
     }
-    if (visible.isEmpty && !box.onGround) ready = false;
-    for (final row in strips.rows.difference(visible)) {
-      strips.invalidate(row);
+    if (visible == 0 && !box.onGround) ready = false;
+    // Most frames move exactly the same rows. Only scan for departures
+    // when the retained set contains more than we just visited.
+    if (visible != strips.rows.length) {
+      strips.rows.removeWhere((row) {
+        if (row is _RowLayer && row.available) return false;
+        strips.invalidate(row);
+        return true;
+      });
     }
-    strips.rows
-      ..clear()
-      ..addAll(visible);
   }
 
   @override
@@ -239,6 +241,7 @@ class GlassSliver extends SliverList {
     final active = ScrollGlass.of(context) != null;
     if (list.active == active) return;
     list.active = active;
+    list.markNeedsCompositingBitsUpdate();
     list.markNeedsPaint();
   }
 }
@@ -247,27 +250,43 @@ class _ListRows extends RenderSliverList {
   bool active;
   _ListRows(this.active, {required super.childManager});
 
-  // Include the neighbours already laid out by the viewport's cache. This
-  // lets a blurred strip survive the scroll instead of recreating it each
-  // time one of those rows crosses the edge. The viewport clips the list.
+  // Keep the row boundaries in content coordinates. Only the enclosing
+  // layer moves on scroll, so unchanged rows can retain their engine layers.
+  @override
+  bool get alwaysNeedsCompositing => active;
+
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (!active || constraints.axisDirection != AxisDirection.down) {
+    final c = constraints;
+    if (!active || c.axisDirection != AxisDirection.down) {
+      layer = null;
       super.paint(context, offset);
       return;
     }
-    final up = constraints.growthDirection == GrowthDirection.reverse;
-    final start = constraints.cacheOrigin;
-    final end = start + constraints.remainingCacheExtent;
+    final shift = layer as OffsetLayer? ?? OffsetLayer();
+    layer = shift;
+    shift.offset = offset.translate(
+      0,
+      c.growthDirection == GrowthDirection.reverse
+          ? geometry!.paintExtent + c.scrollOffset
+          : -c.scrollOffset,
+    );
+    context.pushLayer(shift, _paintRows, Offset.zero);
+  }
+
+  void _paintRows(PaintingContext context, Offset offset) {
+    final c = constraints;
+    final up = c.growthDirection == GrowthDirection.reverse;
+    // Glass also reads the neighbours in the viewport's layout cache.
+    final start = c.scrollOffset + c.cacheOrigin;
+    final end = start + c.remainingCacheExtent;
     for (var row = firstChild; row != null; row = childAfter(row)) {
-      final y = childMainAxisPosition(row);
-      if (y < end && y + paintExtentOf(row) > start) {
+      final y = childScrollOffset(row)!;
+      final bottom = y + paintExtentOf(row);
+      if (y < end && bottom > start) {
         context.paintChild(
           row,
-          offset.translate(
-            childCrossAxisPosition(row),
-            up ? geometry!.paintExtent - y - paintExtentOf(row) : y,
-          ),
+          Offset(childCrossAxisPosition(row), up ? -bottom : y),
         );
       }
     }
@@ -360,6 +379,29 @@ class _RowLayer extends ContainerLayer implements GlassPixels {
   _RowLayer(this.page, this.box, this.offset)
     : size = box.size,
       source = box.size * box.ratio;
+
+  bool get available =>
+      attached && box.attached && (image != null || picture != null);
+
+  // Walk the painted translations directly. A transformed row (for example
+  // during a transition) still needs Flutter's full transform calculation.
+  Offset originIn(_BodyLayer body) {
+    var x = offset.dx;
+    var y = offset.dy;
+    for (var layer = parent; layer != null; layer = layer.parent) {
+      if (layer == body) return Offset(x, y);
+      if (layer is TransformLayer ||
+          layer is FollowerLayer ||
+          layer is LeaderLayer) {
+        break;
+      }
+      if (layer is OffsetLayer) {
+        x += layer.offset.dx;
+        y += layer.offset.dy;
+      }
+    }
+    return box.localToGlobal(Offset.zero, ancestor: body.box);
+  }
 
   // A backdrop needs the layers below this row. Textures and platform
   // views can change without a Flutter paint invalidation.

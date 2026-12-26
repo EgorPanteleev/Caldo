@@ -7,6 +7,85 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/rendering.dart';
 
 void main() {
+  for (final reverse in [false, true]) {
+    testWidgets(
+      'live glass moves the shared layer and preserves taps, reverse $reverse',
+      (tester) async {
+        tester.view.devicePixelRatio = 2;
+        tester.view.physicalSize = const Size(640, 1200);
+        addTearDown(tester.view.reset);
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        int? tapped;
+        Widget page(bool enabled) => MaterialApp(
+          theme: AppTheme.dark(AppAccent.presets.first),
+          home: ScrollGlass(
+            enabled: enabled,
+            child: GlassBody(
+              child: CustomScrollView(
+                controller: scroll,
+                anchor: reverse ? 1 : 0,
+                center: reverse ? const ValueKey('end') : null,
+                slivers: [
+                  GlassSliver.builder(
+                    itemCount: 40,
+                    itemBuilder: (_, i) => GlassRow(
+                      replay: true,
+                      child: GestureDetector(
+                        onTap: () => tapped = i,
+                        child: SizedBox(
+                          height: 100,
+                          child: ColoredBox(
+                            color: i.isEven ? Colors.blue : Colors.green,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (reverse) const SliverToBoxAdapter(key: ValueKey('end')),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpWidget(page(true));
+        final sliver = tester.renderObject<RenderSliverList>(
+          find.byType(GlassSliver),
+        );
+        final shift = sliver.debugLayer! as OffsetLayer;
+        final row = shift.firstChild! as OffsetLayer;
+        final origin = shift.offset;
+        final at = row.offset;
+        final engine = row.engineLayer;
+        expect(engine, isNotNull);
+        final point = Offset(160, reverse ? 480 : 120);
+        await tester.tapAt(point);
+        expect(tapped, 1);
+        final delta = reverse ? -90.0 : 90.0;
+        scroll.jumpTo(delta);
+        await tester.pump();
+        expect(sliver.debugLayer, same(shift));
+        expect(shift.offset.dy, closeTo(origin.dy - delta, .01));
+        expect(shift.firstChild, same(row));
+        expect(row.offset, at);
+        expect(row.engineLayer, same(engine));
+        await tester.tapAt(point);
+        expect(tapped, 2);
+
+        // Dark keeps the same scroll position without the extra layer.
+        await tester.pumpWidget(page(false));
+        expect(sliver.debugLayer, isNull);
+        expect(scroll.offset, delta);
+        tapped = null;
+        await tester.tapAt(point);
+        expect(tapped, 2);
+        await tester.pumpWidget(page(true));
+        expect(sliver.debugLayer, isA<OffsetLayer>());
+        expect(scroll.offset, delta);
+      },
+    );
+  }
+
   for (final mode in ['Picture', 'Cached', 'Reverse', 'Composite', 'Group']) {
     final grouped = mode == 'Group';
     final reverse = mode == 'Reverse';
