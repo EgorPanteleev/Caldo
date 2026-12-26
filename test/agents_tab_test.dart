@@ -5934,6 +5934,7 @@ void main() {
         await tester.tap(view);
         await tester.pump(kDoubleTapTimeout);
         tester.testTextInput.enterText('  one\ntwo');
+        tester.testTextInput.enterText('  \n');
         await tester.pump();
         final terminal = tester.widget<TerminalView>(view).terminal;
         terminal.paste('one\r');
