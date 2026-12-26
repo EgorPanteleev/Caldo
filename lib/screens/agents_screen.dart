@@ -650,7 +650,10 @@ class AgentsScreenState extends State<AgentsScreen> {
               rightInset: listInset.resolve(Directionality.of(context)).right,
               child: chats,
             )
-          : chats;
+          : ScrollConfiguration(
+              behavior: ChatScrolling.of(context),
+              child: chats,
+            );
     }
     final picked = _pickedChats;
     final pickedActions = picked.isEmpty

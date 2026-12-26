@@ -362,6 +362,32 @@ void main() {
     check();
   }
 
+  Future<void> checkEdge(
+    WidgetTester tester,
+    Finder list,
+    GlassProfile profile,
+    double dy,
+  ) async {
+    expect(
+      find.descendant(
+        of: list,
+        matching: find.byType(GlowingOverscrollIndicator),
+      ),
+      findsWidgets,
+    );
+    final gesture = await tester.startGesture(const Offset(190, 400));
+    await gesture.moveBy(Offset(0, dy));
+    await tester.pump();
+    final count = profile.strips;
+    for (var i = 0; i < 4; i++) {
+      await gesture.moveBy(Offset(0, dy));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(profile.strips, count);
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+  }
+
   for (final name in ['Dark', 'Dark Frost', 'Midnight Glass']) {
     testWidgets('$name keeps effects on Agents and chat flings', (
       tester,
@@ -375,14 +401,16 @@ void main() {
       await open(tester, 'Agents');
       await tester.pumpAndSettle();
       expect(find.text('Caldo'), findsWidgets);
+      final list = find
+          .descendant(
+            of: find.byType(AgentsScreen),
+            matching: find.byType(GlassList),
+          )
+          .first;
+      await checkEdge(tester, list, profile, 32);
       await dragAndFling(
         tester,
-        find
-            .descendant(
-              of: find.byType(AgentsScreen),
-              matching: find.byType(GlassList),
-            )
-            .first,
+        list,
         start: const Offset(190, 600),
         step: -20,
         moves: 5,
@@ -443,6 +471,8 @@ void main() {
         of: find.byType(ChatScreen),
         matching: find.byType(CustomScrollView),
       );
+      await checkEdge(tester, transcript, profile, -32);
+      checkChatGlass();
       final before = tester.widget<CustomScrollView>(transcript);
       // Measuring the history extent must stay in layout during a fling.
       expect(before.slivers.first, isA<SliverPadding>());

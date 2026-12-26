@@ -264,6 +264,29 @@ class DeskGutter extends StatelessWidget {
   }
 }
 
+/// Give Android chats edge feedback without filtering the entire viewport
+/// again on every frame of the stretch animation.
+class ChatScrolling extends MaterialScrollBehavior {
+  const ChatScrolling._();
+
+  static ScrollBehavior of(BuildContext context) =>
+      Theme.of(context).platform == TargetPlatform.android &&
+          !Desk.wideOf(context)
+      ? const ChatScrolling._()
+      : ScrollConfiguration.of(context);
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => GlowingOverscrollIndicator(
+    axisDirection: details.direction,
+    color: Theme.of(context).colorScheme.secondary,
+    child: child,
+  );
+}
+
 /// How the wide layout scrolls: by the wheel and the trackpad, and not by
 /// dragging with the mouse.
 ///

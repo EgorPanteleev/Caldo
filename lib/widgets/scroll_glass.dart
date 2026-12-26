@@ -115,9 +115,22 @@ class _Body extends RenderProxyBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     final source = this.source;
-    if (source == null || size.isEmpty) return super.paint(context, offset);
+    if (source == null || size.isEmpty) {
+      layer = null;
+      return super.paint(context, offset);
+    }
+    // A pull at a scroll limit repaints the edge indicator every frame.
+    // Keep the strips while the rows underneath it are unchanged.
+    final previous = layer as _BodyLayer?;
+    if (previous == null ||
+        previous.source != source ||
+        previous.offset != offset ||
+        previous.width != size.width ||
+        previous.ground != ground) {
+      layer = _BodyLayer(this, source, offset, ground);
+    }
     context.pushLayer(
-      _BodyLayer(this, source, offset, ground),
+      layer!,
       super.paint,
       Offset.zero,
       childPaintBounds: Offset.zero & size,
@@ -132,7 +145,9 @@ class _BodyLayer extends ContainerLayer {
   final GlassSource source;
   final Offset offset;
   final Color ground;
-  _BodyLayer(this.box, this.source, this.offset, this.ground);
+  final double width;
+  _BodyLayer(this.box, this.source, this.offset, this.ground)
+    : width = box.size.width;
   final strips = GlassStrips();
   bool ready = false;
   @override
