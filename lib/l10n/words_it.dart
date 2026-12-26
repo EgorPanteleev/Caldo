@@ -541,6 +541,11 @@ const Map<String, Object> it = {
   'agents': "Agenti",
   'newChat': "Nuova chat",
   'chatCreate': "Crea",
+  'offlineTask': "Attività offline",
+  'offlineTaskHint':
+      "Salvata su questo dispositivo. Non si avvia alla riconnessione.",
+  'offlineTaskError': "Impossibile accedere alle attività offline. Riprova.",
+  'setupTaskChat': "Configura chat",
   'agentsSignIn': "Accedi per usare gli agenti",
   'agentsSignInHint':
       "Gli agenti girano sui tuoi computer e raggiungono l'app tramite il tuo account. Accedi in Impostazioni › Sincronizzazione.",

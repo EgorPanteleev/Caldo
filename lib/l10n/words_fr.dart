@@ -541,6 +541,11 @@ const Map<String, Object> fr = {
   'agents': "Agents",
   'newChat': "Nouveau chat",
   'chatCreate': "Créer",
+  'offlineTask': "Tâche hors ligne",
+  'offlineTaskHint':
+      "Enregistrée sur cet appareil. La reconnexion ne la lancera pas.",
+  'offlineTaskError': "Impossible d’accéder aux tâches hors ligne. Réessayez.",
+  'setupTaskChat': "Configurer le chat",
   'agentsSignIn': "Connectez-vous pour utiliser les agents",
   'agentsSignInHint':
       "Les agents tournent sur vos ordinateurs et joignent l'app par votre compte. Connectez-vous dans Réglages › Synchro.",

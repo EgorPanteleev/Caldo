@@ -541,6 +541,11 @@ const Map<String, Object> nl = {
   'agents': "Agents",
   'newChat': "Nieuwe chat",
   'chatCreate': "Aanmaken",
+  'offlineTask': "Offline taak",
+  'offlineTaskHint':
+      "Opgeslagen op dit apparaat. Start niet vanzelf als je weer online bent.",
+  'offlineTaskError': "Geen toegang tot offline taken. Probeer het opnieuw.",
+  'setupTaskChat': "Chat instellen",
   'agentsSignIn': "Log in om agents te gebruiken",
   'agentsSignInHint':
       "Agents draaien op je computers en bereiken de app via je account. Log in onder Instellingen › Sync.",

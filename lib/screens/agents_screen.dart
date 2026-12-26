@@ -22,6 +22,7 @@ import '../widgets/popups.dart';
 import '../widgets/quick_add_bar.dart' show BarFoot, BarRoom;
 import '../widgets/screen_header.dart';
 import '../widgets/selection.dart' show Selection;
+import '../widgets/settings_panel.dart';
 import 'agent_catalog_screens.dart';
 import 'agent_chat_widgets.dart';
 import 'agent_labels.dart';
@@ -164,6 +165,9 @@ class AgentsScreenState extends State<AgentsScreen> {
     widget.shown?.addListener(_follow);
     Account.instance.email.addListener(_signedInOrOut);
     _agents.addListener(_changed);
+    _agents.taskDrafts.addListener(_draftsChanged);
+    Account.instance.server.addListener(_readDrafts);
+    _readDrafts();
     Selection.elsewhere.add(_picking);
     _follow();
     _readFolds();
@@ -176,6 +180,8 @@ class AgentsScreenState extends State<AgentsScreen> {
     widget.shown?.removeListener(_follow);
     Account.instance.email.removeListener(_signedInOrOut);
     _agents.removeListener(_changed);
+    _agents.taskDrafts.removeListener(_draftsChanged);
+    Account.instance.server.removeListener(_readDrafts);
     Selection.elsewhere.remove(_picking);
     _foot?.detach(this);
     if (_watching) _agents.unwatch();
@@ -314,7 +320,18 @@ class AgentsScreenState extends State<AgentsScreen> {
     }
   }
 
+  void _draftsChanged() => setState(() {});
+
+  void _readDrafts() {
+    unawaited(
+      _agents.taskDrafts.load().catchError((Object _) {
+        if (mounted) _failed(S.of(context).offlineTaskError);
+      }),
+    );
+  }
+
   void _signedInOrOut() {
+    _readDrafts();
     if (_openedChat != null) {
       _chatPane.currentState?.popUntil((route) => route.isFirst);
       setState(() => _openedChat = null);
@@ -381,15 +398,25 @@ class AgentsScreenState extends State<AgentsScreen> {
     ),
   );
 
-  bool get _canStart => _agents.signedIn && _agents.workers.isNotEmpty;
+  bool get _canStart =>
+      _agents.signedIn && (_agents.workers.isNotEmpty || _agents.canDraftTask);
 
-  void _new({String? parent}) {
+  void _new({String? parent, AgentTaskDraft? draft}) {
     if (!_canStart) return;
-    // The main navigator keeps the desktop layout while a form is open.
+    // Keep newly saved, unassigned tasks visible from a filtered list.
+    final before = _agents.taskDrafts.rows;
     openNewChat(
       context,
-      NewChatScreen(parent: parent, showCreatedChat: _showCreatedChat),
-    );
+      NewChatScreen(
+        parent: parent,
+        offlineTask: draft,
+        showCreatedChat: _showCreatedChat,
+      ),
+    ).then((_) {
+      if (!mounted || _only == null || parent != null) return;
+      final latest = _agents.taskDrafts.rows.firstOrNull;
+      if (latest != null && !before.contains(latest)) _pickProject(null);
+    });
   }
 
   Future<void> _chatMenu(Chat chat, Offset at) async {
@@ -525,6 +552,9 @@ class AgentsScreenState extends State<AgentsScreen> {
     _lendPlus(lend: _canStart && !wide && _picked.isEmpty);
     final only = _agents.project(_only);
     final rows = _rowsOf(only?.id);
+    final drafts = only == null
+        ? _agents.taskDrafts.rows
+        : const <AgentTaskDraft>[];
     if (_watching) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _watching) _prepareShells();
@@ -538,15 +568,17 @@ class AgentsScreenState extends State<AgentsScreen> {
         s.agentsSignIn,
         s.agentsSignInHint,
       );
-    } else if (!_agents.loaded) {
+    } else if (!_agents.loaded && drafts.isEmpty) {
       body = const Center(child: CircularProgressIndicator());
-    } else if (_agents.workers.isEmpty && _agents.chats.isEmpty) {
+    } else if (drafts.isEmpty &&
+        _agents.workers.isEmpty &&
+        _agents.chats.isEmpty) {
       body = _empty(
         Icons.computer_outlined,
         s.agentsNoWorker,
         s.agentsNoWorkerHint,
       );
-    } else if (rows.items.isEmpty && !hasOlder) {
+    } else if (drafts.isEmpty && rows.items.isEmpty && !hasOlder) {
       body = only != null
           ? _empty(Icons.workspaces_outlined, s.noChats, s.chatOwnFolderHint)
           : _empty(Icons.terminal_rounded, s.noChats, s.noChatsHint);
@@ -561,10 +593,42 @@ class AgentsScreenState extends State<AgentsScreen> {
             top: HeadRoom.of(context),
             bottom: BarRoom.of(context) + 16,
           ),
-          itemCount: rows.items.length + (hasOlder ? 1 : 0),
-          findChildIndexCallback: (key) =>
-              rows.indices[(key as ValueKey<String>).value],
-          itemBuilder: (context, i) {
+          itemCount: drafts.length + rows.items.length + (hasOlder ? 1 : 0),
+          findChildIndexCallback: (key) {
+            final id = (key as ValueKey<String>).value;
+            if (id.startsWith('draft:')) {
+              final index = drafts.indexWhere((d) => 'draft:${d.id}' == id);
+              return index < 0 ? null : index;
+            }
+            final index = rows.indices[id];
+            return index == null ? null : drafts.length + index;
+          },
+          itemBuilder: (context, index) {
+            if (index < drafts.length) {
+              final draft = drafts[index];
+              return KeyedSubtree(
+                key: ValueKey('draft:${draft.id}'),
+                child: GlassRow(
+                  replay: true,
+                  child: Padding(
+                    padding: EdgeInsetsDirectional.only(
+                      start: gutter + listInset.start,
+                      end: gutter + listInset.end,
+                    ),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: SettingsRow.compact(
+                        icon: Icons.cloud_off_outlined,
+                        title: s.offlineTask,
+                        value: draft.message,
+                        onTap: _picking() ? null : () => _new(draft: draft),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+            final i = index - drafts.length;
             if (i == rows.items.length) {
               final loading = _agents.loadingOlderChats;
               return Padding(

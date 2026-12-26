@@ -55,6 +55,10 @@ class AgentKind {
   /// is started by hand.
   final bool held;
 
+  /// Only a manual start can release a saved task. Shell input would run
+  /// its text as commands.
+  bool get takesDraftTask => held && prompt != 'none' && id != 'shell';
+
   /// Whether its worker begins a subchat with it, in its parent's folder,
   /// knowing what was said there.
   final bool subchats;

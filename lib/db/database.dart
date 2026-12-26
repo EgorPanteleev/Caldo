@@ -19,6 +19,8 @@ export 'task_repository.dart' show TaskSearch;
 
 part 'attachment_scan.dart';
 
+typedef AgentTaskDraft = ({String owner, String id, String message});
+
 enum BackupCopyResult { copied, alreadyCopied, wrongAccount }
 
 class _BackupDestinationChanged implements Exception {
@@ -166,6 +168,41 @@ class AppDatabase implements VaultStore {
   Future<Task?> taskByUuid(String uuid) => _taskRows.taskByUuid(uuid);
 
   Future<String?> taskUuid(int id) => _taskRows.taskUuid(id);
+
+  Future<List<AgentTaskDraft>> agentDrafts(String owner) async {
+    final rows = await (await database).query(
+      'agent_task_drafts',
+      where: 'owner = ?',
+      whereArgs: [owner],
+      orderBy: 'updated_at DESC',
+    );
+    return [
+      for (final row in rows)
+        (
+          owner: owner,
+          id: row['id'] as String,
+          message: row['message'] as String,
+        ),
+    ];
+  }
+
+  Future<void> saveAgentDraft(AgentTaskDraft draft) async {
+    await (await database).insert('agent_task_drafts', {
+      'owner': draft.owner,
+      'id': draft.id,
+      'message': draft.message,
+      'updated_at': DateTime.now().microsecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> removeAgentDraft(AgentTaskDraft draft) async {
+    // Keep an edit saved while an earlier version was being submitted.
+    await (await database).delete(
+      'agent_task_drafts',
+      where: 'owner = ? AND id = ? AND message = ?',
+      whereArgs: [draft.owner, draft.id, draft.message],
+    );
+  }
 
   Future<TaskDispatch> queueTaskDispatch({
     required String owner,

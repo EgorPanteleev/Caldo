@@ -545,6 +545,11 @@ const Map<String, Object> de = {
   'agents': "Agenten",
   'newChat': "Neuer Chat",
   'chatCreate': "Anlegen",
+  'offlineTask': "Offline-Aufgabe",
+  'offlineTaskHint':
+      "Auf diesem Gerät gespeichert. Startet bei erneuter Verbindung nicht automatisch.",
+  'offlineTaskError': "Kein Zugriff auf Offline-Aufgaben. Versuche es erneut.",
+  'setupTaskChat': "Chat einrichten",
   'agentsSignIn': "Anmelden, um Agenten zu nutzen",
   'agentsSignInHint':
       "Agenten laufen auf deinen Computern und erreichen die App über dein Konto. Melde dich unter Einstellungen › Sync an.",

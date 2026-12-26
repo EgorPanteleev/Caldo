@@ -43,11 +43,11 @@ void main() {
         chat: {'id': chat, 'preface': 'Please report back', 'state': 'waiting'},
       );
 
-  test('fresh v24 creates dispatch and pull bookkeeping', () async {
+  test('fresh v25 creates dispatch and pull bookkeeping', () async {
     final selected = await task();
     expect((await queue(selected, 'fresh')).id, 'fresh');
     final raw = await db.database;
-    expect(await raw.getVersion(), 24);
+    expect(await raw.getVersion(), 25);
     expect(await raw.query('sync_pull_rows'), isEmpty);
     expect(await raw.query('sync_row_links'), isEmpty);
     expect(AppDatabase.backupSchema, 22);
@@ -86,7 +86,7 @@ void main() {
       await db.close();
 
       final raw = await db.database;
-      expect(await raw.getVersion(), 24);
+      expect(await raw.getVersion(), 25);
       expect((await db.taskDispatches(_owner)).single.toRow(), pending.toRow());
       expect(await SyncStore(db).state(), (_owner, 47));
       expect(await raw.query('sync_pull_rows'), isEmpty);

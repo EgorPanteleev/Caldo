@@ -561,6 +561,12 @@ const Map<String, Object> pl = {
   'agents': "Agenci",
   'newChat': "Nowy czat",
   'chatCreate': "Utwórz",
+  'offlineTask': "Zadanie offline",
+  'offlineTaskHint':
+      "Zapisane na tym urządzeniu. Nie uruchomi się po odzyskaniu połączenia.",
+  'offlineTaskError':
+      "Nie udało się uzyskać dostępu do zadań offline. Spróbuj ponownie.",
+  'setupTaskChat': "Skonfiguruj czat",
   'agentsSignIn': "Zaloguj się, aby korzystać z agentów",
   'agentsSignInHint':
       "Agenci działają na twoich komputerach i łączą się z aplikacją przez twoje konto. Zaloguj się w Ustawienia › Synchronizacja.",
