@@ -20,6 +20,7 @@ class ChatBubbleFrame extends StatelessWidget {
   // While folding, the bottom curve can span several short rows.
   final GlobalKey? runEnd;
   final Color? rim;
+  final Color? fill;
   final Widget child;
 
   const ChatBubbleFrame({
@@ -30,6 +31,7 @@ class ChatBubbleFrame extends StatelessWidget {
     this.continuesBelow = false,
     this.runEnd,
     this.rim,
+    this.fill,
     required this.child,
   });
 
@@ -44,7 +46,31 @@ class ChatBubbleFrame extends StatelessWidget {
       group.first == old.group.first &&
       group.last == old.group.last;
 
+  RRect _joined(Size size) {
+    final tip = min(tail, size.width / 4);
+    final rect = Rect.fromLTWH(
+      right ? 0 : tip,
+      0,
+      size.width - tip,
+      size.height,
+    );
+    final radius = min(_radius, rect.shortestSide / 2);
+    final outer = Radius.circular(radius);
+    final join = Radius.circular(min(5.0, radius));
+    final top = group.first ? outer : join;
+    return RRect.fromRectAndCorners(
+      rect,
+      topLeft: right ? outer : top,
+      topRight: right ? top : outer,
+      bottomLeft: right ? outer : join,
+      bottomRight: right ? join : outer,
+    );
+  }
+
   Path outline(Size size, {double? bottom}) {
+    if (fill != null && !group.last && bottom == null) {
+      return Path()..addRRect(_joined(size));
+    }
     final w = size.width;
     final h = bottom ?? size.height;
     final continuesBelow = this.continuesBelow && bottom == null;
@@ -102,9 +128,16 @@ class ChatBubbleFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ClipPath(
     clipper: _Outline(this, context),
-    child: rim == null
+    // Keep the outline for hit testing even when only the background
+    // needs shaping. Padded text never reaches the corners.
+    clipBehavior: fill == null ? Clip.antiAlias : Clip.none,
+    child: rim == null && fill == null
         ? child
-        : CustomPaint(foregroundPainter: _Rim(this), child: child),
+        : CustomPaint(
+            painter: fill != null ? _Fill(this) : null,
+            foregroundPainter: rim != null ? _Rim(this) : null,
+            child: child,
+          ),
   );
 }
 
@@ -133,6 +166,24 @@ class _Outline extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_Outline old) => !frame._sameShape(old.frame);
+}
+
+class _Fill extends CustomPainter {
+  final ChatBubbleFrame frame;
+  const _Fill(this.frame);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = frame.fill!;
+    if (frame.group.last) {
+      canvas.drawPath(frame.outline(size), paint);
+      return;
+    }
+    canvas.drawRRect(frame._joined(size), paint);
+  }
+
+  @override
+  bool shouldRepaint(_Fill old) =>
+      frame.fill != old.frame.fill || !frame._sameShape(old.frame);
 }
 
 class _Rim extends CustomPainter {

@@ -16,6 +16,7 @@ import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/widgets/perf_hud.dart';
 import 'package:caldo/widgets/probe_rows.dart';
+import 'package:caldo/widgets/scroll_glass.dart';
 import 'package:caldo_worker/caldo_chat.dart' show ChatUsage;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -147,6 +148,7 @@ class _ProbeState extends State<ScrollProbe> {
       ];
       final windows = <(String, int, int, List<Map<String, Object?>>)>[];
       for (final (name, page, count) in cases) {
+        if (!compare) GlassProfile.current = GlassProfile();
         if (compare) ProbeRows.begin(rowsPerImage: count);
         final label = '$name ${page.name}${compare ? " x$count" : ""}';
         if (!mounted) return;
@@ -198,6 +200,10 @@ class _ProbeState extends State<ScrollProbe> {
             : math.min(scroll.maxScrollExtent, start + distance);
         if ((end - start).abs() < 200) throw StateError('Too little travel');
         final data = <Map<String, Object?>>[];
+        if (!compare) {
+          debugPrint('CALDOTEST mount $label ${GlassProfile.current}');
+          GlassProfile.current = GlassProfile();
+        }
         ProbeRows.clearStats();
         final time = Timeline.now;
         final first = samples.length;
@@ -216,7 +222,9 @@ class _ProbeState extends State<ScrollProbe> {
           );
           forward = !forward;
         }
-        if (compare) debugPrint('CALDOTEST stats $label ${ProbeRows.stats}');
+        debugPrint(
+          'CALDOTEST stats $label ${compare ? ProbeRows.stats : GlassProfile.current}',
+        );
         data.addAll(samples.getRange(first + 2, first + 4));
         windows.add((label, time + 800000, Timeline.now, data));
         // Finish the final scroll frame before mounting the next scene.
@@ -272,6 +280,7 @@ class _ProbeState extends State<ScrollProbe> {
       debugPrint('CALDOTEST $error');
       _report.writeln('Stopped — $error');
     } finally {
+      GlassProfile.current = null;
       ProbeRows.end();
       unawaited(probe.cancel());
       SchedulerBinding.instance.removeTimingsCallback(collect);

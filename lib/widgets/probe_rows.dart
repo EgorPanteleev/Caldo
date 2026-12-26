@@ -50,6 +50,8 @@ class _RowGroup extends ContainerLayer implements GlassPixels {
   @override
   ui.Image? image;
   @override
+  ui.Picture? get picture => null;
+  @override
   late Size source;
   @override
   double? top;

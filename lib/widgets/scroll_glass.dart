@@ -1,3 +1,4 @@
+import 'dart:developer' show Timeline;
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -6,12 +7,34 @@ import 'package:flutter/widgets.dart';
 import '../theme/effects.dart';
 import 'surface_box.dart';
 
+/// Enabled only by the standalone scroll benchmark. Submission time covers
+/// synchronous UI work, not the later raster or GPU work.
+class GlassProfile {
+  static GlassProfile? current;
+  int activations = 0,
+      captures = 0,
+      pictures = 0,
+      pixels = 0,
+      submitUs = 0,
+      strips = 0,
+      samples = 0;
+  @override
+  String toString() =>
+      'activations=$activations captures=$captures pictures=$pictures pixels=$pixels submitUs=$submitUs strips=$strips samples=$samples';
+}
+
 /// The body of one phone page supplies its own controls. Backdrops on
 /// adjacent pages and nested routes must never sample this page's image.
 class ScrollGlass extends StatefulWidget {
   final bool enabled;
   final Widget child;
   const ScrollGlass({super.key, required this.enabled, required this.child});
+
+  // Opaque control fills discard the backdrop in SurfaceBox.
+  static bool needsPixels(BuildContext context, Surface surface) {
+    final drawn = SurfaceBox.drawnOf(context, surface);
+    return drawn.glass && drawn.colour.a < 1;
+  }
 
   static GlassSource? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_Scope>()?.source;
@@ -22,6 +45,7 @@ class ScrollGlass extends StatefulWidget {
 
 class _ScrollGlassState extends State<ScrollGlass> {
   final source = GlassSource();
+  bool _active = false;
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +59,8 @@ class _ScrollGlassState extends State<ScrollGlass> {
         SurfaceBox.drawnOf(context, Surface.ground).effects.every(
           (e) => e.kind == EffectKind.noise || e.kind == EffectKind.color,
         );
+    if (active && !_active) GlassProfile.current?.activations++;
+    _active = active;
     return _Scope(source: active ? source : null, child: widget.child);
   }
 }
@@ -119,7 +145,7 @@ class _BodyLayer extends ContainerLayer {
     final visible = <_RowLayer>{};
     for (final row in source._rows) {
       if (!row.attached || !row.box.attached) continue;
-      if (row.image == null) {
+      if (row.image == null && row.picture == null) {
         ready = false;
         continue;
       }
@@ -155,13 +181,95 @@ class _BodyLayer extends ContainerLayer {
   }
 }
 
+/// Keep the same sliver and scroll position when a tab slides into view.
+class GlassList extends ListView {
+  GlassList.builder({
+    super.key,
+    required super.itemBuilder,
+    super.controller,
+    super.padding,
+    super.itemCount,
+    super.findChildIndexCallback,
+    super.cacheExtent,
+  }) : super.builder();
+
+  @override
+  Widget buildChildLayout(BuildContext context) =>
+      GlassSliver(delegate: childrenDelegate);
+}
+
+class GlassSliver extends SliverList {
+  const GlassSliver({super.key, required super.delegate});
+  GlassSliver.builder({
+    super.key,
+    required super.itemBuilder,
+    super.itemCount,
+    super.findChildIndexCallback,
+  }) : super.builder();
+
+  // Cover one strip plus its Gaussian margin before it enters the viewport.
+  static double? extentOf(BuildContext context) =>
+      ScrollGlass.of(context) == null ? null : GlassStrips.step + 120;
+
+  @override
+  RenderSliverList createRenderObject(BuildContext context) => _ListRows(
+    ScrollGlass.of(context) != null,
+    childManager: context as SliverMultiBoxAdaptorElement,
+  );
+
+  @override
+  void updateRenderObject(BuildContext context, RenderSliverList renderObject) {
+    super.updateRenderObject(context, renderObject);
+    final list = renderObject as _ListRows;
+    final active = ScrollGlass.of(context) != null;
+    if (list.active == active) return;
+    list.active = active;
+    list.markNeedsPaint();
+  }
+}
+
+class _ListRows extends RenderSliverList {
+  bool active;
+  _ListRows(this.active, {required super.childManager});
+
+  // Include the neighbours already laid out by the viewport's cache. This
+  // lets a blurred strip survive the scroll instead of recreating it each
+  // time one of those rows crosses the edge. The viewport clips the list.
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (!active || constraints.axisDirection != AxisDirection.down) {
+      super.paint(context, offset);
+      return;
+    }
+    final up = constraints.growthDirection == GrowthDirection.reverse;
+    final start = constraints.cacheOrigin;
+    final end = start + constraints.remainingCacheExtent;
+    for (var row = firstChild; row != null; row = childAfter(row)) {
+      final y = childMainAxisPosition(row);
+      if (y < end && y + paintExtentOf(row) > start) {
+        context.paintChild(
+          row,
+          offset.translate(
+            childCrossAxisPosition(row),
+            up ? geometry!.paintExtent - y - paintExtentOf(row) : y,
+          ),
+        );
+      }
+    }
+  }
+}
+
 class GlassRow extends SingleChildRenderObjectWidget {
-  const GlassRow({super.key, required super.child});
+  // Simple list rows are cheap to replay. Dense transcript text benefits
+  // from sharing the finished pixels with the viewport.
+  final bool replay;
+  const GlassRow({super.key, this.replay = false, required super.child});
   @override
   RenderObject createRenderObject(BuildContext context) => _RowBox(
     ScrollGlass.of(context),
     Scrollable.of(context).position,
     MediaQuery.devicePixelRatioOf(context),
+    replay,
   );
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) {
@@ -169,13 +277,15 @@ class GlassRow extends SingleChildRenderObjectWidget {
     final source = ScrollGlass.of(context);
     final position = Scrollable.of(context).position;
     final ratio = MediaQuery.devicePixelRatioOf(context);
-    if (source == box.source &&
+    if (replay == box.replay &&
+        source == box.source &&
         ratio == box.ratio &&
         position == box.position) {
       return;
     }
     box.source = source;
     box.position = position;
+    box.replay = replay;
     box.ratio = ratio;
     box.markNeedsCompositingBitsUpdate();
     box.markNeedsPaint();
@@ -186,7 +296,8 @@ class _RowBox extends RenderProxyBox {
   GlassSource? source;
   ScrollPosition position;
   double ratio;
-  _RowBox(this.source, this.position, this.ratio);
+  bool replay;
+  _RowBox(this.source, this.position, this.ratio, this.replay);
   @override
   bool get alwaysNeedsCompositing => source != null;
   @override
@@ -204,6 +315,7 @@ class _RowBox extends RenderProxyBox {
 
 abstract interface class GlassPixels {
   ui.Image? get image;
+  ui.Picture? get picture;
   double? get top;
   Size get size;
   Size get source;
@@ -211,9 +323,14 @@ abstract interface class GlassPixels {
 }
 
 // Keep the sliver's own repaint boundary. Only a new or repainted row
-// reaches addToScene. Its full-resolution image serves both the viewport
-// and every strip that intersects it.
+// reaches addToScene. Most Agents rows already have a single display
+// list. Replay it directly into a strip without an intermediate texture.
+// Composite rows need their child layers flattened together first.
 class _RowLayer extends ContainerLayer implements GlassPixels {
+  // Borrow the layer's picture only while attached. Flutter owns it and
+  // schedules addToScene on any change to the layer or its contents.
+  @override
+  ui.Picture? picture;
   final GlassSource page;
   final _RowBox box;
   final Offset offset;
@@ -254,9 +371,22 @@ class _RowLayer extends ContainerLayer implements GlassPixels {
     image?.dispose();
     image = null;
     engineLayer = builder.pushOffset(offset.dx, offset.dy);
+    picture = null;
+    final only = firstChild;
+    final flat = only is PictureLayer && only == lastChild
+        ? only.picture
+        : null;
     if (source.height > 4096 || source.width > 4096 || !_canCapture(this)) {
       addChildrenToScene(builder);
+    } else if (box.replay && flat != null) {
+      picture = flat;
+      GlassProfile.current?.pictures++;
+      addChildrenToScene(builder);
     } else {
+      final profile = GlassProfile.current;
+      final start = profile == null ? 0 : Timeline.now;
+      // Submit even a single picture through addChildrenToScene so
+      // Flutter clears its paint flag and retains it on the next scroll.
       final src = ui.SceneBuilder();
       final transform = src.pushTransform(
         Matrix4.diagonal3Values(box.ratio, box.ratio, 1).storage,
@@ -267,6 +397,11 @@ class _RowLayer extends ContainerLayer implements GlassPixels {
       final img = scene.toImageSync(source.width.ceil(), source.height.ceil());
       scene.dispose();
       transform.dispose();
+      if (profile != null) {
+        profile.captures++;
+        profile.pixels += img.width * img.height;
+        profile.submitUs += Timeline.now - start;
+      }
       image = img;
       final rec = ui.PictureRecorder();
       Canvas(rec).drawImageRect(
@@ -358,6 +493,7 @@ class GlassLayer extends Layer {
     final clip = offset & target.size;
     final clipped = builder.pushClipRect(clip, clipBehavior: Clip.hardEdge);
     if (body != null && body.attached && body.box.attached && body.ready) {
+      GlassProfile.current?.samples++;
       sampled = true;
       final at = MatrixUtils.transformPoint(
         target.getTransformTo(body.box),
@@ -429,6 +565,7 @@ class GlassStrips {
     final key = (sig, start);
     final old = tiles[key];
     if (old != null) return old;
+    GlassProfile.current?.strips++;
     misses++;
     final y = start * step - overlap;
     final pad = sig * 3;
@@ -453,12 +590,18 @@ class GlassStrips {
     c.drawColor(ground, BlendMode.src);
     final paint = Paint()..filterQuality = FilterQuality.low;
     for (final row in rows) {
-      if (row.image == null) continue;
       if (!row.attached) continue;
       final top = row.top!;
       final rect = Rect.fromLTWH(0, top, row.size.width, row.size.height);
       if (rect.top < y + height + pad && rect.bottom > y - pad) {
-        c.drawImageRect(row.image!, Offset.zero & row.source, rect, paint);
+        if (row.picture case final picture?) {
+          c.save();
+          c.translate(0, top);
+          c.drawPicture(picture);
+          c.restore();
+        } else if (row.image case final image?) {
+          c.drawImageRect(image, Offset.zero & row.source, rect, paint);
+        }
       }
     }
     c.restore();

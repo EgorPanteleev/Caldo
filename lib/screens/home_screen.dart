@@ -783,7 +783,7 @@ class _HomeScreenState extends State<HomeScreen>
             Surface.head,
             Surface.islands,
             Surface.bar,
-          ].any((s) => SurfaceBox.drawnOf(context, s).glass),
+          ].any((s) => ScrollGlass.needsPixels(context, s)),
       child: page,
     );
 

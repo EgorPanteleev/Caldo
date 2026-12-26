@@ -941,7 +941,7 @@ class TalkViewState extends State<TalkView>
         ? 7.0
         : 0.0;
     final scroll = CustomScrollView(
-      cacheExtent: ProbeRows.enabled ? 720 : null,
+      cacheExtent: ProbeRows.enabled ? 720 : GlassSliver.extentOf(context),
       key: ObjectKey(feed),
       controller: _scroll,
       center: _liveStart,
@@ -951,7 +951,7 @@ class TalkViewState extends State<TalkView>
           top: widget.padding.top + 8 - firstInset,
           measure: (extent) => _historyExtent = extent,
         ),
-        (ProbeRows.enabled ? ProbeSliver.builder : SliverList.builder)(
+        (ProbeRows.enabled ? ProbeSliver.builder : GlassSliver.builder)(
           key: ObjectKey(_liveStart),
           itemCount: split,
           findChildIndexCallback: (key) {
@@ -963,7 +963,7 @@ class TalkViewState extends State<TalkView>
             return _tile(items, index, live, stamped.contains(index));
           },
         ),
-        (ProbeRows.enabled ? ProbeSliver.builder : SliverList.builder)(
+        (ProbeRows.enabled ? ProbeSliver.builder : GlassSliver.builder)(
           key: _liveStart,
           itemCount: rows.length - split,
           findChildIndexCallback: (key) {
