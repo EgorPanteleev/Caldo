@@ -7,6 +7,38 @@ import 'package:xterm/xterm.dart';
 
 import '../utils/platform.dart';
 
+/// Keep pasted control characters out of the shell. xterm receives mobile
+/// keyboard pastes as text and desktop clipboard shortcuts through paste().
+/// Real terminal keys (including Ctrl+C) use keyInput instead.
+class ShellTerminal extends Terminal {
+  final VoidCallback onBlockedPaste;
+
+  ShellTerminal({required this.onBlockedPaste}) : super(maxLines: 10000);
+
+  static final _control = RegExp(r'[\x00-\x1f\x7f-\x9f]');
+  static bool plain(String text) => !_control.hasMatch(text);
+
+  @override
+  void textInput(String text) {
+    if (text == '\n' || text == '\r') {
+      keyInput(TerminalKey.enter);
+    } else if (plain(text)) {
+      super.textInput(text);
+    } else {
+      onBlockedPaste();
+    }
+  }
+
+  @override
+  void paste(String text) {
+    if (plain(text)) {
+      super.paste(text);
+    } else {
+      onBlockedPaste();
+    }
+  }
+}
+
 /// How big the terminal's text is, kept per device: the phone and the desk
 /// want different sizes.
 class TerminalFont {

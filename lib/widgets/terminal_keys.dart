@@ -2,24 +2,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 
+import '../l10n/strings.dart';
 import '../theme/app_theme.dart';
 import '../theme/effect_composition.dart';
 import '../theme/effects.dart';
 import '../theme/look.dart';
 import 'surface_box.dart';
 
-/// Shells have Enter in the field and a second bank of punctuation.
+/// Shells can switch between the prompt and a local command draft.
 /// Other terminals keep their program keys separate from the draft.
 class TerminalKeys extends StatefulWidget {
   final void Function(TerminalKey key, {bool shift, bool ctrl}) onKey;
   final bool floating;
-  final TextEditingController? shellInput;
+  final ({
+    TextEditingController? draft,
+    ValueChanged<String> type,
+    VoidCallback toggle,
+  })?
+  shell;
 
   const TerminalKeys({
     super.key,
     required this.onKey,
     required this.floating,
-    this.shellInput,
+    this.shell,
   });
 
   @override
@@ -56,8 +62,10 @@ class _TerminalKeysState extends State<TerminalKeys> {
 
   @override
   Widget build(BuildContext context) {
-    final input = widget.shellInput;
+    final shell = widget.shell;
+    final input = shell?.draft;
     final onKey = widget.onKey;
+    final s = S.of(context);
     final labels = MaterialLocalizations.of(context);
     final backTab = ('⇧tab', null, () => onKey(TerminalKey.tab, shift: true));
     final left = (
@@ -66,15 +74,26 @@ class _TerminalKeysState extends State<TerminalKeys> {
       () => onKey(TerminalKey.arrowLeft),
     );
     final keys = <(String, IconData?, VoidCallback)>[
-      if (input != null && _symbols) ...[
+      if (shell != null && _symbols) ...[
         backTab,
         for (final symbol in const ['/', '-', '_', '~', '|', '&', r'$'])
-          (symbol, null, () => _edit(input, symbol)),
+          (
+            symbol,
+            null,
+            () {
+              if (input != null) {
+                _edit(input, symbol);
+              } else {
+                HapticFeedback.selectionClick();
+                shell.type(symbol);
+              }
+            },
+          ),
         (labels.backButtonTooltip, Icons.keyboard_alt_outlined, _toggle),
       ] else ...[
         ('esc', null, () => onKey(TerminalKey.escape)),
         ('tab', null, () => onKey(TerminalKey.tab)),
-        if (input == null) backTab else left,
+        if (shell != null) left else backTab,
         (
           '↑',
           Icons.keyboard_arrow_up_rounded,
@@ -85,7 +104,7 @@ class _TerminalKeysState extends State<TerminalKeys> {
           Icons.keyboard_arrow_down_rounded,
           () => onKey(TerminalKey.arrowDown),
         ),
-        if (input == null) left,
+        if (shell == null) left,
         (
           '→',
           Icons.keyboard_arrow_right_rounded,
@@ -94,15 +113,19 @@ class _TerminalKeysState extends State<TerminalKeys> {
         ('^C', null, () => onKey(TerminalKey.keyC, ctrl: true)),
         if (input == null)
           ('↵', Icons.keyboard_return_rounded, () => onKey(TerminalKey.enter))
-        else ...[
+        else
           (
             labels.keyboardKeyBackspace,
             Icons.backspace_outlined,
             () => _edit(input, ''),
           ),
+        if (shell != null)
           (labels.moreButtonTooltip, Icons.code_rounded, _toggle),
-        ],
       ],
+      if (shell != null)
+        input == null
+            ? (Surface.messageBar.label(s), Icons.edit_outlined, shell.toggle)
+            : (s.chatAsTerminal, Icons.terminal_rounded, shell.toggle),
     ];
     return TextFieldTapRegion(
       child: Align(
@@ -113,17 +136,21 @@ class _TerminalKeysState extends State<TerminalKeys> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
             child: SizedBox(
-              height: input == null ? 34 : 40,
+              height: shell != null ? 40 : 34,
               child: Row(
                 children: [
                   for (final (i, (label, icon, tap)) in keys.indexed) ...[
-                    if (i > 0) const SizedBox(width: 5),
+                    if (i > 0) SizedBox(width: shell != null ? 3 : 5),
                     Expanded(
-                      child: _TermKey(
-                        label: label,
-                        icon: icon,
-                        onTap: tap,
-                        floating: widget.floating,
+                      child: Tooltip(
+                        message: label,
+                        excludeFromSemantics: true,
+                        child: _TermKey(
+                          label: label,
+                          icon: icon,
+                          onTap: tap,
+                          floating: widget.floating,
+                        ),
                       ),
                     ),
                   ],

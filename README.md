@@ -164,9 +164,9 @@ Update the worker and app independently. The local route needs both versions and
 
 ### Interactive terminal input
 
-In a live shell, type a partial command and tap Tab. The field clears as the shell takes over completion. Tap Tab again for more matches, use the arrows or Backspace to edit the prompt, then press Enter to run it. An empty field sends just Enter. The `<>` key switches to shell punctuation and Shift+Tab.
+Live shells open with the keyboard connected to the prompt. Type directly and use Tab for completion, the arrows for history or editing, and Enter to run a command. Tap the console to reopen the phone keyboard. The `<>` key switches to shell punctuation and Shift+Tab. The shell controls what appears on screen, so typing reflects the connection speed and password prompts can hide input.
 
-Tab and the on-screen arrows can send a single line of plain text to the prompt. Multiline drafts, control characters and attachments stay in the field for explicit submission.
+Tap the pencil to draft a command, paste multiple lines or attach files. Tap the terminal icon to return to the prompt without sending the draft. Reopening a shell with a saved draft or attachment shows the command field. In the field, Tab and the on-screen arrows hand a plain single line to the prompt once. Multiline drafts, control characters and attachments stay in the field for explicit submission.
 
 Apply `20270102014000_chat_inbox_take.sql` before updating the worker. The new `chat_inbox_take` RPC combines booking promotion and inbox claims. Ready terminals can accept raw keys and plain lines in the response. A run of up to 32 adjacent key rows and 2 KiB can travel together. Controls, retries and lines keep their place. Files and ordinary agent messages still have a separate handoff after preparation.
 

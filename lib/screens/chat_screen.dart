@@ -74,10 +74,8 @@ part 'chat_settings.dart';
 /// alone. One program at a time has the session, so moving between the
 /// two moves the chat — the side not holding it says so, with a button.
 ///
-/// In the terminal, on the phone a line is written in the field under it
-/// and sent whole. In a shell, Tab and cursor keys can hand that line
-/// to the prompt for further editing before Enter. On a desktop the
-/// terminal takes the keys itself as well.
+/// Live shells take keys at the prompt. The optional command field keeps
+/// a draft local until Send, Tab or a cursor key hands it to the shell.
 class ChatScreen extends StatefulWidget {
   final String chat;
 
@@ -159,12 +157,16 @@ typedef _SelectedMessage = ({ChatItem item, TranscriptRun? run});
 class _ChatScreenState extends State<ChatScreen> {
   final _agents = Agents.instance;
   // A conversation can stay in chat for its entire lifetime.
-  late final _terminal = Terminal(maxLines: 10000)
-    ..onOutput = _typed
-    ..onResize = (cols, rows, _, _) => _sized(cols, rows);
+  late final _terminal =
+      (_chat?.agent == 'shell'
+            ? ShellTerminal(onBlockedPaste: _plainLineOnly)
+            : Terminal(maxLines: 10000))
+        ..onOutput = _typed
+        ..onResize = (cols, rows, _, _) => _sized(cols, rows);
   final _controller = TerminalController();
   final _termScroll = ScrollController();
   final _termFocus = FocusNode();
+  late bool _draftingCommand;
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
   final _inputKey = GlobalKey();
@@ -212,6 +214,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (widget.files.isNotEmpty) {
       _attachmentDraft.value = [..._files, ...widget.files];
     }
+    _draftingCommand = _input.text.isNotEmpty || _files.isNotEmpty;
     _attachmentDraft.addListener(_attachmentsChanged);
     _input.addListener(_saveDraft);
     _agents.addListener(_changed);
@@ -430,7 +433,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   // The send queue combines keys while a previous write is in flight.
   void _typed(String data) {
-    if (_drawing) return;
+    if (_drawing || !mounted || _chat?.live != true) return;
     final keys = TermSwipe.wheelFixed(data);
     if (keys.isNotEmpty) {
       unawaited(_sendTerminal(() => _agents.keys(widget.chat, keys)));
@@ -1483,6 +1486,18 @@ class _ChatScreenState extends State<ChatScreen> {
     await _agents.move(widget.chat, toChat: true);
   }
 
+  void _switchShellInput() {
+    setState(() => _draftingCommand = !_draftingCommand);
+    (_draftingCommand ? _inputFocus : _termFocus).requestFocus();
+  }
+
+  void _plainLineOnly() {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(S.of(context).shellPlainLine)));
+  }
+
   // Hardware keys in the field edit the draft until Tab hands it over.
   // With the field empty the cursor and Backspace belong to the prompt.
   KeyEventResult _shellKey(KeyEvent event) {
@@ -1510,11 +1525,10 @@ class _ChatScreenState extends State<ChatScreen> {
     return KeyEventResult.handled;
   }
 
-  static final _control = RegExp(r'[\x00-\x1f\x7f-\x9f]');
-
   void _key(TerminalKey key, {bool shift = false, bool ctrl = false}) {
     HapticFeedback.selectionClick();
     if (_chat?.agent == 'shell' &&
+        _draftingCommand &&
         _input.text.isNotEmpty &&
         (key == TerminalKey.tab ||
             key == TerminalKey.arrowLeft ||
@@ -1523,10 +1537,8 @@ class _ChatScreenState extends State<ChatScreen> {
             key == TerminalKey.arrowDown)) {
       final text = _input.text;
       // Raw control characters could submit a pasted command before Enter.
-      if (_files.isNotEmpty || _control.hasMatch(text)) {
-        ScaffoldMessenger.maybeOf(
-          context,
-        )?.showSnackBar(SnackBar(content: Text(S.of(context).shellPlainLine)));
+      if (_files.isNotEmpty || !ShellTerminal.plain(text)) {
+        _plainLineOnly();
         return;
       }
       final sequence = _terminal.inputHandler?.call(
@@ -1776,6 +1788,8 @@ class _ChatScreenState extends State<ChatScreen> {
     final talking = (asChat || heldTalk) && talk != null;
     final terminal =
         !loading && !canEditFirst && !asChat && !(talks && chat.inChat);
+    final shell = terminal && live && chat?.agent == 'shell';
+    final direct = shell && !_draftingCommand;
     // Let messages and terminal output pass behind the floating controls.
     // Standalone notices and attachment previews need their own space.
     final composerFloats =
@@ -1783,7 +1797,7 @@ class _ChatScreenState extends State<ChatScreen> {
         (heldTalk || live && (terminal || asChat && chat.inChat)) &&
         later.isEmpty &&
         away == null &&
-        _files.isEmpty &&
+        (direct || _files.isEmpty) &&
         _editing == null;
     final gestureInset = MediaQuery.viewPaddingOf(context).bottom;
     final again =
@@ -1824,7 +1838,6 @@ class _ChatScreenState extends State<ChatScreen> {
                 stopping ||
                 _agents.canStartAgain(widget.chat)) ||
         live && !(talks && chat.inChat);
-    final shell = terminal && live && chat?.agent == 'shell';
     final expanded = canCompose && _compactComposerHeight != null;
     final canReply = canCompose && !_savingEdit;
     Widget composer() => ListenableBuilder(
@@ -1923,9 +1936,8 @@ class _ChatScreenState extends State<ChatScreen> {
     );
 
     Widget compactComposer({bool keys = false}) {
-      final field = expanded
-          ? SizedBox(height: _compactComposerHeight)
-          : composer();
+      Widget field() =>
+          expanded ? SizedBox(height: _compactComposerHeight) : composer();
       final input = keys
           ? BackdropGroup(
               child: Column(
@@ -1934,13 +1946,19 @@ class _ChatScreenState extends State<ChatScreen> {
                   TerminalKeys(
                     onKey: _key,
                     floating: composerFloats,
-                    shellInput: shell ? _input : null,
+                    shell: shell
+                        ? (
+                            draft: direct ? null : _input,
+                            type: _terminal.textInput,
+                            toggle: _switchShellInput,
+                          )
+                        : null,
                   ),
-                  field,
+                  if (!direct) field(),
                 ],
               ),
             )
-          : field;
+          : field();
       if (!composerFloats || expanded) return input;
       return Stack(
         clipBehavior: Clip.none,
@@ -2243,7 +2261,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               )
                             : asChat
                             ? const SizedBox.shrink()
-                            : _terminalView(chat, live, p),
+                            : _terminalView(chat, live, p, direct: direct),
                       );
                       if (!flush) {
                         return talking || terminal
@@ -2495,7 +2513,12 @@ class _ChatScreenState extends State<ChatScreen> {
           ?.label ??
       chat.agent;
 
-  Widget _terminalView(Chat? chat, bool live, AppPalette p) => LayoutBuilder(
+  Widget _terminalView(
+    Chat? chat,
+    bool live,
+    AppPalette p, {
+    required bool direct,
+  }) => LayoutBuilder(
     builder: (context, box) {
       const gutter = EdgeInsets.symmetric(
         horizontal: TerminalFont.side,
@@ -2506,6 +2529,7 @@ class _ChatScreenState extends State<ChatScreen> {
       ).clamp(0.0, box.deflate(gutter).maxHeight);
       final bottom = TalkOverlap.of(context);
       final height = box.maxHeight + bottom;
+      final writable = direct || onDesktop && live && chat?.agent != 'shell';
       final view = TerminalView(
         _terminal,
         scrollController: _termScroll,
@@ -2521,11 +2545,11 @@ class _ChatScreenState extends State<ChatScreen> {
               : _fitted(box.maxWidth - gutter.horizontal, chat.cols),
         ),
         padding: gutter,
-        // A key a time over the network is no way to type on a phone; the
-        // field below is. A desktop's keys go straight in.
-        readOnly: !onDesktop || !live,
-        hardwareKeyboardOnly: onDesktop,
-        autofocus: onDesktop,
+        readOnly: !writable,
+        // A read-only xterm still listens for hardware keys on Android.
+        hardwareKeyboardOnly: onDesktop || !writable,
+        deleteDetection: direct && !onDesktop,
+        autofocus: writable,
         keyboardAppearance: Brightness.dark,
       );
       // xterm subtracts MediaQuery padding from the grid height but still

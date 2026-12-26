@@ -8,9 +8,8 @@ import 'package:flutter/widgets.dart';
 import 'package:xterm/src/ui/painter.dart';
 import 'package:xterm/xterm.dart';
 
-/// On the phone xterm is read-only. Keep its actual view for layout,
-/// input, hit testing and selection. Reuse rasterized scrollback while
-/// only the viewport moves.
+/// Keep xterm for layout, input and selection. Reuse rasterized scrollback
+/// while only the viewport moves, leaving the live prompt to xterm.
 class TerminalLines extends SingleChildRenderObjectWidget {
   final TerminalView view;
   const TerminalLines({super.key, required this.view}) : super(child: view);
@@ -128,8 +127,7 @@ class _Lines extends RenderProxyBox {
     final terminal = view.terminal;
     final scroll = view.scrollController!;
     final controller = view.controller!;
-    if (!view.readOnly ||
-        terminal.isUsingAltBuffer ||
+    if (terminal.isUsingAltBuffer ||
         !scroll.hasClients ||
         !scroll.position.hasContentDimensions ||
         scroll.position.extentAfter == 0 ||
