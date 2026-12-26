@@ -78,7 +78,7 @@ class GlassSource {
 }
 
 class GlassBody extends SingleChildRenderObjectWidget {
-  // Shell starts below the header and ends above its controls.
+  // A contained placeholder leaves only the ground behind the controls.
   final bool onGround;
   const GlassBody({super.key, this.onGround = false, required super.child});
   @override

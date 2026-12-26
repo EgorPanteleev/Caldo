@@ -1667,11 +1667,15 @@ class _ChatScreenState extends State<ChatScreen> {
     // Not begun, and spoken to in messages: its first message stands as
     // said, with the field under it for more.
     final heldTalk = canEditFirst && talk != null;
-    // Let messages pass behind the glass when the composer meets the list.
+    final loading = chat == null && _agents.signedIn && !_agents.loaded;
+    final talking = (asChat || heldTalk) && talk != null;
+    final terminal =
+        !loading && !canEditFirst && !asChat && !(talks && chat.inChat);
+    // Let messages and terminal output pass behind the floating controls.
     // Standalone notices and attachment previews need their own space.
     final composerFloats =
         !flush &&
-        (heldTalk || asChat && chat.inChat && live) &&
+        (heldTalk || live && (terminal || asChat && chat.inChat)) &&
         later.isEmpty &&
         away == null &&
         _files.isEmpty &&
@@ -1812,10 +1816,22 @@ class _ChatScreenState extends State<ChatScreen> {
       },
     );
 
-    Widget compactComposer() {
-      if (expanded) return SizedBox(height: _compactComposerHeight);
-      final input = composer();
-      if (!composerFloats) return input;
+    Widget compactComposer({bool keys = false}) {
+      final field = expanded
+          ? SizedBox(height: _compactComposerHeight)
+          : composer();
+      final input = keys
+          ? BackdropGroup(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _KeyRow(onKey: _key, floating: composerFloats),
+                  field,
+                ],
+              ),
+            )
+          : field;
+      if (!composerFloats || expanded) return input;
       return Stack(
         clipBehavior: Clip.none,
         children: [
@@ -1976,11 +1992,7 @@ class _ChatScreenState extends State<ChatScreen> {
         else
           ?again,
       ] else if (!(talks && chat.inChat)) ...[
-        if (canCompose) ...[
-          _KeyRow(onKey: _key),
-          compactComposer(),
-        ] else
-          ?again,
+        if (canCompose) compactComposer(keys: true) else ?again,
       ],
     ];
 
@@ -1994,13 +2006,12 @@ class _ChatScreenState extends State<ChatScreen> {
         onCollapse: _collapseComposer,
         builder: (context, layout) => Column(
           children: [
-            // The talk scrolls under the islands and keeps them clear at
-            // rest. The fade reaches the status icons above them.
+            // Both views scroll under the islands and keep them clear at rest.
             Expanded(
               child: TalkOverlap.behind(
                 height: composerFloats ? layout.maxHeight + gestureInset : null,
                 child: GlassTop(
-                  underlay: !flush && (asChat || heldTalk) && talk != null
+                  underlay: !flush && (talking || terminal)
                       ? const EdgeFade(
                           surface: Surface.chatIslands,
                           atTop: true,
@@ -2011,17 +2022,11 @@ class _ChatScreenState extends State<ChatScreen> {
                   body: Builder(
                     builder: (context) {
                       final room = HeadRoom.of(context);
-                      final talking =
-                          !(chat == null &&
-                              _agents.signedIn &&
-                              !_agents.loaded) &&
-                          !(canEditFirst && talk == null) &&
-                          (asChat || heldTalk) &&
-                          talk != null;
                       final transcript = Padding(
-                        padding: EdgeInsets.only(top: talking ? 0 : room),
-                        child:
-                            chat == null && _agents.signedIn && !_agents.loaded
+                        padding: EdgeInsets.only(
+                          top: talking || terminal ? 0 : room,
+                        ),
+                        child: loading
                             ? const Center(child: CircularProgressIndicator())
                             // Not begun, and no feed to show it in: the task it was
                             // made as.
@@ -2030,7 +2035,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                 chat: chat,
                                 onEdit: () => _editHeld(chat),
                               )
-                            : (asChat || heldTalk) && talk != null
+                            : talking
                             ? ValueListenableBuilder(
                                 valueListenable: talk.state,
                                 builder: (context, heard, _) => TalkView(
@@ -2131,7 +2136,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             : _terminalView(chat, live, p),
                       );
                       if (!flush) {
-                        return talking
+                        return talking || terminal
                             ? transcript
                             : GlassBody(onGround: true, child: transcript);
                       }
@@ -2178,6 +2183,8 @@ class _ChatScreenState extends State<ChatScreen> {
         child: ScrollGlass(
           enabled:
               !flush &&
+              // xterm paints a single viewport, without GlassRow captures.
+              !terminal &&
               !ProbeRows.enabled &&
               (ScrollGlass.needsPixels(context, Surface.chatIslands) ||
                   composerFloats &&
@@ -2379,43 +2386,64 @@ class _ChatScreenState extends State<ChatScreen> {
       chat.agent;
 
   Widget _terminalView(Chat? chat, bool live, AppPalette p) => LayoutBuilder(
-    builder: (context, box) => TermSwipe(
-      terminal: _terminal,
-      lineHeight: _font * 1.2,
-      cellWidth: _font * 0.6,
-      padding: const Offset(TerminalFont.side, 4),
-      enabled: live,
-      child: _lines(
-        TerminalView(
-          _terminal,
-          scrollController: _termScroll,
-          focusNode: _termFocus,
-          controller: _controller,
-          theme: _theme(p),
-          backgroundOpacity: 0,
-          // An ended chat's text is made small enough for the width it was
-          // written at to fit; the view's size is only told to a live one.
-          textStyle: TerminalFont.style(
-            live || chat == null
-                ? _font
-                : _fitted(box.maxWidth - 2 * TerminalFont.side, chat.cols),
-          ),
-          padding: const EdgeInsets.fromLTRB(
-            TerminalFont.side,
-            4,
-            TerminalFont.side,
-            4,
-          ),
-          // A key a time over the network is no way to type on a phone; the
-          // field below is. A desktop's keys go straight in.
-          readOnly: !onDesktop || !live,
-          hardwareKeyboardOnly: onDesktop,
-          autofocus: onDesktop,
-          keyboardAppearance: Brightness.dark,
+    builder: (context, box) {
+      const gutter = EdgeInsets.symmetric(
+        horizontal: TerminalFont.side,
+        vertical: 4,
+      );
+      final top = HeadRoom.of(
+        context,
+      ).clamp(0.0, box.deflate(gutter).maxHeight);
+      final bottom = TalkOverlap.of(context);
+      final height = box.maxHeight + bottom;
+      final view = TerminalView(
+        _terminal,
+        scrollController: _termScroll,
+        focusNode: _termFocus,
+        controller: _controller,
+        theme: _theme(p),
+        backgroundOpacity: 0,
+        // An ended chat's text is made small enough for the width it was
+        // written at to fit; the view's size is only told to a live one.
+        textStyle: TerminalFont.style(
+          live || chat == null
+              ? _font
+              : _fitted(box.maxWidth - gutter.horizontal, chat.cols),
         ),
-      ),
-    ),
+        padding: gutter,
+        // A key a time over the network is no way to type on a phone; the
+        // field below is. A desktop's keys go straight in.
+        readOnly: !onDesktop || !live,
+        hardwareKeyboardOnly: onDesktop,
+        autofocus: onDesktop,
+        keyboardAppearance: Brightness.dark,
+      );
+      // xterm subtracts MediaQuery padding from the grid height but still
+      // paints scrollback there. Keep its outer padding for the gutters.
+      return OverflowBox(
+        alignment: Alignment.topCenter,
+        minHeight: height,
+        maxHeight: height,
+        child: MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            padding: EdgeInsets.only(top: top, bottom: bottom),
+          ),
+          child: TermSwipe(
+            terminal: _terminal,
+            lineHeight: _font * 1.2,
+            cellWidth: _font * 0.6,
+            padding: Offset(gutter.left, top + gutter.top),
+            enabled: live,
+            child: ScrollConfiguration(
+              behavior: ChatScrolling.of(context),
+              child: _lines(view),
+            ),
+          ),
+        ),
+      );
+    },
   );
+
   Widget _lines(TerminalView view) =>
       defaultTargetPlatform == TargetPlatform.android
       ? TerminalLines(view: view)
@@ -3555,8 +3583,9 @@ class _HeldTaskScreenState extends State<_HeldTaskScreen> {
 /// none scrolled out of reach.
 class _KeyRow extends StatelessWidget {
   final void Function(TerminalKey key, {bool shift, bool ctrl}) onKey;
+  final bool floating;
 
-  const _KeyRow({required this.onKey});
+  const _KeyRow({required this.onKey, required this.floating});
 
   @override
   Widget build(BuildContext context) {
@@ -3597,7 +3626,12 @@ class _KeyRow extends StatelessWidget {
                 for (final (i, (label, icon, tap)) in keys.indexed) ...[
                   if (i > 0) const SizedBox(width: 5),
                   Expanded(
-                    child: _TermKey(label: label, icon: icon, onTap: tap),
+                    child: _TermKey(
+                      label: label,
+                      icon: icon,
+                      onTap: tap,
+                      floating: floating,
+                    ),
                   ),
                 ],
               ],
@@ -3613,17 +3647,26 @@ class _TermKey extends StatelessWidget {
   final String? label;
   final IconData? icon;
   final VoidCallback onTap;
+  final bool floating;
 
-  const _TermKey({required this.onTap, this.label, this.icon});
+  const _TermKey({
+    required this.onTap,
+    required this.floating,
+    this.label,
+    this.icon,
+  });
 
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
     return SurfaceBox(
       surface: Surface.actionBars,
-      frostOnGround: !EffectComposition.liquidGlass(
-        Look.current.effectsOf(Surface.actionBars),
-      ),
+      opaqueBackdrop: true,
+      frostOnGround:
+          !floating &&
+          !EffectComposition.liquidGlass(
+            Look.current.effectsOf(Surface.actionBars),
+          ),
       radius: BorderRadius.circular(9),
       colour: p.panel,
       child: Material(
