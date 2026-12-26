@@ -7,6 +7,7 @@ import 'package:caldo/widgets/notice_bar.dart';
 import 'package:caldo/widgets/popups.dart';
 import 'package:caldo/widgets/surface_box.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ClipRRectLayer;
 import 'package:flutter_test/flutter_test.dart';
 
 /// Dialogs, menus, snack bars and the dim behind them are drawn on the
@@ -82,6 +83,53 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('opening chat popups paints without rebuilding the panels', (
+    tester,
+  ) async {
+    final context = await pump(tester);
+    const anchor = Rect.fromLTWH(700, 24, 64, 36);
+    const items = [PopupMenuItem(value: 1, child: Text('Copy'))];
+    final builds = <Widget>[];
+    for (final open in [
+      () => showCornerMenu(context: context, anchor: anchor, items: items),
+      () => showIslandPopup(
+        context: context,
+        anchor: anchor,
+        child: const Text('Copy'),
+      ),
+      () => showMessageMenu(bubble: context, items: items),
+    ]) {
+      open();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      // Count only the popup itself. Navigator also listens to the route.
+      final panel = <Element>{};
+      final item = tester.element(find.text('Copy'));
+      final page = ModalRoute.of(item)!.subtreeContext!;
+      item.visitAncestorElements((element) {
+        if (element == page) return false;
+        panel.add(element);
+        return true;
+      });
+      final previous = debugOnRebuildDirtyWidget;
+      try {
+        debugOnRebuildDirtyWidget = (element, builtOnce) {
+          if (panel.contains(element)) {
+            builds.add(element.widget);
+          }
+        };
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 8));
+        }
+      } finally {
+        debugOnRebuildDirtyWidget = previous;
+      }
+      Navigator.of(context).pop();
+      await tester.pumpAndSettle();
+    }
+    expect(builds, isEmpty);
+  });
 
   testWidgets('popups leave the keyboard open and fit above it', (
     tester,
@@ -422,19 +470,49 @@ void main() {
       anchor: anchor,
       items: const [PopupMenuItem(value: 1, child: Text('Rename'))],
     );
-    final card = find.byWidgetPredicate(
-      (widget) => widget is Material && widget.type == MaterialType.card,
-    );
-    await tester.pump();
-    final openingShape = tester.widget<Material>(card).shape!;
-    expect(openingShape.getOuterPath(tester.getRect(card)).getBounds(), anchor);
-
     final item = find.text('Rename');
+    final card = find
+        .ancestor(of: item, matching: find.byType(ClipRRect))
+        .first;
+    RRect outline() => (tester.renderObject(card).debugLayer! as ClipRRectLayer)
+        .clipRRect!
+        .shift(tester.getTopLeft(card));
+    await tester.pump();
+    expect(outline().outerRect, anchor);
     await checkChatPopupOpening(tester, item, closingMilliseconds: 160);
-    final shape = tester.widget<Material>(card).shape as RoundedRectangleBorder;
-    expect(shape.borderRadius, BorderRadius.circular(28));
+    expect(outline().tlRadiusX, 28);
     expect(tester.getTopRight(card), anchor.topRight);
     await tester.tap(item);
+    await tester.pumpAndSettle();
+    expect(await chosen, 1);
+  });
+
+  testWidgets('taps follow a corner menu shifted to fit the screen', (
+    tester,
+  ) async {
+    final context = await pump(tester);
+    const anchor = Rect.fromLTWH(12, 550, 44, 36);
+    final chosen = showCornerMenu<int>(
+      context: context,
+      anchor: anchor,
+      items: const [
+        PopupMenuItem(value: 1, child: Text('Copy')),
+        PopupMenuItem(value: 2, child: Text('Delete')),
+      ],
+    );
+    final menu = find.byType(SingleChildScrollView);
+    await tester.pump();
+    expect(tester.getTopRight(menu), anchor.topRight);
+    await tester.pump(const Duration(milliseconds: 100));
+    final halfway = tester.getRect(menu);
+    expect(halfway.right, greaterThan(anchor.right));
+    expect(halfway.top, lessThan(anchor.top));
+    await tester.pumpAndSettle();
+    final placed = tester.getRect(menu);
+    expect(placed.left, 8);
+    expect(placed.bottom, 592);
+    expect(placed.size, halfway.size);
+    await tester.tapAt(placed.topCenter + const Offset(0, 32));
     await tester.pumpAndSettle();
     expect(await chosen, 1);
   });

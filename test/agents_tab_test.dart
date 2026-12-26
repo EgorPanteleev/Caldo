@@ -9246,32 +9246,27 @@ void main() {
         );
         await tester.tap(more);
         await tester.pump();
-        final menuMaterial = find
-            .ancestor(
-              of: find.text(s.chatMute),
-              matching: find.byType(Material),
-            )
-            .last;
-        Path menuOutline() => tester
-            .widget<Material>(menuMaterial)
-            .shape!
-            .getOuterPath(tester.getRect(menuMaterial));
+        final menuClip = revealFor(find.text(s.chatMute));
+        RRect menuOutline() =>
+            (tester.renderObject(menuClip).debugLayer! as ClipRRectLayer)
+                .clipRRect!
+                .shift(tester.getTopLeft(menuClip));
 
         final pill = menuOutline();
-        expect(pill.getBounds(), island);
+        expect(pill.outerRect, island);
         expect(pill.contains(island.center), isTrue);
         expect(pill.contains(island.topLeft + const Offset(5, 5)), isFalse);
         final rowSize = tester.getSize(find.text(s.chatMute));
         await tester.pump(const Duration(milliseconds: 50));
-        final growing = menuOutline().getBounds();
+        final growing = menuOutline().outerRect;
         expect(growing.topRight, island.topRight);
         expect(growing.width, greaterThan(island.width));
         expect(growing.height, greaterThan(island.height));
         expect(tester.getSize(find.text(s.chatMute)), rowSize);
         await tester.pumpAndSettle();
-        final menu = tester.getRect(menuMaterial);
+        final menu = tester.getRect(menuClip);
         final open = menuOutline();
-        expect(open.getBounds(), menu);
+        expect(open.outerRect, menu);
         expect(open.contains(menu.topLeft + const Offset(5, 5)), isFalse);
         expect(open.contains(menu.topLeft + const Offset(12, 12)), isTrue);
         expect(menu.topRight, island.topRight);
