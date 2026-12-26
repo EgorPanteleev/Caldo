@@ -95,13 +95,14 @@ const sheetMotion = AnimationStyle(
   reverseDuration: Duration(milliseconds: 150),
 );
 
-/// How fast a menu opens and closes, in place of Material's 300ms: 160ms
-/// both ways. Flutter 3.38's menu route takes one duration for both and
-/// passes a reverse one over; closing, it holds the menu whole for the
-/// first third, then fades it out.
-const menuMotion = AnimationStyle(duration: Duration(milliseconds: 160));
+/// Material starts fading in our single menu entry at 40% progress.
+/// Reach that point early so the whole panel doesn't sit invisible.
+const menuMotion = AnimationStyle(
+  duration: Duration(milliseconds: 160),
+  curve: Curves.easeOutQuart,
+);
 
-const _chatPopupOpening = Duration(milliseconds: 280);
+const _chatPopupOpening = Duration(milliseconds: 200);
 const _chatPopupCorners = BorderRadius.all(Radius.circular(28));
 
 RoundedRectangleBorder _chatMenuShape(PopupMenuThemeData theme) {
@@ -255,7 +256,7 @@ class _DialogRoute<T> extends DialogRoute<T> with _Dims<T> {
     super.barrierDismissible,
     super.settings,
     super.traversalEdgeBehavior,
-  });
+  }) : super(animationStyle: const AnimationStyle(curve: Curves.easeOutCubic));
 
   @override
   Color? get builtDim => super.barrierColor;

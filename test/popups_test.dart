@@ -48,15 +48,26 @@ void main() {
   }) async {
     await tester.pump();
     final route = ModalRoute.of(tester.element(content))!;
-    expect(route.transitionDuration, const Duration(milliseconds: 280));
+    expect(route.transitionDuration, const Duration(milliseconds: 200));
     expect(
       route.reverseTransitionDuration,
       Duration(milliseconds: closingMilliseconds),
     );
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(route.animation!.status, AnimationStatus.forward);
     await tester.pump(const Duration(milliseconds: 100));
+    expect(route.animation!.status, AnimationStatus.forward);
+    await tester.pump(const Duration(milliseconds: 110));
     expect(route.animation!.isCompleted, isTrue);
+  }
+
+  Future<void> checkEarlyFade(WidgetTester tester, Finder content) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 48));
+    // Material fades the menu and its entries separately.
+    final fades = tester.widgetList<FadeTransition>(
+      find.ancestor(of: content, matching: find.byType(FadeTransition)),
+    );
+    final opacity = fades.fold(1.0, (a, fade) => a * fade.opacity.value);
+    expect(opacity, greaterThan(0.5));
   }
 
   Future<void> openDialog(WidgetTester tester) async {
@@ -182,6 +193,27 @@ void main() {
     await tester.pump();
     expect(find.text('Draft'), findsOneWidget);
     expect(find.text('New name'), findsOneWidget);
+  });
+
+  testWidgets('dialog and menu contents are over half visible by 48ms', (
+    tester,
+  ) async {
+    final context = await pump(tester);
+    showAppDialog<void>(
+      context: context,
+      builder: (_) => const AlertDialog(title: Text('Discard?')),
+    );
+    await checkEarlyFade(tester, find.text('Discard?'));
+    Navigator.of(context).pop();
+    await tester.pumpAndSettle();
+
+    showAppMenu<int>(
+      context: context,
+      position: RelativeRect.fill,
+      items: const [PopupMenuItem(value: 1, child: Text('Copy'))],
+    );
+    await checkEarlyFade(tester, find.text('Copy'));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('a dialog is drawn on the popups, in the panel as built', (
