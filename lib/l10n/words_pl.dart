@@ -768,7 +768,6 @@ const Map<String, Object> pl = {
   'chatNotAnswered': "Bez odpowiedzi",
   'chatPickAny': "Można kilka",
   'chatThinking': "Myśli",
-  'chatWorking': "Pracuje…",
   'chatFrom': "Z czatu „{name}”",
   'chatFromOutside': "Od asystenta",
   'chatFromEvent': "GitHub · {name}",

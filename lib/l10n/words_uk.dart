@@ -761,7 +761,6 @@ const Map<String, Object> uk = {
   'chatNotAnswered': "Без відповіді",
   'chatPickAny': "Можна кілька",
   'chatThinking': "Міркує",
-  'chatWorking': "Працює…",
   'chatFrom': "З чату «{name}»",
   'chatFromOutside': "Від асистента",
   'chatFromEvent': "GitHub · {name}",

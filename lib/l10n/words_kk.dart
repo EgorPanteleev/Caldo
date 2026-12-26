@@ -713,7 +713,6 @@ const Map<String, Object> kk = {
   'chatNotAnswered': "Жауапсыз",
   'chatPickAny': "Бірнешеуін таңдауға болады",
   'chatThinking': "Ойланып жатыр",
-  'chatWorking': "Жұмыс істеп жатыр…",
   'chatFrom': "«{name}» чатынан",
   'chatFromOutside': "Көмекшіден",
   'chatFromEvent': "GitHub · {name}",

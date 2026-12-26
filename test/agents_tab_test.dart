@@ -8506,7 +8506,7 @@ void main() {
           findsOneWidget,
         );
         expect(find.text(s.chatAllow), findsOneWidget);
-        expect(find.text(s.chatWorking), findsOneWidget);
+        expect(find.text(s.chatRunning), findsOneWidget);
         // Opened at the foot: the tool is above, scrolled to.
         await tester.scrollUntilVisible(
           find.text('Bash'),

@@ -755,7 +755,6 @@ const Map<String, Object> be = {
   'chatNotAnswered': "Без адказу",
   'chatPickAny': "Можна некалькі",
   'chatThinking': "Разважае",
-  'chatWorking': "Працуе…",
   'chatFrom': "З чата «{name}»",
   'chatFromOutside': "Ад асістэнта",
   'chatFromEvent': "GitHub · {name}",
