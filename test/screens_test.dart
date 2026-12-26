@@ -258,21 +258,29 @@ void main() {
     expect(panel.colour, AppColors.darkPanel);
     expect(find.byType(CardGlass), findsNothing);
     expect(find.text('All day'), findsNothing);
-    expect(find.textContaining(RegExp(r'(3|15):00')), findsOneWidget);
+    final clock = find.textContaining(RegExp(r'(3|15):00'));
+    expect(clock, findsOneWidget);
+    expect(tester.getTopRight(clock).dx, tester.getTopRight(ship).dx - 14);
+    expect(tester.getCenter(clock).dy, tester.getCenter(ship).dy);
 
     for (final row in [ship, pack]) {
-      final stripe = inRow(row, taskCardStripeKey);
+      final tint = inRow(row, taskCardTintKey);
       final task = tester.widget<TaskCard>(row);
-      final color =
-          (tester.widget<AnimatedContainer>(stripe).decoration as BoxDecoration)
-              .color;
-      expect(color, task.list!.style.color);
-      final stripeRect = tester.getRect(stripe);
-      expect(stripeRect.size, const Size(4, 32));
-      expect(stripeRect.right, tester.getRect(row).right - 8);
+      final box =
+          tester.widget<AnimatedContainer>(tint).decoration as BoxDecoration;
+      final gradient = box.gradient as RadialGradient;
+      expect(
+        gradient.colors.first,
+        task.list!.style.color.withValues(alpha: 0.10),
+      );
+      expect(gradient.colors.last.a, 0);
       final tick = tester.getRect(inRow(row, taskCardTickKey));
       expect(tick.size, const Size.square(44));
-      expect(tick.center.dy, stripeRect.center.dy);
+      expect(tester.getRect(tint), tick);
+      expect(
+        tick.right,
+        lessThan(tester.getTopLeft(find.text(task.task.title)).dx),
+      );
     }
 
     // At 450 dpi the phone panel leaves 34 physical pixels on each side.
@@ -345,18 +353,24 @@ void main() {
         find.descendant(of: holiday, matching: find.byKey(taskCardTickKey)),
         findsNothing,
       );
-      Finder stripeOf(Finder row) =>
-          find.descendant(of: row, matching: find.byKey(taskCardStripeKey));
-      final stripe = stripeOf(holiday);
-      expect(tester.getSize(stripe), tester.getSize(stripeOf(taskRow)));
+      Finder tintOf(Finder row) =>
+          find.descendant(of: row, matching: find.byKey(taskCardTintKey));
+      final tint = tintOf(holiday);
+      expect(tester.getSize(tint), tester.getSize(tintOf(taskRow)));
+      expect(tester.getCenter(tint).dx, tester.getCenter(tintOf(taskRow)).dx);
       expect(
-        tester.getTopRight(stripe).dx,
-        tester.getTopRight(stripeOf(taskRow)).dx,
+        tester.getCenter(tint),
+        tester.getCenter(find.byIcon(Icons.cake_outlined)),
       );
+      final box =
+          tester.widget<AnimatedContainer>(tint).decoration as BoxDecoration;
       expect(
-        (tester.widget<AnimatedContainer>(stripe).decoration as BoxDecoration)
-            .color,
-        tester.widget<HolidayCard>(holiday).holiday.color,
+        (box.gradient as RadialGradient).colors.first,
+        tester
+            .widget<HolidayCard>(holiday)
+            .holiday
+            .color
+            .withValues(alpha: 0.10),
       );
       await tester.tap(holidayTitle);
       await tester.pumpAndSettle();
@@ -443,7 +457,8 @@ void main() {
         matching: find.byType(TaskCard),
       );
       final rect = tester.getRect(row);
-      final at = Offset(rect.right - 20, rect.center.dy);
+      // Sample the panel in the padding above the trailing time.
+      final at = Offset(rect.right - 20, rect.top + 4);
       final reference = tester.getCenter(find.byKey(sample));
       Future<List<int>> pixels() async => (await tester.runAsync(() async {
         final image = await captureImage(tester.element(find.byKey(frame)));

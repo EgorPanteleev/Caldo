@@ -114,17 +114,6 @@ class TaskCard extends StatelessWidget {
   static const _inside = EdgeInsets.fromLTRB(14, 12, 14, 12);
   static const _insideDense = EdgeInsets.fromLTRB(14, 9, 14, 9);
 
-  /// Schedule shows only the details beyond its day heading.
-  String _subtitle(S s, bool h24, String? parent) {
-    final parts = [
-      if (!schedule || task.hasTime) _when(s, h24),
-      if (task.repeat != Repeat.none) s.repeatName(task.repeat),
-      // What a subtask is part of, last: cut short before the time is.
-      if (parent != null) '↳ ${parent.trim()}',
-    ];
-    return parts.join(' · ');
-  }
-
   String _when(S s, bool h24) {
     final due = task.due;
     if (due == null) return s.noDate;
@@ -196,12 +185,26 @@ class TaskCard extends StatelessWidget {
         : null;
 
     Widget fullHead(Widget tick, Widget? count) {
-      final subtitle = _subtitle(
-        S.of(context),
-        MediaQuery.alwaysUse24HourFormatOf(context),
-        // Read, not watched: the card is built again with its run.
-        Provider.of<TaskProvider?>(context, listen: false)?.parentTitleOf(task),
-      );
+      final s = S.of(context);
+      final h24 = MediaQuery.alwaysUse24HourFormatOf(context);
+      // A single time lines up on the right. Keep ranges and larger
+      // type under the title so they have the full line.
+      final trailingTime =
+          schedule &&
+          task.hasTime &&
+          task.due != null &&
+          task.duration == null &&
+          MediaQuery.textScalerOf(context).scale(15) <= 20;
+      final timeColor = task.isOverdue ? AppColors.overdue : p.muted;
+      final parent = Provider.of<TaskProvider?>(
+        context,
+        listen: false,
+      )?.parentTitleOf(task);
+      final subtitle = [
+        if (!schedule || (task.hasTime && !trailingTime)) _when(s, h24),
+        if (task.repeat != Repeat.none) s.repeatName(task.repeat),
+        if (parent != null) '↳ ${parent.trim()}',
+      ].join(' · ');
       final time = subtitle.isEmpty
           ? null
           : Text(
@@ -209,7 +212,7 @@ class TaskCard extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: task.isOverdue ? AppColors.overdue : p.muted,
+                color: trailingTime ? p.muted : timeColor,
                 fontSize: 12.5,
               ),
             );
@@ -234,7 +237,13 @@ class TaskCard extends StatelessWidget {
           title: title,
           details: details,
           flag: flag,
-          stripe: color.withValues(alpha: faded ? 0.4 : 1),
+          time: trailingTime
+              ? Text(
+                  _when(s, h24),
+                  style: TextStyle(color: timeColor, fontSize: 15),
+                )
+              : null,
+          tint: task.done ? null : color,
         );
       }
       return Row(
@@ -283,7 +292,7 @@ class TaskCard extends StatelessWidget {
       // While tasks are being picked out the tick picks this one
       // out, which leaves nothing for its steps to hold back.
       holdsBack: !selecting,
-      neutralTick: schedule,
+      schedule: schedule,
       head: (tick, count) => dense
           ? Row(
               children: [
@@ -439,20 +448,42 @@ class _ScheduleRow extends StatelessWidget {
   final Widget title;
   final List<Widget> details;
   final Widget? flag;
-  final Color stripe;
+  final Widget? time;
+  final Color? tint;
 
   const _ScheduleRow({
     required this.leading,
     required this.title,
     required this.details,
     this.flag,
-    required this.stripe,
+    this.time,
+    required this.tint,
   });
 
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      leading,
+      // Fade to clear inside the hit area, before the title. No blur or
+      // backdrop copy per row, even when the panel itself is glass.
+      AnimatedContainer(
+        key: taskCardTintKey,
+        duration: _settle,
+        curve: Curves.easeOut,
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          gradient: tint == null
+              ? null
+              : RadialGradient(
+                  colors: [
+                    tint!.withValues(alpha: 0.10),
+                    tint!.withValues(alpha: 0),
+                  ],
+                  stops: const [0.35, 1],
+                ),
+        ),
+        child: leading,
+      ),
       const SizedBox(width: 4),
       Expanded(
         child: Column(
@@ -472,23 +503,16 @@ class _ScheduleRow extends StatelessWidget {
         ),
       ),
       if (flag != null) ...[const SizedBox(width: 10), flag!],
-      const SizedBox(width: 10),
-      AnimatedContainer(
-        key: taskCardStripeKey,
-        duration: _settle,
-        curve: Curves.easeOut,
-        width: 4,
-        height: 32,
-        decoration: BoxDecoration(
-          color: stripe,
-          borderRadius: BorderRadius.circular(2),
-        ),
-      ),
+      if (time != null) ...[
+        const SizedBox(width: 10),
+        time!,
+        const SizedBox(width: 6),
+      ],
     ],
   );
 }
 
-/// A holiday or phone calendar entry with the task row's spacing and stripe.
+/// A holiday or phone calendar entry with the task row's spacing and tint.
 class _ScheduleCalendarRow extends StatelessWidget {
   final Widget icon;
   final String title;
@@ -510,7 +534,7 @@ class _ScheduleCalendarRow extends StatelessWidget {
     final row = Padding(
       padding: _ScheduleRow.padding,
       child: _ScheduleRow(
-        leading: SizedBox.square(dimension: 44, child: icon),
+        leading: icon,
         title: Text(
           title,
           maxLines: 2,
@@ -529,7 +553,7 @@ class _ScheduleCalendarRow extends StatelessWidget {
             style: TextStyle(color: p.muted, fontSize: 12.5),
           ),
         ],
-        stripe: color,
+        tint: color,
       ),
     );
     if (onTap == null) return row;
@@ -564,7 +588,7 @@ class _WithChecklist extends StatefulWidget {
 
   /// Whether open steps hold the tick back at all.
   final bool holdsBack;
-  final bool neutralTick;
+  final bool schedule;
   final Widget Function(Widget tick, Widget? count) head;
 
   const _WithChecklist({
@@ -573,7 +597,7 @@ class _WithChecklist extends StatefulWidget {
     required this.color,
     required this.onTick,
     required this.holdsBack,
-    required this.neutralTick,
+    required this.schedule,
     required this.head,
   });
 
@@ -619,7 +643,7 @@ class _WithChecklistState extends State<_WithChecklist> {
     final tick = _Tick(
       done: widget.task.done,
       color: widget.color,
-      neutral: widget.neutralTick,
+      schedule: widget.schedule,
       shakes: _heldBack,
       onTap: _tick,
     );
@@ -688,7 +712,7 @@ class _WithChecklistState extends State<_WithChecklist> {
               : Padding(
                   // Lined up with the title: past the tick and its gap.
                   padding: EdgeInsets.only(
-                    left: widget.neutralTick ? 44 + 4 : 24 + 14,
+                    left: widget.schedule ? 44 + 4 : 24 + 14,
                     top: 6,
                   ),
                   child: Column(
@@ -902,7 +926,7 @@ class InProgressBadge extends StatelessWidget {
 class _Tick extends StatefulWidget {
   final bool done;
   final Color color;
-  final bool neutral;
+  final bool schedule;
 
   /// Goes up by one each time a tap on the tick was held back, and the tick
   /// shakes its head once for each.
@@ -913,7 +937,7 @@ class _Tick extends StatefulWidget {
     required this.done,
     required this.color,
     this.shakes = 0,
-    this.neutral = false,
+    required this.schedule,
     required this.onTap,
   });
 
@@ -956,8 +980,10 @@ class _TickState extends State<_Tick> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.of(context);
-    final color = widget.neutral ? p.muted : widget.color;
-    final size = widget.neutral ? 20.0 : 24.0;
+    final outline = widget.schedule
+        ? _scheduleOutline(widget.color, p.panel)
+        : TaskCard.rimOf(widget.color);
+    final size = widget.schedule ? 21.0 : 24.0;
     final tick = AnimatedBuilder(
       animation: Listenable.merge([_draw, _shake]),
       builder: (context, _) {
@@ -968,6 +994,9 @@ class _TickState extends State<_Tick> with TickerProviderStateMixin {
         // read as one movement rather than a fill with a mark dropped on
         // top of it.
         final fill = Curves.easeOut.transform(_draw.value);
+        final color = widget.schedule
+            ? Color.lerp(outline, p.faint, fill)!
+            : widget.color;
         final mark = Curves.easeOutCubic.transform(
           ((_draw.value - 0.25) / 0.75).clamp(0.0, 1.0),
         );
@@ -978,13 +1007,10 @@ class _TickState extends State<_Tick> with TickerProviderStateMixin {
             height: size,
             decoration: BoxDecoration(
               color: color.withValues(alpha: fill),
-              borderRadius: BorderRadius.circular(widget.neutral ? 5 : 7),
-              // Outlined as the card is rimmed, so the square reads as
-              // drawn with the same pen as the card's edge rather than
-              // a brighter frame set on it.
+              borderRadius: BorderRadius.circular(widget.schedule ? 5 : 7),
               border: Border.all(
-                color: widget.neutral ? p.faint : TaskCard.rimOf(color),
-                width: 1.5,
+                color: widget.schedule ? color : outline,
+                width: widget.schedule ? 2 : 1.5,
               ),
             ),
             child: CustomPaint(
@@ -1009,12 +1035,20 @@ class _TickState extends State<_Tick> with TickerProviderStateMixin {
       // it does over the card around it.
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: widget.neutral
-            ? SizedBox.square(dimension: 44, child: Center(child: tick))
-            : tick,
+        child: widget.schedule ? Center(child: tick) : tick,
       ),
     );
   }
+}
+
+// A custom colour may be the panel's own. Keep it in the tint and
+// give just the outline enough contrast to find the checkbox.
+Color _scheduleOutline(Color color, Color panel) {
+  final background = panel.computeLuminance();
+  final ratio = (color.computeLuminance() + 0.05) / (background + 0.05);
+  if (ratio >= 3 || ratio <= 1 / 3) return color;
+  final ink = background < 0.179 ? Colors.white : Colors.black;
+  return Color.lerp(color, ink, 0.45)!;
 }
 
 /// The tick's stroke, drawn as far as [progress].
@@ -1071,10 +1105,10 @@ class CheckMark extends CustomPainter {
       old.progress != progress || old.color != color;
 }
 
-/// Identifies the tick circle on a task card, and the mark inside it.
+/// The checkbox, its stroke and the Schedule tint behind the leading icon.
 const taskCardTickKey = Key('task-card-tick');
 const taskCardMarkKey = Key('task-card-mark');
-const taskCardStripeKey = Key('task-card-stripe');
+const taskCardTintKey = Key('task-card-tint');
 
 /// A public holiday beside a day's tasks: the same card as a [TaskCard], with
 /// a green mark where the tick would be and nothing to tick off. One of the
