@@ -15,6 +15,7 @@ import 'package:caldo/theme/effects.dart';
 import 'package:caldo/theme/look.dart';
 import 'package:caldo/theme/look_preset.dart';
 import 'package:caldo/widgets/perf_hud.dart';
+import 'package:caldo/widgets/probe_rows.dart';
 import 'package:caldo_worker/caldo_chat.dart' show ChatUsage;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -44,7 +45,7 @@ void seedScrollProbe() {
       ),
     ]
     ..chats = [
-      for (var i = 0; i < 50; i++)
+      for (var i = 0; i < 110; i++)
         Chat(
           id: 'chat-$i',
           title: 'Sample conversation $i',
@@ -57,7 +58,7 @@ void seedScrollProbe() {
         ),
     ]
     ..talksForTest = (id) => TalkFeed.held(id, [
-      for (var i = 0; i < 80; i++)
+      for (var i = 0; i < 120; i++)
         ChatItem(
           id: 'item-$i',
           seq: i + 1,
@@ -106,13 +107,13 @@ class _ProbeState extends State<ScrollProbe> {
     return found ?? (throw StateError('No scrollable content'));
   }
 
-  Future<void> _run() async {
+  Future<void> _run({bool long = false}) async {
     if (_running) return;
     _running = true;
     final hz = View.of(context).display.refreshRate;
     _report
       ..clear()
-      ..writeln('Caldo profile · ${hz.round()} Hz')
+      ..writeln("Caldo profile · ${hz.round()} Hz · ${long ? 'long' : 'short'}")
       ..writeln('CPU GPU FPS UI Raster Slow/frames');
     final timings = <FrameTiming>[];
     void collect(List<FrameTiming> batch) => timings.addAll(batch);
@@ -129,6 +130,7 @@ class _ProbeState extends State<ScrollProbe> {
       ];
       final windows = <(String, int, int, List<Map<String, Object?>>)>[];
       for (final (name, page) in cases) {
+        ProbeRows.begin();
         if (!mounted) return;
         setState(() {
           _preset = LookPreset.builtIn.singleWhere((p) => p.name == name);
@@ -139,9 +141,10 @@ class _ProbeState extends State<ScrollProbe> {
         if (!mounted) return;
         final scroll = _scroll();
         final start = scroll.pixels;
+        final distance = long ? 7700.0 : 550.0;
         final end = page == _Page.chat
-            ? math.max(scroll.minScrollExtent, start - 550)
-            : math.min(scroll.maxScrollExtent, start + 550);
+            ? math.max(scroll.minScrollExtent, start - distance)
+            : math.min(scroll.maxScrollExtent, start + distance);
         if ((end - start).abs() < 200) throw StateError('Too little travel');
         final data = <Map<String, Object?>>[];
         final time = Timeline.now;
@@ -156,30 +159,36 @@ class _ProbeState extends State<ScrollProbe> {
           }
           await scroll.animateTo(
             forward ? end : start,
-            duration: const Duration(milliseconds: 350),
+            duration: Duration(milliseconds: long ? 4900 : 350),
             curve: Curves.linear,
           );
           forward = !forward;
         }
         data.addAll(samples.getRange(first + 2, first + 4));
         windows.add(('$name ${page.name}', time + 800000, Timeline.now, data));
+        // Finish the final scroll frame before mounting the next scene.
+        // Otherwise the same frame can include all of the next page build.
+        await SchedulerBinding.instance.endOfFrame;
       }
       await Future<void>.delayed(const Duration(milliseconds: 1150));
       for (final (label, from, to, data) in windows) {
         final frames = timings.where((t) {
-          final t0 = t.timestampInMicroseconds(FramePhase.vsyncStart);
+          final t0 = t.timestampInMicroseconds(FramePhase.buildStart);
           return t0 >= from && t0 < to;
         }).toList();
-        final slow = frames
-            .where(
-              (t) =>
-                  math.max(
-                    t.buildDuration.inMicroseconds,
-                    t.rasterDuration.inMicroseconds,
-                  ) >
-                  1000000 / hz,
-            )
-            .length;
+        final slow = frames.where(
+          (t) =>
+              math.max(
+                t.buildDuration.inMicroseconds,
+                t.rasterDuration.inMicroseconds,
+              ) >
+              1000000 / hz,
+        );
+        for (final t in slow) {
+          debugPrint(
+            'CALDOTEST slow $label build=${t.buildDuration.inMicroseconds} raster=${t.rasterDuration.inMicroseconds}',
+          );
+        }
         String avg(String key) {
           final values = data.map((s) => s[key]).whereType<num>();
           if (values.isEmpty) return '—';
@@ -190,12 +199,17 @@ class _ProbeState extends State<ScrollProbe> {
         _report
           ..writeln(label)
           ..writeln(
-            "${['cpu', 'gpu', 'fps', 'ui', 'raster'].map(avg).join('  ')}  $slow/${frames.length}",
+            "${['cpu', 'gpu', 'fps', 'ui', 'raster'].map(avg).join('  ')}  ${slow.length}/${frames.length}",
           );
       }
+      for (final line in _report.toString().split('\n')) {
+        debugPrint('CALDOTEST $line');
+      }
     } catch (error) {
+      debugPrint('CALDOTEST $error');
       _report.writeln('Stopped — $error');
     } finally {
+      ProbeRows.end();
       unawaited(probe.cancel());
       SchedulerBinding.instance.removeTimingsCallback(collect);
       _running = false;
@@ -231,6 +245,10 @@ class _ProbeState extends State<ScrollProbe> {
                     FilledButton(
                       onPressed: _run,
                       child: const Text('Run test'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () => _run(long: true),
+                      child: const Text('Long scroll (40 seconds)'),
                     ),
                     if (_report.isNotEmpty)
                       OutlinedButton(

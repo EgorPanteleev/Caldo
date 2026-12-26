@@ -478,11 +478,17 @@ abstract final class Effects {
     }
   }
 
-  static ui.ImageFilter _gaussian(double sigma) => ui.ImageFilter.blur(
-    sigmaX: sigma,
-    sigmaY: sigma,
-    tileMode: TileMode.mirror,
-  );
+  // Only the standalone scroll benchmark records Gaussian stages.
+  static Expando<double>? probeSigma;
+  static ui.ImageFilter _gaussian(double sigma) {
+    final filter = ui.ImageFilter.blur(
+      sigmaX: sigma,
+      sigmaY: sigma,
+      tileMode: TileMode.mirror,
+    );
+    probeSigma?[filter] = sigma;
+    return filter;
+  }
 
   /// The colour effect: [colour] laid over in Blur my Shell's [blend]
   /// mode. All but "plus darker" are the renderer's own; that one is the
@@ -513,7 +519,35 @@ abstract final class Effects {
     return filter;
   }
 
+  static ui.FragmentShader probeShader(
+    Effect e,
+    double ratio,
+    List<Rect> bounds,
+    ui.Image img,
+    double w,
+    double h,
+  ) {
+    final shader = _shaderFor(e, ratio, (
+      rect: bounds.first,
+      radius: 99 * ratio,
+    ), bounds)!;
+    shader.setFloat(0, w);
+    shader.setFloat(1, h);
+    shader.setImageSampler(0, img);
+    return shader;
+  }
+
   static ui.ImageFilter? _shaded(
+    Effect e,
+    double ratio,
+    Placing? at, [
+    List<Rect> bounds = const [],
+  ]) {
+    final shader = _shaderFor(e, ratio, at, bounds);
+    return shader == null ? null : ui.ImageFilter.shader(shader);
+  }
+
+  static ui.FragmentShader? _shaderFor(
     Effect e,
     double ratio,
     Placing? at, [
@@ -580,7 +614,7 @@ abstract final class Effects {
       default:
         return null;
     }
-    return ui.ImageFilter.shader(shader);
+    return shader;
   }
 }
 

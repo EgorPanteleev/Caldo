@@ -31,6 +31,7 @@ import 'markdown_text.dart';
 import 'popups.dart';
 import 'surface_box.dart';
 import 'surface_places.dart';
+import 'probe_rows.dart';
 
 /// A line of the chat's own among what was said, such as a subchat begun
 /// from it: [line] shown above the first item said after [at].
@@ -916,6 +917,7 @@ class TalkViewState extends State<TalkView>
         ? 7.0
         : 0.0;
     final scroll = CustomScrollView(
+      cacheExtent: ProbeRows.enabled ? 720 : null,
       key: ObjectKey(feed),
       controller: _scroll,
       center: _liveStart,
@@ -930,7 +932,7 @@ class TalkViewState extends State<TalkView>
             return SliverPadding(padding: EdgeInsets.only(top: top));
           },
         ),
-        SliverList.builder(
+        (ProbeRows.enabled ? ProbeSliver.builder : SliverList.builder)(
           key: ObjectKey(_liveStart),
           itemCount: split,
           findChildIndexCallback: (key) {
@@ -942,7 +944,7 @@ class TalkViewState extends State<TalkView>
             return _tile(items, index, live, stamped.contains(index));
           },
         ),
-        SliverList.builder(
+        (ProbeRows.enabled ? ProbeSliver.builder : SliverList.builder)(
           key: _liveStart,
           itemCount: rows.length - split,
           findChildIndexCallback: (key) {
@@ -1136,7 +1138,7 @@ class TalkViewState extends State<TalkView>
         ],
       );
     }
-    return KeyedSubtree(key: ValueKey(item.id), child: tile);
+    return KeyedSubtree(key: ValueKey(item.id), child: probeRow(tile));
   }
 
   bool _messageBand(int i) =>

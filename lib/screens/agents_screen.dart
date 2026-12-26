@@ -26,6 +26,7 @@ import 'agent_chat_widgets.dart';
 import 'agent_labels.dart';
 import 'agent_routes.dart';
 import 'new_chat_screen.dart';
+import '../widgets/probe_rows.dart';
 
 export 'agent_catalog_screens.dart';
 export 'agent_labels.dart' show agentMark;
@@ -549,10 +550,12 @@ class AgentsScreenState extends State<AgentsScreen> {
           ? _empty(Icons.workspaces_outlined, s.noChats, s.chatOwnFolderHint)
           : _empty(Icons.terminal_rounded, s.noChats, s.noChatsHint);
     } else {
+      final list = ProbeRows.enabled ? ProbeList.builder : ListView.builder;
       final chats = DeskGutter(
         maxWidth: Desk.column + listInset.horizontal,
-        builder: (context, gutter) => ListView.builder(
+        builder: (context, gutter) => list(
           controller: wide ? _chatListScroll : null,
+          cacheExtent: ProbeRows.enabled ? 720 : null,
           padding: EdgeInsets.only(
             top: HeadRoom.of(context),
             bottom: BarRoom.of(context) + 16,
@@ -620,7 +623,7 @@ class AgentsScreenState extends State<AgentsScreen> {
             return KeyedSubtree(
               key: ValueKey(chat.id),
               child: !lines.draws
-                  ? row
+                  ? probeRow(row)
                   : Stack(
                       children: [
                         row,

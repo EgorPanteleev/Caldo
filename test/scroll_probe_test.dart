@@ -35,49 +35,51 @@ void main() {
     // Complete the first open before the simulated clock races through the run.
     await AppDatabase.instance.database;
   });
-  testWidgets('scroll probe finishes every case without GPU counters', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({});
-    tester.view.physicalSize = const Size(1080, 2340);
-    tester.view.devicePixelRatio = 2.8125;
-    addTearDown(tester.view.reset);
-    addTearDown(() {
-      IOOverrides.global = null;
-      Look.current = Look.defaults;
-      Agents.instance
-        ..signedInForTest = null
-        ..talksForTest = null
-        ..chats = const []
-        ..workers = const []
-        ..projects = const []
-        ..loaded = false;
+  for (final button in ['Run test', 'Long scroll (40 seconds)']) {
+    testWidgets('$button finishes every case without GPU counters', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 2.8125;
+      addTearDown(tester.view.reset);
+      addTearDown(() {
+        IOOverrides.global = null;
+        Look.current = Look.defaults;
+        Agents.instance
+          ..signedInForTest = null
+          ..talksForTest = null
+          ..chats = const []
+          ..workers = const []
+          ..projects = const []
+          ..loaded = false;
+      });
+      IOOverrides.global = _Files();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      probe.seedScrollProbe();
+      await tester.pumpWidget(const probe.ScrollProbe());
+      await tester.tap(find.text(button));
+      await tester.pump();
+      var wasHome = false;
+      for (var i = 0; i < 420; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        if (find.text('Copy results').evaluate().isNotEmpty) break;
+        final home = find.byType(HomeScreen).evaluate().isNotEmpty;
+        if (home && !wasHome) {
+          // Drain Calendar's month query before advancing the simulated clock.
+          await tester.runAsync(() async {
+            final db = await AppDatabase.instance.database;
+            await db.rawQuery('SELECT 1');
+          });
+        }
+        wasHome = home;
+      }
+      expect(find.textContaining('Stopped'), findsNothing);
+      for (final theme in ['Dark', 'Dark Frost', 'Midnight Glass']) {
+        for (final page in ['list', 'chat']) {
+          expect(find.textContaining('$theme $page'), findsOneWidget);
+        }
+      }
     });
-    IOOverrides.global = _Files();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    probe.seedScrollProbe();
-    await tester.pumpWidget(const probe.ScrollProbe());
-    await tester.tap(find.text('Run test'));
-    await tester.pump();
-    var wasHome = false;
-    for (var i = 0; i < 420; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-      if (find.text('Copy results').evaluate().isNotEmpty) break;
-      final home = find.byType(HomeScreen).evaluate().isNotEmpty;
-      if (home && !wasHome) {
-        // Drain Calendar's month query before advancing the simulated clock.
-        await tester.runAsync(() async {
-          final db = await AppDatabase.instance.database;
-          await db.rawQuery('SELECT 1');
-        });
-      }
-      wasHome = home;
-    }
-    expect(find.textContaining('Stopped'), findsNothing);
-    for (final theme in ['Dark', 'Dark Frost', 'Midnight Glass']) {
-      for (final page in ['list', 'chat']) {
-        expect(find.textContaining('$theme $page'), findsOneWidget);
-      }
-    }
-  });
+  }
 }

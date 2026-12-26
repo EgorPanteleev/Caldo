@@ -12,6 +12,7 @@ import '../theme/effects.dart';
 import '../theme/look.dart';
 import 'desk.dart';
 import 'surface_box.dart';
+import 'probe_rows.dart';
 
 /// A floating control's surface colour, fading in from clear to 80% at
 /// the screen edge.
@@ -1129,6 +1130,15 @@ class Staged extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (ProbeRows.enabled &&
+        stages.length == 1 &&
+        Effects.probeSigma![stages.first] != null) {
+      return probeGlass(
+        context,
+        Effects.probeSigma![stages.first]!.round(),
+        child,
+      );
+    }
     final key =
         shared && stages.isNotEmpty && !Effects.shadedStage(stages.first)
         ? BackdropGroup.of(context)?.backdropKey
