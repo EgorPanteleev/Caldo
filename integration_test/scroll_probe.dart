@@ -25,7 +25,6 @@ import 'package:provider/provider.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Effects.load();
-  seedScrollProbe();
   runApp(const ScrollProbe());
 }
 
@@ -107,9 +106,10 @@ class _ProbeState extends State<ScrollProbe> {
     return found ?? (throw StateError('No scrollable content'));
   }
 
-  Future<void> _run({bool long = false}) async {
+  Future<void> _run({bool long = false, bool compare = false}) async {
     if (_running) return;
     _running = true;
+    seedScrollProbe();
     final hz = View.of(context).display.refreshRate;
     _report
       ..clear()
@@ -122,15 +122,18 @@ class _ProbeState extends State<ScrollProbe> {
     final probe = PerfReadings.log.listen(samples.add);
     try {
       final cases = [
-        ('Dark', _Page.plain),
+        ('Dark', _Page.plain, 3),
         for (final name in ['Dark', 'Dark Frost', 'Midnight Glass']) ...[
-          (name, _Page.list),
-          (name, _Page.chat),
+          for (final count in compare ? [1, 3] : [3]) ...[
+            (name, _Page.list, count),
+            (name, _Page.chat, count),
+          ],
         ],
       ];
       final windows = <(String, int, int, List<Map<String, Object?>>)>[];
-      for (final (name, page) in cases) {
-        ProbeRows.begin();
+      for (final (name, page, count) in cases) {
+        ProbeRows.begin(rowsPerImage: count);
+        final label = '$name ${page.name}${compare ? " x$count" : ""}';
         if (!mounted) return;
         setState(() {
           _preset = LookPreset.builtIn.singleWhere((p) => p.name == name);
@@ -147,6 +150,7 @@ class _ProbeState extends State<ScrollProbe> {
             : math.min(scroll.maxScrollExtent, start + distance);
         if ((end - start).abs() < 200) throw StateError('Too little travel');
         final data = <Map<String, Object?>>[];
+        ProbeRows.clearStats();
         final time = Timeline.now;
         final first = samples.length;
         var forward = true;
@@ -164,8 +168,9 @@ class _ProbeState extends State<ScrollProbe> {
           );
           forward = !forward;
         }
+        debugPrint('CALDOTEST stats $label ${ProbeRows.stats}');
         data.addAll(samples.getRange(first + 2, first + 4));
-        windows.add(('$name ${page.name}', time + 800000, Timeline.now, data));
+        windows.add((label, time + 800000, Timeline.now, data));
         // Finish the final scroll frame before mounting the next scene.
         // Otherwise the same frame can include all of the next page build.
         await SchedulerBinding.instance.endOfFrame;
@@ -189,6 +194,16 @@ class _ProbeState extends State<ScrollProbe> {
             'CALDOTEST slow $label build=${t.buildDuration.inMicroseconds} raster=${t.rasterDuration.inMicroseconds}',
           );
         }
+        final gaps = <int>[];
+        for (var i = 1; i < frames.length; i++) {
+          final interval =
+              frames[i].timestampInMicroseconds(FramePhase.vsyncStart) -
+              frames[i - 1].timestampInMicroseconds(FramePhase.vsyncStart);
+          if (interval > 1500000 / hz) gaps.add(interval);
+        }
+        debugPrint(
+          'CALDOTEST vsync $label gaps=${gaps.length} maxUs=${gaps.fold<int>(0, math.max)}',
+        );
         String avg(String key) {
           final values = data.map((s) => s[key]).whereType<num>();
           if (values.isEmpty) return '—';
@@ -249,6 +264,10 @@ class _ProbeState extends State<ScrollProbe> {
                     OutlinedButton(
                       onPressed: () => _run(long: true),
                       child: const Text('Long scroll (40 seconds)'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () => _run(long: true, compare: true),
+                      child: const Text('Compare row groups (72 seconds)'),
                     ),
                     if (_report.isNotEmpty)
                       OutlinedButton(

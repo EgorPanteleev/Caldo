@@ -35,7 +35,11 @@ void main() {
     // Complete the first open before the simulated clock races through the run.
     await AppDatabase.instance.database;
   });
-  for (final button in ['Run test', 'Long scroll (40 seconds)']) {
+  for (final button in [
+    'Run test',
+    'Long scroll (40 seconds)',
+    'Compare row groups (72 seconds)',
+  ]) {
     testWidgets('$button finishes every case without GPU counters', (
       tester,
     ) async {
@@ -56,12 +60,12 @@ void main() {
       });
       IOOverrides.global = _Files();
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      probe.seedScrollProbe();
+
       await tester.pumpWidget(const probe.ScrollProbe());
       await tester.tap(find.text(button));
       await tester.pump();
       var wasHome = false;
-      for (var i = 0; i < 420; i++) {
+      for (var i = 0; i < 780; i++) {
         await tester.pump(const Duration(milliseconds: 100));
         if (find.text('Copy results').evaluate().isNotEmpty) break;
         final home = find.byType(HomeScreen).evaluate().isNotEmpty;
@@ -75,6 +79,10 @@ void main() {
         wasHome = home;
       }
       expect(find.textContaining('Stopped'), findsNothing);
+      if (button.startsWith('Compare')) {
+        expect(find.textContaining('Midnight Glass chat x1'), findsOneWidget);
+        expect(find.textContaining('Midnight Glass chat x3'), findsOneWidget);
+      }
       for (final theme in ['Dark', 'Dark Frost', 'Midnight Glass']) {
         for (final page in ['list', 'chat']) {
           expect(find.textContaining('$theme $page'), findsOneWidget);

@@ -16,6 +16,7 @@ void main() {
     final capture = GlobalKey();
     final color = ValueNotifier(Colors.red);
     final scroll = ScrollController();
+    final firstHeight = ValueNotifier(120.0);
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark(AppAccent.presets.first),
@@ -28,15 +29,21 @@ void main() {
                   controller: scroll,
                   cacheExtent: 720,
                   itemCount: 40,
-                  itemBuilder: (context, i) => SizedBox(
-                    height: 120,
-                    child: probeRow(
-                      RepaintBoundary(
-                        child: ValueListenableBuilder(
-                          valueListenable: color,
-                          builder: (context, c, child) =>
-                              ColoredBox(color: i.isEven ? c : Colors.green),
-                        ),
+                  itemBuilder: (context, i) => ValueListenableBuilder<double>(
+                    valueListenable: firstHeight,
+                    builder: (context, h, child) => SizedBox(
+                      height: i == 0
+                          ? h
+                          : i == 1
+                          ? 240 - h
+                          : 120,
+                      child: child,
+                    ),
+                    child: RepaintBoundary(
+                      child: ValueListenableBuilder(
+                        valueListenable: color,
+                        builder: (context, c, child) =>
+                            ColoredBox(color: i.isEven ? c : Colors.green),
                       ),
                     ),
                   ),
@@ -77,6 +84,17 @@ void main() {
     }
 
     expect((await sample()).r, greaterThan(.8));
+    // A small scroll reuses the full-resolution image and its blur.
+    ProbeRows.clearStats();
+    scroll.jumpTo(5);
+    expect((await sample()).r, greaterThan(.8));
+    expect(ProbeRows.captures, 0);
+    expect(ProbeRows.misses, 0);
+    // Swap space inside one image without changing its total height.
+    firstHeight.value = 10;
+    expect((await sample()).g, greaterThan(.6));
+    firstHeight.value = 120;
+    expect((await sample()).r, greaterThan(.8));
     color.value = Colors.blue;
     expect((await sample()).b, greaterThan(.8));
     scroll.jumpTo(120);
@@ -92,6 +110,7 @@ void main() {
     expect((await sample()).b, greaterThan(.8));
     await tester.pumpWidget(const SizedBox.shrink());
 
+    firstHeight.dispose();
     color.dispose();
     scroll.dispose();
   });

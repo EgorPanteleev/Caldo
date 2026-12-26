@@ -6,7 +6,10 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
-    show RenderAbstractViewport, RenderSliverMultiBoxAdaptor;
+    show
+        RenderAbstractViewport,
+        RenderSliverMultiBoxAdaptor,
+        RenderSliverPadding;
 import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
@@ -923,14 +926,9 @@ class TalkViewState extends State<TalkView>
       center: _liveStart,
       anchor: 1,
       slivers: [
-        // The last sliver laid out above the boundary is told how tall
-        // those between are, so the scroll knows where the top is.
-        SliverLayoutBuilder(
-          builder: (context, constraints) {
-            final top = widget.padding.top + 8 - firstInset;
-            _historyExtent = constraints.precedingScrollExtent + top;
-            return SliverPadding(padding: EdgeInsets.only(top: top));
-          },
+        _HistoryTop(
+          top: widget.padding.top + 8 - firstInset,
+          measure: (extent) => _historyExtent = extent,
         ),
         (ProbeRows.enabled ? ProbeSliver.builder : SliverList.builder)(
           key: ObjectKey(_liveStart),
@@ -1138,7 +1136,7 @@ class TalkViewState extends State<TalkView>
         ],
       );
     }
-    return KeyedSubtree(key: ValueKey(item.id), child: probeRow(tile));
+    return KeyedSubtree(key: ValueKey(item.id), child: tile);
   }
 
   bool _messageBand(int i) =>
@@ -1551,6 +1549,36 @@ class TalkViewState extends State<TalkView>
     ),
     _ => _Note(text: item.text, error: item.body['error'] == true),
   };
+}
+
+// The last sliver above the live boundary knows the height of all history.
+// Read it during layout so scrolling never needs to rebuild this spacer.
+class _HistoryTop extends SliverPadding {
+  final ValueChanged<double> measure;
+
+  _HistoryTop({required double top, required this.measure})
+    : super(padding: EdgeInsets.only(top: top));
+
+  @override
+  RenderSliverPadding createRenderObject(BuildContext context) =>
+      _HistoryPadding(padding: padding, measure: measure);
+
+  @override
+  void updateRenderObject(BuildContext context, _HistoryPadding renderObject) {
+    super.updateRenderObject(context, renderObject);
+    renderObject.measure = measure;
+  }
+}
+
+class _HistoryPadding extends RenderSliverPadding {
+  ValueChanged<double> measure;
+  _HistoryPadding({required super.padding, required this.measure});
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    measure(constraints.precedingScrollExtent + geometry!.scrollExtent);
+  }
 }
 
 class _TalkScrollController extends ScrollController {
