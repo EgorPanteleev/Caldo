@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../services/attachments.dart';
 import '../theme/app_theme.dart';
+import 'control_motion.dart';
 import 'gallery_camera.dart';
 import 'gallery_header.dart';
 import 'gallery_month.dart';
@@ -20,6 +21,7 @@ import 'gallery_video.dart';
 import 'photo_viewer.dart';
 import 'popups.dart';
 
+const chatGalleryHeaderKey = Key('chat-gallery-header');
 const chatGalleryGridKey = Key('chat-gallery-grid');
 
 Future<Picked?> showChatAttachmentPicker(BuildContext context) {
@@ -55,7 +57,6 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   final _listedIds = <String>{};
   late final AnimationController _extent;
   late final GalleryScrollController _scroll;
-  final _canGoBack = ValueNotifier(false);
   // In the order picked, which is the order they are sent in. Only a
   // notifier, never this state: a pick rebuilds the tiles whose number
   // changed and the footer, not the grid.
@@ -95,8 +96,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
   @override
   void initState() {
     super.initState();
-    _extent = AnimationController.unbounded(vsync: this)
-      ..addListener(_updateBack);
+    _extent = AnimationController.unbounded(vsync: this);
     _scroll = GalleryScrollController(
       beginPull: _beginPull,
       stopHeight: _extent.stop,
@@ -107,7 +107,7 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
       beginReturn: _beginReturn,
       setReturnHeight: _setReturnHeight,
       reduceMotion: () => MediaQuery.disableAnimationsOf(context),
-    )..addListener(_updateBack);
+    );
     WidgetsBinding.instance.addObserver(this);
     _loadPage();
   }
@@ -117,7 +117,6 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     WidgetsBinding.instance.removeObserver(this);
     _extent.dispose();
     _scroll.dispose();
-    _canGoBack.dispose();
     _selection.dispose();
     _month.dispose();
     _camera.dispose();
@@ -387,15 +386,6 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
     );
   }
 
-  void _updateBack() {
-    final position = _scroll.hasClients ? _scroll.position : null;
-    final scrolled =
-        position != null &&
-        position.hasContentDimensions &&
-        position.pixels > position.minScrollExtent + galleryTopSlop;
-    _canGoBack.value = _extra > galleryTopSlop || scrolled;
-  }
-
   double _beginReturn() {
     if (_busy || _closing) return 0;
     _extent.stop();
@@ -470,23 +460,18 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
                 child: Column(
                   children: [
                     Expanded(
-                      child: NotificationListener<ScrollMetricsNotification>(
-                        onNotification: (_) {
-                          _updateBack();
-                          return false;
-                        },
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            _gallery(p, s, fill, gridWidth),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          _gallery(p, s, fill, gridWidth),
+                          _whenExpanded(
                             GalleryMonth(
                               scroll: _scroll,
                               month: _month,
-                              expanded: _canGoBack,
                               fill: fill,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                     ValueListenableBuilder(
@@ -506,36 +491,51 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
 
   static const _corners = BorderRadius.vertical(top: Radius.circular(24));
 
-  Widget _header(Color fill) => ValueListenableBuilder(
-    valueListenable: _canGoBack,
-    builder: (context, expanded, _) => GalleryHeader(
-      fill: fill,
-      album: _album,
-      expanded: expanded,
-      busy: _busy,
-      onBack: _backToCompact,
-      onClose: _dismiss,
-      onBrowse: () => _pick(AttachFrom.media),
-      onAlbum:
-          _album != null ||
-              _access == GalleryAccess.full ||
-              _access == GalleryAccess.partial
-          ? _switchAlbum
-          : null,
-      cover: (id) {
-        final image = _GalleryImage(
-          id,
-          (32 * MediaQuery.devicePixelRatioOf(context)).ceil(),
-          thumbnails: _thumbnailReads,
-        );
-        _thumbnails.add(image);
-        return Image(
-          image: image,
-          fit: BoxFit.cover,
-          excludeFromSemantics: true,
-          errorBuilder: (_, _, _) => const Icon(Icons.image_outlined, size: 18),
-        );
-      },
+  // A drag can rest partway, and the keyboard can change the available height.
+  Widget _whenExpanded(
+    Widget child, {
+    Widget compact = const SizedBox.shrink(),
+  }) => ValueListenableBuilder(
+    valueListenable: _extent,
+    child: child,
+    builder: (_, _, child) => _extra == _maximum ? child! : compact,
+  );
+
+  Widget _header(Color fill) => AnimatedSize(
+    duration: controlMotionOf(context),
+    alignment: Alignment.topCenter,
+    curve: Curves.easeOutCubic,
+    child: _whenExpanded(
+      GalleryHeader(
+        fill: fill,
+        album: _album,
+        busy: _busy,
+        onBack: _backToCompact,
+        onClose: _dismiss,
+        onBrowse: () => _pick(AttachFrom.media),
+        onAlbum:
+            _album != null ||
+                _access == GalleryAccess.full ||
+                _access == GalleryAccess.partial
+            ? _switchAlbum
+            : null,
+        cover: (id) {
+          final image = _GalleryImage(
+            id,
+            (32 * MediaQuery.devicePixelRatioOf(context)).ceil(),
+            thumbnails: _thumbnailReads,
+          );
+          _thumbnails.add(image);
+          return Image(
+            image: image,
+            fit: BoxFit.cover,
+            excludeFromSemantics: true,
+            errorBuilder: (_, _, _) =>
+                const Icon(Icons.image_outlined, size: 18),
+          );
+        },
+      ),
+      compact: GalleryHandle(busy: _busy),
     ),
   );
 
@@ -601,6 +601,8 @@ class _ChatAttachmentPickerState extends State<_ChatAttachmentPicker>
         slivers: [
           PinnedHeaderSliver(
             child: GestureDetector(
+              key: chatGalleryHeaderKey,
+              behavior: HitTestBehavior.opaque,
               dragStartBehavior: DragStartBehavior.down,
               onVerticalDragStart: (details) {
                 _handleDrag = _scroll.dragHandle(
