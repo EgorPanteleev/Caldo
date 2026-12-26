@@ -122,7 +122,15 @@ class _HomeScreenState extends State<HomeScreen>
     height: BarRoom.room + gestureInset,
     gestureInset: gestureInset,
     foot: _feet[i],
-    child: _behind(i, _pages[i]),
+    child: ScrollGlass.page(
+      visible: i == _index,
+      child: i == AppScreen.calendar.index
+          ? ScrollConfiguration(
+              behavior: PhoneScrolling.of(context),
+              child: _behind(i, _pages[i]),
+            )
+          : _behind(i, _pages[i]),
+    ),
   );
 
   /// Only the selected screen runs its own animations, even while the old
@@ -174,10 +182,15 @@ class _HomeScreenState extends State<HomeScreen>
     _tabMotion.forward(from: 0);
   }
 
+  bool get _scrollingPage =>
+      _index == _agentsPage ||
+      _index == AppScreen.schedule.index ||
+      _index == AppScreen.calendar.index;
+
   void _tabMotionStatus(AnimationStatus status) {
     if (status != AnimationStatus.completed) return;
-    // Only the settled Agents page can supply the floating bar.
-    if (_index == _agentsPage) {
+    // Only the settled page can supply the floating bar.
+    if (_scrollingPage) {
       setState(() => _slideStarts = const {});
     } else {
       _slideStarts = const {};
@@ -775,15 +788,20 @@ class _HomeScreenState extends State<HomeScreen>
     );
     final screen = ScrollGlass(
       enabled:
-          _index == _agentsPage &&
+          _scrollingPage &&
           _slideStarts.isEmpty &&
           !offerFullScreen &&
           !ProbeRows.enabled &&
-          const [
-            Surface.head,
-            Surface.islands,
-            Surface.bar,
-          ].any((s) => ScrollGlass.needsPixels(context, s)),
+          (_index == _agentsPage
+              ? const [
+                  Surface.head,
+                  Surface.islands,
+                  Surface.bar,
+                ].any((s) => ScrollGlass.needsPixels(context, s))
+              : ScrollGlass.canSampleDays(
+                  context,
+                  calendar: _index == AppScreen.calendar.index,
+                )),
       child: page,
     );
 

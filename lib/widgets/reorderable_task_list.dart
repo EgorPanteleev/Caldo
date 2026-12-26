@@ -623,14 +623,17 @@ class _ReorderableTaskListState extends State<ReorderableTaskList> {
               itemCount: fixed.length,
               itemBuilder: (context, i) => KeyedSubtree(
                 key: i == fixed.length - 1 ? _lastHoliday : null,
-                child: fixed[i],
+                child: DayGlassRow(child: fixed[i]),
               ),
             ),
             _section(context, fixed, 0, open, _list),
             if (open < w.tasks.length) ...[
               if (open > 0)
                 SliverToBoxAdapter(
-                  child: DoneDivider(count: w.tasks.length - open),
+                  child: DayGlassRow(
+                    standalone: true,
+                    child: DoneDivider(count: w.tasks.length - open),
+                  ),
                 ),
               _section(context, fixed, open, w.tasks.length, _doneList),
             ],
@@ -692,11 +695,13 @@ class _ReorderableTaskListState extends State<ReorderableTaskList> {
             scope: w.scope,
             id: task.id ?? task,
             trigger: w.rearranging ?? const _Never(),
-            child: DayTaskRow(
-              task: task,
-              list: w.listOf(task),
-              onOpen: w.onOpen,
-              inPager: !w.penned,
+            child: DayGlassRow(
+              child: DayTaskRow(
+                task: task,
+                list: w.listOf(task),
+                onOpen: w.onOpen,
+                inPager: !w.penned,
+              ),
             ),
           ),
         );

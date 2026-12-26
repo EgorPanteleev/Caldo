@@ -32,6 +32,7 @@ import '../widgets/day_hours.dart';
 import '../widgets/month_grid.dart';
 import '../widgets/put_off.dart';
 import '../widgets/screen_header.dart';
+import '../widgets/scroll_glass.dart';
 import '../widgets/selection.dart';
 import '../widgets/tick_off.dart';
 import '../widgets/quick_add_bar.dart';
@@ -1356,14 +1357,18 @@ class _CalendarScreenState extends State<CalendarScreen>
                                       // pager depends on how far the month is open, only the
                                       // box it is given. Left in the builder, every card of
                                       // every day was being rebuilt on every frame of the drag.
-                                      child: PageView.builder(
-                                        controller: _dayController,
-                                        onPageChanged: _onDayPageChanged,
-                                        itemBuilder: (context, i) => _dayPanel(
-                                          _dayOfPage(i),
-                                          provider,
-                                          settings,
-                                          events,
+                                      child: GlassBody(
+                                        dayPager: true,
+                                        child: PageView.builder(
+                                          controller: _dayController,
+                                          onPageChanged: _onDayPageChanged,
+                                          itemBuilder: (context, i) =>
+                                              _dayPanel(
+                                                _dayOfPage(i),
+                                                provider,
+                                                settings,
+                                                events,
+                                              ),
                                         ),
                                       ),
                                       builder: (context, pager) {

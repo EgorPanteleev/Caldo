@@ -264,9 +264,9 @@ class DeskGutter extends StatelessWidget {
   }
 }
 
-/// Stop at the Android chat edges without drawing a glow over the header
+/// Stop at Android list edges without drawing a glow over the header
 /// or filtering the whole viewport for a stretch animation.
-abstract final class ChatScrolling {
+abstract final class PhoneScrolling {
   static ScrollBehavior of(BuildContext context) {
     final behavior = ScrollConfiguration.of(context);
     if (Theme.of(context).platform != TargetPlatform.android ||
